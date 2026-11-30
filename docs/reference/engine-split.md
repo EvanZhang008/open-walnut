@@ -19,15 +19,29 @@ defaults:
 A Claude Code entry may also name `subagent_model` (`sonnet`, `opus`, `fable`, or a full model id your proxy
 serves), to compare leader and worker model pairs on real tasks. A task the split gives that entry runs every
 Agent-tool subagent of its session on that model: Walnut puts `CLAUDE_CODE_SUBAGENT_MODEL` and
-`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` in the session's `--settings` env (the force makes it win over a `model` the
-agent passes), keeps it on the session record, and sets it again on every cold resume, restart, fork and rewind.
-The entry's key is `engine[:model][>subagent_model]` (`claude:opus>sonnet`, `claude>sonnet`), so
-`claude:opus>opus` and `claude:opus>sonnet` are two entries, and a key with no subagent model stays as it was. The pick
-keeps it on the task (`engine_pick.subagent_model`), and the entry is named "Claude Code · Opus, subagents Sonnet" in
-Settings and in "Engines compared". It is ignored with a warning on an ACP engine, and a value that is not a single CLI
-value (letters, digits and `._:[]/-`, at most 128 characters) is dropped with a warning. Not covered: a task a host starts
-while the leader is away (no split pick there), and a daemon resume whose spawn record is lost
-(`daemon-session-resume.ts` rebuilds the command line with empty settings, which loses the effort too).
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` in the session's `--settings` env, keeps it on the session record, and sets it
+again on a cold resume, a restart, a rewind, a lane fork and a side thread. The entry's key is
+`engine[:model][>subagent_model]` (`claude:opus>sonnet`, `claude>sonnet`), so `claude:opus>opus` and
+`claude:opus>sonnet` are two entries, and a key with no subagent model stays as it was. The pick keeps it on the task
+(`engine_pick.subagent_model`), and the entry is named "Claude Code · Opus, subagents Sonnet" in Settings and in
+"Engines compared". It is ignored with a warning on an ACP engine, and a value that is not a single CLI value
+(letters, digits and `._:[]/-`, at most 128 characters) is dropped with a warning before it reaches a key, a pick or
+a record.
+
+What to know before you read a comparison:
+
+- **The force overrides every agent definition.** FORCE also overrides the model a named agent's own definition
+  sets, so a custom agent such as a GPT-model reviewer agent runs the forced model too: a cross-model review inside
+  such a task is not cross-model. An agent definition with `model: inherit` runs the leader's model, not the forced one.
+- **Some starts carry no subagent model.** A fork into another task, a transfer, an engine switch and a start on a
+  usage-limit fallback (which changes the leader's model or engine) start without it. Only the paths above that copy
+  the session record carry it.
+- **Going back to an older Walnut.** An older version keys entries by engine and model only, so it folds entries that
+  differ only by subagent model into one, and its Settings page then keeps just one of them on save. Remove those
+  entries before going back.
+- **Not covered:** a task a host starts while the leader is away (no split pick there), and a daemon resume whose
+  spawn record is lost (`daemon-session-resume.ts` rebuilds the command line with empty settings, which loses the
+  effort too).
 
 ```yaml
 defaults:

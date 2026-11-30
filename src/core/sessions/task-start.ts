@@ -278,6 +278,13 @@ async function noteEngineFallback(task: Task, note: EngineFallbackNote | undefin
   }
 }
 
+/** A pick kept on the task, as a replayed start reuses it: the model and subagent model are the entry's, as the config lists it now. */
+function reusedPick(kept: NonNullable<Task['engine_pick']>, entry?: { engine: SessionEngine; model?: string; subagent_model?: string }) {
+  const { model: _model, subagent_model: _sub, ...rest } = kept;
+  const src = entry ?? kept;
+  return { ...rest, engine: src.engine, ...(src.model ? { model: src.model } : {}), ...(src.subagent_model ? { subagent_model: src.subagent_model } : {}), reused: true };
+}
+
 /**
  * The engine split's pick for this start, or null when it is off or does not apply. The pick
  * is kept on the task and counted at once, so a start that waits (the running-subtask queue,
@@ -296,7 +303,8 @@ async function splitPick(task: Task, params: SessionStartParams) {
   const builders = splitBuildersFor(await getConfig(), task);
   // Reused while the split still lists it: an entry since removed from the config (one that kept
   // failing, say) is not tried again on every retry.
-  if (task.engine_pick && !named && builders.some((b) => b.key === task.engine_pick!.key)) return { ...task.engine_pick, reused: true };
+  const kept = task.engine_pick && !named ? builders.find((b) => b.key === task.engine_pick!.key) : undefined;
+  if (kept) return reusedPick(task.engine_pick!, kept);
   if (!splitApplies(task, params)) return null;
   if (builders.length < 2) return null;
   // Asked of the host this start would use; placement later moves only to a host that runs the engine.
@@ -311,17 +319,17 @@ async function splitPick(task: Task, params: SessionStartParams) {
     return row ? row.installed : null;
   }, Date.now(), task.id);
   if (!pick) return null;
-  const kept = { key: pick.key, engine: pick.engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.subagent_model ? { subagent_model: pick.subagent_model } : {}), at: pick.at };
+  const keptPick = { key: pick.key, engine: pick.engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.subagent_model ? { subagent_model: pick.subagent_model } : {}), at: pick.at };
   try {
     // Written only while the task still holds the pick this start read: of two starts at once, the first pick stands.
     const stale = task.engine_pick?.key;
-    const wrote = await updateTaskRaw(task.id, { engine_pick: kept }, { source: 'task-start', shouldUpdate: (current) => current.engine_pick?.key === stale });
+    const wrote = await updateTaskRaw(task.id, { engine_pick: keptPick }, { source: 'task-start', shouldUpdate: (current) => current.engine_pick?.key === stale });
     if (!wrote.changed) {
       const current = await getTask(task.id);
       if (current.engine_pick) {
         // Another start of this task kept its pick first: this one's turn is not taken.
         if (current.engine_pick.key !== pick.key) releaseSplitReservation(task.id, pick.key);
-        return { ...current.engine_pick, reused: true };
+        return reusedPick(current.engine_pick, builders.find((b) => b.key === current.engine_pick!.key));
       }
     }
     await recordPick(pick.key, task.id, pick.at);
@@ -413,7 +421,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
  * retry reuses the pick, so an engine that keeps failing would otherwise be retried forever.
  * Only a start whose engine this call took from the split (never a refusal before that).
  */
-async function nameSplitPickInFailure(err: unknown, pick: { engine: SessionEngine; model?: string }): Promise<void> {
+async function nameSplitPickInFailure(err: unknown, pick: { engine: SessionEngine; model?: string; subagent_model?: string }): Promise<void> {
   if (!(err instanceof Error) || err.message.includes('engine split')) return;
   const { builderLabel, splitBuilders } = await import('../agents/engine-split.js');
   const { getConfig } = await import('../config-manager.js');
@@ -519,8 +527,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // workspace or a slot replays the start as asked, and decides again then. So do the project's
   // model and mode: the replay reads the project again.
   const fallback = inherited?.fallback;
-  // The split's subagent model rides only a Claude Code session: a fallback to another engine leaves it behind.
-  const subagentModel = split?.subagent_model && !isAcpEngine(resolveEngine(engine)) ? split.subagent_model : undefined;
+  // The split's subagent model rides only the split's own Claude Code launch: a fallback (a usage limit changed the
+  // leader's model or engine) and another engine leave it behind.
+  const subagentModel = split?.subagent_model && !fallback && !isAcpEngine(resolveEngine(engine)) ? split.subagent_model : undefined;
   const inheritedModel = fallback?.model ?? inherited?.model;
   const projectMode = params.mode === undefined ? defaults.mode : undefined;
   const launchSource: LaunchSourceRecord = {

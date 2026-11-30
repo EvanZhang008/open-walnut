@@ -119,7 +119,7 @@ describe('session.tag_requests', () => {
   it('every spawn path tags its requests: the Claude Code settings env and the Codex adapter config', () => {
     const claude = fs.readFileSync(path.join(ROOT, 'src/providers/claude-code-session.ts'), 'utf8')
     expect(claude).toMatch(/ANTHROPIC_CUSTOM_HEADERS: withRequestTagHeaders\(/)
-    expect(claude).toMatch(/\.\.\.walnutEnv, \.\.\.tagEnv \}/)
+    expect(claude).toMatch(/\.\.\.walnutEnv, \.\.\.tagEnv[,} ]/)
     const acp = fs.readFileSync(path.join(ROOT, 'src/providers/acp-session.ts'), 'utf8')
     expect(acp).toMatch(/requestTagOn\(walnutConfig\) \? \{ tag: \{ session: requestTagValue\(this\.taskId\), project: await requestTagProject\(this\.taskId, this\.project\) \} \}/)
     // Every other ACP engine (dsh and the rest on the Anthropic SDK) gets the header in its env.

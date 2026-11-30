@@ -21,6 +21,8 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { EngineSplitEntry, SessionEngine } from '../types.js';
+import { CLI_VALUE_RE } from '../../providers/host-start-core.js';
+import { entryLineLabel } from '../usage/model-line.js';
 import { engineCaps, isAcpEngine, isKnownEngine, resolveEngine } from './engine-registry.js';
 
 /** One usable entry of the split, normalized. */
@@ -78,6 +80,11 @@ export function splitBuilders(config: { defaults?: { engine_split?: unknown; eng
     let subagentModel = typeof entry.subagent_model === 'string' && entry.subagent_model.trim() ? entry.subagent_model.trim() : undefined;
     if (subagentModel && isAcpEngine(engine)) {
       log.session.warn('engine split: a subagent model on an ACP engine is ignored (only Claude Code sets one)', { engine, subagent_model: subagentModel });
+      subagentModel = undefined;
+    }
+    // One CLI value or none (the pattern the session env checks too): a refused value never enters a key, a pick or a record.
+    if (subagentModel && !CLI_VALUE_RE.test(subagentModel)) {
+      log.session.warn('engine split: a subagent model that is not one CLI value is ignored', { engine, subagent_model: subagentModel });
       subagentModel = undefined;
     }
     const weight = typeof entry.weight === 'number' && Number.isFinite(entry.weight) && entry.weight > 0 ? entry.weight : 1;
@@ -151,11 +158,9 @@ export function engineName(engine: SessionEngine): string {
   return engineCaps(engine).displayName.replace(/^Claude\b(?! Code)/, 'Claude Code');
 }
 
-/** A display name for an entry: "Codex", "Claude Code · gpt-6.1-sol", "Claude Code · opus, subagents sonnet". */
+/** An entry as Settings and Engines compared name it: "Codex", "Claude Code · Opus, subagents Sonnet". */
 export function builderLabel(b: Pick<SplitBuilder, 'engine' | 'model' | 'subagent_model'>): string {
-  const name = engineName(b.engine);
-  const base = b.model ? `${name} · ${b.model}` : name;
-  return b.subagent_model ? `${base}, subagents ${b.subagent_model}` : base;
+  return entryLineLabel(engineName(b.engine), resolveEngine(b.engine), b.model, b.subagent_model);
 }
 
 /**

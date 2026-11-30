@@ -39,8 +39,10 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
   const catalog = useEngineCatalog();
   const ready = defaultEnginePickerReady(useEngineCatalogHydration());
   const order = useMemo(() => catalog.map((e) => e.id as string), [catalog]);
-  const saved = splitChecked(config, order);
-  const pick = useOptimisticSetting<string>(saved, (v) => save((c) => engineSplitSave(c, v, order), { rowKey: ROW_KEY }), { rowKey: ROW_KEY });
+  // Engines that take no model here (ACP): the server ignores a subagent model on them, so the row does too.
+  const acp = useMemo(() => new Set(catalog.filter((e) => e.runtimeKind === 'acp').map((e) => e.id as string)), [catalog]);
+  const saved = splitChecked(config, order, acp);
+  const pick = useOptimisticSetting<string>(saved, (v) => save((c) => engineSplitSave(c, v, order, acp), { rowKey: ROW_KEY }), { rowKey: ROW_KEY });
   const keys = pick.value ? pick.value.split(',') : [];
   const checked = new Set(keys);
   // An entry with a model is listed while it is in the config, and one unchecked here stays listed
@@ -50,8 +52,7 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
   useEffect(() => {
     if (modelKeys.some((k) => !shownModelKeys.includes(k))) setShownModelKeys(modelKeys);
   }, [modelKeys.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
-  // An ACP engine takes no model per entry (the server ignores it): only a native engine is offered one.
-  const acp = new Set(catalog.filter((e) => e.runtimeKind === 'acp').map((e) => e.id as string));
+  // An ACP engine takes no model per entry (the server ignores it): only a native engine is offered one, and the count follows.
   const enough = splitSize(pick.value, acp) >= 2;
   const offPick = useOptimisticSetting<boolean>(splitIsOff(config), (off) => save((c) => engineSplitSwitchSave(c, !off), { rowKey: SWITCH_KEY }), { rowKey: SWITCH_KEY });
   // Switched on in this visit with no entries yet: the switch shows on so its rows can be ticked.
@@ -157,7 +158,7 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
         const { engine, model, subagent_model: subagentModel } = entryOfKey(k);
         return (
           <SettingsCheckbox key={k} checked={checked.has(k)} onChange={(v) => toggle(k, v)} disabled={!ready}
-            label={entryLineLabel(nameOf(engine), engine, model, subagentModel)}
+            label={entryLineLabel(nameOf(engine), engine, model, acp.has(engine) ? undefined : subagentModel)}
             trailing={acp.has(engine) ? <span className="settings-addons-muted">takes no model here: set it in <code>engines.{engine}.model</code> in <code>config.yaml</code></span>
               : modelLineLabel(nameOf(engine), engine, model).toLowerCase().endsWith((model ?? "").toLowerCase()) ? undefined : <span className="settings-addons-muted">{model}</span>}
             data-testid={`engine-split-${k}`} />

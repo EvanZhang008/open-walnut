@@ -16,6 +16,13 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-engine-split'))
 
+// The fallback engine's decision, set by a test; null = the real one (nothing limited here).
+const fallbackNow = vi.hoisted(() => ({ decision: null as unknown }))
+vi.mock('../../src/core/agents/fallback-engine.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/agents/fallback-engine.js')>()
+  return { ...real, resolveFallbackLaunch: (...args: Parameters<typeof real.resolveFallbackLaunch>) => (fallbackNow.decision ? Promise.resolve(fallbackNow.decision as never) : real.resolveFallbackLaunch(...args)) }
+})
+
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -329,6 +336,16 @@ describe('the engine split: a subagent model on an entry', () => {
     expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
   }, 90_000)
 
+  it('a replayed start takes the model and subagent model from the entry its key names, not from the stored pick', async () => {
+    const config = await getConfig()
+    await updateConfig({ defaults: { ...config.defaults, engine_split: [{ engine: 'claude' }, { engine: 'claude', model: 'opus', subagent_model: 'sonnet' }] } })
+    const placeholder = await op('task_create', { title: 'Reuse from the entry', project: 'Marina', record_only: true })
+    // A stored pick whose fields disagree with its key (an older write, an edit): the key is the entry's name.
+    await updateTaskRaw(placeholder.id, { engine_pick: { key: 'claude:opus>sonnet', engine: 'claude', model: 'haiku', subagent_model: 'opus', at: new Date().toISOString() } })
+    const replay = await startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Ready', source: 'start-queue', expectReply: false })
+    expect(replay.enginePick).toMatchObject({ key: 'claude:opus>sonnet', model: 'opus', subagent_model: 'sonnet', reused: true })
+  }, 60_000)
+
   it('a start on an entry with no subagent model sets neither variable', async () => {
     const plain = await op('task_create', { title: 'No subagent model', project: 'Marina', cwd: WALNUT_HOME, message: 'Ready', engine: 'claude' })
     await expect.poll(async () => (await getSessionsForTask(plain.id))[0]?.claudeSessionId, { timeout: 20_000 }).toBeTruthy()
@@ -338,4 +355,24 @@ describe('the engine split: a subagent model on an entry', () => {
     expect(settingsEnv(startsOf(sid)[0].args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')
     expect((await getSessionsForTask(plain.id))[0].subagentModel).toBeUndefined()
   }, 60_000)
+
+  it('a start on the usage-limit fallback carries no subagent model, on the record or in the env', async () => {
+    const config = await getConfig()
+    await updateConfig({ defaults: { ...config.defaults, fallback_engine: { engine: 'claude', model: 'gpt-6.1-sol' }, engine_split: [{ engine: 'claude', subagent_model: 'sonnet' }, { engine: 'claude', model: 'opus' }] } })
+    fallbackNow.decision = { engine: 'claude', model: 'gpt-6.1-sol', note: { from: 'claude', to: 'claude', model: 'gpt-6.1-sol', window: 'five_hour' } }
+    try {
+      const placeholder = await op('task_create', { title: 'Subagent model on fallback', project: 'Marina', record_only: true })
+      await updateTaskRaw(placeholder.id, { engine_pick: { key: 'claude>sonnet', engine: 'claude', subagent_model: 'sonnet', at: new Date().toISOString() } })
+      await startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Ready', source: 'start-queue', expectReply: false })
+      // The fallback changed the leader's model: the task ran on it, so the pick's subagent model stayed behind.
+      expect((await task(placeholder.id)).engine_fallback).toMatchObject({ from: 'claude', model: 'gpt-6.1-sol' })
+      await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.claudeSessionId, { timeout: 20_000 }).toBeTruthy()
+      const [record] = await getSessionsForTask(placeholder.id)
+      await expect.poll(() => startsOf(record.claudeSessionId).length, { timeout: 20_000 }).toBeGreaterThan(0)
+      expect(settingsEnv(startsOf(record.claudeSessionId)[0].args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL')
+      expect(record.subagentModel).toBeUndefined()
+    } finally {
+      fallbackNow.decision = null
+    }
+  }, 90_000)
 })

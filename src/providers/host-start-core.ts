@@ -52,7 +52,7 @@
  * never serves follower.start: every field of a routine start comes from the Mac's
  * own clock def, never from a follower.
  *
- * Imported by daemon-standalone.ts (createHostStart). The factory body references NOTHING at module scope; every side effect arrives through deps.
+ * Imported by daemon-standalone.ts (createHostStart). The factory body references only the pure CLI_VALUE_RE at module scope (claude-session-settings.ts checks the same pattern); every side effect arrives through deps.
  */
 
 export type SpawnSlot = 'sid' | 'mode' | 'model' | 'effort' | 'persona' | 'tools'

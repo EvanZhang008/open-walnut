@@ -3006,7 +3006,8 @@ export class ClaudeCodeSession {
       this._effort = undefined
     }
     this._spawnEffort = this._effort
-    // One CLI value or none: a refused value is dropped here, so the record never keeps it either.
+    // One CLI value or none. The split already drops a bad value before any pick or record holds it, so this only guards a
+    // caller that passes one straight in: this session keeps no copy of it and adds no env (a record seeded elsewhere is not touched here).
     if (opts?.subagentModel && !CLI_VALUE_RE.test(opts.subagentModel)) {
       log.session.warn('subagent model refused: not one CLI value', { taskId: this.taskId, subagentModel: opts.subagentModel })
     }

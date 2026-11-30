@@ -15,12 +15,12 @@
 import { projectOrInbox } from '../inbox-project.js';
 import type { SessionEngine, Task } from '../types.js';
 import { SCORE_DIMENSIONS, type ReviewScore } from '../peers/structured-reply.js';
-import { builderLabel, REVIEW_RE, splitBuilders } from '../agents/engine-split.js';
+import { builderLabel, engineName, REVIEW_RE, splitBuilders } from '../agents/engine-split.js';
 import { resolveEngine } from '../agents/engine-registry.js';
 import type { CostRollup } from './cost-rollup.js';
 import { CostPricer } from './cost-report.js';
 import { ensurePriceBook, priceThresholds, type UserPriceRates } from './price-book.js';
-import { columnLabelOf, ENGINE_FAMILY, entryLineLabel, modelFamily, modelTier, subagentsPart, type ModelFamily } from './model-line.js';
+import { columnLabelOf, ENGINE_FAMILY, modelFamily, modelTier, subagentsPart, type ModelFamily } from './model-line.js';
 
 export { modelFamily, modelTier, type ModelFamily } from './model-line.js';
 
@@ -192,12 +192,7 @@ function usageUnknown(spend: TaskSpend | undefined): boolean {
  * line when one is known ("Claude Code · Sonnet"), and the company when it is another's ("Claude Code · GPT Sol").
  */
 function columnLabel(engine: string, family: ModelFamily, tier: string | null): string {
-  return columnLabelOf(builderLabel({ engine: engine as SessionEngine }), engine, family, tier);
-}
-
-/** A split entry's name, as its column is named in the fair view: "Claude Code", "Claude Code · Sonnet". */
-function entryLabelOf(b: { engine: SessionEngine; model?: string; subagent_model?: string }): string {
-  return entryLineLabel(builderLabel({ engine: b.engine }), resolveEngine(b.engine), b.model, b.subagent_model);
+  return columnLabelOf(engineName(engine as SessionEngine), engine, family, tier);
 }
 
 /**
@@ -208,9 +203,9 @@ function entryLabelOf(b: { engine: SessionEngine; model?: string; subagent_model
 function entryLabels(builders: ReadonlyArray<{ key: string; engine: SessionEngine; model?: string; subagent_model?: string }>): Map<string, string> {
   return new Map(builders.map((b) => {
     const twin = !b.model && builders.some((o) => o.engine === b.engine && !!o.model);
-    if (!twin) return [b.key, entryLabelOf(b)];
-    const tail = subagentsPart(builderLabel({ engine: b.engine }), resolveEngine(b.engine), b.subagent_model);
-    return [b.key, `${entryLabelOf({ engine: b.engine })} · default model${tail}`];
+    if (!twin) return [b.key, builderLabel(b)];
+    const tail = subagentsPart(engineName(b.engine), resolveEngine(b.engine), b.subagent_model);
+    return [b.key, `${builderLabel({ engine: b.engine })} · default model${tail}`];
   }));
 }
 
@@ -443,7 +438,7 @@ export function aggregateEngineCompare(input: CompareInput): EngineCompare {
       // One column per split entry: two entries of one engine and family (Claude Code and Claude Code
       // on Sonnet) are what the fair test compares, so they never merge.
       byPick = { key: `split:${t.engine_pick.key}`, familyKey: `${pe}|${pf}|${pickTier ?? ''}`, engine: pe, family: pf,
-        label: entryLabel.get(t.engine_pick.key) ?? entryLabelOf({ engine: pe as SessionEngine, model: t.engine_pick.model, subagent_model: t.engine_pick.subagent_model }) };
+        label: entryLabel.get(t.engine_pick.key) ?? builderLabel({ engine: pe as SessionEngine, model: t.engine_pick.model, subagent_model: t.engine_pick.subagent_model }) };
     }
     const hours = done && sessionStart ? (Date.parse(finishedAt!) - Date.parse(sessionStart)) / 3600_000 : null;
     // Any session it held: a task that failed on one engine and finished on another still had the error.

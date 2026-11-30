@@ -43,7 +43,7 @@ describe('splitBuilders', () => {
   it('reads entries, strings, weights and Claude models, and drops duplicates', () => {
     const b = splitBuilders({ defaults: { engine_split: ['claude', { engine: 'codex', weight: 2 }, { engine: 'claude', model: 'gpt-6.1-sol' }, 'codex'] } });
     expect(b.map((x) => [x.key, x.weight])).toEqual([['claude', 1], ['codex', 2], ['claude:gpt-6.1-sol', 1]]);
-    expect(builderLabel(b[2])).toBe('Claude Code · gpt-6.1-sol');
+    expect(builderLabel(b[2])).toBe('Claude Code · GPT Sol');
   });
 
   it('ignores a model on an ACP engine (its model comes from engines.<id>.model)', () => {
@@ -204,8 +204,15 @@ describe('splitBuilders: a Claude Code entry with a subagent model', () => {
 
   it('names the entry, with the subagent model', () => {
     const [, b] = read('claude', { engine: 'claude', model: 'opus', subagent_model: 'sonnet' });
-    expect(builderLabel(b)).toBe('Claude Code · opus, subagents sonnet');
-    expect(builderLabel({ engine: 'claude', subagent_model: 'sonnet' })).toBe('Claude Code, subagents sonnet');
+    // The words of Settings and Engines compared (usage/model-line.ts), so a start failure names the entry the same way.
+    expect(builderLabel(b)).toBe('Claude Code · Opus, subagents Sonnet');
+    expect(builderLabel({ engine: 'claude', subagent_model: 'sonnet' })).toBe('Claude Code, subagents Sonnet');
+  });
+
+  it('drops a subagent model that is not one CLI value, so it never enters a key', () => {
+    const b = read('claude', { engine: 'claude', model: 'opus', subagent_model: 'sonnet,opus' }, { engine: 'claude', subagent_model: 'a b' }, { engine: 'claude', subagent_model: '--flag' }, { engine: 'claude', subagent_model: 'us.vendor.model-v1:0' });
+    expect(b.map((x) => x.key)).toEqual(['claude', 'claude:opus', 'claude>us.vendor.model-v1:0']);
+    expect(b[1]).not.toHaveProperty('subagent_model');
   });
 
   it('ignores it on an ACP engine, with a warning', () => {

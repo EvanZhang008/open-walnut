@@ -77,6 +77,20 @@ describe('engine split settings', () => {
     expect(splitSize('codex,codex>sonnet,codex:gpt-x>sonnet', new Set(['codex']))).toBe(1);
   });
 
+  it('keys an entry as the server reads it: both models trimmed, no subagent model on an ACP engine', () => {
+    expect(entryKey({ engine: 'claude', model: ' opus ', subagent_model: ' sonnet ' })).toBe('claude:opus>sonnet');
+    expect(entryKey({ engine: 'claude', model: '  ', subagent_model: '  ' })).toBe('claude');
+    const acp = new Set(['codex']);
+    expect(entryKey({ engine: 'codex', subagent_model: 'sonnet' }, acp)).toBe('codex');
+    expect(entryKey({ engine: 'claude', subagent_model: 'sonnet' }, acp)).toBe('claude>sonnet');
+    // A config written with spaces lists, counts and saves as the server reads it.
+    const spaced = cfg([{ engine: 'claude' }, { engine: 'claude', model: ' opus ', subagent_model: ' sonnet ', weight: 2 }, { engine: 'codex', subagent_model: 'sonnet' }]);
+    expect(splitChecked(spaced, ORDER, acp)).toBe('claude,codex,claude:opus>sonnet');
+    expect(splitModelEntries(spaced, acp)).toHaveLength(1);
+    const out = engineSplitSave(spaced, 'claude,codex,claude:opus>sonnet', ORDER, acp) as Pick<Config, 'defaults'>;
+    expect(out.defaults.engine_split).toEqual([{ engine: 'claude' }, { engine: 'codex', subagent_model: 'sonnet' }, { engine: 'claude', model: ' opus ', subagent_model: ' sonnet ', weight: 2 }]);
+  });
+
   it('names the row as the server names the entry', () => {
     expect(entryLineLabel('Claude Code', 'claude', 'opus', 'sonnet')).toBe('Claude Code · Opus, subagents Sonnet');
     expect(entryLineLabel('Claude Code', 'claude', undefined, 'gpt-6.2-sol')).toBe('Claude Code, subagents GPT Sol');

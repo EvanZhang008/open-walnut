@@ -29,9 +29,19 @@ function entries(config: Defaults | undefined): EngineSplitEntry[] {
     .filter((e) => e && typeof e.engine === 'string');
 }
 
-/** An entry's key, as the split names it (core/agents/engine-split.ts splitKey): `claude`, `claude:sonnet`, `claude:opus>sonnet`. */
-export function entryKey(e: { engine: string; model?: string; subagent_model?: string }): string {
-  return `${e.engine}${e.model ? `:${e.model}` : ''}${e.subagent_model ? `>${e.subagent_model}` : ''}`;
+/** The engines that take no model here (ACP): the server ignores a subagent model on them. */
+type NoModel = ReadonlySet<string>;
+const NONE: NoModel = new Set();
+
+/**
+ * An entry's key, as the split names it (core/agents/engine-split.ts splitKey): `claude`, `claude:sonnet`,
+ * `claude:opus>sonnet`. As the server reads the entry: both models are trimmed, and a subagent model on an
+ * engine in `noModel` is ignored.
+ */
+export function entryKey(e: { engine: string; model?: string; subagent_model?: string }, noModel: NoModel = NONE): string {
+  const model = e.model?.trim();
+  const subagent = noModel.has(e.engine) ? '' : e.subagent_model?.trim();
+  return `${e.engine}${model ? `:${model}` : ''}${subagent ? `>${subagent}` : ''}`;
 }
 
 /** The entry a key names (an engine id holds no colon; a model id may; no model value holds a `>`). */
@@ -48,25 +58,25 @@ export function entryOfKey(key: string): EngineSplitEntry {
 }
 
 /** An entry that is more than its engine: it names a model or a subagent model, so it has its own row. */
-const isPlain = (e: { model?: string; subagent_model?: string }): boolean => !e.model && !e.subagent_model;
+const isPlain = (e: { engine: string; model?: string; subagent_model?: string }, noModel: NoModel = NONE): boolean => entryKey(e, noModel) === e.engine;
 
 /** The entries checked now, as one comparable string: plain engines in `order`, then the other entries in config order. */
-export function splitChecked(config: Defaults | undefined, order: readonly string[]): string {
+export function splitChecked(config: Defaults | undefined, order: readonly string[], noModel: NoModel = NONE): string {
   const all = entries(config);
-  const plain = new Set(all.filter(isPlain).map((e) => e.engine as string));
+  const plain = new Set(all.filter((e) => isPlain(e, noModel)).map((e) => e.engine as string));
   const keys = [...order.filter((id) => plain.has(id)), ...[...plain].filter((id) => !order.includes(id)),
-    ...all.filter((e) => !isPlain(e)).map(entryKey)];
+    ...all.filter((e) => !isPlain(e, noModel)).map((e) => entryKey(e, noModel))];
   return [...new Set(keys)].join(',');
 }
 
 /** The entries that name a model or a subagent model, as the config keeps them. */
-export function splitModelEntries(config: Defaults | undefined): EngineSplitEntry[] {
-  return entries(config).filter((e) => !isPlain(e));
+export function splitModelEntries(config: Defaults | undefined, noModel: NoModel = NONE): EngineSplitEntry[] {
+  return entries(config).filter((e) => !isPlain(e, noModel));
 }
 
 /** The write for a new set of checked entries (keys, in the order they should take turns). */
-export function engineSplitSave(config: Defaults, checked: string, _order: readonly string[]): Partial<Config> {
-  const current = new Map(entries(config).map((e) => [entryKey(e), e]));
+export function engineSplitSave(config: Defaults, checked: string, _order: readonly string[], noModel: NoModel = NONE): Partial<Config> {
+  const current = new Map(entries(config).map((e) => [entryKey(e, noModel), e]));
   const want = [...new Set(checked ? checked.split(',') : [])];
   const next = want.map((key) => current.get(key) ?? entryOfKey(key));
   return { defaults: { ...config.defaults, engine_split: next } } as Partial<Config>;

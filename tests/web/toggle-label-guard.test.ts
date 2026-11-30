@@ -62,7 +62,7 @@ const OWN_WORDS: Record<string, string> = {
   'apps/mail/MailUnsubscribePlanRow.tsx#formatCount(item.mails)': 'a picker of senders: how many mails',
   'components/settings/sections/PickerEnginesGroup.tsx#engineLabel(e)': 'a checklist of engines the model picker offers: the engine\'s name is the option, and offering it is all the tick does',
   'components/settings/sections/EngineSplitRow.tsx#engineName(e.displayName)': 'a checklist of engines to share new tasks with: the engine\'s name is the option, and sharing with it is all the tick does',
-  'components/settings/sections/EngineSplitRow.tsx#modelLineLabel(nameOf(engine), engine, model)': 'a checklist of engines on a model: the entry\'s name is the option',
+  'components/settings/sections/EngineSplitRow.tsx#entryLineLabel(nameOf(engine), engine, model, acp.has(engine) ? undefined : subagentModel)': 'a checklist of engines on a model: the entry\'s name is the option',
   'components/settings/sections/EngineSplitRow.tsx#engine': 'that entry\'s engine, in its note on where its model is set',
   'components/settings/sections/EngineSplitRow.tsx#model': 'that entry\'s model as typed, beside its name',
   'components/settings/sections/EngineSplitRow.tsx#n': 'a checklist of projects the split shares: the project\'s name is the option, and sharing it is all the tick does',
