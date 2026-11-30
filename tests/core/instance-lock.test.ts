@@ -154,11 +154,13 @@ describe('instance lock', () => {
       expect(linuxDying(123, procOf(NONE, { 123: { state: 'Z', sig: NONE, flags: 0x400004 }, 124: { state: 'S', sig: NONE, flags: 0x400040 } }))).toBe(false);
       expect(linuxDying(123, procOf('0000000000004000', { 123: { state: 'S', sig: '0000000000014000', flags: 0x400000 } }))).toBe(false);
       expect(linuxDying(123, { read: () => null, list: () => null })).toBe(null);
+      // Every thread ended between the list and its read: it cannot tell.
+      expect(linuxDying(123, { read: (p: string) => (p === '/proc/123/status' ? status('Z', NONE, NONE) : null), list: () => ['123', '124'] })).toBe(null);
       expect(linuxDying(process.pid)).toBe(false);
       expect(linuxDying(2 ** 30)).toBe(null);
     });
 
-    it.skipIf(!fs.existsSync('/usr/bin/python3'))('a zombie main thread with another thread still working is not gone: the lock refuses it', async () => {
+    it.skipIf(!fs.existsSync('/usr/bin/python3'))('a zombie main thread with another thread still working is not gone: the lock refuses it', async (ctx) => {
       // python's main thread ends by pthread_exit while a second thread sleeps on: /proc reads Z for the process.
       const py = spawn('python3', ['-c', 'import threading,ctypes,time,os; t=threading.Thread(target=lambda: time.sleep(30)); t.start(); print(os.getpid(), flush=True); ctypes.CDLL(None).pthread_exit(None)'], { stdio: ['ignore', 'pipe', 'ignore'] });
       kids.push(py);
@@ -166,7 +168,9 @@ describe('instance lock', () => {
       py.stdout!.on('data', (b) => { out += String(b); });
       await until('its pid', () => /^\d+\n/.test(out));
       const pid = Number(out.trim());
-      await until('its main thread to be a zombie', () => linuxProcStat(pid)?.state === 'Z');
+      // A libc whose pthread_exit ends the whole process (not glibc) gives no such shape: nothing to test there.
+      const zombie = await until('its main thread to be a zombie', () => linuxProcStat(pid)?.state === 'Z').then(() => true, () => false);
+      if (!zombie) ctx.skip();
       expect(fs.readdirSync(`/proc/${pid}/task`).length).toBe(2);
       expect(instanceLockHolderGone({ pid })).toBe(false);
       expect(instanceLockHolderGone({ pid, mark: markOf(pid) })).toBe(false);
@@ -281,6 +285,8 @@ describe('a start waits out a dying holder (waitOutDyingLockHolder)', () => {
       if (!src.includes('instance-lock')) continue;
       const specs = [...src.matchAll(/['"]([^'"\n]*instance-lock(?:\.js)?)['"]/g)].map((m) => m[1]!);
       if (!specs.some((sp) => !sp.includes('permit/'))) continue;
+      // The check reads calls by name: an import that renames the lock's function hides them, so none may.
+      expect(/\bacquireInstanceLock\s+as\b/.test(src), `${rel} renames acquireInstanceLock on import`).toBe(false);
       const call = src.search(/\bacquireInstanceLock\(/);
       if (call < 0) continue;
       callers.push(rel);

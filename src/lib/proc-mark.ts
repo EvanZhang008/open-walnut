@@ -62,14 +62,17 @@ export function linuxDying(pid: number, proc: ProcReader = procReader): boolean 
   if ((mask(status, 'ShdPnd') & SIGKILL_BIT) !== 0n) return true
   const tids = proc.list(`/proc/${pid}/task`)
   if (!tids?.length) return null
+  let read = 0
   for (const tid of tids) {
     const tStatus = proc.read(`/proc/${pid}/task/${tid}/status`)
     const tStat = proc.read(`/proc/${pid}/task/${tid}/stat`)
     // A thread that ended between the list and the read is out already.
     if (tStatus === null || tStat === null) continue
+    read++
     if ((mask(tStatus, 'SigPnd') & SIGKILL_BIT) === 0n && (flags(tStat) & PF_EXITING) === 0) return false
   }
-  return true
+  // No thread could be read (all ended meanwhile, or /proc hides them): it cannot tell.
+  return read > 0 ? true : null
 }
 
 export function linuxBootId(): string | null {
