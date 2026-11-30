@@ -84,8 +84,15 @@ export interface OfflineJournalDeps {
   dir: string
   now: () => number
   randomHex: (bytes: number) => string
-  /** Short stable file key for a home (homes are paths). */
+  /** Short stable file key for a home (homes are paths): its Walnut's first home's on a daemon (walnutScope.keyOf). */
   keyOf: (home: string) => string
+  /**
+   * The key of the path itself, alias or not (walnutScope.pathKeyOf): where a home's own journal
+   * was written before it became an alias of another (foldHome). Absent: `keyOf`.
+   */
+  pathKeyOf?: (home: string) => string
+  /** The home a Walnut is kept under here (walnutScope.canonical): the boot fold's target (foldAliased). Absent: no aliases. */
+  canonicalHome?: (home: string) => string
   /** Hex sha256 of a body (blob names). */
   sha256: (body: Uint8Array) => string
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
@@ -131,6 +138,21 @@ export const JOURNAL_V1_KINDS = ['row', 'settle', 'delivery', 'settings', 'stop'
  */
 export const JOURNAL_V2_DRAINS = ['task-fields', 'task-create', 'task-move', 'board', 'note', 'session', 'device-actor', 'device-revoke', 'letter', 'routine-run', 'agent-memory', 'plugin-job-actor', 'task-start']
 
+/**
+ * Every map the journal store keeps, and what `foldHome` does with it when a home becomes another's
+ * alias (OFFLINE_HOST_STATE in offline-host-core.ts is the host's own list). Ratchet:
+ * tests/providers/offline-host-fold-ratchet.test.ts.
+ */
+export const JOURNAL_STORE_STATE: Record<string, { fold: string } | { stays: string }> = {
+  journals: { fold: 'from\'s own file: its pending records, rows and settled copies go into to\'s, then it is set aside (.folded)' },
+  wedged: { stays: 'keyed by a lock file\'s key: a hold of a file, not a Walnut' },
+  startSeen: { stays: 'keyed by a lock holder\'s pid' },
+  blobSizes: { stays: 'keyed by a body\'s sha256 (bodies are shared by every home of the dir)' },
+  released: { stays: 'keyed by a body\'s sha256' },
+  migrating: { stays: 'a v1 file a daemon older than journal v2 left (older than aliases too): retried for the home it was read for' },
+  unknownHome: { stays: 'keyed by a v1 file\'s key, claimed by the home whose key it is' },
+}
+
 /** Options of one append (a type only: the factory below stays self-contained as text). */
 export interface AppendOpts {
   actor?: JournalActor
@@ -168,6 +190,8 @@ interface HomeJournal {
   migratedV1: string[]
   /** Op ids of migrated v1 records that were acked (folded or not): a v1 file never brings one back. */
   importedAcked: string[]
+  /** Op ids taken from the journal of a home that became this one's alias (foldHome): a fold again never brings one back. */
+  foldedIn: string[]
   lastDrainAt: number | null
   lastAckSeq: number | null
   /** File identity and the offset read so far (tail re-read). */
@@ -398,7 +422,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
   function blank(home: string, key: string): HomeJournal {
     return {
       home, key, journalId: '', pending: new Map(), lineBytes: new Map(), byOp: new Map(), maxSeq: 0,
-      frozen: new Set(), rows: {}, settledCopies: [], migratedV1: [], importedAcked: [], lastDrainAt: null, lastAckSeq: null,
+      frozen: new Set(), rows: {}, settledCopies: [], migratedV1: [], importedAcked: [], foldedIn: [], lastDrainAt: null, lastAckSeq: null,
       ino: 0, readFd: -1, offset: 0, bytes: 0, badLines: [], stateDirty: false, stateSig: '', stateLoaded: false, stateError: '', fd: -1, fdIno: 0,
     }
   }
@@ -557,7 +581,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
 
   // ── state.json: frozen seqs, request rows, settled copies ──
 
-  interface StateFile { v: 2; home?: string; journalId?: string; nextSeq?: number; frozen?: number[]; rows?: Record<string, unknown>; settledCopies?: string[]; migratedV1?: string[]; importedAcked?: string[]; lastDrainAt?: number | null; lastAckSeq?: number | null }
+  interface StateFile { v: 2; home?: string; journalId?: string; nextSeq?: number; frozen?: number[]; rows?: Record<string, unknown>; settledCopies?: string[]; migratedV1?: string[]; importedAcked?: string[]; foldedIn?: string[]; lastDrainAt?: number | null; lastAckSeq?: number | null }
 
   /**
    * state.json, or null only when there is none (ENOENT). Any other failure (EACCES, EMFILE,
@@ -593,6 +617,10 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       const have = new Set(j.importedAcked)
       for (const id of s.importedAcked) if (typeof id === 'string' && !have.has(id)) { j.importedAcked.push(id); have.add(id) }
     }
+    if (Array.isArray(s.foldedIn)) {
+      const have = new Set(j.foldedIn)
+      for (const id of s.foldedIn) if (typeof id === 'string' && !have.has(id)) { j.foldedIn.push(id); have.add(id) }
+    }
     if (typeof s.lastDrainAt === 'number') j.lastDrainAt = Math.max(j.lastDrainAt ?? 0, s.lastDrainAt)
     if (typeof s.lastAckSeq === 'number') j.lastAckSeq = Math.max(j.lastAckSeq ?? 0, s.lastAckSeq)
     if (full) {
@@ -626,6 +654,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       v: 2, home: j.home, journalId: j.journalId, nextSeq: j.maxSeq + 1, frozen: [...j.frozen].sort((a, b) => a - b),
       rows: j.rows, settledCopies: j.settledCopies, migratedV1: j.migratedV1.slice(-200),
       importedAcked: j.importedAcked.slice(-IMPORTED_ACKED_KEEP),
+      ...(j.foldedIn.length ? { foldedIn: j.foldedIn.slice(-IMPORTED_ACKED_KEEP) } : {}),
       lastDrainAt: j.lastDrainAt, lastAckSeq: j.lastAckSeq,
     }
     // Never a blank state over a file this process could not read (locked() reads it first).
@@ -674,7 +703,11 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
 
   /** Run `fn` under the home's lock with the file tail and the state re-read. */
   function locked<T>(home: string, fn: (j: HomeJournal) => T): T {
-    const j = journalOf(home)
+    return lockedJournal(journalOf(home), fn)
+  }
+
+  /** `locked` for a journal object (a home's own file under an alias: foldHome). */
+  function lockedJournal<T>(j: HomeJournal, fn: (j: HomeJournal) => T): T {
     ensureDir()
     const release = lock(j.key, j.home)
     try {
@@ -1412,6 +1445,134 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
 
   function markDirty(home: string): void { journalOf(home).stateDirty = true }
 
+  // ── a home that became an alias of another (walnut-scope-core.ts declareMove) ──
+
+  /**
+   * `from` is an alias of `to` now: every name of the Walnut reads `to`'s journal (keyOf), and
+   * only `to`'s drain hands records to its server. What `from`'s own file still holds (written
+   * before the declared move reached this host) moves into `to`'s, in this order, under both locks:
+   *   1. each pending record `to` does not hold yet (by op id: pending there, or folded in before)
+   *      is appended to `to` as a new line, in `from`'s seq order: its op id, rev, time, actor and
+   *      body kept (the server's applied-ops ledger applies an op id once), a seq of `to`'s;
+   *   2. `to`'s state takes the request rows and settled copies it lacks, and the op ids taken;
+   *   3. `from`'s file acks every record it held, and its state keeps no rows (an older daemon
+   *      reading it finds nothing owed);
+   *   4. `from`'s files are set aside (`.folded`): no boot load or body sweep meets a journal
+   *      that names no Walnut.
+   * A crash between two steps leaves a record in both files at most; the next fold (the boot's,
+   * or the next declared move) skips what `to` holds and finishes the rest. `fromKey`: the key
+   * of `from`'s own file (the boot fold names it).
+   */
+  function foldHome(from: string, to: string, fromKey?: string): { moved: number; skipped: number; error?: string } {
+    const none = { moved: 0, skipped: 0 }
+    if (!from || !to || from === to) return none
+    const cached = journals.get(from)
+    const key = fromKey ?? cached?.key ?? (deps.pathKeyOf ?? deps.keyOf)(from)
+    const forget = () => { if (cached && journals.get(from) === cached && cached.key === key) { dropFd(cached); dropReadFd(cached); journals.delete(from) } }
+    const dst = journalOf(to)
+    if (key === dst.key) {
+      // One file already: a second view of it kept under the alias's name goes.
+      if (cached && cached !== dst) { dropFd(cached); dropReadFd(cached); journals.delete(from) }
+      return none
+    }
+    const ndjson = fileOf(key, 'ndjson')
+    const stateFile = fileOf(key, 'state.json')
+    if (!fs.existsSync(ndjson) && !fs.existsSync(stateFile)) { forget(); return none }
+    const notOwner = ownerRefusal()
+    if (notOwner) return { ...none, error: notOwner.message }
+    const src = cached && cached.key === key ? cached : blank(from, key)
+    let out = none
+    try {
+      out = lockedJournal(src, (s) => {
+        const r = lockedJournal(dst, (d) => {
+          const recs = [...s.pending.values()].sort((a, b) => a.seq - b.seq)
+          const known = new Set(d.foldedIn)
+          const ids: string[] = []
+          let moved = 0
+          let skipped = 0
+          for (const rec of recs) {
+            // Every record has an op id (append mints one); a line without is named by its place.
+            const opId = typeof rec.opId === 'string' && rec.opId ? rec.opId : `fold-${key}-${rec.seq}`
+            ids.push(opId)
+            if (d.byOp.has(opId) || known.has(opId)) { skipped++; continue }
+            // `supersedes` names a seq of `from`'s file: meaningless in `to`'s.
+            const { supersedes: _s, seq: _q, ...body } = rec
+            const line = { ...body, v: 2 as const, seq: d.maxSeq + 1, opId, kind: rec.kind, at: rec.at } as JournalRecord
+            foldRecord(d, line, writeLine(d, line as unknown as Record<string, unknown>))
+            known.add(opId)
+            moved++
+          }
+          let stateChanged = ids.length > 0
+          for (const [id, row] of Object.entries(s.rows)) if (!(id in d.rows)) { d.rows[id] = row; stateChanged = true }
+          for (const id of s.settledCopies) if (d.settledCopies.indexOf(id) === -1) { d.settledCopies.push(id); stateChanged = true }
+          if (stateChanged) {
+            for (const id of ids) if (d.foldedIn.indexOf(id) === -1) d.foldedIn.push(id)
+            if (d.foldedIn.length > IMPORTED_ACKED_KEEP) d.foldedIn = d.foldedIn.slice(-IMPORTED_ACKED_KEEP)
+            writeState(d)
+          }
+          return { moved, skipped }
+        })
+        const seqs = [...s.pending.keys()].sort((a, b) => a - b)
+        if (seqs.length) {
+          writeLine(s, { v: 2, ack: seqs, at: deps.now(), foldedInto: dst.key })
+          for (const seq of seqs) { dropPending(s, seq); s.frozen.delete(seq) }
+        }
+        for (const id of Object.keys(s.rows)) delete s.rows[id]
+        s.settledCopies.length = 0
+        writeState(s)
+        // Under `from`'s lock: no write of another process lands between the ack and the rename.
+        dropFd(s)
+        dropReadFd(s)
+        for (const file of [ndjson, stateFile]) {
+          if (!fs.existsSync(file)) continue
+          let target = `${file}.folded`
+          if (fs.existsSync(target)) target = `${target}.${deps.now()}`
+          try { fs.renameSync(file, target) } catch (err) { deps.log('warn', 'journal: a folded journal not set aside; folded again at the next boot', { home: from, file, error: (err as Error).message }) }
+        }
+        return r
+      })
+    } catch (err) {
+      const error = isRefusal(err) ? err.message : (err as Error).message
+      deps.log('error', 'journal: the journal of a home that became an alias was not folded; tried again at the next boot', { home: from, to, error })
+      return { ...none, error }
+    }
+    forget()
+    if (out.moved || out.skipped) deps.log('info', 'journal: the records of a home that became an alias are its Walnut\'s', { home: from, to, ...out })
+    return out
+  }
+
+  /** A journal file of a home that is an alias here (written before the alias): its home and the Walnut's. */
+  function aliasJournal(key: string): { home: string; to: string } | null {
+    if (!deps.canonicalHome) return null
+    const head = readHead(fileOf(key, 'ndjson'))
+    const st = head && head.h === 1 ? null : jsonFile(fileOf(key, 'state.json'))
+    const home = head && head.h === 1 && typeof head.home === 'string' ? head.home : st && typeof st.home === 'string' ? st.home : ''
+    if (!home || (deps.pathKeyOf ?? deps.keyOf)(home) !== key) return null
+    const to = deps.canonicalHome(home)
+    return to && to !== home && deps.keyOf(home) !== key ? { home, to } : null
+  }
+
+  /** The boot's fold of every journal a home left before it became an alias (a fold a crash or a refusal cut short). */
+  function foldAliased(): { files: number; moved: number } {
+    const out = { files: 0, moved: 0 }
+    if (!deps.canonicalHome) return out
+    let names: string[] = []
+    try { names = fs.readdirSync(deps.dir) } catch { return out }
+    const keys = new Set<string>()
+    for (const name of names) {
+      const m = /^journal-([^.]+)\.(ndjson|state\.json)$/.exec(name)
+      if (m) keys.add(m[1])
+    }
+    for (const key of keys) {
+      const a = aliasJournal(key)
+      if (!a) continue
+      const r = foldHome(a.home, a.to, key)
+      if (!r.error) out.files++
+      out.moved += r.moved
+    }
+    return out
+  }
+
   // ── load, migration ──
 
   function readHead(file: string): Record<string, unknown> | null {
@@ -1504,6 +1665,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       const m = /^journal-([^.]+)\.(ndjson|state\.json)$/.exec(name)
       if (!m || [...journals.values()].some((j) => j.key === m[1])) continue
       const home = homeOfKey(m[1], [])
+      // A journal its home wrote before it became an alias: the boot folds it into its Walnut's (foldAliased).
+      if (!home && aliasJournal(m[1])) continue
       if (!home) { deps.log('warn', 'journal: a journal names no Walnut; kept as is', { file: name }); continue }
       journalOf(home)
     }
@@ -1857,6 +2020,10 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       try { return withBlobLock(() => putBlob(home, body)) } catch (err) { return isRefusal(err) ? err : unwritable(err) }
     }),
     homes: on(() => [...journals.keys()]),
+    /** `from` became an alias of `to`: the records its own file holds are `to`'s (foldHome). */
+    foldHome: on((from: string, to: string) => foldHome(from, to)),
+    /** The boot's fold of journals of homes that are aliases here. */
+    foldAliased: on(foldAliased),
     /** A configure named `home`: its journal is loaded, and a v1 file waiting for its Walnut is moved now. */
     adopt: on((home: string) => { journalOf(home); claimUnknown(home); retryMigrating(home) }),
     journalIdOf: on((home: string) => journalOf(home).journalId),
@@ -1914,13 +2081,19 @@ export function createJournalMigration(deps: JournalMigrationDeps) {
     try { if (deps.importLegacyLeaders) deps.importLegacyLeaders() } catch (err) {
       deps.log('warn', 'journal migration: leader records not copied', { error: (err as Error).message })
     }
+    // A journal a home wrote before it became an alias (a fold a crash cut short): its Walnut's now.
+    try {
+      const r = deps.journal.foldAliased()
+      if (r.files) deps.log('info', 'journal migration: journals of homes that became aliases folded', { ...r, dir: deps.dir })
+      took += r.moved
+    } catch (err) { deps.log('warn', 'journal migration: journals of aliased homes not folded', { error: (err as Error).message }) }
     try {
       const r = deps.journal.migrateV1(deps.legacyDirs)
       if (r.files || r.kept) deps.log(r.kept || r.unconverted ? 'warn' : 'info', 'journal migration: done', { ...r, dir: deps.dir, from: deps.legacyDirs })
-      took = r.records
+      took += r.records
     } catch (err) {
       deps.log('error', 'journal migration: failed; the v1 journals are kept as they are', { error: (err as Error).message })
-      took = 1 // it may have appended records before it failed
+      took += 1 // it may have appended records before it failed
     }
     // A file left part way counts too: its appended records are in the journal now.
     if (took > 0 && deps.recordsMigrated) {

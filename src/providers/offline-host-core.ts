@@ -50,6 +50,34 @@ import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget 
 export const OFFLINE_MAX_RECORDS = 10_000
 
 /**
+ * Every map the offline host keeps across calls, and what `foldHome` does with it when a home
+ * becomes another's alias (a declared move): `fold`, it is keyed by a home (or by `<home>\n...`)
+ * and foldHome moves it to the Walnut's home; else why it stays, keyed by nothing a home names.
+ * 2026-11-30: foldHome moved only the copy, and records journaled under the new home before its
+ * declared move reached the host sat where no drain names them. Ratchet:
+ * tests/providers/offline-host-fold-ratchet.test.ts reads the factory's maps from the source.
+ */
+export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: string }> = {
+  slices: { fold: 'the copy: to\'s when it is newer, under to\'s name' },
+  writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
+  journal: { fold: 'the journal store moves from\'s pending records, rows and settled copies into to\'s file (offline-journal-core.ts foldHome)' },
+  hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
+  fill: { fold: 'how full the journal came: peak is the larger, refusals add up' },
+  leaderOffsets: { fold: 'the leader\'s clock offset: to\'s own kept, else from\'s' },
+  noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
+  noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
+  onlineClaims: { fold: 'keyed <home>\\n<message id>: moved under to' },
+  peerInFlight: { fold: 'keyed <home>\\n<op id>: moved under to (dropInFlight follows it)' },
+  humanInFlight: { fold: 'keyed <home>\\n<sid>\\n<message id>: moved under to (dropInFlight follows it)' },
+  writes: { stays: 'the write budget, keyed by the calling session' },
+  handingOver: { stays: 'rows a drain handed out, keyed by request id' },
+  routingTold: { stays: 'keyed by session id' },
+  routedMids: { stays: 'keyed by message id' },
+  peerSends: { stays: 'the peer throttle, keyed by the sending session' },
+  peerDups: { stays: 'keyed by sender, target and text' },
+}
+
+/**
  * `aside`: an environment or lane session, which the server never picks as a message's address by name.
  * `noResume`: a session the server would never wake for a trigger (an error of its own making, another
  * agent's engine), so this host does not resume it either.
@@ -844,17 +872,69 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
-   * `from` became an alias of `to` (walnut-scope-core.ts adopt): the copy it sent first is
-   * `to`'s when it is newer, under `to`'s own name; `from` holds none from now on. Its file
-   * stays where it is (the boot load leaves it out), so nothing an older daemon reads moves.
+   * `from` became an alias of `to` (walnut-scope-core.ts declareMove): everything kept here
+   * under `from` is `to`'s now, since every later command names `to` (OFFLINE_HOST_STATE lists
+   * each map and what this does with it). The copy `from` sent is `to`'s when it is newer, under
+   * `to`'s own name; its file stays where it is (the boot load leaves it out), so nothing an
+   * older daemon reads moves. The records journaled under `from` before the declared move
+   * reached this host move into `to`'s journal (offline-journal-core.ts foldHome: crash-safe,
+   * each op id once), where `to`'s drain hands them to the server.
    */
-  function foldHome(from: string, to: string): void {
+  function foldHome(from: string, to: string): { moved: number; skipped: number; error?: string } {
+    if (!from || !to || from === to) return { moved: 0, skipped: 0 }
     const slice = slices.get(from)
-    if (!slice || from === to) return
-    slices.delete(from)
+    if (slice) {
+      slices.delete(from)
+      const mine = slices.get(to)
+      if (!mine || Number(slice.asOf ?? 0) >= Number(mine.asOf ?? 0)) configure({ ...slice, home: to })
+    }
     writtenAsOf.delete(from)
-    const mine = slices.get(to)
-    if (!mine || Number(slice.asOf ?? 0) >= Number(mine.asOf ?? 0)) configure({ ...slice, home: to })
+    const folded = journal.foldHome(from, to)
+    // Sessions started here for `from`: acked ones are known only to this overlay until the Mac's next copy lists them.
+    const started = hostStarted.get(from)
+    if (started) {
+      const m = hostStarted.get(to) ?? new Map<string, OfflineSliceSession>()
+      for (const [sid, row] of started) if (!m.has(sid)) m.set(sid, row)
+      hostStarted.set(to, m)
+      hostStarted.delete(from)
+    }
+    const f = fill.get(from)
+    if (f) {
+      const t = fillOf(to)
+      t.peak = Math.max(t.peak, f.peak, journal.size(to))
+      t.refused += f.refused
+      fill.delete(from)
+    }
+    // `to`'s own clock reading wins: it is the leader that acks `to`'s records.
+    const offset = leaderOffsets.get(from)
+    if (offset !== undefined && !leaderOffsets.has(to)) leaderOffsets.set(to, offset)
+    leaderOffsets.delete(from)
+    const waits = noteAwait.get(from)
+    if (waits) {
+      const m = noteAwait.get(to) ?? new Map<string, number>()
+      for (const [k, at] of waits) if (!m.has(k)) m.set(k, at)
+      noteAwait.set(to, m)
+      noteAwait.delete(from)
+    }
+    // A view built from records `to` did not hold yet.
+    noteViews.delete(from)
+    noteViews.delete(to)
+    // Keyed `<home>\n<id>`: the hand-off and the in-flight write of a message go on under `to`.
+    for (const map of [onlineClaims, peerInFlight, humanInFlight] as Array<Map<string, unknown>>) {
+      for (const [k, v] of [...map]) {
+        if (!k.startsWith(`${from}\n`)) continue
+        map.delete(k)
+        const moved = `${to}\n${k.slice(from.length + 1)}`
+        if (!map.has(moved)) map.set(moved, v)
+      }
+    }
+    if (folded.moved > 0) {
+      // A trigger pause or delete journaled under `from` holds now (triggerHolds reads `to`'s records).
+      if (deps.triggers) { try { deps.triggers.changed() } catch (err) { deps.log('warn', 'offline host: triggers did not follow a home fold', { error: (err as Error).message }) } }
+      // A server of `to` connected now drains what came in.
+      try { deps.onJournal?.(to) } catch { /* a notify failure never loses the record */ }
+    }
+    return folded
   }
 
   function hasHome(home: string | undefined): boolean {
@@ -2038,6 +2118,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // failed write) is left to the server, `needs_leader {why: 'server_delivers'}`.
 
   const peerInFlight = new Map<string, Promise<GatewayResult>>()
+  /** An in-flight write is done: its entry goes, under the key it was set with or the one a home fold moved it to. */
+  function dropInFlight(map: Map<string, Promise<GatewayResult>>, key: string, run: Promise<GatewayResult>): void {
+    if (map.get(key) === run) { map.delete(key); return }
+    for (const [k, v] of map) if (v === run) map.delete(k)
+  }
 
   // ── a same-host send handed over while the server answers, written once ──
   // The gateway hands it to this host's Walnut server (openOnline) and relays it to the server when
@@ -2133,7 +2218,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       }
       const run = followerPeer(home, req, opId).catch((err: Error) => fail('internal', `offline host error: ${err.message}`))
       peerInFlight.set(key, run)
-      try { return await run } finally { if (peerInFlight.get(key) === run) peerInFlight.delete(key) }
+      try { return await run } finally { dropInFlight(peerInFlight, key, run) }
     } catch (err) {
       deps.log('error', 'offline host: a follower\'s peer message failed', { home, error: (err as Error).message })
       return fail('internal', `offline host error: ${(err as Error).message}`)
@@ -3676,7 +3761,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!key) return await run
       const tracked = run.catch((err: Error) => fail('internal', `offline host error: ${err.message}`))
       humanInFlight.set(key, tracked)
-      try { return await run } finally { if (humanInFlight.get(key) === tracked) humanInFlight.delete(key) }
+      try { return await run } finally { dropInFlight(humanInFlight, key, tracked) }
     } catch (err) {
       deps.log('error', 'offline host: a person\'s message failed', { home, sid, error: (err as Error).message })
       return fail('internal', `offline host error: ${(err as Error).message}`)

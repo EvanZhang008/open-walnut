@@ -2503,6 +2503,7 @@ const hostJournal = createHostJournal({
   randomHex: (n) => crypto.randomBytes(n).toString('hex'),
   sha256: (body) => crypto.createHash('sha256').update(body).digest('hex'),
   keyOf: walnutScope.keyOf,
+  pathKeyOf: walnutScope.pathKeyOf,
   canonical: walnutScope.canonical,
   startTimeOf: (pid) => readStartTime(pid),
   isOwner: ownsDaemonDir,

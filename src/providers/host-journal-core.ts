@@ -31,6 +31,8 @@ export interface HostJournalDeps {
   randomHex: (bytes: number) => string
   sha256: (body: Uint8Array) => string
   keyOf: (home: string) => string
+  /** The key of the path itself, alias or not (walnutScope.pathKeyOf): a home's own journal from before it became an alias. */
+  pathKeyOf?: (home: string) => string
   canonical: (home: string) => string
   /** A process's start time token, so a reused pid never holds a lock. */
   startTimeOf: (pid: number) => string | null
@@ -60,6 +62,9 @@ export function createHostJournal(deps: HostJournalDeps) {
     now: deps.now,
     randomHex: deps.randomHex,
     keyOf: deps.keyOf,
+    // A home that became an alias: its own journal is folded into its Walnut's (foldHome, the boot's foldAliased).
+    ...(deps.pathKeyOf ? { pathKeyOf: deps.pathKeyOf } : {}),
+    canonicalHome: deps.canonical,
     sha256: deps.sha256,
     log: deps.log,
     startTimeOf: deps.startTimeOf,
