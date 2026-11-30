@@ -154,7 +154,7 @@ test('3 it could not be run there, so it runs here, and the row says why', async
   await experiment(page, true)
   const fake = await fakeRunsOn(page, 'mail-imap', STATES.fellBackCode())
   // Picking it again tries that machine once more; the receipt is the server's for a pick whose machine has not answered yet.
-  const again = placementReceipt('IMAP Mail', 'home-pc', { now: 'away', runsHere: false, own: true })
+  const again = placementReceipt('IMAP Mail', 'home-pc', { now: 'away', runsHere: false, own: true, strict: true })
   fake.onPut = () => ({ backend: again.words, backendMore: again.more })
   await openImap(page)
   const group = page.getByTestId('plugin-machine-mail-imap')

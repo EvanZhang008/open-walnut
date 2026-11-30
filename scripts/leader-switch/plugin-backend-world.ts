@@ -191,7 +191,7 @@ export async function activate(walnut) {
 export function writeRelayCode(home: string): void {
   const code = path.join(home, 'plugins', RELAY_ID)
   fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
-  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs' }, null, 2))
+  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', configSchema: { type: 'object', properties: { service_url: { type: 'string', title: 'Service URL' }, greeting: { type: 'string', title: 'Greeting' } } } }, null, 2))
   fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), RELAY_SERVER)
 }
 
