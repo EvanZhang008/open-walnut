@@ -58,13 +58,15 @@ function listOf(names: string[]): string {
  * dropped it was delivered (`droppedAt`, the leader's clock when that spec's send finished): a fresh
  * report that arrived later, from the replica program, whose applied list is there and does not hold
  * the plugin, and whose entry for it (a plugin the replica still reports) is not live. A replica that
- * sends no applied list (an older build) never confirms: it cannot have run a plugin placed by this rule.
+ * sends no applied list confirms only when it reports no entry for the plugin at all (a build or a start that
+ * runs no plugin backend): an entry of any state, a load still going on included, is not a stop.
  */
 export function stopConfirmed(view: (BackendHostView & { server?: { pluginBackends?: unknown; pluginBackendsApplied?: unknown } | null }) | undefined, pluginId: string, droppedAt: number | undefined, fresh: (view: BackendHostView) => boolean): boolean {
   if (!view || droppedAt === undefined || !fresh(view) || view.program !== 'replica') return false
   if (typeof view.lastReportAt !== 'number' || view.lastReportAt < droppedAt) return false
   const applied = view.server?.pluginBackendsApplied
-  if (Array.isArray(applied) && applied.includes(pluginId)) return false
   const entry = (view.server?.pluginBackends as Record<string, { state?: unknown } | undefined> | undefined)?.[pluginId]
+  if (!Array.isArray(applied)) return !entry
+  if (applied.includes(pluginId)) return false
   return !entry || entry.state !== 'live'
 }

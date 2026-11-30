@@ -93,7 +93,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     }
   })
 
-  it('IMAP Mail, which needs nothing, can be picked on either machine; a pick of a machine that never led says to sign in there', async () => {
+  it('IMAP Mail, which needs nothing, can be picked on either machine; a pick of a machine that never led asks for no sign-in before that machine runs it', async () => {
     await writeConfig({ on: true })
     const v = await view('mail-imap')
     for (const key of ['home-mac', 'home-pc']) expect(v.options.find((x) => x.key === key)?.enabled, key).toBe(true)
@@ -103,8 +103,9 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect((await api('PUT', '/api/plugin-runtime/mail-imap/jobs/run-on', { runOn: 'home-pc' })).status).toBe(200)
     const own = await view('mail-imap')
     expect(own.state).toBe('chosen')
-    expect(own.signIn).toMatchObject({ host: 'home-pc' })
-    expect(own.signIn?.words).toContain('Sign in on')
+    // Nothing to sign in to until home-pc runs it (no replica answers here): the row does not ask for a sign-in yet.
+    expect(own.signIn).toBeUndefined()
+    expect(JSON.stringify(own)).not.toContain('Sign in on')
     // The group moves together: mail follows the pick, so the two never run on different machines.
     expect((await view('mail')).state).toBe('chosen')
     // home-mac led before: its own handed-over sign-in is read there, so it says nothing to sign in.
@@ -191,7 +192,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
   it('a read past its 4 s deadline answers 503 and pins nothing; the next read answers again (L7)', async () => {
     await writeConfig({ on: true })
     const hosts = await import('../../src/core/plugins/plugins-on-hosts.js')
-    const slow = vi.spyOn(hosts, 'readFormerLeaderHost').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(null), 6_000)))
+    const slow = vi.spyOn(hosts, 'readFormerLeaderHosts').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([]), 6_000)))
     try {
       const at = Date.now()
       const res = await api('GET', '/api/plugin-runtime/calendar/runs-on')

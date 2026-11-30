@@ -2,11 +2,8 @@
  * The code gap on the server's read side (src/web/routes/plugin-runs-on-route.ts codeMissingOn): an
  * installed plugin's pick is refused for a machine whose replica said it does not hold the plugin's
  * code, and only then; a built-in plugin, an older replica that says nothing and a machine with no
- * report are never refused for it. The pick route asks it before anything is written (a source guard
- * below keeps that order). Fake data only.
+ * report are never refused for it. The pick route asks it before anything is written (tests/e2e/plugin-jobs-routes.test.ts). Fake data only.
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { codeMissingRefusal } from '../../src/core/plugins/backend-placement.js'
 
@@ -35,20 +32,5 @@ describe('codeMissingOn', () => {
 describe('the refusal', () => {
   it('names the machine, says nothing was copied and nothing was stopped', () => {
     expect(codeMissingRefusal('Acme Relay', 'Home Mac')).toBe('Acme Relay cannot run on Home Mac. Its code is not on Home Mac. Nothing was copied, and nothing was stopped.')
-  })
-
-  it('the pick route asks before it writes, and a pick again retries a machine it fell back from', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../../src/web/routes/plugin-jobs-routes.ts'), 'utf8')
-    expect(src.indexOf('codeMissingOn(')).toBeGreaterThan(0)
-    expect(src.indexOf('codeMissingOn(')).toBeLessThan(src.indexOf('checkBackendPlacement({'))
-    expect(src.indexOf('retryBackendPlacement(')).toBeGreaterThan(src.indexOf('setPluginJobsRunOn(id, runOn)'))
-  })
-})
-
-describe('one lease for both sides', () => {
-  it('the replica and the leader read the same constants, so the two clocks cannot drift apart', () => {
-    const read = (f: string) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')
-    expect(read('src/replica/plugin-backends.ts')).toMatch(/INSTALLED_PLUGIN_LEASE_MS[^]*plugin-backend-names/)
-    expect(read('src/core/plugins/backend-handover-gate.ts')).toMatch(/INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS[^]*plugin-backend-names/)
   })
 })

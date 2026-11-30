@@ -6,10 +6,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
-import { formerLeaderHost } from './plugins-on-hosts.js'
+import { formerLeaderHost, readFormerLeaderHost, readFormerLeaderHosts } from './plugins-on-hosts.js'
 import { backendPlaceOf, type BackendPlace } from './backend-placement.js'
 import { placePlugin, type PlacementHost } from './plugin-placement.js'
 import { withoutConfigKeys } from './credential-places.js'
+import { isSecretField, type PluginFieldSchema } from './plugin-config-schema.js'
 
 /** The parts of the config the placement reads. */
 export interface BackendPlacementConfig {
@@ -24,6 +25,8 @@ export interface BackendPlacementConfig {
 export interface Placeability {
   placeable: (pluginId: string) => boolean
   placeableOwn?: (pluginId: string) => boolean
+  /** A plugin the person installed is refused in `own` mode on a machine that keeps a handed-over home (every former leader). */
+  ownRefusedOn?: (pluginId: string, host: string) => boolean
 }
 
 export function backendExperimentOn(config: BackendPlacementConfig): boolean {
@@ -50,6 +53,7 @@ export function placesOf(config: BackendPlacementConfig, o: Placeability & { for
       experimentOn: true, formerLeader: former, runOn: config.plugin_jobs?.[id]?.run_on, enabled: config.plugins?.[id]?.enabled,
       placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}), automatic: o.automatic?.get(id) ?? null,
       ...(hosts ? { knownHost: (h: string) => Object.prototype.hasOwnProperty.call(hosts, h) } : {}),
+      ...(o.ownRefusedOn ? { ownRefused: (h: string) => o.ownRefusedOn!(id, h) } : {}),
     })
     if (place.host) out.set(id, place)
   }
@@ -128,7 +132,7 @@ export async function automaticBackendHosts(config: BackendPlacementConfig, form
 /** placedBackends with Automatic read first: what the runner, a host's spec and the boot hold use. */
 export async function readPlacedBackends(config: BackendPlacementConfig, o: Placeability & { formerLeader?: () => string | null; deps?: AutomaticDeps }): Promise<Map<string, string>> {
   if (!backendExperimentOn(config)) return new Map()
-  const former = (o.formerLeader ?? (() => formerLeaderHost()))()
+  const former = o.formerLeader ? o.formerLeader() : await readFormerLeaderHost()
   const automatic = await automaticBackendHosts(config, former, o.deps)
   return placedBackends(config, { ...o, formerLeader: () => former, automatic })
 }
@@ -158,10 +162,11 @@ export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & {
   const config = await getConfig() as BackendPlacementConfig
   const here: BackendWhere = { pluginId, placedOn: null, automatic: false, runsOn: '__local__' }
   if (!backendExperimentOn(config)) return here
-  const former = deps.formerLeader !== undefined ? deps.formerLeader : formerLeaderHost()
+  const former = deps.formerLeader !== undefined ? deps.formerLeader : await readFormerLeaderHost()
   const place = (await placesOf(config, {
     placeable: deps.placeable ?? ((id: string) => pluginBackendPlaceable(registry, id, 'home')),
     placeableOwn: deps.placeableOwn ?? ((id: string) => pluginBackendPlaceable(registry, id, 'own')),
+    ownRefusedOn: (await loaderPlaceability()).ownRefusedOn!,
     formerLeader: () => former, automatic: await automaticBackendHosts(config, former, deps),
   })).get(pluginId)
   if (!place?.host) return here
@@ -170,8 +175,9 @@ export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & {
 
 /** The placeability the loader answers for every plugin: on the machine that led before, and on any other. */
 export async function loaderPlaceability(): Promise<Placeability & { strict: (pluginId: string) => boolean }> {
-  const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js')])
+  const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }, keepers] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js'), readFormerLeaderHosts()])
   return {
+    ownRefusedOn: (id, host) => keepers.includes(host) && pluginBackendHandoverStrict(registry, id),
     placeable: (id) => pluginBackendPlaceable(registry, id, 'home'),
     placeableOwn: (id) => pluginBackendPlaceable(registry, id, 'own'),
     strict: (id) => pluginBackendHandoverStrict(registry, id),
@@ -187,7 +193,8 @@ export async function loaderPlaceability(): Promise<Placeability & { strict: (pl
 export async function pluginBackendsOnHost(hostKey: string, config: BackendPlacementConfig): Promise<{ home: string[]; own: string[] }> {
   if (!backendExperimentOn(config)) return { home: [], own: [] }
   const placeability = await loaderPlaceability()
-  const places = await placesOf(config, { ...placeability, formerLeader: () => formerLeaderHost(), automatic: await automaticBackendHosts(config, formerLeaderHost()) })
+  const former = await readFormerLeaderHost()
+  const places = await placesOf(config, { ...placeability, formerLeader: () => former, automatic: await automaticBackendHosts(config, former) })
   const { pluginBackendNamedOn } = await import('./backend-elsewhere.js')
   const pick = (mode: 'home' | 'own') => [...places].filter(([id, p]) => p.host === hostKey && p.mode === mode && (!placeability.strict(id) || pluginBackendNamedOn(id, hostKey))).map(([id]) => id).sort()
   return { home: pick('home'), own: pick('own') }
@@ -204,12 +211,37 @@ export async function pluginBackendsForHost(hostKey: string, config: BackendPlac
  * handed-over home gives only its credentials. `enabled` is left out (a plugin turned off is placed
  * nowhere), and so is every key that holds a credential (`credentialKeys`, dot paths): nothing secret is sent.
  */
-export function pluginBackendSettingsFor(ids: readonly string[], config: { plugins?: Record<string, unknown> }, credentialKeys: (pluginId: string) => readonly string[]): Record<string, Record<string, unknown>> {
+export function pluginBackendSettingsFor(
+  ids: readonly string[],
+  config: { plugins?: Record<string, unknown> },
+  credentialKeys: (pluginId: string) => readonly string[],
+  /** The settings schema of an installed plugin (`null`: it declares none), undefined for a built-in one. */
+  installedSchema?: (pluginId: string) => PluginFieldSchema | null | undefined,
+): Record<string, Record<string, unknown>> {
   const out: Record<string, Record<string, unknown>> = {}
   for (const id of ids) {
     const entry = config.plugins?.[id]
     const { enabled: _on, ...rest } = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}
-    out[id] = withoutConfigKeys(rest, credentialKeys(id))
+    const schema = installedSchema?.(id)
+    // A plugin the person installed names no credential place of its own that Walnut knows: only the keys its
+    // manifest declares, and none it marks secret or password (or names like a secret), ever leave; with no schema none do.
+    out[id] = schema === undefined ? withoutConfigKeys(rest, credentialKeys(id)) : declaredPlainSettings(rest, schema)
+  }
+  return out
+}
+
+/** The values of `value` whose key `schema` declares and does not mark secret: nothing else (isSecretField is the one rule). */
+export function declaredPlainSettings(value: Record<string, unknown>, schema: PluginFieldSchema | null): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const props = schema?.properties
+  if (!props) return out
+  for (const [key, v] of Object.entries(value)) {
+    const field = props[key]
+    if (!field || isSecretField(key, field)) continue
+    if (field.properties && v && typeof v === 'object' && !Array.isArray(v)) {
+      const inner = declaredPlainSettings(v as Record<string, unknown>, field)
+      if (Object.keys(inner).length) out[key] = inner
+    } else out[key] = v
   }
   return out
 }

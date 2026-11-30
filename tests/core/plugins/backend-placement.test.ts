@@ -8,11 +8,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsOwnPlacedOn, backendsPlacedOn, checkBackendPlacement, placementModeOn, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
+  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendPlaceOf, backendsOwnPlacedOn, backendsPlacedOn, checkBackendPlacement, placementModeOn, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
 import { hostMisfit } from '../../../src/core/plugins/backend-fit.js'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-places.js'
+import { declaredPlainSettings, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-places.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 
 /** Each runner keeps its durable record in a home of its own. */
@@ -111,8 +111,8 @@ describe('what a host\'s spec names', () => {
     // A pick of a machine that is no longer one of Walnut's places nothing: the leader runs it again.
     expect(backendsOwnPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable, knownHost: () => false })).toEqual([])
     expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, together: ['IMAP Mail'] })).toEqual({
-      words: 'Saved. Waiting for Dev box, which is not answering; until then it runs here. Sign in on Dev box.',
-      more: 'Mail runs on Dev box with Dev box\'s own sign-in, which starts empty: nothing is copied there. Sign in on Dev box; if it moves back here, it uses this machine\'s own sign-in. It moves with IMAP Mail, which it needs.',
+      words: 'Saved. Waiting for Dev box, which is not answering; until then it runs here.',
+      more: 'Mail runs on Dev box with Dev box\'s own sign-in, which starts empty until you sign in there: nothing is copied. If it moves back here, it uses this machine\'s own sign-in. It moves with IMAP Mail, which it needs.',
     })
   })
 
@@ -360,5 +360,58 @@ describe('one runner: the leader runs it until the host reports it live there', 
     fail = false
     await runner.look()
     expect(runner.elsewhere('jira')).not.toBeNull()
+  })
+})
+
+describe('review 2026-11-30: what an installed plugin is sent, where it may go, and the words', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      site: { type: 'string' },
+      api_key: { type: 'string' },
+      pass: { type: 'string', format: 'password' },
+      nested: { type: 'object', properties: { label: { type: 'string' }, client_secret: { type: 'string' } } },
+    },
+  } as never
+
+  it('finding 6: an installed plugin is sent only the keys its schema declares and does not mark secret; none without a schema', () => {
+    const config = { plugins: { 'acme-relay': { enabled: true, site: 'acme.example.test', api_key: 'not-sent', pass: 'not-sent', undeclared: 'not-sent', nested: { label: 'x', client_secret: 'not-sent' } } } }
+    const sent = (installedSchema: (id: string) => never | null | undefined) => pluginBackendSettingsFor(['acme-relay'], config, () => [], installedSchema)
+    expect(sent(() => schema)).toEqual({ 'acme-relay': { site: 'acme.example.test', nested: { label: 'x' } } })
+    expect(sent(() => null)).toEqual({ 'acme-relay': {} })
+    // A built-in plugin (no installed schema) keeps its own credential-key rule.
+    expect(pluginBackendSettingsFor(['jira'], { plugins: { jira: { site: 's', api_token: 'not-sent' } } }, () => ['api_token'], () => undefined)).toEqual({ jira: { site: 's' } })
+    expect(declaredPlainSettings({ api_key: 'a', site: 'b' }, schema)).toEqual({ site: 'b' })
+    // What was sent is a copy of plain values: nothing secret is anywhere in it.
+    expect(JSON.stringify(sent(() => schema))).not.toContain('not-sent')
+  })
+
+  it('finding 8: an installed plugin is not placed on a machine that kept a handed-over home, newest or older', () => {
+    const base = { experimentOn: true, formerLeader: 'newest', runOn: 'older', placeable: true, placeableOwn: true }
+    expect(backendPlaceOf('acme-relay', base)).toMatchObject({ host: 'older', mode: 'own' })
+    expect(backendPlaceOf('acme-relay', { ...base, ownRefused: (h: string) => ['newest', 'older'].includes(h) }).host).toBeNull()
+    expect(backendPlaceOf('acme-relay', { ...base, runOn: 'never-led', ownRefused: (h: string) => ['newest', 'older'].includes(h) })).toMatchObject({ host: 'never-led', mode: 'own' })
+    const runOn = { 'acme-relay': { run_on: 'older' } }
+    const o = { experimentOn: true, formerLeader: 'newest', runOn, placeable: () => false, placeableOwn: () => true }
+    expect(backendsOwnPlacedOn('older', o)).toEqual(['acme-relay'])
+    expect(backendsOwnPlacedOn('older', { ...o, ownRefusedOn: (_id: string, h: string) => h === 'older' })).toEqual([])
+  })
+
+  it('finding 10: an installed plugin never "runs here until then": it stops here first, then starts there', () => {
+    const r = placementReceipt('Acme Relay', 'Dev box', { now: 'away', runsHere: true, own: true, strict: true })
+    expect(r.words).toBe('Saved. Acme Relay stops here first, then starts on Dev box once it answers.')
+    expect(JSON.stringify(r)).not.toContain('until then')
+    expect(placementReceipt('Acme Relay', 'Dev box', { now: 'starting', runsHere: true, own: true, strict: true }).words).toBe('Saved. Acme Relay stops here first, then starts on Dev box.')
+  })
+
+  it('finding 11: a machine that never led is told its own sign-in, never "the machine that led before the switch"', () => {
+    const own = leaderRunsBackend('acme-relay', 'dev-box', { phase: 'running', program: 'replica', lastReportAt: Date.now(), server: { pluginBackends: { 'acme-relay': { state: 'live', own: true } } } } as BackendHostView)
+    expect(own.runs).toBe(false)
+    expect(own.why).toBe("Its backend runs on dev-box, with that machine's own sign-in.")
+    const home = leaderRunsBackend('acme-relay', 'oldmac', { phase: 'running', program: 'replica', lastReportAt: Date.now(), server: { pluginBackends: { 'acme-relay': { state: 'live' } } } } as BackendHostView)
+    expect(home.why).toContain('the machine that led before the switch')
+    // The row before it signs in on a machine of its own, and the words after, ask nothing while it does not run there.
+    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true }).words).not.toContain('Sign in')
+    expect(placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true }).words).toContain('Sign in on Dev box')
   })
 })

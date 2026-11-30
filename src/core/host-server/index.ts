@@ -245,12 +245,13 @@ export function getHostServerManager(): HostServerManager | null {
       // Their settings come from here, with no credential among them (the old home gives those of the
       // machine that led before; any other machine signs in on its own).
       const { credentialConfigKeys } = await import('../plugins/credential-places.js')
+      const { installedPluginSettingsSchema } = await import('../integration-loader.js')
       return {
         ...settings,
         ...asks,
         ...(backends.length ? { pluginBackends: backends } : {}),
         ...(own.length ? { pluginBackendsOwn: own } : {}),
-        pluginBackendSettings: runner.pluginBackendSettingsFor([...backends, ...own], config, credentialConfigKeys),
+        pluginBackendSettings: runner.pluginBackendSettingsFor([...backends, ...own], config, credentialConfigKeys, (id) => installedPluginSettingsSchema(registry, id)),
       }
     },
     label: async (hostKey) => {

@@ -26,17 +26,26 @@ export interface PluginOnHosts {
  * or null: a plugin the new leader cannot run belongs there first.
  */
 export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
+  return formerLeaderHosts(home)[0] ?? null
+}
+
+/**
+ * Every machine that led before a switch into this home, newest first: each keeps the home that was handed
+ * over when Walnut moved off it (the sign-ins of every account), so code a person installed is refused on
+ * all of them, not only the newest (backend-places.ts, runs-on-view.ts).
+ */
+export function formerLeaderHosts(home: string = WALNUT_HOME): string[] {
   const dir = path.join(home, 'local', 'leader-switch')
   try {
-    return newestFormerLeader(fs.readdirSync(dir).filter(isFactsFile).map((f) => {
+    return formerLeadersOf(fs.readdirSync(dir).filter(isFactsFile).map((f) => {
       const file = path.join(dir, f)
       return { text: fs.readFileSync(file, 'utf8'), mtime: () => fs.statSync(file).mtimeMs }
     }))
-  } catch { return null /* no switch here */ }
+  } catch { return [] /* no switch here */ }
 }
 
-/** formerLeaderHost, read without blocking the event loop (a page's read: plugin-runs-on-route.ts). */
-export async function readFormerLeaderHost(home: string = WALNUT_HOME): Promise<string | null> {
+/** formerLeaderHosts, read without blocking the event loop (a page's read, the runner's looks). */
+export async function readFormerLeaderHosts(home: string = WALNUT_HOME): Promise<string[]> {
   const dir = path.join(home, 'local', 'leader-switch')
   try {
     const files = (await fs.promises.readdir(dir)).filter(isFactsFile).map((f) => path.join(dir, f))
@@ -44,15 +53,20 @@ export async function readFormerLeaderHost(home: string = WALNUT_HOME): Promise<
       const [text, stat] = await Promise.all([fs.promises.readFile(file, 'utf8'), fs.promises.stat(file)])
       return { text, mtime: () => stat.mtimeMs }
     }))
-    return newestFormerLeader(read)
-  } catch { return null /* no switch here */ }
+    return formerLeadersOf(read)
+  } catch { return [] /* no switch here */ }
+}
+
+/** formerLeaderHost, read without blocking the event loop (a page's read: plugin-runs-on-route.ts). */
+export async function readFormerLeaderHost(home: string = WALNUT_HOME): Promise<string | null> {
+  return (await readFormerLeaderHosts(home))[0] ?? null
 }
 
 const isFactsFile = (f: string) => /^machine-facts-.+\.json$/.test(f)
 
-/** The newest finished switch's machine, from its records (a bad record ends the read there, as it always did). */
-function newestFormerLeader(records: { text: string; mtime: () => number }[]): string | null {
-  let best: { at: number; host: string } | null = null
+/** The finished switches' machines, newest first, from their records (a bad record ends the read there, as it always did). */
+function formerLeadersOf(records: { text: string; mtime: () => number }[]): string[] {
+  const found: { at: number; host: string }[] = []
   try { for (const r of records) {
     const rec = JSON.parse(r.text) as { done?: boolean; oldMachine?: unknown; oldHost?: unknown; at?: unknown }
     if (!rec.done || typeof rec.oldMachine !== 'string') continue
@@ -61,9 +75,10 @@ function newestFormerLeader(records: { text: string; mtime: () => number }[]): s
     // The step's own time; an older record has none, and its file's time stands in.
     const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
     const at = Number.isFinite(stamped) ? stamped : r.mtime()
-    if (!best || at > best.at) best = { at, host }
+    found.push({ at, host })
   } } catch { /* a record that cannot be read */ }
-  return best?.host ?? null
+  found.sort((x, y) => y.at - x.at)
+  return [...new Set(found.map((f) => f.host))]
 }
 
 /** The machines as the last fleet read saw them (none read yet: this machine alone, its tags unknown). */

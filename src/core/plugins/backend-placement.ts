@@ -58,6 +58,8 @@ export interface PluginBackendReport {
   wroteSecret?: true
   /** It signs in on that machine alone (`own` mode): no handed-over copy exists anywhere. */
   own?: true
+  /** (`own` mode) something was written there as its own sign-in: no sign-in is missing there any more. */
+  signedIn?: true
   /** It does not run there for a reason that does not pass by itself (its code is not there, it did not load). */
   blocked?: true
   /** When it was loaded there (live only): the leader forwards its tools again after a new load. */
@@ -105,7 +107,7 @@ export function signInOnWords(host: string): string {
 
 /** The sentence under it: nothing was copied there, so the plugin starts with no sign-in on that machine. */
 export function ownSignInWords(host: string, pluginName = 'it'): string {
-  return `${pluginName} runs on ${host} with ${host}'s own sign-in, which starts empty: nothing is copied there. Sign in on ${host}; if it moves back here, it uses this machine's own sign-in.`
+  return `${pluginName} runs on ${host} with ${host}'s own sign-in, which starts empty until you sign in there: nothing is copied. If it moves back here, it uses this machine's own sign-in.`
 }
 
 /*
@@ -169,11 +171,13 @@ export type PlacedNow = 'running' | 'starting' | 'away'
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
  * turn it off. The detail is what a sign-in there does.
  */
-export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; together?: readonly string[] }): BackendReceipt {
+export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; together?: readonly string[] }): BackendReceipt {
   // Here meanwhile only where this machine does its work (runs-on-view.ts facts); else it waits. Not
   // known (the facts were not read in time: 2026-11-30 review, blocker 3): only that it is saved, and
   // the row under it says where it runs once read.
+  // A plugin whose sends nothing counts is never run on two machines: stopped here first, never run here meanwhile.
   const where = o.now === 'running' ? `${pluginName} runs on ${host}.`
+    : o.strict ? (o.now === 'starting' ? `${pluginName} stops here first, then starts on ${host}.` : `${pluginName} stops here first, then starts on ${host} once it answers.`)
     : o.runsHere === null ? ''
     : o.runsHere
       ? o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; until then it runs here.` : `Waiting for ${host}, which is not answering; until then it runs here.`
@@ -182,7 +186,8 @@ export function placementReceipt(pluginName: string, host: string, o: { now: Pla
   const off = o.automatic === 'this-machine' ? ` To keep it off ${host}, turn ${pluginName} off.` : ''
   // On a machine that never led: its sign-in is that machine's own and starts empty (the person signs in there).
   const together = o.together?.length ? ` It moves with ${listOf(o.together)}, which it needs.` : ''
-  if (o.own) return { words: `${where ? `${saved} ${where}` : saved} ${signInOnWords(host)}.`, more: `${ownSignInWords(host, pluginName)}${together}` }
+  // On a machine that never led, a sign-in there is asked for only once it runs the plugin there: until then there is nothing to sign in to.
+  if (o.own) return { words: `${where ? `${saved} ${where}` : saved}${o.now === 'running' ? ` ${signInOnWords(host)}.` : ''}`, more: `${ownSignInWords(host, pluginName)}${together}` }
   return { words: where ? `${saved} ${where}` : saved, more: `${placedSignInWords(host, pluginName)}${off}${together}` }
 }
 
@@ -232,13 +237,15 @@ export function backendPlaceOf(pluginId: string, o: {
   automatic?: string | null
   /** Whether a machine other than the one that led before is one of Walnut's now (absent: every pick counts). */
   knownHost?: (host: string) => boolean
+  /** Whether `host` may not run it in `own` mode: a plugin the person installed on a machine that keeps a handed-over home (any former leader). */
+  ownRefused?: (host: string) => boolean
 }): BackendPlace {
   const former = o.formerLeader && !isLeaderHost(o.formerLeader) ? o.formerLeader : null
   if (!o.experimentOn || pluginId === 'local' || o.enabled === false) return NOT_PLACED
   const on = typeof o.runOn === 'string' ? o.runOn.trim() : ''
   if (on && on !== LEADER_HOST) {
     if (former && on === former) return o.placeable ? { host: former, automatic: false, mode: 'home' } : NOT_PLACED
-    return (o.placeableOwn ?? o.placeable) && (!o.knownHost || o.knownHost(on)) ? { host: on, automatic: false, mode: 'own' } : NOT_PLACED
+    return (o.placeableOwn ?? o.placeable) && (!o.knownHost || o.knownHost(on)) && !o.ownRefused?.(on) ? { host: on, automatic: false, mode: 'own' } : NOT_PLACED
   }
   return o.placeable && former && o.automatic === former ? { host: former, automatic: true, mode: 'home' } : NOT_PLACED
 }
@@ -254,6 +261,7 @@ function placedIdsOn(hostKey: string, mode: 'home' | 'own', o: {
   placeableOwn?: (pluginId: string) => boolean
   automatic?: ReadonlyMap<string, string>
   knownHost?: (host: string) => boolean
+  ownRefusedOn?: (pluginId: string, host: string) => boolean
 }): string[] {
   if (!o.experimentOn || isLeaderHost(hostKey)) return []
   const ids: string[] = []
@@ -262,6 +270,7 @@ function placedIdsOn(hostKey: string, mode: 'home' | 'own', o: {
       experimentOn: true, formerLeader: o.formerLeader, runOn: o.runOn?.[id]?.run_on, enabled: o.plugins?.[id]?.enabled,
       placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}),
       automatic: o.automatic?.get(id) ?? null, ...(o.knownHost ? { knownHost: o.knownHost } : {}),
+      ...(o.ownRefusedOn ? { ownRefused: (h: string) => o.ownRefusedOn!(id, h) } : {}),
     })
     if (place.host === hostKey && place.mode === mode) ids.push(id)
   }
@@ -359,5 +368,7 @@ export function leaderRunsBackend(pluginId: string, placedOn: string | null, vie
   const report = reports && typeof reports === 'object' && !Array.isArray(reports) ? (reports as Record<string, PluginBackendReport | undefined>)[pluginId] : undefined
   if (!report) return { runs: true, why: `${placedOn} does not report it` }
   if (report.state !== 'live') return { runs: true, why: `${placedOn} does not run it${report.why ? `: ${report.why}` : ''}` }
+  // On a machine that never led its sign-in is its own (the hold of a changed sign-in never applies); on the one that led, the handed-over copy.
+  if (report.own) return { runs: false, why: `Its backend runs on ${placedOn}, with that machine's own sign-in.` }
   return { runs: false, why: `Its backend runs on ${placedOn}, the machine that led before the switch. ${placedSignInWords(placedOn)}` }
 }

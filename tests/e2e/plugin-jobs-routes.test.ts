@@ -203,6 +203,47 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Review (11-30, finding 16): the pick route asks for the code gap before anything is written, proved on the route itself.
+  it('a pick of a machine whose replica does not hold the plugin\'s code is refused and writes nothing', async () => {
+    const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+    const route = await import('../../src/web/routes/plugin-runs-on-route.js')
+    const gone = vi.spyOn(route, 'codeMissingOn').mockResolvedValue(true)
+    try {
+      const refused = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(refused.status).toBe(400)
+      expect(refused.data.error).toBe('Mail cannot run on Dev box. Its code is not on Dev box. Nothing was copied, and nothing was stopped.')
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on')
+      gone.mockResolvedValue(false)
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+    } finally {
+      gone.mockRestore()
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
+    }
+  });
+
+  // Review (11-30, finding 9): a group moves back whole, so a plugin of the group whose sign-in changed on the other machine holds the move.
+  it('moving a group back is refused when any plugin of the group wrote its sign-in on that machine', async () => {
+    const hosts = 'hosts:\n  oldmac:\n    hostname: oldmac.example.test\n'
+    const facts = path.join(WALNUT_HOME, 'local', 'leader-switch', 'machine-facts-sw-1.json')
+    await fs.mkdir(path.dirname(facts), { recursive: true })
+    await fs.writeFile(facts, JSON.stringify({ done: true, oldMachine: 'old-machine-id', oldHost: 'oldmac', at: '2026-11-29T00:00:00Z' }))
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+    const record = await import('../../src/core/plugins/backend-record.js')
+    try {
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'oldmac' })).status).toBe(200)
+      record.noteBackendWroteSecret('mail-imap', 'oldmac')
+      const back = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })
+      expect(back.status).toBe(400)
+      expect(back.data.error).toMatch(/^(IMAP Mail|mail-imap) cannot move back to this machine yet: its sign-in changed on oldmac/)
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).toContain('run_on: oldmac')
+    } finally {
+      await fs.rm(record.backendRecordFile(), { force: true })
+      record._forgetBackendRecordForTesting()
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
+    }
+  });
+
   it('an id that is not a plugin id is refused', async () => {
     const res = await api('GET', '/api/plugin-runtime/..%2Fx/jobs');
     expect(res.status).toBe(400);

@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import { codeOf, spanFrom } from '../leader/switch/clock-scan.js'
 import { OUTWARD_DOORS } from '../../../src/core/leader/switch/doors.js'
 import { SYNC_METHOD_DOORS } from '../../../src/core/private-tasks/sync-guard.js'
@@ -167,6 +168,33 @@ describe('which built-in plugins may run on another machine (placed-sends.ts)', 
       expect(found.length, `${file}: ${call} is no longer found: update this ratchet`).toBeGreaterThan(0)
       for (const m of found) expect(inside(m.index!, spans), `${file}: ${m[0]} outside ${around}`).toBe(true)
     }
+  })
+
+  // Review 2026-11-30 (finding 16): the sites above are pinned by name, so a NEW provider method that writes (a flag, a draft)
+  // would pass unseen. Every method a mail provider offers is classified here: a new one fails until it is read or counted.
+  it('every method of a mail provider is classified as a read or as a counted write', () => {
+    const READS = new Set([
+      'watch', 'listUnread', 'unreadIds', 'inviteDetails', 'getAttachment', 'listAccounts', 'accountCapabilities', 'fetchListHeaders',
+      'categoryHints', 'search', 'listMailboxes', 'poll', 'health', 'getBody', 'getEnvelopes', 'removeAccount',
+    ])
+    const WRITES = new Set(['markRead', 'markReadMany', 'respondToInvite', 'moveMany', 'archiveMany', 'send'])
+    // Offered by the type but called nowhere: a first call must be pinned above, so it fails until it is moved to WRITES.
+    const UNCALLED_WRITES = ['setFlag', 'saveDraft']
+    const source = ts.createSourceFile('types.ts', fs.readFileSync(path.join(SRC, 'integrations/mail/types.ts'), 'utf8'), ts.ScriptTarget.Latest, true)
+    const names: string[] = []
+    source.forEachChild((n) => {
+      if (ts.isInterfaceDeclaration(n) && n.name.text === 'MailProviderSpec') {
+        for (const m of n.members) if ((ts.isMethodSignature(m) || ts.isPropertySignature(m)) && ts.isIdentifier(m.name) && (ts.isMethodSignature(m) || (m.type && ts.isFunctionTypeNode(m.type)))) names.push(m.name.text)
+      }
+    })
+    expect(names.length, 'MailProviderSpec has no methods found: update this ratchet').toBeGreaterThan(8)
+    for (const name of UNCALLED_WRITES) {
+      for (const f of fs.readdirSync(path.join(SRC, 'integrations/mail'), { recursive: true }).map(String).filter((x) => x.endsWith('.ts'))) {
+        expect(code(`integrations/mail/${f}`), `${f} calls ${name}: pin it inside a counted send and move it to WRITES`).not.toMatch(new RegExp(`\\.${name}\\?*\\.?\\(`))
+      }
+    }
+    const unclassified = names.filter((name) => !(READS.has(name) || WRITES.has(name) || UNCALLED_WRITES.includes(name)))
+    expect(unclassified, 'new MailProviderSpec methods: classify each as a read or as a counted write (and pin its call sites above)').toEqual([])
   })
 
   it('the local plugin, which writes to no account, reaches nothing: its sync is all no-ops', () => {

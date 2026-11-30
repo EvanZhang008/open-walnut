@@ -88,7 +88,7 @@ describe('the Runs on row', () => {
     const jira = { ...imap, id: 'jira', name: 'Jira' }
     const v = runsOnView(input({ plugin: jira, placedOn: null, automaticOn: null, ownRefusal: 'jira keeps its sign-in (auth.token) in its settings' }))
     expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Jira here if Walnut moves' })
-    expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: Jira runs only where Walnut runs in this version' })
+    expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: Jira cannot run there: jira keeps its sign-in (auth.token) in its settings' })
   })
 
   it('1e: nothing places it yet and Home Mac can run it: choose it, in the warning tone', () => {
@@ -134,7 +134,7 @@ describe('the Runs on row', () => {
     const v = runsOnView(input({ plugin: acme, strict: true, placedOn: null, automaticOn: null }))
     expect(option(v, 'home-pc').detail).toBe('Windows. Keeps Acme Relay here if Walnut moves. Stops on its machine first')
     expect(runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, hosts: [cloudBox, homeMac, homePc] })).help.text)
-      .toBe('Runs on home-pc, as you chose. It stays there if Walnut moves. Sign in on home-pc. It stops on one machine before it starts on the other.')
+      .toBe('Runs on home-pc, as you chose. It stays there if Walnut moves. Sign in on home-pc. It stops on one machine before it starts on the other. Set any password or key it needs on home-pc: none is sent there.')
   })
 
   it('Walnut\'s own machine that has not said its system: the row and Automatic say the same', () => {
@@ -283,6 +283,54 @@ describe('the Runs on row', () => {
         expect(v.help.tone).toBe('warning')
         expect(v.away).toBeNull()
       }
+    })
+  })
+
+  // Review 2026-11-30: the words are true in every state.
+  describe('words true in every state (review findings 8, 10, 11, 12, 16)', () => {
+    const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
+    const own = (over: Partial<RunsOnInput> = {}) => runsOnView(input({ formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, ...over }))
+
+    it('"Sign in on H" only while H runs it and has no sign-in', () => {
+      expect(own({ liveThere: false }).signIn).toBeUndefined()
+      expect(own({ liveThere: true })).toMatchObject({ signIn: { host: 'home-pc', words: 'Sign in on home-pc' } })
+      expect(own({ liveThere: true, ownSignedIn: true }).signIn).toBeUndefined()
+      expect(own({ liveThere: false }).help.text).not.toContain('Sign in')
+    })
+
+    it('"starts empty" is said only with the sign-in line, that is before the first sign-in', () => {
+      expect(own({ liveThere: true }).signIn!.more).toContain('starts empty')
+      expect(JSON.stringify(own({ liveThere: true, ownSignedIn: true }))).not.toContain('starts empty')
+    })
+
+    it('an installed plugin is refused on every machine that kept a handed-over home, not only the newest', () => {
+      const refusal = 'it is a plugin you installed: its code could write into the home that machine kept'
+      const v = runsOnView(input({ plugin: acme, strict: true, formerLeader: 'home-mac', homeKeepers: ['home-mac', 'home-pc'], placedOn: null, automaticOn: null, refusal, ownRefusal: null }))
+      expect(option(v, 'home-mac').enabled).toBe(false)
+      expect(option(v, 'home-pc')).toMatchObject({ enabled: false })
+      // A machine that never led stays pickable; the reader without the list (an older route) keeps the old rule.
+      const never = { ...homePc, key: 'dev-box', label: 'Dev box' }
+      expect(option(runsOnView(input({ plugin: acme, strict: true, hosts: [cloudBox, homeMac, homePc, never], homeKeepers: ['home-mac', 'home-pc'], refusal, ownRefusal: null, placedOn: null, automaticOn: null })), 'dev-box').enabled).toBe(true)
+    })
+
+    it('a plugin that cannot sign in on a machine of its own says why there, not the version\'s words', () => {
+      const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, placedOn: null, automaticOn: null, ownRefusal: 'jira keeps its sign-in (auth.token) in its settings.' }))
+      expect(option(v, 'home-pc').detail).toBe('Windows: Jira cannot run there: jira keeps its sign-in (auth.token) in its settings')
+      expect(option(v, 'home-mac').detail).not.toContain('cannot run there')
+    })
+
+    it('a fallback is said to run here only when it does, else once the other machine confirms its stop', () => {
+      const fell = { host: 'home-mac', why: 'Home Mac did not answer for 2 minutes' }
+      const mid = { chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, fellBack: fell }
+      expect(runsOnView(input({ ...mid, runsHereNow: true })).help.text).toMatch(/but it runs here: /)
+      const waiting = runsOnView(input({ plugin: acme, strict: true, ...mid, runsHereNow: false })).help.text
+      expect(waiting).toContain('but it runs here once Home Mac confirms it stopped there: Home Mac did not answer for 2 minutes')
+    })
+
+    it('an installed plugin on a machine that never led says its passwords are set there and none is sent', () => {
+      const v = runsOnView(input({ plugin: acme, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true, ownSignedIn: true, hosts: [cloudBox, homeMac, homePc] }))
+      expect(v.help.text).toContain('Set any password or key it needs on home-pc: none is sent there.')
+      expect(own({ liveThere: true }).help.text).not.toContain('none is sent there')
     })
   })
 

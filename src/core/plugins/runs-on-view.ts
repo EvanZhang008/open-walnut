@@ -50,6 +50,10 @@ export interface RunsOnInput {
   ownRefusal?: string | null
   /** Its backend is placed on a machine other than the one that led before: it signs in on that machine alone. */
   placedOwn?: boolean
+  /** (`placedOwn`) the machine's report says a sign-in was made there: nothing is left to sign in. */
+  ownSignedIn?: boolean
+  /** The machines that kept a handed-over home when Walnut moved off them (every former leader): a plugin the person installed is refused on each. */
+  homeKeepers?: readonly string[]
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
   strict?: boolean
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
@@ -206,7 +210,11 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const placesBackend = input.experimentOn && input.movesBackend
   // The write's own rule (plugin-jobs-routes.ts backendPlacement) for a machine other than this one:
   // the machine that led before holds the plugin's sign-in; any other starts with none.
-  const refusalFor = (key: string) => (key === input.formerLeader ? input.refusal : input.ownRefusal === undefined ? input.refusal : input.ownRefusal)
+  const refusalFor = (key: string) => (key === input.formerLeader || (input.strict && input.homeKeepers?.includes(key)) ? input.refusal : input.ownRefusal === undefined ? input.refusal : input.ownRefusal)
+  // Why it cannot go to `key`: the machine's own reason where it signs in on its own (a plugin that keeps its sign-in in
+  // its settings cannot sign in there; it can still run where Walnut ran before), the version's words otherwise.
+  const ownReason = (key: string): string | null => (key !== input.formerLeader && !(input.strict && input.homeKeepers?.includes(key)) && input.ownRefusal ? input.ownRefusal.replace(/\.$/, '') : null)
+  const refusedWords = (key: string): string => { const why = ownReason(key); return why ? `${name} cannot run there: ${why}` : `${name} runs only where Walnut runs in this version` }
   const codeGone = (key: string) => placesBackend && !!input.codeMissing?.includes(key)
   const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key))
 
@@ -221,7 +229,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const fitting = remote.filter((h) => fits(h))
 
   // Placed on a machine that never held its sign-in: it signs in there alone (nothing is copied).
-  const ownedHere = (host: string | null): string | null => (placesBackend && input.placedOwn && host && host !== RUNS_ON_LOCAL && host === input.placedOn ? host : null)
+  // "Sign in on H" is said only while H runs it and has no sign-in yet: before it runs there nothing can be signed in to, and after a sign-in nothing is missing.
+  const ownedHere = (host: string | null): string | null => (placesBackend && input.placedOwn && input.liveThere && !input.ownSignedIn && host && host !== RUNS_ON_LOCAL && host === input.placedOn ? host : null)
 
   let state: RunsOnState
   let help: string
@@ -238,7 +247,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
           : codeGone(chosen) ? `but its code is not on ${labelOf(chosen)}`
-            : placesBackend && refusalFor(chosen) ? `but ${name} runs only where Walnut runs in this version`
+            : placesBackend && refusalFor(chosen) ? `but ${refusedWords(chosen).replace(/^./, (c) => c.toLowerCase())}`
             : `but ${name} cannot run there`
       help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
@@ -294,8 +303,14 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
   if (fellBack && (state === 'chosen' || state === 'automatic')) {
-    help = `Set to run on ${labelOf(fellBack.host)}, but it runs here: ${fellBack.why.replace(/\.$/, '')}. Pick it again to try ${labelOf(fellBack.host)} once more.`
+    // A plugin whose sends nothing counts is not run here until that machine confirms it stopped there: say which.
+    const where = input.runsHereNow ? 'it runs here' : `it runs here once ${labelOf(fellBack.host)} confirms it stopped there`
+    help = `Set to run on ${labelOf(fellBack.host)}, but ${where}: ${fellBack.why.replace(/\.$/, '')}. Pick it again to try ${labelOf(fellBack.host)} once more.`
     tone = 'warning'
+  }
+  // A plugin the person installed on a machine that never led: no password or key is sent there, the person sets it on that machine.
+  if (placesBackend && input.strict && input.placedOwn && placedElsewhere && !away && !fellBack && (state === 'chosen' || state === 'automatic')) {
+    help = `${help.replace(/\s*$/, '')} Set any password or key it needs on ${labelOf(placedElsewhere)}: none is sent there.`
   }
 
   // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
@@ -355,7 +370,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
-    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${name} runs only where Walnut runs in this version`
+    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${refusedWords(h.key)}`
     else {
       enabled = true
       // Nothing counts what an installed plugin sends: it stops on one machine before it starts on the other.

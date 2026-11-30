@@ -53,7 +53,7 @@ const SYSTEMS = ['macos', 'linux', 'windows'] as const
 
 /** What the view is built from, for one plugin; null for a plugin this server did not find. */
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
-  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
+  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
     import('../../core/plugins/backend-places.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
@@ -63,7 +63,8 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
   if (!facts || !record || pluginId === 'local') return null
   const config = await getConfig()
   // Read once, without blocking, and handed to the runner's own read (L6 of the review).
-  const former = await readFormerLeaderHost()
+  const keepers = await readFormerLeaderHosts()
+  const former = keepers[0] ?? null
   const [hosts, where, automatic] = await Promise.all([
     runsOnHosts(), runner.whereBackendRuns(pluginId, { formerLeader: former }), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
   ])
@@ -82,7 +83,8 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     refusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'home'),
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
-    ...(strict ? { strict: true } : {}),
+    ...(strict ? { strict: true, homeKeepers: keepers } : {}),
+    ...(report?.signedIn ? { ownSignedIn: true } : {}),
     ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,

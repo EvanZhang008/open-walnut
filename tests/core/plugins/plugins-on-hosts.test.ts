@@ -9,7 +9,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { formerLeaderHost, pluginLinesFor, type PluginOnHosts } from '../../../src/core/plugins/plugins-on-hosts.js'
+import { formerLeaderHost, formerLeaderHosts, readFormerLeaderHosts, pluginLinesFor, type PluginOnHosts } from '../../../src/core/plugins/plugins-on-hosts.js'
 import { placePlugin, type PlacementHost } from '../../../src/core/plugins/plugin-placement.js'
 
 const hosts: PlacementHost[] = [
@@ -57,5 +57,26 @@ describe('the machine that led before the switch', () => {
     fs.writeFileSync(path.join(dir, 'machine-facts-s2.json'), JSON.stringify({ v: 1, oldMachine: 'evans-mac', done: true }))
     fs.writeFileSync(path.join(dir, 'machine-facts-s3.json'), JSON.stringify({ v: 1, oldMachine: 'unfinished' }))
     expect(formerLeaderHost(home)).toBe('evans-mac')
+  })
+})
+
+describe('every machine that led before (the homes handed over)', () => {
+  const dirs: string[] = []
+  afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
+  it('lists each finished switch\'s machine, newest first, once, from the sync and the async read alike', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'former-leaders-'))
+    dirs.push(home)
+    const dir = path.join(home, 'local', 'leader-switch')
+    fs.mkdirSync(dir, { recursive: true })
+    const put = (name: string, rec: Record<string, unknown>) => fs.writeFileSync(path.join(dir, name), JSON.stringify({ v: 1, done: true, ...rec }))
+    put('machine-facts-s1.json', { oldMachine: 'first-mac', at: '2026-11-01T00:00:00Z' })
+    put('machine-facts-s2.json', { oldMachine: 'second-pc', oldHost: 'second-host', at: '2026-11-10T00:00:00Z' })
+    put('machine-facts-s3.json', { oldMachine: 'first-mac', at: '2026-11-05T00:00:00Z' })
+    put('machine-facts-s4.json', { oldMachine: 'unfinished', done: false, at: '2026-11-20T00:00:00Z' })
+    expect(formerLeaderHosts(home)).toEqual(['second-host', 'first-mac'])
+    expect(await readFormerLeaderHosts(home)).toEqual(['second-host', 'first-mac'])
+    // The newest alone stays what the first phase read.
+    expect(formerLeaderHost(home)).toBe('second-host')
+    expect(formerLeaderHosts(path.join(home, 'nowhere'))).toEqual([])
   })
 })

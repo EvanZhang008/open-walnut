@@ -88,6 +88,7 @@ import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
 import { credentialPlacesKnown, ownSignInRefusal } from './plugins/credential-places.js';
 import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
+import type { PluginFieldSchema } from './plugins/plugin-config-schema.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
@@ -2488,6 +2489,17 @@ export function pluginPlacementGroup(registry: IntegrationRegistry, pluginId: st
 export function pluginBackendHandoverStrict(registry: IntegrationRegistry, pluginId: string): boolean {
   const source = pluginSources.get(registry)?.get(pluginId);
   return !!source && source.isBuiltin !== true;
+}
+
+/**
+ * The settings schema of an installed plugin (a plugin the person installed), for what its spec may carry to
+ * another machine: `undefined` for a built-in or unknown plugin, `null` for an installed one that declares none.
+ */
+export function installedPluginSettingsSchema(registry: IntegrationRegistry, pluginId: string): PluginFieldSchema | null | undefined {
+  const source = pluginSources.get(registry)?.get(pluginId);
+  if (!source || source.isBuiltin === true) return undefined;
+  const schema = manifestMap(registry).get(pluginId)?.configSchema;
+  return schema && typeof schema === 'object' ? schema as PluginFieldSchema : null;
 }
 
 /**

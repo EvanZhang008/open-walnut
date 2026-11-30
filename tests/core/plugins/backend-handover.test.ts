@@ -45,6 +45,8 @@ describe('the rule', () => {
     expect(stopConfirmed(view({ server: { pluginBackends: {} } } as never), 'p', 1_000, fresh)).toBe(true)
     expect(stopConfirmed(view({ server: {} } as never), 'p', 1_000, fresh)).toBe(true)
     expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'not-loaded' } }, pluginBackendsApplied: [] } } as never), 'p', 1_000, fresh)).toBe(true)
+    // A first apply still going on (no applied list yet, the plugin an entry that is loading): not a stop.
+    expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'not-loaded', why: 'its backend is loading' } } } } as never), 'p', 1_000, fresh)).toBe(false)
   })
 })
 

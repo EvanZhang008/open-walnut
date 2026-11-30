@@ -53,18 +53,23 @@ function answerError(req: Request, res: Response, error: unknown): void {
 async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; receipt?: BackendReceipt; group?: string[] } | { ok: false; why: string } | null> {
   const { backendExperimentOn } = await import('../../core/plugins/backend-places.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
-  const [{ registry }, loader, { checkBackendPlacement, moveBackRefusal, placementModeOn }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
+  const [{ registry }, loader, { checkBackendPlacement, moveBackRefusal, placementModeOn }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
   const { pluginBackendPlacementRefusal, getPluginLifecycleRecords } = loader
-  const former = formerLeaderHost()
+  const keepers = await readFormerLeaderHosts()
+  const former = keepers[0] ?? null
   const toLeader = !runOn || runOn === '__local__'
   const mode = toLeader ? 'home' : placementModeOn(runOn, former)
   // A plugin whose choice is about its backend but that cannot run there yet (a credential place
   // Walnut does not know, a write to an account the leader does not count): refused with why.
-  const refusal = pluginBackendPlacementRefusal(registry, pluginId, mode)
+  // A plugin the person installed is refused on every machine that kept a handed-over home (any former leader), not only the newest.
+  const refusalFor = (id: string): string | null => pluginBackendPlacementRefusal(registry, id, mode)
+    ?? (!toLeader && mode === 'own' && keepers.includes(runOn) && loader.pluginBackendHandoverStrict(registry, id) ? pluginBackendPlacementRefusal(registry, id, 'home') : null)
+  const refusal = refusalFor(pluginId)
   if (!refusal && !loader.pluginBackendPlaceable(registry, pluginId, mode)) return null
+  const strict = loader.pluginBackendHandoverStrict(registry, pluginId)
   const record = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)
   const name = record?.name ?? pluginId
   // Whether it does its work here until that machine does, read as the row reads it (the view's
@@ -100,17 +105,24 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   if (check.where !== 'leader') {
     for (const other of group) {
       if (other === pluginId) continue
-      const why = pluginBackendPlacementRefusal(registry, other, mode)
+      const why = refusalFor(other)
       const otherName = getPluginLifecycleRecords(registry).find((r) => r.id === other)?.name ?? other
       if (why) return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: it runs with ${otherName}, and ${otherName} cannot run there: ${why.replace(/\.$/, '')}. Nothing was copied.` }
     }
   }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
-  const wroteOn = check.where === 'leader' ? pluginBackendWroteSecretOn(pluginId) : null
-  if (wroteOn) return { ok: false, why: moveBackRefusal(name, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }
+  // The whole group moves back with it, so a plugin of the group that wrote a credential there holds the move too.
+  if (check.where === 'leader') {
+    for (const id of new Set([pluginId, ...group])) {
+      const wroteOn = pluginBackendWroteSecretOn(id)
+      if (!wroteOn) continue
+      const who = getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id
+      return { ok: false, why: moveBackRefusal(who, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }
+    }
+  }
   if (check.where === 'leader') return { ok: true, ...(group.length > 1 ? { group } : {}) }
   const together = group.length > 1 ? group.filter((id) => id !== pluginId).map((id) => getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id) : []
-  return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(together.length ? { together } : {}) }) }
+  return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(strict ? { strict: true as const } : {}), ...(together.length ? { together } : {}) }) }
 }
 
 /** Tests: how a receipt reads the facts (null: the row's own read, within 2 s). */
@@ -120,7 +132,7 @@ export function _setReceiptFactsReaderForTest(fn: typeof readReceiptFacts): void
 }
 
 /** The receipt of a placement on `host`, by where the plugin stands there now (backend-placement.ts placementReceipt). */
-async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; together?: string[] }): Promise<BackendReceipt> {
+async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; together?: string[] }): Promise<BackendReceipt> {
   const [{ placementReceipt, placedNowOf }, { peekHostServerViews }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])

@@ -152,6 +152,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   let refused: Record<string, string> = {}
   const seeded = new Set<string>()
   const wrote = new Set<string>()
+  const signedInHere = new Set<string>()
   /** The handed-over home's settings of each loaded plugin, and what it runs with now. */
   const homeConfig = new Map<string, Record<string, unknown>>()
   const runsWith = new Map<string, string>()
@@ -197,6 +198,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     for (const id of seeded) deps.seed(id, null)
     seeded.clear()
     wrote.clear()
+    signedInHere.clear()
     homeConfig.clear()
     runsWith.clear()
     loadedAt = null
@@ -346,9 +348,10 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     }
     // Any state: a credential written here stays in the report (the leader keeps it for good). A plugin
     // that signs in here has no older copy anywhere, so nothing it writes makes the leader's the older one.
+    // In own mode the same read says the person signed in here (`signedIn`): the leader's row then asks for nothing.
     for (const id of wanted) {
-      if (ownWanted.has(id) || wrote.has(id)) continue
-      if (await deps.wroteSecret(id).catch(() => false)) wrote.add(id)
+      if (wrote.has(id) || signedInHere.has(id)) continue
+      if (await deps.wroteSecret(id).catch(() => false)) (ownWanted.has(id) ? signedInHere : wrote).add(id)
     }
   }
 
@@ -375,7 +378,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
         const why = refused[id]
         const r = records.get(id)
         const secret = wrote.has(id) ? { wroteSecret: true as const } : {}
-        const mode = ownWanted.has(id) ? { own: true as const } : {}
+        const mode = ownWanted.has(id) ? { own: true as const, ...(signedInHere.has(id) ? { signedIn: true as const } : {}) } : {}
         if (!why && r?.state === 'active') out[id] = { state: 'live', ...mode, ...secret, ...(loadedAt ? { loadedAt } : {}) }
         else {
           // Blocked: it will not load by itself (its code is not here, it did not load, it failed); a handed-over home that has not arrived yet passes by itself, so it is not.

@@ -108,7 +108,7 @@ describe('holds before the plugins load', () => {
     expect(pluginBackendElsewhere('jira')).toBeNull()
     await writeConfig(true)
     await holdPlacedBackendsAtBoot()
-    expect(pluginBackendElsewhere('jira')).toMatch(/Placed on oldmac, the machine that led before the switch: it waits/)
+    expect(pluginBackendElsewhere('jira')).toMatch(/Placed on oldmac: it waits for that machine to say whether it runs it there/)
     expect(pluginBackendElsewhere('calendar')).toBeNull()
   })
 })

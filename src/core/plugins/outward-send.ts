@@ -101,7 +101,8 @@ export function asAccountConnection<T>(host: string, fn: () => T): T {
 /**
  * `fn` as a send the caller counted itself under its own stable op id (a mail's idempotency key,
  * mail/sends.ts, begun with beginOutwardSend): the plugin's writes inside it go, as in withOutwardSend's
- * approved scope. The caller reports the op's outcome. Outside a plugin's scope it is `fn()`.
+ * approved scope. The caller reports the op's outcome. It always opens that scope; the network guard
+ * (copy-network-guard.ts) is installed only on a copy or a replica that runs placed plugins, and reads it there; on the leader it does nothing.
  */
 export function runApprovedSend<T>(pluginId: string, fn: () => T): T {
   return scopes.run({ pluginId, approved: true, writes: 0 }, fn)
