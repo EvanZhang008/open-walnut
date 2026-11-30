@@ -2370,10 +2370,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                         {/* Its icon in the 16 px column, so its words start where every other row's do. */}
                         <span className="chat-plus-menu-key" aria-hidden="true">{id === 'output' ? ICON_SLIDERS : id === 'note' ? ICON_NOTE : ICON_CHAT}</span>
                         {/* Reply style has two styles and a press flips between them, so it names the
-                            current one and says what a press does: no chevron (a chevron is only for a
-                            row that opens a choice). The hint is lower case so it never reads as the style. */}
+                            current one and nothing more: no chevron (a chevron is only for a row that
+                            opens a choice) and no words about what a press does (the user struck
+                            "switch to markdown" out of this row). */}
                         <span>{id === 'output' ? `Reply style${label ? `: ${label === 'rich' ? 'Rich' : 'Markdown'}` : ''}` : id === 'btw' ? SIDE_CHAT_LABEL : id === 'note' ? SESSION_NOTE_LABEL : id}</span>
-                        {label && id === 'output' && <span className="chat-plus-menu-control-value">{label === 'rich' ? 'switch to markdown' : 'switch to rich'}</span>}
+                        {/* The slot at the row's end holds only what the control reports (a count), never words written here. */}
                         {label && id !== 'output' && (id !== 'note' || label !== SESSION_NOTE_LABEL) && <span className="chat-plus-menu-control-value">{label}</span>}
                       </button>
                     );

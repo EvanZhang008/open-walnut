@@ -88,8 +88,8 @@
   height: fit-content;
 }
 
-/* A row's value or hint ("switch to markdown", a count) is read, so it takes the secondary text
-   colour (about 10:1); --fg-muted is about 3.6:1 at this 11px size. */
+/* A row's value (a side chat's unread count) is read, so it takes the secondary text colour
+   (about 10:1); --fg-muted is about 3.6:1 at this 11px size. */
 .chat-plus-menu-control-value {
   margin-left: auto;
   color: var(--fg-secondary);
@@ -195,5 +195,3 @@
   margin-left: auto;
   color: var(--fg-muted);
 }
-/* After a value (Reply style's "Rich"), the chevron follows it at the edge. */
-.chat-plus-menu-control-value + .chat-plus-menu-chevron { margin-left: 4px; }

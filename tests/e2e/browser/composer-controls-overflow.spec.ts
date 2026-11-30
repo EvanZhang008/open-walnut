@@ -161,16 +161,19 @@ test('reply style in add menu updates the session twice and keeps the menu label
   const text = panel.locator('.session-panel-input .chat-input-textarea');
   await text.fill('Do not send this draft');
   await addButton(panel).click();
-  await expect(addRow(panel, 'output')).toContainText('Rich');
+  // The row is its name and the current style, whole: no words about what a press does
+  // (the user struck "switch to markdown" out of it).
+  await expect(addRow(panel, 'output')).toHaveText('Reply style: Rich');
+  await shootComposer(panel, 'reply-style-row-rich', 420);
   await addRow(panel, 'output').click();
   await expect.poll(() => writes.body.some((body) => body.output_mode === 'markdown')).toBe(true);
   await expect(text).toHaveValue('Do not send this draft');
   await addButton(panel).click();
-  await expect(addRow(panel, 'output')).toContainText('Markdown');
+  await expect(addRow(panel, 'output')).toHaveText('Reply style: Markdown');
   await addRow(panel, 'output').click();
   await expect.poll(() => writes.body.some((body) => body.output_mode === 'rich')).toBe(true);
   await addButton(panel).click();
-  await expect(addRow(panel, 'output')).toContainText('Rich');
+  await expect(addRow(panel, 'output')).toHaveText('Reply style: Rich');
   await shootComposer(panel, 'reply-style-restored', 420);
 });
 
