@@ -89,7 +89,7 @@ describe('the rows he reads', () => {
     },
   }
   const files: Record<string, Pick<ThreadsFile, 'threads'>> = {
-    n1: { threads: [thread('th-j2', { was: ['th-j1'] }), thread('th-k1'), thread('th-k2', { closed: { at: iso(H), by: 'human', how: 'acked' } as OrgThread['closed'] }), thread('th-n1')] },
+    n1: { threads: [thread('th-j2', { was: ['th-j1'] }), thread('th-k1', { title: 'Renamed since it was judged' }), thread('th-k2', { closed: { at: iso(H), by: 'human', how: 'acked' } as OrgThread['closed'] }), thread('th-n1')] },
   }
   const read = async (id: string) => files[id] ?? null
 
@@ -101,8 +101,13 @@ describe('the rows he reads', () => {
     expect(rows[1].cards.map((c) => c.now)).toEqual(['open', 'closed'])
     expect(rows[1].outcome).toMatchObject({ how: 'left', code: 'second_keep', why: 'a second read said you would lose something as one card: two decisions' })
     expect(rows[1].second).toEqual({ verdict: 'keep', at: iso(2 * H), reason: 'two decisions' })
-    // An older record: its cards by id on the node.
+    // An older record: its cards by id on the node, named as the thread is now while it is still kept.
     expect(rows[2].cards.map((c) => [c.id, c.now])).toEqual([['th-n1', 'open'], ['th-n2', 'gone']])
+    expect(rows[2].cards[0]).toMatchObject({ title: files.n1.threads.find((t) => t.id === 'th-n1')!.title, state: 'answered' })
+    expect(rows[2].cards[0].title).not.toBe('')
+    expect(rows[2].cards[1].title).toBe('')
+    // A card on record keeps the title it was judged with, whatever the thread is called now.
+    expect(rows[1].cards[0].title).toBe('Card th-k1')
     expect((await dupRows('n1', node, { days: 7, all: true }, NOW, read)).map((r) => r.key)).toContain('repeat:th-l1+th-l2')
     expect((await dupRows('n1', node, { days: 10 }, NOW, read)).map((r) => r.key)).toContain('repeat:th-m1+th-m2')
     expect(await dupRows('n1', undefined, { days: 7 }, NOW, read)).toEqual([])

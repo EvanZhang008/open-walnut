@@ -112,22 +112,36 @@ export interface DupRow {
   outcome: { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; why?: string };
 }
 
-/** Where one card is now, read from the thread files (`read`: one task's file, or null). */
-async function whereNow(card: AuditCard, read: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<Pick<DupRowCard, 'now' | 'into'>> {
+/**
+ * Where one card is now, read from the thread files (`read`: one task's file, or null). `kept`: the
+ * thread itself while the file still holds it, for a record that kept no cards (dupRows).
+ */
+async function whereNow(card: AuditCard, read: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<Pick<DupRowCard, 'now' | 'into'> & { kept?: OrgThread }> {
   const file = await read(card.taskId);
   if (!file) return { now: 'gone' };
   const title = (f: Pick<ThreadsFile, 'threads'>, id: string) => f.threads.find((t: OrgThread) => t.id === id)?.title;
   const t = file.threads.find((x) => x.id === card.id);
-  if (t && !t.closed) return { now: 'open' };
+  if (t && !t.closed) return { now: 'open', kept: t };
   if (t?.movedTo) {
     const there = await read(t.movedTo.task);
     const id = t.movedTo.merged ?? (there ? threadIdNow(there, card.id) : card.id);
-    if (id !== card.id) return { now: 'merged', into: { id, taskId: t.movedTo.task, ...(there && title(there, id) ? { title: title(there, id) } : {}) } };
-    return { now: 'moved', into: { id, taskId: t.movedTo.task } };
+    if (id !== card.id) return { now: 'merged', kept: t, into: { id, taskId: t.movedTo.task, ...(there && title(there, id) ? { title: title(there, id) } : {}) } };
+    return { now: 'moved', kept: t, into: { id, taskId: t.movedTo.task } };
   }
-  if (t) return { now: 'closed' };
+  if (t) return { now: 'closed', kept: t };
   const id = threadIdNow(file, card.id);
   return id !== card.id ? { now: 'merged', into: { id, taskId: card.taskId, ...(title(file, id) ? { title: title(file, id) } : {}) } } : { now: 'gone' };
+}
+
+/**
+ * A card as the row shows it. A record older than the kept cards (pairCards) names only the ids: it
+ * takes the thread's title and state as they are now while the file still holds it, so a week of
+ * older pairs does not read as rows of untitled cards. A card on record keeps what was recorded.
+ */
+async function rowCard(card: AuditCard, read: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<DupRowCard> {
+  const { kept, ...where } = await whereNow(card, read);
+  const named = card.title.trim() || !kept ? card : { ...card, title: kept.title ?? '', state: card.state || kept.state };
+  return { ...named, ...where };
 }
 
 /** A pair's outcome as he reads it, for an older record too. Pure. */
@@ -158,7 +172,7 @@ export async function dupRows(node: string, audit: NodeAudit | undefined, opts: 
   const rows: DupRow[] = [];
   for (const [key, j] of entries) {
     const cards = pairCards(key, j, node);
-    const [a, b] = await Promise.all(cards.map(async (c) => ({ ...c, ...(await whereNow(c, read)) })));
+    const [a, b] = await Promise.all(cards.map((c) => rowCard(c, read)));
     rows.push({
       key, cards: [a, b],
       ...(j.by ? { nominatedBy: j.by, nominated: DUP_WORDS.sources[j.by] } : {}),
