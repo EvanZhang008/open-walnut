@@ -89,6 +89,9 @@ describe('who judged and why, in plain words', () => {
   it('a reason that ends its own sentence keeps one stop; an older record with no reason or source still reads', () => {
     expect(judgedLine({ verdict: 'different', reason: 'Two separate barns.' })).toBe(`${DUP_WORDS.judge} ${DUP_WORDS.verdicts.different}: Two separate barns.`)
     expect(judgedLine({ verdict: 'unsure' })).toBe(`${DUP_WORDS.judge} ${DUP_WORDS.verdicts.unsure}.`)
+    // A reason that ends with a full-width stop (test data: an ideographic full stop) gets no second stop.
+    expect(judgedLine({ verdict: 'different', reason: 'Two separate barns\u3002' })).toBe(`${DUP_WORDS.judge} ${DUP_WORDS.verdicts.different}: Two separate barns\u3002`)
+    expect(judgedLine({ verdict: 'same', reason: 'One leak\uff01', nominated: DUP_WORDS.sources.words })).toContain('One leak\uff01 ')
   })
 
   it('every verdict and every source reads in the table\'s words', () => {

@@ -30,8 +30,8 @@ export const UNTITLED_CARD = 'Untitled card';
 /** A table template with its `{name}` slots filled. */
 const fill = (template: string, vars: Record<string, string | number>): string =>
   template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
-/** A sentence ends once: a reason the judge closed with its own stop keeps it. */
-const sentence = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
+/** A sentence ends once: a reason the judge closed with its own stop (a full-width one too) keeps it. */
+const sentence = (s: string): string => (/[.!?\u3002\uff01\uff1f]$/.test(s) ? s : `${s}.`);
 
 /** The record's first line: the window it covers. */
 export const windowLine = (days = DUP_RECORD_DAYS): string => fill(DUP_WORDS.window, { days });
