@@ -5879,7 +5879,9 @@ const { cmdStop, stopOwnerRefusal, stopSessionProcess } = sessionStop
 // adoption, then on the idle scan's clock.
 const handedOverSweep = createHandedOverSweep({
   live: () => [
-    ...[...sessions].filter(([, s]) => s.state === 'running' && !!s.pid && !!s.cwd).map(([sid, s]) => ({ sid, kind: 'claude' as const, cwd: s.cwd, pid: s.pid })),
+    // A service's entry of a previous boot is not this boot's process (its stop answers previous_boot): left out.
+    ...[...sessions].filter(([, s]) => s.state === 'running' && !!s.pid && !!s.cwd && (!SERVICE_MODE || !s.bootId || s.bootId === daemonBootId))
+      .map(([sid, s]) => ({ sid, kind: 'claude' as const, cwd: s.cwd, pid: s.pid })),
     ...[...acp.workers.values()].filter((e) => e.state === 'running' && !e.stopping && !!e.cwd).map((e) => ({ sid: e.sid, kind: 'acp' as const, cwd: e.cwd!, pid: e.pid ?? null })),
   ],
   handedOverAt: async (cwd) => {
@@ -5889,6 +5891,7 @@ const handedOverSweep = createHandedOverSweep({
     return read.state === 'handed-over' ? { home: mark.home, switchId: read.switchId, ...(mark.to ? { to: mark.to } : {}) } : null
   },
   stop: (sid, kind, pid, stillMarked) => sessionStop.stopInHandedOverHome(sid, kind, pid, stillMarked),
+  closed: () => daemonCommands.closed,
   logMsg,
 })
 
@@ -6935,7 +6938,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
 
   // Start session idle scanner (every 60s)
   setInterval(scanIdleSessions, SESSION_IDLE_SCAN_MS)
-  setInterval(() => { if (!daemonCommands.closed) void handedOverSweep.sweep() }, SESSION_IDLE_SCAN_MS)
+  setInterval(() => { void handedOverSweep.sweep() }, SESSION_IDLE_SCAN_MS)
 
   // A cron job's next run passing is not a CLI line; republish on the clock.
   setInterval(() => cronMetadata.refresh(), SESSION_SCAN_INTERVAL_MS)

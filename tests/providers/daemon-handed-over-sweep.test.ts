@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHandedOverSweep, type HandedOverSweepDeps } from '../../src/providers/daemon-handed-over-sweep.js'
+import { createDaemonSessionStop } from '../../src/providers/daemon-session-stop.js'
+import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
 
 const REPO = path.resolve(__dirname, '../..')
 
@@ -75,6 +77,21 @@ describe('the handed-over sweep', () => {
     expect(w.logs.some((l) => l.level === 'warn' && /could not be ended/.test(l.msg))).toBe(false)
   })
 
+  it('a closing daemon starts no stop', async () => {
+    let closed = false
+    const stops: string[] = []
+    const sweep = createHandedOverSweep({
+      live: () => [{ sid: 's1', kind: 'claude', cwd: '/w/data', pid: 7 }, { sid: 's2', kind: 'claude', cwd: '/w/data', pid: 8 }],
+      handedOverAt: async (cwd) => ({ home: cwd, switchId: 'takeover-r3' }),
+      stop: async (sid) => { stops.push(sid); closed = true; return { ok: true, detail: 'stopped' } },
+      closed: () => closed,
+      logMsg: () => {},
+    })
+    expect(await sweep.sweep()).toBe(1)
+    expect(stops).toEqual(['s1'])
+    expect(await sweep.sweep()).toBe(0)
+  })
+
   it('a pass already running is joined, never doubled', async () => {
     let release!: () => void
     const holdStop = new Promise<void>((r) => { release = r })
@@ -88,6 +105,44 @@ describe('the handed-over sweep', () => {
     // The next pass runs again (a stop that failed is tried there).
     expect(await w.sweep.sweep()).toBe(1)
     expect(w.stops).toEqual(['s1', 's1'])
+  })
+})
+
+describe('the daemon\'s own stop of one (stopInHandedOverHome): nothing changes unless both checks hold under the gate', () => {
+  // Only what stopInHandedOverHome touches before the process stop; a signal would throw (none may be sent here).
+  function stopOf(o: { pid: number }) {
+    const disabled: string[] = []
+    const versions = new Map<string, number>()
+    const signals: string[] = []
+    const sessions = new Map([['s1', { pid: o.pid, state: 'running', cwd: '/w/data' }]])
+    const stop = createDaemonSessionStop({
+      sessions, sessionStartGate: new DaemonSessionGate(), sessionStopVersions: versions,
+      cronRuntime: () => ({ get: () => ({ enabled: true }), disable: async (sid: string) => { disabled.push(sid) } }),
+      acp: { heldBy: () => null, acpStop: async () => { throw new Error('no acp here') } },
+      killProcessGroup: (pid: number, sig: string) => { signals.push(`${pid}:${sig}`); throw new Error('no signal in this test') },
+      logMsg: () => {}, sendOk: () => {}, sendError: () => {}, wsId: () => 0, setTimeout,
+    } as unknown as Parameters<typeof createDaemonSessionStop>[0])
+    return { stop, disabled, versions, signals, sessions }
+  }
+
+  it('a home no longer marked by the time the gate runs: no version raised, supervision untouched, no signal', async () => {
+    const t = stopOf({ pid: 4242 })
+    let reads = 0
+    // The sweep read the home as marked; by the time the gate runs, the switch back removed the marker.
+    const r = await t.stop.stopInHandedOverHome('s1', 'claude', 4242, async () => { reads++; return false })
+    expect(r).toEqual({ ok: false, left: true, detail: 'the home is no longer marked handed over' })
+    expect(reads).toBe(1)
+    expect(t.disabled).toEqual([])
+    expect(t.versions.get('s1')).toBeUndefined()
+    expect(t.signals).toEqual([])
+  })
+
+  it('another process runs the session now: left alone, nothing changed', async () => {
+    const t = stopOf({ pid: 4242 })
+    const r = await t.stop.stopInHandedOverHome('s1', 'claude', 1111, async () => true)
+    expect(r).toMatchObject({ ok: false, left: true })
+    expect(t.disabled).toEqual([])
+    expect(t.versions.get('s1')).toBeUndefined()
   })
 })
 

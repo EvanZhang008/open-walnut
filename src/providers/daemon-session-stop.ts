@@ -465,23 +465,33 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   async function stopInHandedOverHome(sid: string, kind: 'claude' | 'acp', pid: number | null, stillMarked: () => Promise<boolean>): Promise<{ ok: boolean; left?: boolean; detail: string }> {
     const seen = () => (kind === 'acp' ? acp.heldBy(sid)?.pid ?? null : sessions.get(sid)?.pid ?? null) === pid
     if (!seen()) return { ok: false, left: true, detail: 'another process runs the session now' }
-    if (!(await stillMarked())) return { ok: false, left: true, detail: 'the home is no longer marked handed over' }
+    // Both checks again under the session's gate, before anything changes: a start (the home leading again after a
+    // switch back) runs under the same gate, so none can come between them and the stop.
+    const recheck = async (): Promise<{ ok: false; left: true; detail: string } | null> => {
+      if (!seen()) return { ok: false, left: true, detail: 'another process runs the session now' }
+      if (!(await stillMarked())) return { ok: false, left: true, detail: 'the home is no longer marked handed over' }
+      return null
+    }
     if (kind === 'acp') {
       return sessionStartGate.run(sid, async () => {
-        if (!seen()) return { ok: false, left: true, detail: 'another process runs the session now' }
+        const left = await recheck()
+        if (left) return left
         await acp.acpStop(sid, { strict: true })
         return { ok: true, detail: 'acp worker stopped' }
       }).catch((error: unknown) => ({ ok: false, detail: error instanceof Error ? error.message : String(error) }))
     }
-    sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
-    const runtime = cronRuntime()
-    const supervised = !!runtime?.get(sid)?.enabled
-    if (supervised) await runtime!.disable(sid)
     let answer: { ok: boolean; left?: boolean; detail: string } = { ok: false, detail: 'no answer' }
-    await sessionStartGate.run(sid, () => {
-      if (!seen()) { answer = { ok: false, left: true, detail: 'another process runs the session now' }; return }
-      return stopSessionProcessTo({
-        ok: (data) => { answer = { ok: true, detail: typeof data.reason === 'string' ? data.reason : 'stopped' } },
+    await sessionStartGate.run(sid, async () => {
+      const left = await recheck()
+      if (left) { answer = left; return }
+      sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
+      // The cron runtime's disable takes no session gate (its enable does), so it runs here.
+      const runtime = cronRuntime()
+      const supervised = !!runtime?.get(sid)?.enabled
+      if (supervised) await runtime!.disable(sid)
+      await stopSessionProcessTo({
+        // A noop (gone already, a previous boot's entry, its pid another program's now): nothing was ended here.
+        ok: (data) => { answer = data.noop === true ? { ok: false, left: true, detail: `nothing to end (${String(data.reason ?? 'noop')})` } : { ok: true, detail: 'stopped' } },
         error: (error) => { answer = { ok: false, detail: error } },
       }, sid, { kind: 'claude', supervision: supervised ? 'off' : 'none' })
     })

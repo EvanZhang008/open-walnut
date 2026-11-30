@@ -23,6 +23,8 @@ export interface HandedOverSweepDeps {
    * `stillMarked` says the home is still handed over; `left` when it was not stopped and nothing is wrong.
    */
   stop: (sid: string, kind: 'claude' | 'acp', pid: number | null, stillMarked: () => Promise<boolean>) => Promise<{ ok: boolean; left?: boolean; detail: string }>
+  /** The daemon is closing: no pass starts, and one in flight stops no more sessions. */
+  closed?: () => boolean
   logMsg: DaemonLog
 }
 
@@ -33,6 +35,7 @@ export function createHandedOverSweep(deps: HandedOverSweepDeps): { sweep: () =>
     // One read per working folder per sweep (several sessions often share the home).
     const marks = new Map<string, Promise<Awaited<ReturnType<HandedOverSweepDeps['handedOverAt']>>>>()
     for (const s of deps.live()) {
+      if (deps.closed?.()) break
       if (!s.cwd) continue
       let mark = marks.get(s.cwd)
       if (!mark) { mark = deps.handedOverAt(s.cwd).catch(() => null); marks.set(s.cwd, mark) }

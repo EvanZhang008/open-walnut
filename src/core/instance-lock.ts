@@ -99,8 +99,9 @@ function isAlive(pid: number): boolean {
 /**
  * Whether the server that wrote `holder` is gone: its pid answers no signal, or, read in the writer's pid namespace on
  * Linux, the pid is a zombie or dead (state Z or X), or the process there now is not the writer (its boot id or start
- * ticks differ from the lock's mark). A lock with no mark (an older Walnut, macOS) gets the zombie read only. Anything
- * else, a live pid included, is the writer: the start is refused.
+ * ticks differ from the lock's mark). A lock with no mark (an older Walnut, macOS) gets the zombie read only, in this
+ * process's namespace: like the signal check before it, it cannot tell a pid of another namespace (a containerised
+ * server on a shared data dir). Anything else, a live pid included, is the writer: the start is refused.
  */
 export function instanceLockHolderGone(holder: Pick<LockPayload, 'pid' | 'mark'>): boolean {
   if (!isAlive(holder.pid)) return true
