@@ -270,12 +270,12 @@ describe('the leader away', () => {
 
   it('beginOutwardSend directly: a plugin scope names the plugin, and no scope fails closed', async () => {
     install()
-    await expect(doors.beginOutwardSend('mail-send', 'mail:k')).rejects.toThrow(/names none/)
-    await outward.runAsPlugin('acme', () => doors.beginOutwardSend('mail-send', 'mail:k'))
-    expect(states.get('plugin-backend:acme:mail:k')).toBe('sending')
-    doors.reportOutwardSend('mail:k', 'sent')
+    await expect(doors.beginOutwardSend('mail-send', 'k:1')).rejects.toThrow(/names none/)
+    await outward.runAsPlugin('acme', () => doors.beginOutwardSend('mail-send', 'k:1'))
+    expect(states.get('plugin-backend:acme:k:1')).toBe('sending')
+    doors.reportOutwardSend('k:1', 'sent')
     await replica!.settled()
-    expect(states.get('plugin-backend:acme:mail:k')).toBe('sent')
+    expect(states.get('plugin-backend:acme:k:1')).toBe('sent')
   })
 })
 
