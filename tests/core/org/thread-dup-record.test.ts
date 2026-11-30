@@ -113,6 +113,25 @@ describe('the rows he reads', () => {
     expect(await dupRows('n1', undefined, { days: 7 }, NOW, read)).toEqual([])
   })
 
+  // A merge leaves a closed record of the old id beside the thread that holds it now (thread-merged-record.ts): the row
+  // reads it as merged into that thread, by its title there, never as a closed card.
+  it('a merged card that left its closed record reads merged, into the thread that holds it now', async () => {
+    const closed = { at: iso(H), by: 'agent', how: 'dropped', told: true } as OrgThread['closed']
+    const merged = (id: string, into: string, task?: string) => thread(id, { closed, mergedInto: { id: into, title: 'Its title at the merge', at: iso(H), by: 'agent', ...(task ? { task } : {}) } as OrgThread['mergedInto'] })
+    const withRecords: Record<string, Pick<ThreadsFile, 'threads'>> = {
+      // th-p2 went on into th-p3 after th-p1 joined it; th-q1 went to a card of another task.
+      n1: { threads: [merged('th-p1', 'th-p2'), merged('th-p2', 'th-p3'), thread('th-p3', { title: 'The gate, as it reads now', was: ['th-p1', 'th-p2'] }), merged('th-q1', 'th-q2', 't2')] },
+      t2: { threads: [thread('th-q2', { title: 'The crew card' })] },
+    }
+    const audit: NodeAudit = { told: {}, judged: {
+      'repeat:th-p1+th-p3': pair('th-p1', 'th-p3', { at: iso(H) }),
+      'repeat:th-q1+th-q2': { verdict: 'same', sig: 's', at: iso(2 * H), cards: [card('th-q1'), card('th-q2', 't2')], by: 'meaning' },
+    } }
+    const rows = await dupRows('n1', audit, { days: 7 }, NOW, async (id) => withRecords[id] ?? null)
+    expect(rows[0].cards.map((c) => [c.id, c.now, c.into?.id, c.into?.title])).toEqual([['th-p1', 'merged', 'th-p3', 'The gate, as it reads now'], ['th-p3', 'open', undefined, undefined]])
+    expect(rows[1].cards[0]).toMatchObject({ id: 'th-q1', now: 'merged', into: { id: 'th-q2', taskId: 't2', title: 'The crew card' } })
+  })
+
   it('a record short of pairs the store dropped inside the window says so; dropped before it, or never, it does not', () => {
     expect(droppedInWindow({ judgedDroppedAt: iso(2 * 24 * H) }, 7, NOW)).toBe(true)
     expect(droppedInWindow({ judgedDroppedAt: iso(9 * 24 * H) }, 7, NOW)).toBe(false)

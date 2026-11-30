@@ -128,6 +128,14 @@ async function whereNow(card: AuditCard, read: (taskId: string) => Promise<Pick<
     if (id !== card.id) return { now: 'merged', kept: t, into: { id, taskId: t.movedTo.task, ...(there && title(there, id) ? { title: title(there, id) } : {}) } };
     return { now: 'moved', kept: t, into: { id, taskId: t.movedTo.task } };
   }
+  // The record a merge leaves (thread-merged-record.ts): closed, pointing at the thread it went into, which may have gone on since.
+  if (t?.mergedInto) {
+    const taskId = t.mergedInto.task ?? card.taskId;
+    const there = taskId === card.taskId ? file : await read(taskId);
+    const id = there ? threadIdNow(there, t.mergedInto.id) : t.mergedInto.id;
+    const name = (there && title(there, id)) || t.mergedInto.title;
+    return { now: 'merged', kept: t, into: { id, taskId, ...(name ? { title: name } : {}) } };
+  }
   if (t) return { now: 'closed', kept: t };
   const id = threadIdNow(file, card.id);
   return id !== card.id ? { now: 'merged', into: { id, taskId: card.taskId, ...(title(file, id) ? { title: title(file, id) } : {}) } } : { now: 'gone' };
