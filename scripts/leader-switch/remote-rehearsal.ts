@@ -139,7 +139,7 @@ async function checkHandedOverByHand(c: Checks, w: RemoteWorld, m: Machine, lead
 }
 
 /** A turn of a session: started on `on` (default the third host H; `local`: the leader's own daemon), or a message to it. */
-async function sessionTurn(w: RemoteWorld, m: Machine, o: { taskId: string; sid?: string; message: string; on?: 'h' | 'local'; cwd?: string }): Promise<{ sid: string; ok: boolean; why?: string }> {
+export async function sessionTurn(w: RemoteWorld, m: Machine, o: { taskId: string; sid?: string; message: string; on?: 'h' | 'local'; cwd?: string }): Promise<{ sid: string; ok: boolean; why?: string }> {
   if (!o.sid) {
     const where = o.cwd ? { cwd: o.cwd } : o.on === 'local' ? { cwd: path.join(m.dir, 'work') } : { host: w.h.id, cwd: path.join(w.h.dir, 'work') }
     const r = await w.api(m, 'POST', `/api/v1/tasks/${o.taskId}/start`, { ...where, mode: 'bypass', message: o.message })
@@ -154,7 +154,7 @@ async function sessionTurn(w: RemoteWorld, m: Machine, o: { taskId: string; sid?
 const transcriptHas = (m: Machine, sid: string, t: string) => ioAt(m.dir).op('transcriptHas', m.dir, sid, t)
 
 /** How many times each answer of the mock CLI ("echo: <message>") shows in the session's history on `m`. */
-async function answersOn(w: RemoteWorld, m: Machine, sid: string): Promise<Map<string, number>> {
+export async function answersOn(w: RemoteWorld, m: Machine, sid: string): Promise<Map<string, number>> {
   const r = await w.api(m, 'GET', `/api/v1/sessions/${sid}/history`).catch(() => null)
   const counts = new Map<string, number>()
   const walk = (x: unknown): void => {
@@ -1486,7 +1486,7 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
 // ---- sessions working in the data home (core/leader/switch/home-sessions.ts) ----
 
 /** A session's record as a machine's server has it (GET /api/v1/sessions/:id), or null. */
-async function sessionOn(w: RemoteWorld, m: Machine, sid: string): Promise<Record<string, any> | null> {
+export async function sessionOn(w: RemoteWorld, m: Machine, sid: string): Promise<Record<string, any> | null> {
   const r = await w.api(m, 'GET', `/api/v1/sessions/${sid}`).catch(() => null)
   return r?.status === 200 ? (r.json?.session ?? r.json) as Record<string, any> : null
 }
@@ -1508,7 +1508,7 @@ async function echoesWith(w: RemoteWorld, m: Machine, sid: string, words: string
 }
 
 /** A message to a session on `m` answered there once (an echo that holds it), within 2 min; the answer's text. */
-async function turnAnswered(w: RemoteWorld, m: Machine, taskId: string, sid: string, message: string): Promise<{ ok: boolean; why: string; echo: string }> {
+export async function turnAnswered(w: RemoteWorld, m: Machine, taskId: string, sid: string, message: string): Promise<{ ok: boolean; why: string; echo: string }> {
   const t = await sessionTurn(w, m, { taskId, sid, message })
   if (!t.ok) return { ok: false, why: t.why ?? 'not sent', echo: '' }
   const ok = await waitFor(`the answer to "${message}" on ${m.id}`, async () => (await echoesWith(w, m, sid, message)).length > 0, 120_000).then(() => true).catch(() => false)
@@ -1517,7 +1517,7 @@ async function turnAnswered(w: RemoteWorld, m: Machine, taskId: string, sid: str
 }
 
 /** The transcript of `sid` in machine `m`'s Claude Code dir, in the folder Claude Code names for `cwd`. */
-const transcriptIn = (m: Machine, cwd: string, sid: string) => path.join(m.dir, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`)
+export const transcriptIn = (m: Machine, cwd: string, sid: string) => path.join(m.dir, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`)
 
 /** The lines of the old leader's log about its sessions in the data home, for one switch. */
 async function homeStopLines(m: Machine, switchId: string | undefined): Promise<{ stop?: Record<string, any>; carry?: Record<string, any> }> {

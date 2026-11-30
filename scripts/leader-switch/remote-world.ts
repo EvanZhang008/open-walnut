@@ -269,6 +269,12 @@ export interface WorldOptions {
   machineEnv?: (m: Machine) => Record<string, string>
   /** The door world (the top of this file): H's daemon under a service launcher, its service dialing A's door. Rehearsal (a), shape 'dev' only. */
   doorHost?: boolean
+  /**
+   * B's own daemon keeps its standby watch (daemon-standby-watch.ts), as on a machine that never led: B's daemon gets
+   * B's machine id file (so the batches' receive writes its pointer beside it, and the daemon's gate opens) and a
+   * `walnut` on its PATH (the rehearsal's program), and the rehearsal starts no watch of its own.
+   */
+  watchByDaemon?: boolean
 }
 
 /** Rehearsal (a): B on this computer, a folder beside A's. */
@@ -333,7 +339,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       const io = ioOf(m)
       const bin = path.join(m.dir, 'bin')
       // A walnut program named by a word (rehearsal (b)): found through each machine HOME's profile.
-      await io.op('writeBin', bin, place.walnut.length === 1 && !path.isAbsolute(place.walnut[0]!) ? { profileHome: m.dir } : {})
+      const watchHere = opts.watchByDaemon === true && m === b
+      await io.op('writeBin', bin, { ...(place.walnut.length === 1 && !path.isAbsolute(place.walnut[0]!) ? { profileHome: m.dir } : {}), ...(watchHere ? { walnut: true } : {}) })
       const dir = path.join(m.dir, 'daemon')
       // The built standalone twin: the very daemon this machine's server adopts as its own (same build).
       // It dials the companion's bridge through w-k's TLS front: it trusts the loopback certificate.
@@ -341,7 +348,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // tests/helpers/host-judge-cluster.ts runs its host, so its service's session side (which dials the door) is up.
       const d = doorWorld && m === h
         ? await io.op('startLauncher', { dir, state: path.join(h.dir, 'install'), home: h.dir, bin, log: path.join(h.dir, 'launcher-entry.log'), env: { NODE_EXTRA_CA_CERTS: cert.certFile, WALNUT_HOST_RUNS_SESSIONS: '1' } })
-        : await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}) } })
+        : await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}), ...(watchHere ? { WALNUT_MACHINE_ID_FILE: m.idFile } : {}) } })
       daemons[k] = { dir, bin, handle: d.handle, pid: d.pid, port: d.port }
       log(`daemon ${m.id} on ${d.port} (${io.where})`)
       stops.push(async () => { await io.op('stopKept', d.handle).catch(() => {}) })

@@ -19,10 +19,16 @@
  * deploy). It checks that A stands down through the witnesses (in leader-cut: its doors closed until it reaches them
  * again), that B's watch reads that as a stand-down and never takes over, before or after the restart, and that the
  * two machines never both may act: A's time running with no permit counts as acting, from the first moment its status
- * says it runs with none (`walnut leader status`: no permit, not a standby).
+ * says it runs with none (`walnut leader status`: no permit, not a standby). And A's last batch with the experiment off
+ * (standby/runner.ts lastBatch): where it reaches B, B's receiver removes its watch pointer (the daemon's watch ends)
+ * and B's watch reads the experiment off in its copy; cut from A's links (standby-cut), the pointer stays and the
+ * watch reads the stand-down.
  */
 import path from 'node:path'
 import { Checks, status, waitFor, waitForBatch } from './rehearsal.js'
+import type { MachineIO } from './machine-io.js'
+import type { Machine } from './world.js'
+import { parseStandbyWatchPointer, standbyWatchFiles } from '../../src/providers/standby-watch-files.js'
 import { AFTER_S, cutFile, type TakeoverStage } from './takeover-rehearsal.js'
 import { clockGap, clockOf } from './clocks.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
@@ -50,6 +56,23 @@ export interface StandDownStage extends TakeoverStage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const iso = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString() : String(t))
 const lastLines = (t: string, n: number) => t.trim().split('\n').slice(-n).join(' | ')
+/** A watch's line once it read A's stand-down (takeover.ts judgeTakeover), or once its copy says the experiment is off. */
+const STOOD_DOWN = /stood down/
+const COPY_OFF = /leader_switch\.takeover is off in the leader's config/
+
+/**
+ * B's watch pointer (standby-watch-files.ts), the file the batches' receive keeps beside the machine id of the env it
+ * runs with: B's daemon's (its HOME's state dir, or its machine id file where the world names one). The one that names
+ * B's standby folder, or null.
+ */
+export async function watchPointerOnB(io: MachineIO, B: Machine): Promise<string | null> {
+  for (const env of [{ HOME: B.dir, WALNUT_MACHINE_ID_FILE: B.idFile }, { HOME: B.dir }]) {
+    const file = standbyWatchFiles(env).pointer
+    const p = parseStandbyWatchPointer((await io.op('text', file)) ?? '')
+    if (p && path.resolve(p.standbyDir) === path.resolve(B.standbyDir)) return file
+  }
+  return null
+}
 
 /**
  * Each span [from, to] a machine may act in, from its lines: a lease to its `until` (or to the line after it that says
@@ -123,6 +146,8 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     await waitForBatch(B.standbyDir, Date.now(), 120_000)
     await startWatch()
     c.add(`${label}: B's watch watches A, which leads with the takeover on`, (await status(s, A))?.mayAct === true, lastLines(await watchText(), 1))
+    const pointer = await watchPointerOnB(ioB, B)
+    c.add(`${label}: B's watch pointer names its standby folder (the batches' receive keeps it, the experiment on in the copy)`, !!pointer, pointer ?? `none beside B's machine id or in ${B.dir}'s state dir`)
     if (way === 'standby-cut') { s.cutStandby!(true); log(`${label}: B cut from A's links`) }
     if (way === 'host-off') {
       const can = s.hostOff?.('cut') ?? false
@@ -177,9 +202,22 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
       s.hostOff!('mend')
       log(`${label}: w-b's door and w-k back (w-b's service still off)`)
     }
+    // A's last batch with the experiment off: B's pointer goes where it reaches B; cut from A's links, none reaches it.
+    if (pointer) {
+      const reaches = way !== 'standby-cut'
+      const gone = reaches
+        ? await waitFor('A\'s last batch to remove B\'s watch pointer', async () => !(await ioB.op('exists', pointer)), 120_000, 1_000).then(() => true, () => false)
+        : await sleep(30_000).then(async () => !(await ioB.op('exists', pointer)))
+      times[`${way}: A stood down -> B's watch pointer removed by its last batch`] = reaches && gone ? `${((Date.now() - (Number.isFinite(stoodAt) ? stoodAt : t0)) / 1000).toFixed(1)} s` : reaches ? 'never' : 'kept (cut off)'
+      c.add(reaches
+        ? `${label}: A's last batch with the experiment off reaches B, whose receiver removes its watch pointer`
+        : `${label}: cut from A's links, B keeps its watch pointer (no batch reaches it), its watch reading the stand-down`, reaches ? gone : !gone,
+        `${pointer} ${(await ioB.op('exists', pointer)) ? 'still there' : 'gone'}; B's copy at batch ${(await ioB.op('standbyStatus', B.standbyDir).catch(() => null))?.batch ?? '?'}`)
+    }
     if (way === 'leader-cut') await startWatch()
-    const read = await waitFor('B\'s watch to read the stand-down', async () => /stood down/.test(lastLines(await watchText(), 1)), 30_000, 1_000).then(() => true, () => false)
-    c.add(`${label}: B's watch reads A's record as a stand-down`, read, lastLines(await watchText(), 2))
+    // The record read as a stand-down, or (A's last batch there first) the copy read with the experiment off: either way it begins nothing.
+    const read = await waitFor('B\'s watch to read the stand-down', async () => { const l = lastLines(await watchText(), 1); return STOOD_DOWN.test(l) || COPY_OFF.test(l) }, 30_000, 1_000).then(() => true, () => false)
+    c.add(`${label}: B's watch reads A's record as a stand-down (or its copy, from A's last batch, with the experiment off)`, read, lastLines(await watchText(), 2))
 
     // A deploy soon after (the copy still within max_behind_s: a standby that does not read the stand-down takes over
     // now): A stopped as planned and started again, the experiment still off.
@@ -198,8 +236,9 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     await sleep(quiet)
     const b2 = await bNeverLed()
     const w2 = await watchText()
-    // And its watch still reads the stand-down (not an unread witness or a watch turned off).
-    c.add(`${label}: B never takes over, before A's restart or ${(quiet / 1000).toFixed(0)} s after it, its watch still reading the stand-down`, !b2.led && b2.took === 0 && /stood down/.test(lastLines(w2, 1)),
+    // And its watch still reads the stand-down (not an unread witness), or its copy with the experiment off where A's last batch reached it.
+    const still = way === 'standby-cut' ? STOOD_DOWN : COPY_OFF
+    c.add(`${label}: B never takes over, before A's restart or ${(quiet / 1000).toFixed(0)} s after it, its watch ${way === 'standby-cut' ? 'still reading the stand-down' : 'reading the experiment off in its copy'}`, !b2.led && b2.took === 0 && still.test(lastLines(w2, 1)),
       `${lastLines(w2, 2)}; B's lines that may act since the scenario began: ${b2.lines.filter((l) => l.mayAct && l.t >= since).length}, takeovers ${b2.took}; witnesses: ${await witnesses()}`)
 
     // Never two leaders: A's leases and its time with no permit against B's.

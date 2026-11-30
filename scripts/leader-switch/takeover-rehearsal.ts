@@ -95,6 +95,21 @@ async function takeoverJobs(io: MachineIO, standbyDir: string): Promise<string> 
   return out.join(' || ') || 'no takeover job'
 }
 
+/** B's standby watch as the scenario reads it: who runs it, its output, its end once B leads. */
+export interface WatchOnB {
+  /** Who runs it, for the checks' names. */
+  by: string
+  text(): Promise<string>
+  /** Ended (the rehearsal's own); the daemon's ends by itself once B leads, so its end here does nothing. */
+  end(): Promise<void>
+}
+
+/** `walnut leader watch` on B started by the rehearsal, as a service would run it (machine-ops.ts startWatch). */
+async function rehearsalWatch(io: MachineIO, B: Machine): Promise<WatchOnB> {
+  const w = await io.op('startWatch', { dir: B.dir, standbyDir: B.standbyDir, env: B.env ?? {} })
+  return { by: '`walnut leader watch` on B (the rehearsal\'s, as a service runs it)', text: async () => (await io.op('text', w.log)) ?? '', end: async () => { await io.op('stopKept', w.handle) } }
+}
+
 /** What the scenario needs of its world: both worlds give it (one computer below, two machines in remote-takeover.ts). */
 export interface TakeoverStage {
   a: Machine
@@ -106,6 +121,10 @@ export interface TakeoverStage {
   validMs: number
   /** A machine's server started by hand (world.ts ByHand, remote-world.ts ByHandRun). */
   byHand(m: Machine, label: string): Promise<{ ok: boolean; logText(): string | Promise<string>; stop(): Promise<void> }>
+  /** B's watch: default the rehearsal's own (rehearsalWatch); the cross-machine world's is B's daemon's. */
+  watchB?(): Promise<WatchOnB>
+  /** The world's own setup while A leads, before the scenario's batch wait (a session in A's data home). */
+  beforeFault?(fault: TakeoverFault): Promise<void>
   /** The world's own checks once B leads, while A is still killed, cut off or asleep. */
   whileGone?(fault: TakeoverFault): Promise<void>
   /** The world's own checks at the end, while B leads and A's standby still runs. */
@@ -145,16 +164,17 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
   const ioA = s.io(A)
   const ioB = s.io(B)
   const label = `takeover (${fault})`
-  let watch: { handle: string; log: string } | null = null
+  let watch: WatchOnB | null = null
   let aAgain: Awaited<ReturnType<TakeoverStage['byHand']>> | null = null
-  const watchText = async () => (watch ? (await ioB.op('text', watch.log)) ?? '' : '')
+  const watchText = async () => (watch ? await watch.text() : '')
   try {
+    await s.beforeFault?.(fault)
     // A routine slot or two on A, then a batch at B taken after them.
     await sleep(17_000)
     await waitForBatch(B.standbyDir, Date.now(), 120_000)
-    watch = await ioB.op('startWatch', { dir: B.dir, standbyDir: B.standbyDir, env: B.env ?? {} })
-    await waitFor('the watch on B to watch', async () => /watching/.test(await watchText()), 60_000)
-    c.add(`${label}: \`walnut leader watch\` on B watches A from B's copy`, true, lastLines(await watchText(), 1))
+    watch = await (s.watchB ? s.watchB() : rehearsalWatch(ioB, B))
+    const watching = await waitFor('the watch on B to watch', async () => /watching/.test(await watchText()), 60_000).then(() => true, () => false)
+    if (!c.add(`${label}: ${watch.by} watches A from B's copy`, watching, lastLines(await watchText(), 2))) return
 
     // The fault.
     const t0 = Date.now()
@@ -189,7 +209,7 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     if (!led) return
     c.add(`${label}: B's home records the takeover, its proof, and the batch it started from`, !!rec && rec.from === A.id && rec.to === B.id && !!rec.ledAt && rec.goneForMs >= AFTER_S * 1000 && typeof rec.behindAtMostMs === 'number',
       JSON.stringify(rec ? { id: rec.id, record: rec.record, commit: rec.commit, batch: rec.batch, takenAt: rec.takenAt, behindAtMostMs: rec.behindAtMostMs, goneForMs: rec.goneForMs, by: rec.by } : null))
-    await ioB.op('stopKept', watch.handle)
+    await watch.end()
     watch = null
     await s.whileGone?.(fault)
 
@@ -240,7 +260,7 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
   } finally {
     // A's server is never left stopped (a run that ended inside the sleep); what the scenario started ends with it.
     if (pidA && await ioA.op('alive', pidA).catch(() => false)) await ioA.op('signal', pidA, 'SIGCONT').catch(() => {})
-    if (watch) await ioB.op('stopKept', watch.handle).catch(() => {})
+    if (watch) await watch.end().catch(() => {})
     await aAgain?.stop().catch(() => {})
   }
 }

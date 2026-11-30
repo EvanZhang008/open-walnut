@@ -14,12 +14,19 @@
  *           still reaches A's door.
  *   sleep   SIGSTOP of A's server, then SIGCONT: its door answers nobody meanwhile; B takes over on w-b and w-k.
  *
+ * In the takeover's worlds B's watch is its daemon's (remote-world.ts watchByDaemon, daemon-standby-watch.ts), as on a
+ * machine that never led: the rehearsal starts none, and checks it ends by itself once B leads. And a session works in
+ * A's data home before the fault: it follows the takeover to B's home and answers there.
+ *
  * Every machine is reached through its operations (machine-io.ts), so rehearsal (b) runs it with B on another computer.
  */
-import { Checks, waitFor } from './rehearsal.js'
+import path from 'node:path'
+import { Checks, waitFor, waitForBatch } from './rehearsal.js'
 import { makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld } from './remote-world.js'
-import { bootWorld, everyWitnessHoldsLeader, readPermitParams, recordAt, shortEnough, type Held, type MakeWorld } from './remote-rehearsal.js'
-import { TAKEOVER_ON, cutFile, takeoverFault, type TakeoverFault, type TakeoverStage } from './takeover-rehearsal.js'
+import { answersOn, bootWorld, everyWitnessHoldsLeader, readPermitParams, recordAt, sessionOn, sessionTurn, shortEnough, transcriptIn, turnAnswered, type Held, type MakeWorld } from './remote-rehearsal.js'
+import { TAKEOVER_ON, cutFile, takeoverFault, type TakeoverFault, type TakeoverStage, type WatchOnB } from './takeover-rehearsal.js'
+import { carryTargetDir } from '../../src/core/standby/target-files.js'
+import { parseStandbyWatchPointer, standbyWatchFiles } from '../../src/providers/standby-watch-files.js'
 import { standDown, type StandDownStage, type StandDownWay } from './stand-down-rehearsal.js'
 import { DEFAULT_PERMIT_PARAMS } from '../../src/core/leader/permit/types.js'
 
@@ -45,7 +52,86 @@ async function whoAnsweredB(c: Checks, w: RemoteWorld, fault: TakeoverFault, val
   c.add(`${label}: A's door (w-a) answered nobody while A was ${fault === 'kill' ? 'killed' : 'asleep'}: it still holds A's record, B leads on w-b and w-k`, held[ids.indexOf('w-a')]?.holder === w.a.id && others(held), said(ids, held))
 }
 
-type WorldOpts = { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting; log: (s: string) => void; world?: MakeWorld }
+type WorldOpts = { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting; log: (s: string) => void; world?: MakeWorld; watchByDaemon?: boolean }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const lastLines = (t: string, n: number) => t.trim().split('\n').slice(-n).join(' | ')
+
+/**
+ * B's daemon's standby watch (daemon-standby-watch.ts), its files beside B's machine id: the pointer the batches'
+ * receive keeps, the pid file of the child it runs, and that child's log. Nothing here starts or ends it.
+ */
+function daemonWatch(c: Checks, w: RemoteWorld, label: string): { watch: () => Promise<WatchOnB>; ended: () => Promise<void> } {
+  const io = w.io(w.b)
+  const files = standbyWatchFiles({ HOME: w.b.dir, WALNUT_MACHINE_ID_FILE: w.b.idFile })
+  const text = async () => (await io.op('text', files.log)) ?? ''
+  const pid = async (): Promise<number | null> => { try { return (JSON.parse((await io.op('text', files.pid)) ?? '') as { pid?: number }).pid ?? null } catch { return null } }
+  const running = async () => { const p = await pid(); return p !== null && p > 1 && await io.op('alive', p) }
+  return {
+    watch: async () => {
+      const pointer = parseStandbyWatchPointer((await io.op('text', files.pointer)) ?? '')
+      c.add(`${label}: B's watch pointer, beside its machine id, names B's standby folder (the batches' receive wrote it)`, !!pointer && path.resolve(pointer.standbyDir) === path.resolve(w.b.standbyDir), `${files.pointer}: ${JSON.stringify(pointer)}`)
+      const up = await waitFor('B\'s daemon to start its watch', running, 60_000, 1_000).then(() => true, () => false)
+      c.add(`${label}: B's daemon starts the standby watch by itself (its pid file names a live child; the rehearsal starts none)`, up, `${files.pid}: ${(await io.op('text', files.pid)) ?? 'none'}`)
+      return { by: 'B\'s daemon\'s standby watch', text, end: async () => {} }
+    },
+    ended: async () => {
+      const gone = await waitFor('B\'s daemon watch to end', async () => !(await running()), 90_000, 1_000).then(() => true, () => false)
+      // Past the daemon's look (every 15 s): it starts none again on a folder a takeover made this machine lead from.
+      await sleep(20_000)
+      const again = await running()
+      c.add(`${label}: B's daemon's watch ended once the takeover made B the leader, and none started again (20 s later)`, gone && !again,
+        `${gone ? 'ended' : 'still running'}${again ? `; running again: ${await pid()}` : ''}; its log: ${lastLines(await text(), 2).slice(0, 300)}`)
+    },
+  }
+}
+
+/**
+ * A session working in A's data home (Main, Ask Walnut and the routines run there): it answers on A, and a batch of
+ * the sessions' records (the carry) reaches B after that. Once B leads: its row on B names B's home, its records
+ * placed, its history in the folder Claude Code names there, and a turn on B answers, the turn on A in its history.
+ */
+function dataHomeSession(c: Checks, w: RemoteWorld, label: string, fault: TakeoverFault): { before: () => Promise<void>; onB: () => Promise<void>; leftOnA: () => Promise<void> } {
+  const said = `ROUND takeover home on A ${fault}`
+  let s: { taskId: string; sid: string } | null = null
+  return {
+    before: async () => {
+      const taskId = (await w.api(w.a, 'POST', '/api/tasks', { title: 'A session in the data home', project: 'Rehearsal' })).json?.task?.id as string
+      const t = await sessionTurn(w, w.a, { taskId, message: said, cwd: w.a.home })
+      const ok = t.ok && await waitFor('the data-home session to answer on A', async () => ((await answersOn(w, w.a, t.sid)).get(`echo: ${said}`) ?? 0) > 0, 120_000).then(() => true, () => false)
+      if (!c.add(`${label}: a session in A's data home answers there`, ok, t.why ?? t.sid)) return
+      const since = Date.now()
+      const batch = await waitForBatch(carryTargetDir(w.b.standbyDir), since, 180_000).catch(() => null)
+      if (!c.add(`${label}: a batch of the sessions' records (the carry) reaches B after that answer`, batch !== null, `carry batch ${batch ?? 'none'} at ${carryTargetDir(w.b.standbyDir)}`)) return
+      s = { taskId, sid: t.sid }
+    },
+    onB: async () => {
+      if (!s) return
+      const io = w.io(w.b)
+      const row = await waitFor('the data-home session placed on B', async () => {
+        const r = await sessionOn(w, w.b, s!.sid)
+        return r?.cwd === w.b.home && r?.leaderSwitch?.moved?.records === 'placed' ? r : null
+      }, 180_000, 1_000).catch(() => null)
+      const file = transcriptIn(w.b, w.b.home, s.sid)
+      const now = await sessionOn(w, w.b, s.sid)
+      c.add(`${label}: the session in A's data home moved with the takeover: on B its folder is B's home, its records placed, its history in the folder Claude Code names there`,
+        !!row && (!row.host || row.host === '__local__') && ((await io.op('text', file)) ?? '').includes(said),
+        `cwd ${now?.cwd}; host ${now?.host ?? null}; records ${now?.leaderSwitch?.moved?.records ?? 'no stamp'}${now?.leaderSwitch?.why ? ` (${String(now.leaderSwitch.why).slice(0, 200)})` : ''}; transcript ${await io.op('size', file) ?? 'missing'} B at ${file}`)
+      if (!row) return
+      const next = `ROUND takeover home on B ${fault}`
+      const a = await turnAnswered(w, w.b, s.taskId, s.sid, next)
+      const t = (await io.op('text', file)) ?? ''
+      c.add(`${label}: the session goes on on B, the same id, its turn on A in its history`, a.ok && t.includes(next) && t.includes(said), `${a.why}; ${a.echo.slice(0, 200)}`)
+    },
+    // At the end, A back as the standby: no process works in its old home (a cut or a sleep: its server stopped the
+    // session's CLI when it learned it was taken over, boot.ts stopTakenOverSessions; a kill: it ended with the server).
+    leftOnA: async () => {
+      if (!s) return
+      const left = await w.io(w.a).op('processesIn', [w.a.home])
+      c.add(`${label}: at the end no process works in A's old home (the data-home session's CLI ended on A)`, left.length === 0, JSON.stringify(left.slice(0, 5)))
+    },
+  }
+}
 
 /**
  * A world of its own with the takeover on, booted, A leading on the product's clocks: then `body` with A's server's
@@ -57,6 +143,7 @@ async function inTakeoverWorld(root: string, c: Checks, label: string, opts: Wor
     w = await (opts.world ?? makeRemoteWorld)(root, {
       portA: opts.portA, portB: opts.portB, log: opts.log, inProcessDaemon: opts.inProcessDaemon,
       takeover: { ...TAKEOVER_ON }, machineEnv: (m) => ({ WALNUT_LEADER_SWITCH_CUT_FILE: cutFile(m) }),
+      ...(opts.watchByDaemon ? { watchByDaemon: true } : {}),
     })
   } catch (err) {
     c.add(`${label}: the world starts (every machine, daemon and link; leader_switch.takeover on)`, false, err instanceof Error ? err.message : String(err))
@@ -82,11 +169,22 @@ async function inTakeoverWorld(root: string, c: Checks, label: string, opts: Wor
 
 export async function rehearseRemoteTakeover(root: string, c: Checks, fault: TakeoverFault, opts: WorldOpts, times: Record<string, string>, notes: string[]): Promise<void> {
   const label = `takeover (${fault})`
-  await inTakeoverWorld(root, c, label, opts, times, notes, async (w, pidA, validMs, walnutId) => {
+  await inTakeoverWorld(root, c, label, { ...opts, watchByDaemon: true }, times, notes, async (w, pidA, validMs, walnutId) => {
+    const watch = daemonWatch(c, w, label)
+    const session = dataHomeSession(c, w, label, fault)
     const stage: TakeoverStage = {
       a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
-      whileGone: (f) => whoAnsweredB(c, w, f, validMs),
-      atEnd: () => everyWitnessHoldsLeader({ c, w, roles: { leader: w.b, other: w.a } }, label, walnutId),
+      watchB: watch.watch,
+      beforeFault: session.before,
+      whileGone: async (f) => {
+        await whoAnsweredB(c, w, f, validMs)
+        await watch.ended()
+        await session.onB()
+      },
+      atEnd: async () => {
+        await everyWitnessHoldsLeader({ c, w, roles: { leader: w.b, other: w.a } }, label, walnutId)
+        await session.leftOnA()
+      },
     }
     await takeoverFault(c, stage, fault, pidA, times, opts.log)
   })

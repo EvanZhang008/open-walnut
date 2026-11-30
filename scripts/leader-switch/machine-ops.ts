@@ -429,11 +429,17 @@ export const OPS = {
     kept.set(handle, { pid, stop: async () => { await stopOne(pid, 5_000).catch(() => {}) }, log: () => { try { return fs.readFileSync(log, 'utf8') } catch { return '' } } })
     return { handle, pid, log }
   },
-  /** The mock Claude CLI and a refusing ssh in `bin` (replica-cluster.ts writeStubBin), and `walnut-rehearsal`: this machine's walnut program. */
-  writeBin: async (bin: string, o: { profileHome?: string } = {}): Promise<void> => {
+  /**
+   * The mock Claude CLI and a refusing ssh in `bin` (replica-cluster.ts writeStubBin), and `walnut-rehearsal`: this
+   * machine's walnut program. `walnut`: the same program as `walnut` too, the name a daemon's standby watch looks for
+   * on its PATH (daemon-standby-watch.ts).
+   */
+  writeBin: async (bin: string, o: { profileHome?: string; walnut?: boolean } = {}): Promise<void> => {
     const { writeStubBin } = await import('../../tests/helpers/replica-cluster.js')
     writeStubBin(bin)
-    fs.writeFileSync(path.join(bin, 'walnut-rehearsal'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(REPO, 'src', 'cli.ts'))} "$@"\n`, { mode: 0o755 })
+    const program = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(REPO, 'src', 'cli.ts'))} "$@"\n`
+    fs.writeFileSync(path.join(bin, 'walnut-rehearsal'), program, { mode: 0o755 })
+    if (o.walnut) fs.writeFileSync(path.join(bin, 'walnut'), program, { mode: 0o755 })
     // A host's commands run through the login shell (host-exec-core.ts loginPath), whose system profile may set
     // PATH afresh (Debian's /etc/profile does): the machine HOME's own profiles put this bin first again, as a
     // user's profile puts ~/bin on PATH, so `walnut-rehearsal` (standby.walnut, the same word on both machines) is found.
