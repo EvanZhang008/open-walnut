@@ -10,8 +10,33 @@ import { apiPatch } from '@/api/client';
 import type { TaskStoreActions } from '@/contexts/TasksContext';
 import { log } from '@/utils/log';
 
-/** A session menu's Threads rows (the desktop Open group, the phone's rows): off, the row turns them on and opens them; on, it opens or closes them, and a second row turns them off. */
-export interface ThreadsMenu { on: boolean; onOpen: () => void; onTurnOff: () => void }
+/** A session menu's Threads rows (the desktop Open group, the phone's rows): off, the row turns them on and opens them; on, it opens or closes them, and a second row turns them off.
+ *  `only`: the task keeps Threads only (threadsModeOf): the first row shows or hides its chat instead. */
+export interface ThreadsMenu { on: boolean; onOpen: () => void; onTurnOff: () => void; only?: { chatShown: boolean; onShowChat: () => void } }
+
+/** The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the user: "off ... on hybrid ... thread only mode"). */
+export type ThreadsMode = 'off' | 'on' | 'only';
+
+/** A task's Threads mode as its session shows it: Only once set and it keeps Threads, under threads_modes (src/core/org/keeps-threads.ts threadsOnlyFor). */
+export function threadsModeOf(task: Pick<Task, 'org_role' | 'threads_on' | 'threads_only'> | null | undefined, everyTask = false, modes = false): ThreadsMode {
+  if (!threadsKeptBy(task, everyTask)) return 'off';
+  return modes && task?.threads_only === true ? 'only' : 'on';
+}
+
+/** Set a task's Threads mode: Off and On clear Threads only, Only keeps Threads on. True when it saved. */
+export async function setTaskThreadsMode(taskId: string, mode: ThreadsMode, store?: TaskStoreActions | null): Promise<boolean> {
+  const patch = { threads_on: mode !== 'off', threads_only: mode === 'only' ? true : null };
+  try {
+    const ok = store?.has(taskId)
+      ? await store.update(taskId, patch)
+      : await apiPatch(`/api/tasks/${encodeURIComponent(taskId)}`, patch).then(() => true);
+    if (ok) log.info('session-threads', 'threads mode set', { taskId, mode });
+    return ok;
+  } catch (err) {
+    log.warn('session-threads', 'threads mode did not save', { taskId, mode, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
 
 /** Does this task's session offer Threads in its menu? A leader (a task with a Board tab), one already on, or any task under the experiment task_threads; never Main or a lead, whose Threads are on the Org page. */
 export function threadsOffered(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, leads: boolean, everyTask = false): boolean {

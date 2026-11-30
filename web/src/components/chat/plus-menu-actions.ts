@@ -30,6 +30,21 @@ export interface PlusMenuAction {
   onSelect: (ctx: PlusMenuActionContext) => void;
 }
 
+/**
+ * A row of the "+" menu's This task group that picks one of a few values in a flyout beside it
+ * (Threads: Off, On, Threads only). The owner says the values and what a pick does; picking keeps the
+ * flyout open, so the user sees the session change under it.
+ */
+export interface PlusMenuChoice {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  /** The picked value's name, said on the row. */
+  valueLabel: string;
+  options: { id: string; label: string; hint: string; picked: boolean }[];
+  onPick: (optionId: string) => void;
+}
+
 export interface PlusMenuActionContext {
   /** The "+" button: what a popover aligns to horizontally and returns focus to. */
   anchor: HTMLElement;

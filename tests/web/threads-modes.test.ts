@@ -1,0 +1,54 @@
+/**
+ * The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the
+ * user: "off ... on hybrid ... thread only mode"): the web reads Threads only by the server's own
+ * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only sends a
+ * short remark to the open decision card and files the rest by subject (threads-only-sends.ts).
+ */
+import { describe, it, expect, vi } from 'vitest'
+vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
+import { threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
+import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
+import { filedUnder, isShortRemark, onlySendTarget, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
+
+describe('threads mode', () => {
+  it('the web and the server agree on Threads only, for every switch and experiment value', () => {
+    for (const org_role of [undefined, 'router'] as const) for (const threads_on of [undefined, true, false] as const)
+      for (const threads_only of [undefined, true, false] as const) for (const every of [false, true]) for (const modes of [false, true]) {
+        const task = { org_role, threads_on, threads_only } as never
+        const label = JSON.stringify({ org_role, threads_on, threads_only, every, modes })
+        expect(threadsModeOf(task, every, modes) === 'only', label).toBe(threadsOnlyFor(task, modes, every))
+      }
+  })
+
+  it('reads off, on and only; with the experiment off, Threads only reads as On', () => {
+    expect(threadsModeOf({ threads_on: false } as never, false, true)).toBe('off')
+    expect(threadsModeOf({ threads_on: true } as never, false, true)).toBe('on')
+    expect(threadsModeOf({ threads_on: true, threads_only: true } as never, false, true)).toBe('only')
+    expect(threadsModeOf({ threads_on: true, threads_only: true } as never, false, false)).toBe('on')
+    // Threads only without Threads is off: off always wins.
+    expect(threadsModeOf({ threads_on: false, threads_only: true } as never, false, true)).toBe('off')
+  })
+})
+
+describe('the bottom box of Threads only', () => {
+  it('a short remark answers the open card only while it waits on his decision', () => {
+    expect(isShortRemark('ok thanks')).toBe(true)
+    expect(isShortRemark('好的，就这么办')).toBe(true)
+    expect(isShortRemark('ok?')).toBe(false)
+    expect(isShortRemark('Book a rental car with a child seat for the whole week')).toBe(false)
+    expect(onlySendTarget('ok', { id: 'th-a', needs: true })).toBe('th-a')
+    expect(onlySendTarget('ok', { id: 'th-a', needs: false })).toBeNull()
+    expect(onlySendTarget('Is the hotel refundable?', { id: 'th-a', needs: true })).toBeNull()
+    expect(onlySendTarget('ok', null)).toBeNull()
+  })
+
+  it('finds the thread a send was filed under by its words, not an older same message', () => {
+    const at = Date.parse('2026-11-30T10:00:00Z')
+    const send: OnlySend = { id: 1, sessionId: 's', text: 'Is the hotel  refundable?', at, from: null, known: new Set() }
+    const old = { id: 'th-old', messages: [{ text: 'Is the hotel refundable?', at: '2026-11-29T10:00:00Z' }] }
+    const now = { id: 'th-now', messages: [{ text: 'Is the hotel refundable?', at: '2026-11-30T10:00:01Z' }] }
+    expect(filedUnder(send, [old])).toBeNull()
+    expect(filedUnder(send, [old, now])?.id).toBe('th-now')
+    expect(filedUnder({ ...send, threadId: 'th-old' }, [old, now])?.id).toBe('th-old')
+  })
+})

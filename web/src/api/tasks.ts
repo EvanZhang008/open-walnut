@@ -257,6 +257,8 @@ export interface UpdateTaskInput {
   undo_phase_changed_at?: string;
   /** Threads on for the task (its ⋮ menu; src/core/org/keeps-threads.ts). */
   threads_on?: boolean;
+  /** Threads only for the task (the + menu's Threads row; src/core/org/keeps-threads.ts); null clears. */
+  threads_only?: boolean | null;
   /** A Director under its VP (Task.director; src/core/task-director.ts): 'auto' or null clears. */
   director?: 'auto' | 'yes' | 'no' | null;
 }

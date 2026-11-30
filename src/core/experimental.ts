@@ -160,6 +160,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_modes',
+    name: 'Threads modes: off, on, threads only',
+    description: 'A Threads row in the session box\'s + menu sets how a task keeps your requests: Off (a plain chat, its threads kept for later), On (the chat with its threads beside it) or Threads only, where the session page is its threads: a list of them and the one you opened, the box files each message under its subject and the agent\'s answers update the threads instead of the chat.',
+    summary: 'Pick Off, On or Threads only for a task\'s Threads from the + menu; Threads only turns its page into its threads.',
+    default: false,
+  },
+  {
     id: 'threads_sqlite',
     name: 'Threads in a database',
     description: 'Threads are kept in a database (org/threads.sqlite) instead of one file per task, so reading and changing one stays quick however many threads a task keeps. The first time it is on, the files are copied to a backup and moved in only when every thread reads back the same. Each task\'s threads file is still written within a minute of a change, so turning this off or going back to an older Walnut keeps every thread.',

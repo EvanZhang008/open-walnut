@@ -6,8 +6,20 @@ import { DisclosureChevron } from '@/components/controls';
 import { ICON_MORE } from '@/components/common/Icons';
 import '@/styles/composer-more.css';
 
-/** A separate flyout: opening rare actions never grows the add menu. */
-export function ComposerMoreMenu({ children }: { children: ReactNode }) {
+/**
+ * A row of the "+" menu that opens a flyout beside it: More actions (the rare actions, so opening
+ * them never grows the add menu), or a row that picks one of a few values (Threads: Off, On, Only),
+ * which names its current value before the chevron.
+ */
+export function ComposerMoreMenu({ children, icon = ICON_MORE, label = 'More actions', value, menuLabel = 'More composer actions', testId }: {
+  children: ReactNode;
+  icon?: ReactNode;
+  label?: string;
+  /** The current value, said on the row (a choice row). */
+  value?: string;
+  menuLabel?: string;
+  testId?: string;
+}) {
   const [open, setOpen] = useState(false);
   const byKeyRef = useRef(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -43,13 +55,17 @@ export function ComposerMoreMenu({ children }: { children: ReactNode }) {
   return <>
     <button ref={buttonRef} type="button" role="menuitem" className="chat-plus-menu-item"
       aria-haspopup="menu" aria-expanded={open}
-      onClick={(event) => { byKeyRef.current = event.detail === 0; setOpen((value) => !value); }}>
-      <span className="chat-plus-menu-key" aria-hidden="true">{ICON_MORE}</span>
-      <span>More actions</span>
+      data-testid={testId}
+      onClick={(event) => { byKeyRef.current = event.detail === 0; setOpen((was) => !was); }}
+      // A submenu opens on the right arrow too, from the keys.
+      onKeyDown={(event) => { if (event.key === 'ArrowRight' && !open) { event.preventDefault(); byKeyRef.current = true; setOpen(true); } }}>
+      <span className="chat-plus-menu-key" aria-hidden="true">{icon}</span>
+      <span>{label}</span>
+      {value && <span className="chat-plus-menu-control-value">{value}</span>}
       {/* The one chevron every row that opens more ends with (standard.md, Big menus). */}
       <DisclosureChevron className="chat-plus-menu-chevron" />
     </button>
-    {open && createPortal(<div ref={menuRef} role="menu" aria-label="More composer actions"
+    {open && createPortal(<div ref={menuRef} role="menu" aria-label={menuLabel}
       className="chat-plus-menu chat-plus-more-flyout wn-overlay wn-menu" style={menuPlacementStyle(placement)}
       data-composer-scope={scope} onKeyDown={onMenuKey}
       onPointerDown={(event) => event.stopPropagation()}>

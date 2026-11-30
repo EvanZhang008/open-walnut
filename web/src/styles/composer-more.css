@@ -14,3 +14,27 @@
 .composer-direct-control {
   flex: 0 0 auto;
 }
+
+/* A choice row's values (PlusMenuChoiceRow): the name, and under it a line saying what it does.
+   The picked one is the shared Picked row (.wn-pick-row): its name in the accent colour, no mark. */
+.chat-plus-menu-item.chat-plus-choice-option {
+  align-items: flex-start;
+}
+/* Its words wrap in full (the menu's rows are one cut line otherwise). */
+.chat-plus-menu-item.chat-plus-choice-option > .chat-plus-choice-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.chat-plus-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  white-space: normal;
+}
+.chat-plus-choice-hint {
+  color: var(--fg-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+}

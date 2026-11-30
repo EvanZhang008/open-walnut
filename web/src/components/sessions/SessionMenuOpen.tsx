@@ -155,7 +155,11 @@ export function SessionMenuOpen(p: SessionMenuOpenProps) {
           <Row icon={BOARD_ICON} label="Board" active={views.activeView === 'board'} disabled={p.board === 'waiting'} why="Not written yet"
             onClick={() => { close(); if (p.onBoard) p.onBoard(); else views.onToggleView('board'); }} testId="session-menu-board" />
         )}
-        {p.threads && (
+        {p.threads?.only && (
+          <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'} active={p.threads.only.chatShown}
+            onClick={() => { close(); p.threads!.only!.onShowChat(); }} testId="session-menu-show-chat" />
+        )}
+        {p.threads && !p.threads.only && (
           <Row icon={THREADS_ICON} label={p.threads.on ? 'Threads' : 'Turn on Threads'} active={views.activeView === 'threads'}
             onClick={() => { close(); p.threads!.onOpen(); }} testId="session-menu-threads" />
         )}

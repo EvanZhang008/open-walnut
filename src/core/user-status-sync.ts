@@ -1521,7 +1521,8 @@ async function experimentSwitched(): Promise<boolean> {
   const moved = followWorkersSeen !== undefined && followWorkersSeen !== now;
   followWorkersSeen = now;
   // Threads for every task (keeps-threads.ts): a switch moves which tasks read their threads here.
-  const { setThreadsForEveryTask } = await import('./org/keeps-threads.js');
+  const { setThreadsForEveryTask, setThreadsModes } = await import('./org/keeps-threads.js');
+  setThreadsModes(experimentalEnabled(flags, 'threads_modes'));
   const every = experimentalEnabled(flags, 'task_threads');
   // Its own record of the value (from off at boot): a prompt build may have read the switch first (prompt-inputs.ts).
   const threadsMoved = (threadsSeen ?? false) !== every;

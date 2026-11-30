@@ -1,0 +1,222 @@
+/**
+ * The three Threads modes (experiment threads_modes; Task.threads_only, src/core/org/keeps-threads.ts;
+ * web/src/components/chat/PlusMenuChoiceRow.tsx, web/src/components/sessions/ThreadsOnlyView.tsx).
+ * 2026-11-30, the user: "put it in the input box's plus ... off is normal, no threads, even if it has
+ * them ... on hybrid ... thread only mode ... talk straight to the thread", and of the layout he
+ * picked: "B 名单加打开的那条" (the list plus the open one).
+ *
+ *   1. The + menu's This task group has a Threads row saying Off; its flyout offers Off, On and
+ *      Threads only, the current one picked (accent name, no mark), and a pick keeps it open.
+ *   2. On: the Threads chip and view come, as today.
+ *   3. Threads only: the page is the task's threads (the list and the open one), no chat, no chip;
+ *      the box says "Filed by subject"; a message sent there becomes a row of its own and opens.
+ *   4. The task writes it up as a decision: the row gets its red dot, the open card shows the summary
+ *      and its Follow up; a short "ok" in the bottom box answers that card.
+ *   5. The ⋮ menu's Show chat opens the chat beside it, Hide chat closes it.
+ *   6. Narrow: the list, then the open thread with a back key.
+ *   7. Off: the chat comes back, the task stores off and Threads only cleared.
+ */
+import fs from 'node:fs/promises'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
+import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
+import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
+import { openKebabGroup } from './kebab-group-helpers'
+import { mainComposer } from './threads-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const API = `http://localhost:${TEST_PORT}`
+const SHOT_DIR = `${process.env.WALNUT_TASK_DIR || '/tmp'}/shots/threads-modes`
+
+let fixtureRoot = ''
+const litter: string[] = []
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+
+async function setModes(on: boolean): Promise<void> {
+  const res = await fetch(`${API}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experimental: { threads_modes: on } }) })
+  if (!res.ok) throw new Error(`config ${res.status}`)
+}
+
+test.beforeAll(async () => {
+  ;({ fixtureRoot } = await discoverBrowserFixture(TEST_PORT))
+  await fs.mkdir(SHOT_DIR, { recursive: true })
+  await setModes(true)
+})
+
+test.afterAll(async () => { await setModes(false) })
+
+test.afterEach(async () => {
+  for (const id of [...litter].reverse()) await fetch(`${API}/api/tasks/${id}?force=true`, { method: 'DELETE' }).catch(() => undefined)
+  litter.length = 0
+})
+
+async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${await res.text()}`)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+interface ThreadRow { id: string; title: string; state: string; messages: Array<{ text: string }> }
+const threadsOf = async (taskId: string): Promise<ThreadRow[]> => (await api<{ threads: ThreadRow[] }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads
+const taskOf = async (taskId: string) => (await api<{ task: { threads_on?: boolean; threads_only?: boolean } }>('GET', `/api/tasks/${taskId}`)).task
+
+async function openHome(page: Page): Promise<void> {
+  await page.setContent(`<a href="${API}/">Open Walnut</a>`)
+  await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
+}
+
+async function quickStart(page: Page, composer: Locator, prompt: string): Promise<{ taskId: string; sessionId: string }> {
+  const response = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
+  await composer.fill(prompt)
+  await composer.press('Enter')
+  const res = await response
+  expect(res.status()).toBe(200)
+  const out = (await res.json()) as { taskId: string; sessionId: string }
+  litter.push(out.taskId)
+  return out
+}
+
+/** The + menu's Threads flyout, opened (the + menu first). */
+async function threadsFlyout(page: Page, panel: Locator): Promise<Locator> {
+  const flyout = page.getByRole('menu', { name: 'Threads' })
+  if (await flyout.isVisible().catch(() => false)) return flyout
+  const menu = panel.locator('.session-panel-input .chat-plus-group > .chat-plus-menu')
+  if (!(await menu.isVisible().catch(() => false))) await panel.locator('.session-panel-input .chat-plus-btn').first().click()
+  await menu.getByTestId('plus-choice-threads').click()
+  await expect(flyout).toBeVisible()
+  return flyout
+}
+
+test('Threads off, on and threads only from the + menu', async ({ page }) => {
+  test.setTimeout(300_000)
+  const engine = test.info().project.name
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  await openHome(page)
+
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Trip planner ready')
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await expect(panel.getByText('Trip planner ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-trip ${stamp}`, threads_on: false })
+
+  // ── 1. The row says Off; its flyout offers the three, Off picked ──
+  await panel.locator('.session-panel-input .chat-plus-btn').first().click()
+  const row = panel.getByTestId('plus-choice-threads')
+  await expect(row).toBeVisible()
+  await expect(row).toContainText('Threads')
+  await expect(row.locator('.chat-plus-menu-control-value')).toHaveText('Off')
+  let flyout = await threadsFlyout(page, panel)
+  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+  await expect(option('Off')).toHaveAttribute('aria-checked', 'true')
+  await expect(option('On')).toHaveAttribute('aria-checked', 'false')
+  await expect(option('Threads only')).toContainText('Experimental')
+  // The picked one is the shared Picked row: no check mark.
+  await expect(flyout.locator('svg')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-1-flyout.png` })
+  // Every word of its lines shows: they wrap, never cut.
+  const cut = await flyout.locator('.chat-plus-choice-text, .chat-plus-choice-text *').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+  expect(cut, 'nothing cut in the flyout').toEqual([])
+
+  // ── 2. On: the chip and the Threads view, the flyout still open ──
+  await option('On').click()
+  await expect.poll(async () => (await taskOf(taskId)).threads_on).toBe(true)
+  await expect(panel.getByTestId('session-threads-chip')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('session-threads-pane')).toBeVisible()
+  await expect(flyout).toBeVisible()
+  await expect(option('On')).toHaveAttribute('aria-checked', 'true')
+
+  // ── 3. Threads only: the page is its threads ──
+  await option('Threads only').click()
+  await expect.poll(async () => (await taskOf(taskId)).threads_only).toBe(true)
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 15_000 })
+  await expect(panel.getByTestId('session-threads-chip')).toHaveCount(0)
+  await expect(page.getByTestId('session-threads-pane')).toHaveCount(0)
+  await expect(panel.locator('.session-panel-body')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  const composer = mainComposer(panel)
+  await expect(composer).toHaveAttribute('placeholder', 'Filed by subject')
+  await expect(view.getByTestId('org-threads-empty')).toBeVisible()
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-3-only-empty.png` })
+
+  await composer.fill('snapshot-clean-turn:Book a rental car with a child seat')
+  await composer.press('Enter')
+  await expect(page.locator('.threads-only-bubble')).toHaveCount(1, { timeout: 5_000 })
+  await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
+  const [thread] = await threadsOf(taskId)
+  const rowOf = (id: string) => view.locator(`[data-thread-row="${id}"]`)
+  await expect(rowOf(thread.id)).toBeVisible({ timeout: 15_000 })
+  await expect(rowOf(thread.id)).toHaveAttribute('aria-selected', 'true')
+  // Under the see-through header, never behind it.
+  const headBottom = (await panel.locator('.session-panel-header').first().boundingBox())?.y ?? 0
+  const headBox = await panel.locator('.session-panel-header').first().boundingBox()
+  expect((await rowOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual(headBottom + (headBox?.height ?? 0) - 1)
+  await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
+  await expect(view.getByTestId('threads-only-detail')).toBeVisible()
+
+  // ── 4. The task writes it up as a decision: the dot, the summary; "ok" answers it ──
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
+    { title: 'Rental car', reply: 'Two cars with a child seat are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'He picks the car he pays for' },
+    { 'x-walnut-caller-sid': sessionId })
+  await expect(rowOf(thread.id)).toContainText('Rental car', { timeout: 15_000 })
+  await expect(rowOf(thread.id).getByTestId('threads-only-dot')).toBeVisible()
+  const detail = view.getByTestId('threads-only-detail')
+  await expect(detail).toContainText('compact at 41 a day')
+  await expect(view.getByTestId('threads-only-asked')).toContainText('Book a rental car with a child seat')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-4-decision.png` })
+  await composer.fill('ok')
+  await composer.press('Enter')
+  await expect.poll(async () => (await threadsOf(taskId)).find((t) => t.id === thread.id)?.messages.map((m) => m.text), { timeout: 20_000 }).toContain('ok')
+  expect(await threadsOf(taskId)).toHaveLength(1)
+
+  // ── 5. Show chat beside it, then hide it ──
+  const showRow = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')
+  await showRow.getByTestId('session-menu-show-chat').click()
+  await expect(panel.locator('.session-panel-body')).toBeVisible()
+  await expect(view).toBeVisible()
+  await expect(panel.locator('.session-panel-body').getByText('Book a rental car with a child seat').first()).toBeVisible()
+  // Side by side: the threads on the left, the chat's record on the right, the box under both.
+  const viewBox = (await view.boundingBox())!
+  const chatBox = (await panel.locator('.session-panel-body').boundingBox())!
+  expect(chatBox.x).toBeGreaterThanOrEqual(viewBox.x + viewBox.width - 2)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-5-show-chat.png` })
+  const hideRow = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')
+  await expect(hideRow.getByTestId('session-menu-show-chat')).toHaveText(/Hide chat/)
+  await hideRow.getByTestId('session-menu-show-chat').click()
+  await expect(panel.locator('.session-panel-body')).toBeHidden()
+  await closeSessionKebab(panel).catch(() => undefined)
+
+  // ── 6. Narrow: the list, then the open one with a back key ──
+  await page.setViewportSize({ width: 560, height: 900 })
+  await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
+  const back = view.locator('.threads-only-back')
+  if (await back.isVisible().catch(() => false)) await back.click()
+  await expect(view.getByTestId('threads-only-list')).toBeVisible()
+  await rowOf(thread.id).click()
+  await expect(view.getByTestId('threads-only-detail')).toBeVisible()
+  await expect(view.getByTestId('threads-only-list')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-6-narrow-detail.png` })
+  await back.click()
+  await expect(view.getByTestId('threads-only-list')).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // ── 7. Off: the chat is back, Threads only cleared ──
+  flyout = await threadsFlyout(page, panel)
+  await option('Off').click()
+  await expect.poll(async () => { const t = await taskOf(taskId); return [t.threads_on ?? null, t.threads_only ?? null] }).toEqual([false, null])
+  await expect(view).toHaveCount(0, { timeout: 15_000 })
+  await expect(panel.locator('.session-panel-body')).toBeVisible()
+  await expect((await fetch(`${API}/api/v1/tasks/${taskId}/threads`)).status).toBe(409)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-7-off.png` })
+  expect(pageErrors).toEqual([])
+})

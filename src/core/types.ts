@@ -1023,6 +1023,10 @@ export interface Task {
    *  it are filed one thread per subject, as Main's and a lead's are (core/org/keeps-threads.ts).
    *  Unset = off, or on under the experiment task_threads; Main and the leads always keep Threads. */
   threads_on?: boolean;
+  /** The user set this task to Threads only (the + menu's Threads row, experiment threads_modes;
+   *  core/org/keeps-threads.ts threadsOnlyFor): its session page is its threads and he talks to them
+   *  only. Read only while it keeps Threads; an older Walnut ignores it and shows the task as On. */
+  threads_only?: boolean;
   /** A Director under its VP on the Org page (src/core/org/org-tree.ts isDirector): 'yes' even
    *  with no team, 'no' for a leader that is not one. Absent = auto: a task with an open subtask
    *  is a Director. Stored only as yes or no; never on an org node (Main, a VP, a router). */

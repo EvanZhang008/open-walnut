@@ -96,7 +96,7 @@
  */
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
-import { keepsThreads } from '../org/keeps-threads.js'
+import { keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST } from '../org/thread-rules.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -333,23 +333,36 @@ const taskThreadsLast = (onePlace: string, one = false): string => 'When you han
   + `lists it and stays yours. A thread in needs makes your task read Needs you${one ? '. ' : ', and his phone buzzes when he is away. '}`
   + (one ? '' : `Progress on a subject goes to its thread (its line in ${STATUS_QUESTION}), a letter only for what needs him now. `)
   + AWAY_LETTERS_RULE + onePlace
+/**
+ * Threads only (Task.threads_only, experiment threads_modes; 2026-11-30, the user: "thread only mode
+ * ... no need to reply to this text directly, what it replies is the thread information: title,
+ * description, the latest description"): his page is the task's threads and no chat, so the rules
+ * say where he reads an answer. Only such a task pays for it.
+ */
+const THREADS_ONLY_RULE = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
+  + 'as its thread\'s card (its title, what he asked, and Latest: your line\'s summary, else your reply), so every reply '
+  + 'that answers him ends with its thread\'s line and stays short; your chat itself (tool calls and all) he opens only on purpose.'
 /** A versioned block (instruction-diff.ts `task-threads`): a running session hears it at once when turned on, and that it is gone when turned off. */
-function taskThreadsBlock(rules: string): string {
-  const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
-  return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads on for it, so you keep them.`, version, rules)
+function taskThreadsBlock(rules: string, only = false): string {
+  const text = only ? rules + THREADS_ONLY_RULE : rules
+  const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
+  return versionedBlock(`Threads, the user's setting for your task (${version}): he ${only ? 'set Threads only' : 'turned Threads on'} for it, so you keep them.`, version, text)
 }
 /** A task's Threads block; with threads_kept_by_walnut on another version (`kept`), and with threads_reply_tag on too one more (`tag`), so a running session hears each change. `each`: threads_each_question. */
-function taskThreadLines(mode: AsksMode, kinds = false) {
+function taskThreadLines(mode: AsksMode, kinds = false, only = false) {
   const one = mode === 'one'
   return {
-    plain: taskThreadsBlock(threadsLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_RULE, one), mode).trim()),
-    kept: taskThreadsBlock(threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), false, mode, kinds).trim()),
+    plain: taskThreadsBlock(threadsLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_RULE, one), mode).trim(), only),
+    kept: taskThreadsBlock(threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), false, mode, kinds).trim(), only),
     tag: taskThreadsBlock((one ? threadsKeptLine(TASK_THREADS_WHERE_SHORT, ONE_TAG_TASK_LAST, true, mode, kinds)
-      : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode, kinds)).trim()),
+      : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode, kinds)).trim(), only),
   }
 }
 const TASK_LINES = { same: taskThreadLines('same'), each: taskThreadLines('each'), one: taskThreadLines('one') } as const
 const TASK_LINES_KINDS = { same: taskThreadLines('same', true), each: taskThreadLines('each', true), one: taskThreadLines('one', true) } as const
+/** The same rules for a task set to Threads only (threadsOnlyFor). */
+const TASK_ONLY_LINES = { same: taskThreadLines('same', false, true), each: taskThreadLines('each', false, true), one: taskThreadLines('one', false, true) } as const
+const TASK_ONLY_LINES_KINDS = { same: taskThreadLines('same', true, true), each: taskThreadLines('each', true, true), one: taskThreadLines('one', true, true) } as const
 /**
  * A task the user turned Threads off for (Task.threads_on false; 2026-11-30, the user: "even if it
  * has them, I turned it off ... give enough instruction and error message: this session has no
@@ -367,6 +380,7 @@ export const TASK_THREADS_OFF_LINE = (() => {
 export const TASK_THREADS_LINE = TASK_LINES.same.plain
 export const TASK_THREADS_KEPT_LINE = TASK_LINES.same.kept
 export const TASK_THREADS_TAG_LINE = TASK_LINES.same.tag
+export const TASK_THREADS_ONLY_LINE = TASK_ONLY_LINES.same.plain
 /** Every variant of the Threads rules, for the size guard (tests/core/org/thread-one-matter-rule.test.ts). */
 export const THREADS_RULE_VARIANTS = { org: ORG_LINES, task: TASK_LINES } as const
 /** The same with threads_close_settled on (tests/core/org/thread-done-words-guard.test.ts). */
@@ -462,7 +476,7 @@ export const AWAY_INBOX_KEPT_LINE = awayInboxLine(THREAD_ONE_PLACE_KEPT_RULE)
  * independent goal gets a new task, the same deliverable continues its own.
  * Said at spawn because the role is the task's for good.
  */
-type OrgRoleTask = { org_role?: string; project?: string; org_leads?: readonly string[]; org_vp_only?: boolean; org_name?: string; threads_on?: boolean }
+type OrgRoleTask = { org_role?: string; project?: string; org_leads?: readonly string[]; org_vp_only?: boolean; org_name?: string; threads_on?: boolean; threads_only?: boolean }
 
 /**
  * Main's or a lead's role lines as blocks: the role, then the routing rules. Every line of the
@@ -534,7 +548,8 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   }
   // Any other task: its role is its own, plus the Threads rules once the user turned them on.
   // With threads_reply_tag on, its line for a thread is the card line at the end of its reply: the status question asks such a task either way (status-threads.ts asksThreads).
-  const lines = (settleNow() ? TASK_LINES_KINDS : TASK_LINES)[modeNow()]
+  const only = threadsOnlyFor(task)
+  const lines = (settleNow() ? (only ? TASK_ONLY_LINES_KINDS : TASK_LINES_KINDS) : (only ? TASK_ONLY_LINES : TASK_LINES))[modeNow()]
   if (keepsThreads(task)) return [['org-role', replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain]]
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', TASK_THREADS_OFF_LINE]]
@@ -691,7 +706,7 @@ export async function composeSessionContext(
 export type InstructionTask = {
   id?: string; org_role?: string; project?: string; org_leads?: readonly string[]; walnut_agent?: boolean;
   org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
-  threads_on?: boolean;
+  threads_on?: boolean; threads_only?: boolean;
 }
 
 /**

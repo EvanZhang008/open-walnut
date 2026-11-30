@@ -4585,6 +4585,8 @@ export interface UpdateTaskInput {
   pr_wake?: boolean | null;
   /** Threads on for this task (Task.threads_on); false or null turns them off. */
   threads_on?: boolean | null;
+  /** Threads only for this task (Task.threads_only); false or null clears it. */
+  threads_only?: boolean | null;
   /** A Director under its VP (Task.director): 'yes' / 'no' stored, 'auto' or null deletes it.
    *  An org node refuses yes / no (OrgNodeDirectorError, task-director.ts). */
   director?: DirectorInput;
@@ -5105,6 +5107,8 @@ export async function updateTask(
   // Stored as presence-only (true or absent): an older Walnut reads an absent field as off.
   // Kept as said: true on, false off (the experiment task_threads keeps them on unless turned off), null unset.
   if (updates.threads_on !== undefined) { if (updates.threads_on === null) delete task.threads_on; else task.threads_on = updates.threads_on; }
+  // Stored as presence-only (true or absent): false and null clear it.
+  if (updates.threads_only !== undefined) { if (updates.threads_only) task.threads_only = true; else delete task.threads_only; }
   applyDirector(task, updates.director);
   // Track parent change for plugin notification (fired after writeStore)
   let parentChangeAction: (() => void) | undefined;

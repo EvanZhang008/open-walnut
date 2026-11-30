@@ -74,6 +74,7 @@ const SessionChangedTab = lazy(() => import('./SessionChangedTab').then((m) => (
 const SessionInboxPane = lazy(() => import('@/components/inbox/SessionInboxPane').then((m) => ({ default: m.SessionInboxPane })));
 const TaskBoardPane = lazy(() => import('@/components/board/TaskBoardPane').then((m) => ({ default: m.TaskBoardPane })));
 const SessionThreadsPane = lazy(() => import('./SessionThreadsPane').then((m) => ({ default: m.SessionThreadsPane })));
+const ThreadsOnlyView = lazy(() => import('./ThreadsOnlyView').then((m) => ({ default: m.ThreadsOnlyView })));
 import { useSessionLetters } from '@/hooks/useSessionLetters';
 import {
   consumeSessionInboxLink, SESSION_INBOX_LINK_EVENT,
@@ -240,7 +241,10 @@ import { pathBarHeading, pathBarLevelItems, pathBarSegments } from './tree-path-
 import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
-import { setTaskThreads, takeThreadsViewAsk, threadsKeptBy, threadsOffered, useThreadsViewAskTick } from './session-threads-model';
+import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
+import { noteOnlySend, onlyOpenThread, onlySendTarget } from './threads-only-sends';
+import { THREADS_ICON } from './SessionMenuRow';
+import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadCounts } from '@open-walnut/thread-groups';
 import '@/components/org/done-kind-switch';
@@ -917,7 +921,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const threadsReadable = threadsKept && !threadsSaving;
   const taskThreads = useOrgThreads(threadsReadable ? sessionTask?.id : undefined, threadsReadable);
   const threadsShown = useMemo(() => (taskThreads.threads ? threadCounts(taskThreads.threads).shown : 0), [taskThreads.threads]);
-  const threadsOn = threadsMenu && threadsKept;
+  // The + menu's Threads row (experiment threads_modes): Off, On or Threads only, for any task
+  // that is no Org node; Threads only makes this page the task's threads (ThreadsOnlyView).
+  const threadsModes = useExperimental('threads_modes');
+  const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && !sessionTask.org_role;
+  const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
+  const threadsOnly = threadsChoice && threadsMode === 'only' && threadsReadable;
+  const [onlyChat, setOnlyChat] = useState<{ sid: string; shown: boolean }>({ sid: sessionId, shown: false });
+  const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
+  const showOnlyChat = useLeanCallback((shown: boolean) => setOnlyChat({ sid: sessionId, shown }), [sessionId]);
+  const [onlyNarrow, setOnlyNarrow] = useState(false);
+  const threadsOn = (threadsMenu || threadsChoice) && threadsKept && !threadsOnly;
   // Set while the menu's turn-on is on its way to the task (the view opens before the row shows it).
   const threadsOpening = useRef(false);
   // The session ran in its task's workspace and that was removed: the terminal's folder is gone.
@@ -1880,10 +1894,36 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   }, [sessionTask?.id, threadsKept, taskStore, activeView, toggleView]);
   const turnOffThreads = useLeanCallback(async () => {
     const taskId = sessionTask?.id;
-    if (taskId) await setTaskThreads(taskId, false, taskStore);
-  }, [sessionTask?.id, taskStore]);
+    // From Threads only, Off clears it too (setTaskThreadsMode).
+    if (taskId) await (threadsOnly ? setTaskThreadsMode(taskId, 'off', taskStore) : setTaskThreads(taskId, false, taskStore));
+  }, [sessionTask?.id, taskStore, threadsOnly]);
   // The menu's Threads rows, the same on the desktop's Open group and the phone's rows.
-  const threadsMenuRows = threadsMenu ? { on: threadsOn, onOpen: () => void openThreads(), onTurnOff: () => void turnOffThreads() } : undefined;
+  const threadsMenuRows = threadsMenu || threadsOnly ? {
+    on: threadsOn || threadsOnly, onOpen: () => void openThreads(), onTurnOff: () => void turnOffThreads(),
+    ...(threadsOnly ? { only: { chatShown: onlyChatShown, onShowChat: () => showOnlyChat(!onlyChatShown) } } : {}),
+  } : undefined;
+  // The + menu's Threads row: picking keeps its flyout open, so he sees the page change under it.
+  const pickThreadsMode = useLeanCallback(async (mode: ThreadsMode) => {
+    const taskId = sessionTask?.id;
+    if (!taskId) return;
+    setThreadsSaving(true);
+    const saved = await setTaskThreadsMode(taskId, mode, taskStore);
+    setThreadsSaving(false);
+    if (!saved) return;
+    // On opens the Threads view beside the chat, as the ⋮ menu's row does; Off and Only close it
+    // (the effects that follow the task's switch do, once it reads so).
+    if (mode === 'on' && activeView !== 'threads') { threadsOpening.current = true; toggleView('threads'); }
+  }, [sessionTask?.id, taskStore, activeView, toggleView]);
+  const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => (threadsChoice ? [{
+    id: 'threads', label: 'Threads', icon: THREADS_ICON,
+    valueLabel: threadsMode === 'off' ? 'Off' : threadsMode === 'on' ? 'On' : 'Only',
+    options: [
+      { id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: threadsMode === 'off' },
+      { id: 'on', label: 'On', hint: 'Chat and threads.', picked: threadsMode === 'on' },
+      { id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: threadsMode === 'only' },
+    ],
+    onPick: (id: string) => void pickThreadsMode(id as ThreadsMode),
+  }] : undefined), [threadsChoice, threadsMode, pickThreadsMode]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.
@@ -1912,11 +1952,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // Threads off (turned off here, on another surface or by an agent, or a view kept over a reload
   // after that) close their view back to the chat; not while the menu's turn-on is on its way.
   useEffect(() => {
+    if (threadsOnly && activeView === 'threads') { toggleView('threads'); return; }
     if (threadsKept) { threadsOpening.current = false; return; }
     if (activeView !== 'threads' || !sessionTask || threadsOpening.current) return;
     log.info('session-panel', 'threads view closed: threads are off', { sessionId, taskId: sessionTask.id });
     toggleView('threads');
-  }, [activeView, threadsKept, sessionTask, toggleView, sessionId]);
+  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId]);
   // A Board view open for a task that does not lead (one restored from an earlier visit)
   // closes back to the chat instead of leaving a pane behind a tab that is gone. One the
   // user opened while the task led is held above (boardHeld) until they leave it.
@@ -2672,6 +2713,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const ownCommentPage = useCallback(() => (treeModeRef.current ? threadsForInsert.current.stack.api.currentKey : null), []);
   const handleComposerSend = useMemo(() => withComments(handleSend, ownCommentPage), [withComments, handleSend, ownCommentPage]);
   const handleInterruptSend = useMemo(() => withComments(handleInterruptSendRaw, ownCommentPage), [withComments, handleInterruptSendRaw, ownCommentPage]);
+  // Threads only: the box files by subject as the chat's does, but a short remark while the open card
+  // waits on his decision answers that card (threads-only-sends.ts); the bubble flies either way.
+  const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
+    const target = onlySendTarget(message, onlyOpenThread(sessionId));
+    const box = composerWrapRef.current?.getBoundingClientRect();
+    noteOnlySend({
+      sessionId, text: message, at: Date.now(), known: new Set((taskThreads.threads ?? []).map((t) => t.id)),
+      from: box ? { left: box.left, top: box.top, width: box.width } : null, ...(target ? { threadId: target } : {}),
+    });
+    return target ? send(sessionId, message, images, { threadId: target, ...(origin ? { draftOrigin: origin } : {}) }) : handleComposerSend(message, images, origin);
+  }, [sessionId, taskThreads.threads, send, handleComposerSend]);
   // A page left of the panel's own: the same rules into ITS question.
   const sideSend = useCallback((key: string, message: string, images?: ImageAttachment[], origin?: DraftOrigin) => (
     withComments((m, im, o) => sendFor(m, im, key, o), () => key)(message, images, origin)
@@ -4153,7 +4205,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             <div className="session-panel-chat-resize" {...chatPanel.handleProps} title="Drag to resize chat" />
           )}
           <div
-            className={`session-panel-chat-col${treeSplit.barShown ? ' has-tree-bar' : ''}${treeGrid ? ' is-tree-split' : ''}${anyTreeSibling ? ' has-tree-sibling' : ''}${treeSibling ? ' has-right-sibling' : ''}${reader.colClass}`}
+            className={`session-panel-chat-col${threadsOnly ? ` is-threads-only${onlyChatShown ? ' is-only-chat' : ''}${onlyNarrow ? ' is-only-narrow' : ''}` : ''}${treeSplit.barShown ? ' has-tree-bar' : ''}${treeGrid ? ' is-tree-split' : ''}${anyTreeSibling ? ' has-tree-sibling' : ''}${treeSibling ? ' has-right-sibling' : ''}${reader.colClass}`}
             data-time-view="chat"
             onClick={handleServiceLinkClick}
             ref={chatColCallbackRef}
@@ -4308,6 +4360,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
                 />
               </>
             )}
+        {threadsOnly && sessionTask && (
+          <Suspense fallback={null}>
+            <ThreadsOnlyView task={sessionTask} sessionId={sessionId} threads={taskThreads} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
+          </Suspense>
+        )}
         <div className="session-panel-body" ref={bodyRef}>
           {/* What its task asks the user, right under the title bar (experiment action_needed_everywhere):
               the body's first flow child, so the glass header's offset rule places it. With
@@ -4460,7 +4517,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             contextPill={threads.composerTarget ? (
               <ComposerThreadPill target={threads.composerTarget} onOpen={openComposerTarget} onClear={clearComposerTarget} />
             ) : composerPill}
-            onSend={handleComposerSend}
+            onSend={threadsOnly ? sendFromOnly : handleComposerSend}
             onInterruptSend={handleInterruptSend}
             {...(reader.api && !reader.shown ? { onSendInSplit: sendInSplit } : {})}
             // Pending quotes and comments are a message by themselves.
@@ -4468,7 +4525,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             onStop={stopVoiceAware}
             isStreaming={pageStreaming(threads.stack.api.currentKey)}
             // Phone: the Waiting line folds away with the keyboard up (N2-06), so its words ride here.
-            placeholder={plainChat ? 'Ask a follow-up…' : threads.composerPlaceholder ?? (phoneLayer || phoneWidth
+            placeholder={plainChat ? 'Ask a follow-up…' : threadsOnly ? 'Filed by subject' : threads.composerPlaceholder ?? (phoneLayer || phoneWidth
               ? (unread ? 'New reply above, not read yet' : sessionTask && taskUserState(sessionTask) === 'waiting' ? 'Message: moves it to Working' : 'Message')
               // A desktop says it in the line above the box (composer-prompt-warning), once.
               // The red box of an unread reply says what it means (input-box.css). Otherwise the
@@ -4487,6 +4544,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
               mentionCwd: session?.cwd,
               mentionHost: session?.host,
               plusMenuActions: plusActions,
+              ...(plusChoices ? { plusMenuChoices: plusChoices } : {}),
               enableEntityMention: true,
             })}
             sessionMentionSelfId={sessionId}

@@ -38,7 +38,8 @@ import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
 import { MenuHeading } from '@/components/common/MenuHeading';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { plusButtonLabel, selectPlusMenuAction, type PlusMenuAction } from './plus-menu-actions';
+import { plusButtonLabel, selectPlusMenuAction, type PlusMenuAction, type PlusMenuChoice } from './plus-menu-actions';
+import { PlusMenuChoiceRow } from './PlusMenuChoiceRow';
 import { keepCommandFirst } from './leading-command';
 import { placePrefill, type PrefillMode } from './prefill-place';
 import type { ComposerControlsBarHandle } from './ComposerControlsBar';
@@ -467,6 +468,8 @@ interface ChatInputProps {
    * why); its click is a no-op and the menu stays open.
    */
   plusMenuActions?: PlusMenuAction[];
+  /** Rows of This task that pick one of a few values in a flyout (PlusMenuChoice): the owner says what a pick does. */
+  plusMenuChoices?: PlusMenuChoice[];
   /** The session this composer sends to: ArrowUp in an empty box brings back the
    *  person's earlier messages in it (prompt-recall.ts). Unset: no recall. */
   promptRecallKey?: string;
@@ -482,7 +485,7 @@ export function ChatInput(props: ChatInputProps) {
   );
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -601,7 +604,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // Caller rows: the few on the "+" menu itself, the rest in its More flyout.
   const menuActions = (plusMenuActions ?? []).filter((a) => a.level === 'menu');
   const moreActions = (plusMenuActions ?? []).filter((a) => a.level !== 'menu');
-  const hasCallerRows = !!plusMenuActions?.length || !!plusMenuToggles?.length || !!addMenuControls?.ids.length;
+  const hasCallerRows = !!plusMenuActions?.length || !!plusMenuToggles?.length || !!addMenuControls?.ids.length || !!plusMenuChoices?.length;
   const plusLabel = plusButtonLabel(hasCallerRows);
   // Session control rows of the "+" menu: Reply style, plus Note and btw while a
   // tight controls row has folded their direct buttons in. Read on render, as the
@@ -2315,11 +2318,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
               )}
               {/* Rows one click away (level 'menu'): the schedule shortcut where no task
                   stands behind the composer, else Snooze and Add a trigger. */}
-              {(scheduleRow || !!menuActions.length) && (
+              {(scheduleRow || !!menuActions.length || !!plusMenuChoices?.length) && (
                 <>
                   {/* A named section (standard.md, Big menus): what acts on the task behind the
                       composer, or the schedule shortcut where there is none. */}
-                  <MenuHeading>{scheduleRow && !menuActions.length ? 'Schedule' : 'This task'}</MenuHeading>
+                  <MenuHeading>{scheduleRow && !menuActions.length && !plusMenuChoices?.length ? 'Schedule' : 'This task'}</MenuHeading>
                   {scheduleRow && (
                     <button
                       className="chat-plus-menu-item"
@@ -2344,6 +2347,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
                       action, plusBtnRef.current, () => setPlusOpen(false), plusBtnRef.current?.closest<HTMLElement>('.chat-input-box'),
                     )}
                   />
+                  {plusMenuChoices?.map((c) => <PlusMenuChoiceRow key={c.id} choice={c} />)}
                 </>
               )}
               {/* This chat: the session's own controls folded off the bar (Reply style, Side chat,

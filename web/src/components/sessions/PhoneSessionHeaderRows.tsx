@@ -61,7 +61,11 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
         <Row icon={BOARD_ICON} label="Board" active={p.activeView === 'board'} disabled={p.board === 'waiting'} onClick={view('board')} testId="phone-row-board"
           why={p.board === 'waiting' ? 'Not written yet' : undefined} />
       )}
-      {p.threads && (
+      {p.threads?.only && (
+        <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'} active={p.threads.only.chatShown}
+          onClick={() => { p.close(); p.threads!.only!.onShowChat(); }} testId="phone-row-show-chat" />
+      )}
+      {p.threads && !p.threads.only && (
         <Row icon={THREADS_ICON} label={p.threads.on ? 'Threads' : 'Turn on Threads'} active={p.activeView === 'threads'}
           onClick={() => { p.close(); p.threads!.onOpen(); }} testId="phone-row-threads" />
       )}
