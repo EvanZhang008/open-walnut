@@ -21,6 +21,7 @@ import {
   listCalendarEvents,
   listCalendarSources,
   setCalendarEventVisibility,
+  setCalendarVisibility,
   updateCalendarEvent,
   updateCalendarSource,
   type CalendarDefault,
@@ -32,7 +33,8 @@ import { log } from '@/utils/log';
 import { calendarSourceOf } from '../../../src/integrations/calendar/event-rules';
 import { createEventVisibility } from './calendar-event-visibility';
 import { createLoadRetry } from './calendar-load-retry';
-import { calendarHidingRestsWhy, calendarRestsWhy } from './calendar-rest';
+import { experimentalOn } from '@/hooks/useExperimental';
+import { __resetCalendarStandsForTest, calendarRestsWhy, onCalendarStands, whenCalendarTakesSettings } from './calendar-rest';
 
 /** A newly mounted surface reuses a range list this fresh instead of re-fetching. */
 const STALE_MS = 15_000;
@@ -180,7 +182,15 @@ export function loadCalendarRange(key: string, force = false): Promise<void> {
         const epoch = writeEpoch;
         try {
           const res = await listCalendarEvents(from, to, { includeHidden: true });
-          setSources(res.sources);
+          // Nothing could be read (its machine away): what is shown stays, with its read time, and is
+          // read again when that machine is back (bindCalendarStands); never an empty week.
+          const shown = entries.get(key)?.events ?? NO_EVENTS;
+          setSources(res.unread ? keepReadTimes(sourcesEntry.sources, res.sources) : res.sources);
+          if (res.unread && shown.length) {
+            loadRetry.clear(key);
+            setEntry(key, { events: shown, loading: false });
+            continue;
+          }
           // Asked before a write landed (or while one is on its way): this answer may not hold it,
           // and applying it would take a new or moved event off the grid until the next push
           // (2026-11-21: created events that did not show). Ask again once writes settle.
@@ -197,7 +207,7 @@ export function loadCalendarRange(key: string, force = false): Promise<void> {
           }
           loadedAt.set(key, Date.now());
           loadRetry.clear(key);
-          setEntry(key, { events: visibility.overlay(res.events, t), loading: false });
+          setEntry(key, { events: withoutPendingCalendars(visibility.overlay(res.events, t)), loading: false });
         } finally {
           visibility.fetchEnded(t);
         }
@@ -219,8 +229,26 @@ export function loadCalendarRange(key: string, force = false): Promise<void> {
   return run;
 }
 
+/** A status of an answer that read nothing keeps the read time the last read gave it. */
+function keepReadTimes(was: CalendarSourceStatus[], next: CalendarSourceStatus[]): CalendarSourceStatus[] {
+  return next.map((s) => s.lastRefresh ? s : { ...s, lastRefresh: was.find((w) => w.id === s.id)?.lastRefresh });
+}
+
+let standsBound = false;
+/** Its machine back: every range shown, and the calendars, are read again (2026-11-30 review, blocker 1). */
+function bindCalendarStands(): void {
+  if (standsBound) return;
+  standsBound = true;
+  onCalendarStands(({ back }) => {
+    if (!back) return;
+    void refetchLiveCalendarRanges();
+    void ensureCalendarsLoaded(true);
+  });
+}
+
 /** Register interest in a range and start its first fetch. */
 export function ensureCalendarRange(from: string, to: string): void {
+  bindCalendarStands();
   const key = calendarRangeKey(from, to);
   if (!entries.has(key)) setEntry(key, { events: [], loading: true });
   void loadCalendarRange(key);
@@ -471,16 +499,11 @@ const visibility = createEventVisibility({
   },
   begin: startWrite,
   end: settleWrite,
+  ready: whenCalendarTakesSettings,
 });
 
 /** Hide or show one event in every range at once; resolves when its writes settle. */
 export function setCalendarEventHidden(id: string, hidden: boolean): Promise<void> {
-  const rests = calendarHidingRestsWhy();
-  if (rests) {
-    const failure = { id, hidden, title: currentCalendarEvent(id)?.title ?? '', message: rests };
-    for (const fn of visibilityFailureSubs) fn(failure);
-    return Promise.resolve();
-  }
   return visibility.set(id, hidden, !!currentCalendarEvent(id)?.hidden);
 }
 
@@ -492,6 +515,12 @@ export function ensureCalendarsLoaded(force = false): Promise<CalendarInfo[]> {
   if (calendarsInflight) return calendarsInflight;
   calendarsInflight = listCalendarSources()
     .then((res) => {
+      // Nothing could be read (its machine away): the calendars shown stay, so hiding and showing
+      // one still works, and so do the read times (as an events read that read nothing).
+      if (res.unread && sourcesEntry.calendars.length) {
+        setSources(keepReadTimes(sourcesEntry.sources, res.sources));
+        return sourcesEntry.calendars;
+      }
       setSources(res.sources);
       sourcesEntry = { ...sourcesEntry, defaultCalendar: res.defaultCalendar };
       // Unavailable only when no source reads (the Mac's, or a mail account's calendar).
@@ -512,9 +541,10 @@ export function ensureCalendarsLoaded(force = false): Promise<CalendarInfo[]> {
  * un-hiding has to ask the server for the events it never sent.
  */
 export async function setCalendarHidden(calendarId: string, hidden: boolean): Promise<void> {
-  // Nothing runs the plugin (its machine away, none here): nothing is sent and nothing on the grid
-  // changes (the menus rest this row). Away while this server runs it, hiding saves as ever.
-  if (calendarHidingRestsWhy()) return;
+  // A plugin's backend may run on another machine (the experiment): by its id alone, as an event's.
+  if (experimentalOn('plugin_backend_on_host')) {
+    return calendarVisibility.set(calendarId, hidden, !!sourcesEntry.calendars.find((c) => c.id === calendarId)?.hidden);
+  }
   const beforeEvents = hidden ? snapshotByCalendar(calendarId) : new Map<string, CalendarEvent[]>();
   const beforeCalendars = sourcesEntry.calendars;
   if (hidden) dropCalendarEvents(calendarId);
@@ -543,6 +573,46 @@ export async function setCalendarHidden(calendarId: string, hidden: boolean): Pr
   } finally {
     settleWrite();
   }
+}
+
+/**
+ * One calendar hidden or shown by its id alone (2026-11-30 review, blocker 2): never a list built from
+ * the calendars this browser happens to hold (a machine that reads none has an empty one), so no
+ * other id changes. Shown at once; it waits while nothing runs the plugin, as an event's hide does.
+ */
+const calendarVisibility = createEventVisibility({
+  send: (id, hidden) => setCalendarVisibility(id, hidden),
+  apply: (id, hidden) => {
+    if (sourcesEntry.calendars.length) setCalendars(sourcesEntry.calendars.map((c) => (c.id === id ? { ...c, hidden } : c)));
+    // Its events leave the grid and come back at once when it is shown again (or the hide fails),
+    // even while its machine reads nothing; the next read confirms.
+    if (hidden) {
+      const was = snapshotByCalendar(id);
+      if (was.size) eventsOfHiddenCalendar.set(id, was);
+      dropCalendarEvents(id);
+    } else {
+      const was = eventsOfHiddenCalendar.get(id);
+      eventsOfHiddenCalendar.delete(id);
+      if (was) restoreByCalendar(was);
+    }
+  },
+  // Shown again: the server sends its events only once it holds that.
+  landed: (_id, hidden) => { if (!hidden) void refetchLiveCalendarRanges(); },
+  onFailure: ({ id, hidden, error }) => {
+    log.warn('calendar', 'calendar visibility write failed, refetching', { calendarId: id, hidden, error: String(error).slice(0, 200) });
+    void refetchLiveCalendarRanges();
+  },
+  begin: startWrite,
+  end: settleWrite,
+  ready: whenCalendarTakesSettings,
+});
+
+/** The events a calendar hidden here took off the grid, by range, until it is shown again. */
+const eventsOfHiddenCalendar = new Map<string, Map<string, CalendarEvent[]>>();
+
+/** A calendar being hidden keeps its events off an answer read before the hide landed. */
+function withoutPendingCalendars(events: CalendarEvent[]): CalendarEvent[] {
+  return events.some((e) => calendarVisibility.pending(e.calendarId) === true) ? events.filter((e) => calendarVisibility.pending(e.calendarId) !== true) : events;
 }
 
 function snapshotByCalendar(calendarId: string): Map<string, CalendarEvent[]> {
@@ -588,6 +658,10 @@ export function __resetCalendarEventsStore(): void {
   createdHere.clear();
   loadRetry.reset();
   visibility.reset();
+  calendarVisibility.reset();
+  eventsOfHiddenCalendar.clear();
   visibilityFailureSubs.clear();
+  standsBound = false;
+  __resetCalendarStandsForTest();
   if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
 }

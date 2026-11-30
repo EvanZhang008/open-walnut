@@ -1,7 +1,9 @@
 /**
- * Per-event "hidden in Walnut" writes: one request at a time per id, the latest
- * local intent shown at once, and a failure rolled back only when no newer
- * intent replaced it. Holds no events itself; the calendar store wires it in.
+ * Per-id "hidden in Walnut" writes (an event's, or a calendar's): one request at a time per id, the
+ * latest local intent shown at once, and a failure rolled back only when no newer intent replaced
+ * it. Holds no events itself; the calendar store wires it in. While nothing can take the write
+ * (`ready`: the calendar plugin's machine away and nothing running it), the intent waits here by its
+ * id, shown, and only the last one goes once something can.
  */
 import type { CalendarEvent } from '@/api/calendar';
 
@@ -19,6 +21,10 @@ export interface EventVisibilityDeps {
   onFailure: (failure: EventVisibilityFailure) => void;
   begin: () => void;
   end: () => void;
+  /** Resolves once a write can go (null: now). */
+  ready?: () => Promise<void> | null;
+  /** The server took `hidden` for `id`. */
+  landed?: (id: string, hidden: boolean) => void;
 }
 
 interface Intent {
@@ -53,15 +59,23 @@ export function createEventVisibility(deps: EventVisibilityDeps) {
   }
 
   function send(id: string, st: Intent): void {
+    st.sending = true;
+    const waiting = deps.ready?.() ?? null;
+    if (!waiting) { go(id, st); return; }
+    // Waited: toggled back meanwhile, nothing goes.
+    void waiting.then(() => { if (st.desired === st.confirmed) { st.sending = false; settle(st); } else go(id, st); });
+  }
+
+  function go(id: string, st: Intent): void {
     const target = st.desired;
     const gen = st.gen;
     let resend = false;
-    st.sending = true;
     deps.begin();
     deps.send(id, target)
       .then(
         (res) => {
           st.confirmed = !!res.hidden;
+          deps.landed?.(id, st.confirmed);
           if (st.gen === gen && st.confirmed !== target) {
             st.desired = st.confirmed;
             deps.apply(id, st.confirmed);

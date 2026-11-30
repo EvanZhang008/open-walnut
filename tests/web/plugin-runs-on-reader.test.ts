@@ -11,7 +11,7 @@ vi.mock('../../web/src/api/client', () => ({ apiGet: (...a: unknown[]) => apiGet
 import { fetchRunsOn, readRunsOnView } from '../../web/src/api/plugin-runs-on'
 import { ApiError } from '../../web/src/api/api-error'
 import { nextRunsOnRead, type RunsOnRead } from '../../web/src/hooks/usePluginRunsOn'
-import { awayStatusWords, eventsReadAt, hidingRests } from '../../web/src/components/calendar/calendar-away'
+import { awayStatusWords, eventsReadAt } from '../../web/src/components/calendar/calendar-away'
 
 const answer = {
   pluginId: 'calendar', applies: true, state: 'chosen', chosen: 'home-mac', runsOn: 'home-mac', runsOnLabel: 'Home Mac', elsewhere: true, placedElsewhere: true,
@@ -67,20 +67,15 @@ describe('readRunsOnView', () => {
 })
 
 describe('the calendar while its machine is away', () => {
-  const away = { label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true }
+  const away = { label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' }
 
   it('says when the events shown were read, and what waits for it', () => {
     const now = new Date(2026, 10, 29, 9, 30).getTime()
     const read = new Date(2026, 10, 29, 8, 2).toISOString()
     const words = awayStatusWords(away, read, now)
     expect(words.line).toBe('Home Mac is not answering. Events as of 8:02 AM.')
-    // Hiding is Walnut's own setting: while this server runs the plugin it saves (review round 2, blocker 3).
+    // Hiding is Walnut's own setting, never the source's: it never waits for the machine (review round 3, blocker 2).
     expect(words.tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving and deleting events wait until it answers.')
-    // Nothing runs the plugin: hiding waits too.
-    expect(awayStatusWords({ ...away, settingsSave: false }, read, now).tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving, hiding and deleting events wait until it answers.')
-    expect(hidingRests(away)).toBe(false)
-    expect(hidingRests({ ...away, settingsSave: false })).toBe(true)
-    expect(hidingRests(null)).toBe(false)
   })
 
   it('with nothing read, only the machine', () => {

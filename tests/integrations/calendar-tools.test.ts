@@ -13,7 +13,8 @@ import {
   _setCalendarServiceForTest,
 } from '../../src/integrations/calendar/service.js';
 import { CalendarHelperError } from '../../src/core/calendar/sources/eventkit.js';
-import { getConfig, updatePluginConfig } from '../../src/core/config-manager.js';
+import { getConfig, updateConfig, updatePluginConfig } from '../../src/core/config-manager.js';
+import { calendarVisibilityPatch } from '../../src/integrations/calendar/config.js';
 import {
   createMockCalendarSource,
   fixtureEvents,
@@ -345,15 +346,47 @@ describe('calendar_event_visibility', () => {
     });
   });
 
-  it('hides an id a source that cannot read cannot prove: hiding is Walnut\'s own setting (its machine away)', async () => {
+  it('hides an id a source that cannot read cannot prove, while plugin backends may run on another machine (its machine away)', async () => {
     const mock = createMockCalendarSource();
     mock.source.available = () => ({ ok: false, reason: 'unsupported-platform', message: 'needs macOS' });
     state = mock.state;
+    // As the real source does: a read of a source that cannot be read fails.
+    state.failWith = new CalendarHelperError('needs macOS', 'unsupported-platform');
     _setCalendarServiceForTest(new CalendarService(mock.source));
-    expect(await hide('ev-standup')).toContain('hidden in Walnut');
-    expect(await hide('ev-standup', false)).toContain('shown in Walnut again');
-    // Nothing asked of the source it cannot read.
-    expect(state.calls).toHaveLength(0);
+    // The experiment off: refused as before (2026-11-30 review round 3: the relaxation is the experiment's).
+    expect(await hide('ev-standup')).toMatch(/^Error/);
+    expect(await hiddenEventIds()).toEqual([]);
+    await updateConfig({ experimental: { plugin_backend_on_host: true } } as never);
+    try {
+      expect(await hide('ev-standup')).toContain('hidden in Walnut');
+      expect(await hide('ev-standup', false)).toContain('shown in Walnut again');
+      // Nothing asked of the source it cannot read.
+      expect(state.calls.filter((c) => c.method !== 'getEvent')).toHaveLength(0);
+    } finally {
+      await updateConfig({ experimental: {} } as never);
+    }
+  });
+
+  it('a calendar is hidden or shown by its id alone: every other id stays, with no list of calendars read', async () => {
+    const service = getCalendarService();
+    await patchCalendarConfig({ hidden_calendar_ids: ['cal-a', 'cal-b'], hidden_event_ids: ['ev-x', 'ev-y'] });
+    await service.reloadConfig();
+    expect(await service.setCalendarHidden('cal-c', true, patchCalendarConfig)).toEqual({ id: 'cal-c', hidden: true, changed: true });
+    expect(await service.setCalendarHidden('cal-c', true, patchCalendarConfig)).toMatchObject({ changed: false });
+    expect(await service.setCalendarHidden('cal-a', false, patchCalendarConfig)).toMatchObject({ changed: true });
+    const cal = ((await getConfig()) as { plugins?: Record<string, Record<string, unknown>> }).plugins?.calendar;
+    expect(cal?.hidden_calendar_ids).toEqual(['cal-b', 'cal-c']);
+    expect(cal?.hidden_event_ids).toEqual(['ev-x', 'ev-y']);
+    expect(state.calls.filter((c) => c.method === 'listCalendars')).toHaveLength(0);
+    await patchCalendarConfig({ hidden_calendar_ids: [] });
+  });
+
+  it('a calendar hide keeps a legacy allowlist in step', () => {
+    expect(calendarVisibilityPatch({ hidden_calendar_ids: [], visible_calendar_ids: ['cal-a', 'cal-b'] }, 'cal-a', true)).toEqual({ hidden_calendar_ids: ['cal-a'], visible_calendar_ids: ['cal-b'] });
+    expect(calendarVisibilityPatch({ hidden_calendar_ids: ['cal-a'], visible_calendar_ids: ['cal-b'] }, 'cal-a', false)).toEqual({ hidden_calendar_ids: [], visible_calendar_ids: ['cal-b', 'cal-a'] });
+    // Outside the allowlist it is hidden already.
+    expect(calendarVisibilityPatch({ visible_calendar_ids: ['cal-b'] }, 'cal-z', true)).toBeNull();
+    expect(calendarVisibilityPatch({}, 'cal-z', false)).toBeNull();
   });
 
   it('shows any persisted id again, even one the source no longer holds', async () => {

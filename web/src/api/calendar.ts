@@ -88,8 +88,9 @@ export interface CalendarDefault {
   warning?: string;
 }
 
+/** `unread`: nothing could be read (the source's machine away): no events, and none known gone either. */
 export function listCalendarEvents(from: string, to: string, opts: { includeHidden?: boolean } = {}) {
-  return apiGet<{ events: CalendarEvent[]; sources: CalendarSourceStatus[] }>('/api/calendar/events', {
+  return apiGet<{ events: CalendarEvent[]; sources: CalendarSourceStatus[]; unread?: boolean }>('/api/calendar/events', {
     from,
     to,
     ...(opts.includeHidden ? { include_hidden: '1' } : {}),
@@ -100,8 +101,13 @@ export function setCalendarEventVisibility(id: string, hidden: boolean) {
   return apiPatch<{ id: string; hidden: boolean }>(`/api/calendar/events/${encodeURIComponent(id)}/visibility`, { hidden });
 }
 
+/** One calendar hidden or shown in Walnut by its id alone (no other id changes). */
+export function setCalendarVisibility(calendarId: string, hidden: boolean) {
+  return apiPatch<{ id: string; hidden: boolean }>(`/api/calendar/calendars/${encodeURIComponent(calendarId)}/visibility`, { hidden });
+}
+
 export function listCalendarSources() {
-  return apiGet<{ sources: CalendarSourceStatus[]; calendars: CalendarInfo[]; defaultCalendar?: CalendarDefault }>('/api/calendar/sources');
+  return apiGet<{ sources: CalendarSourceStatus[]; calendars: CalendarInfo[]; defaultCalendar?: CalendarDefault; unread?: boolean }>('/api/calendar/sources');
 }
 
 export function updateCalendarSource(patch: {

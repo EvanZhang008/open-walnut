@@ -28,6 +28,8 @@ import { actionSendId, stableSendId, withOutwardSend, type OutwardSendOptions } 
 import { CalendarHelperError } from '../../core/calendar/helper-error.js';
 import {
   activeMailCalendarAccounts,
+  backendOnHostOn,
+  calendarVisibilityPatch,
   mailCalendarsOn,
   readCalendarConfig,
   readExperimentalFlags,
@@ -285,6 +287,11 @@ export class CalendarService {
     return this.describeDefault(await this.listCalendars());
   }
 
+  /** The source is on and nothing of it can be read now (no source answers): an empty read means nothing. */
+  unreadable(): boolean {
+    return this.enabled && this.sources.usable().length === 0;
+  }
+
   /** Events within [from, to] (inclusive days), from cache while younger than READ_TTL; `force`
    *  skips it. Hidden calendars are filtered HERE (the cache keeps everything, so a toggle needs
    *  no refetch); `includeHidden` marks single hidden events instead of dropping them. */
@@ -304,7 +311,28 @@ export class CalendarService {
   async setEventHidden(id: string, hidden: boolean, patchConfig: CalendarConfigPatcher): Promise<CalendarEventVisibility> {
     const eventId = assertEventId(id);
     if (typeof hidden !== 'boolean') throw new CalendarHelperError('hidden must be true or false', 'usage');
-    const run = this.visibilityTail.then(() => this.applyEventHidden(eventId, hidden, patchConfig));
+    return this.inVisibilityTail(() => this.applyEventHidden(eventId, hidden, patchConfig));
+  }
+
+  /**
+   * Hide/show one calendar in Walnut only, by its id alone: the config file's list gains or loses that
+   * id and no other (config.ts calendarVisibilityPatch), so it needs no list of the source's calendars.
+   */
+  async setCalendarHidden(id: string, hidden: boolean, patchConfig: CalendarConfigPatcher): Promise<{ id: string; hidden: boolean; changed: boolean }> {
+    if (typeof id !== 'string' || !id.trim() || id.length > 1024) throw new CalendarHelperError('a calendar id is required', 'usage');
+    if (typeof hidden !== 'boolean') throw new CalendarHelperError('hidden must be true or false', 'usage');
+    const calendarId = id;
+    return this.inVisibilityTail(async () => {
+      const patch = calendarVisibilityPatch(await readCalendarConfig(), calendarId, hidden);
+      if (patch) await patchConfig(patch);
+      await this.reloadConfig(); // the file is the truth even when nothing is written
+      return { id: calendarId, hidden, changed: !!patch };
+    });
+  }
+
+  /** One visibility write at a time: each reads the file the last one wrote. */
+  private inVisibilityTail<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.visibilityTail.then(fn);
     this.visibilityTail = run.then(() => undefined, () => undefined);
     return run;
   }
@@ -329,8 +357,9 @@ export class CalendarService {
     }
     const member = this.sources.memberFor(id);
     // A source this machine cannot read (its calendars are on a machine that is away, or this one runs
-    // another system) cannot say: the hide is Walnut's own setting and harms nothing, so it is taken.
-    if (!member.source.available().ok) return;
+    // another system) cannot say: the hide is Walnut's own setting and harms nothing, so it is taken,
+    // while a plugin's backend may run on another machine (the experiment); off, it is refused as before.
+    if (!member.source.available().ok && backendOnHostOn(await readExperimentalFlags())) return;
     if (member.source.getEvent) {
       await member.source.getEvent(id);
       return;

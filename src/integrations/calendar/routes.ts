@@ -24,6 +24,8 @@
  * POST   /refresh                              → force re-fetch all cached windows
  * PATCH  /events/:id/visibility                → { hidden: boolean } → { id, hidden, changed, sources }
  *          Walnut-only hide/show by exact id; 400 bad body/id or uncached one-off id, 404 missing.
+ * PATCH  /calendars/:id/visibility             → { hidden: boolean } → { id, hidden, changed, sources }
+ *          One calendar hidden or shown by its id alone: no other id in the list changes.
  * PATCH  /events/:id                           → { start, end, title? }
  * POST   /events                               → { calendarId?, title, start, end, allDay? }
  *          No calendarId (or `calendar_id`) creates on the default calendar; 400 when none is usable.
@@ -40,6 +42,7 @@ import { calendarErrorCode } from './api.js'
 import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js'
 import { ORIGIN_HEADER, LOCAL_ORIGIN } from '../../lib/caller-origin.js'
 import type { CalendarService } from './service.js'
+import { backendOnHostOn, readExperimentalFlags } from './config.js'
 import type { CalendarInfo } from './types.js'
 
 /**
@@ -90,13 +93,12 @@ function firstQuery(value: string | string[] | undefined): string | undefined {
  * legacy `/api/calendar/events/<id>`, so the prefix is found rather than assumed.
  * `suffix` (`/visibility`) is cut off first, or it would be read as part of the id.
  */
-function eventIdFrom(request: PluginRouteRequest, suffix = ''): string {
+function eventIdFrom(request: PluginRouteRequest, suffix = '', marker = '/events/'): string {
   let pathname = request.path.split('?')[0]
   if (suffix) {
     pathname = pathname.replace(/\/+$/, '')
     if (pathname.endsWith(suffix)) pathname = pathname.slice(0, -suffix.length)
   }
-  const marker = '/events/'
   const at = pathname.lastIndexOf(marker)
   const raw = at < 0 ? '' : pathname.slice(at + marker.length)
   try {
@@ -114,6 +116,17 @@ async function readBody(request: PluginRouteRequest): Promise<Record<string, unk
   } catch {
     return null
   }
+}
+
+/**
+ * `unread: true` on an answer with no events (or calendars) because nothing could be read (the source is on, and
+ * no source of it answers: its machine away, or this one runs another system), while a plugin's
+ * backend may run on another machine (the experiment; 2026-11-30 review, blocker 1): a page keeps the
+ * events it shows, and their read time, instead of taking this for an empty calendar. Off: never.
+ */
+async function unreadMark(service: CalendarService, events: readonly unknown[], failed = false): Promise<{ unread?: true }> {
+  if (events.length || !(failed || service.unreadable())) return {}
+  return backendOnHostOn(await readExperimentalFlags()) ? { unread: true } : {}
 }
 
 export function registerCalendarRoutes(
@@ -144,10 +157,10 @@ export function registerCalendarRoutes(
     }
     try {
       const events = await service.getEvents(from, to, { force, includeHidden })
-      return { json: { events, sources: service.statuses() } }
+      return { json: { events, sources: service.statuses(), ...(await unreadMark(service, events)) } }
     } catch (err) {
       // Reads degrade gracefully: the calendar view still renders tasks.
-      if (calendarErrorCode(err)) return { json: { events: [], sources: service.statuses() } }
+      if (calendarErrorCode(err)) return { json: { events: [], sources: service.statuses(), ...(await unreadMark(service, [], true)) } }
       return errorReply(walnut, err)
     }
   })
@@ -175,7 +188,8 @@ export function registerCalendarRoutes(
       const defaultCalendar = listed
         ? service.describeDefault(calendars)
         : { id: null, configuredId: service.configuredDefaultId() }
-      return { json: { sources: service.statuses(), calendars, defaultCalendar } }
+      // No calendars because none could be read (its machine away): `unread`, as GET /events says it.
+      return { json: { sources: service.statuses(), calendars, defaultCalendar, ...(await unreadMark(service, calendars, !listed && service.statuses().some((s) => s.enabled))) } }
     } catch (err) {
       return errorReply(walnut, err)
     }
@@ -255,29 +269,33 @@ export function registerCalendarRoutes(
     }
   })
 
+  // One event or one calendar shown or hidden in Walnut, by its id alone (never the source's list).
   // Before `PATCH /events/:id`: plugin routes mount with `router.use`, a prefix match.
-  walnut.http.route('patch', `/events/:id${VISIBILITY_SUFFIX}`, async (request) => {
-    const body = await readBody(request)
-    if (!body) return { status: 400, json: { error: 'body must be JSON' } }
-    const { hidden } = body as { hidden?: unknown }
-    if (typeof hidden !== 'boolean') {
-      return { status: 400, json: { error: 'hidden must be true or false', code: 'usage' } }
-    }
-    const id = eventIdFrom(request, VISIBILITY_SUFFIX)
-    if (!id.trim()) return { status: 400, json: { error: 'event id is required', code: 'usage' } }
-    let service: CalendarService
-    try {
-      service = resolve()
-    } catch (err) {
-      return errorReply(walnut, err)
-    }
-    try {
-      const result = await service.setEventHidden(id, hidden, (patch) => walnut.config.patch(patch))
-      return { json: { ...result, sources: service.statuses() } }
-    } catch (err) {
-      return errorReply(walnut, err)
-    }
-  })
+  for (const what of ['event', 'calendar'] as const) {
+    walnut.http.route('patch', `/${what}s/:id${VISIBILITY_SUFFIX}`, async (request) => {
+      const body = await readBody(request)
+      if (!body) return { status: 400, json: { error: 'body must be JSON' } }
+      const { hidden } = body as { hidden?: unknown }
+      if (typeof hidden !== 'boolean') {
+        return { status: 400, json: { error: 'hidden must be true or false', code: 'usage' } }
+      }
+      const id = eventIdFrom(request, VISIBILITY_SUFFIX, `/${what}s/`)
+      if (!id.trim()) return { status: 400, json: { error: `${what} id is required`, code: 'usage' } }
+      let service: CalendarService
+      try {
+        service = resolve()
+      } catch (err) {
+        return errorReply(walnut, err)
+      }
+      try {
+        const patch = (p: Record<string, unknown>) => walnut.config.patch(p)
+        const result = what === 'event' ? await service.setEventHidden(id, hidden, patch) : await service.setCalendarHidden(id, hidden, patch)
+        return { json: { ...result, sources: service.statuses() } }
+      } catch (err) {
+        return errorReply(walnut, err)
+      }
+    })
+  }
 
   walnut.http.route('patch', '/events/:id', async (request) => {
     const body = await readBody(request)

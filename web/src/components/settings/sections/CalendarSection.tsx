@@ -37,6 +37,7 @@ import {
 import { CalendarMailAccounts } from './CalendarMailAccounts';
 import { useExperimental } from '@/hooks/useExperimental';
 import { usePluginRunsOn } from '@/hooks/usePluginRunsOn';
+import { onCalendarStands } from '@/stores/calendar-rest';
 import { installHoverTip } from '@/components/common/hover-tip';
 import '@/styles/settings-sections-addons.css';
 
@@ -60,7 +61,11 @@ export function CalendarSection() {
  * The accounts themselves, as plain groups: Settings' section wraps them, and the Calendar
  * app's page on Apps shows them as its own groups.
  */
-export function CalendarAccounts({ heading }: { heading?: string } = {}) {
+export function CalendarAccounts({ heading, machineRowAbove = false }: {
+  heading?: string;
+  /** The page's Machine row above says when the calendar's machine is away: these rows never repeat it. */
+  machineRowAbove?: boolean;
+} = {}) {
   const [status, setStatus] = useState<CalendarSourceStatus | null>(null);
   // Every source: the Mac's first, then each mail account's calendar (the `mail_calendars` experiment).
   const [sources, setSources] = useState<CalendarSourceStatus[]>([]);
@@ -109,6 +114,8 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
   useEffect(() => {
     load();
   }, [load]);
+  // Its machine back (or something runs the plugin again): the accounts are read again, as the page's events are.
+  useEffect(() => onCalendarStands(() => { void load(); }), [load]);
 
   const enabled = useOptimisticSetting(
     status?.enabled ?? false,
@@ -226,7 +233,11 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
     <>
       {!status ? (
         <SettingsGroup heading={heading}>
-          {loadError ? (
+          {loadError && away ? (
+            // Its machine away and nothing runs the plugin: the one reason the page gives, said once
+            // (the Machine row above says it on the plugin's page), never the server's 503 words.
+            <UnavailableState title={`Couldn't read ${away.label}'s accounts`} hint={machineRowAbove ? 'They show once it answers.' : away.words} testId="calendar-accounts-away" />
+          ) : loadError ? (
             <UnavailableState title="Couldn't load calendars" detail={loadError} onRetry={() => { void load(); }} />
           ) : (
             <LoadingState title="Loading calendars…" />
@@ -242,7 +253,7 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
               // Its machine away: this one's own platform is beside the point, the row names that
               // machine and says it is away, and the switch keeps showing the choice while it rests
               // (calendar-away.tsx): the same fact the Runs on row and the calendar page say.
-              help={unsupported && !away ? unsupportedWhy : away ? `${accountsHelp} ${away.words}` : accountsHelp}
+              help={unsupported && !away ? unsupportedWhy : away && !machineRowAbove ? `${accountsHelp} ${away.words}` : accountsHelp}
               state={unsupported && !away ? 'warning' : undefined}
               error={enabled.error ?? undefined}
               data-testid="calendar-enabled-row"

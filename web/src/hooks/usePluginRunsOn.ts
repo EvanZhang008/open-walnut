@@ -113,6 +113,11 @@ function start(pluginId: string): () => void {
   };
 }
 
+/** Told when the plugin's read changes (outside React: the calendar store's own reads follow it). */
+export function subscribePluginRunsOn(pluginId: string, fn: () => void): () => void {
+  return subscribe(pluginId, fn);
+}
+
 function subscribe(pluginId: string, fn: () => void): () => void {
   let set = listeners.get(pluginId);
   if (!set) { set = new Set(); listeners.set(pluginId, set); }
@@ -154,6 +159,14 @@ export function usePluginRunsOnRowShown(pluginId: string | null | undefined): bo
 export function peekPluginRunsOn(pluginId: string): RunsOnView | null {
   const e = entries.get(pluginId);
   return e && e.users > 0 ? e.read.view : null;
+}
+
+/**
+ * The last view read, whether or not a view of it is mounted now (peekPluginRunsOn reads null then):
+ * what a change of it is told against (stores/calendar-rest.ts onCalendarStands).
+ */
+export function lastPluginRunsOn(pluginId: string): RunsOnView | null {
+  return entries.get(pluginId)?.read.view ?? null;
 }
 
 /** Test only: forget every plugin's view. */

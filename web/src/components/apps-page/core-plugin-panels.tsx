@@ -35,7 +35,8 @@ export function CorePluginPanel({ pluginId }: { pluginId: string }) {
  * rather than inside it (they are groups of their own): Calendar's accounts. The keys they
  * edit get no link row in the plugin's form, since they are on the same page.
  */
-const CalendarAppAccounts = () => <CalendarAccounts heading="Accounts" />
+// The plugin's page says once, on its Machine row, when the machine the calendar runs on is away.
+const CalendarAppAccounts = () => <CalendarAccounts heading="Accounts" machineRowAbove />
 
 const CORE_PLUGIN_SECTIONS: Readonly<Record<string, ComponentType>> = {
   calendar: CalendarAppAccounts,

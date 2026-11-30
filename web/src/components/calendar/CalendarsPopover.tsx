@@ -9,7 +9,7 @@
  * "Hide calendar" patched the grid, so the same action felt instant one way and
  * laggy the other.
  */
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -19,7 +19,6 @@ import type { CalendarEvent, CalendarInfo } from '@/api/calendar';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { dayDate, lineStart, pointInTime } from '@/utils/time';
 import './visibility.css';
-import { hidingRests, useCalendarAway } from './calendar-away';
 
 interface Props {
   anchorEl: HTMLElement;
@@ -78,10 +77,6 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
   const menuRef = useRef<HTMLDivElement | null>(null);
   const hiddenBtnRef = useRef<HTMLButtonElement | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  // Showing or hiding a calendar is Walnut's own setting: it rests only when nothing runs the plugin.
-  const away = useCalendarAway();
-  const rests = hidingRests(away);
-  const awayId = useId();
   const placement = useMenuPlacement(true, anchorRef, menuRef);
   const { calendars, unavailable, setHidden } = useCalendarVisibility();
 
@@ -115,7 +110,6 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
             hint={<>Check <Link to="/settings#calendar" onClick={onClose}>Settings → Calendar Accounts</Link>.</>}
           />
         )}
-        {rests && <span id={awayId} hidden>{away!.needs}</span>}
         {[...byAccount.entries()].map(([account, list]) => (
           <div key={account} className="cal-cals-group">
             <div className="cal-cals-account">{account}</div>
@@ -127,11 +121,7 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
                 title={c.readonly ? `${c.title} (read-only)` : c.title}
                 role="menuitemcheckbox"
                 aria-checked={!c.hidden}
-                aria-disabled={rests ? true : undefined}
-                aria-describedby={rests ? awayId : undefined}
-                data-hover-tip={rests ? away!.needs : undefined}
-                data-hover-tip-side="right"
-                onClick={() => { if (!rests) setHidden(c.id, !c.hidden); }}
+                onClick={() => setHidden(c.id, !c.hidden)}
               >
                 <span className="cal-cals-check" aria-hidden="true" />
                 <span className="cal-settings-dot" style={{ background: c.color }} />

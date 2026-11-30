@@ -19,7 +19,7 @@ import { openTaskHere } from '@/utils/open-session';
 import { useNavigate } from 'react-router-dom';
 import { useExperimental } from '@/hooks/useExperimental';
 import * as ICONS from '@/components/common/Icons';
-import { hidingRests, useCalendarAway } from './calendar-away';
+import { useCalendarAway } from './calendar-away';
 import { CalendarContextMenuClassic } from './CalendarContextMenuClassic';
 
 export interface CalendarContextTarget {
@@ -72,10 +72,9 @@ function SharedCalendarContextMenu({
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The calendar's machine is away (calendar-away.tsx): every row that writes the calendar rests
   // (the shared menu's unavailable row, its one reason under them); the task rows stay, they are
-  // Walnut's, and so do the hide rows while their setting still saves (hidingRests).
+  // Walnut's, and so do the hide rows: hiding is Walnut's own setting, never the source's.
   const away = useCalendarAway();
   const rest = away ? { disabled: true, title: away.needs } : {};
-  const hideRest = hidingRests(away) ? rest : {};
 
   const { item, seed } = target;
   const items: ContextMenuItem[] = [];
@@ -97,12 +96,14 @@ function SharedCalendarContextMenu({
     items.push({ key: 'calendar', info: true, title: ev.calendarName, label: `${ev.calendarName} · ${ev.accountName}${ev.readonly ? ' (read-only)' : ''}` });
     if (ev.readonly && ev.readonlyReason) items.push({ key: 'readonly', info: true, label: ev.readonlyReason });
     items.push(
-      // Hiding is Walnut's own setting, never the source's: it works while this server runs the plugin.
-      { key: 'hide-event', label: 'Hide event', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideEvent?.(ev.id), when: !!onHideEvent, ...hideRest },
-      { key: 'hide-calendar', label: 'Hide calendar', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideCalendar?.(ev.calendarId), when: !!onHideCalendar, ...hideRest },
+      { key: 'hide-event', label: 'Hide event', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideEvent?.(ev.id), when: !!onHideEvent },
+      { key: 'hide-calendar', label: 'Hide calendar', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideCalendar?.(ev.calendarId), when: !!onHideCalendar },
     );
-    if (writable && calendarEventNeedsApproval(ev) && !away) {
-      items.push({ key: 'delete-warning', info: true, label: `${ev.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer${ev.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.` });
+    // While Delete rests (its machine away) its warning goes, and what Hide does stays.
+    if (writable && calendarEventNeedsApproval(ev)) {
+      items.push(away
+        ? { key: 'hide-note', info: true, label: 'Hide leaves the source unchanged.' }
+        : { key: 'delete-warning', info: true, label: `${ev.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer${ev.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.` });
     }
     items.push({
       key: 'delete-event', danger: true, icon: ICONS.ICON_TRASH, when: writable && !!onDeleteEvent, keepOpen: !confirmDelete,

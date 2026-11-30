@@ -126,3 +126,26 @@ export function activeMailCalendarAccounts(config: CalendarPluginConfig, flags: 
 export async function readExperimentalFlags(): Promise<ExperimentalFlags | undefined> {
   return ((await getConfig()) as { experimental?: ExperimentalFlags }).experimental;
 }
+
+/**
+ * One calendar shown or hidden, by its id alone (experiment plugin_backend_on_host; 2026-11-30 review,
+ * blocker 2): the change to `plugins.calendar` that makes it so, or null when it already is. It needs
+ * no list of the source's calendars (a machine that cannot read them has none) and leaves every other
+ * id as it is. A legacy allowlist is kept in step, so the calendar shows exactly when asked.
+ */
+export function calendarVisibilityPatch(cal: Pick<CalendarPluginConfig, 'hidden_calendar_ids' | 'visible_calendar_ids'>, id: string, hidden: boolean): Record<string, unknown> | null {
+  const denied = cal.hidden_calendar_ids ?? [];
+  const allowed = cal.visible_calendar_ids ?? null;
+  const nowHidden = (allowed !== null && !allowed.includes(id)) || denied.includes(id);
+  if (nowHidden === hidden) return null;
+  const patch: Record<string, unknown> = {
+    hidden_calendar_ids: hidden ? [...denied.filter((d) => d !== id), id] : denied.filter((d) => d !== id),
+  };
+  if (allowed !== null) patch.visible_calendar_ids = hidden ? allowed.filter((a) => a !== id) : [...allowed.filter((a) => a !== id), id];
+  return patch;
+}
+
+/** Whether a plugin's backend may run on another machine (the experiment `plugin_backend_on_host`). */
+export function backendOnHostOn(flags: ExperimentalFlags | undefined): boolean {
+  return experimentalEnabled(flags, 'plugin_backend_on_host');
+}
