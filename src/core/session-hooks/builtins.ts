@@ -1300,11 +1300,13 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // Skip triage for embedded subagent sessions (provider='embedded').
     if (p.session?.provider === 'embedded') return;
     if (turnEndedAt.size > 500) turnEndedAt.clear();
+    // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card.ts cardLines).
+    const prevEnded = turnEndedAt.get(p.sessionId);
     turnEndedAt.set(p.sessionId, Date.now());
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
-    await import('../org/reply-card.js').then((m) => m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.late ? { endedAt: p.timestamp } : {}) })).catch(() => {});
+    await import('../org/reply-card.js').then((m) => m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}) })).catch(() => {});
     // Its status words now, not after the quiet window (sessions/status-question.ts).
     if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId).catch(() => false);
 

@@ -42,6 +42,7 @@ import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { NO_LINE_REPLY } from './thread-known.js';
 import type { ReplyTurn } from './thread-question.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
@@ -165,24 +166,38 @@ function noteRead(sessionId: string, file: ThreadsFile, saw: ReplySaw): void {
 
 type LineFields = Pick<StatusReport, 'threads' | 'thread_titles' | 'threads_seen'>;
 
-/**
- * The state lines as the status question's own fields, each with what the reply saw of its thread.
- * A title goes on only where a line of the question may give one (an untitled thread, or a title
- * that still asks him what waits on him no more), a reaction only where he wrote since an answer:
- * planThreadWrites holds both. A thread that waits on him, like one the question lists with "no line
- * for it", gets none. Pure.
- */
 /** A state line that says a thread's matter is over (answered, done): on a thread that waits on him it would end his decision. */
 export function endsDecision(state: string | undefined): boolean {
   return state === 'answered' || state === 'done';
 }
 
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[] } {
+/**
+ * The session's own thread_update wrote this thread's summary during the turn whose line is read
+ * (`op`: the session, and when its turn before this one ended): one turn writes a thread through one
+ * path, and the op is the node's fuller word. Read from stored fields only: a summary someone other
+ * than a line wrote (`lineReplyAt` NO_LINE_REPLY) by this session's verified call (`reply_sid`)
+ * after that end. A session calls ops only while its turn runs, so the bound is exact. No end known
+ * (a restart): false, and the line writes. Pure.
+ */
+export function opWroteThisTurn(t: Pick<OrgThread, 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'>, op?: { sid: string; since?: string }): boolean {
+  return !!op?.since && !!t.reply && t.lineReplyAt === NO_LINE_REPLY && t.reply_sid === op.sid && !!t.replyAt && t.replyAt > op.since;
+}
+
+/**
+ * The state lines as the status question's own fields, each with what the reply saw of its thread.
+ * A title goes on only where a line of the question may give one (an untitled thread, or a title
+ * that still asks him what waits on him no more), a reaction only where he wrote since an answer:
+ * planThreadWrites holds both. A thread that waits on him, like one the question lists with "no line
+ * for it", gets none. `op`: the session and its last turn's end (opWroteThisTurn); `opWon`: the
+ * threads whose state and summary the turn's own thread_update kept. Pure.
+ */
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: { sid: string; since?: string }): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
   const spoke: Array<{ id: string; upTo: string }> = [];
   const refused: LineRefusal[] = [];
+  const opWon: string[] = [];
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
@@ -199,12 +214,14 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
     const progress = c.summary ? cut(c.summary, PROGRESS_MAX) : '';
-    threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}) });
+    // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
+    if (opWroteThisTurn(t, op)) opWon.push(t.id);
+    else threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}) });
     if (c.title && (!t.titled || staleAskTitle(t))) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }
-  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused };
+  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon };
 }
 
 /**
@@ -275,7 +292,7 @@ export function resetHeldCards(): void {
  * the session (reply-card-told.ts; tests/core/org/reply-card-told-guard.test.ts). Never throws;
  * answers what was written and what was not, with why.
  */
-export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
+export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn; prevEndedAt?: string }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
   const none = { applied: [], refused: [], opened: [] };
   try {
@@ -309,7 +326,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
-    const wrote = cards.length ? await writeCards({ task, sessionId, cards, mine, saw, turn, refuse }) : { applied: [], opened: [] };
+    const wrote = cards.length ? await writeCards({ task, sessionId, cards, mine, saw, turn, refuse, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) }) : { applied: [], opened: [] };
     if (!cards.length && !input.wordless) noteCarded(task.id, []);
     const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, written: wrote.applied, ...(input.now !== undefined ? { now: input.now } : {}) });
     const answered = refusalsAnswered(told);
@@ -323,7 +340,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
 }
 
 /** The writes of applyReplyCards for the lines it read: each line that is not written goes to `refuse`. */
-async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void }): Promise<{ applied: string[]; opened: Array<{ from: string; thread: string }> }> {
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; prevEndedAt?: string }): Promise<{ applied: string[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId, cards, mine, refuse } = x;
   const store = await import('./threads-store.js');
   // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
@@ -366,8 +383,9 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       applied.push(c.thread);
     } catch (err) { refuse(refusal.close(c, err)); }
   }
-  const lines = cardLines(await store.readThreads(task.id), cards, x.saw);
+  const lines = cardLines(await store.readThreads(task.id), cards, x.saw, { sid: sessionId, ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}) });
   refuse(...lines.refused);
+  if (lines.opWon.length) log.task.info('reply card lines: the turn\'s own thread_update wrote these threads, their lines move nothing', { taskId: task.id, sessionId, threads: lines.opWon });
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines') : [];
   applied.push(...changed);
   // A line whose words asked him to decide was not written: the status question names it. So is
@@ -391,9 +409,10 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
  * sessions/report-phase.ts). Nothing is known of that turn's lines, and it is often the turn just
  * written, so what its lines spoke for stands; only lines the check before its end held are
  * written (a result that came while background work still ran fires no hook of its own).
- * `endedAt`: when the turn ended, for one heard late. Returns at once.
+ * `endedAt`: when the turn ended, for one heard late. `prevEndedAt`: when the session's turn before
+ * this one ended (session-hooks/builtins.ts), so a line yields to the turn's own thread_update. Returns at once.
  */
-export function turnEndedWith(input: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedAt?: string }): void {
+export function turnEndedWith(input: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedAt?: string; prevEndedAt?: string }): void {
   const { task, sessionId } = input;
   if (!task || !sessionId) return;
   // A turn end with words is noted as its end saw it, for any task that keeps Threads (the answered check reads it).
@@ -408,7 +427,7 @@ export function turnEndedWith(input: { task: Task | null | undefined; sessionId:
   void queueCardWrite(sessionId, async () => {
     const turn = notes ? noteTurnEnd(sessionId, task, Date.parse(endedAt)) : undefined;
     try {
-      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}) });
+      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
     } finally {
       if (asks) await settle();
     }

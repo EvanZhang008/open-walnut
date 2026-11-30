@@ -15,7 +15,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { cardLines, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
+import { cardLines, opWroteThisTurn, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { CARD_STOP_LINES, cardStopReason, owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
@@ -200,6 +200,59 @@ describe('what a line may not write', () => {
       expect(tagged.spoke).toEqual([{ id: seeds, upTo: thread.messages[0].id }])
       expect(written(f, tagged.fields)).toEqual(f)
     }
+  })
+})
+
+// 2026-11-30, his standing ask: one turn writes a thread through one path; a card line beside a
+// thread_update of the same turn must not change the thread twice.
+describe('the op wins inside one turn', () => {
+  const SID = 'orchard-lead-session'
+  const LONG = 'Two metres keeps the deer out; the posts go in on Monday and the wire on Tuesday, both from the yard by the station.'
+  /** The fence thread, its summary written by the session's own thread_update at minute `m`. */
+  const byOp = (m: number, sid = SID) => {
+    const f = twoThreads()
+    return updateThread(f, f.threads[0].id, { state: 'answered', reply: LONG }, 'task:lead-1', at(m), { sid }).file
+  }
+  const line = (id: string) => [`<walnut-card thread="${id}" state="working" title="Fence height" summary="Posts on Monday."/>`]
+  const fenceOf = (f: ThreadsFile) => f.threads[0]
+
+  it('the op wrote it this turn: the line writes no state and no summary, and still speaks for it', () => {
+    setThreadsKept(true)
+    const f = byOp(10)
+    const t = fenceOf(f)
+    expect(t).toMatchObject({ reply: LONG, reply_sid: SID, lineReplyAt: '1970-01-01T00:00:00.000Z' })
+    const read = readCardTags(['Done.', '', ...line(t.id)].join('\n'))
+    // The turn before ended at minute 8: the op at 10 was this turn's.
+    const out = cardLines(f, read.cards, ALL, { sid: SID, since: at(8) })
+    expect(out.opWon).toEqual([t.id])
+    expect(out.fields.threads).toBeUndefined()
+    expect(out.spoke.map((s) => s.id)).toEqual([t.id])
+    expect(fenceOf(written(f, out.fields))).toMatchObject({ state: 'answered', reply: LONG })
+  })
+
+  it('the line writes as today: an op of an earlier turn, another session\'s op, or no turn end known', () => {
+    setThreadsKept(true)
+    for (const [f, op] of [
+      [byOp(5), { sid: SID, since: at(8) }],
+      [byOp(10, 'another-session'), { sid: SID, since: at(8) }],
+      [byOp(10), { sid: SID }],
+      [byOp(10), undefined],
+    ] as Array<[ThreadsFile, { sid: string; since?: string } | undefined]>) {
+      const t = fenceOf(f)
+      const cards = readCardTags(['Done.', '', ...line(t.id)].join('\n')).cards
+      const out = cardLines(f, cards, ALL, op)
+      expect(out.opWon, JSON.stringify(op)).toEqual([])
+      // Exactly the line of today, with no op known.
+      expect(out.fields.threads?.map((l) => l.id), JSON.stringify(op)).toEqual([t.id])
+      expect(out.fields, JSON.stringify(op)).toEqual(cardLines(f, cards, ALL).fields)
+    }
+  })
+
+  it('a summary a line wrote is no op\'s, whoever wrote it this turn', () => {
+    setThreadsKept(true)
+    const base = twoThreads()
+    const f = updateThread(base, base.threads[0].id, { state: 'answered', reply: LONG }, 'task:lead-1', at(10), { sid: SID }, { line: true }).file
+    expect(opWroteThisTurn(fenceOf(f), { sid: SID, since: at(8) })).toBe(false)
   })
 })
 
