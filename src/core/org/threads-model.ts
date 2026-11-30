@@ -55,6 +55,7 @@
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
+import { joinRefusal } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -1585,6 +1586,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (holds) {
     throw new ThreadError('bad_input', 409, `Thread ${fromId} holds ${holds} that ${intoId} does not: merge the other way (thread_update {"id":"${intoId}","merge_into":"${fromId}"}), or settle it first.`);
   }
+  // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
+  const apart = joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
+  if (apart) throw new ThreadError('bad_input', 409, apart);
   // Both opened by the node: the other's newest word, when newer than the target's summary (or first
   // post), is the summary now. An older word of the node (a first post its own summary replaced, or
   // one older than the target's summary) is not kept: the card shows only the newest, and the node's

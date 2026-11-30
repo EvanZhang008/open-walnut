@@ -212,7 +212,8 @@ export function ownQuestionRefusal(
  * it, so it is the node's turn again (working), unless they are his question that still waited for
  * the merging reply (its thread in a state that awaits an answer, none kept under it, and it came in
  * this reply's turn: inReplyTurn): then `into` holds that answer and reads answered, so the merge
- * never takes an answer out of his sight (a decision waiting on him stays needs). A question
+ * never takes an answer out of his sight (a decision waiting on him stays needs); any other words
+ * of his from that turn are answered by that reply too, so they move nothing. A question
  * answered in an earlier turn moves nothing: a card still waiting or worked on stays so (review
  * 2026-11-30: such a merge turned a card whose work went on into Done). Empty: the state stays. Pure.
  */
@@ -224,5 +225,9 @@ export function mergedState(
   if (q && AWAITS_ANSWER.has(from.state) && !q.answer && inReplyTurn(q, turn)) return into.state === 'needs' ? {} : { state: 'answered' };
   // Every word of his that joined has its answer already: nothing new for the node, the target stays.
   if (from.messages.every((m) => !!m.answer)) return {};
+  // The rest came in the merging reply's own turn: that reply is their answer, read under them once
+  // the turn ends (2026-11-30, real use: six merges by op, each with his words quoted, turned an
+  // answered card working, and once those answers were read it stayed working with none owed).
+  if (from.messages.every((m) => !!m.answer || inReplyTurn(m, turn))) return into.state === 'pending' ? { state: 'answered' } : {};
   return into.state === 'answered' || into.state === 'pending' ? { state: 'working' } : {};
 }

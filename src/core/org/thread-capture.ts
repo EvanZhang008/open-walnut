@@ -24,6 +24,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { eachQuestionOn, isQuestionThread } from './thread-question.js';
+import { oneMatterNow } from './thread-one-matter.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -328,7 +329,9 @@ export function threadHintText(s: ThreadHintState): string {
     text = `filed under thread ${s.threadId} ${q(s.title)}: a bare reaction to your newest answer there.`;
   }
   else if (s.created) {
-    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}.`;
+    // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
+    const one = !!s.card && oneMatterNow();
+    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}.`;
     // Walnut keeps the threads (threads-kept.ts): its title comes with the status answer, so only a merge is the node's.
     const kept = threadsKeptNow();
     const open = s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ');
@@ -336,7 +339,7 @@ export function threadHintText(s: ThreadHintState): string {
     // thread_update beside it (2026-11-25: "Give it a short title (thread_update). End your reply
     // with: ..." asked for the title in two places).
     if (s.card) text += s.open.length ? ` Open: ${open}.` : '';
-    else if (s.question) text += (s.open.length ? ` Open: ${open}.` : '') + ` His own question: its own thread${kept ? '' : ', a short title that says what it asks (thread_update)'}.`;
+    else if (s.question && !oneMatterNow()) text += (s.open.length ? ` Open: ${open}.` : '') + ` His own question: its own thread${kept ? '' : ', a short title that says what it asks (thread_update)'}.`;
     else text += s.open.length
       ? ` Open: ${open}. Same subject as one: thread_update merge_into${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
@@ -344,7 +347,7 @@ export function threadHintText(s: ThreadHintState): string {
     // and nothing else moves it (a question typed in the chat is never read as an answer by itself).
     const waits = s.question ? s.open.find((t) => t.state === 'needs') : undefined;
     if (waits) text += ` ${waits.id} waits on him: if this answers it, say so there.`;
-    if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question ? 'own' : s.card ? 'line' : 'op');
+    if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card ? 'line' : 'op');
   } else text = `filed under thread ${s.threadId} ${q(s.title)}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt).
@@ -361,6 +364,12 @@ function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitl
   const states = 'state: working, waiting, answered, done';
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
+  // threads_one_matter: a new thread of his words may be an open one's subject, his question too; the
+  // states are the prompt's, so the join fits in the bytes the note had (2026-11-30).
+  if (s.created && oneMatterNow()) {
+    const join = s.open.length ? `; same subject as one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}` : '';
+    return ` End with: ${line.replace(/\/>$/, ' title="..."/>')}${join}.`;
+  }
   const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')} alone instead.` : '';
   return ` End your reply with: ${line.replace(/\/>$/, ' title="..."/>')} (${states}; title: a short one of your own).${merge}`;
 }

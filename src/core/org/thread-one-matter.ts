@@ -1,0 +1,40 @@
+/**
+ * One matter, one card (experiment threads_one_matter, 2026-11-30). He reported the same thing three
+ * times in a day: his follow-ups on one subject (a why about the answer, an objection to it, a
+ * branch of the same question) each opened a card of their own, and the node merged them, if ever,
+ * only once answered. The rule here: Walnut still files each message of his that names no thread
+ * under a thread of its own for now, and the session he talks to judges, in the reply that answers
+ * it, whether he is still on the subject of one of its open threads; then that reply joins it there
+ * (its card line's merge). The rule is the prompt's (thread-rules.ts ONE_MATTER_JOIN_RULE), the note
+ * on his message names the join (thread-capture.ts), and the join itself goes through in that one
+ * reply (thread-question.ts mergedState) and never onto a decision waiting on him (joinRefusal).
+ *
+ * Pure but for the switch, which the status sync and the prompt inputs set (experimental-cache.ts).
+ * No store import here: the model and the stores import this.
+ */
+import { experimentCache } from '../experimental-cache.js';
+import type { OrgThread, ThreadWriter } from './threads-model.js';
+
+const flag = experimentCache('threads_one_matter');
+/** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
+export const setOneMatter = flag.set;
+export const oneMatterNow = flag.now;
+/** The experiment, read from the config now. */
+export const oneMatterOn = flag.on;
+
+/** A thread that waits on his decision: needs, its choices, a decision letter or a Board choice. Pure. */
+export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
+  return t.state === 'needs' || !!t.options?.length || !!t.letter || !!t.choice;
+}
+
+/**
+ * With the switch on, a node's join of a thread of his words into one that waits on his decision is
+ * refused, in words that tell it to leave them apart: a message typed in the chat is never read as
+ * his answer to a decision, and the decision stays as he sees it. His own words asking to combine
+ * them (`heAsked`) and a node's own posts move as before. Null: the join may go on. Pure but for
+ * the switch.
+ */
+export function joinRefusal(from: Pick<OrgThread, 'id' | 'opener' | 'messages'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter, heAsked: boolean): string | null {
+  if (!oneMatterNow() || by === 'human' || heAsked || from.opener || !from.messages.length || !waitsOnHisDecision(into)) return null;
+  return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
+}

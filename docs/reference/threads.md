@@ -82,9 +82,10 @@ one hidden line and is the thread's reply), `threads_related` (a new thread come
 related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_reminder` (a reminder now
 and then in place of the question after every turn), `threads_audit` (a small model reads the open
 threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
-check merge a pair it read as one matter twice (below, under threads_audit).
-threads on a schedule and only reports). One more, measured alone the same way:
-`threads_done_has_result` (a Done card holds something for him; below).
+check merge a pair it read as one matter twice (below, under threads_audit). One more, measured
+alone the same way: `threads_done_has_result` (a Done card holds something for him; below).
+`threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
+to the thread of its subject (below).
 
 ### threads_reply_tag
 
@@ -883,6 +884,25 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   `splitMessageInto(`, and every join kind of `fileMessage`, listed with its test),
   `tests/core/org/thread-each-question-prompt.test.ts`, `tests/e2e/thread-each-question.test.ts`.
 
+### threads_one_matter
+
+One matter, one card (2026-11-30; off by default, its own switch). He reported it three times in a
+day: his follow-ups on one subject (a why about the answer, an objection to it, a branch of the same
+question) each opened a card, and with `threads_each_question` the node could merge such a card
+only once answered. He asked that the session he talks to judge it, not a side check, and that the
+message land in its thread in the first place. With the switch on:
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| Filing | As today: a message of his that names no thread gets a thread of its own for now (out of his sight while new or working) | `thread-capture.ts`, `threads-model.ts` `fileMessage` | as before |
+| The rule | ONE generic rule and one short example in place of the each-question rule: in the reply that answers a message, judge whether he is still on an open thread's subject (a follow-up, a why, an objection to or correction of the answer, a branch of it) and join it there; a new subject keeps its own thread, even one the answer brought to mind when the link is loose, and his next asks on it go there; time decides nothing; never a thread waiting on his decision. The sentences about rules no longer in force go, so the block where a card line keeps the threads does not grow (a task's: 5315 to 5114 bytes; Main's and a lead's: 4188 to 4144) | `thread-rules.ts` `oneMatterRule`, `oneMatterHead`, `THREADS_TAG_RULE_ONE`, `THREADS_KEPT_RULE_ONE`; `session-context.ts` (`AsksMode` `one`) | `tests/core/org/thread-one-matter-join.test.ts` (bytes against the each-question block) |
+| The note on his message | A new thread says it is his message's for now and names the join, his question too, in the bytes the note had: `filed as new thread th-x for now. ... End with: <line title/>; same subject as one: <line merge/>.` | `thread-capture.ts` `threadHintText`, `cardLineWords` | the same, `tests/e2e/thread-one-matter-join.test.ts` |
+| The join | The reply's merge line joins it in that one turn; his words of that turn are answered by that reply, so an answered card stays answered (`thread-question.ts` `mergedState`; before, the kept card turned working and stayed so once the answer was read). A join of his words onto a thread waiting on his decision (needs, its choices, a letter, a Board choice) is refused in words that say to leave them apart (`thread-one-matter.ts` `joinRefusal`, in `mergeThreads`); his own words asking to combine them still do | `thread-one-matter.ts`, `threads-model.ts` `mergeThreads` | the same, end to end through the real card-line path |
+
+Off: today's text, note and joins. The "New thread" mark under his message still shows for the
+thread filed for now (open: the cheapest correct way not to show it before the turn placed it is
+being settled).
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a
@@ -961,6 +981,7 @@ Newest first. State: fixed (with where), open (with who owns it next).
 
 | Date | What the user saw | Cause | State |
 |---|---|---|---|
+| 11-30 | His follow-ups on one subject each opened a card, reported three times in a day; and a card a node merged mid-turn read working with nothing owed | the each-question rule told the node a question is its own thread until answered, and the note on his question offered no join; a merge in the turn under way counted his words of that turn as unanswered, and nothing turned the card back once their answer was read | behind `threads_one_matter`: the answering reply judges and joins (threads_one_matter above); the merge keeps answered (`mergedState`, for every merge carrying its reply's turn) |
 | 11-30 | Not reported by him (seen on the first day `threads_auto_merge` ran on real data): a card with a result he had not reacted to went under a card that was waiting, and left his Threads until that card's node wrote again | a merge keeps the kept card's state, and the mergeable rule looked at each card alone (open, not asking, not his open question), never at which of the two he sees | Fixed: Walnut's own merge never moves a card he sees under one out of his sight (`thread-audit-merge.ts` `sightRefusal`, reason `seen_into_unseen`); the pair is told to the node, with why. A node's own merge is still the node's to word. Tests: `tests/core/org/thread-audit-merge.test.ts`, `tests/e2e/thread-dup-merge.test.ts` |
 | 11-30 | Not reported in these words (found recording his Needs you cards on a copy of his data in a 1280 x 800 window, after the bare-card fix was live): at the top of the CEO's chat, a decision of a task below with a long summary showed its question and its choices and none of the summary, so the choice still could not be read alone there | the summary of a card that asks lives in its ask card (`.ask-card-detail`), which was not one of the words that give way (`SessionActionStrip.tsx` WORDS, `top-thread.css`): the card kept its whole height (its summary capped at 35% of the room), ran past the top by a few pixels, and the next level that fits (lean) hides the summary altogether; the 11-20 rule (the text he must read is never the part that folds to nothing) covered only a node's own card | Fixed: the ask card may shrink and its summary gives way like a card's own words, down to its floor of lines (three, then two), scrolling inside itself, with "Show all" for the rest. Guard: `tests/e2e/browser/threads-pop-up.spec.ts` (the short-window test, at 1280 x 800) |
 | 11-29 | Not in these words: Done cards that told him nothing new (one said the work was handed on, one only acknowledged, one said it was covered by another card) | a card line marked the thread answered with a summary that held no result; the words rule that refuses such summaries at write time caught none of them | fixed behind `threads_done_has_result` (off by default): a small model reads each answered or done line's summary once at the Stop hook's check, and a line that holds nothing for him goes back to the node once, in the same turn; the node's next line is written as given. Not covered: lines with no summary, and `thread_update`. Tests: `tests/e2e/done-has-result.test.ts` |

@@ -1555,6 +1555,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/reply-card-switch.js')).setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'));
   // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.
   (await import('./org/thread-question.js')).setEachQuestion(experimentalEnabled(flags, 'threads_each_question'));
+  // One matter, one card (org/thread-one-matter.ts): read by the prompt, the note on his message and every merge.
+  (await import('./org/thread-one-matter.js')).setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');
   const lettersMoved = lettersAsThreadsSeen !== undefined && lettersAsThreadsSeen !== asThreads;
