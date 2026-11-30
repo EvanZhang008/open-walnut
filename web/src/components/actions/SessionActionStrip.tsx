@@ -34,7 +34,9 @@ export const SessionActionStrip = memo(function SessionActionStrip({ task, sessi
   const on = useExperimental('action_needed_everywhere');
   const top = useExperimental('top_thread');
   const everyTask = useExperimental('task_threads');
-  if (top && task && keepsThreads(task, everyTask)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} />;
+  // A leader the user turned Threads off for (threads_modes) shows none of its threads here either.
+  const modes = useExperimental('threads_modes');
+  if (top && task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} />;
   if (!on || !task?.user_status?.actions?.length) return null;
   return <PlainStrip task={task} sessionId={sessionId} />;
 });

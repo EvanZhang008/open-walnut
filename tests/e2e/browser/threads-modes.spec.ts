@@ -197,7 +197,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await closeSessionKebab(panel).catch(() => undefined)
 
   // ── 6. Narrow: the list, then the open one with a back key ──
-  await page.setViewportSize({ width: 560, height: 900 })
+  await page.setViewportSize({ width: 480, height: 900 })
   await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
   const back = view.locator('.threads-only-back')
   if (await back.isVisible().catch(() => false)) await back.click()
@@ -242,6 +242,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect.poll(async () => (leadSid = ((await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id ?? '')), { timeout: 90_000 }).not.toBe('')
   const opened = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${leadId}/threads/open`, { title: `Mulch order ${stamp}`, text: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': leadSid })
 
+  await api('PUT', '/api/config', { experimental: { threads_modes: true, top_thread: true } })
   await isolateUiPrefs(page)
   await openHome(page)
   await page.getByTestId('sidebar-org').click()
@@ -274,6 +275,8 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect(view).toHaveCount(0, { timeout: 15_000 })
   await expect(panel.locator('.session-panel-body')).toBeVisible()
   await expect(page.getByTestId('org-top-threads')).toHaveCount(0)
+  // Nor above its chat (the top thread line, experiment top_thread).
+  await expect(panel.getByTestId('session-top')).toHaveCount(0)
   const refused = await fetch(`${API}/api/v1/tasks/${leadId}/threads`)
   expect(refused.status).toBe(409)
   expect(await refused.text()).toContain('threads_off')
@@ -288,6 +291,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect(page.getByTestId('org-rail').getByText(`Mulch order ${stamp}`).first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('org-rail').getByText('Threads could not be read')).toHaveCount(0)
   const leadSession = (await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id
+  await api('PUT', '/api/config', { experimental: { threads_modes: true, top_thread: false } })
   if (leadSession) await fetch(`${API}/api/v1/sessions/${leadSession}/terminate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => undefined)
   expect(pageErrors).toEqual([])
 })

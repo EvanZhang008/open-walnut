@@ -41,8 +41,9 @@ import '@/styles/org-threads.css';
 import '@/styles/org-page.css';
 import '@/styles/threads-only.css';
 
-/** Below this width the list and the open thread take turns (the design's narrow column). */
-const NARROW_PX = 640;
+/** Below this width the list and the open thread take turns (the design's narrow column). 560, not 640: a
+ *  leader's chat column on the Org page at 1440 px is about 610 wide, room for both (2026-11-30 proof). */
+const NARROW_PX = 560;
 /** A bubble whose message no thread shows by then fades where it is. */
 const BUBBLE_GIVE_UP_MS = 20_000;
 
