@@ -156,11 +156,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     }
   }
 
-  /** What the look in flight waits for, said when it has run for long (a look that never ends stops every move). */
-  let waiting = ''
-
   async function lookOnce(): Promise<void> {
-    waiting = 'where plugins are placed'
     const wanted = await deps.placed()
     const placed = gateState.gate(wanted)
     respecChanged(placed)
@@ -175,17 +171,14 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
         away.set(id, next)
         // Still held, in other words (its boot hold became the host's report): its record says them.
         if (next.why !== was.why) {
-          waiting = `the reason of ${id}`
           try { await deps.settle(id) } catch (err) { deps.log('warn', 'plugin backend: its reason could not be updated', { pluginId: id, error: err instanceof Error ? err.message : String(err) }) }
         }
-        waiting = `the tools of ${id}`
         await forward(id, next.host, view)
         continue
       }
       if (!next && !was) continue
       deps.log('info', next ? 'plugin backend: not run here now, held' : 'plugin backend: runs here again', { pluginId: id, host: next?.host ?? was?.host ?? null, why: next?.why ?? null })
       try {
-        waiting = `${id} to move`
         if (next) away.set(id, next)
         else { away.delete(id); await forward(id, null, undefined) }
         await deps.settle(id)
@@ -203,14 +196,12 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 
   function look(): Promise<void> {
     if (busy) { again = true; return busy }
-    const watch = setInterval(() => { deps.log('warn', 'plugin backend: a look has run for more than 20 s', { waitingFor: waiting }) }, 20_000)
-    watch.unref?.()
     busy = (async () => {
       do {
         again = false
         try { await lookOnce() } catch (err) { deps.log('warn', 'plugin backend: a look failed', { error: err instanceof Error ? err.message : String(err) }) }
       } while (again)
-    })().finally(() => { busy = null; clearInterval(watch) })
+    })().finally(() => { busy = null })
     return busy
   }
 
