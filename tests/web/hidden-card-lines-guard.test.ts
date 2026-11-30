@@ -84,6 +84,7 @@ describe('every kind of thread card shows its id with the switch on', () => {
   it('every use of the mark jumps to its thread: it names the node that keeps it, or its own way to open it', () => {
     const uses = files.flatMap((f) => [...f.text.matchAll(/<ThreadIdMark\b[^>]*>/g)].map((m) => ({ file: f.file, tag: m[0] })))
     expect(uses.map((u) => u.file).sort()).toEqual([
+      'web/src/components/org/MergedThreadRow.tsx',
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/PoppedThreadCard.tsx',
       'web/src/components/sessions/hidden-card-lines.tsx',
