@@ -46,6 +46,7 @@ import { runWhenVisible } from '@/utils/page-visibility';
 import { idbSetHistory, idbDeleteHistory } from './history-idb';
 import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
+import { retainedKB } from '@/utils/retained-size';
 
 const MAX_CACHED = 20;
 /**
@@ -84,6 +85,12 @@ export function historyCacheMessageCount(): number {
 }
 registerPageVital('historySessions', () => historyCache.size);
 registerPageVital('historyMsgs', historyCacheMessageCount);
+// How much text each store holds (utils/retained-size.ts), so one that keeps growing names itself.
+registerPageVital('historyKB', () => retainedKB([...historyCache.values()]));
+registerPageVital('streamSessions', () => streamStates.size);
+registerPageVital('streamBlocks', () => { let n = 0; for (const s of streamStates.values()) n += s.blocks.length; return n; });
+registerPageVital('streamKB', () => retainedKB([...streamStates.values()]));
+registerPageVital('subagentKB', () => retainedKB([...subagentCache.values()]));
 
 function historyCacheSet(sid: string, data: CachedHistory): void {
   // Delete first so re-insert moves it to the end (most-recently-used)
