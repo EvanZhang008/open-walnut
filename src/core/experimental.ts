@@ -322,6 +322,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_close_settled',
+    name: 'Threads with nothing left for you close',
+    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. Off: every thread waits for your click, as before.',
+    summary: 'A thread whose answer you plainly read in the chat, and moved on from, closes by itself.',
+    default: false,
+  },
+  {
     id: 'threads_dup_record',
     name: 'Duplicate checks under Threads',
     description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',

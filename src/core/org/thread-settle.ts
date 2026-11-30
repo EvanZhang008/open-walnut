@@ -1,0 +1,195 @@
+/**
+ * A thread with nothing left for him closes by itself (experiment threads_close_settled; 2026-11-30,
+ * the user, paraphrased: a card whose question was answered in the chat hours ago, its summary saying
+ * nothing is left, still waited for his Acknowledge; do not be afraid of closing these when there is
+ * really nothing on the thread for him, do not overload him; for every node).
+ *
+ * The earlier rule stays true: an answer he never reacted to is not known (silence is not knowing),
+ * and a card does not vanish while he chats elsewhere. This is the narrow case where there is no
+ * doubt he saw the answer. A thread settles when ALL hold:
+ *   1. nothing on it is unanswered or running: answered, every word of his has its answer, no reply
+ *      of his on its way, no message waiting on the node's check of its join, every task it lists
+ *      complete; not watched, snoozed or in Acknowledged (thread-ended.ts heldWhy);
+ *   2. it asks him nothing: no decision (needs, options, a letter, a Board choice, a task's ask), and
+ *      neither its summary nor its newest answer asks him (thread-summary-content.ts asksHimNow, the
+ *      check status lines are held to; thread-question.ts asksQuestion on its last sentence, when
+ *      that ends in a question mark);
+ *   3. he saw every answer on it not already known: each is the chat reply to his own message in
+ *      this thread, read from that node's chat (thread-answers.ts: the reply run right after his row,
+ *      so the turn his message started; never a letter's, never one the answered check picked), given
+ *      while he was there (within the away time of a message he typed there, user-away.ts), and he
+ *      wrote again in that same chat after he could read it. A summary is seen only when it was
+ *      written in that same turn (SUMMARY_TURN_MS of such an answer) and he wrote after it; one
+ *      written later (a thread_update, a line of a turn he did not start, a team's result) is not;
+ *   4. it is his own request: never a thread the node opened (thread_create, news, a mail).
+ * Closed: the ordinary close, by Walnut (`agent`), `settled: 'chat'` for the closed row's reason
+ * (web closed-reason.ts), its answers marked known in the same write. It reopens by his words: a
+ * Follow up on it, or a message of his the session joins to its subject (settledByWalnut,
+ * reopenSettled); a thread he closed himself, or one dropped, stays closed.
+ *
+ * Pure but for the switch (thread-settle-run.ts runs it under the node's lock; threads-model.ts
+ * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
+ */
+import { experimentCache } from '../experimental-cache.js';
+import { awayAfterMs } from './away-after.js';
+import { heldWhy, type EndedTask } from './thread-ended.js';
+import { asksHimNow } from './thread-summary-content.js';
+import { asksQuestion } from './thread-question.js';
+import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin } from './thread-view.js';
+import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+
+const flag = experimentCache('threads_close_settled');
+/** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
+export const settleNow = flag.now;
+export const settleOn = flag.on;
+export const setSettle = flag.set;
+
+/** A summary written this soon after a seen chat answer was written in that same turn (its card line, or the status answer right after). */
+export const SUMMARY_TURN_MS = 2 * 60_000;
+
+/** Why a thread stays open, one per condition, for the log and the count. */
+export const SETTLE_STAYS = [
+  'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
+  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later',
+] as const;
+export type SettleStay = typeof SETTLE_STAYS[number];
+
+export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
+
+export interface SettleOpts {
+  now: number;
+  /** The tasks by id (thread-ended.ts EndedTask): a listed task not complete keeps it open. Absent: not checked. */
+  tasks?: ReadonlyMap<string, EndedTask>;
+  awayMs?: number;
+}
+
+/** A message he typed into the node's chat (or its Follow up there): sent to a node session, never a card reply above or a letter's note. */
+function typedInChat(m: ThreadMessage): boolean {
+  return (m.via === 'chat' || m.via === 'follow-up') && !!m.sid && !m.delivery;
+}
+
+/** Every message he typed into this node's chat, any thread, oldest first. */
+function hisChatMessages(file: ThreadsFile): ThreadMessage[] {
+  return file.threads.flatMap((t) => t.messages.filter(typedInChat)).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The first message he typed in session `sid` after he could read `word`, or null. */
+function wroteAfter(his: readonly ThreadMessage[], sid: string, word: { at: string; text?: string }): string | null {
+  return his.find((h) => h.sid === sid && readAfter(word, h.at))?.at ?? null;
+}
+
+/** He was in the chat when `at` came: a message he typed there within the away time before it. */
+function presentAt(his: readonly ThreadMessage[], at: string, awayMs: number): boolean {
+  const t = Date.parse(at);
+  return his.some((h) => h.at <= at && t - Date.parse(h.at) < awayMs);
+}
+
+/** Marks a reply may close on after its last words: emphasis, quotes, brackets. */
+const TRAILING_MARKS = /[\s*_`'"\u201d\u2019)\]\uff09\u300d]+$/;
+
+/**
+ * The answer ends by asking him something: its last sentence is a question (thread-question.ts
+ * asksQuestion), ending in a question mark. A question word inside a statement ("what changed is
+ * ...", common in Chinese) is no question to him.
+ */
+function endsAsking(text: string): boolean {
+  const tail = text.replace(TRAILING_MARKS, '');
+  if (!/[?\uff1f]$/.test(tail)) return false;
+  const last = tail.split(/(?<=[.!\u3002\uff01\n])/).pop() ?? tail;
+  return asksQuestion(last);
+}
+
+/** Whether `t` settles now, and if not the first condition that keeps it. Pure. */
+export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts): SettleVerdict {
+  const stay = (why: SettleStay): SettleVerdict => ({ closes: false, why });
+  if (t.closed || t.movedTo || t.mergedInto) return stay('closed');
+  // 4. His own request.
+  if (t.opener || !t.messages.length) return stay('node_opened');
+  // 1. Nothing unanswered or running; 2. no decision.
+  if (t.state === 'needs' || t.options?.length) return stay('needs');
+  if (t.state !== 'answered') return stay('not_answered');
+  const held = heldWhy(t, opts.now);
+  if (held === 'watch') return stay('watched');
+  if (held === 'acknowledged') return stay('acknowledged');
+  if (held === 'letter' || held === 'ask' || held === 'choice') return stay('decision');
+  if (held || t.messages.some((m) => uncheckedJoin(m, opts.now))) return stay('unanswered');
+  if (opts.tasks && (t.tasks ?? []).some((id) => id !== file.taskId && opts.tasks!.get(id)?.phase !== 'COMPLETE')) return stay('running');
+  // 2. Nothing asks him.
+  const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
+  if (asksHimNow(t.reply) || (newest && (asksHimNow(newest.text) || endsAsking(newest.text)))) return stay('asks');
+  // 3. He saw every answer not known yet.
+  const his = hisChatMessages(file);
+  const awayMs = opts.awayMs ?? awayAfterMs();
+  let seenAt = '';
+  const turns: Array<{ asked: string; answered: string; sid: string }> = [];
+  for (const x of exchangesOf(t)) {
+    if (!x.answer) continue;
+    const m = x.messages[x.messages.length - 1];
+    const a = m.answer!;
+    const why: SettleStay | null = !typedInChat(m) || a.from === 'letter' || (a.sid && a.sid !== m.sid) || a.at < m.at ? 'not_chat'
+      : a.judged ? 'judged' : !presentAt(his, a.at, awayMs) ? 'away' : null;
+    const after = why ? null : wroteAfter(his, m.sid!, a);
+    // A known one (he reacted to it) needs nothing more; it still dates the turn a summary was written in.
+    if (after) turns.push({ asked: m.at, answered: a.at, sid: m.sid! });
+    if (x.known) continue;
+    if (why) return stay(why);
+    if (!after) return stay('not_seen_since');
+    if (after > seenAt) seenAt = after;
+  }
+  // A summary he has not read: seen only when written in a seen turn, and he wrote after it.
+  const s = summaryAt(t);
+  const read = threadReactionAt(t);
+  const marked = t.known?.by === 'human' && !!t.known.at && !!s && t.known.at >= s;
+  if (s && t.reply?.trim() && !readAfter({ at: s, text: t.reply }, read) && !marked) {
+    const turn = turns.find((x) => s >= x.asked && Date.parse(s) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
+    const after = turn ? wroteAfter(his, turn.sid, { at: s, text: t.reply }) : null;
+    if (!after) return stay('summary_later');
+    if (after > seenAt) seenAt = after;
+  }
+  return { closes: true, seenAt: seenAt || new Date(opts.now).toISOString() };
+}
+
+/** `t` closed as settled at `at`: by Walnut, its reason on the row, every answer marked known. Pure. */
+export function settledThread(t: OrgThread, seenAt: string, at: string): OrgThread {
+  const { snoozed: _s, options: _o, ...rest } = markSeen(t, seenAt, 'agent', at);
+  return { ...rest, updatedAt: at, by: 'agent', closed: { how: 'acked', at, by: 'agent', settled: 'chat' } };
+}
+
+/** Every thread of `file` that settles now but those in `except` (the ones that took a message or a join in the turn just ended), closed. Pure. */
+export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: ReadonlySet<string> }): { file: ThreadsFile; closed: string[] } {
+  const at = new Date(opts.now).toISOString();
+  const closed: string[] = [];
+  const threads = file.threads.map((t) => {
+    if (opts.except?.has(t.id)) return t;
+    const v = settleVerdict(t, file, opts);
+    if (!v.closes) return t;
+    closed.push(t.id);
+    return settledThread(t, v.seenAt, at);
+  });
+  return closed.length ? { file: { ...file, threads }, closed } : { file, closed };
+}
+
+/**
+ * A node's own close (`close: acked`, a done line) of `t` is let through without his reaction when
+ * the thread settles by this rule, with the switch on. Pure but for the switch.
+ */
+export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
+  return settleNow() && settleVerdict(t, file, { now: Date.parse(at) }).closes;
+}
+
+/** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. Pure. */
+export function settledByWalnut(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>): boolean {
+  return !!t.closed && t.closed.by === 'agent' && !!t.closed.settled && !t.movedTo && !t.mergedInto;
+}
+
+/**
+ * `t` open again for his message that a session joins to its subject: its close and the close's
+ * reason go, its messages and known marks stay; the join's own rules then give it its state (his
+ * words make it the node's turn). Throws for a thread Walnut did not close as settled: one he
+ * closed or acknowledged, one dropped, moved or merged stays closed. Pure.
+ */
+export function reopenSettled(t: OrgThread, at: string): OrgThread {
+  if (!settledByWalnut(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed${t.closed?.by === 'human' ? ': the user closed it himself' : ''}: only a thread Walnut closed as settled opens again for his words.`);
+  const { closed: _c, ...open } = t;
+  return { ...open, updatedAt: at };
+}

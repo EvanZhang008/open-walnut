@@ -79,7 +79,7 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
-`brief_off`, `threads_each_question`, `threads_seen_check` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
+`brief_off`, `threads_each_question`, `threads_seen_check`, `threads_close_settled` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
 
 The Threads plan of 2026-11-25, five parts, each its own switch that "Every experiment on" never
 turns on (`ownSwitchOnly`), so each is measured alone: `threads_reply_tag` (the chat reply carries
@@ -484,6 +484,46 @@ restart brings the reminder early. A question that gets no answer still counts. 
 and left unanswered waits up to four questions for the reminder. A node with many answers he has
 not reacted to lists each of them again after every message of his (on the 65-thread node that
 turn costs about as much as today's).
+
+### threads_close_settled
+
+A thread with nothing left for him closes by itself (2026-11-30; the user, paraphrased: a card whose
+question was answered in the chat hours ago, its summary saying nothing is left, still waited for
+his Acknowledge; do not be afraid of closing such cards, do not overload him; for every node). The
+older rules stay true: an answer he never reacted to is not known, and a card does not vanish while
+he chats elsewhere. This is only the case with no doubt he saw the answer. A thread closes, by
+Walnut, when all hold (`thread-settle.ts` `settleVerdict`):
+
+1. nothing on it is unanswered or running: answered, every word of his answered, no reply on its
+   way, no message waiting on the node's check of its join, every task it lists complete; not
+   watched, snoozed or in Acknowledged (`thread-ended.ts` `heldWhy`);
+2. it asks him nothing: no decision (needs, options, a letter, a Board choice, a task's ask), and
+   neither its summary nor its newest answer asks him (`asksHimNow`, the check status lines are held
+   to; `asksQuestion` on the answer's last sentence when that ends in a question mark);
+3. he saw every answer not already known: each is the chat reply to his own message in this thread
+   (read from that node's chat right after his row, so from the turn his message started; never a
+   letter's answer or one the answered check picked), it came while he was there (within the away
+   time of a message he typed there), and he wrote again in that same chat (same session) after he
+   could read it. A summary counts only when written within two minutes of such an answer (its card
+   line, or the status answer of that turn) and he wrote after it. A summary written later (a
+   `thread_update`, a line of a turn he did not start, a team's result) waits for him as before;
+4. it is his own request: a thread the node opened is never closed this way.
+
+The close is the ordinary one: `acked` by `agent`, `closed.settled: "chat"` (an optional field an
+older release reads and keeps), its answers marked known in the same write, "Answered in the chat"
+on his closed row (`web/src/components/org/closed-reason.ts`). It runs under the node's lock, with
+no model call: at the end of the turn his next chat message started, once that reply's card lines
+are written (`thread-settle-run.ts` `settleAtTurnEnd`, from the turn-complete hook), leaving alone
+every thread that took a message or a join in that turn, so his follow-up lands on its thread
+before anything closes; and over every node at start and when the switch turns on (a node at a
+time, logged per node). A thread Walnut closed this way takes his words again: a session that joins
+a new message of his to its subject reopens it (`settledByWalnut`, `reopenSettled`: its close goes,
+its messages and known marks stay); one he closed or acknowledged, or one dropped, stays closed. A node's own close (`close: acked`, a done line) of a thread
+that meets all four is no longer refused for want of his reaction (`closeSettles` in
+`threads-model.ts` `updateThread`); every other close is checked as before. Tests:
+`tests/core/org/thread-settle.test.ts`, `tests/core/org/thread-settle-ratchet.test.ts` (every path
+that closes a thread or marks it known without his reaction is listed), `tests/core/org/thread-settle-release.test.ts`,
+`tests/e2e/thread-settle.test.ts`.
 
 ### threads_done_has_result
 

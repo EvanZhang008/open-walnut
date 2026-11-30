@@ -25,6 +25,7 @@ import { intermediateResult, type ResultOutliving } from '../sessions/outliving-
 import { splitComposedFraming } from '../../lib/composed-framing.js';
 import { keepsThreads } from './keeps-threads.js';
 import { answerMayAttach } from './thread-answer-off.js';
+import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 
 /** A transcript row as the projection gives it (session-projection.ts). */
 export interface AnswerRow {
@@ -394,6 +395,9 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   return answersFromRows(messages, rows, { wholeUntil, source });
 }
 
+/** How long after the start the settled sweep runs: off the boot's busiest seconds. */
+const SETTLE_START_MS = 10_000;
+
 /** How long after a turn's result its transcript is read. */
 const RESULT_SETTLE_MS = 1500;
 
@@ -424,6 +428,8 @@ export function startThreadAnswers(): { stop: () => void } {
   sweep.unref?.();
   const first = setTimeout(() => { void sweepAll(); }, 60_000);
   first.unref?.();
+  // The cards that already stand with nothing left for him close at start (thread-settle-run.ts).
+  const settle = setAwakeTimeout(() => { void import('./thread-settle-run.js').then((m) => m.settleAllNodes('start')).catch(() => {}); }, SETTLE_START_MS).unref();
   // A thread that sat too long with nothing from the node wakes it (thread-recheck.ts).
   let recheck: { stop: () => void } | null = null;
   void import('./thread-recheck.js').then((m) => { if (!stopped) recheck = m.startThreadRecheck(); });
@@ -433,6 +439,7 @@ export function startThreadAnswers(): { stop: () => void } {
       recheck?.stop();
       clearInterval(sweep);
       clearTimeout(first);
+      settle.clear();
       void import('../event-bus.js').then(({ bus }) => bus.unsubscribe('org-thread-answers'));
     },
   };

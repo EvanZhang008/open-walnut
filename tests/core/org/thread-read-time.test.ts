@@ -115,7 +115,8 @@ describe('reading time', () => {
       if (m) fn = m[1]!;
       if (/readAt:\s|\{ readAt \}/.test(line)) writers.push(fn);
     }
-    expect([...new Set(writers)].sort()).toEqual(['mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
+    // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts wroteAfter).
+    expect([...new Set(writers)].sort()).toEqual(['markSeen', 'mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
     expect(src).toMatch(/m\.answer && readAfter\(m\.answer, at\)/);
     expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts')) {

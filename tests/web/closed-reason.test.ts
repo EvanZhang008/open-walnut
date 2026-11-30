@@ -26,5 +26,8 @@ describe('why a closed thread is closed', () => {
     expect(closedReason({ closed: { how: 'acked', at, by: 'task:lead-1' } } as never, W)).toBe('Closed by Garden VP')
     expect(closedReason({ closed: { how: 'dropped', at, by: 'human' } } as never, W)).toBe('You dropped it')
     expect(closedReason({ closed: { how: 'dropped', at, by: 'agent' } } as never, W)).toBe('Dropped by Walnut')
+    // Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts).
+    expect(closedReason({ closed: { how: 'acked', at, by: 'agent', settled: 'chat' } } as never, W)).toBe('Answered in the chat')
+    expect(closedReason({ closed: { how: 'acked', at, by: 'agent' } } as never, W)).toBe('Closed by Walnut')
   })
 })

@@ -1,0 +1,186 @@
+/**
+ * The settled rule (src/core/org/thread-settle.ts, experiment threads_close_settled): a thread closes
+ * by itself only when nothing on it is unanswered or running, it asks him nothing, he plainly saw
+ * every answer (the chat reply to his own message while he was there, and he wrote again in that
+ * chat since), and it is his own request. Each condition on its own keeps it open, then the positive
+ * case, the close it writes and the node's own close it lets through.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { emptyThreads, fileMessage, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
+import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
+import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
+
+const TASK = 'garden-lead'
+const T0 = Date.parse('2026-11-30T08:00:00.000Z')
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const NOW = T0 + 120 * 60_000
+const SID = 'sess-garden-1'
+
+/** He asks about the compost in the chat, gets the chat reply a minute later, then asks about the fence. */
+function asked(over: { answer?: Record<string, unknown>; thread?: Partial<OrgThread>; message?: Record<string, unknown>; next?: Record<string, unknown> | null } = {}): { file: ThreadsFile; id: string; next?: string } {
+  const one = fileMessage(emptyThreads(TASK), { text: 'How long does compost take to be ready?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-aaaa01' })
+  const answered: OrgThread = {
+    ...one.thread, state: 'answered', reply: 'Compost is ready in about three months.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
+    messages: [{ ...one.thread.messages[0], ...(over.message ?? {}), answer: { text: 'About three months in warm weather.', at: at(1), sid: SID, ...(over.answer ?? {}) } }],
+    ...(over.thread ?? {}),
+  }
+  let file: ThreadsFile = { ...one.file, threads: [answered] }
+  if (over.next === null) return { file, id: answered.id }
+  const next = fileMessage(file, { text: 'Is the fence paint dry yet?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-bbbb02', ...(over.next ?? {}) })
+  file = next.file
+  return { file, id: answered.id, next: next.thread.id }
+}
+
+const verdict = (f: { file: ThreadsFile; id: string }, opts: Parameters<typeof settleVerdict>[2] = { now: NOW }) =>
+  settleVerdict(f.file.threads.find((t) => t.id === f.id)!, f.file, opts)
+const stays = (f: { file: ThreadsFile; id: string }, opts?: Parameters<typeof settleVerdict>[2]) => {
+  const v = verdict(f, opts)
+  return v.closes ? 'closes' : v.why
+}
+
+afterEach(() => setSettle(false))
+
+describe('a thread with nothing left for him closes', () => {
+  it('closes when its chat answer came while he was there and he wrote again in that chat', () => {
+    const f = asked()
+    const v = verdict(f)
+    expect(v).toEqual({ closes: true, seenAt: at(10) })
+    const r = settleFile(f.file, { now: NOW, except: new Set([f.next!]) })
+    expect(r.closed).toEqual([f.id])
+    const t = r.file.threads.find((x) => x.id === f.id)!
+    expect(t.closed).toEqual({ how: 'acked', at: new Date(NOW).toISOString(), by: 'agent', settled: 'chat' })
+    expect(t.known).toMatchObject({ through: t.messages[0].id, by: 'agent' })
+    expect(exchangesOf(t).every((x) => x.known)).toBe(true)
+    expect(shownToHim(t, new Set(), NOW)).toBe(false)
+    // A thread that took a message in the turn just ended is left alone.
+    expect(r.file.threads.find((x) => x.id === f.next)!.closed).toBeUndefined()
+  })
+
+  it('1. a message of his still unanswered keeps it', () => {
+    const f = asked({ thread: {} })
+    const t = f.file.threads.find((x) => x.id === f.id)!
+    t.messages.push({ id: 'tm-cccc03', at: at(5), text: 'And what about leaves in winter?', via: 'chat', sid: SID })
+    expect(stays(f)).toBe('unanswered')
+  })
+
+  it('1. a task it lists still running keeps it', () => {
+    const f = asked({ thread: { tasks: ['task-shed'] } })
+    expect(stays(f, { now: NOW, tasks: new Map([['task-shed', { id: 'task-shed', phase: 'IN_PROGRESS' }]]) })).toBe('running')
+    expect(stays(f, { now: NOW, tasks: new Map([['task-shed', { id: 'task-shed', phase: 'COMPLETE' }]]) })).toBe('closes')
+  })
+
+  it('1. watched or snoozed keeps it', () => {
+    expect(stays(asked({ thread: { watched: { at: at(2), by: 'human' } } }))).toBe('watched')
+    expect(stays(asked({ thread: { snoozed: { until: at(600), at: at(2), by: 'human' } } }))).toBe('watched')
+  })
+
+  it('2. a decision keeps it: needs, options, a letter', () => {
+    expect(stays(asked({ thread: { state: 'needs' } }))).toBe('needs')
+    expect(stays(asked({ thread: { options: [{ label: 'Wood' }, { label: 'Plastic' }] as never } }))).toBe('needs')
+    expect(stays(asked({ thread: { letter: { id: 'lt-aaaa01' } as never } }))).toBe('decision')
+  })
+
+  it('2. a summary or a newest answer that asks him keeps it', () => {
+    expect(stays(asked({ thread: { reply: 'The bin is built. Should I order the lid too?' } }))).toBe('asks')
+    expect(stays(asked({ answer: { text: 'About three months.\n\nWant me to set a reminder to turn it?' } }))).toBe('asks')
+  })
+
+  it('3. a summary written later with thread_update is not seen', () => {
+    const f = asked({ thread: { replyAt: at(6), lineReplyAt: '1970-01-01T00:00:00.000Z' } })
+    expect(stays(f)).toBe('summary_later')
+  })
+
+  it('3. an answer read from another session (a turn he did not start there) is not seen', () => {
+    expect(stays(asked({ answer: { sid: 'sess-other' } }))).toBe('not_chat')
+  })
+
+  it('3. an answer the answered check picked, a letter\'s answer, or one on a card reply is not seen', () => {
+    expect(stays(asked({ answer: { judged: true } }))).toBe('judged')
+    expect(stays(asked({ answer: { from: 'letter' } }))).toBe('not_chat')
+    expect(stays(asked({ message: { delivery: { state: 'delivered', at: at(0) } } }))).toBe('not_chat')
+  })
+
+  it('3. an answer given while he was away is not seen', () => {
+    const f = asked({ answer: { at: at(45) }, thread: { replyAt: at(45.1) }, next: { at: at(60) } })
+    expect(stays(f)).toBe('away')
+  })
+
+  it('3. no later message of his in that chat: not seen', () => {
+    expect(stays(asked({ next: null }))).toBe('not_seen_since')
+    expect(stays(asked({ next: { sid: 'sess-garden-2' } }))).toBe('not_seen_since')
+    // A word too soon to have read the answer is no proof either.
+    expect(stays(asked({ next: { at: new Date(T0 + 61_000).toISOString() } }))).toBe('not_seen_since')
+  })
+
+  it('4. a thread the node opened is never closed this way', () => {
+    const f = asked({ thread: { opener: { text: 'A mail about the seed order came in.', at: at(-5), from: 'mail', by: `task:${TASK}` } } })
+    expect(stays(f)).toBe('node_opened')
+  })
+
+  it('the close is the ordinary one: his next word on it opens a new thread that follows it', () => {
+    const f = asked()
+    const closed = settledThread(f.file.threads.find((x) => x.id === f.id)!, at(10), at(20))
+    const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.id ? closed : t)) }
+    const again = fileMessage(file, { text: 'One more on compost?', via: 'follow-up', threadId: f.id, sid: SID, at: at(30) })
+    expect(again.created).toBe(true)
+    expect(again.thread.follows).toBe(f.id)
+  })
+})
+
+describe('a node\'s own close of a settled thread', () => {
+  it('goes through without his reaction with the switch on, and is refused as before with it off', () => {
+    const f = asked()
+    // His words since were read as being about another subject (thread-seen-check.ts): refused today.
+    const unseen = new Set([f.id])
+    expect(() => updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen })).toThrow(ThreadError)
+    setSettle(true)
+    expect(closeSettles(f.file, f.file.threads.find((t) => t.id === f.id)!, at(20))).toBe(true)
+    const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen })
+    expect(r.thread.closed).toMatchObject({ how: 'acked', by: `task:${TASK}` })
+  })
+
+  it('stays refused on a thread the rule keeps', () => {
+    setSettle(true)
+    const f = asked({ next: null })
+    expect(() => updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))).toThrow(ThreadError)
+  })
+})
+
+describe('a settled thread takes his words again', () => {
+  const closedOne = () => {
+    const f = asked()
+    return settledThread(f.file.threads.find((x) => x.id === f.id)!, at(10), at(20))
+  }
+
+  it('reopens for a join, keeping its messages and known marks; only its close goes', () => {
+    const t = closedOne()
+    expect(settledByWalnut(t)).toBe(true)
+    const open = reopenSettled(t, at(30))
+    expect(open.closed).toBeUndefined()
+    expect(open.messages).toEqual(t.messages)
+    expect(open.known).toEqual(t.known)
+    expect(open.state).toBe('answered')
+    expect(exchangesOf(open).every((x) => x.known)).toBe(true)
+  })
+
+  it('refuses a thread he closed or acknowledged, one dropped, moved or merged', () => {
+    const t = closedOne()
+    for (const closed of [{ how: 'acked', at: at(20), by: 'human' }, { how: 'dropped', at: at(20), by: 'agent' }, { how: 'acked', at: at(20), by: `task:${TASK}` }] as const) {
+      const other = { ...t, closed: { ...closed } } as OrgThread
+      expect(settledByWalnut(other), JSON.stringify(closed)).toBe(false)
+      expect(() => reopenSettled(other, at(30))).toThrow(ThreadError)
+    }
+    expect(settledByWalnut({ ...t, movedTo: { task: 'x', title: 'X', at: at(20), by: 'agent' } })).toBe(false)
+    expect(settledByWalnut({ ...t, closed: undefined })).toBe(false)
+  })
+})
+
+describe('the turn end leaves alone what took a message in that turn', () => {
+  it('reads the turn as what came after the last answer', () => {
+    const f = asked()
+    const before = newestAnswerAt(f.file, at(30))
+    expect(before).toBe(at(1))
+    expect([...touchedSince(f.file, before!)]).toEqual([f.next])
+  })
+})

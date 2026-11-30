@@ -76,6 +76,7 @@ import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
+import { closeSettles } from './thread-settle.js';
 
 export { isPlainReaction };
 
@@ -269,7 +270,15 @@ export interface ThreadClosed {
   by: ThreadWriter;
   /** The node was told it closed (the threads hint), so it is not told again. */
   told?: boolean;
+  /**
+   * Walnut closed it as settled (thread-settle.ts): `chat`, he read its answer in the chat and went
+   * on. The closed row says so (web closed-reason.ts). An older build keeps it (normalizeThread
+   * spreads the close) and reads an ordinary close by Walnut.
+   */
+  settled?: ThreadSettled;
 }
+
+export type ThreadSettled = 'chat';
 
 /** He put the thread aside until `until` (the node may too); it comes back then, or on news. */
 export interface ThreadSnoozed {
@@ -1049,6 +1058,16 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
   };
 }
 
+/**
+ * Every answer on `t` read as of `seenAt` (`readAt`), and the known mark through its last message:
+ * the answers the settled rule found he plainly read (thread-settle.ts; `seenAt` is his first
+ * message in that chat late enough to have read them, judged with readAfter there). Pure.
+ */
+export function markSeen(t: OrgThread, seenAt: string, by: ThreadWriter, at: string): OrgThread {
+  const messages = t.messages.map((m) => (m.answer && !(m.readAt && m.readAt >= seenAt) ? { ...m, readAt: seenAt } : m));
+  return messages.length ? { ...t, messages, known: { through: messages[messages.length - 1].id, by, at } } : t;
+}
+
 /** Materialize legacy inferred reactions before messages change subjects. */
 function preserveReaction(t: OrgThread): OrgThread {
   // A message joined only for its timing is no reaction until the node checked it (thread-view.ts readsAsReaction).
@@ -1541,7 +1560,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
     // not_reacted three times on cards he had acknowledged).
     const ackCovers = ackHoldsResult(cur);
-    if (!ownUnseen && !ackCovers) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
+    // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
+    if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
     next.closed = { how: patch.close, at, by };
     delete next.snoozed;
   }

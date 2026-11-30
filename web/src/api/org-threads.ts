@@ -57,7 +57,8 @@ export interface OrgThread {
   createdAt: string;
   updatedAt: string;
   by?: string;
-  closed?: { how: 'acked' | 'dropped'; at: string; by: string };
+  /** `settled`: Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts). */
+  closed?: { how: 'acked' | 'dropped'; at: string; by: string; settled?: 'chat' };
   /** Closed here because it moved to another node with its work (core/org/thread-follow.ts): the node it lives at now. */
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */

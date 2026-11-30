@@ -1,0 +1,59 @@
+/**
+ * Every path that closes a thread or marks its answers known is listed here with why it may (the
+ * settled rule, src/core/org/thread-settle.ts; 2026-11-30: a thread closes without his reaction only
+ * when nothing is left on it for him). The scan reads every source file that handles threads for a
+ * close written as a value (`closed: { how ...`), a known mark (`known: { through ...`) or a read
+ * receipt (`readAt: ...`), and counts them per file: a new one fails until it goes through the rule
+ * or is listed with its reason. A node's own close goes through threads-model.ts updateThread, whose
+ * one check is his reaction or the settled rule (closeSettles).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: (?:seenAt|at|readAt|m\.readAt)\b/g
+
+/** File -> [how many such writes, why each may stand without the settled rule]. */
+const LISTED: Record<string, [number, string]> = {
+  'src/core/org/thread-settle.ts': [1, 'the settled rule itself: closed by Walnut with its reason'],
+  'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s close or known mark behind checkClose / knownThrough or the settled rule, and markSeen (the answers the settled rule found he read)'],
+  'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: his own answer there, or the item it held is gone'],
+  'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended or that a newer card replaced: no answer of his unread'],
+  'src/core/org/thread-merged-record.ts': [2, 'a merge record: its messages and answers live on in the thread it went into'],
+  'src/core/org/thread-ack.ts': [1, 'his Acknowledge, placed in Closed'],
+  'src/core/org/thread-supersede.ts': [2, 'an ask a newer ask of the same node replaced: the decision is asked there'],
+  'web/src/components/org/useOrgThreads.ts': [1, 'his own click, drawn before the server answers'],
+}
+
+function sources(dir: string): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...sources(rel)) } else if (/\.tsx?$/.test(e.name) && !/\.d\.ts$/.test(e.name)) out.push(rel)
+  }
+  return out
+}
+
+describe('every way a thread closes or reads as known without his reaction', () => {
+  it('is the settled rule or listed with its reason', () => {
+    const found: Record<string, number> = {}
+    for (const rel of [...sources('src'), ...sources('web/src')]) {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      // Only code that handles threads (their model or their web copy).
+      if (!/OrgThread\b|threads-model/.test(text)) continue
+      const n = text.match(WRITES)?.length ?? 0
+      if (n) found[rel] = n
+    }
+    expect(found).toEqual(Object.fromEntries(Object.entries(LISTED).map(([k, [n]]) => [k, n])))
+  })
+
+  it('a node\'s close is checked against his reaction or the settled rule, and only the rule writes its reason', () => {
+    const model = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8')
+    expect(model).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
+    for (const rel of [...sources('src'), ...sources('web/src')]) {
+      if (rel === 'src/core/org/thread-settle.ts') continue
+      expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/settled: 'chat'/)
+    }
+  })
+})

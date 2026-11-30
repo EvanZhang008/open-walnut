@@ -19,13 +19,9 @@ import type { TimeBankedEvent } from '../event-types.js';
 import type { SessionRecord, Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
 
-/** How long without the user before a node counts him away. `WALNUT_AWAY_AFTER_MINUTES` overrides. */
-export const AWAY_AFTER_MS = 30 * 60_000;
+import { awayAfterMs } from './away-after.js';
 
-export function awayAfterMs(env: NodeJS.ProcessEnv = process.env): number {
-  const m = Number(env.WALNUT_AWAY_AFTER_MINUTES);
-  return Number.isFinite(m) && m > 0 ? m * 60_000 : AWAY_AFTER_MS;
-}
+export { AWAY_AFTER_MS, awayAfterMs } from './away-after.js';
 
 export interface AwayState {
   away: boolean;
