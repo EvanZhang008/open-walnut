@@ -105,6 +105,8 @@ export async function dropLinesHandedBack(taken: Record<string, readonly string[
 export const ASK_RETRY_MS = [30_000, 120_000, 600_000]
 const retries = new Map<string, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
 const chains = new Map<string, Promise<void>>()
+/** Every ask still running, for a test to wait on before its store goes (_settleHandBackForTesting). */
+const asking = new Set<Promise<void>>()
 
 /** The leader's call to a host (leader-side.ts callHost); tests pass their own. */
 export type CallHost = (host: string, member: 'heldLinesForLeader' | 'dropLinesHandedBack', args: unknown[]) => Promise<unknown>
@@ -131,7 +133,8 @@ export function askHeldLinesBack(host: string): Promise<void> {
   if (!host || host === '__local__') return Promise.resolve()
   const next = (chains.get(host) ?? Promise.resolve()).catch(() => {}).then(() => askOnce(host))
   chains.set(host, next)
-  void next.finally(() => { if (chains.get(host) === next) chains.delete(host) }).catch(() => {})
+  asking.add(next)
+  void next.finally(() => { asking.delete(next); if (chains.get(host) === next) chains.delete(host) }).catch(() => {})
   return next
 }
 
@@ -294,9 +297,24 @@ function settleRetry(host: string): void {
   retries.delete(host)
 }
 
-export function _resetHandBackForTesting(): void {
+/** A test's teardown: every ask started (a take-back's, a link's) finishes before the store goes. */
+export async function _settleHandBackForTesting(timeoutMs = 5_000): Promise<void> {
+  const until = Date.now() + timeoutMs
+  while (asking.size > 0) {
+    if (Date.now() > until) throw new Error(`handed-holds-back: ${asking.size} ask still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...asking]), new Promise((r) => setTimeout(r, 50))])
+  }
+}
+
+/** A test's reset: no retry of an ask outlives its test (each would read the next test's store). */
+export function _stopHandBackRetriesForTesting(): void {
   for (const r of retries.values()) if (r.timer) clearTimeout(r.timer)
   retries.clear()
+}
+
+export function _resetHandBackForTesting(): void {
+  _stopHandBackRetriesForTesting()
   chains.clear()
+  asking.clear()
   callOverride = null
 }

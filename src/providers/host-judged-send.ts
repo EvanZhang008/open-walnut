@@ -42,6 +42,7 @@ import { hostHoldsNone } from '../core/session-channel/host-api.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
+import { _settleHandBackForTesting, _stopHandBackRetriesForTesting } from '../core/sessions/handed-holds-back.js'
 
 /** Waits before each retry of a session's waiting lines; the last one repeats for good. */
 export const REDELIVER_MS = [5_000, 30_000, 120_000, 600_000]
@@ -467,9 +468,13 @@ export async function _settleHostJudgedSendForTesting(timeoutMs = 5_000): Promis
     if (Date.now() > until) throw new Error(`host-judged-send: ${running.size} delivery or release still running after ${timeoutMs} ms`)
     await Promise.race([Promise.allSettled([...running]), new Promise((r) => setTimeout(r, 50))])
   }
+  // A take-back's ask for the held lines a host keeps (host-handover.ts takeStartBack) writes the store too.
+  await _settleHandBackForTesting(Math.max(0, until - Date.now()))
 }
 
 export function _resetHostJudgedSendForTesting(): void {
+  // No retry of a take-back's ask outlives its test: it would read and write the next test's store.
+  _stopHandBackRetriesForTesting()
   for (const w of waiting.values()) if (w.timer) clearTimeout(w.timer)
   waiting.clear()
   commandChains.clear()
