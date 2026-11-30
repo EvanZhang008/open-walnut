@@ -314,6 +314,19 @@ export function permitHolderWords(): string {
   return replicaSendPathInstalled() ? "Walnut's leader" : 'this server'
 }
 
+let lastSendGate: string | null = null
+
+/**
+ * Why the leader last refused to count a send from this host replica (its gate: backend-leader-sends.ts), or null once it counts
+ * again: the queued words of a send held back say the real cause at that time (review round 4, M1).
+ */
+export function rememberSendGate(why: string | null): void {
+  lastSendGate = why
+}
+export function lastSendGateWhy(): string | null {
+  return lastSendGate
+}
+
 /** A permit guards this process and its doors are closed now (a timer holds its due work back). */
 export function doorsClosed(): boolean {
   return checker !== null && !outwardDoorsOpen()

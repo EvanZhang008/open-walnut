@@ -83,7 +83,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     refusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'home'),
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
-    ...(await (await import('../../core/plugins/backend-leader-sends.js')).placementLacksPermit(loader.pluginPlacementGroup(registry, pluginId)) ? { noPermit: true } : {}),
+    ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
     ...(strict ? { strict: true, homeKeepers: keepers } : {}),
     ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
     placedOn,
@@ -95,6 +95,12 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     // Whether this server runs it now (its lifecycle); the view says whether that does its work here.
     runsHereNow: record.state === 'active',
   }
+}
+
+/** The gate a send from another machine passes, when it is shut for a plugin that sends to accounts (the view greys the other machines for it). */
+async function sendGateInput(group: readonly string[]): Promise<Pick<RunsOnInput, 'sendGate'>> {
+  const why = await (await import('../../core/plugins/backend-leader-sends.js')).placementSendGate(group)
+  return why ? { sendGate: why } : {}
 }
 
 /**

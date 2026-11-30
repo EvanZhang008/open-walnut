@@ -23,7 +23,7 @@
  * holdAccountDoorsUntilLeader put on every account door of this process, and it turns on the
  * network guard (plugins/copy-network-guard.ts) for the plugins' own writes.
  */
-import { doorRefusal, installReplicaOutwardSender, notifyOutwardDoorsOpened, type KnownOpState, type OutwardDoorKind, type OutwardSender } from '../core/leader/switch/doors.js'
+import { doorRefusal, installReplicaOutwardSender, notifyOutwardDoorsOpened, rememberSendGate, type KnownOpState, type OutwardDoorKind, type OutwardSender } from '../core/leader/switch/doors.js'
 import { currentPluginId } from '../core/plugins/outward-send.js'
 import { guardPluginNetworkOnCopy } from '../core/plugins/copy-network-guard.js'
 import { parsePluginSendOpId } from '../lib/plugin-backend-names.js'
@@ -212,11 +212,13 @@ export function installReplicaLeaderSends(
       throw err
     }
     if (answer.status === 200 && answer.json.ok === true) {
+      rememberSendGate(null)
       await journal.put(opId, { ...who, state: 'sending' })
       begun.set(opId, who)
       return
     }
-    // Refused: the leader began nothing for this ask.
+    // Refused: the leader began nothing for this ask. Why it cannot count now is kept for the words of what waits (doors.ts).
+    if (typeof answer.json.gate === 'string') rememberSendGate(answer.json.gate)
     await journal.drop(opId)
     const message = typeof answer.json.message === 'string' && answer.json.message
       ? answer.json.message

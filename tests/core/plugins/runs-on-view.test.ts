@@ -412,22 +412,53 @@ describe('the Runs on row', () => {
     })
   })
 
-  // Review round 3, N2: a leader that holds no write permission cannot count a send from another machine once.
-  describe('a leader with no write permission to count sends against', () => {
-    const noPermit = (over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: { ...imap, id: 'mail', name: 'Mail' }, noPermit: true, placedOn: null, automaticOn: null, formerLeader: null, ...over }))
-    it('greys every other machine in the menu with the true reason, and Automatic stays here', () => {
-      const v = noPermit()
-      expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: this Walnut holds no write permission to count what Mail sends from there' })
-      expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: this Walnut holds no write permission to count what Mail sends from there' })
-      expect(option(v, '').enabled).toBe(true)
+  // Review round 4, M1: a gate a send cannot pass. New choices are refused with the reason and what to do; a plugin already
+  // pinned on a machine keeps running there, and its sends wait for the gate (N5); Automatic that runs here never says "choose another machine".
+  describe('a send gate that is shut', () => {
+    const mail = { ...imap, id: 'mail', name: 'Mail' }
+    const shut = (why: 'not-set-up' | 'waiting' | 'trial', over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: mail, sendGate: why, placedOn: null, automaticOn: null, formerLeader: null, ...over }))
+    const SHORT = "Unavailable: Walnut can't prevent duplicate sends from a second machine right now."
+
+    it('greys every other machine with one short line, and Automatic stays here', () => {
+      for (const why of ['not-set-up', 'waiting', 'trial'] as const) {
+        const v = shut(why)
+        expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: `macOS: ${SHORT}` })
+        expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: `Windows: ${SHORT}` })
+        expect(option(v, '').enabled).toBe(true)
+      }
     })
-    it('a pick already made says why it cannot be kept, and names this Walnut, not the other machine', () => {
-      const v = noPermit({ chosen: 'home-pc' })
-      expect(v.help.text).toBe('Set to run on home-pc, but this Walnut holds no write permission to count what Mail sends from there: choose another machine.')
+
+    it('the menu says what to do, by reason, and links the guide only where there is something to set up', () => {
+      expect(shut('not-set-up').menuNote).toBe('Mail can run on another machine once the leader switch is set up: it is what lets Walnut count each send once, so nothing is sent twice.')
+      expect(shut('not-set-up').menuLink).toEqual({ label: 'How to set up the leader switch', href: expect.stringContaining('docs/reference/leader-switch.md#setting-it-up') })
+      expect(shut('waiting').menuNote).toBe('Waiting for Walnut to reach the machines that confirm it can send, then try again.')
+      expect(shut('waiting').menuLink).toBeUndefined()
+      expect(shut('trial').menuNote).toBe('Finish moving Walnut, then try again.')
     })
-    it('a plugin that sends nothing the leader counts (noPermit false or absent) is not greyed', () => {
-      expect(option(noPermit({ noPermit: false }), 'home-pc').enabled).toBe(true)
-      expect(option(noPermit({ noPermit: undefined }), 'home-pc').enabled).toBe(true)
+
+    it('Automatic that runs here says nothing about choosing another machine', () => {
+      const v = shut('waiting')
+      expect(v.state).toBe('automatic')
+      expect(JSON.stringify(v)).not.toContain('choose another machine')
+    })
+
+    it('a pick that is not running there says the reason by what to do, never "choose another machine"', () => {
+      const v = shut('waiting', { chosen: 'home-pc', placedOn: null })
+      expect(v.help.text).toBe('Set to run on home-pc, but Walnut cannot send from there now. Waiting for Walnut to reach the machines that confirm it can send, then try again.')
+      expect(v.help.text).not.toContain('choose another machine')
+    })
+
+    it('decided: a plugin already pinned and running on that machine keeps running, is not greyed, and the row says nothing new', () => {
+      const v = shut('waiting', { chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true, formerLeader: null })
+      expect(v.state).toBe('chosen')
+      expect(v.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Add accounts in Mail > Add account: they are kept on home-pc only.')
+      expect(option(v, 'home-pc')).toMatchObject({ enabled: true, picked: true })
+      // Another machine is a new choice: refused.
+      expect(option(v, 'home-mac').enabled).toBe(false)
+    })
+
+    it('a plugin that sends nothing the leader counts (no gate) is not greyed', () => {
+      expect(option(shut('waiting', { sendGate: undefined }), 'home-pc').enabled).toBe(true)
     })
   })
 

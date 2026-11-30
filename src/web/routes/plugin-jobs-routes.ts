@@ -110,10 +110,13 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
       if (why) return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: it runs with ${otherName}, and ${otherName} cannot run there: ${why.replace(/\.$/, '')}. Nothing was copied.` }
     }
   }
-  // A placement counts its sends through this leader's write permission (backend-leader-sends.ts): with none to count against,
-  // every send from that machine would be refused, so the pick is refused now, with that said (review round 3, N2).
-  if (check.where !== 'leader' && await (await import('../../core/plugins/backend-leader-sends.js')).placementLacksPermit(group.includes(pluginId) ? group : [pluginId, ...group])) {
-    return { ok: false, why: (await import('../../core/plugins/backend-placement.js')).noPermitRefusal(name, label?.trim() || check.host) }
+  // A placement counts its sends through this leader's write permission (backend-leader-sends.ts): while the gate a send passes
+  // is shut, a NEW choice of another machine is refused, with the reason and what to do (review round 4, M1). A plugin already
+  // pinned on that machine (the same pick again: a retry) is no new choice: it keeps running there and its sends wait for the gate (N5).
+  const pinned = (config as { plugin_jobs?: Record<string, { run_on?: unknown } | undefined> }).plugin_jobs?.[pluginId]?.run_on === runOn
+  if (check.where !== 'leader' && !pinned) {
+    const gate = await (await import('../../core/plugins/backend-leader-sends.js')).placementSendGate(group.includes(pluginId) ? group : [pluginId, ...group])
+    if (gate) return { ok: false, why: (await import('../../core/plugins/send-gate-words.js')).sendGateRefusal(gate, name, label?.trim() || check.host) }
   }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   // The whole group moves back with it, so a plugin of the group that wrote a credential there holds the move too.
@@ -127,7 +130,7 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   }
   if (check.where === 'leader') return { ok: true, ...(group.length > 1 ? { group } : {}) }
   const together = group.length > 1 ? group.filter((id) => id !== pluginId).map((id) => getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id) : []
-  const again = (config as { plugin_jobs?: Record<string, { run_on?: unknown } | undefined> }).plugin_jobs?.[pluginId]?.run_on === runOn
+  const again = pinned
   return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(strict ? { strict: true as const } : {}), ...(again ? { again: true as const } : {}), ...(together.length ? { together } : {}) }) }
 }
 

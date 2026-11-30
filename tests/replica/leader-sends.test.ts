@@ -264,7 +264,7 @@ describe('the leader away', () => {
     removeRoutes()
     removeRoutes = installBackendLeaderSends({ permit: async () => null })
     const send = vi.fn(async () => 1)
-    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/cannot count a send from another machine once.*nothing was sent/)
+    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/once the leader switch is set up.*Nothing was sent\./)
     expect(send).not.toHaveBeenCalled()
   })
 

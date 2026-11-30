@@ -25,11 +25,12 @@
  * replica's word.
  */
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
-import { DOOR_REACH, isPermitRefusal, knownOpState, type OutwardDoorKind } from '../leader/switch/doors.js'
+import { DOOR_REACH, isPermitRefusal, knownOpState, leaderPermitActive, outwardDoorsOpen, permitCountsSends, type OutwardDoorKind } from '../leader/switch/doors.js'
 import type { OpStatus } from '../leader/permit/ops.js'
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
 import { clause } from '../../utils/format.js'
 import { placedSendsCounted } from './placed-sends.js'
+import { sendGateWords, type SendGateWhy } from './send-gate-words.js'
 
 /** The part of the permit the routes use (leader/switch/runtime.ts PermitRuntime). */
 export interface SendPermit {
@@ -39,6 +40,8 @@ export interface SendPermit {
     sendStatus(opId: string): OpStatus
   }
   trial: boolean
+  /** Whether the permit's doors are open now (a send would pass): absent reads as open. The real one asks doors.ts outwardDoorsOpen, the gate every send passes. */
+  open?(): boolean
 }
 
 export interface BackendLeaderSendsDeps {
@@ -46,7 +49,8 @@ export interface BackendLeaderSendsDeps {
   permit?(): Promise<SendPermit | null>
 }
 
-const NO_PERMIT = "Walnut's leader cannot count a send from another machine once (it holds no write permission to count it against, or it runs as a trial), so nothing was sent."
+/** What a route answers when the gate is shut: the reason in words (send-gate-words.ts), and that nothing was sent. */
+const gateRefusal = (why: SendGateWhy, pluginId: string): string => `${sendGateWords(why, pluginId).words} Nothing was sent.`
 
 function refuse(status: number, message: string, extra: Record<string, unknown> = {}): BackendLeaderAnswer {
   return { status, json: { ok: false, message, ...extra } }
@@ -60,22 +64,35 @@ export function _setLeaderSendPermitForTest(fn: (() => Promise<SendPermit | null
 
 async function defaultPermit(): Promise<SendPermit | null> {
   if (permitOverride) return permitOverride()
-  return (await import('../leader/switch/boot.js')).currentLeaderPermit()
+  const current = (await import('../leader/switch/boot.js')).currentLeaderPermit()
+  return current ? { ...current, open: () => outwardDoorsOpen() } : null
 }
 
 /**
- * Whether this leader can count a send from another machine once: the very question the send routes
- * answer before they count one (no permit, or a trial, refuses with no-permit). A placement asks it before it
- * is accepted, so a plugin is never put where every send it makes is refused.
+ * Whether a send from another machine can be counted once now, and if not, which way the gate is shut. The gate is the one
+ * a send passes (the permit's checker and sender, and its doors open: leader/switch/runtime.ts), asked here with the same
+ * routes' own permit, so a placement and a send never disagree:
+ *   no permit        the leader switch is not set up (a checker with no sender is the restore drill's trial server: 'trial');
+ *   a trial permit   a move's trial: 'trial';
+ *   doors shut       the permit exists but is not held now (witnesses not reached, a handover, a lease running low): 'waiting'.
  */
-export async function leaderCountsSends(deps: BackendLeaderSendsDeps = {}): Promise<boolean> {
+export async function leaderSendGate(deps: BackendLeaderSendsDeps = {}): Promise<{ open: true } | { open: false; why: SendGateWhy }> {
   const permit = await (deps.permit ?? defaultPermit)()
-  return !!permit && !permit.trial
+  if (!permit) return { open: false, why: leaderPermitActive() && !permitCountsSends() ? 'trial' : 'not-set-up' }
+  if (permit.trial) return { open: false, why: 'trial' }
+  if (permit.open && !permit.open()) return { open: false, why: 'waiting' }
+  return { open: true }
 }
 
-/** Whether a placement of `ids` (a plugin and what moves with it) is refused for want of a write permission to count its sends against. */
-export async function placementLacksPermit(ids: readonly string[], deps: BackendLeaderSendsDeps = {}): Promise<boolean> {
-  return ids.some((id) => placedSendsCounted(id)) && !(await leaderCountsSends(deps))
+export async function leaderCountsSends(deps: BackendLeaderSendsDeps = {}): Promise<boolean> {
+  return (await leaderSendGate(deps)).open
+}
+
+/** The gate for a placement of `ids` (a plugin and what moves with it): shut with its reason only for a plugin that sends something the leader counts. */
+export async function placementSendGate(ids: readonly string[], deps: BackendLeaderSendsDeps = {}): Promise<SendGateWhy | null> {
+  if (!ids.some((id) => placedSendsCounted(id))) return null
+  const gate = await leaderSendGate(deps)
+  return gate.open ? null : gate.why
 }
 
 /**
@@ -100,8 +117,9 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     }
     const problem = pluginSendIdProblem(body.opId)
     if (problem) return refuse(400, `This plugin send cannot be counted: ${problem}, so nothing was sent.`)
-    const permit = await permitNow()
-    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    const gate = await leaderSendGate({ permit: permitNow })
+    if (!gate.open) return refuse(503, gateRefusal(gate.why, pluginId), { refused: 'no-permit', gate: gate.why })
+    const permit = (await permitNow())!
     try {
       const opId = pluginSendOpId(pluginId, body.opId as string)
       await permit.runtime.beginSend(kind as OutwardDoorKind, opId)
@@ -124,7 +142,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const problem = pluginSendIdProblem(body.opId)
     if (problem) return refuse(400, `This plugin send cannot be reported: ${clause(problem)}.`)
     const permit = await permitNow()
-    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : 'not-set-up', pluginId), { refused: 'no-permit', gate: permit ? 'trial' : 'not-set-up' })
     const opId = pluginSendOpId(pluginId, body.opId as string)
     if (outcome === 'not-sent' && !fromReplica.has(opId) && permit.runtime.sendStatus(opId) === 'sending') {
       return refuse(409, 'This send is being made by the leader itself under the same id: the other machine cannot end it, and does not send it.', { known: 'sending', refused: 'known' })
@@ -138,7 +156,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const problem = pluginSendIdProblem(body.opId)
     if (problem) return refuse(400, `This plugin send cannot be looked up: ${clause(problem)}.`)
     const permit = await permitNow()
-    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : 'not-set-up', pluginId), { refused: 'no-permit', gate: permit ? 'trial' : 'not-set-up' })
     return { status: 200, json: { ok: true, state: permit.runtime.sendStatus(pluginSendOpId(pluginId, body.opId as string)) } }
   }, { settles: true })
 

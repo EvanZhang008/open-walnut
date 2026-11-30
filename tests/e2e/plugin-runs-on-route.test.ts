@@ -99,7 +99,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     }
   })
 
-  it('with no write permission the menu greys every machine for a plugin that sends, and the server refuses each of them the same way', async () => {
+  it('with the send gate shut the menu greys every machine for a plugin that sends, and the server refuses each of them the same way', async () => {
     _setLeaderSendPermitForTest(async () => null)
     try {
       for (const pluginId of ['mail', 'mail-imap', 'calendar']) {

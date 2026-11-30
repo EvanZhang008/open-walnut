@@ -53,7 +53,8 @@ import {
   type MailMessageDto,
   type MessagePageCursor,
 } from './contract.js'
-import { permitHolderWords, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { lastSendGateWhy, permitHolderWords, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { sendGateWords } from '../../core/plugins/send-gate-words.js'
 import { replyHeaders } from './drafts.js'
 import type { MailApprovals } from './approvals.js'
 import type { MailDrafts } from './drafts.js'
@@ -374,8 +375,13 @@ const DRAFT_REMINDER =
  */
 export function sentWithoutLetter(send: { sendId: string; state: string }): string {
   if (send.state === 'approved') {
+    const why = replicaSendPathInstalled() ? lastSendGateWhy() : null
+    const cause = why === 'not-set-up' || why === 'waiting' || why === 'trial'
+      ? sendGateWords(why, 'Mail').words
+      : ''
     return `Approvals are off, and the mail is queued (send ${send.sendId}): ${permitHolderWords()} does not hold the write permission`
-      + (replicaSendPathInstalled() ? ' right now, and it goes out once it does.' : ' right now, and it goes out once a server that does sends it.')
+      + (replicaSendPathInstalled() ? ' right now, and it goes out once the leader can count it.' : ' right now, and it goes out once a server that does sends it.')
+      + (cause ? ` The leader said: ${cause}` : '')
       + ' Tell the user it is queued; do not draft or send it again.'
   }
   if (send.state === 'sent') return `Approvals are off, so the mail was sent now with no letter to the user (send ${send.sendId}). Tell the user it was sent.`

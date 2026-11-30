@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { answerBackendLeader } from '../../../src/core/plugins/backend-leader-door.js'
-import { installBackendLeaderSends, leaderCountsSends, type SendPermit } from '../../../src/core/plugins/backend-leader-sends.js'
+import { installBackendLeaderSends, leaderCountsSends, leaderSendGate, type SendPermit } from '../../../src/core/plugins/backend-leader-sends.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { doorRefusal } from '../../../src/core/leader/switch/doors.js'
 import { BACKEND_LEADER_PREFIX } from '../../../src/lib/plugin-backend-names.js'
@@ -77,7 +77,7 @@ describe('send/begin', () => {
     f.permit = null
     const a = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'k1' })
     expect(a.status).toBe(503)
-    expect((a.json as { message: string }).message).toMatch(/cannot count a send from another machine once.*nothing was sent/)
+    expect((a.json as { message: string }).message).toMatch(/once the leader switch is set up.*nothing is sent twice\. Nothing was sent\.$/)
     expect(f.begun).toEqual([])
   })
 
@@ -151,5 +151,41 @@ describe('leaderCountsSends: the placement asks the question the send routes ans
     remove()
     remove = installBackendLeaderSends({ permit: async () => null })
     expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'q2' })).status).toBe(503)
+  })
+})
+
+// Review round 4, M1: the placement asks the gate a send really passes, and says which way it is shut.
+describe('leaderSendGate: why a send from another machine cannot be counted now', () => {
+  it('no permit at all: leader switch is not set up', async () => {
+    expect(await leaderSendGate({ permit: async () => null })).toEqual({ open: false, why: 'not-set-up' })
+  })
+
+  it('a trial: the move is not finished', async () => {
+    const f = fake()
+    expect(await leaderSendGate({ permit: async () => ({ ...f.permit!, trial: true }) })).toEqual({ open: false, why: 'trial' })
+  })
+
+  it('a permit whose doors are shut (it waits for the witnesses): waiting, though a runtime exists', async () => {
+    const f = fake()
+    expect(await leaderSendGate({ permit: async () => ({ ...f.permit!, open: () => false }) })).toEqual({ open: false, why: 'waiting' })
+    expect(await leaderCountsSends({ permit: async () => ({ ...f.permit!, open: () => false }) })).toBe(false)
+  })
+
+  it('a permit whose doors are open: open, and exactly then send/begin counts a send', async () => {
+    const f = fake()
+    expect(await leaderSendGate({ permit: async () => ({ ...f.permit!, open: () => true }) })).toEqual({ open: true })
+    expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-1' })).status).toBe(200)
+  })
+
+  it('send/begin answers with the reason in words, so a replica that is refused can say it', async () => {
+    remove(); remove = installBackendLeaderSends({ permit: async () => null })
+    const none = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-2' })
+    expect(none.status).toBe(503)
+    expect(none.json).toMatchObject({ refused: 'no-permit', gate: 'not-set-up' })
+    remove(); remove = installBackendLeaderSends({ permit: async () => ({ ...f.permit!, open: () => false }) })
+    const shut = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-3' })
+    expect(shut.status).toBe(503)
+    expect(shut.json).toMatchObject({ gate: 'waiting', message: expect.stringContaining('Waiting for Walnut to reach the machines that confirm it can send') })
+    expect(f.begun).not.toContain('plugin-backend:acme:gate-3')
   })
 })

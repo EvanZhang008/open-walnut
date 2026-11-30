@@ -17,7 +17,8 @@
  */
 import { clause } from '../../utils/format.js'
 import { missingRequires } from './plugin-requires.js'
-import { noPermitReason, type PlacedNow } from './backend-placement.js'
+import type { PlacedNow } from './backend-placement.js'
+import { sendGateMenuWords, sendGateWords, type SendGateWhy } from './send-gate-words.js'
 import { LEASE_WORDS, handoverWords } from './backend-handover.js'
 import { ownSignInStep, placedLimits } from './own-sign-in.js'
 
@@ -57,8 +58,12 @@ export interface RunsOnInput {
   homeKeepers?: readonly string[]
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
   strict?: boolean
-  /** This leader holds no write permission to count a send from another machine, and the plugin sends to the person's accounts: no other machine can be picked for it. */
-  noPermit?: boolean
+  /**
+   * Which way the gate a send from another machine passes is shut now (backend-leader-sends.ts leaderSendGate), for a plugin that
+   * sends to the person's accounts: a new choice of another machine is refused. A plugin already pinned and running on its
+   * machine keeps running there (its sends wait for the gate, N5), so that machine stays as it is.
+   */
+  sendGate?: SendGateWhy
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
   codeMissing?: readonly string[]
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
@@ -155,6 +160,8 @@ export interface RunsOnView {
   details: string | null
   /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
   menuNote: string | null
+  /** A link under the menu's note: where the steps are written (only where there is something to set up). */
+  menuLink?: { label: string; href: string }
   facts: RunsOnFacts
   /** For the plugin's own rows that need the machine (Calendar's Accounts), when it cannot work yet. */
   needs: string | null
@@ -225,8 +232,11 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const ownReason = (key: string): string | null => (key !== input.formerLeader && !(input.strict && input.homeKeepers?.includes(key)) && input.ownRefusal ? input.ownRefusal.replace(/\.$/, '') : null)
   const refusedWords = (key: string): string => { const why = ownReason(key); return why ? `${name} cannot run there: ${why}` : `${name} runs only where Walnut runs in this version` }
   const codeGone = (key: string) => placesBackend && !!input.codeMissing?.includes(key)
-  const noPermit = placesBackend && !!input.noPermit
-  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key) && !noPermit)
+  const gate = placesBackend ? input.sendGate ?? null : null
+  const gateWords = gate ? sendGateWords(gate, name) : null
+  // Pinned and running there: not a new choice, so not refused.
+  const gateRefuses = (key: string) => !!gate && !(key === chosen && key === input.placedOn)
+  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key) && !gateRefuses(key))
 
   // The hold outlives the experiment (backend-record.ts): a plugin it holds runs only there.
   const held = input.heldBy
@@ -262,10 +272,10 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
           : codeGone(chosen) ? `but its code is not on ${labelOf(chosen)}`
-            : noPermit ? `but ${noPermitReason(name)}`
+            : gate && gateRefuses(chosen) ? `but Walnut cannot send from there now. ${gateWords!.words}`
             : placesBackend && refusalFor(chosen) ? `but ${refusedWords(chosen).replace(/^./, (c) => c.toLowerCase())}`
             : `but ${name} cannot run there`
-      help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
+      help = gate && gateRefuses(chosen) && !codeGone(chosen) && fits(h) ? `Set to run on ${labelOf(chosen)}, ${why}` : `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
     }
   } else if (works) {
@@ -404,7 +414,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
-    else if (noPermit) detail = `${os ? `${os}: ` : ''}${noPermitReason(name)}`
+    else if (gateRefuses(h.key)) detail = `${os ? `${os}: ` : ''}${sendGateMenuWords(gate!)}`
     else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${refusedWords(h.key)}`
     else {
       enabled = true
@@ -419,7 +429,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
 
   // Walnut's own machine has no row; for a plugin Automatic keeps on the machine that led before
   // (it lacks what the plugin needs), the menu says why, and how to keep it off there.
-  const menuNote = placesBackend && autoWhere && autoWhere !== RUNS_ON_LOCAL && !fits(local)
+  // A shut gate says what to do first; it is the note when some machine is greyed for it.
+  const gateGreys = !!gate && remote.some((h) => fits(h) && gateRefuses(h.key))
+  const menuNote = gateGreys ? gateWords!.words : placesBackend && autoWhere && autoWhere !== RUNS_ON_LOCAL && !fits(local)
     ? `${LocalLabel} is not listed: it lacks ${needs}. To keep ${name} off ${labelOf(autoWhere)}, turn it off.`
     : null
 
@@ -476,6 +488,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     ...(retry ? { retry } : {}),
     details: detailsOf(),
     menuNote,
+    ...(gateGreys && gateWords!.link ? { menuLink: gateWords!.link } : {}),
     facts,
     needs: needsLine,
   }

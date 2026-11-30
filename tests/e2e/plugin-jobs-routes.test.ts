@@ -209,25 +209,38 @@ describe('plugin jobs routes', () => {
     }
   });
 
-  // Review round 3, N2: with no write permission to count a send against, a plugin that sends to the person's accounts is not placed, and the row says why.
-  it('a pick of another machine is refused with a true sentence while this leader holds no write permission, for Mail and for what moves with it', async () => {
+  // Review round 4, M1: while the gate a send passes is shut, a NEW pick of another machine is refused with the reason and what to do;
+  // a plugin already pinned there is no new pick.
+  it('a pick of another machine is refused while the send gate is shut, in words by reason, and the same pick again is not a new choice', async () => {
     const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'
     await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
-    _setLeaderSendPermitForTest(async () => null)
     try {
-      const refused = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
-      expect(refused.status).toBe(400)
-      expect(refused.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box: this Walnut holds no write permission to count what Mail sends from there, so a send from there could not be counted once. It stays here. Nothing was copied.' })
+      _setLeaderSendPermitForTest(async () => null)
+      const none = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(none.status).toBe(400)
+      expect(none.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box yet. Mail can run on another machine once the leader switch is set up: it is what lets Walnut count each send once, so nothing is sent twice.' })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on')
-      // The row greys the machine with the same reason.
+      // The row greys the machine with the short line, and its note says what to do and links the guide.
       const view = await api('GET', '/api/plugin-runtime/mail/runs-on')
-      expect(view.status).toBe(200)
-      expect(view.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining('holds no write permission') })
+      expect(view.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining("Walnut can't prevent duplicate sends") })
+      expect(view.data.menuNote).toContain('once the leader switch is set up')
+      expect(view.data.menuLink.href).toContain('docs/reference/leader-switch.md#setting-it-up')
+      // Set up, but the permission is not held now: another sentence.
+      _setLeaderSendPermitForTest(async () => ({ ...COUNTING, open: () => false }))
+      const waiting = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(waiting.data.error).toBe('Mail cannot run on Dev box yet. Waiting for Walnut to reach the machines that confirm it can send, then try again.')
+      // A trial of a move.
+      _setLeaderSendPermitForTest(async () => ({ ...COUNTING, trial: true }))
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).data.error).toBe('Mail cannot run on Dev box yet. Finish moving Walnut, then try again.')
       // Back to this machine is never refused for it.
       expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })).status).toBe(200)
-      // With a permit that counts, the same pick is taken.
-      _setLeaderSendPermitForTest(async () => COUNTING)
+      // With the gate open the same pick is taken; then the gate shuts: the plugin stays pinned there, and the same pick again (a retry) is no new choice.
+      _setLeaderSendPermitForTest(async () => ({ ...COUNTING, open: () => true }))
       expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+      _setLeaderSendPermitForTest(async () => ({ ...COUNTING, open: () => false }))
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+      const pinned = await api('GET', '/api/plugin-runtime/mail/runs-on')
+      expect(pinned.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: true, picked: true })
     } finally {
       _setLeaderSendPermitForTest(async () => COUNTING)
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
