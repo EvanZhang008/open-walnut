@@ -133,7 +133,7 @@ export type PlacedNow = 'running' | 'starting' | 'away'
 
 /**
  * The receipt of a placement on the machine that led before, worded by where the plugin really stands
- * (`now`) and whether this machine does its work meanwhile (`runsHere`: it runs here now and this
+ * (`now`) and whether this machine does its work meanwhile (`runsHere`, null when not known: it runs here now and this
  * machine has what it needs, the view's facts (runs-on-view.ts); the leader keeps running it until that
  * machine reports it live, backend-runner.ts. false: held from boot, or this machine lacks what it
  * needs, so it waits for that machine).
@@ -142,15 +142,18 @@ export type PlacedNow = 'running' | 'starting' | 'away'
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
  * turn it off. The detail is what a sign-in there does.
  */
-export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean; automatic?: 'none' | 'this-machine' }): BackendReceipt {
-  // Here meanwhile only where this machine does its work (runs-on-view.ts facts); else it waits.
+export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean | null; automatic?: 'none' | 'this-machine' }): BackendReceipt {
+  // Here meanwhile only where this machine does its work (runs-on-view.ts facts); else it waits. Not
+  // known (the facts were not read in time: 2026-11-30 review, blocker 3): only that it is saved, and
+  // the row under it says where it runs once read.
   const where = o.now === 'running' ? `${pluginName} runs on ${host}.`
+    : o.runsHere === null ? ''
     : o.runsHere
       ? o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; until then it runs here.` : `Waiting for ${host}, which is not answering; until then it runs here.`
       : o.now === 'starting' ? `${pluginName} waits for ${host} to start it.` : `${pluginName} waits for ${host}, which is not answering.`
   const saved = o.automatic === 'this-machine' ? 'Saved as Automatic: this machine lacks what it needs.' : 'Saved.'
   const off = o.automatic === 'this-machine' ? ` To keep it off ${host}, turn ${pluginName} off.` : ''
-  return { words: `${saved} ${where}`, more: `${placedSignInWords(host, pluginName)}${off}` }
+  return { words: where ? `${saved} ${where}` : saved, more: `${placedSignInWords(host, pluginName)}${off}` }
 }
 
 /** A plugin id list as a spec carries it: valid ids only, sorted, deduplicated. */

@@ -52,6 +52,10 @@ describe('placement check', () => {
     expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'none' }).words).toBe('Saved. Calendar waits for Old Mac, which is not answering.')
     expect(placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: false }).words).toBe('Saved. Calendar waits for Old Mac to start it.')
     expect(placementReceipt('Calendar', 'Old Mac', { now: 'running', runsHere: false }).words).toBe('Saved. Calendar runs on Old Mac.')
+    // Where it stands not read in time: only that it is saved, never that it works here (review, blocker 3).
+    for (const now of ['away', 'starting'] as const) expect(placementReceipt('Calendar', 'Old Mac', { now, runsHere: null }).words).toBe('Saved.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'running', runsHere: null }).words).toBe('Saved. Calendar runs on Old Mac.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: null, automatic: 'this-machine' }).words).toBe('Saved as Automatic: this machine lacks what it needs.')
     // A pick of this machine counts as Automatic, and the way to keep it off there is named (A2).
     const mine = placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'this-machine' })
     expect(mine.words).toBe('Saved as Automatic: this machine lacks what it needs. Calendar waits for Old Mac, which is not answering.')

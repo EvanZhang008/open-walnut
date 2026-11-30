@@ -162,6 +162,18 @@ describe('plugin jobs routes', () => {
       expect(here.data).toMatchObject({ pluginId: 'calendar', runOn: '__local__' })
       expect(here.data.backend).toBe('Saved as Automatic: this machine lacks what it needs. Calendar waits for Old Mac, which is not answering.')
       expect(here.data.backendMore).toMatch(/ To keep it off Old Mac, turn \S.* off\.$/)
+      // Where it stands not read in time: the receipt says only that the pick is saved, never that
+      // Calendar works here because its process runs here (2026-11-30 review, blocker 3).
+      const { _setReceiptFactsReaderForTest } = await import('../../src/web/routes/plugin-jobs-routes.js')
+      _setReceiptFactsReaderForTest(async () => 'late')
+      try {
+        const late = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: 'oldmac' })
+        expect(late).toMatchObject({ status: 200, data: { pluginId: 'calendar', runOn: 'oldmac', backend: 'Saved.' } })
+        const lateHere = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
+        expect(lateHere.data.backend).toBe('Saved as Automatic: this machine lacks what it needs.')
+      } finally {
+        _setReceiptFactsReaderForTest(null)
+      }
     } finally {
       await fs.rm(facts, { force: true })
       await fs.rm(path.join(HOST_PROFILES_DIR, 'oldmac.json'), { force: true })

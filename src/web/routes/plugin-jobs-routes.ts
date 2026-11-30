@@ -63,11 +63,11 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   // Whether it does its work here until that machine does, read as the row reads it (the view's
   // facts, plugin-runs-on-route.ts): the leader keeps running a placed plugin until its host reports
   // it live (backend-runner.ts), but that does the work only where this machine has what it needs.
-  // Not read in time: the lifecycle alone, as before.
-  const { readRunsOnView } = await import('./plugin-runs-on-route.js')
-  const read = await readRunsOnView(pluginId, 2_000).catch(() => null)
+  // Not read in time: not known, and the receipt says only that the pick is saved (never that the
+  // plugin works here because its process runs: 2026-11-30 review, blocker 3).
+  const read = await (readReceiptFacts ?? (async (id: string) => (await import('./plugin-runs-on-route.js')).readRunsOnView(id, 2_000)))(pluginId).catch(() => null)
   const facts = read && read !== 'late' ? read.facts : null
-  const runsHere = facts ? facts.runsNow === '__local__' && facts.readable : record?.state === 'active'
+  const runsHere = facts ? facts.runsNow === '__local__' && facts.readable : null
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
   const former = formerLeaderHost()
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former })
@@ -90,8 +90,14 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   return { ok: true, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere }) }
 }
 
+/** Tests: how a receipt reads the facts (null: the row's own read, within 2 s). */
+let readReceiptFacts: ((pluginId: string) => Promise<Awaited<ReturnType<typeof import('./plugin-runs-on-route.js')['readRunsOnView']>>>) | null = null
+export function _setReceiptFactsReaderForTest(fn: typeof readReceiptFacts): void {
+  readReceiptFacts = fn
+}
+
 /** The receipt of a placement on `host`, by where the plugin stands there now (backend-placement.ts placementReceipt). */
-async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean; automatic?: 'none' | 'this-machine' }): Promise<BackendReceipt> {
+async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine' }): Promise<BackendReceipt> {
   const [{ placementReceipt, placedNowOf }, { peekHostServerViews }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])
