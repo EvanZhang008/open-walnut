@@ -163,6 +163,15 @@ function replayIfOpen(): void {
   if (active() && outwardDoorsOpen()) void replayDeferredDoorWork()
 }
 
+/**
+ * What a restart found on disk while the doors are still shut (a host replica whose leader was not answering when the
+ * plugin loaded; review round 3, N6): subscribe, so the first opening replays it. With nothing held, nothing is subscribed.
+ */
+function subscribeIfHeld(): void {
+  if (!active() || outwardDoorsOpen()) return
+  void readEntries(deferredDoorWorkFile()).then((all) => { if (all.length) subscribe() }).catch(() => {})
+}
+
 function scheduleRetry(): void {
   if (retryTimer) return
   retryTimer = setTimeout(() => { retryTimer = null; if (homeWritesStopped()) return; void replayDeferredDoorWork() }, KEEP_RETRY_MS)
@@ -251,6 +260,7 @@ function staleClaim(c: DeferredClaim): boolean {
 export function registerDeferredReplay(kind: DeferredDoorWorkKind, run: DeferredReplayer): () => void {
   replayers.set(kind, run)
   replayIfOpen()
+  subscribeIfHeld()
   return () => { if (replayers.get(kind) === run) replayers.delete(kind) }
 }
 

@@ -520,6 +520,46 @@ const onceListeners = new Map<string, () => void>()
  */
 export function onceOutwardDoorsOpened(key: string, fn: () => void): void {
   onceListeners.set(key, fn)
+  armReplicaRetry(key, fn)
+}
+
+/** How long held work on a host replica waits before it is tried again on its own, doubling to a cap (review round 3, N5). */
+export const REPLICA_RETRY_FIRST_MS = 15_000
+export const REPLICA_RETRY_MAX_MS = 5 * 60_000
+const replicaRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const replicaRetryAttempts = new Map<string, number>()
+
+/**
+ * A host replica's doors open when its leader's presence flips to answering, but a refusal can come while presence
+ * already says answering (the stream's "no answer" is 4 s, the quiet window 30 s; a leader holding no permit refuses
+ * every send): the work parked here would wait for a flip that never comes. So the held work is run again on its own
+ * after a growing wait (15 s, 30 s ... capped at 5 min). It re-holds itself when refused again, which arms the next,
+ * longer wait; passing, it leaves nothing armed. A real opening runs it at once and starts the waits over. The
+ * leader's own permit runs no timer (its runtime notifies).
+ */
+function armReplicaRetry(key: string, fn: () => void): void {
+  if (!replicaSendPathInstalled()) return
+  const old = replicaRetryTimers.get(key)
+  if (old) clearTimeout(old)
+  const attempt = replicaRetryAttempts.get(key) ?? 0
+  const wait = Math.min(REPLICA_RETRY_FIRST_MS * 2 ** attempt, REPLICA_RETRY_MAX_MS)
+  const timer = setTimeout(() => {
+    replicaRetryTimers.delete(key)
+    if (onceListeners.get(key) !== fn) return
+    onceListeners.delete(key)
+    replicaRetryAttempts.set(key, attempt + 1)
+    try { fn() } catch { /* the held work's own failure never stops the clock */ }
+    // Not held again: it passed, so the next hold of this key starts over.
+    if (!onceListeners.has(key)) replicaRetryAttempts.delete(key)
+  }, wait)
+  timer.unref?.()
+  replicaRetryTimers.set(key, timer)
+}
+
+function clearReplicaRetries(): void {
+  for (const t of replicaRetryTimers.values()) clearTimeout(t)
+  replicaRetryTimers.clear()
+  replicaRetryAttempts.clear()
 }
 
 const heldSaid = new Set<string>()
@@ -547,6 +587,7 @@ export function holdUntilDoorsOpen(key: string, fn: () => void, say?: () => void
  */
 export function _forgetDoorsOpenedListenersForTesting(): void {
   onceListeners.clear()
+  clearReplicaRetries()
   heldSaid.clear()
 }
 
@@ -560,6 +601,7 @@ export const DEFERRED_DOOR_WORK_FILE = 'cache/leader-deferred-work.json'
 export function notifyOutwardDoorsOpened(): void {
   const once = [...onceListeners.values()]
   onceListeners.clear()
+  clearReplicaRetries()
   for (const fn of once) {
     try { fn() } catch { /* one listener never stops the others */ }
   }
