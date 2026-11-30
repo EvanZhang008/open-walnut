@@ -21,7 +21,7 @@ import { thisMachine } from '../own-machine.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import {
-  fastModelFor, fastModelRidesCli, directFastRoute, backgroundAiDisabled, fastCallBudgetMs,
+  fastModelFor, fastCallRoute, backgroundAiDisabled, fastCallBudgetMs,
   fastCallText, FastCallTimeoutError,
 } from '../cheap-model.js';
 import { hasCrossedThreshold } from '../project-summary.js';
@@ -78,7 +78,7 @@ export async function generateHostSummary(
 
     const { getConfig } = await import('../config-manager.js');
     const config = await getConfig();
-    const direct = fastModelRidesCli(config) ? directFastRoute(config) : undefined;
+    const direct = fastCallRoute(config);
     const attempt = async (provider: string | undefined, model: string | undefined) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), fastCallBudgetMs(config, DIRECT_ATTEMPT_MS, provider));

@@ -124,6 +124,39 @@ export function directFastRoute(config: Config): { provider: string; model: stri
 }
 
 /**
+ * How long a direct route that failed (no cloud credentials, a provider not set up) is left alone.
+ * Without it a CLI-only install with a synthesized direct route paid one failed attempt on every
+ * background call before its CLI answer.
+ */
+export const DIRECT_ROUTE_RETRY_MS = 5 * 60_000;
+/** The direct route's last failure: one provider name and a time, never more. */
+let directFailed: { provider: string; at: number } | undefined;
+
+/** A call on `provider`'s direct route failed for a reason other than its own timeout. */
+export function noteDirectRouteFailed(provider: string, now = Date.now()): void {
+  directFailed = { provider, at: now };
+}
+
+/** Test seam: forget the direct route's last failure. */
+export function resetDirectRouteMemory(): void {
+  directFailed = undefined;
+}
+
+/**
+ * The route of a cheap background call: the direct-API route (directFastRoute) when the main
+ * provider rides the CLI and one exists, so the call never spawns `claude -p` first; undefined
+ * means the main provider's own path (a direct API or a local model server already is one, and a
+ * CLI-only setup keeps the CLI). A direct route that failed within DIRECT_ROUTE_RETRY_MS is
+ * skipped. The caller keeps the CLI as its fallback when the direct call throws.
+ */
+export function fastCallRoute(config: Config, now = Date.now()): { provider: string; model: string } | undefined {
+  if (!fastModelRidesCli(config)) return undefined;
+  const route = directFastRoute(config);
+  if (route && directFailed?.provider === route.provider && now - directFailed.at < DIRECT_ROUTE_RETRY_MS) return undefined;
+  return route;
+}
+
+/**
  * True when UNPROMPTED background model calls (session auto-organize, project
  * summaries) must not fire. Test servers (vitest e2e, the Playwright fixture)
  * are real servers with the host's real ~/.aws — without this gate every

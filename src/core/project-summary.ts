@@ -36,7 +36,7 @@ import { bus, EventNames, type BusEvent } from './event-bus.js';
 import { log } from '../logging/index.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 import {
-  fastModelFor, fastModelRidesCli, directFastRoute, backgroundAiDisabled, fastCallBudgetMs, fastCallText, CLI_FAST_CALL_BUDGET_MS,
+  fastModelFor, fastCallRoute, backgroundAiDisabled, fastCallBudgetMs, fastCallText, CLI_FAST_CALL_BUDGET_MS,
 } from './cheap-model.js';
 import type { CallPurpose } from '../model/providers/types.js';
 import type { Task } from './types.js';
@@ -185,7 +185,7 @@ export async function generateProjectSummary(
     let provider: string | undefined;
     let cliFallbackModel: string | undefined;
     if (!model) {
-      const direct = fastModelRidesCli(config) ? directFastRoute(config) : undefined;
+      const direct = fastCallRoute(config);
       if (direct) {
         provider = direct.provider;
         model = direct.model;

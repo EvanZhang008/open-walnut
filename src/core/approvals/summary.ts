@@ -66,10 +66,10 @@ export function cleanSummary(raw: string): string {
 async function modelWrite(input: { system: string; user: string }): Promise<string> {
   const { getConfig } = await import('../config-manager.js')
   const { sendMessage } = await import('../../model/model.js')
-  const { fastModelFor, fastModelRidesCli, directFastRoute, fastCallBudgetMs, fastCallText } = await import('../cheap-model.js')
+  const { fastModelFor, fastCallRoute, fastCallBudgetMs, fastCallText } = await import('../cheap-model.js')
   const config = await getConfig()
   // A whole `claude -p` per approval is the wrong vehicle when a direct route exists (project-summary.ts).
-  const direct = fastModelRidesCli(config) ? directFastRoute(config) : undefined
+  const direct = fastCallRoute(config)
   const model = direct?.model ?? fastModelFor(config)
   const budget = fastCallBudgetMs(config, 15_000, direct?.provider)
   const controller = new AbortController()
