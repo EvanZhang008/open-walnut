@@ -40,6 +40,8 @@ export const witnessDoor = defineCapability({
     },
   ],
   reads: [
+    // The host service a switch leaves on the old machine keeps this machine's door (old-machine-service.ts).
+    'src/core/leader/switch/host-follow.ts',
     'src/core/leader/switch/leader-relay-door.ts',
     'src/web/ws/bridge-registry.ts',
     'src/web/server.ts',
