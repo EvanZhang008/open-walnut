@@ -24,7 +24,7 @@
  * by a pid that still answered (2026-11-29 takeover rehearsal). A pid that still
  * answers after SIGKILL is either a zombie (above) or a process the kernel is
  * still ending: SIGKILL is pending, but one of its threads is inside a call that
- * must finish first (an fsync under heavy disk load: a 4 GB one kept a killed
+ * has to end first (an fsync under heavy disk load: a 4 GB one kept a killed
  * pid answering 6 s on a quiet dev host). It never runs its own code again, but
  * that last call can still write, so the start waits it out
  * (waitOutDyingLockHolder) instead of refusing or taking the lock under it.
