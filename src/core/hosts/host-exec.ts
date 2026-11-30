@@ -48,7 +48,7 @@ import { INPUT_PREFIX, refusalAdvice } from '../../providers/sound-rules.js'
 
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
-import { HostExecError, callerOf, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
+import { HostExecError, callerOf, hostAwayError, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { clause } from '../../utils/format.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
@@ -56,7 +56,7 @@ import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 
 // Who asks and where it goes (host-exec-target.ts), for every host_exec-family call.
-export { HostExecError, callerOf, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
+export { HostExecError, callerOf, hostAwayError, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
 
 // The user's grant for a task on a host (host-exec-grant.ts), for host_mcp and host_http too.
 export { assertStillGranted, grantFor, isOwnHost }
@@ -219,12 +219,12 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
       // was refused at 3 s, its pong 0.4 s later), within the dial's time.
       const needs = Math.max(QUIET_PROBE_MS, daemon.probeDeadlineMs?.(QUIET_PROBE_MS) ?? QUIET_PROBE_MS)
       const quiet = await quietCheck(daemon, Math.min(left, needs))
-      if (quiet !== null) throw new HostExecError(quietRefusal(await hostName(host), quiet), 503, 'host_offline', { quietLink: quiet })
+      if (quiet !== null) throw hostAwayError(quietRefusal(await hostName(host), quiet), { quietLink: quiet })
     }
     return conn
   } catch (err) {
     if (err instanceof HostExecError) throw err
-    throw (await nothingSent(err, host)) ?? new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
+    throw (await nothingSent(err, host)) ?? hostAwayError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`)
   } finally {
     timer?.clear()
   }
@@ -238,7 +238,7 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
  */
 async function nothingSent(err: unknown, host: string): Promise<HostExecError | null> {
   if (err instanceof DoorDaemonRefusal) return new HostExecError(`${clause(err.message)}. Nothing was sent to ${await hostName(host)}.`, 503, 'not_permitted', { nothingSent: true })
-  if (requestNotSent(err)) return new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, 503, 'host_offline', { nothingSent: true })
+  if (requestNotSent(err)) return hostAwayError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, { nothingSent: true })
   return null
 }
 
@@ -289,7 +289,7 @@ export async function ask(conn: HostLink, host: string, cmd: string, params: Rec
   try {
     return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
   } catch (err) {
-    throw (await nothingSent(err, host)) ?? new HostExecError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
+    throw (await nothingSent(err, host)) ?? hostAwayError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`)
   }
 }
 

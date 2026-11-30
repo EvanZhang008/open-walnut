@@ -247,6 +247,20 @@ export function relayMayResendTo(relay: { run?: string; readable: boolean }, tar
 }
 
 /**
+ * The server answered a relay that it is stopping (`server_restarting`, src/core/hosts/host-exec-target.ts
+ * hostAwayError: a deploy cut the call short, and the host it reached is fine): the relay waits for
+ * the next server and goes to it instead of passing that answer on, when that server may run it again
+ * (relayMayResendTo: a call readable from a copy, or one its server names read-only) and time is
+ * left for it. A call that may change something is answered as it was: the next run would run it a
+ * second time. 2026-11-30: 34 reads of clouddev jobs came back "Walnut lost clouddev" at the
+ * morning's 7 deploys, each read the moment its deploy began.
+ */
+export function relayWaitsOutServerStop(o: { apiCode?: string; errorCode?: string; readable: boolean; readOnly: boolean; leftMs: number; minMs: number }): boolean {
+  if (o.apiCode !== 'server_restarting' && o.errorCode !== 'server_restarting') return false;
+  return (o.readable || o.readOnly) && o.leftMs >= o.minMs;
+}
+
+/**
  * A read relayed to the leader got no answer: does it fall to this host's own service (a service
  * without a copy, which answers it from its slice or with `no_copy`) instead of waiting for that
  * leader? Only a read the leader named read-only (running it again changes nothing), only when the

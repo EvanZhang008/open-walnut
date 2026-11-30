@@ -15,7 +15,7 @@
  * asked build goes over the work in progress there, by the forced path an overdue update takes
  * (daemon-over-busy.ts); without it the update waits for that work.
  */
-import { HostExecError, callerOf, hostName, targetHost } from './host-exec.js'
+import { HostExecError, hostAwayError, callerOf, hostName, targetHost } from './host-exec.js'
 import { assertStillGranted, grantFor, grantRefusal } from './host-exec-grant.js'
 import type { UpdateAsk } from '../../providers/daemon-update-gap.js'
 
@@ -45,7 +45,7 @@ export async function requestHostDaemonUpdate(raw: string, callerSid: string | u
     link(host),
     new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), DIAL_MS) }),
   ]).catch(async (err) => {
-    throw new HostExecError(`Walnut cannot reach ${name} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
+    throw hostAwayError(`Walnut cannot reach ${name} right now (${err instanceof Error ? err.message : String(err)}).`)
   }).finally(() => clearTimeout(timer))
   // The dial took time: a revoke or the host's stop since the grant starts no update.
   let gate: (() => void) | undefined

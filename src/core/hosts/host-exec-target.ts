@@ -6,6 +6,7 @@
  */
 import { log } from '../../logging/index.js'
 import { thisMachine } from '../own-machine.js'
+import { isServerStopping, serverStopNote } from '../server-stopping.js'
 
 const LOCAL = '__local__'
 
@@ -14,6 +15,23 @@ export class HostExecError extends Error {
     super(message)
     this.name = 'HostExecError'
   }
+}
+
+/**
+ * The answer for a host Walnut cannot reach or lost under a call (503 `host_offline`), unless this
+ * server has begun its own stop: it closes every daemon link then, so a link failing says nothing
+ * about the host, and the answer says what happened (503 `server_restarting`). The caller's daemon
+ * then holds a call the next server may run again and sends it there (gateway-core.ts
+ * relayWaitsOutServerStop). 2026-11-30: at each of the morning's deploys, every read of a clouddev
+ * job in flight came back "Walnut lost clouddev while it answered", 34 in 7 deploys, clouddev up
+ * throughout. Every host_offline of this folder is made here (tests/core/hosts/host-away-error.test.ts).
+ * The advice is the caller's (a run that may have started says to read it first); only a call that
+ * sent nothing is told to ask again.
+ */
+export function hostAwayError(message: string, data: Record<string, unknown> = {}): HostExecError {
+  if (!isServerStopping()) return new HostExecError(message, 503, 'host_offline', data)
+  const again = data.nothingSent === true ? ' Nothing was sent to the host: ask again once Walnut is back, in a few seconds.' : ''
+  return new HostExecError(`The Walnut server is restarting${serverStopNote()} and cut this call short, so this says nothing about the host (${message.replace(/[.\s]+$/, '')}).${again}`, 503, 'server_restarting', data)
 }
 
 export interface Caller { sid: string; taskId: string; taskTitle: string; host: string }

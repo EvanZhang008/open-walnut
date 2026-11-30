@@ -11,7 +11,8 @@
  * only to the same server run, which answers a call it sees twice once. A read the
  * server names read-only in its hello (`readOps`) may go to the next run as well:
  * later that day a `host_list` sent 0.3 s before a deploy stopped the server was
- * never sent to the next one and ended hub_timeout after 90 s.
+ * never sent to the next one and ended hub_timeout after 90 s. A read its stopping
+ * server answered `server_restarting` (a deploy cut it short) waits for the next run too.
  *
  * MACHINE SAFETY: HOME, the daemon dir and the streams dir are temp paths and the
  * daemon is SIGKILLed after each test.
@@ -252,6 +253,83 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     const { resp, lines } = await call
     expect(resp).toEqual({ ok: true, result: { hosts: [] } })
     expect(lines).toBe(1)
+  }, 90_000)
+
+  // 2026-11-30: at each deploy the stopping server answered the reads it held "Walnut lost
+  // clouddev" (now server_restarting, hostAwayError), and the daemon passed that on.
+  it('a read its stopping server answers server_restarting waits for the next run, and that answer counts', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['host_exec_read'])
+    const call = externalCall(20_000, 1_500, 'host_exec_read')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    const relayId = first.requests[0].relayId
+    const ack = await rpc(first.ws, { cmd: 'gateway-result', relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
+    expect(ack.ok).toBe(true)
+    first.ws.terminate()
+    // No wait for the daemon to see the close: whichever it sees first, the read reaches run-b (never run-a again).
+    const restarted = await connect(port, 'run-b', ['host_exec_read'])
+    expect(await waitFor(() => restarted.requests.length === 1)).toBe(true)
+    expect(restarted.requests[0].relayId).toBe(relayId)
+    expect((await answer(restarted.ws, relayId, { output: 'done' })).ok).toBe(true)
+    const { resp, lines } = await call
+    expect(resp).toEqual({ ok: true, result: { output: 'done' } })
+    expect(lines).toBe(1)
+  }, 90_000)
+
+  it('a held read never goes back to its stopping run, whose socket stays open while another server says hello', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['host_exec_read'])
+    const call = externalCall(25_000, 0, 'host_exec_read')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    const relayId = first.requests[0].relayId
+    await rpc(first.ws, { cmd: 'gateway-result', relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
+    // A probe's hello on the stopping run's socket wakes the waiting calls: none goes back to it.
+    expect((await rpc(first.ws, { cmd: 'hello', run: 'run-a', readOps: ['host_exec_read'] })).ok).toBe(true)
+    // Had that hello sent it back, run-a's requests would hold it twice (checked once run-b answered).
+    const restarted = await connect(port, 'run-b', ['host_exec_read'])
+    first.ws.terminate()
+    expect(await waitFor(() => restarted.requests.length === 1)).toBe(true)
+    expect((await answer(restarted.ws, relayId, { output: 'b' })).ok).toBe(true)
+    expect((await call).resp).toEqual({ ok: true, result: { output: 'b' } })
+    expect(first.requests.length).toBe(1)
+  }, 90_000)
+
+  it('a held read no later server takes in time ends with its stopping server\'s answer, never hub_timeout', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['host_exec_read'])
+    const call = externalCall(17_000, 0, 'host_exec_read')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
+    first.ws.terminate()
+    const { resp, ms } = await call
+    expect(resp).toMatchObject({ ok: false, error: { message: 'The Walnut server is restarting (a deploy).', api: { status: 503, code: 'server_restarting' } } })
+    expect(ms).toBeLessThan(17_000 + 2_000)
+  }, 90_000)
+
+  it('a call that may change something, answered server_restarting, is told so at once and never sent to the next run', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['host_exec_read'])
+    const call = externalCall(20_000, 0, 'task_send')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
+    const { resp, ms } = await call
+    expect(resp).toMatchObject({ ok: false, error: { api: { status: 503, code: 'server_restarting' } } })
+    expect(ms).toBeLessThan(5_000)
+    first.ws.terminate()
+    // Answered already, so nothing of it is left to send on run-b's hello.
+    const restarted = await connect(port, 'run-b', ['host_exec_read'])
+    expect(restarted.requests).toEqual([])
+  }, 90_000)
+
+  it('a read answered with another error is passed on at once, as before', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['host_exec_read'])
+    const call = externalCall(20_000, 0, 'host_exec_read')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'Walnut lost clouddev while it answered.', errorCode: 'internal', api: { status: 503, code: 'host_offline' } })
+    const { resp, ms } = await call
+    expect(resp).toMatchObject({ ok: false, error: { api: { status: 503, code: 'host_offline' } } })
+    expect(ms).toBeLessThan(5_000)
   }, 90_000)
 
   it('a hello that names no run (a diagnostic probe) on the next run\'s socket keeps its list', async () => {

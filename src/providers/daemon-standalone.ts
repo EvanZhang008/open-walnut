@@ -168,6 +168,7 @@ import {
   GATEWAY_MIN_RELAY_MS,
   relayAttemptMs,
   relayMayResendTo,
+  relayWaitsOutServerStop,
   busyRelayAgainMs,
   busyRelayMinLeftMs,
   helloReadOps,
@@ -2302,6 +2303,13 @@ type GatewayRelayCall = {
   attempts: number
   /** The server it last went to names its op read-only (serverReadsOp): it may be sent again after a stop. */
   readOnly?: boolean
+  /**
+   * The server run that answered it `server_restarting` (relayWaitsOutServerStop), never sent the
+   * call again: that server answers a relay it saw once with "answered already". Its answer is the
+   * call's when no later server takes it in time.
+   */
+  stoppedRun?: string
+  stoppedAnswer?: GatewayResponse
   /** When its last attempt went out (readFallsToService: was the leader heard since?). */
   sentAt?: number
   /** How many times this call was asked again after a busy refusal (busyAskAgain). */
@@ -4614,6 +4622,7 @@ function wakeWaitingCalls(): void {
 /** Where a relay may go again now: the primary of its Walnut, when relayMayResendTo allows it. */
 function relayResendTarget(call: GatewayRelayCall): ServerWebSocket<WsData> | null {
   const target = gatewayTargetFor(call.home)
+  if (target && call.stoppedRun !== undefined && target.data?.serverRun === call.stoppedRun) return null
   return target && relayMayResendTo(call, target.data?.serverRun, serverReadsOp(target, call)) ? target : null
 }
 
@@ -4626,7 +4635,8 @@ function serverReadsOp(ws: ServerWebSocket<WsData>, call: GatewayRelayCall): boo
 /** The socket a relay went out on closed: it goes again at once where it may, else when a server says hello. */
 function gatewayRelaysSocketGone(ws: ServerWebSocket<WsData>): void {
   for (const [relayId, entry] of gatewayRelayPending) {
-    if (!entry.call || entry.call.sentOn !== ws) continue
+    // Its own relays, and those its stop held: another server may be the target now.
+    if (!entry.call || (entry.call.sentOn !== ws && !(entry.call.sentOn === null && entry.call.stoppedRun !== undefined))) continue
     entry.call.sentOn = null
     const next = relayResendTarget(entry.call)
     if (next) sendRelayAttempt(relayId, next)
@@ -4690,6 +4700,8 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
 
 /** Less time left than this, a relay is not sent again. */
 const GATEWAY_RESEND_MIN_MS = 2_000
+/** A relay waits out its server's stop only with this much time left: a deploy's restart takes 9 to 15 s. */
+const GATEWAY_STOP_WAIT_MIN_MS = 15_000
 
 /**
  * At the end of an attempt (relayAttemptEnded), a read relayed for this host's service without a copy
@@ -4752,6 +4764,11 @@ function relayAttemptEnded(relayId: number): void {
     void offlineHost.handle(call.home, call.callerSid, call.capability, call.payload).then((r) => entry.respond(r as GatewayResponse))
     return
   }
+  // Held through its server's stop and no later server took it in time: that server's own answer.
+  if (call.stoppedAnswer) {
+    logMsg('info', 'gateway: no server took the relay after its server stopped', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
+    return entry.respond(call.stoppedAnswer)
+  }
   logMsg('info', 'gateway: primary timed out', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
   entry.respond(gatewayError('hub_timeout', 'primary server timed out'))
 }
@@ -4806,6 +4823,19 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   }
   gatewayRelayPending.delete(relayId as number)
   clearTimeout(pending.timer)
+  // Its server is stopping (a deploy) and the next one may run this call again: it waits for that
+  // server (wakeGatewayCalls sends it on its hello, gatewayRelaysSocketGone when the stopping one
+  // closes) instead of answering "restarting", and never goes back to the stopping run.
+  const stopped = pending.call
+  if (error && stopped && relayWaitsOutServerStop({ apiCode: api?.code, errorCode, readable: stopped.readable, readOnly: !!stopped.readOnly, leftMs: stopped.deadline - Date.now(), minMs: GATEWAY_STOP_WAIT_MIN_MS })) {
+    stopped.sentOn = null
+    stopped.stoppedRun = ws.data?.serverRun ?? ''
+    stopped.stoppedAnswer = { ok: false, error: { code: (errorCode as GatewayErrorCode) || 'internal', message: error, ...(api ? { api } : {}), ...(detail !== undefined ? { detail } : {}) } }
+    gatewayRelayPending.set(relayId as number, pending)
+    pending.timer = setTimeout(() => relayAttemptEnded(relayId as number), relayAttemptMs(stopped.deadline, Date.now(), gatewayHubTimeoutMs()))
+    logMsg('info', 'gateway: the server is stopping; the relay waits for the next one', { relayId, callerSid: stopped.callerSid, op: stopped.payload.name, attempts: stopped.attempts })
+    return sendOk(ws, id, {})
+  }
   if (result && !error) {
     // A relay to the primary of a schemas tools.list: a held catalog the server named by its
     // hash, or one to hold (held-catalogs-core.ts). The bridge's relays carry no `have`.

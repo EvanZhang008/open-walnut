@@ -1279,6 +1279,8 @@ export const GATEWAY_CODE_FAULT: Readonly<Record<GatewayErrorCode, MachineFaultK
 export const API_CODE_FAULT: Readonly<Record<string, MachineFaultKind>> = {
   needs_leader: 'server_away',
   primary_unreachable: 'server_away',
+  // The server's own stop (a deploy) cut a host call short (src/core/hosts/host-exec-target.ts).
+  server_restarting: 'server_away',
   host_reconnecting: 'host_offline',
   host_no_answer: 'host_offline',
   bridge_offline: 'host_offline',

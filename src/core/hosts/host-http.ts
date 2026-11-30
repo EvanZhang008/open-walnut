@@ -10,7 +10,7 @@
  * host a request gets about 12 s (its gateway gives up at 20 s).
  */
 import { log } from '../../logging/index.js'
-import { HostExecError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
+import { HostExecError, hostAwayError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
 
@@ -93,7 +93,7 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
     }, timeoutMs + 3_000) as Record<string, unknown>
   } catch (err) {
     if (err instanceof HostExecError) throw err
-    throw new HostExecError(`Walnut lost ${host} while it answered (${err instanceof Error ? err.message : String(err)}); the request may have been sent.`, 503, 'host_offline')
+    throw hostAwayError(`Walnut lost ${host} while it answered (${err instanceof Error ? err.message : String(err)}); the request may have been sent.`)
   } finally {
     const n = (running.get(caller.taskId) ?? 1) - 1
     if (n > 0) running.set(caller.taskId, n)
