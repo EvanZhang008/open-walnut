@@ -13,6 +13,7 @@
  * load. A failed read rejects: an error is never an empty answer. A database with no file of its own
  * (`:memory:`, which no other thread can open) is read in place.
  */
+import { setAwakeTimeout } from './awake-deadline.js'
 import { Worker } from 'node:worker_threads'
 import { WORKER_SQLITE, type Database } from './sqlite.js'
 
@@ -30,6 +31,9 @@ export type ReadRows = Record<string, unknown>[]
 /** A read that has not answered by then is stopped: it rejects, and the caller keeps what it had. */
 export const READ_OFF_THREAD_DEADLINE_MS = 120_000
 
+/** The tables a read may skip (`ifTable`): passed to the worker, which holds no SQL of its own. */
+const TABLES_SQL = `SELECT name FROM sqlite_master WHERE type = 'table'`
+
 const READ_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 ${WORKER_SQLITE}
@@ -39,7 +43,7 @@ try {
   db = new Database(workerData.file, { readonly: true, create: false })
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
   db.exec('BEGIN')
-  const tables = new Set(db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name))
+  const tables = new Set(db.query(workerData.tablesSql).all().map((r) => r.name))
   const results = workerData.queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.query(q.sql).all(...(q.args || []))))
   parentPort.postMessage({ ok: true, results })
 } catch (error) {
@@ -50,7 +54,7 @@ try {
 `
 
 function readInPlace(db: Database, queries: readonly ReadQuery[]): ReadRows[] {
-  const tables = new Set((db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((r) => r.name))
+  const tables = new Set((db.prepare(TABLES_SQL).all() as { name: string }[]).map((r) => r.name))
   return db.transaction(() => queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows)))()
 }
 
@@ -59,13 +63,15 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
   const file = db.name
   if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries))
   return new Promise((resolve, reject) => {
-    const worker = new Worker(READ_WORKER, { eval: true, workerData: { file, queries, busyTimeout: 5_000 } })
+    const worker = new Worker(READ_WORKER, { eval: true, workerData: { file, queries, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
     let settled = false
-    const timer = setTimeout(() => settle(new Error(`the database read did not finish in ${opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS} ms`)), opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS)
+    const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
+    // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.
+    const timer = setAwakeTimeout(() => settle(new Error(`the database read did not finish in ${deadlineMs} ms`)), deadlineMs)
     const settle = (err?: Error, results?: ReadRows[]): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       void worker.terminate()
       if (err) reject(err)
       else resolve(results ?? [])

@@ -4,7 +4,7 @@
  * are different shares: a cache read is most of the tokens and a smaller part of
  * the cost), and the kind of work a row was.
  */
-import { setImmediate } from 'node:timers/promises';
+import { sharedLoopBudget } from '../../providers/loop-budget.js';
 import type { CostGroup, CostLine } from './cost-report.js';
 
 /**
@@ -18,7 +18,8 @@ export function makePacer(every = 400): (units?: number) => Promise<void> {
     n += units;
     if (n < every) return;
     n = 0;
-    await setImmediate();
+    // The process's one loop budget: a turn other work already spent yields too.
+    if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn();
   };
 }
 
