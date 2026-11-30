@@ -35,6 +35,8 @@ import { splitBackWords } from './thread-audit-merge.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
+import { settledByWalnut } from './thread-settle.js';
+import { ARCHIVE_AFTER_MS } from './thread-groups.js';
 
 /** The shortest reason a line may give for keeping his message's thread apart. */
 export const APART_MIN = 10;
@@ -50,11 +52,14 @@ const judgeMs = (): number => { const n = Number(process.env.WALNUT_FOR_NOW_JUDG
  * his decision. The one place the list is made: a thread Walnut closed as settled joins it here.
  * Pure.
  */
-export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>): OrgThread[] {
+export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>, now: number = Date.now()): OrgThread[] {
   return threads
-    .filter((x) => x.id !== t.id && !x.closed && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
+    .filter((x) => x.id !== t.id && (!x.closed || settledToday(x, now)) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
+
+/** Closed by Walnut by itself within the day (still under Closed, not Archived): a join of its subject opens it again (thread-settle.ts). Pure. */
+const settledToday = (x: OrgThread, now: number): boolean => settledByWalnut(x) && now - Date.parse(x.closed!.at) < ARCHIVE_AFTER_MS;
 
 /** A mark set inside this turn (`after`: the last turn's end, unknown after a restart). Pure. */
 const markedInTurn = (t: Pick<OrgThread, 'forNow'>, after?: string): boolean => !!t.forNow && (!after || t.forNow > after);

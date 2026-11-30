@@ -76,7 +76,7 @@ import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
-import { closeSettles } from './thread-settle.js';
+import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 
 export { isPlainReaction };
 
@@ -998,7 +998,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.answers ? { answers: input.answers } : {}),
   };
   const named = input.threadId ? file.threads.find((t) => t.id === input.threadId) : undefined;
-  const reopened = !!named && closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS);
+  // His message in a thread Walnut closed by itself opens it again too (thread-settle.ts settledByWalnut).
+  const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
   // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one.
   const ownQuestion = !input.threadId && input.via === 'chat' && eachQuestionNow() && asksQuestion(text);
   const recent = !input.threadId && !ownQuestion && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
@@ -1145,8 +1146,8 @@ export interface ThreadPatch {
   options?: unknown;
   /** A message of his (tm-...) whose answer Walnut put there wrongly: it comes off and its question waits again (thread-answer-off.ts). */
   answer_off?: string;
-  /** A status line's done on his own request (sessions/status-threads.ts): stored as `doneAt`, only with `line` (never an op's). */
-  line_done?: true;
+  /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
+  line_done?: boolean;
 }
 
 /**
@@ -1436,6 +1437,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
+  // A thread Walnut closed by itself (thread-settle.ts settledByWalnut) opens again for a node's news
+  // on it: a new state or summary. One he closed, or one dropped, keeps its close and the checks below.
+  if (by !== 'human' && !patch.close && !patch.reopen && settledByWalnut(cur) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
   // A status line never shows him again what he already has (thread-known.ts lineMay): every line path goes through here.
   if (opts.line && !lineMay(cur, patch)) {
     throw new ThreadError('he_has_it', 409, `Thread ${id}: he acknowledged its result. A status line only closes it (done); something new for him is your thread_update.`);
@@ -1522,8 +1526,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
-  if (opts.line && patch.line_done) next.doneAt = at;
-  else if (next.doneAt && (patch.state !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
+  if (opts.line && patch.line_done === true) next.doneAt = at;
+  else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
   // was; a state anyone else sets (or a close, a reopen) is no longer the answer's.
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }
@@ -1666,7 +1670,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const fromFound = find(file, fromId);
   const intoFound = find(file, intoId);
   const from = preserveReaction(fromFound);
-  const into = preserveReaction(intoFound);
+  // A thread Walnut closed by itself takes a join of its subject: it opens again (thread-settle.ts reopenSettled).
+  const into = preserveReaction(settledByWalnut(intoFound) ? reopenSettled(intoFound, at) : intoFound);
   // A closed subject asked again is a new thread that follows it, never a reopened one.
   if (!isOpen(into)) throw new ThreadError('thread_closed', 409, `Thread ${intoId} is closed; a new ask about it stays its own thread (it follows ${intoId}).`);
   // A thread the user closed stays closed: merging it would open it again unasked.

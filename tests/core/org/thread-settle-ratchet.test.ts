@@ -56,4 +56,26 @@ describe('every way a thread closes or reads as known without his reaction', () 
       expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/settled: (?:why|'chat'|'day')\b/)
     }
   })
+
+  // A close Walnut makes by itself (the settled rule, a done thread's day, any new one) asks the one
+  // check of what still waits on him (thread-settle.ts waitsOnHim): a decision asked in a task, a
+  // linked task still running or asking him, a watch, a word of his. Every function that writes such
+  // a close (settledThread) calls it, itself or through settleVerdict.
+  it('every close Walnut makes by itself asks the one "nothing waits on him" check', () => {
+    const skipped: string[] = []
+    for (const rel of sources('src')) {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      if (!text.includes('settledThread(')) continue
+      // Top-level functions, each to the next.
+      const chunks = text.split(/\n(?=(?:export )?(?:async )?function )/)
+      for (const c of chunks) {
+        const name = /function (\w+)/.exec(c)?.[1] ?? '?'
+        if (name === 'settledThread' || !/\bsettledThread\(/.test(c)) continue
+        if (!/\bwaitsOnHim\(|\bsettleVerdict\(/.test(c)) skipped.push(`${rel} ${name}`)
+      }
+    }
+    expect(skipped).toEqual([])
+    const rule = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-settle.ts'), 'utf8')
+    expect(rule).toMatch(/export function settleVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
+  })
 })

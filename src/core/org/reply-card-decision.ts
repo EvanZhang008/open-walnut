@@ -20,6 +20,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
+import { settledByWalnut } from './thread-settle.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -52,7 +53,8 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
   const t = file.threads.find((x) => x.id === id);
   if (!t) return `${id} is no thread of this task: a card line names one of your own open threads`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work: it is not yours to write`;
-  if (t.closed) return `${id} is closed: a new ask about it is a new thread, which Walnut files and names to you`;
+  // One Walnut closed by itself takes a line with news: it opens again (thread-settle.ts settledByWalnut).
+  if (t.closed && !settledByWalnut(t)) return `${id} is closed: a new ask about it is a new thread, which Walnut files and names to you`;
   return null;
 }
 

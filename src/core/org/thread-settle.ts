@@ -35,7 +35,8 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin } from './thread-view.js';
+import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import type { Task } from '../types.js';
 import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, setDoneKindRead } from './thread-done-kind.js';
 
@@ -59,10 +60,17 @@ export type SettleStay = typeof SETTLE_STAYS[number];
 
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
 
+/** A linked task as the rule reads it: not complete, or asking him, keeps the thread. */
+export type SettleTask = EndedTask & Partial<Pick<Task, 'user_status'>>;
+/** What the node's view adds to a stored thread (threads-store.ts nodeView): a decision asked in a task, the node's own ask on it. */
+export type ThreadExtras = Pick<ViewThread, 'askedIn'> & { heldAsk?: unknown };
+
 export interface SettleOpts {
   now: number;
-  /** The tasks by id (thread-ended.ts EndedTask): a listed task not complete keeps it open. Absent: not checked. */
-  tasks?: ReadonlyMap<string, EndedTask>;
+  /** The tasks by id: a listed task not complete, or asking him, keeps it open. Absent: not checked. */
+  tasks?: ReadonlyMap<string, SettleTask>;
+  /** Per thread id, what the node's view adds (nodeView): read with the stored thread. */
+  extras?: ReadonlyMap<string, ThreadExtras>;
   awayMs?: number;
   /**
    * Only his messages up to this time count (the end of the turn being settled): a message he sent
@@ -107,6 +115,27 @@ function endsAsking(text: string): boolean {
   return asksQuestion(last);
 }
 
+/**
+ * What on `t` still waits on him, or null: the ONE check every close Walnut makes by itself asks
+ * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches
+ * or snoozed it, it is in Acknowledged, it holds a decision (a letter, an ask, a Board choice, one
+ * asked in a task: `extras`), a word or reply of his is open, or a task it lists still runs or asks
+ * him. Pure.
+ */
+export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
+  const x = opts.extras?.get(stored.id);
+  const t = x ? { ...stored, ...x } as OrgThread : stored;
+  if (t.state === 'needs' || t.options?.length) return 'needs';
+  const held = heldWhy(t, opts.now);
+  if (held === 'watch') return 'watched';
+  if (held === 'acknowledged') return 'acknowledged';
+  if (held === 'letter' || held === 'ask' || held === 'choice' || x?.askedIn) return 'decision';
+  if (held || t.messages.some((m) => uncheckedJoin(m, opts.now))) return 'unanswered';
+  const linked = (t.tasks ?? []).filter((id) => id !== file.taskId);
+  if (opts.tasks && linked.some((id) => { const k = opts.tasks!.get(id); return k?.phase !== 'COMPLETE' || k.user_status?.state === 'needs'; })) return 'running';
+  return null;
+}
+
 /** Whether `t` settles now, and if not the first condition that keeps it. Pure. */
 export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts): SettleVerdict {
   const stay = (why: SettleStay): SettleVerdict => ({ closes: false, why });
@@ -116,12 +145,8 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   // 1. Nothing unanswered or running; 2. no decision.
   if (t.state === 'needs' || t.options?.length) return stay('needs');
   if (t.state !== 'answered') return stay('not_answered');
-  const held = heldWhy(t, opts.now);
-  if (held === 'watch') return stay('watched');
-  if (held === 'acknowledged') return stay('acknowledged');
-  if (held === 'letter' || held === 'ask' || held === 'choice') return stay('decision');
-  if (held || t.messages.some((m) => uncheckedJoin(m, opts.now))) return stay('unanswered');
-  if (opts.tasks && (t.tasks ?? []).some((id) => id !== file.taskId && opts.tasks!.get(id)?.phase !== 'COMPLETE')) return stay('running');
+  const waits = waitsOnHim(t, file, opts);
+  if (waits) return stay(waits);
   // 2. Nothing asks him.
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
   if (asksHimNow(t.reply) || (newest && (asksHimNow(newest.text) || endsAsking(newest.text)))) return stay('asks');
@@ -168,11 +193,12 @@ export function settledThread(t: OrgThread, seenAt: string, at: string, why: Thr
  * nothing: closed, "Done, a day passed". One he watches or snoozed, or one that holds anything of
  * his (thread-ended.ts heldWhy), stays. Pure.
  */
-export function doneDayFile(file: ThreadsFile, now: number): { file: ThreadsFile; closed: string[] } {
+export function doneDayFile(file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): { file: ThreadsFile; closed: string[] } {
+  const now = opts.now;
   const at = new Date(now).toISOString();
   const closed: string[] = [];
   const threads = file.threads.map((t) => {
-    if (t.opener || t.movedTo || !doneDayPassed(t, now) || heldWhy(t, now)) return t;
+    if (t.opener || t.movedTo || !doneDayPassed(t, now) || waitsOnHim(t, file, opts)) return t;
     closed.push(t.id);
     return settledThread(t, at, at, 'day');
   });

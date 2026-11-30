@@ -1309,7 +1309,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
     const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}) }) })).catch(() => undefined);
     // Then its threads with nothing left for him close, once those lines are written (org/thread-settle-run.ts).
-    void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.late ? p.timestamp : undefined)).catch(() => {});
+    // The turn's own end time (`timestamp`), so a message he sends while this runs belongs to the next turn.
+    void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.timestamp)).catch(() => {});
     // Its status words now, not after the quiet window (sessions/status-question.ts).
     if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId, undefined, ended?.turn).catch(() => false);
 

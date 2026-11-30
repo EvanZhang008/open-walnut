@@ -6,7 +6,8 @@
  * case, the close it writes and the node's own close it lets through.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
@@ -125,13 +126,15 @@ describe('a thread with nothing left for him closes', () => {
     expect(stays(f)).toBe('node_opened')
   })
 
-  it('the close is the ordinary one: his next word on it opens a new thread that follows it', () => {
+  it('the close is the ordinary one, and his next word on it opens it again (2026-11-30 review: a new thread beside it split his subject)', () => {
     const f = asked()
     const closed = settledThread(f.file.threads.find((x) => x.id === f.id)!, at(10), at(20))
+    expect(closed.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.id ? closed : t)) }
     const again = fileMessage(file, { text: 'One more on compost?', via: 'follow-up', threadId: f.id, sid: SID, at: at(30) })
-    expect(again.created).toBe(true)
-    expect(again.thread.follows).toBe(f.id)
+    expect(again.created).toBe(false)
+    expect(again.thread.id).toBe(f.id)
+    expect(again.joined).toBe('reopened')
   })
 })
 
@@ -180,6 +183,47 @@ describe('a settled thread takes his words again', () => {
     }
     expect(settledByWalnut({ ...t, movedTo: { task: 'x', title: 'X', at: at(20), by: 'agent' } })).toBe(false)
     expect(settledByWalnut({ ...t, closed: undefined })).toBe(false)
+  })
+
+  // Wired where the thread is written: his message, a join, a node's news, a card line.
+  const settledFile = (): { file: ThreadsFile; id: string; next: string } => {
+    const f = asked()
+    const r = settleFile(f.file, { now: NOW, except: new Set([f.next!]) })
+    expect(r.closed).toEqual([f.id])
+    return { file: r.file, id: f.id, next: f.next! }
+  }
+  const his = (f: ThreadsFile, id: string): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, closed: { how: 'acked' as const, at: at(20), by: 'human' } } : t)) })
+
+  it('his message in it (a Follow up) opens it again, the node\'s turn; one he closed himself long ago does not', () => {
+    const { file, id } = settledFile()
+    const r = fileMessage(file, { text: 'And when should it be turned?', via: 'follow-up', sid: SID, at: at(200), threadId: id })
+    expect(r.created).toBe(false)
+    expect(r.thread.id).toBe(id)
+    expect(r.thread.closed).toBeUndefined()
+    expect(r.thread.state).toBe('working')
+    const mine = fileMessage(his(file, id), { text: 'And when should it be turned?', via: 'follow-up', sid: SID, at: at(200), threadId: id })
+    expect(mine.created).toBe(true)
+  })
+
+  it('a join of its subject opens it again; a thread he closed still refuses it', () => {
+    const { file, id, next } = settledFile()
+    const r = mergeThreads(file, next, id, `task:${TASK}`, at(30))
+    expect(r.thread.id).toBe(id)
+    expect(r.thread.closed).toBeUndefined()
+    expect(() => mergeThreads(his(file, id), next, id, `task:${TASK}`, at(30))).toThrow(ThreadError)
+  })
+
+  it('a node\'s news on it (thread_update, a card line) opens it again; the same words, a done line, or a thread he closed do not', () => {
+    const { file, id } = settledFile()
+    const news = updateThread(file, id, { reply: 'Turn the compost every two weeks.' }, `task:${TASK}`, at(30))
+    expect(news.thread.closed).toBeUndefined()
+    const t = file.threads.find((x) => x.id === id)!
+    expect(patchForLine(t, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never)).toMatchObject({ reopen: true, reply: 'Turn the compost every two weeks.' })
+    expect(patchForLine(t, { id, state: 'answered', progress: t.reply } as never)).toBeNull()
+    expect(patchForLine(t, { id, state: 'done', progress: 'All done.' } as never)).toBeNull()
+    const mine = his(file, id).threads.find((x) => x.id === id)!
+    expect(patchForLine(mine, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never)).toBeNull()
+    expect(() => updateThread(his(file, id), id, { reopen: true }, `task:${TASK}`, at(30))).toThrow(ThreadError)
   })
 })
 

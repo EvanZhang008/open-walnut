@@ -54,7 +54,7 @@ import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardView, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
-import { threadCounts, threadStateOf, threadsForHim } from '../../core/org/thread-groups.js'
+import { doneKind, doneKindCounts, threadCounts, threadStateOf, threadsForHim } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
@@ -256,7 +256,10 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const out = [
     ...threads.map((t) => ({
       ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax), shared),
-      shown: shownToHim(t, shared, now),
+      // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
+      // phone groups by state and has no Done group of its own) lists it out of his open cards too:
+      // its count and its list agree. The web draws it in its own group from the thread itself.
+      shown: shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)),
       counted: forHim.has(t),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the

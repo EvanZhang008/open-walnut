@@ -38,18 +38,25 @@ async function switches(settle: boolean): Promise<void> {
 
 const thread = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 
-/** He asks; the turn ends with `reply`; the status answer gives his thread `line` (done or answered). */
-async function asked(question: string, reply: string, line: 'done' | 'answered', summary: string): Promise<string> {
+/** The status answer's line for the listed thread whose title `question` starts with. */
+const lineFor = (prompt: string, question: string, line: string, summary: string): string => {
+  const i = listed(prompt).findIndex((t) => question.startsWith(t.slice(0, 20)))
+  return i < 0 ? '' : `\nFOR_USER_THREAD: t${i + 1} | ${line} | ${summary}`
+}
+
+/** He asks; the turn ends with `reply`; the status answer gives his thread `line` (done or answered), and `also` for other threads. */
+async function asked(question: string, reply: string, line: 'done' | 'answered', summary: string, also: Array<[string, string, string]> = []): Promise<string> {
   await say(question)
   const rows = await cliTakes()
   const id = filedUnder(rows[0])
-  flow.statusAnswer = (prompt) => {
-    const i = listed(prompt).findIndex((t) => question.startsWith(t.slice(0, 20)))
-    return `${WORKING}\nFOR_USER_THREAD: t${i + 1} | ${line} | ${summary}`
-  }
+  flow.statusAnswer = (prompt) => `${WORKING}${lineFor(prompt, question, line, summary)}${also.map(([q, l, w]) => lineFor(prompt, q, l, w)).join('')}`
   await questionAfter(await turnEnds(rows, reply))
   await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
   return id
+}
+
+async function patchAsNode(id: string, body: Record<string, unknown>): Promise<Response> {
+  return fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': flow.sid }, body: JSON.stringify(body) })
 }
 
 async function routeRead(): Promise<{ threads: Array<OrgThread & { counted?: boolean }>; shown_count: number }> {
@@ -91,4 +98,53 @@ describe('a done thread is its own kind', () => {
     // An answered thread never closes by the clock.
     expect((await thread(review)).closed).toBeUndefined()
   }, 90_000)
+
+  it('the server decides the kind by meaning: a done line with a proof stays answered; an answered line ends an earlier done', async () => {
+    await switches(true)
+    const proof = await asked('Did the pond pump get replaced?', 'Yes, replaced this morning.', 'done', 'Replaced; the receipt is at /tmp/garden/pump-receipt.pdf')
+    expect((await thread(proof)).doneAt).toBeUndefined()
+    const fence = await asked('Paint the fence, please.', 'Painted the fence green.', 'done', 'The fence is painted green.')
+    expect((await thread(fence)).doneAt).toBeTruthy()
+    // The next turn's status answer says answered for the fence, with the same words: the mark ends.
+    await asked('Are the bulbs in?', 'Yes, all forty.', 'answered', 'All forty bulbs are in.', [['Paint the fence, please.', 'answered', 'The fence is painted green.']])
+    await vi.waitFor(async () => { expect((await thread(fence)).doneAt).toBeUndefined() }, { timeout: 10_000 })
+    await runThreadRecheck(Date.now() + 25 * 3600_000)
+    expect((await thread(fence)).closed).toBeUndefined()
+  }, 120_000)
+
+  it('a thread Walnut closed by itself opens again for his Follow up, a join, or a node\'s news; one he closed himself stays closed', async () => {
+    await switches(true)
+    const hedge = await asked('Book the hedge trimming.', 'Booked for Tuesday.', 'done', 'The hedge is booked for Tuesday.')
+    const rake = await asked('Buy a new leaf rake.', 'Bought one.', 'done', 'A new leaf rake is in the shed.')
+    const mulch = await asked('Order the bark mulch.', 'Ordered two bags.', 'done', 'Two bags of bark mulch are ordered.')
+    await runThreadRecheck(Date.now() + 25 * 3600_000)
+    // Closed by Walnut: by the day, or already as answered in the chat (he wrote again since).
+    for (const id of [hedge, rake, mulch]) await vi.waitFor(async () => { expect(['day', 'chat']).toContain((await thread(id)).closed?.settled) }, { timeout: 10_000 })
+
+    // His Follow up on it (the send route, naming the thread): the same thread, open, the node's turn.
+    await say('Can it be Monday instead?', hedge)
+    const rows = await cliTakes()
+    expect(filedUnder(rows[0])).toBe(hedge)
+    expect((await thread(hedge)).closed).toBeUndefined()
+    await turnEnds(rows, 'Moved to Monday.')
+
+    // A node's news on it (thread_update through the route): open again.
+    const news = await patchAsNode(rake, { reply: 'The rake came with a spare head.' })
+    expect(news.status, await news.clone().text()).toBe(200)
+    expect((await thread(rake)).closed).toBeUndefined()
+
+    // A join of its subject: open again, holding both.
+    const extra = await asked('Is the mulch dry enough to spread?', 'Not yet.', 'answered', 'Still damp.')
+    const join = await patchAsNode(extra, { merge_into: mulch })
+    expect(join.status, await join.clone().text()).toBe(200)
+    const joined = await thread(mulch)
+    expect(joined.closed).toBeUndefined()
+    expect(joined.messages.map((m) => m.text)).toContain('Is the mulch dry enough to spread?')
+
+    // One he closed himself: a node's news does not open it.
+    const own = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${rake}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
+    expect(own.status, await own.clone().text()).toBe(200)
+    await patchAsNode(rake, { reply: 'The spare head fits the old rake too.' })
+    expect((await thread(rake)).closed).toMatchObject({ by: 'human' })
+  }, 150_000)
 })

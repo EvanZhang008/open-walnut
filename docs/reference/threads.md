@@ -79,7 +79,7 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
-`brief_off`, `threads_each_question`, `threads_seen_check`, `threads_close_settled` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
+`brief_off`, `threads_each_question`, `threads_seen_check` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
 
 The Threads plan of 2026-11-25, five parts, each its own switch that "Every experiment on" never
 turns on (`ownSwitchOnly`), so each is measured alone: `threads_reply_tag` (the chat reply carries
@@ -88,7 +88,8 @@ related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_remin
 and then in place of the question after every turn), `threads_audit` (a small model reads the open
 threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
 check merge a pair it read as one matter twice (below, under threads_audit). One more, measured
-alone the same way: `threads_done_has_result` (a Done card holds something for him; below), and
+alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
+`threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below).
@@ -513,13 +514,23 @@ Walnut, when all hold (`thread-settle.ts` `settleVerdict`):
 The close is the ordinary one: `acked` by `agent`, `closed.settled: "chat"` (an optional field an
 older release reads and keeps), its answers marked known in the same write, "Answered in the chat"
 on his closed row (`web/src/components/org/closed-reason.ts`). It runs under the node's lock, with
-no model call: at the end of the turn his next chat message started, once that reply's card lines
-are written (`thread-settle-run.ts` `settleAtTurnEnd`, from the turn-complete hook), leaving alone
+no model call: at the end of the turn his next chat message started, in the session's card-write
+chain after that reply's card lines are written and the thread his message opened is placed
+(`thread-settle-run.ts` `settleAtTurnEnd`, from the turn-complete hook; only his messages up to that
+turn's end count), leaving alone
 every thread that took a message or a join in that turn, so his follow-up lands on its thread
 before anything closes; and over every node at start and when the switch turns on (a node at a
-time, logged per node). A thread Walnut closed this way takes his words again: a session that joins
-a new message of his to its subject reopens it (`settledByWalnut`, `reopenSettled`: its close goes,
-its messages and known marks stay); one he closed or acknowledged, or one dropped, stays closed. A node's own close (`close: acked`, a done line) of a thread
+time, logged per node). It is its own switch (`ownSwitchOnly`): "Every experiment on" does not
+turn it on. What still waits on him is one check, `waitsOnHim`, which every close Walnut makes by
+itself asks (the settled rule and a done thread's day; the ratchet fails on a new one that skips it):
+a watch or snooze, Acknowledged, a decision (a letter, an ask, a Board choice, one asked in a task,
+read from the node's view), a word or reply of his, or a task it lists that still runs or asks him.
+A thread Walnut closed by itself takes his words again (`settledByWalnut`, `reopenSettled`: its
+close goes, its messages and known marks stay): his message in it (a Follow up, `fileMessage`), a
+join of its subject (`mergeThreads`; for a day it is one of the join's candidates,
+`thread-for-now.ts` `joinCandidates`), or a node's news on it (a `thread_update` or a card line with
+a new state or new words) opens it again; one he closed or acknowledged, or one dropped, stays
+closed. A node's own close (`close: acked`, a done line) of a thread
 that meets all four is no longer refused for want of his reaction (`closeSettles` in
 `threads-model.ts` `updateThread`); every other close is checked as before. Tests:
 `tests/core/org/thread-settle.test.ts`, `tests/core/org/thread-settle-ratchet.test.ts` (every path
@@ -531,21 +542,31 @@ or verify the result, the other only tells him it is finished, matters less, bel
 folded by default, and should be acknowledged by itself after about a day;
 `src/core/org/thread-done-kind.ts`). The node's line names which: `answered` (the result is in and
 he has something to read or verify) and `done` (finished, nothing for him to look at). A `done`
-line on his own request records `doneAt` on the thread, which stays answered on disk (no new state
+line on his own request records `doneAt` on the thread only when nothing says otherwise: the Done
+check (`done-has-result.ts`, its verdict kept per line, `doneReadKind`) did not read a result or a
+question for him in its words, and the words (or the chat answer his card shows) hold no proof to
+open and ask him to check nothing (`doneHoldsResult`); otherwise it is written as answered. Any
+other line or op state on it, or new words, ends the mark (`line_done: false`). The thread stays
+answered on disk (no new state
 an older release would not know; it keeps the field unread). Such a thread, while nothing came to
 it since, is the finished kind: its own group (`finished` in `thread-groups.ts`), never in
 `FOR_HIM_GROUPS`, so no count, badge or Needs you anywhere holds it; and it closes a day after its
 newest answer (`DONE_DAY_MS`, `thread-settle.ts` `doneDayFile`), checked on the overdue reminder's
 pass (`thread-recheck.ts`, `thread-settle-run.ts` `closeDoneDays`), as `closed.settled: "day"`,
 "Done, a day passed" on its row. His message in it, or a newer answer, makes it the ordinary kind
-again and its day counts from that answer. An `answered` thread never closes by a clock. All of
-that is this switch. How it looks is a second switch of its own, `threads_done_group`
+again and its day counts from that answer. An `answered` thread never closes by a clock. With the
+switch on, every text that tells a node what its line's states mean says the two kinds in one clause
+(`withDoneKinds`: the status question's line rules, the kept and card-line Threads rules); off,
+each is byte for byte as before (`tests/core/org/thread-done-words-guard.test.ts`). All of that is
+this switch. How it looks is a second switch of its own, `threads_done_group`
 (`ownSwitchOnly`, like `threads_auto_merge`): on, the finished threads are drawn in a Done group
 folded by default above Closed (its fold kept with `usePageView`, `org` `threads.showDone`), and
 the group the answered ones keep reads "To review"; off, the finished threads are drawn inside Done
-with the answered ones, the list as it looks today (`drawnGroups`). The phone groups by the
-`/api/v1` state, so it draws a finished thread in Done with the answered ones; its counts come from
-the route's `shown_count`, which leaves it out. Tests:
+with the answered ones, the list as it looks today (`drawnGroups`). On a done card
+Acknowledge is the quiet (secondary) button: nothing there is required of him. The phone groups by
+the `/api/v1` state and lists his open cards by the route's `shown`; with the switch on the route
+sends a finished thread `shown: false` (`counted` false too), so the phone's header count and its
+list agree: the thread is in its folded Waiting section there, never counted. Tests:
 `tests/core/org/thread-done-kind.test.ts`, `tests/e2e/thread-done-kind.test.ts`,
 `tests/e2e/browser/thread-done-group.spec.ts`.
 

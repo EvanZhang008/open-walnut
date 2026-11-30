@@ -121,9 +121,24 @@ export const DONE_SAYS: Record<DoneKind, string> = {
   unsure: 'may hold nothing new',
 };
 
-/** Line texts read already (task, thread, summary): one is read once, so the node's next word stands. */
-const readOnce = new Set<string>();
+/**
+ * Line texts read already (task, thread, summary), with what the read said: one is read once, so the
+ * node's next word stands, and a done line it read as a result is written as the answered kind
+ * (thread-done-kind.ts; status-threads.ts patchForLine reads it with doneReadKind).
+ */
+const readOnce = new Map<string, DoneKind | 'none'>();
 const READ_ONCE_MAX = 2_000;
+const readKey = (taskId: string, threadId: string, summary: string): string => `${taskId}:${threadId}:${crypto.createHash('sha1').update(summary.trim()).digest('hex').slice(0, 16)}`;
+/** What the Done check read this line's summary as (`none`: no answer), or undefined when it was not read. */
+export function doneReadKind(taskId: string, threadId: string, summary: string | undefined): DoneKind | 'none' | undefined {
+  return summary?.trim() ? readOnce.get(readKey(taskId, threadId, summary)) : undefined;
+}
+/** Keep what the read said of one line's summary (bounded, oldest first out). */
+export function rememberDoneRead(taskId: string, threadId: string, summary: string, kind: DoneKind | 'none'): void {
+  readOnce.delete(readKey(taskId, threadId, summary));
+  readOnce.set(readKey(taskId, threadId, summary), kind);
+  while (readOnce.size > READ_ONCE_MAX) readOnce.delete(readOnce.keys().next().value as string);
+}
 /** Tests only. */
 export function resetDoneReads(): void { readOnce.clear(); }
 
@@ -142,22 +157,23 @@ export async function doneLinesToAsk(taskId: string, threads: readonly ThreadLik
     if (!(await doneHasResultOn())) return out;
     const cards: DoneCard[] = [];
     const keys = new Map<string, string>();
+    const summaries = new Map<string, string>();
     for (const c of lines) {
       const summary = c.summary?.trim();
       // A close on his words (done with words) is his ask: nothing to show him.
       if ((c.state !== 'answered' && c.state !== 'done') || c.merge || c.words || !summary) continue;
       const t = threads.find((x) => x.id === c.thread);
       if (!t || t.closed || t.movedTo || t.state === 'needs' || cards.some((x) => x.id === t.id)) continue;
-      const key = `${taskId}:${t.id}:${crypto.createHash('sha1').update(summary).digest('hex').slice(0, 16)}`;
+      const key = readKey(taskId, t.id, summary);
       if (readOnce.has(key)) continue;
       const his = [...t.messages].reverse().find((m) => m.via !== 'letter')?.text;
       cards.push({ id: t.id, title: t.title, summary, ...(his ? { his } : {}) });
       keys.set(t.id, key);
+      summaries.set(t.id, summary);
     }
     if (!cards.length) return out;
     const r = await judgeDoneCards(taskId, cards);
-    for (const k of keys.values()) readOnce.add(k);
-    while (readOnce.size > READ_ONCE_MAX) readOnce.delete(readOnce.values().next().value as string);
+    for (const id of keys.keys()) rememberDoneRead(taskId, id, summaries.get(id)!, r.verdicts?.get(id)?.kind ?? 'none');
     const kinds = cards.map((c) => r.verdicts?.get(c.id)?.kind ?? 'none');
     cards.forEach((c, i) => {
       const v = r.verdicts?.get(c.id);

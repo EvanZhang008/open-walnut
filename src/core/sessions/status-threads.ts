@@ -32,7 +32,9 @@ import type { OwnThreadOpen, OwnThreadWrite } from '../org/threads-store.js';
 import { exchangesOf, hasThreadNews } from '../org/thread-view.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settleNow } from '../org/thread-settle.js';
-import { doneKind } from '../org/thread-done-kind.js';
+import { doneHoldsResult, doneKind, withDoneKinds } from '../org/thread-done-kind.js';
+import { doneReadKind } from '../org/done-has-result.js';
+import { settledByWalnut } from '../org/thread-settle.js';
 import { lastUserAt, linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
@@ -193,7 +195,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     ...(said ? [said] : []),
     ...(remind ? [remind] : []),
     `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>${words}.`
-      + ` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`,
+      + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
   ];
   // A thread his own question opened is never offered for a merge (threads_each_question).
   if (refs.some((r) => r.untitled)) parts.push(`Each untitled thread gets a short title: FOR_USER_THREAD_TITLE: <ref> | <title>.${refs.length > 1 && refs.some((r) => r.untitled && !r.own) ? ` ${MERGE_UNTITLED_LINE}` : ''}`);
@@ -356,8 +358,41 @@ export function lineWords(t: Pick<OrgThread, 'messages'> | undefined, words: str
   return summaryPointsElsewhere(words) || summaryRepeatsHim(words, (t?.messages ?? []).map((m) => m.text)) ? undefined : words;
 }
 
-/** The write one line makes on its thread, or null for none. Pure. */
-export function patchForLine(t: OrgThread, line: StatusThreadLine): ThreadPatch | null {
+/**
+ * The write one line makes on its thread, or null for none. A thread the node had said done on
+ * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
+ * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
+ * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
+ */
+export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
+  // A thread Walnut closed by itself (org/thread-settle.ts) opens again for a line with news on it:
+  // a new state or new words. A done line, or the same again, leaves it closed.
+  if (settledByWalnut(t)) {
+    if (line.state === 'done') return null;
+    const { closed: _c, ...open } = t;
+    const p = patchForLine(open, line, taskId);
+    const news = !!p && ((p.state !== undefined && p.state !== t.state) || (p.reply !== undefined && p.reply !== t.reply));
+    return news ? { ...p, reopen: true } : null;
+  }
+  const patch = linePatch(t, line, taskId);
+  if (!t.doneAt || t.closed || line.state === 'done' || patch?.close) return patch;
+  return { ...(patch ?? {}), line_done: false };
+}
+
+/**
+ * A done line on his request is the finished kind (nothing for him to look at) only when nothing
+ * says otherwise: the Done check did not read a result or a question for him in its words, and the
+ * words (or, with none, the chat answer his card shows) hold no proof to open and ask him to check
+ * nothing. Otherwise it is written as answered, as before. Pure but for the check's read.
+ */
+function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined): boolean {
+  const read = taskId && reply ? doneReadKind(taskId, t.id, reply) : undefined;
+  if (read === 'result' || read === 'asks') return false;
+  const shown = reply ?? t.reply ?? [...t.messages].reverse().find((m) => m.answer)?.answer?.text;
+  return !doneHoldsResult(shown);
+}
+
+function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
   // A thread waiting on him stays his until he answers or the task settles it with thread_update:
   // no line moves it, whatever it says (it may have moved into needs since the question was asked).
   if (t.closed || t.state === 'needs') return null;
@@ -374,9 +409,12 @@ export function patchForLine(t: OrgThread, line: StatusThreadLine): ThreadPatch 
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return { close: 'dropped', ...(reply ? { reply } : {}) };
     // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts).
-    const done = settleNow() && !doneKind(t) ? { line_done: true as const } : {};
-    if (same(t, 'answered', reply)) return Object.keys(done).length ? done : null;
-    return { state: 'answered', ...(reply ? { reply } : {}), ...done };
+    // A done that holds something for him is answered, and ends an earlier done mark.
+    const kind = settleNow() && doneNothingToSee(t, reply, taskId);
+    const mark = kind ? { line_done: true } : t.doneAt ? { line_done: false } : {};
+    // The same words again: an unchanged done keeps its clock (the day counts from its newest answer).
+    if (same(t, 'answered', reply)) return kind && doneKind(t) ? null : Object.keys(mark).length ? mark : null;
+    return { state: 'answered', ...(reply ? { reply } : {}), ...mark };
   }
   let state = TARGET[line.state];
   // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not
@@ -453,9 +491,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const found = file.threads.find((x) => x.id === line.id);
     const t = found && !movedSince(found, line.upTo) ? found : undefined;
     if (t && asksHimNow(line.progress)) { asked.push(t.id); continue; }
-    const own = t && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
+    const own = t && !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = lineWords(t, line.progress);
-    const patch = own ? { close: 'acked' as const, ...(words ? { reply: words } : {}) } : t ? patchForLine(t, line) : null;
+    const patch = own ? { close: 'acked' as const, ...(words ? { reply: words } : {}) } : t ? patchForLine(t, line, file.taskId) : null;
     if (t && !patch && ackHoldsResult(t)) held.push(t.id);
     if (!t || !patch) continue;
     // A close its thread refuses (he pinned it, he wrote in it and has not reacted): answered, with

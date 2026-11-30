@@ -42,6 +42,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
+import { settledByWalnut } from './thread-settle.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import type { ReplyTurn } from './thread-question.js';
@@ -180,7 +181,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const why = notOpenReason(file, c.thread);
     const t = file.threads.find((x) => x.id === c.thread);
     if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo)); continue; }
-    if (!openNotWaiting(t)) {
+    // One Walnut closed by itself is read as open: its line reopens it when it brings news (status-threads.ts patchForLine).
+    if (!openNotWaiting(settledByWalnut(t) ? { ...t, closed: undefined } : t)) {
       // A line that says its decision is over is named; working or waiting changes nothing he sees.
       if (endsDecision(c.state)) refused.push(refusal.waits(c.thread));
       continue;

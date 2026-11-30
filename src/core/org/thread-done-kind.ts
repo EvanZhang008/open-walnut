@@ -45,6 +45,37 @@ export function newestAnswerOf(t: DoneShape): string {
   return [t.doneAt, t.replyAt, ...t.messages.map((m) => m.answer?.at)].filter((x): x is string => !!x).sort().pop() ?? '';
 }
 
+/**
+ * What a node is told the two words mean, with threads_close_settled on: each text that names the
+ * line's states to a node says it in this one clause (withDoneKinds). Off, every text is as before.
+ */
+export const DONE_KINDS_CLAUSE = { answered: 'the result is in and he has something to read or verify', done: 'finished and nothing for him to look at' } as const;
+/** Each older definition of the two words a node reads, and what it says with the switch on. */
+const DONE_DEFINITIONS: ReadonlyArray<readonly [string, string]> = [
+  ['answered: the result he asked for is in (shown to him); done: finished, or nothing left for him', `answered: ${DONE_KINDS_CLAUSE.answered} (shown to him); done: ${DONE_KINDS_CLAUSE.done}`],
+  ['answered: the result he asked for is in; done: finished', `answered: ${DONE_KINDS_CLAUSE.answered}; done: ${DONE_KINDS_CLAUSE.done}`],
+  ['answered (the result he asked for is in) or done (finished)', `answered (${DONE_KINDS_CLAUSE.answered}) or done (${DONE_KINDS_CLAUSE.done})`],
+];
+/** `text` with the two kinds said, when `on`; byte for byte the same when off. Pure. */
+export function withDoneKinds(text: string, on: boolean): string {
+  if (!on) return text;
+  let out = text;
+  for (const [was, now] of DONE_DEFINITIONS) out = out.split(was).join(now);
+  return out;
+}
+
+/** A link, or an absolute or home path (ask-card-context.ts PATH_OR_LINK): a proof he may open. */
+const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
+/** Words that ask him to look at or try the result (English, and Chinese as escapes). */
+const HIS_CHECK = /\b(?:check|verify|review|confirm|try|test|look at|take a look)\b|\u9a8c\u8bc1|\u68c0\u67e5|\u770b\u4e00\u4e0b|\u786e\u8ba4|\u8bd5\u4e00\u4e0b|\u5ba1\u6838|\u8fc7\u76ee/i;
+/**
+ * A done line's words that still hold something for him: a proof to open, or a request to check
+ * it. Such a line is the ordinary answered kind, whatever the word said. Pure.
+ */
+export function doneHoldsResult(text: string | undefined): boolean {
+  return !!text && (PROOF.test(text) || HIS_CHECK.test(text));
+}
+
 /** A done thread whose newest answer is DONE_DAY_MS old. Pure. */
 export function doneDayPassed(t: DoneShape, now: number): boolean {
   return doneKind(t) && now - Date.parse(newestAnswerOf(t)) >= DONE_DAY_MS;
