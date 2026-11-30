@@ -162,10 +162,9 @@ struct OrgThreadsView: View {
                         .accessibilityIdentifier("org.threads.opening")
                 }
             }
-            .refreshable {
-                await store.refresh()
-                await ApprovalCenter.shared.refresh()
-            }
+            // The store's refresh reads what its cards show from the sheet's center too, both
+            // out of the pull's task, so the pull ending cancels neither (OrgThreadsStore.refresh).
+            .refreshable { await store.refresh() }
             // The approvals its cards show (OrgThreadApprovals) as the server has them now.
             .task { await ApprovalCenter.shared.refresh() }
             .onScrollPhaseChange { _, phase in

@@ -71,8 +71,10 @@ final class OrgThreadsStore {
     init(taskId: String, threads: [OrgThread]? = nil, cache: OrgThreadsCache? = .shared,
          read: (() async throws -> OrgThreadsRead)? = nil,
          write: ((String, OrgThreadEdit) async throws -> Void)? = nil,
-         tasks: (@MainActor () -> TasksStore?)? = nil, signals: FeedSignals? = nil) {
+         tasks: (@MainActor () -> TasksStore?)? = nil, signals: FeedSignals? = nil,
+         askRead: (@MainActor () async -> Void)? = nil) {
         self.taskId = taskId
+        self.askRead = askRead ?? { await ApprovalCenter.shared.refresh() }
         self.signals = signals
         self.readThreads = threads
         self.threads = threads
@@ -90,6 +92,9 @@ final class OrgThreadsStore {
     @ObservationIgnored private let read: () async throws -> OrgThreadsRead
     @ObservationIgnored private let write: (String, OrgThreadEdit) async throws -> Void
     @ObservationIgnored private let tasksStore: @MainActor () -> TasksStore?
+    /// The waiting asks the page's cards show (OrgThreadApprovals, from ApprovalCenter): read
+    /// again on every refresh. A seam for WalnutTests.
+    @ObservationIgnored private let askRead: @MainActor () async -> Void
     /// nil: the app's feed (`FeedSignals.shared`).
     @ObservationIgnored private let signals: FeedSignals?
 
@@ -238,8 +243,12 @@ final class OrgThreadsStore {
 
     /// The native refresh task can be cancelled once the pull ends. Keep its bounded read and
     /// reconnect attempts alive; a newer load still supersedes them through the generation fence.
+    /// The asks the cards show are read beside it, in a task of their own for the same reason:
+    /// awaited inside the pull's task (6f4a4b0f4a), the pull ending cancelled that read.
     func refresh() async {
+        let asks = Task { await self.askRead() }
         await Task { await self.load() }.value
+        await asks.value
     }
 
     func load() async {

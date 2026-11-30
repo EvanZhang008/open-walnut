@@ -202,6 +202,7 @@ final class OrgThreadsStoreRulesTests: XCTestCase {
         let old = try thread("th-000001", title: "Old title")
         let fresh = try thread("th-000001", title: "Refreshed title")
         var reads = 0
+        var askReads: [Bool] = []
         let store = OrgThreadsStore(taskId: "node-pull", threads: [old], cache: nil, read: {
             reads += 1
             if reads == 1 {
@@ -209,11 +210,16 @@ final class OrgThreadsStoreRulesTests: XCTestCase {
             }
             try Task.checkCancellation()
             return OrgThreadsRead(threads: [fresh], shownCount: 1, closedCount: 0)
+        }, askRead: {
+            // The cards' asks are read on the same pull, and its end cancels that read neither.
+            await Task.yield()
+            askReads.append(Task.isCancelled)
         })
         let pull = Task { await store.refresh() }
         while reads == 0 { await Task.yield() }
         pull.cancel()
         await pull.value
+        XCTAssertEqual(askReads, [false], "the pull reads the cards' asks once, and its end does not cancel that read")
         XCTAssertEqual(reads, 2)
         XCTAssertEqual(store.threads?.first?.title, "Refreshed title")
         XCTAssertNil(store.error)
