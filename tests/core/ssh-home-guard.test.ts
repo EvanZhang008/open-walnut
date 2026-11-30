@@ -54,7 +54,7 @@ describe('~/.ssh is read through src/lib/ssh-home.ts', () => {
       'src/providers/ssh-credential-evidence.ts',
     ]) expect(readers, known).toContain(known)
     for (const user of ['src/core/ssh-config-scanner.ts', 'src/core/hosts/ssh-key-of.ts', 'src/core/hosts/host-credential-signal.ts',
-      'src/providers/ssh-credential-evidence.ts', 'src/web/routes/file-content.ts', 'src/web/routes/files.ts']) {
+      'src/providers/ssh-credential-evidence.ts', 'src/web/routes/file-content.ts', 'src/web/routes/secret-paths.ts']) {
       expect(files.find((f) => f.rel === user)?.text, user).toMatch(/lib\/ssh-home\.js/)
     }
   })
