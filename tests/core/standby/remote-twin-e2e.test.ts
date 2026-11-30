@@ -80,18 +80,21 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     expect(walk(t.home).filter(own)).toEqual(homeBefore.filter(own))
     const pointer = path.join(t.home, '.local', 'state', 'open-walnut', 'standby-watch.json')
     expect(fs.existsSync(pointer)).toBe(false)
-    // The leader turns the experiment on: once the copy holds that config, the real CLI's receive keeps the pointer.
+    // The leader turns the experiment on: the batch that carries that config in keeps the pointer as it is applied
+    // (receive.ts applyNow), and the next one keeps it.
     const config = (on: boolean) => { write(sb.home, 'config.yaml', `experimental:\n  switchable_leader: ${on}\n`) }
     config(true)
     await settle()
     expect((await batch(r)).ok).toBe(true)
-    expect(fs.existsSync(pointer)).toBe(false)
+    expect(JSON.parse(fs.readFileSync(pointer, 'utf8'))).toMatchObject({ v: 1, standbyDir: path.resolve(sb.target) })
     expect((await batch(r)).ok).toBe(true)
     expect(JSON.parse(fs.readFileSync(pointer, 'utf8'))).toMatchObject({ v: 1, standbyDir: path.resolve(sb.target) })
-    // Turned off again: the batch that carries it in, then the next receive removes the pointer.
+    // Turned off again: the batch that carries it in removes the pointer at once (the leader's last batch), not a
+    // batch later, and the next one keeps none.
     config(false)
     await settle()
     expect((await batch(r)).ok).toBe(true)
+    expect(fs.existsSync(pointer)).toBe(false)
     expect((await batch(r)).ok).toBe(true)
     expect(fs.existsSync(pointer)).toBe(false)
   }, 240_000)
