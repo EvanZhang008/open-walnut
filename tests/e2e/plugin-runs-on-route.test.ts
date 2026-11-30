@@ -14,6 +14,10 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import type { RunsOnView } from '../../src/core/plugins/runs-on-view.js'
+import { _setLeaderSendPermitForTest } from '../../src/core/plugins/backend-leader-sends.js'
+
+/** A write permission that counts every send: a placement needs one (review round 3, N2). */
+const COUNTING = { trial: false, runtime: { beginSend: async () => {}, reportSend: () => {}, sendStatus: () => 'free' as const } }
 
 let server: HttpServer
 let port: number
@@ -44,6 +48,7 @@ async function view(pluginId: string): Promise<RunsOnView> {
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  _setLeaderSendPermitForTest(async () => COUNTING)
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
   port = typeof addr === 'object' && addr ? addr.port : 0
@@ -52,6 +57,7 @@ beforeAll(async () => {
 }, 90_000)
 
 afterAll(async () => {
+  _setLeaderSendPermitForTest(null)
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
@@ -90,6 +96,24 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
         expect(put.status, `${pluginId} -> ${option.key || 'Automatic'}: ${JSON.stringify(put.data)}`).toBe(option.enabled ? 200 : 400)
         await writeConfig({ on: true })
       }
+    }
+  })
+
+  it('with no write permission the menu greys every machine for a plugin that sends, and the server refuses each of them the same way', async () => {
+    _setLeaderSendPermitForTest(async () => null)
+    try {
+      for (const pluginId of ['mail', 'mail-imap', 'calendar']) {
+        await writeConfig({ on: true })
+        const v = await view(pluginId)
+        for (const option of v.options.filter((o) => o.key)) {
+          expect(option.enabled, `${pluginId} -> ${option.key}`).toBe(false)
+          const put = await api('PUT', `/api/plugin-runtime/${pluginId}/jobs/run-on`, { runOn: option.key })
+          expect(put.status, `${pluginId} -> ${option.key}: ${JSON.stringify(put.data)}`).toBe(400)
+        }
+      }
+    } finally {
+      _setLeaderSendPermitForTest(async () => COUNTING)
+      await writeConfig({ on: true })
     }
   })
 

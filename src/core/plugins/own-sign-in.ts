@@ -22,7 +22,7 @@ export function ownSignInStep(pluginId: string, host: { label: string; os: strin
   switch (pluginId) {
     // Its events are the calendar accounts of that Mac itself (EventKit); a mail account's calendar rides the mail sign-in.
     case 'calendar':
-      return host.os === 'macos' ? { where: 'accounts', words: `Add the account in System Settings > Internet Accounts on ${host.label}, and turn on Calendars` } : null
+      return host.os === 'macos' ? { where: 'accounts', words: 'To add an account, open System Settings there and turn on Calendars for it' } : null
     // The accounts are added in the Mail app; the plugin's routes are forwarded to the machine that runs it, so the password lands there.
     case 'mail':
     case 'mail-imap':

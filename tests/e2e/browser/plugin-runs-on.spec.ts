@@ -288,7 +288,7 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   await shot(page, group, '1f-chosen-away')
   // Home Mac answers and runs it: the next read says so, and the receipt, now old news, goes.
   fake.view = STATES.chosen()
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Runs on Home Mac, as you chose. It stays there if Walnut moves.', { timeout: 20_000 })
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Runs on Home Mac, as you chose, and stays there if Walnut moves.', { timeout: 20_000 })
   await expect(said).toHaveCount(0)
   await shot(page, group, '1f-chosen')
 
@@ -664,19 +664,21 @@ test('a plugin the server refuses to place: the other machines are greyed with t
   await shot(page, page.getByTestId('plugin-machine-mail-imap'), '1d-imap')
 })
 
-test('Calendar on a machine that never led: the Runs on row and the Accounts row both say to sign in there', async ({ page }) => {
+test('Calendar on a machine that never led: the Runs on row says whose sign-in, the Accounts row says the step, and they never repeat each other', async ({ page }) => {
   await experiment(page, true)
   await fakeRunsOn(page, 'calendar', STATES.calendarOwn())
   await openApps(page)
   await openPluginDetail(page, 'calendar')
   await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac', { timeout: 30_000 })
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText('Sign in on Home Mac')
-  await expect(page.getByTestId('calendar-enabled-row')).toContainText('Sign in on Home Mac')
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText("Uses Home Mac's own sign-in.")
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).not.toContainText('System Settings')
+  await expect(page.getByTestId('calendar-enabled-row')).toContainText('To add an account, open System Settings there and turn on Calendars for it.')
+  await expect(page.getByTestId('calendar-enabled-row')).not.toContainText('own sign-in')
   await shot(page, page.getByTestId('plugin-machine-calendar'), '1c-own-row')
   await shot(page, page.getByTestId('plugin-core-sections-calendar'), '1c-own-accounts')
 })
 
-test('IMAP Mail picked on a machine that never led says to sign in there, and offers every fitting machine', async ({ page }) => {
+test('IMAP Mail picked on a machine that never led says where its accounts are added, and offers every fitting machine', async ({ page }) => {
   await experiment(page, true)
   await fakeRunsOn(page, 'mail-imap', STATES.imapOwn())
   await openApps(page)
@@ -685,7 +687,7 @@ test('IMAP Mail picked on a machine that never led says to sign in there, and of
   await expect(page.getByTestId('plugin-detail')).toHaveAttribute('data-plugin-id', 'mail-imap', { timeout: 30_000 })
   const key = page.getByTestId('plugin-runs-on-key-mail-imap')
   await expect(key).toHaveText('home-pc', { timeout: 30_000 })
-  await expect(page.getByTestId('plugin-runs-on-help-mail-imap')).toContainText('Sign in on home-pc')
+  await expect(page.getByTestId('plugin-runs-on-help-mail-imap')).toContainText('Add accounts in Mail > Add account: they are kept on home-pc only.')
   await key.click()
   for (const host of ['home-mac', 'home-pc']) await expect(page.getByTestId(`plugin-runs-on-key-mail-imap-option-${host}`)).not.toHaveAttribute('aria-disabled', 'true')
   await page.getByTestId('plugin-runs-on-key-mail-imap-menu').screenshot({ path: path.join(SHOTS, '1d-imap-own-menu-1512.png') })

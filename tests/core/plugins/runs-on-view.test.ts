@@ -121,7 +121,7 @@ describe('the Runs on row', () => {
     const v = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
     expect(v.state).toBe('chosen')
     expect(v.help.text).toBe('Runs on Home Mac, as you chose, and stays there if Walnut moves. Uses Home Mac\'s own sign-in.')
-    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'Add the account in System Settings > Internet Accounts on Home Mac, and turn on Calendars' })
+    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'To add an account, open System Settings there and turn on Calendars for it' })
     expect(v.signIn!.more).toBe('Calendar uses Home Mac\'s own sign-in: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in.')
     // The two areas never say the same sentence.
     expect(v.help.text).not.toContain(v.signIn!.words)
@@ -296,7 +296,8 @@ describe('the Runs on row', () => {
       const v = fell('code')
       expect(v.help).toEqual({ text: 'Runs here on cloud-box: its code is not on Home Mac. Install it there, or choose another machine.', tone: 'warning' })
       expect(v.retry).toBeUndefined()
-      expect(v.details).toContain('Acme Relay is installed here only. Install it on Home Mac, or choose another machine.')
+      // The line already says everything there is to say: no Details key for it.
+      expect(v.details).toBeNull()
       expect(v.away).toBeNull()
     })
 
@@ -336,7 +337,7 @@ describe('the Runs on row', () => {
       expect(own({ liveThere: false }).signIn).toBeUndefined()
       expect(own({ liveThere: false }).help.text).not.toContain('sign-in')
       const mac = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
-      expect(mac.signIn!.words).toBe('Add the account in System Settings > Internet Accounts on Home Mac, and turn on Calendars')
+      expect(mac.signIn!.words).toBe('To add an account, open System Settings there and turn on Calendars for it')
       // IMAP Mail: the Mail app, said once on the row (its page has no such area).
       const mail = runsOnView(input({ plugin: imap, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
       expect(mail.signIn).toBeUndefined()

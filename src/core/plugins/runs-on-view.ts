@@ -439,7 +439,6 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const kind = kindOf(fellBack)
       if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${fellBack.detail}.`)
       if (kind === 'silent') parts.push(`Walnut waits ${LEASE_WORDS} for a machine that does not answer, then runs ${name} here. Try again once ${fellLabel} is back.`)
-      if (kind === 'code') parts.push(`${name} is installed here only. Install it on ${fellLabel}, or choose another machine.`)
     }
     if (placesBackend && placedElsewhere && !fellBack) {
       const there = labelOf(placedElsewhere)

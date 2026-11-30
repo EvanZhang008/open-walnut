@@ -20,7 +20,7 @@ import { codeMissingRefusal, placementReceipt } from '../../../src/core/plugins/
 test.setTimeout(180_000)
 test.use({ viewport: { width: 1512, height: 920 }, colorScheme: 'light' })
 
-const SHOTS = process.env.WALNUT_SHOTS_DIR ?? path.join(process.env.WALNUT_TASK_DIR ?? 'test-results', 'runson', 'shots-r2')
+const SHOTS = process.env.WALNUT_SHOTS_DIR ?? path.join(process.env.WALNUT_TASK_DIR ?? 'test-results', 'runson', 'shots-r3')
 fs.mkdirSync(SHOTS, { recursive: true })
 
 const PHONE = { width: 390, height: 844 }
@@ -50,13 +50,16 @@ const STATES = {
   /** 2: home-pc had not said yet, so the pick is offered and the server refuses it. */
   unknown: () => viewOf(),
   /** 3: picked on home-pc, which holds no code for it: it runs here, and says why. */
-  fellBackCode: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', why: 'Its code is not on home-pc' } }),
+  fellBackCode: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', kind: 'code', why: 'Its code is not on home-pc' } }),
   /** 3: picked on home-pc, whose replica could not load it. */
-  fellBackLoad: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', why: 'home-pc could not load it: the manifest is not valid' } }),
+  fellBackLoad: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', kind: 'load', why: 'home-pc could not load it: the manifest is not valid', detail: 'the manifest is not valid' } }),
   /** 3: picked on home-pc, which stopped answering for the lease. */
-  fellBackLease: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', why: 'home-pc did not answer for 2 minutes' } }),
-  /** 4: picked on home-pc; it stops here first and starts there once that is confirmed. */
-  waiting: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false }),
+  fellBackLease: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', kind: 'silent', why: 'home-pc did not answer for 2 minutes' } }),
+  /** 4: picked on home-pc; it stops here first, then waits for the machine it ran on to confirm, then starts there. */
+  stopping: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, handover: { stage: 'stopping-here', waitingOn: [], silent: false } }),
+  confirming: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, handover: { stage: 'confirming', waitingOn: ['Home Mac'], silent: false } }),
+  confirmingSilent: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, handover: { stage: 'confirming', waitingOn: ['Home Mac'], silent: true } }),
+  starting: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false }),
   /** 5: IMAP Mail picked on a machine that never led. */
   imapOwn: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, liveThere: true, runsHereNow: false }),
   /** 5: Calendar on a machine that never led. */
@@ -150,60 +153,95 @@ test('2 a pick the server refuses because the code is not there: the receipt say
   await shots(page, () => group, '2-refused-pick-receipt')
 })
 
-test('3 it could not be run there, so it runs here, and the row says why', async ({ page }) => {
+test('3 it could not be run there, so it runs here: the row says what it does now, the key tries again, the reason is in Details', async ({ page }) => {
   await experiment(page, true)
   const fake = await fakeRunsOn(page, 'mail-imap', STATES.fellBackCode())
-  // Picking it again tries that machine once more; the receipt is the server's for a pick whose machine has not answered yet.
-  const again = placementReceipt('IMAP Mail', 'home-pc', { now: 'away', runsHere: false, own: true, strict: true })
+  // The key re-runs the handover; the receipt is the server's for a retry whose machine has not answered yet.
+  const again = placementReceipt('IMAP Mail', 'home-pc', { now: 'away', runsHere: true, own: true, strict: true, again: true })
   fake.onPut = () => ({ backend: again.words, backendMore: again.more })
   await openImap(page)
   const group = page.getByTestId('plugin-machine-mail-imap')
   const help = page.getByTestId('plugin-runs-on-help-mail-imap')
-  await expect(help).toHaveText('Set to run on home-pc, but it runs here: Its code is not on home-pc. Pick it again to try home-pc once more.')
+  // Its code is not on that machine: no retry key (trying again cannot help), the way out is in the line.
+  await expect(help).toHaveText('Runs here on cloud-box: its code is not on home-pc. Install it there, or choose another machine.')
+  await expect(page.getByTestId('plugin-runs-on-more-mail-imap')).toHaveCount(0)
+  await expect(page.getByTestId('plugin-runs-on-try-again-mail-imap')).toHaveCount(0)
   await shots(page, () => group, '3-runs-here-code-missing')
   fake.view = STATES.fellBackLoad()
   await openImap(page)
-  await expect(help).toContainText('home-pc could not load it: the manifest is not valid')
+  await expect(help).toHaveText('Runs here on cloud-box: home-pc could not load it.')
+  await expect(page.getByTestId('plugin-runs-on-try-again-mail-imap')).toHaveText('Try home-pc again')
+  await page.getByTestId('plugin-runs-on-more-mail-imap').click()
+  await expect(page.getByTestId('plugin-runs-on-details-mail-imap')).toContainText('home-pc said: the manifest is not valid.')
   await shots(page, () => group, '3-runs-here-could-not-load')
   fake.view = STATES.fellBackLease()
   await openImap(page)
-  await expect(help).toContainText('home-pc did not answer for 2 minutes')
+  await expect(help).toHaveText('Runs here on cloud-box: home-pc did not answer for 2 minutes.')
   await shots(page, () => group, '3-runs-here-lease', false)
-  // The receipt of a pick of that machine once it is placed again (the row is as before the pick; a pick of the machine
-  // already picked is no change, so this one comes from the unpicked row).
-  fake.view = STATES.unknown()
-  await openImap(page)
-  await page.getByTestId('plugin-runs-on-key-mail-imap').click()
-  await page.getByTestId('plugin-runs-on-key-mail-imap-option-home-pc').click()
+  // The receipt of the key, from the fallback state itself: the same pick again, said as a retry.
+  await page.getByTestId('plugin-runs-on-try-again-mail-imap').click()
+  await expect.poll(() => fake.puts).toEqual(['home-pc'])
   await expect(page.getByTestId('plugin-runs-on-said-mail-imap')).toHaveText(again.words)
-  await shots(page, () => group, '3-picked-again-receipt')
+  await expect(page.getByTestId('plugin-runs-on-said-mail-imap')).toContainText('Trying home-pc again.')
+  await page.mouse.move(0, 0)
+  await shots(page, () => group, '3-try-again-receipt')
 })
 
-test('4 the row while the plugin stops here first and waits for the other machine', async ({ page }) => {
+test('4 the row says which stage the handover is at, and that nothing is asked of the person', async ({ page }) => {
   await experiment(page, true)
-  await fakeRunsOn(page, 'mail-imap', STATES.waiting())
+  const fake = await fakeRunsOn(page, 'mail-imap', STATES.stopping())
   await openImap(page)
   const help = page.getByTestId('plugin-runs-on-help-mail-imap')
-  await expect(help).toHaveText('home-pc does not run it.')
+  await expect(help).toHaveText('Stopping here first. It starts on home-pc next: nothing to do.')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-stopping-here')
+  fake.view = STATES.confirming()
+  await openImap(page)
+  await expect(help).toHaveText('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do.')
+  await expect(help).not.toContainText('2 minutes')
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-waiting-for-the-machine')
+  fake.view = STATES.confirmingSilent()
+  await openImap(page)
+  await expect(help).toContainText('If Home Mac stays silent for about 2 minutes, it counts as stopped.')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-waiting-silent')
+  fake.view = STATES.starting()
+  await openImap(page)
+  await expect(help).toHaveText('Starting on home-pc.')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-starting')
 })
 
-test('5 on a machine that never led, the row and Accounts say to sign in there', async ({ page }) => {
+test('5 on a machine that never led, the row says whose sign-in, and the Accounts area or the Mail app line says the step, once', async ({ page }) => {
   await experiment(page, true)
   await fakeRunsOn(page, 'calendar', STATES.calendarOwn())
   await fakeRunsOn(page, 'mail-imap', STATES.imapOwn())
   await openApps(page)
   await openPluginDetail(page, 'calendar')
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText('Sign in on Home Mac')
-  await expect(page.getByTestId('calendar-enabled-row')).toContainText('Sign in on Home Mac')
-  await shots(page, () => page.getByTestId('plugin-machine-calendar'), '5-calendar-row-sign-in-on-the-machine')
-  await shots(page, () => page.getByTestId('plugin-core-sections-calendar'), '5-calendar-accounts-sign-in-on-the-machine')
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText("Uses Home Mac's own sign-in.")
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).not.toContainText('System Settings')
+  await expect(page.getByTestId('calendar-enabled-row')).toContainText('To add an account, open System Settings there and turn on Calendars for it.')
+  await shots(page, () => page.getByTestId('plugin-machine-calendar'), '5-calendar-row-own-sign-in')
+  await shots(page, () => page.getByTestId('plugin-core-sections-calendar'), '5-calendar-accounts-the-step')
   await page.getByTestId('plugin-detail-back').click()
   await openPluginDetail(page, 'mail')
   await page.getByTestId('plugin-part-open-mail-imap').click()
-  await expect(page.getByTestId('plugin-runs-on-help-mail-imap')).toContainText('Sign in on home-pc')
-  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '5-imap-row-sign-in-on-the-machine')
-  await shots(page, () => page.getByTestId('plugin-detail'), '5-imap-page-sign-in-on-the-machine')
+  const help = page.getByTestId('plugin-runs-on-help-mail-imap')
+  await expect(help).toContainText('Add accounts in Mail > Add account: they are kept on home-pc only.')
+  // A built-in plugin never says it stops on one machine before it starts on the other.
+  await expect(help).not.toContainText('before it starts')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '5-imap-row-mail-app')
+  await shots(page, () => page.getByTestId('plugin-detail'), '5-imap-page')
+})
+
+test('5b on a phone the Details key is the shared 44 px touch key', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'mail-imap', STATES.fellBackLoad())
+  await openImap(page)
+  await size(page, PHONE)
+  const more = page.getByTestId('plugin-runs-on-more-mail-imap')
+  await more.scrollIntoViewIfNeeded()
+  const box = (await more.boundingBox())!
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  await more.click()
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '5b-details-open-phone', true)
 })
 
 test('6 the menu of a built-in plugin with three machines: one picked, one that fits, one greyed for a missing need', async ({ page }) => {
