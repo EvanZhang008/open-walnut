@@ -69,6 +69,12 @@ describe('Threads only', () => {
     expect(notice).toContain('he set Threads only for it')
   })
 
+  it('Off from any other way (threads_on false alone) clears it too', async () => {
+    expect((await patch({ threads_on: true, threads_only: true })).status).toBe(200)
+    expect((await patch({ threads_on: false })).status).toBe(200)
+    expect((await getTask(taskId)).threads_only).toBeUndefined()
+  })
+
   it('Off clears it: the prompt says Threads are off, and On again is plain On', async () => {
     setThreadsModes(true)
     expect((await patch({ threads_on: false, threads_only: null })).status).toBe(200)

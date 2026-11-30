@@ -51,11 +51,22 @@ export function onlyOpenThread(sessionId: string): { id: string; needs: boolean 
   return open.get(sessionId) ?? null;
 }
 
-/** Words with no subject of their own ("ok", "thanks", "好的，就这么办"): a few words, no question. */
+/**
+ * Words with no subject of their own ("ok", "thanks", "好的，就这么办"): every piece of it, split at
+ * its punctuation, is a plain yes, no or thanks. Never a question, a / command or anything longer:
+ * Chinese has no spaces, so a word count would take a whole new ask for a remark (review, 2026-11-30).
+ */
+const ACKS = new Set([
+  'ok', 'okay', 'k', 'yes', 'yep', 'yeah', 'no', 'nope', 'sure', 'thanks', 'thank you', 'thx', 'ty', 'got it', 'sounds good',
+  'go ahead', 'do it', 'agreed', 'fine', 'great', 'perfect', 'ok thanks', 'okay thanks', 'yes please', 'no thanks',
+  '\u597d', '\u597d\u7684', '\u597d\u5427', '\u53ef\u4ee5', '\u884c', '\u55ef', '\u5bf9', '\u662f', '\u662f\u7684', '\u540c\u610f', '\u6536\u5230', '\u8c22\u8c22',
+  '\u4e0d\u7528', '\u4e0d\u8981', '\u4e0d\u884c', '\u5c31\u8fd9\u4e48\u529e', '\u5c31\u8fd9\u6837', '\u6ca1\u95ee\u9898', '\u53bb\u505a\u5427', '\u505a\u5427',
+])
 export function isShortRemark(text: string): boolean {
-  const t = text.trim();
-  if (!t || /[?？]/.test(t) || t.length > 40) return false;
-  return t.split(/\s+/).length <= 4;
+  const t = text.trim().toLowerCase();
+  if (!t || t.startsWith('/') || /[?\uff1f]/.test(t) || t.length > 40) return false;
+  const pieces = t.split(/[\s]*[,.!;:\u3002\uff0c\uff01\uff1b\u3001~]+[\s]*/).map((x) => x.trim()).filter(Boolean);
+  return pieces.length > 0 && pieces.every((x) => ACKS.has(x.replace(/\s+/g, ' ')));
 }
 
 /**

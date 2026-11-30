@@ -35,6 +35,11 @@ describe('the bottom box of Threads only', () => {
     expect(isShortRemark('ok thanks')).toBe(true)
     expect(isShortRemark('好的，就这么办')).toBe(true)
     expect(isShortRemark('ok?')).toBe(false)
+    // Chinese has no spaces: a new ask of a few characters is no remark (review 2026-11-30).
+    expect(isShortRemark('\u628a\u90e8\u7f72\u811a\u672c\u6539\u6210\u5148\u8dd1\u6d4b\u8bd5')).toBe(false)
+    expect(isShortRemark('Deploy the fix now')).toBe(false)
+    expect(isShortRemark('/compact')).toBe(false)
+    expect(isShortRemark('OK, thanks!')).toBe(true)
     expect(isShortRemark('Book a rental car with a child seat for the whole week')).toBe(false)
     expect(onlySendTarget('ok', { id: 'th-a', needs: true })).toBe('th-a')
     expect(onlySendTarget('ok', { id: 'th-a', needs: false })).toBeNull()

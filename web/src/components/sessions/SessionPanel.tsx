@@ -1903,17 +1903,27 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     ...(threadsOnly ? { only: { chatShown: onlyChatShown, onShowChat: () => showOnlyChat(!onlyChatShown) } } : {}),
   } : undefined;
   // The + menu's Threads row: picking keeps its flyout open, so he sees the page change under it.
+  // One pick at a time: a second while the first saves is dropped.
+  const modeSaving = useRef(false);
+  // On opens the Threads view beside the chat, as the ⋮ menu's row does, once the task reads On
+  // (a save outside the task list shows only with the task's next event); Off and Only close it
+  // (the effects that follow the task's switch).
+  const openThreadsOnOn = useRef(false);
   const pickThreadsMode = useLeanCallback(async (mode: ThreadsMode) => {
     const taskId = sessionTask?.id;
-    if (!taskId) return;
+    if (!taskId || modeSaving.current) return;
+    modeSaving.current = true;
     setThreadsSaving(true);
     const saved = await setTaskThreadsMode(taskId, mode, taskStore);
     setThreadsSaving(false);
-    if (!saved) return;
-    // On opens the Threads view beside the chat, as the ⋮ menu's row does; Off and Only close it
-    // (the effects that follow the task's switch do, once it reads so).
-    if (mode === 'on' && activeView !== 'threads') { threadsOpening.current = true; toggleView('threads'); }
-  }, [sessionTask?.id, taskStore, activeView, toggleView]);
+    modeSaving.current = false;
+    openThreadsOnOn.current = saved && mode === 'on';
+  }, [sessionTask?.id, taskStore]);
+  useEffect(() => {
+    if (!openThreadsOnOn.current || threadsMode !== 'on' || threadsSaving) return;
+    openThreadsOnOn.current = false;
+    if (activeView !== 'threads') toggleView('threads');
+  }, [threadsMode, threadsSaving, activeView, toggleView]);
   const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => (threadsChoice ? [{
     id: 'threads', label: 'Threads', icon: THREADS_ICON,
     valueLabel: threadsMode === 'off' ? 'Off' : threadsMode === 'on' ? 'On' : 'Only',
@@ -2715,15 +2725,27 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const handleInterruptSend = useMemo(() => withComments(handleInterruptSendRaw, ownCommentPage), [withComments, handleInterruptSendRaw, ownCommentPage]);
   // Threads only: the box files by subject as the chat's does, but a short remark while the open card
   // waits on his decision answers that card (threads-only-sends.ts); the bubble flies either way.
-  const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
-    const target = onlySendTarget(message, onlyOpenThread(sessionId));
+  const noteOnly = useLeanCallback((message: string, threadId: string | null) => {
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
       sessionId, text: message, at: Date.now(), known: new Set((taskThreads.threads ?? []).map((t) => t.id)),
-      from: box ? { left: box.left, top: box.top, width: box.width } : null, ...(target ? { threadId: target } : {}),
+      from: box ? { left: box.left, top: box.top, width: box.width } : null, ...(threadId ? { threadId } : {}),
     });
-    return target ? send(sessionId, message, images, { threadId: target, ...(origin ? { draftOrigin: origin } : {}) }) : handleComposerSend(message, images, origin);
-  }, [sessionId, taskThreads.threads, send, handleComposerSend]);
+  }, [sessionId, taskThreads.threads]);
+  const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
+    // Only a plain message goes to the card: quotes or comments waiting, or another engine picked for
+    // the next message, take the box's own send (withComments, the engine switch).
+    const plain = !ownPendingComments.length && !engineSwitch.pick && !threads.composerTarget;
+    const target = plain ? onlySendTarget(message, onlyOpenThread(sessionId)) : null;
+    noteOnly(message, target);
+    if (!target) return handleComposerSend(message, images, origin);
+    if (deniedPromptId) markDeniedByMessage(deniedPromptId);
+    return send(sessionId, message, images, { threadId: target, ...(origin ? { draftOrigin: origin } : {}) });
+  }, [sessionId, noteOnly, send, handleComposerSend, ownPendingComments.length, engineSwitch.pick, deniedPromptId, threads.composerTarget]);
+  const interruptFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
+    noteOnly(message, null);
+    return handleInterruptSend(message, images, origin);
+  }, [noteOnly, handleInterruptSend]);
   // A page left of the panel's own: the same rules into ITS question.
   const sideSend = useCallback((key: string, message: string, images?: ImageAttachment[], origin?: DraftOrigin) => (
     withComments((m, im, o) => sendFor(m, im, key, o), () => key)(message, images, origin)
@@ -4362,7 +4384,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             )}
         {threadsOnly && sessionTask && (
           <Suspense fallback={null}>
-            <ThreadsOnlyView task={sessionTask} sessionId={sessionId} threads={taskThreads} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
+            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} threads={taskThreads} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
           </Suspense>
         )}
         <div className="session-panel-body" ref={bodyRef}>
@@ -4518,7 +4540,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
               <ComposerThreadPill target={threads.composerTarget} onOpen={openComposerTarget} onClear={clearComposerTarget} />
             ) : composerPill}
             onSend={threadsOnly ? sendFromOnly : handleComposerSend}
-            onInterruptSend={handleInterruptSend}
+            onInterruptSend={threadsOnly ? interruptFromOnly : handleInterruptSend}
             {...(reader.api && !reader.shown ? { onSendInSplit: sendInSplit } : {})}
             // Pending quotes and comments are a message by themselves.
             allowEmptySend={ownPendingComments.length > 0}

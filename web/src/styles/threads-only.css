@@ -104,6 +104,8 @@
    hidden until the ⋮ menu's Show chat. */
 .threads-only-view { padding-top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + 8px); }
 .session-panel-split.is-changed-open .threads-only-view { padding-top: 8px; }
+/* A notice in flow under the header (a host that cannot be reached) already clears it. */
+.session-panel:has(> .session-error-banner, > .session-action-panel) .threads-only-view { padding-top: 8px; }
 .session-panel-chat-col.is-threads-only:not(.is-only-chat) > .session-panel-body { display: none; }
 /* Show chat, wide: the column becomes a grid, the threads on the left and the chat's record on the right. */
 .session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow) {

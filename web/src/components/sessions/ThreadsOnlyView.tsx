@@ -46,8 +46,9 @@ type Fold = 'hidden' | 'snoozed' | 'closed';
 
 /** What the open thread was asked: his own first words on it, or the post the task opened it with. */
 function askedOf(t: OrgThread): string {
-  const text = t.opener ? t.opener.text : (t.messages[0]?.text ?? '');
-  return text.trim();
+  const text = (t.opener ? t.opener.text : (t.messages[0]?.text ?? '')).trim();
+  // A thread still titled by his own words says them already.
+  return text.replace(/\s+/g, ' ') === t.title.replace(/\s+/g, ' ').trim() ? '' : text;
 }
 
 export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowChat, onNarrow }: {
@@ -109,10 +110,13 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   }, [mainIds, all, order]);
   // The open one: his pick, else the top one waiting on him, else the top row.
   const open = (picked ? byId.get(picked) : undefined) ?? main.find((t) => t.state === 'needs') ?? main[0] ?? null;
+  // A short remark answers the open card only while he sees it (the narrow list, or the chat in
+  // its place, shows no card): written only then (threads-only-sends.ts onlySendTarget).
+  const cardShown = !!open && (!narrow || (detail && !chatShown));
   useEffect(() => {
-    setOnlyOpenThread(sessionId, open ? { id: open.id, needs: open.state === 'needs' } : null);
+    setOnlyOpenThread(sessionId, cardShown && open ? { id: open.id, needs: open.state === 'needs' } : null);
     return () => setOnlyOpenThread(sessionId, null);
-  }, [sessionId, open?.id, open?.state]);
+  }, [sessionId, cardShown, open?.id, open?.state]);
   const pick = (id: string) => { setPicked(id); setDetail(true); };
 
   // A sent message flies into its thread's row (or the open card, or the narrow column's back key).
@@ -163,7 +167,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       flying.current.delete(id);
       void flyInto(bubble, target, land.fresh && target === row);
     }
-  });
+  }, [all, sends, main, narrow, detail, open?.id]);
 
   // A thread merged into another (the target lists it in `was`): its old row flies into that one.
   const rects = useRef(new Map<string, { rect: DOMRect; title: string }>());
@@ -184,8 +188,14 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       const id = el.dataset.threadRow!;
       if (ids.has(id)) rects.current.set(id, { rect: el.getBoundingClientRect(), title: el.textContent ?? '' });
     }
-  });
-  useEffect(() => () => { for (const b of flying.current.values()) b.remove(); }, []);
+  }, [all]);
+  // Gone (another session, Threads only turned off): its bubbles go, and their sends with them, so
+  // a view mounted again never flies the same message twice.
+  useEffect(() => () => {
+    for (const [id, b] of flying.current) { b.remove(); dropOnlySend(id); }
+    flying.current.clear();
+    landing.current.clear();
+  }, []);
 
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });

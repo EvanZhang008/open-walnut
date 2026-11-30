@@ -212,7 +212,10 @@ function dueFor(record: NoticeRecord, task: InstructionTask, ignoreTold?: boolea
   // other people were gone, a session may write a ticket in the user's language). Once per mark.
   const lastAt = gapClock(record, current, parsedPrompt);
   const restores = due.blocks.some((c) => c.restored);
-  if (!ignoreTold && !restores && lastAt && now - Date.parse(lastAt) < NOTICE_GAP_MS) return null;
+  // The user's own Threads switch (Off, On, Threads only: the task-threads block told whole in its
+  // new form) is told at once too: in Threads only he reads only the cards, never a long chat reply.
+  const switched = due.blocks.some((c) => c.whole && c.block.id.split('#')[0] === 'task-threads');
+  if (!ignoreTold && !restores && !switched && lastAt && now - Date.parse(lastAt) < NOTICE_GAP_MS) return null;
   return { due, views, texts };
 }
 

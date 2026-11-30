@@ -5109,6 +5109,8 @@ export async function updateTask(
   if (updates.threads_on !== undefined) { if (updates.threads_on === null) delete task.threads_on; else task.threads_on = updates.threads_on; }
   // Stored as presence-only (true or absent): false and null clear it.
   if (updates.threads_only !== undefined) { if (updates.threads_only) task.threads_only = true; else delete task.threads_only; }
+  // Off from anywhere (the ⋮ menu, his words, another client) clears Threads only: turned on again, it is On.
+  else if (updates.threads_on === false) delete task.threads_only;
   applyDirector(task, updates.director);
   // Track parent change for plugin notification (fired after writeStore)
   let parentChangeAction: (() => void) | undefined;
