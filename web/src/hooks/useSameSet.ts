@@ -20,17 +20,3 @@ export function useSameSet<S extends ReadonlySet<unknown>>(next: S): S {
   if (kept.current !== next && !sameMembers(kept.current, next)) kept.current = next;
   return kept.current;
 }
-
-/**
- * The value a render computed, or the one the last render returned when both have the same
- * `key`: for a value rebuilt on every draw whose meaning a short key states (a list of ids). A
- * memo'd callback or an effect keyed on it then runs only when the key changes. The composer's
- * controls row re-measured itself in a layout effect on every draw of its panel, because the
- * panel builds the controls array anew each time, and so forced, inside the send's commit, the
- * style and layout everything else in that commit needed (2026-11-29, ComposerControlsBar.tsx).
- */
-export function useSameByKey<T>(next: T, key: string): T {
-  const kept = useRef({ key, value: next });
-  if (kept.current.key !== key) kept.current = { key, value: next };
-  return kept.current.value;
-}
