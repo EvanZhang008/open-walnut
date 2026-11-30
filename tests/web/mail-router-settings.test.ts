@@ -135,9 +135,9 @@ describe('the folder picker', () => {
     expect(dialog).toMatch(/setSavedFolders\(sent\);\s*\n\s*await refreshRouterAreas\(\)\.catch\([^\n]*\n\s*\} else if \(patch\.filters\) \{\s*\n\s*await refreshRouterAreas\(\)\.catch\([^\n]*\n\s*\}\s*\n[^\n]*\n\s*form\.clear\(sentKey, sentText\)/)
     expect(dialog).toContain('role="dialog"')
     expect(dialog).toContain('aria-modal="true"')
-    // The Mail plugin's page draws it, gated on the plugin running.
+    // The Mail plugin's page draws it, gated on the plugin being on (here, or placed on another machine: PluginDetail.tsx userOn).
     expect(code(read('web/src/components/apps-page/core-plugin-panels.tsx'))).toMatch(/mail: \{ id: 'routers'[^}]*component: MailRouterSettings \}/)
-    expect(code(read('web/src/components/apps-page/PluginDetail.tsx'))).toMatch(/row\.installed && on && hasCorePluginPanel\(row\.id\)/)
+    expect(code(read('web/src/components/apps-page/PluginDetail.tsx'))).toMatch(/row\.installed && userOn && hasCorePluginPanel\(row\.id\)/)
   })
 })
 

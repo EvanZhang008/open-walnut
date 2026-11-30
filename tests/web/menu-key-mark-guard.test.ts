@@ -67,6 +67,11 @@ describe('a picker key shows MenuCaret and carries aria-haspopup', () => {
     expect(scanKeys('<button aria-haspopup="menu" onClick={f}>Snooze <MenuCaret /></button>').caretNoPopup).toEqual([])
     expect(scanKeys('<Chip aria-haspopup="menu" trailing={<MenuCaret />} onClick={f}>{label}</Chip>').caretNoPopup).toEqual([])
     expect(scanKeys('<button {...buttonProps}>{words} <MenuCaret /></button>').caretNoPopup).toEqual([])
+    // A shared key's own caret slot is its callers': each one asking for it is read as holding it.
+    expect(scanKeys('<button {...rest}><span>{children}</span>{caret && <MenuCaret />}</button>').caretNoPopup).toEqual([])
+    expect(scanKeys('<SettingsButton aria-haspopup="listbox" aria-expanded={open} caret onClick={f}>{label}</SettingsButton>')).toEqual({ caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [] })
+    expect(lines(scanKeys('<SettingsButton caret onClick={f}>\n{label}</SettingsButton>'), 'caretNoPopup')).toEqual([1])
+    expect(lines(scanKeys('<SettingsButton aria-haspopup="listbox" caret={false}>{label}</SettingsButton>'), 'popupNoCaret')).toEqual([1])
 
     // A list key that shows words holds the caret; an icon key, a count, a glyph, a row in a menu do not.
     expect(lines(scanKeys('<button aria-haspopup="menu" onClick={f}>What changed</button>'), 'popupNoCaret')).toEqual([1])

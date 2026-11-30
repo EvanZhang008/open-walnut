@@ -21,8 +21,7 @@ import { putRunsOn, signInHere, type RunsOnReceipt } from '@/api/plugin-runs-on'
 import { refreshPluginRunsOn, usePluginRunsOnRead } from '@/hooks/usePluginRunsOn';
 import { saveErrorMessage } from '@/components/settings/settings-pane-context';
 import { installHoverTip } from '@/components/common/hover-tip';
-
-const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+import { clockTime } from '@/utils/time';
 
 export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   pluginId: string;
@@ -65,7 +64,7 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
 
   // Every read so far failed: the row stays, says so and tries again (it is the way back to a machine).
   const failed = !view;
-  const staleLine = stale && readAt ? ` Could not check just now; as of ${timeOf(readAt)}.` : '';
+  const staleLine = stale && readAt ? ` Could not check just now; as of ${clockTime(readAt)}.` : '';
   const help = failed ? `Walnut could not read where ${pluginName} runs. It tries again.`
     : `${view.help.text}${jobsLine ? ` ${jobsLine}` : ''}${staleLine}`;
   return (

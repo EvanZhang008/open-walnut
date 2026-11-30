@@ -18,6 +18,10 @@
  *    that opens more (aria-haspopup: a flyout, a picker, a dialog) and shows words, without the one
  *    DisclosureChevron at its end (standard.md, Big menus 6; 2026-11-23: the task menu's Adopt and
  *    Release a worker rows opened their pickers with no mark).
+ *
+ * A shared key may draw the caret itself on its `caret` prop (SettingsButton: `{caret && <MenuCaret />}`,
+ * its own slot 4px after the label). That MenuCaret is the callers', so each `<SettingsButton caret>`
+ * is read as a key holding MenuCaret, and the shared key's own line is not.
  */
 import ts from 'typescript';
 
@@ -121,8 +125,21 @@ export function nodeWords(el: El | ts.JsxFragment): boolean {
   });
 }
 
+/** A key asking a shared key to draw its caret (`<SettingsButton caret>`, not `caret={false}`). */
+function asksCaret(el: El): boolean {
+  const v = attrText(attr(el, 'caret'));
+  return v !== undefined && v.trim() !== 'false';
+}
+
+/** The MenuCaret a shared key draws on its own `caret` prop (`{caret && <MenuCaret />}`). */
+function caretSlot(n: ts.Node): boolean {
+  const p = n.parent;
+  return !!p && ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && p.left.getText() === 'caret';
+}
+
 /** Whether a key's own body (and the props it hands its marks through) holds MenuCaret. */
 export function holdsCaret(el: El): boolean {
+  if (asksCaret(el)) return true;
   let found = false;
   const visit = (n: ts.Node) => {
     if (found) return;
@@ -253,12 +270,15 @@ export function scanKeys(text: string, fileName = 'x.tsx'): KeyFindings {
   const seen = new Set<El>();
   const visit = (n: ts.Node) => {
     if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
-      if (tagName(n) === 'MenuCaret') {
+      if (tagName(n) === 'MenuCaret' && caretSlot(n)) {
+        // The shared key's own slot: its callers that ask for it are read below.
+      } else if (tagName(n) === 'MenuCaret') {
         const key = keyAround(n);
         if (!key) out.caretNoPopup.push({ line: lineOf(sf, n), what: 'MenuCaret in no key' });
         else if (!hasPopup(key) && !seen.has(key)) { seen.add(key); out.caretNoPopup.push({ line: lineOf(sf, key), what: brief(key) }); }
       } else if (isKey(n) && !/^Disclosure/.test(tagName(n))) {
         const kind = popupKind(n);
+        if (asksCaret(n) && kind === undefined && !seen.has(n)) { seen.add(n); out.caretNoPopup.push({ line: lineOf(sf, n), what: brief(n) }); }
         if (kind !== undefined && menuRow(n) && nodeWords(n) && !rowMark(n) && !holdsCaret(n)) out.menuRowNoMark.push({ line: lineOf(sf, n), what: brief(n) });
         if (kind === undefined) {
           const fold = attr(n, 'aria-expanded') && rowMark(n);

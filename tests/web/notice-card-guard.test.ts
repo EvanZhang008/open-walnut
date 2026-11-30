@@ -48,6 +48,7 @@ const KNOWN: Record<string, string> = {
   'web/src/components/common/update-notice-snooze.ts': 'model: the update notice\'s snooze, no UI',
   'web/src/components/inbox/item-receipt-model.ts': 'model: an inbox letter\'s read receipt, no UI',
   'web/src/components/common/ClosableNotice.tsx': 'model: a session notice\'s close state (its ×), draws nothing of its own',
+  'web/src/components/settings/PluginSaveNotices.tsx': 'inline: a plugin save\'s words, one row at the end of its Settings group (SettingsNotice)',
   'web/src/components/sessions/ContextFullBanner.tsx': 'inline: a row inside a session\'s chat',
   'web/src/components/sessions/DraftFallbackNotice.tsx': 'inline: a row inside a draft session',
   'web/src/components/sessions/EngineFallbackBanner.tsx': 'inline: a row inside a session\'s chat',
