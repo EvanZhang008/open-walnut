@@ -8,7 +8,7 @@
  * already once per frame of DOM change at most) and when the box resizes. A
  * measure that moved nothing changes no state.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ThreadMark } from '@/utils/thread-mark-hit';
 import {
   anchorsSig, clampReviewWidth, isReviewWidth, REVIEW_CARD_W, reviewGutterOf, reviewMinBox, reviewRoomOf, reviewSidebarOn, type ReviewGutter,
@@ -130,7 +130,13 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   fitRef.current = fit;
 
   // Fullscreen is a class on the panel root: follow it.
-  useEffect(() => {
+  // This step, the box's width and the passages' first measure run before the paint, each
+  // as a layout effect: a state set there is drawn before the frame. As passive effects
+  // each was a render after a painted frame, so switching to Conversation Mode in full screen
+  // drew the text at the narrow width first and rewrapped it 150 to 175 ms later, when the
+  // column opened (2026-11-30, session-reading-place.spec.ts checks the first frame). They
+  // run when the view, full screen or the column's width change, never on a send.
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el || !conversationMode || !hasQuestions) return;
     const panel = el.closest('.session-panel') ?? el.parentElement;
@@ -143,7 +149,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // The box's width, while fullscreen only. Its visible height (inside the
   // header and composer padding) goes straight to a CSS variable for the bar,
   // never into state: a column drag must not re-render the timeline per frame.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el || !fullscreen) { setWide(false); return; }
     const read = () => {
@@ -163,7 +169,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     };
   }, [containerRef, fullscreen]);
   // A width picked here or in another panel: draw it, and see whether the box still fits.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el || !fullscreen) return;
     setWide(el.clientWidth >= reviewMinBox(want));
@@ -229,8 +235,9 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     measure();
   }, [measure]);
 
-  // Text rewraps on a resize and images load without a DOM change of the rows.
-  useEffect(() => {
+  // Text rewraps on a resize and images load without a DOM change of the rows. The first
+  // measure, when the column becomes available, is before the paint (see the fullscreen step).
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!available || !el) { sigRef.current = ''; setAnchors(NO_ANCHORS); return; }
     measure();

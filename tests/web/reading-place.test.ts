@@ -126,6 +126,30 @@ describe('one owner of the reading place', () => {
     expect(pin.indexOf('!routeShownRef.current || Date.now() - started > 15_000')).toBeLessThan(pin.indexOf('readingPlace.held.current'))
   })
 
+  it('a landing that holds the box follows a new width itself; the line anchor stands down meanwhile', () => {
+    // A view switch brings the box's new width a commit or more after the rows (Conversation
+    // Mode's review column). Whether a frame falls between depends on the rest of the commit:
+    // with one, useLineAnchor read a line off the landing and put that back on the resize,
+    // 7px off the reader's place (2026-11-30, session-reading-place.spec.ts). The place must
+    // not depend on how another component's renders fall.
+    const hook = read('components/sessions/useReadingPlace.ts')
+    const tick = hook.slice(hook.indexOf('const tick = () => {'), hook.indexOf('hold.current = { stop, follow };'))
+    const follow = hook.slice(hook.indexOf('const follow = () => {'), hook.indexOf('const tick = () => {'))
+    // A new width is put right where it is seen, never waited out for the line anchor.
+    expect(follow).toMatch(/if \(el\.clientWidth !== width\) \{ width = el\.clientWidth; settling\(\); \}\n\s*const drift = placeDrift\(el, place, boxId\);/)
+    expect(tick).toContain('follow();')
+    expect(tick).not.toMatch(/clientWidth !== width/)
+    // The box's ResizeObserver lets the hold follow at once (before paint), not only on its next frame.
+    expect(hook).toMatch(/const resized = useLeanCallback\(\(\): boolean => \{\n\s*if \(!hold\.current[^\n]*return false;\n\s*hold\.current\.follow\(\);\n\s*return true;/)
+    const anchor = read('components/sessions/useLineAnchor.ts')
+    const ro = anchor.slice(anchor.indexOf('const ro = new ResizeObserver(() => {'), anchor.indexOf('ro.observe(el);'))
+    const standDown = ro.indexOf('if (onResized?.()) { held = null; stopChase(); readSoon(); return; }')
+    expect(standDown, 'the resize asks the hold first').toBeGreaterThan(0)
+    expect(standDown).toBeLessThan(ro.indexOf('putBack('))
+    expect(ro.split('onResized?.(').length, 'the stand-down is the one call: a line put back never stops the hold').toBe(2)
+    expect(history).toContain('useLineAnchor({ containerRef, isAtBottom, shown: routeShown, selectionActive, onResized: readingPlace.resized });')
+  })
+
   it('the stack landing defers to a kept place', () => {
     expect(history).toMatch(/useThreadLanding\(\{[\s\S]*?placeAt: readingPlace\.placeAt, keepPlace: readingPlace\.keep, adoptPlace: readingPlace\.adopt, placeHeld: placeHeldFn/)
     const landing = read('hooks/useThreadLanding.ts')

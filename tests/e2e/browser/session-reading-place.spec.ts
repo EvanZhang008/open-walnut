@@ -156,6 +156,28 @@ async function kept(page: Page): Promise<string> {
   }, PLACE_SESSION)
 }
 
+/**
+ * Switch the view through the pill, and say what the first frame drawn in the new view held:
+ * the scroll box's review column (`data-review-sidebar`) and its width. Read in that frame's
+ * animation callback, before it paints: whatever it holds is on screen in that frame.
+ */
+async function switchViewFirstFrame(panel: Locator, view: 'stack' | 'linear'): Promise<{ review: string | null; width: number }> {
+  await rightBody(panel).evaluate((body, want) => {
+    const w = window as unknown as { pwFirstFrame?: { review: string | null; width: number } | null }
+    w.pwFirstFrame = null
+    const tick = () => {
+      const box = body.querySelector('.session-history')
+      if (box?.getAttribute('data-view-mode') === want) { w.pwFirstFrame = { review: box.getAttribute('data-review-sidebar'), width: box.clientWidth }; return }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, view)
+  await switchView(panel, view)
+  const read = () => panel.page().evaluate(() => (window as unknown as { pwFirstFrame?: { review: string | null; width: number } | null }).pwFirstFrame ?? null)
+  await expect.poll(read).not.toBeNull()
+  return (await read())!
+}
+
 async function expectPages(panel: Locator, pages: string[]): Promise<void> {
   await expect.poll(() => pagesOnScreen(panel), { timeout: 10_000 }).toEqual(pages)
 }
@@ -227,14 +249,21 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     const panel = await openSheet(page)
     await askedRow(page, rightBody(panel), T.Q2)
     const tree = await settledPlace(page, rightBody(panel))
-    await switchView(panel, 'linear')
+    // Conversation Mode in full screen opens the review column beside the text, and its first
+    // frame already has it: a frame drawn without it shows the text at the old width, rewrapped
+    // a moment later (2026-11-30: 150 to 175 ms of it, once nothing else in the switch's commit
+    // happened to render the column's state before the paint).
+    const into = await switchViewFirstFrame(panel, 'linear')
+    expect(into.review, 'Conversation Mode\'s first frame has the review column').toBe('open')
     expectSamePlace(await settledPlace(page, rightBody(panel)), tree, 'Main, into Conversation Mode')
     await wheel(page, rightBody(panel), -800)
     const conv = await settledPlace(page, rightBody(panel))
     await switchView(panel, 'stack')
     expectSamePlace(await settledPlace(page, rightBody(panel)), conv, 'Main, back in Tree Mode')
-    await switchView(panel, 'linear')
+    const again = await switchViewFirstFrame(panel, 'linear')
+    expect(again.review, 'Conversation Mode\'s first frame has the review column, the second time too').toBe('open')
     expectSamePlace(await settledPlace(page, rightBody(panel)), conv, 'Main, Conversation Mode again')
+    expect(again.width, 'the first frame is at the width the box keeps').toBe(await scrollBoxOf(rightBody(panel)).evaluate((el) => el.clientWidth))
   })
 
   test('a turn in the right page leaves Main where it is; Main at the bottom stays at the bottom', async ({ page }) => {

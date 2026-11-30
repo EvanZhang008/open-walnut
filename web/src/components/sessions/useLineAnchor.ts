@@ -7,7 +7,9 @@
  * each change of the rows (once a frame at most), never in a frame whose layout
  * already has the new size (the box's size is checked against the last one seen).
  * When the box's size changes, the ResizeObserver callback (after layout, before
- * paint) puts the anchored line back, so no frame shows the moved text. A box that
+ * paint) puts the anchored line back, so no frame shows the moved text.
+ * Not while a kept place's landing holds the box (useReadingPlace `resized`): the
+ * landing puts its own row back in the new size. A box that
  * follows the end goes to its end instead when its width changed (a rewrap); a
  * change of height alone stays with the follow paths that own it (SessionChatHistory
  * Path B-2). While it follows, no anchor is read at all (nothing would use it).
@@ -52,8 +54,10 @@ export interface UseLineAnchorArgs {
   shown: boolean;
   /** A text selection is open: no jump to the end under it. */
   selectionActive: () => boolean;
-  /** The box's size changed and its line was put back here (reading-place lets go of its hold). */
-  onResized?: () => void;
+  /** The box's size changed: true when a kept place that just landed holds the box and
+   *  put its row back (useReadingPlace `resized`); a line read off that landing is not
+   *  the reader's, so none is put back. */
+  onResized?: () => boolean;
 }
 
 export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): void {
@@ -157,6 +161,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       w = nw;
       h = nh;
       if (readRaf) { cancelAnimationFrame(readRaf); readRaf = 0; }
+      // A landing holds the box: it put its row back in the new size, and the line is read
+      // again once it settled. Whether a frame came between the landing and this resize (so a
+      // line was read off the landing) depends on how the commits fall, never on the reader.
+      if (onResized?.()) { held = null; stopChase(); readSoon(); return; }
       const top = el.scrollTop;
       // The resize's own clamp to the end only lowers scrollTop to its new maximum.
       const clamped = top < topAtRead && top >= el.scrollHeight - el.clientHeight - 1;
@@ -165,7 +173,6 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // A held line goes first: only the reader's input or a new row lets go of it.
       if (held) {
         const a = held;
-        onResized?.();
         chase(() => putBack(a), a);
         return;
       }
@@ -180,7 +187,6 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (Math.abs(top - topAtRead) > 1 && !clamped && !chasing) { stopChase(); readSoon(); return; }
       const a = anchor;
       if (!a || lineAnchorDrift(el, a) === null) { stopChase(); readSoon(); return; }
-      onResized?.();
       chase(() => putBack(a), a);
     });
     ro.observe(el);

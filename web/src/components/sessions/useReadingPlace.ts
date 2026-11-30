@@ -22,7 +22,7 @@
  * other view). A page with a kept place goes back there: the first kept row it
  * draws at the same height, or its end when the reader left it at the end. A kept
  * row older than the box's render window widens the window first. Then it holds
- * that place against late layout (row heights, pictures, the map gutter) until
+ * that place against late layout (row heights, pictures, the map gutter, a new width) until
  * the reader moves, at most HOLD_MS, and owns the landing meanwhile: the
  * initial-load bottom pin and the forced load scrolls stand down (`held`).
  */
@@ -90,9 +90,10 @@ export interface ReadingPlaceApi {
   adopt: () => void;
   /** The reader asked for the end (a send, the arrow): the kept place lets go now. */
   release: () => void;
-  /** The box changed size and its top line was put back (useLineAnchor): a hold on
-   *  the kept place stops, since its row share would move that line again. */
-  resized: () => void;
+  /** The box changed size (useLineAnchor's ResizeObserver): true when a kept place
+   *  that just landed holds the box and has put its row back in the new size, so the
+   *  line anchor leaves it alone. */
+  resized: () => boolean;
   /** The view is about to switch for a gesture on this row (an Ask inline from
    *  Tree Mode): that row keeps its height on screen in the new view. */
   carryRow: (msgId: string) => void;
@@ -114,7 +115,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   /** The kept place this showing started from. */
   const shownPlace = useRef<ReadingPlace | null>(null);
   const pending = useRef<{ key: string; place: ReadingPlace; until: number; olderAsked?: boolean } | null>(null);
-  const hold = useRef<{ stop: () => void } | null>(null);
+  const hold = useRef<{ stop: () => void; follow: () => void } | null>(null);
   const recordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** A reader's scroll paused before its quiet-period write when Home was hidden. */
   const recordOwed = useRef(false);
@@ -151,14 +152,15 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const startedAt = performance.now();
     let until = startedAt + HOLD_MS;
     let lastTop = Math.round(el.getBoundingClientRect().top);
-    // A change of the box's width rewraps its rows: the line on top is useLineAnchor's
-    // to keep then, and this row-share hold would move it. So a frame that sees a new
-    // width only waits: when the anchor puts its line back it stops this hold
-    // (`resized`). When it does not (the anchor was read before this landing moved the
-    // box: a view switch whose new width comes a commit after the rows), the place is
-    // still this landing's, and the hold puts it back in the new width (2026-11-16:
-    // Tree Mode to Conversation Mode kept the scrollTop of the narrower box, and the
-    // reader's message came back at another share of itself).
+    // A new size while it holds rewraps the rows: the hold puts the kept row back at its
+    // share in the new width itself, at once from the box's ResizeObserver (`resized`,
+    // before paint) and on its next frame, and useLineAnchor stands down: a line it read
+    // off this landing is not the reader's. A view switch brings its width a commit or
+    // more after the rows (Conversation Mode's review column, its passive effects), with
+    // frames between or not: the line anchor put back a line read in the frame between
+    // and stopped this hold (2026-11-30: the reader's message came back 7px off, -426 vs
+    // -419, once the composer row no longer set state in every commit, which had pulled
+    // that column into the first frame).
     let width = el.clientWidth;
     const stop = () => {
       cancelAnimationFrame(raf);
@@ -169,30 +171,29 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     // (a listener added now hears it): only input after the hold began is his.
     function onInput(e: Event) { if (e.timeStamp > startedAt) stop(); }
     for (const t of HOLD_STOPPERS) el.addEventListener(t, onInput, { passive: true });
+    // The box still settling (a path bar leaving above it, a column opening beside it): hold on.
+    const settling = () => { until = Math.min(startedAt + HOLD_MAX_MS, Math.max(until, performance.now() + HOLD_SETTLE_MS)); };
+    const follow = () => {
+      if (el.clientWidth !== width) { width = el.clientWidth; settling(); }
+      const drift = placeDrift(el, place, boxId);
+      if (drift !== null && Math.abs(drift) > 1) el.scrollTop += drift;
+    };
     const tick = () => {
       if (first) {
         first = false;
         // Stop the initial bottom pin even if this hold was hidden before its first frame.
         el.dispatchEvent(new Event(READER_SCROLL_EVENT));
       }
-      if (!shownRef.current) { stop(); return; }
-      if (el.clientWidth !== width) {
-        width = el.clientWidth;
-        if (width === 0) { stop(); return; }
-        raf = requestAnimationFrame(tick);
-        return;
-      }
+      if (!shownRef.current || el.clientWidth === 0) { stop(); return; }
       isAtBottom.current = false;
-      // The bar above the box still settling (a path bar leaving): hold on.
       const top = Math.round(el.getBoundingClientRect().top);
-      if (top !== lastTop) { lastTop = top; until = Math.min(startedAt + HOLD_MAX_MS, Math.max(until, performance.now() + HOLD_SETTLE_MS)); }
-      const drift = placeDrift(el, place, boxId);
-      if (drift !== null && Math.abs(drift) > 1) el.scrollTop += drift;
+      if (top !== lastTop) { lastTop = top; settling(); }
+      follow();
       if (performance.now() > until) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    hold.current = { stop };
+    hold.current = { stop, follow };
   }, [isAtBottom, stopHold, boxId]);
 
   /** Apply the pending place if its rows are drawn; widen the window when not. */
@@ -419,7 +420,11 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       from: keyRef.current,
     };
   }, [containerRef, boxId]);
-  const resized = useLeanCallback(() => { if (hold.current) stopHold(); }, [stopHold]);
+  const resized = useLeanCallback((): boolean => {
+    if (!hold.current) return false;
+    hold.current.follow();
+    return true;
+  }, []);
   const keepsEnd = useLeanCallback((): boolean => {
     const p = shownPlace.current;
     if (!p?.atBottom) return false;
