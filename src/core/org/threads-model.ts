@@ -70,7 +70,7 @@ import { threadsPopUpNow } from './thread-popup-rules.js';
 import { oneIdNow } from './thread-one-id.js';
 import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
-import { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
+import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
@@ -1430,7 +1430,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A status line's words are judged where the line is read (status-threads.ts lineWords).
   if (by !== 'human' && !opts.line && isStr(patch.reply)) {
     const was = find(file, id);
-    const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs' }) ?? summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text));
+    const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs', holdsChoices: holdsChoices(patch.options ?? was.options) }) ?? summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text));
     if (empty) throw new ThreadError('bad_input', 422, empty);
     // A decision of his asked from a thread out of his Needs you reads as a result with no buttons.
     if ((patch.state ?? was.state) !== 'needs' && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);

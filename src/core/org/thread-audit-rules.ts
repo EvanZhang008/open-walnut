@@ -20,7 +20,7 @@ import { threadCardShown, type OrgThread } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
-import { asksHimNow, summaryPointsElsewhere } from './thread-summary-content.js';
+import { asksHimNow, holdsChoices, summaryPointsElsewhere } from './thread-summary-content.js';
 import { snoozedNow } from './thread-view.js';
 import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
 import { agoWords } from '../user-status.js';
@@ -95,7 +95,7 @@ export function thinFinding(t: OrgThread, taskId: string): AuditFinding | null {
   const shown = needs || t.state === 'answered';
   let why = '';
   if (!reply) why = shown ? 'no summary' : '';
-  else if (summaryPointsElsewhere(reply, { needs })) why = 'its summary only points elsewhere';
+  else if (summaryPointsElsewhere(reply, { needs, holdsChoices: holdsChoices(t.options) })) why = 'its summary only points elsewhere';
   else if (shown && readLength(reply) < THIN_MIN) why = `its summary is ${readLength(reply)} characters`;
   // A card that asks him and shows its question and nothing more (ask-clarity.ts: refused at the write since 2026-11-29; this finds the ones already up).
   else if (needs && showsOnlyItsQuestion(threadCardShown({ title: t.title, ask: t.ask, summary: reply, options: t.options }))) why = 'its summary only says its question again';

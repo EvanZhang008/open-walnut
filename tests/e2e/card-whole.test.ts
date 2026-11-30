@@ -149,6 +149,27 @@ describe('a thread handed to him', () => {
     await drop(lead.id, tid)
   })
 
+  // 2026-11-30, real use: a summary a word rule refuses in no time was refused only after the model
+  // reads, which took the call past its caller's wait; the words that tripped it were a quoted draft's.
+  it('a summary the word rules refuse is refused before any model is asked; a draft it quotes is not the card\'s own words', async () => {
+    const open = { title: 'Note for the helper', text: `A note for the helper is drafted, with three questions:\n${QUESTIONS}`, from: 'task', ...KIND, ...SEPARATE }
+    const sent = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { ...open, reply: `${WHOLE}\nThe step to approve is in thread "Garden: approve the note for the helper".` }, lead.sid)
+    expect(sent.status, sent.text).toBe(422)
+    expect(sent.text).toContain('sends him to another card')
+    expect(reads).toHaveLength(0)
+    const quoted = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { ...open, reply: `${WHOLE}\nThe note reads: "ping the helper already on the task".` }, lead.sid)
+    expect(quoted.status, quoted.text).toBe(201)
+    const tid = quoted.json.thread.id as string
+    // The same on a card that waits on him, reworded: the rule first, no read; the quoted draft passes.
+    reads.length = 0
+    const moved = await call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { reply: `${WHOLE}\nThe choices are in thread "Garden: approve the note for the helper".` }, lead.sid)
+    expect(moved.status, moved.text).toBe(422)
+    expect(reads).toHaveLength(0)
+    const reworded = await call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { reply: `${WHOLE}\nThe note now reads: "thank the helper already on the task".` }, lead.sid)
+    expect(reworded.status, reworded.text).toBe(200)
+    await drop(lead.id, tid)
+  })
+
   it('no answer from the model (it fails, or none is set up): the card goes as before', async () => {
     setAuditReadOverride('whole', async () => { throw new Error('model down') })
     const failed = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Hedge trimming day', text: 'The hedge needs a trim', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)

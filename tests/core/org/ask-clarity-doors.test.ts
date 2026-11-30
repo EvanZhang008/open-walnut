@@ -245,7 +245,11 @@ describe('class guard: every door that hands agent words to the user as an ask r
     const store = src('core/org/threads-store.ts')
     const dry = [...store.matchAll(/(?:openThread|updateThread)\(await readThreads\(/g)].length
     expect(dry).toBeGreaterThanOrEqual(3)
-    expect([...store.matchAll(/refuseNotWhole\(taskId, (?:openThread|updateThread)\(await readThreads\(/g)].length).toBe(dry)
+    // Read where it is made, or kept as `dry` (made before the model reads, so the thread's own refusals come first) and read after them.
+    const inPlace = [...store.matchAll(/refuseNotWhole\(taskId, (?:openThread|updateThread)\(await readThreads\(/g)].length
+    const kept = [...store.matchAll(/const dry = [^;\n]*(?:openThread|updateThread)\(await readThreads\(/g)].length
+    expect([...store.matchAll(/refuseNotWhole\(taskId, dry, /g)].length).toBe(kept)
+    expect(inPlace + kept).toBe(dry)
     for (const head of ['export async function openNodeThread(', 'export async function patchThread(']) {
       const at = store.indexOf(head)
       expect(at, head).toBeGreaterThan(-1)

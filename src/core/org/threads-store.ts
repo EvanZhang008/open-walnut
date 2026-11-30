@@ -388,27 +388,30 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The needs_options check below reads the switch as it is now (one-card.ts).
   await oneCardOn();
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
-  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
-  // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
-  const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
-  // The thread's own refusals come first (a missing kind, an unclear card): a dry run on the file as it is.
-  // Then the card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
-  let judged: string | undefined;
-  if (needs && by !== 'human') judged = await refuseNotWhole(taskId, openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread, opts);
-  const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
-  // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
-  if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
-  const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
+  // What words alone decide comes before any model read (2026-11-30, real use: a summary a rule
+  // refuses in no time was refused only after two reads that took the call past its caller's wait).
   // Its first post and summary read alone, as a thread_update summary must (thread-summary-content.ts).
   if (opts.sameSubject && by !== 'human') {
-    const { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere } = await import('./thread-summary-content.js');
+    const { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere } = await import('./thread-summary-content.js');
     // Its summary waits on him when it opens in needs; its first post only says what reached the node.
-    const empty = [input.reply, input.text].map((x, i) => (typeof x === 'string' ? summaryPointsElsewhere(x, { needs: needs && i === 0 }) : null)).find(Boolean);
+    const empty = [input.reply, input.text].map((x, i) => (typeof x === 'string' ? summaryPointsElsewhere(x, { needs: needs && i === 0, holdsChoices: holdsChoices(input.options) }) : null)).find(Boolean);
     if (empty) throw new ThreadError('bad_input', 422, empty);
     // Its summary, or with none its first post, which his card shows in its place.
     const words = typeof input.reply === 'string' && input.reply.trim() ? input.reply : input.text;
     if (!needs && typeof words === 'string' && asksHimNow(words)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
+  // The thread's own refusals (a missing kind, an unclear card): a dry run on the file as it is, before a model is asked.
+  const dry = needs && by !== 'human' ? openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread : null;
+  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
+  // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
+  const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
+  // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
+  let judged: string | undefined;
+  if (dry) judged = await refuseNotWhole(taskId, dry, opts);
+  const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
+  // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
+  if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
+  const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
   // Last, after every cheap refusal: one matter, one card (threads_card_check). The model's verdict
   // `same` refuses naming the card to write on; no answer in time makes the card as before.
   const matter = opts.matter !== undefined ? opts.matter : opts.sameSubject && !input.quiet_summary?.trim()
@@ -458,12 +461,14 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
     const hands = !!cur && patchHandsToUser(cur, rest);
     if (cur && hands) {
+      // Its own refusals first (a missing kind, a summary that sends him elsewhere, a return with no
+      // word on his message): a dry run, before any model is asked.
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread;
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
-      // Its own refusals first (a missing kind, a return with no word on his message): a dry run,
-      // whose card is then read by meaning (card-whole.ts).
-      judged = await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread, door);
+      // The card it makes, read by meaning (card-whole.ts).
+      judged = await refuseNotWhole(taskId, dry, door);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
     } else if (cur && door.author && patchRewordsAsk(cur, rest) && await cardWholeOn()) {
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the same way.

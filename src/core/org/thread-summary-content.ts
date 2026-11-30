@@ -88,8 +88,7 @@ const NAMES_DECISION = /\b(?:your\s+(?:pick|call|choice|decision|approval)|(?:pi
 
 /** The card asks him to decide something, or names a decision of his (asksHimNow, NAMES_DECISION). Pure. */
 export function asksHimToDecide(text: string | null | undefined): boolean {
-  const t = (text ?? '').replace(/\s+/g, ' ');
-  return asksHimNow(t) || NAMES_DECISION.test(t);
+  return asksHimNow(text) || NAMES_DECISION.test(unquoted(text).replace(/\s+/g, ' '));
 }
 
 /**
@@ -101,7 +100,28 @@ const ASK_WHOLE = /(?:\u8981\u4e0d\u8981[^\u3002\uff1f\uff01?!]{0,20}[\uff1f?]|\
 /** An answer that follows the question at once: it was asked and answered in place. */
 const ANSWERED_AFTER = /^\s*(?:\u4e0d\u7528|\u4e0d\u8981|\u4e0d\u9700\u8981|\u6ca1\u6709|\u4e0d[\uff0c,]|no\b|not\b|yes\b)/i;
 /** Quoted words are someone else's (a bot's message, a rule's text), never his decision. */
-const QUOTED = /"[^"]*"|\u201c[^\u201d]*\u201d|\u300c[^\u300d]*\u300d/g;
+const QUOTED = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;
+/** A draft or someone's words set apart: a fenced block, a code span, a quoted line (`> ...`). */
+const SET_APART = /```[\s\S]*?```|`[^`\n]*`|^[ \t]*>.*$/gm;
+/** The filler a quoted character becomes: a word character, so "the '____' card" still reads as a card named in quotes. */
+const BLANK = '_';
+
+/**
+ * `text` with every quoted or set-apart run kept in place and blanked: the quote marks stay (a card
+ * named by its quoted title is still seen), their words do not (2026-11-30, real use: a card asking
+ * him to approve a comment draft was refused as sending him to another card, because the draft it
+ * quoted held "... already on the task"). Whatever reads a summary for what it SAYS (an ask,
+ * another card) reads this; what counts how much it holds reads the text itself. Pure.
+ */
+export function unquoted(text: string | null | undefined): string {
+  return (text ?? '')
+    .replace(SET_APART, (run) => BLANK.repeat(run.length))
+    .split('\n')
+    // A quote ends on its own line. Straight quotes do not say which one opens: a line with an odd
+    // number of them (an inch mark, a typo) is left as written rather than blank the wrong half.
+    .map((line) => line.replace(QUOTED, (run) => (run[0] === '"' && (line.split('"').length - 1) % 2 ? run : run[0] + BLANK.repeat(run.length - 2) + run[run.length - 1])))
+    .join('\n');
+}
 
 /**
  * The words say a decision of his waits now ("waiting for your nod", "please answer once more"),
@@ -112,7 +132,7 @@ const QUOTED = /"[^"]*"|\u201c[^\u201d]*\u201d|\u300c[^\u300d]*\u300d/g;
  * mentions him must never be pushed into a fake Needs you. Pure.
  */
 export function asksHimNow(text: string | null | undefined): boolean {
-  const t = (text ?? '').replace(/\s+/g, ' ').replace(QUOTED, ' ');
+  const t = unquoted(text).replace(/\s+/g, ' ');
   for (const q of t.matchAll(ASK_WHOLE)) {
     const at = q.index ?? 0;
     // Its own sentence only: a "no" in the sentence before ("No errors. Should I ship it?") says nothing of it.
@@ -131,21 +151,54 @@ export const ASKS_OUTSIDE_NEEDS = 'This summary asks him to decide, but the thre
 /**
  * Words that put what the card is about on another card or thread: "\u653e\u5230\u2026\u5361\u4e0a" (put on
  * the ... card), "\u53e6\u4e00\u5f20\u5361" (another card), a card named in quotes, "on the pick card", a thread id.
+ * `named`: the other card is named (its quoted title, its id), which a card holding its own choices
+ * may still not do. `decision`: only a place ("in the X task"), which counts where its sentence also
+ * names a decision of his. Read on the unquoted text (unquoted): a draft a card quotes is not the card's own words;
+ * `anywhere`: read on the text as written (a thread id).
  */
-const ON_ANOTHER_CARD: readonly RegExp[] = [
-  /(?:\u653e|\u6302|\u5199|\u8d34|\u79fb|\u642c|\u53d1|\u5217|\u5408)(?:\u5230|\u5728|\u8fdb)[^\uff0c\u3002\uff1b,;]{0,14}?(?:\u5361\u7247|\u5361|\u7ebf\u7a0b)/,
-  /(?:\u53e6\u4e00\u5f20|\u53e6\u5916\u4e00\u5f20|\u90a3\u5f20|\u65b0\u7684\u90a3\u5f20|\u65b0\u90a3\u5f20)(?:\u5361\u7247|\u5361)/,
-  /[\u201c"\u300c\u300e][^\u201d"\u300d\u300f]{1,16}[\u201d"\u300d\u300f]\s*(?:\u5361\u7247|\u5361|\u7ebf\u7a0b)/,
-  /\b(?:on|in)\s+(?:the|another|a\s+separate|that|its\s+own|a\s+new)\s+[\w"' -]{0,24}?(?:card|thread)\b/i,
-  // "\u5728 X \u4efb\u52a1\u91cc\u7b49\u4f60\u51b3\u5b9a" (waiting for your decision in task X), "\u5728\u2026\u90a3\u91cc\u7531\u4f60\u51b3\u5b9a"
-  /\u5728[^\uff0c\u3002\uff1b,;]{0,20}?(?:\u4efb\u52a1|\u7ebf\u7a0b|\u5361\u7247|\u5361)(?:\u91cc|\u90a3\u91cc|\u90a3\u8fb9|\u4e0a|\u4e2d)/,
-  /\b(?:in|on)\s+(?:the\s+)?[\w"' -]{0,24}?\btask\b/i,
-  /\bth-[0-9a-f]{6,}\b/,
+export interface ElsewhereRule { re: RegExp; named?: true; decision?: true; anywhere?: true }
+export const ELSEWHERE_RULES: readonly ElsewhereRule[] = [
+  { re: /(?:\u653e|\u6302|\u5199|\u8d34|\u79fb|\u642c|\u53d1|\u5217|\u5408)(?:\u5230|\u5728|\u8fdb)[^\uff0c\u3002\uff1b,;]{0,14}?(?:\u5361\u7247|\u5361|\u7ebf\u7a0b)/ },
+  { re: /(?:\u53e6\u4e00\u5f20|\u53e6\u5916\u4e00\u5f20|\u90a3\u5f20|\u65b0\u7684\u90a3\u5f20|\u65b0\u90a3\u5f20)(?:\u5361\u7247|\u5361)/ },
+  { re: /[\u201c"\u300c\u300e][^\u201d"\u300d\u300f]{1,16}[\u201d"\u300d\u300f]\s*(?:\u5361\u7247|\u5361|\u7ebf\u7a0b)/, named: true },
+  { re: /\b(?:on|in)\s+(?:the|another|a\s+separate|that|its\s+own|a\s+new)\s+[\w"' -]{0,24}?(?:card|thread)\b/i },
+  // "\u5728 X \u4efb\u52a1\u91cc\u7b49\u4f60\u51b3\u5b9a" (waiting for your decision in task X), "\u5728\u2026\u90a3\u91cc\u7531\u4f60\u51b3\u5b9a": a place
+  // alone says nothing ("fixed in this task", "the agent already on the task"), so the sentence must name a decision too.
+  { re: /\u5728[^\uff0c\u3002\uff1b,;]{0,20}?(?:\u4efb\u52a1|\u7ebf\u7a0b|\u5361\u7247|\u5361)(?:\u91cc|\u90a3\u91cc|\u90a3\u8fb9|\u4e0a|\u4e2d)/, decision: true },
+  { re: /\b(?:in|on)\s+(?:the\s+)?[\w"' -]{0,24}?\btask\b/i, decision: true },
+  // An id names a card wherever it stands: ids are most often written in a code span.
+  { re: /\bth-[0-9a-f]{6,}\b/, named: true, anywhere: true },
   // "\u5728\u7ebf\u7a0b\u300cX\u300d" (in thread "X"), "\u89c1\u5361\u7247\u201cX\u201d", `in thread "X"`: a card named by its quoted title
   // (the thread monitor, 2026-11-24: a decision card said its step to approve is in thread "<the new card's title>").
-  /(?:\u5728|\u89c1|\u53bb|\u770b|\u5230)\s*(?:\u7ebf\u7a0b|\u5361\u7247|\u5361)\s*[\u201c"\u300c\u300e]/,
-  /\b(?:in|see|on)\s+(?:the\s+)?(?:thread|card)\s+[\u201c"]/i,
+  { re: /(?:\u5728|\u89c1|\u53bb|\u770b|\u5230)\s*(?:\u7ebf\u7a0b|\u5361\u7247|\u5361)\s*[\u201c"\u300c\u300e]/, named: true },
+  { re: /\b(?:in|see|on)\s+(?:the\s+)?(?:thread|card)\s+[\u201c"]/i, named: true },
 ];
+/** A decision of his, named in a sentence that also names a place (asksHimNow reads the rest: a nod, an OK). */
+const DECISION_WORD = /\u51b3\u5b9a|\u5b9a\u593a|\u62cd\u677f|\u9009|\u6311|\u786e\u8ba4|\u6279|\u540c\u610f|\u7b54\u590d|\b(?:decid\w*|decision|pick\w*|choos\w*|choice|chose|approv\w*|confirm\w*|options?|sign[- ]?off|your\s+call)\b/i;
+const SENTENCE_END = /[\u3002\uff01\uff1f\uff1b!?;\n]|\.(?!\d)/;
+
+/** The card carries its own choices: two or more options (a thread's `options`, or a write's, read before it is checked). */
+export const holdsChoices = (options: unknown): boolean => Array.isArray(options) && options.length >= 2;
+
+/**
+ * The card sends him to another card for what it asks. `holdsChoices`: the card carries its own
+ * choices (two or more options), so only a rule that NAMES another card applies: with its choices
+ * on it, "put the choices on this card" is advice it already took. Pure.
+ */
+export function sendsHimElsewhere(text: string | null | undefined, holdsChoices = false): boolean {
+  const t = unquoted(text);
+  return ELSEWHERE_RULES.some((rule) => {
+    if (holdsChoices && !rule.named) return false;
+    const m = rule.re.exec(rule.anywhere ? text ?? '' : t);
+    if (!m) return false;
+    if (!rule.decision) return true;
+    const before = t.slice(0, m.index).split(SENTENCE_END).pop() ?? '';
+    const after = t.slice(m.index + m[0].length).split(SENTENCE_END)[0] ?? '';
+    const sentence = before + m[0] + after;
+    // A decision named, or asked in the file's own words for an ask ("waiting for your nod in the ... thread").
+    return DECISION_WORD.test(sentence) || asksHimNow(sentence);
+  });
+}
 
 /** A proof (a path or URL) is content by itself: a summary with one is never pointer-only. */
 const PROOF_RE = /(?:https?:\/\/\S+|(?:^|\s)\/[\w.\-/]+\.\w{2,5}\b|\blt-[a-z0-9]+\b)/i;
@@ -185,7 +238,7 @@ function pointsOnly(clause: string): boolean {
  * or is too short to carry one, and at least one clause points. A summary with a proof (a path, a
  * URL, a letter id) always says something.
  */
-export function summaryPointsElsewhere(summary: string | null | undefined, opts: { needs?: boolean } = {}): string | null {
+export function summaryPointsElsewhere(summary: string | null | undefined, opts: { needs?: boolean; holdsChoices?: boolean } = {}): string | null {
   const text = (summary ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return null;
   // He is asked to decide, and what to decide is on another card: his card must hold it. A proof
@@ -193,7 +246,8 @@ export function summaryPointsElsewhere(summary: string | null | undefined, opts:
   // waiting on him (`needs`) asks him whatever its words: its question need not read as one (the
   // thread monitor, 2026-11-24: "submit it from our account? I'd do it", then "the step to approve is
   // in thread X", kept two decision cards for one approval).
-  if ((opts.needs || asksHimToDecide(text)) && ON_ANOTHER_CARD.some((re) => re.test(text))) {
+  // Read before the spaces are folded: a quoted line (`> ...`) is a line.
+  if ((opts.needs || asksHimToDecide(summary)) && sendsHimElsewhere(summary, opts.holdsChoices)) {
     return 'This summary asks him to decide but sends him to another card for the choices, and he may not find it: '
       + 'put the choices and your pick on this card (thread_update: state needs, with options), or, when the other card '
       + 'holds the decision, say only this card\'s own result here.';
