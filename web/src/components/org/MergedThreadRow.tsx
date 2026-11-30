@@ -20,7 +20,7 @@ export function MergedThreadRow({ t, node, name, now }: { t: OrgThread; node: st
       <p className="org-thread-merged" data-testid="org-thread-closed">
         Merged into{' '}
         {where
-          ? <button type="button" className="btn btn-sm btn-link" data-testid="org-thread-merged-into" title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{into.title}</button>
+          ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{into.title}</button>
           : <span data-testid="org-thread-merged-into">{into.title}</span>}
         {' '}by {whoDid(into.by, name)}{' \u00b7 '}
         <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>

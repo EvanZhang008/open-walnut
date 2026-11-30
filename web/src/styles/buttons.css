@@ -217,6 +217,20 @@
 .btn-link[aria-pressed='true']:hover:not(:disabled):not([aria-disabled='true']) { border-color: transparent; background: transparent; color: var(--accent-text); }
 .btn-link.btn-danger { color: var(--btn-danger-text); }
 .btn-link.btn-danger:hover:not(:disabled):not([aria-disabled='true']) { background: transparent; }
+/* A link inside a muted sentence (a closed thread's "Merged into <title> by you"): told apart from the
+   words beside it by more than its colour, so it is underlined at rest; it takes the sentence's
+   size and wraps whole inside its column, however long its title (2026-11-30 review: a 120
+   character title ran out of a 320 px pane). On a phone it takes a finger: below. */
+.btn-link.btn-link-inline {
+  max-width: 100%;
+  font-size: inherit;
+  font-weight: inherit;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* ── Full width: a key that takes the whole line (Unlock, Continue), its label centred. A quiet
    full-width key is a row in a menu or list: its label starts at the left. ── */
@@ -335,4 +349,7 @@
     width: max(100%, 44px);
     transform: translate(-50%, -50%);
   }
+  /* A link inside a sentence is 44 px tall for real (its text centred, nothing drawn around it): its
+     line grows on a phone only, and the row never reads as a key. */
+  .btn-link.btn-link-inline { min-height: 44px; vertical-align: middle; }
 }

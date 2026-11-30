@@ -103,12 +103,21 @@ import '@/styles/notice-card.css';
 const NO_FOLDS: ReadonlySet<ThreadGroup> = new Set();
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 
-/** What Walnut's stand-in summary line says it is (core/org/thread-view.ts SummaryLine). */
-const STAND_IN_NOTE: Record<Exclude<NonNullable<SummaryLine['from']>, 'none'>, (name: string) => string> = {
-  answer: (name) => `From ${name}'s latest answer; ${name} has not written a summary yet`,
-  opener: (name) => `From ${name}'s post; ${name} has not written a summary yet`,
-  ask: (name) => `What you asked, in ${name}'s words; ${name} has not written a summary yet`,
+/** Where Walnut's stand-in summary line comes from (core/org/thread-view.ts SummaryLine). */
+const STAND_IN_SOURCE: Record<Exclude<NonNullable<SummaryLine['from']>, 'none'>, (name: string) => string> = {
+  answer: (name) => `From ${name}'s latest answer`,
+  opener: (name) => `From ${name}'s post`,
+  ask: (name) => `What you asked, in ${name}'s words`,
 };
+/**
+ * The note under a stand-in summary. With a reply as its thread's reply (threads_reply_tag) the
+ * node's latest answer is the card's text by design, so it has no note, and a post or his ask in
+ * the node's words still says where the words come from, without the clause about a summary.
+ */
+function standInNote(from: keyof typeof STAND_IN_SOURCE, name: string, replyTag: boolean): string | null {
+  if (!replyTag) return `${STAND_IN_SOURCE[from](name)}; ${name} has not written a summary yet`;
+  return from === 'answer' ? null : STAND_IN_SOURCE[from](name);
+}
 /** The folded line of a card's news: "1 new answer", "2 new answers", "1 new post", "3 new". */
 function newLine(xs: readonly ThreadExchange<OrgThreadMessage>[]): string {
   const posts = xs.filter((x) => x.opener).length;
@@ -216,8 +225,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const domId = `${t.id}${copy ? '-watching' : ''}`;
   // The one card (experiment threads_one_card, core/org/one-card.ts); off, the card as before it.
   const oneCard = useExperimental('threads_one_card');
-  // A reply is its thread's reply (experiment threads_reply_tag): the card shows that reply as it is, so no
-  // "has not written a summary yet" note under it; off, the note as before.
+  // A reply is its thread's reply (experiment threads_reply_tag): the stand-in note says less (standInNote).
   const replyTag = useExperimental('threads_reply_tag');
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
@@ -247,6 +255,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const folded = !!copy && !copyOpen;
   const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : setOpen(!open));
   const card = useMemo(() => cardView(t, shared), [t, shared]);
+  const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now));
   // The tasks the summary already shows as pills get no second chip (the renderer resolves them
@@ -335,7 +344,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
               ? <p>{name} has not answered yet</p>
               : <AgentText text={card.summary.text} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
           </CardWords>
-          {card.summary.from !== 'none' && !replyTag && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{STAND_IN_NOTE[card.summary.from ?? 'answer'](name)}</span>}
+          {standIn && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).

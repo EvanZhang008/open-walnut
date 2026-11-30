@@ -316,10 +316,13 @@ writes only such held lines and leaves what the last turn's lines spoke for as i
 keeps answers (an isolated one), `seen="yes"` marks an answer only after his Threads were read,
 which is what keeps the answer under his message there.
 
-With this switch on, a card whose summary is Walnut's stand-in (a line with no `summary`, so the
-card shows the reply itself) carries no "<node> has not written a summary yet" note under it: the
-reply on the card is the design here, not a gap (`OrgThreads.tsx`; the note stays with the switch
-off). Spec: `tests/e2e/browser/thread-merged-row.spec.ts`.
+With this switch on, a card whose summary is Walnut's stand-in says less under it
+(`OrgThreads.tsx` `standInNote`): one that shows the node's latest chat answer (a line with no
+`summary`) has no note, since the reply is the card's text by design; one that shows his ask in
+the node's words, or the node's own post, keeps where its words come from ("What you asked, in
+<node>'s words") and drops only "<node> has not written a summary yet", since those words are no
+answer. With the switch off both notes read as before. Spec:
+`tests/e2e/browser/thread-merged-row.spec.ts`.
 
 ### threads_related
 
