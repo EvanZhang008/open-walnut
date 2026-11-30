@@ -220,3 +220,70 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-7-off.png` })
   expect(pageErrors).toEqual([])
 })
+
+/*
+ * A lead too (2026-11-30, the design he agreed: "leader 也能关"): its chat's + menu on the Org page
+ * offers the same three. Threads only puts its threads in place of its chat and takes the Threads
+ * tab out of the side bar; Off takes them away (the routes answer threads_off); On brings the tab back.
+ */
+test('a lead: Threads only and Off from its chat on the Org page', async ({ page }) => {
+  test.setTimeout(300_000)
+  const engine = test.info().project.name
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const project = `Garden ${engine} ${stamp}`
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  // A project with two teams gets a lead (org_contact).
+  for (const title of [`Dig the beds ${stamp}`, `Fix the hose ${stamp}`]) litter.push((await api<{ task: { id: string } }>('POST', '/api/tasks', { title, project, source: 'local' })).task.id)
+  const leadId = (await api<{ task: { id: string } }>('POST', '/api/v1/org/contact', { to: project })).task.id
+  litter.push(leadId)
+  await api('POST', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: leadId })
+  let leadSid = ''
+  await expect.poll(async () => (leadSid = ((await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id ?? '')), { timeout: 90_000 }).not.toBe('')
+  const opened = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${leadId}/threads/open`, { title: `Mulch order ${stamp}`, text: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': leadSid })
+
+  await isolateUiPrefs(page)
+  await openHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${project.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(page.getByTestId('org-top-threads')).toBeVisible({ timeout: 20_000 })
+  const panel = detail.locator(`.session-panel[data-session-id="${leadSid}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  await panel.locator('.session-panel-input .chat-plus-btn').first().click()
+  await expect(panel.getByTestId('plus-choice-threads').locator('.chat-plus-menu-control-value')).toHaveText('On')
+  const flyout = await threadsFlyout(page, panel)
+  const option = (name: string) => flyout.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+
+  // Threads only: its threads in place of its chat, no Threads tab beside them.
+  await option('Threads only').click()
+  await expect.poll(async () => (await taskOf(leadId)).threads_only).toBe(true)
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 15_000 })
+  await expect(view.locator(`[data-thread-row="${opened.thread.id}"]`)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('org-top-threads')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(mainComposer(panel)).toHaveAttribute('placeholder', 'Filed by subject')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-lead-only.png` })
+
+  // Off: the chat, no Threads anywhere on its page, and its thread routes say so.
+  await (await threadsFlyout(page, panel)).getByRole('menuitemradio', { name: /^Off/ }).click()
+  await expect.poll(async () => (await taskOf(leadId)).threads_on ?? null).toBe(false)
+  await expect(view).toHaveCount(0, { timeout: 15_000 })
+  await expect(panel.locator('.session-panel-body')).toBeVisible()
+  await expect(page.getByTestId('org-top-threads')).toHaveCount(0)
+  const refused = await fetch(`${API}/api/v1/tasks/${leadId}/threads`)
+  expect(refused.status).toBe(409)
+  expect(await refused.text()).toContain('threads_off')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-lead-off.png` })
+
+  // On: the Threads tab is back.
+  await (await threadsFlyout(page, panel)).getByRole('menuitemradio', { name: /^On/ }).click()
+  await expect.poll(async () => (await taskOf(leadId)).threads_on ?? null).toBe(true)
+  await expect(page.getByTestId('org-top-threads')).toBeVisible({ timeout: 15_000 })
+  const leadSession = (await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id
+  if (leadSession) await fetch(`${API}/api/v1/sessions/${leadSession}/terminate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => undefined)
+  expect(pageErrors).toEqual([])
+})

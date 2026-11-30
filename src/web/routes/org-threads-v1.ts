@@ -99,7 +99,8 @@ function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk
 async function nodeTask(req: Request): Promise<Task> {
   const task = await resolveTask(param(req.params.id))
   // He turned them off for this task: say so, and what to do instead (session-context.ts TASK_THREADS_OFF_LINE).
-  if (!keepsThreads(task) && task.threads_on === false && !task.org_role) {
+  // A leader too, under threads_modes (keeps-threads.ts: one that keeps them with the switch unread); a router's threads_on is never his switch.
+  if (!keepsThreads(task) && task.threads_on === false && (!task.org_role || keepsThreads(task, undefined, false))) {
     throw new RouteError(409, 'threads_off', `Threads are off for "${task.title}": the user turned them off for it. Answer him in the chat; nothing here keeps threads until he turns them back on, so do not retry.`)
   }
   if (!keepsThreads(task)) {

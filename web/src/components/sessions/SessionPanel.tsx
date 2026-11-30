@@ -917,14 +917,16 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // Read while they are on, for the pane and the chip's count of threads with something for him.
   // Not while the turn-on is on its way: the list shows it first, and a read then is refused.
   const [threadsSaving, setThreadsSaving] = useState(false);
-  const threadsReadable = threadsKept && !threadsSaving;
+  // The + menu's Threads row (experiment threads_modes): Off, On or Threads only, for any task
+  // but a router; Threads only makes this page the task's threads (ThreadsOnlyView). Main and a
+  // lead keep theirs on the Org page: Only shows them here instead, and On adds no view.
+  const threadsModes = useExperimental('threads_modes');
+  const leaderNode = !!sessionTask?.org_role && keepsThreads(sessionTask, false, false);
+  const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && (!sessionTask.org_role || leaderNode);
+  const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
+  const threadsReadable = (threadsKept || (leaderNode && threadsModes && threadsMode === 'only')) && !threadsSaving;
   const taskThreads = useOrgThreads(threadsReadable ? sessionTask?.id : undefined, threadsReadable);
   const threadsShown = useMemo(() => (taskThreads.threads ? threadCounts(taskThreads.threads).shown : 0), [taskThreads.threads]);
-  // The + menu's Threads row (experiment threads_modes): Off, On or Threads only, for any task
-  // that is no Org node; Threads only makes this page the task's threads (ThreadsOnlyView).
-  const threadsModes = useExperimental('threads_modes');
-  const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && !sessionTask.org_role;
-  const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
   const threadsOnly = threadsChoice && threadsMode === 'only' && threadsReadable;
   const [onlyChat, setOnlyChat] = useState<{ sid: string; shown: boolean }>({ sid: sessionId, shown: false });
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
@@ -1916,8 +1918,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     const saved = await setTaskThreadsMode(taskId, mode, taskStore);
     setThreadsSaving(false);
     modeSaving.current = false;
-    openThreadsOnOn.current = saved && mode === 'on';
-  }, [sessionTask?.id, taskStore]);
+    openThreadsOnOn.current = saved && mode === 'on' && !leaderNode;
+  }, [sessionTask?.id, taskStore, leaderNode]);
   useEffect(() => {
     if (!openThreadsOnOn.current || threadsMode !== 'on' || threadsSaving) return;
     openThreadsOnOn.current = false;

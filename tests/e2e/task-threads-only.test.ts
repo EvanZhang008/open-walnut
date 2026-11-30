@@ -19,7 +19,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
-import { TASK_THREADS_LINE, TASK_THREADS_ONLY_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
+import { ORG_THREADS_OFF_LINE, ORG_THREADS_ONLY_LINE, TASK_THREADS_LINE, TASK_THREADS_ONLY_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { instructionNoticeFor } from '../../src/core/sessions/instruction-notice.js'
 import { setThreadsModes } from '../../src/core/org/keeps-threads.js'
 
@@ -84,5 +84,32 @@ describe('Threads only', () => {
     expect((await patch({ threads_on: true, threads_only: null })).status).toBe(200)
     task = await getTask(taskId)
     expect(defaultInstructions(task)).toContain(TASK_THREADS_LINE.trim())
+  })
+})
+
+// Main and a lead too, under the experiment (2026-11-30, the design the user agreed: "leader 也能关").
+describe('a leader\'s Threads modes', () => {
+  it('Off: its prompt says so, its thread routes answer threads_off; the experiment off, it keeps them', async () => {
+    const lead = (await addTask({ title: 'Home VP', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
+    const res = await fetch(`${base}/api/tasks/${lead.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: false, threads_only: null }) })
+    expect(res.status).toBe(200)
+    const off = await getTask(lead.id)
+    setThreadsModes(false)
+    expect(defaultInstructions(off)).not.toContain(ORG_THREADS_OFF_LINE.trim())
+    expect((await fetch(`${base}/api/v1/tasks/${lead.id}/threads`)).status).toBe(200)
+    setThreadsModes(true)
+    const prompt = defaultInstructions(off)
+    expect(prompt).toContain(ORG_THREADS_OFF_LINE.trim())
+    expect(prompt).not.toContain('Your Threads (')
+    const refused = await fetch(`${base}/api/v1/tasks/${lead.id}/threads`)
+    expect(refused.status).toBe(409)
+    expect(JSON.stringify(await refused.json())).toContain('threads_off')
+    // Only: its own rules stay, and the Threads only block joins them.
+    await fetch(`${base}/api/tasks/${lead.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true, threads_only: true }) })
+    const only = defaultInstructions(await getTask(lead.id))
+    expect(only).toContain(ORG_THREADS_ONLY_LINE.trim())
+    expect(only).toContain('Your Threads (')
+    expect(only).not.toContain(ORG_THREADS_OFF_LINE.trim())
+    setThreadsModes(false)
   })
 })

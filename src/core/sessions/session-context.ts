@@ -499,7 +499,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
       + DECISION_CONTEXT_LINE + MAIN_DECISION_LINE
       + ORG_REPLY_LANGUAGE_LINE
       + MAIN_NEWS_ONCE_LINE
-      + ORG_MANUALS()
+      + ORG_MANUALS(task)
       + MAIN_DELEGATES_LINE
       + MAIN_FOLLOW_LINE
       + MAIN_TRACKING_LINE
@@ -541,7 +541,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
       + DECISION_CONTEXT_LINE + LEAD_DECISION_LINE
       + ORG_REPLY_LANGUAGE_LINE
       + LEAD_NEWS_ONCE_LINE
-      + ORG_MANUALS()
+      + ORG_MANUALS(task)
       + LEAD_TRACKING_LINE
       + ownReadbackLine()
     return [['org-role', body], ['task-routing', TASK_ROUTING_CONTRACT + '\n\n']]
@@ -556,15 +556,43 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   return []
 }
 
+/**
+ * Main or a lead the user turned Threads off for (threads_modes; 2026-11-30, the design he agreed:
+ * "leader 也能关"): its Threads rules give way to this block, the same kind as a task's (instruction-diff.ts
+ * `task-threads`), so a running session is told it whole. Its teams' threads still reach him.
+ */
+export const ORG_THREADS_OFF_LINE = (() => {
+  const rules = 'Threads are off for you: the user turned them off on the Org page. Answer him in the chat: Walnut '
+    + 'files none of his messages to you as threads, so write no <walnut-card> lines and call no thread tools for your '
+    + 'own threads (they answer 409 threads_off); where another rule here names your own threads, it does not apply now. '
+    + 'Your earlier threads are kept and come back when he turns Threads on. Your teams\' threads that wait on him '
+    + 'still reach him past you (Main\'s Org page and his Needs you), as before.'
+  const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
+  return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads off for it.`, version, rules)
+})()
+/** Main or a lead set to Threads only: the Org page shows its threads in place of its chat. */
+export const ORG_THREADS_ONLY_LINE = (() => {
+  const rules = 'He set you to Threads only: his Org page shows your threads, not your chat. He reads each answer as '
+    + 'its thread\'s card (its title, what he asked, and Latest: your line\'s summary, else your reply), so every reply '
+    + 'that answers him ends with its thread\'s line and stays short; your chat itself (tool calls and all) he opens only on purpose.'
+  const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
+  return versionedBlock(`Threads, the user's setting for your task (${version}): he set Threads only for it.`, version, rules)
+})()
+/** The away line of a leader with its Threads off: the one-place rule names its own threads, so it goes. */
+const AWAY_INBOX_OFF_LINE = awayInboxLine('His inbox is only for what needs him.')
+
 /** The away, Brief, Threads and walnut-about rules of Main and every lead, in that order. */
-const ORG_MANUALS = (): string => {
+const ORG_MANUALS = (task: OrgRoleTask): string => {
+  const brief = briefOffNow() ? BRIEF_OFF_LINE : BRIEF_LINE
+  if (!keepsThreads(task)) return AWAY_INBOX_OFF_LINE + brief + ORG_THREADS_OFF_LINE + MESSAGE_ABOUT_LINE
+  const onlyLine = threadsOnlyFor(task) ? ORG_THREADS_ONLY_LINE : ''
   const kept = threadsKeptNow()
   // The card line at the end of the reply stands in for the status question's line (threads_reply_tag): Main and a lead are asked that question only where Walnut keeps their threads.
   const tag = kept && replyTagNow()
   const lines = (settleNow() ? ORG_LINES_KINDS : ORG_LINES)[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
-  return (kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + MESSAGE_ABOUT_LINE
+  return (kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine + MESSAGE_ABOUT_LINE
 }
 
 /** Main's or a lead's role lines, a task's Threads rules when it keeps them ('' for any other task). */

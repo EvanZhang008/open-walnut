@@ -33,6 +33,7 @@ import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import type { Task } from '@open-walnut/core';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
+import { threadsModeOf } from '@/components/sessions/session-threads-model';
 import { threadFocusAsk, topShows, useThreadFocusTick } from './thread-focus';
 import { ReplyThreadContext, type ReplyThreadHost } from '@/components/sessions/reply-thread-line';
 import { OrgPaneHandle } from './OrgPaneHandle';
@@ -262,7 +263,13 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // Brief opens on Threads, and nothing reads or refreshes the letter.
   const briefOff = useExperimental('brief_off');
   const showsBrief = keepsBrief && !briefOff;
-  const topView: OrgTopView = keepsBrief ? (briefOff && topPick === 'brief' ? 'threads' : topPick) : 'task';
+  // The user turned its Threads off, or to Threads only (experiment threads_modes, the + menu of its
+  // chat): they leave the side bar, its own chat shows them instead when Only (SessionPanel).
+  const threadsModes = useExperimental('threads_modes');
+  const threadsTab = keepsBrief && !(threadsModes && !!contact && threadsModeOf(contact, false, true) !== 'on');
+  const topView: OrgTopView = !keepsBrief ? 'task'
+    : topPick === 'threads' && !threadsTab ? (briefOff ? 'task' : 'brief')
+    : briefOff && topPick === 'brief' ? (threadsTab ? 'threads' : 'task') : topPick;
   /** All tasks or the Board (2026-11-12, the user: "under tasks, just show all taks, and then board").
    *  A node an older build left on Status or Team reads neither and opens on All tasks. */
   const [taskMode, setTaskMode] = usePageViewOf<OrgTaskMode>('org', 'node.taskMode', row.key, 'all', oneOf(ORG_TASK_MODES));
@@ -488,7 +495,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const rail = (
     <OrgTaskRail
       row={row} rows={rows} tasks={tasks} tabs={tabs} alerts={alertsShown} approvals={approvals} flipped={flipped} onFlip={flipSection} focus={focusSection} onFocused={() => setFocusSection(null)}
-      view={topView} onView={pickTop} keepsBrief={keepsBrief} briefOff={briefOff} briefNew={briefNew} threadsNew={threadsNew} threadsCount={threadsCount} onClose={() => setRailHidden(true)}
+      view={topView} onView={pickTop} keepsBrief={keepsBrief} briefOff={briefOff} threadsTab={threadsTab} briefNew={briefNew} threadsNew={threadsNew} threadsCount={threadsCount} onClose={() => setRailHidden(true)}
       mode={taskMode} onMode={setTaskMode} renderBoard={hasBoard && row.contactId ? renderBoard : null} briefFolded={briefFolded} onBriefFolded={setBriefFolded} briefFresh={briefFresh} briefUpdating={updating}
       threads={threads} onThreadFollowUp={followUp}
       contact={contact} title={title} onOpenAlert={openAlert} onQuote={quoteAlert} canQuote={!!sessionId} answers={answers}
@@ -510,7 +517,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
         <div className="org-detail-who">
           <NodeTitle title={title} leads={leads} lastAt={row.lastAt} />
           <div className="org-detail-sub">
-            <CountPills tabs={tabs} onOpen={openTab} approvals={approvals.length} keepsThreads={keepsBrief} threads={keepsBrief ? threadsCounted : undefined} onThreads={() => { setRailHidden(false); pickTop('threads'); }} />
+            <CountPills tabs={tabs} onOpen={openTab} approvals={approvals.length} keepsThreads={threadsTab} threads={threadsTab ? threadsCounted : undefined} onThreads={() => { setRailHidden(false); pickTop('threads'); }} />
             {isRouter && <span className="org-muted" data-testid="org-detail-router-role">Router</span>}
           </div>
         </div>

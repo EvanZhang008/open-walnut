@@ -25,24 +25,28 @@ export function threadsForEveryTaskRead(): boolean { return everyTaskRead; }
 /** Tests: as in a server whose status sync has not read the switch yet. */
 export function _resetThreadsForEveryTaskForTesting(): void { everyTask = false; everyTaskRead = false; }
 
-export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask): boolean {
-  if (!task) return false;
-  if (task.org_role === 'main' || task.org_role === 'lead') return true;
-  if (task.org_role) return false;
-  return task.threads_on === true || (forEveryTask && task.threads_on !== false);
-}
-
 /**
  * The experiment threads_modes (2026-11-30, the user: "thread only mode ... don't track the normal
  * chat any more, talk straight to the thread"): the + menu's Threads row sets Off, On or Threads
  * only (Task.threads_only). Set from the config with the switches above (sessions/prompt-inputs.ts,
- * user-status-sync.ts); off, a task set to Threads only reads as On everywhere.
+ * user-status-sync.ts); off, a task set to Threads only reads as On everywhere, and a leader's
+ * threads_on is never read. A leader turned off keeps its place in the Org's flows (its teams'
+ * threads still pop up past it to Main and Needs you, thread-popup.ts): only its own threads stop.
  */
 let threadsModes = false;
 export function setThreadsModes(on: boolean): void { threadsModes = on; }
 export function threadsModesOn(): boolean { return threadsModes; }
 
+export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes): boolean {
+  if (!task) return false;
+  // Under threads_modes the user can turn a leader's off too (2026-11-30, the design he agreed:
+  // "leader 也能关"); before it a leader's threads_on is never read.
+  if (task.org_role === 'main' || task.org_role === 'lead') return !(modes && task.threads_on === false);
+  if (task.org_role) return false;
+  return task.threads_on === true || (forEveryTask && task.threads_on !== false);
+}
+
 /** Does this task keep Threads only (no chat of its own for him)? Only one that keeps Threads, under threads_modes. */
 export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = threadsModes, forEveryTask = everyTask): boolean {
-  return modes && task?.threads_only === true && keepsThreads(task, forEveryTask);
+  return modes && task?.threads_only === true && keepsThreads(task, forEveryTask, modes);
 }

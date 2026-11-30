@@ -21,7 +21,8 @@ export type ThreadsMode = 'off' | 'on' | 'only';
 
 /** A task's Threads mode as its session shows it: Only once set and it keeps Threads, under threads_modes (src/core/org/keeps-threads.ts threadsOnlyFor). */
 export function threadsModeOf(task: Pick<Task, 'org_role' | 'threads_on' | 'threads_only'> | null | undefined, everyTask = false, modes = false): ThreadsMode {
-  if (!threadsKeptBy(task, everyTask)) return 'off';
+  // Main or a lead too: under threads_modes the user can turn theirs off (keeps-threads.ts).
+  if (!keepsThreads(task, everyTask, modes)) return 'off';
   return modes && task?.threads_only === true ? 'only' : 'on';
 }
 

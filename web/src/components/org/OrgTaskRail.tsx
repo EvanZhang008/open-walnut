@@ -364,7 +364,13 @@ function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, 
   );
 }
 
-export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped, onFlip, focus, onFocused, view, onView, keepsBrief, briefOff = false, briefNew, threadsNew, threadsCount, onClose, mode, onMode, renderBoard, briefFolded, onBriefFolded, briefFresh, briefUpdating, threads, onThreadFollowUp, contact, title, onOpenAlert, onQuote, canQuote, answers, placement, width }: {
+/** The tab list's name: its tabs, in order ("Threads, Tasks or Brief"). */
+function tabsLabel(threads: boolean, brief: boolean): string {
+  const names = [...(threads ? ['Threads'] : []), 'Tasks', ...(brief ? ['Brief'] : [])];
+  return names.length === 3 ? `${names[0]}, ${names[1]} or ${names[2]}` : names.join(' or ');
+}
+
+export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped, onFlip, focus, onFocused, view, onView, keepsBrief, briefOff = false, threadsTab = keepsBrief, briefNew, threadsNew, threadsCount, onClose, mode, onMode, renderBoard, briefFolded, onBriefFolded, briefFresh, briefUpdating, threads, onThreadFollowUp, contact, title, onOpenAlert, onQuote, canQuote, answers, placement, width }: {
   row: ChannelRow;
   rows: readonly ChannelRow[];
   tasks: readonly Task[];
@@ -385,6 +391,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   keepsBrief: boolean;
   /** The Brief is off (experiment brief_off): no Brief tab, and Threads read grouped by state. */
   briefOff?: boolean;
+  /** The node shows its Threads tab: one it keeps them for, unless the user turned them off or to Threads only (threads_modes: they leave the side bar). */
+  threadsTab?: boolean;
   briefNew: boolean;
   /** A thread he would see has news since he last looked at Threads. */
   threadsNew: boolean;
@@ -438,8 +446,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
     <aside className={`org-rail is-${placement}${isFullscreen ? ' is-wide' : ''}${fullscreenClass}`} data-testid="org-rail" data-placement={placement} {...(isFullscreen ? { 'data-fullscreen': '1' } : {})} {...(width && !isFullscreen ? { style: { width } } : {})}>
       <div className="org-top has-switch" data-choice-exempt="the header row that holds the tabs, not a switch" data-testid="org-top" data-view={view}>
         {/* Threads first (2026-11-04, the user: "this thread shoudl also be the first"), then Tasks and Brief. */}
-        <TabList flush className="org-top-tabs" aria-label={keepsBrief ? (briefOff ? 'Threads or Tasks' : 'Threads, Tasks or Brief') : 'Tasks'}>
-          {keepsBrief && (
+        <TabList flush className="org-top-tabs" aria-label={tabsLabel(threadsTab, keepsBrief && !briefOff)}>
+          {threadsTab && (
             <Tab selected={shownView === 'threads'} className="org-top-tab" data-testid="org-top-threads" onClick={() => onView('threads')}
               count={threadsCount > 0 ? <span className="org-top-count" title={`${threadCountLabel(threadsCount)} for you`}>{threadsCount}</span> : undefined}
               trailing={threadsNew ? <i className="org-top-new" data-testid="org-top-threads-new"><span className="org-sr-only">, news since you looked</span></i> : undefined}>

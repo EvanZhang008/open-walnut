@@ -6,17 +6,18 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
-import { threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
+import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
 import { filedUnder, isShortRemark, onlySendTarget, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
 
 describe('threads mode', () => {
   it('the web and the server agree on Threads only, for every switch and experiment value', () => {
-    for (const org_role of [undefined, 'router'] as const) for (const threads_on of [undefined, true, false] as const)
+    for (const org_role of [undefined, 'router', 'main', 'lead'] as const) for (const threads_on of [undefined, true, false] as const)
       for (const threads_only of [undefined, true, false] as const) for (const every of [false, true]) for (const modes of [false, true]) {
         const task = { org_role, threads_on, threads_only } as never
         const label = JSON.stringify({ org_role, threads_on, threads_only, every, modes })
         expect(threadsModeOf(task, every, modes) === 'only', label).toBe(threadsOnlyFor(task, modes, every))
+        expect(threadsModeOf(task, every, modes) === 'off', label).toBe(!keepsThreads(task, every, modes))
       }
   })
 
@@ -27,6 +28,13 @@ describe('threads mode', () => {
     expect(threadsModeOf({ threads_on: true, threads_only: true } as never, false, false)).toBe('on')
     // Threads only without Threads is off: off always wins.
     expect(threadsModeOf({ threads_on: false, threads_only: true } as never, false, true)).toBe('off')
+  })
+
+  it('Main and a lead read On by default, and Off or Only once he set it, only under the experiment', () => {
+    expect(threadsModeOf({ org_role: 'main' } as never, false, true)).toBe('on')
+    expect(threadsModeOf({ org_role: 'lead', threads_on: false } as never, false, true)).toBe('off')
+    expect(threadsModeOf({ org_role: 'lead', threads_on: false } as never, false, false)).toBe('on')
+    expect(threadsModeOf({ org_role: 'main', threads_on: true, threads_only: true } as never, false, true)).toBe('only')
   })
 })
 

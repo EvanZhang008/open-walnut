@@ -61,6 +61,16 @@ describe('keepsThreads', () => {
     expect(keepsThreads({ org_role: 'router' }, true)).toBe(false)
     expect(keepsThreads({ org_role: 'lead', threads_on: false }, true)).toBe(true)
   })
+
+  // The experiment threads_modes (2026-11-30, the design the user agreed: "leader 也能关"): a leader turned off is off; before it its switch is never read.
+  it('under threads_modes Main and a lead can be turned off; a router still never keeps them', () => {
+    expect(keepsThreads({ org_role: 'main', threads_on: false }, false, true)).toBe(false)
+    expect(keepsThreads({ org_role: 'lead', threads_on: false }, true, true)).toBe(false)
+    expect(keepsThreads({ org_role: 'lead', threads_on: true }, false, true)).toBe(true)
+    expect(keepsThreads({ org_role: 'lead' }, false, true)).toBe(true)
+    expect(keepsThreads({ org_role: 'main', threads_on: false }, false, false)).toBe(true)
+    expect(keepsThreads({ org_role: 'router', threads_on: true }, true, true)).toBe(false)
+  })
 })
 
 describe('every thread path asks keepsThreads', () => {
