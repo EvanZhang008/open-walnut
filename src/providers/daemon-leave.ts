@@ -113,7 +113,7 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
   'host-replica-core.ts': { sites: 4, state: { stays: 'the host read copy (notes, memory, skills): read only by this Walnut\'s follower and sessions there, both off' } },
   'host-start-core.ts': { sites: 4, state: { stays: 'spawn templates, personas and pending starts: read only by a start of this Walnut, which the move holds and then sends to the set' } },
   'offline-host-core.ts': { sites: 2, state: { stays: 'the offline host\'s read copy: it answers only a call of this Walnut\'s sessions there (stopped) or a fire of its triggers (emptied)' } },
-  'offline-journal-core.ts': { sites: 4, state: { stays: 'the offline journal: the move drains it to empty before the flip (an alias home\'s own file is folded into its Walnut\'s: foldHome)' } },
+  'offline-journal-core.ts': { sites: 6, state: { stays: 'the offline journal: the move drains it to empty before the flip (an alias home\'s own file is folded into its Walnut\'s: foldHome)' } },
   'served-walnuts-core.ts': { sites: 2, state: { stays: 'daemon.serves.json: when this Walnut was last seen there; it ages out by itself (7 days)' } },
 }
 

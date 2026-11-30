@@ -1,0 +1,35 @@
+/**
+ * Every map daemon-standalone.ts keeps at module level, and what foldAliasedHome does with it when
+ * a declared move makes a home `from` an alias of `to` (walnut-scope-core.ts): `fold`, it is keyed
+ * by a home (or holds one) and foldAliasedHome or a fold it calls moves it to `to`; else why it
+ * stays. The offline host's and the journal store's own lists are OFFLINE_HOST_STATE
+ * (offline-host-core.ts) and JOURNAL_STORE_STATE (offline-journal-core.ts). Constants (upper-case
+ * names) are left out. Ratchet: tests/providers/offline-host-fold-ratchet.test.ts reads the maps
+ * from the source, so a new one says what a fold does with it.
+ */
+export const DAEMON_HOME_FOLD_STATE: Readonly<Record<string, { fold: string } | { stays: string }>> = {
+  gatewayClientHomes: { fold: 'a socket bound to from is bound to to (bindGatewayClientHome)' },
+  followerSockets: { fold: 'the follower seat: moved to to unless to holds one' },
+  followerSaidOnline: { fold: 'what the follower said: moved to to unless to holds one' },
+  followerWaitMissed: { fold: 'dropped: a call waits for to\'s follower from now on' },
+  laneClosedAt: { fold: 'when the follower\'s lane closed: to keeps the later time' },
+  heldLaneOpens: { stays: 'streams held at most LANE_HOLD_MS (3 s); each one\'s own timer opens it under the name it was held by' },
+  followerTakenBy: { stays: 'keyed by a home with a leader record, which never becomes an alias (declareMove refuses one)' },
+  spokenHomes: { stays: 'the home a socket\'s server spelled, kept as spelled: the moved-home refusal judges it' },
+  moveNotTaken: { stays: 'keyed by one command object, for its own answer' },
+  homeNamedAs: { stays: 'keyed by one command object, for its own answer' },
+  sessionStopVersions: { stays: 'keyed by session id' },
+  retryCheckVersions: { stays: 'keyed by session id' },
+  sessions: { stays: 'keyed by session id' },
+  agentSubs: { stays: 'keyed by subscription' },
+  gatewaySidAliases: { stays: 'keyed by session id' },
+  gatewayRelayPending: { stays: 'keyed by relay request id' },
+  gatewayCallerLeft: { stays: 'keyed by a caller\'s answer function' },
+  gatewayWaiting: { stays: 'calls parked until a server says hello: a set with no home key' },
+  sessionCallersOutside: { stays: 'session ids' },
+  jobCallersOutside: { stays: 'session ids' },
+  featureSockets: { stays: 'keyed by socket' },
+  wsClients: { stays: 'the sockets; their per-home fields are folded by foldAliasedHome' },
+  inProcessClients: { stays: 'in-process clients' },
+  __wsIds: { stays: 'keyed by socket' },
+}

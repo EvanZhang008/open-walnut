@@ -878,7 +878,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * `to`'s own name; its file stays where it is (the boot load leaves it out), so nothing an
    * older daemon reads moves. The records journaled under `from` before the declared move
    * reached this host move into `to`'s journal (offline-journal-core.ts foldHome: crash-safe,
-   * each op id once), where `to`'s drain hands them to the server.
+   * each op id once), where `to`'s drain hands them to the server. Such records are real: a
+   * follower's message or reply (follower.peer) and a local session's task_send or reply need
+   * only `from`'s copy, which its server can push before its leader.configure, so a delivery,
+   * a request row or a settle can land under `from`; the v2 kinds (follower.op) need `from`'s
+   * leader record (drainsKind), which exists only once the move is declared. A call still in
+   * flight under `from` reads `to`'s journal view afterwards (the store's viewOf).
    */
   function foldHome(from: string, to: string): { moved: number; skipped: number; error?: string } {
     if (!from || !to || from === to) return { moved: 0, skipped: 0 }

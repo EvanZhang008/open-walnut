@@ -2804,7 +2804,8 @@ function refuseMovedHome(ws: ServerWebSocket<WsData>, cmd: Record<string, unknow
 
 /**
  * `from` just became an alias of `to`: what its server set up here before (pushes at connect,
- * before leader.configure) is `to`'s, so one Walnut keeps one set of everything.
+ * before leader.configure) is `to`'s, so one Walnut keeps one set of everything. Each module-level
+ * map says what this does with it in daemon-home-fold.ts (the ratchet reads them from here).
  */
 function foldAliasedHome(from: string, to: string): void {
   for (const client of wsClients) {
@@ -2820,6 +2821,8 @@ function foldAliasedHome(from: string, to: string): void {
   const saidOnline = followerSaidOnline.get(from)
   if (saidOnline !== undefined) { followerSaidOnline.delete(from); if (!followerSaidOnline.has(to)) followerSaidOnline.set(to, saidOnline) }
   followerWaitMissed.delete(from)
+  const laneClosed = laneClosedAt.get(from)
+  if (laneClosed !== undefined) { laneClosedAt.delete(from); if ((laneClosedAt.get(to) ?? 0) < laneClosed) laneClosedAt.set(to, laneClosed) }
   foldTriggerScope(from, to)
   foldHooks(from, to)
   foldBridgeLink(from, to)

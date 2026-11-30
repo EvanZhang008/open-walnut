@@ -9,9 +9,10 @@
  *   - the fold itself, on real files: a record written under `from` is drained from `to` exactly
  *     once (a record `to` holds under the same op id stays once), across a second fold, a restart,
  *     and a crash between writing `to` and acking `from`;
- *   - the ratchet: every map the offline host and its journal store keep (read from the source)
- *     is listed in OFFLINE_HOST_STATE / JOURNAL_STORE_STATE, and each listed as folded is named
- *     in its foldHome, so a new per-home state cannot be left behind by a fold.
+ *   - the ratchet: every map the daemon, the offline host and its journal store keep (read from
+ *     the source) is listed in DAEMON_HOME_FOLD_STATE / OFFLINE_HOST_STATE / JOURNAL_STORE_STATE,
+ *     and the code (comments left out) of the fold handles each listed as folded, so a new
+ *     per-home state cannot be left behind by a fold.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,6 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createWalnutScope } from '../../src/providers/walnut-scope-core.js'
 import { createOfflineHost, OFFLINE_HOST_STATE } from '../../src/providers/offline-host-core.js'
 import { createJournalMigration, JOURNAL_STORE_STATE, JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
+import { DAEMON_HOME_FOLD_STATE } from '../../src/providers/daemon-home-fold.js'
 import { cleanupJournalDirs, journalHost, journalStore, journalTmpDir, jslice, keyOf as pathKey } from '../helpers/offline-journal-harness.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
@@ -57,32 +59,34 @@ function drainAll(host: ReturnType<typeof createOfflineHost>, home: string) {
 }
 
 describe('foldHome: what was journaled under the new home before its declared move is the Walnut\'s', () => {
-  it('a record written under `from` is drained from `to` exactly once, in order, its op id kept', () => {
+  it('a record written under `from` is drained from `to` exactly once, in order, its op id kept; per op id the highest rev stays', () => {
     const { jdir, scope, clock } = fixture()
     const d = daemonAt(jdir, scope, clock)
     d.host.configure(jslice({ home: HOME_A }))
-    // The Walnut's own record under its first home, and one the new home wrote with the same op id.
-    expect(d.journal.append(HOME_A, { kind: 'settings', sid: SID, effort: 'low' }, { opId: 'op-shared00' })).toMatchObject({ ok: true })
+    // The Walnut's own records under its first home; the new home wrote two of the same op ids, one at a higher rev, one at a lower.
+    expect(d.journal.append(HOME_A, { kind: 'settings', sid: SID, effort: 'low' }, { opId: 'op-keepa001', rev: 2 })).toMatchObject({ ok: true })
+    expect(d.journal.append(HOME_A, { kind: 'settings', sid: SID, effort: 'medium' }, { opId: 'op-shared00' })).toMatchObject({ ok: true })
     expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'high' }, { opId: 'op-fromb001' })).toMatchObject({ ok: true })
     expect(d.journal.append(HOME_B, { kind: 'stop', sid: SID, stopRequestId: 'st-1', requestedAt: '2026-11-30T10:00:00Z' }, { opId: 'op-fromb002' })).toMatchObject({ ok: true })
-    expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'max' }, { opId: 'op-shared00' })).toMatchObject({ ok: true })
+    expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'max' }, { opId: 'op-shared00', rev: 2 })).toMatchObject({ ok: true })
+    expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'xhigh' }, { opId: 'op-keepa001' })).toMatchObject({ ok: true })
     declare(scope)
-    expect(d.host.foldHome(HOME_B, HOME_A)).toMatchObject({ moved: 2, skipped: 1 })
+    expect(d.host.foldHome(HOME_B, HOME_A)).toMatchObject({ moved: 3, skipped: 1 })
     // A second fold (every connect declares the move again) changes nothing.
     expect(d.host.foldHome(HOME_B, HOME_A)).toMatchObject({ moved: 0, skipped: 0 })
     const drained = drainAll(d.host, scope.canonical(HOME_B))
-    expect(drained.map((r) => r.opId)).toEqual(['op-shared00', 'op-fromb001', 'op-fromb002'])
-    expect(drained.map((r) => r.effort ?? r.kind)).toEqual(['low', 'high', 'stop'])
+    expect(drained.map((r) => r.opId)).toEqual(['op-keepa001', 'op-fromb001', 'op-fromb002', 'op-shared00'])
+    expect(drained.map((r) => r.effort ?? r.kind)).toEqual(['low', 'high', 'stop', 'max'])
     // `from`'s own file is acked and set aside: no journal on disk names no Walnut.
     expect(fs.readdirSync(jdir).filter((n) => /^journal-.*\.(ndjson|state\.json)$/.test(n)).sort()).toEqual([`journal-${pathKey(HOME_A)}.ndjson`, `journal-${pathKey(HOME_A)}.state.json`])
     const aside = fs.readFileSync(path.join(jdir, `journal-${pathKey(HOME_B)}.ndjson.folded`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>)
-    expect(aside.at(-1)).toMatchObject({ ack: [1, 2, 3] })
+    expect(aside.at(-1)).toMatchObject({ ack: [1, 2, 3, 4] })
 
     // A restart: the records are the Walnut's, once, and nothing is folded again.
     d.journal.close()
     const again = daemonAt(jdir, scope, clock)
     createJournalMigration({ path, journal: again.journal, dir: jdir, legacyDirs: [], log: () => {} }).boot()
-    expect(drainAll(again.host, HOME_A).map((r) => r.opId)).toEqual(['op-shared00', 'op-fromb001', 'op-fromb002'])
+    expect(drainAll(again.host, HOME_A).map((r) => r.opId)).toEqual(['op-keepa001', 'op-fromb001', 'op-fromb002', 'op-shared00'])
   })
 
   it('a crash after `to` took the records and before `from` acked them: the boot fold never brings back what the leader acked', () => {
@@ -126,6 +130,66 @@ describe('foldHome: what was journaled under the new home before its declared mo
     expect(drainAll(again.host, HOME_A).map((r) => r.opId)).toEqual(['op-fromb001'])
   })
 
+  it('a call naming `from` after the fold reads the Walnut\'s one view: a settle made through it is never written back', () => {
+    const { jdir, scope, clock } = fixture()
+    const d = daemonAt(jdir, scope, clock)
+    d.host.configure(jslice({ home: HOME_A }))
+    // `from` wrote before the move reached the daemon, so it has a view of its own.
+    expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'high' }, { opId: 'op-fromb001' })).toMatchObject({ ok: true })
+    d.journal.state(HOME_A).rows['rq-abc123'] = { id: 'rq-abc123', status: 'pending', toSessionId: SID }
+    d.journal.persist(HOME_A)
+    declare(scope)
+    expect(d.host.foldHome(HOME_B, HOME_A)).toMatchObject({ moved: 1 })
+    // A reply in flight across the fold settles its row under the name it started with.
+    const viaB = d.journal.state(HOME_B)
+    expect(viaB).toBe(d.journal.state(HOME_A))
+    expect(d.journal.homes()).toEqual([HOME_A])
+    expect(d.journal.records(HOME_B).map((r) => r.opId)).toEqual(['op-fromb001'])
+    ;(viaB.rows['rq-abc123'] as { status: string }).status = 'replied'
+    d.journal.persist(HOME_B)
+    d.journal.persist(HOME_A)
+    const st = JSON.parse(fs.readFileSync(path.join(jdir, `journal-${pathKey(HOME_A)}.state.json`), 'utf8')) as { rows: Record<string, { status: string }> }
+    expect(st.rows['rq-abc123']!.status).toBe('replied')
+    // A write under `from` lands in the Walnut's one journal too.
+    expect(d.journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'low' }, { opId: 'op-late0001' })).toMatchObject({ ok: true })
+    expect(drainAll(d.host, HOME_A).map((r) => r.opId)).toEqual(['op-fromb001', 'op-late0001'])
+  })
+
+  it('a state write that fails: `from` stays unacked, `to`\'s next write saves the folded ids, and the sweep finishes the fold once', () => {
+    const { jdir, scope, clock } = fixture()
+    const broken = { writes: 0 }
+    const aState = `journal-${pathKey(HOME_A)}.state.json`
+    const failing = {
+      ...fs,
+      openSync: ((p: fs.PathLike, ...rest: unknown[]) => {
+        if (broken.writes > 0 && String(p).includes(aState) && broken.writes--) throw Object.assign(new Error('EIO: disk refused the write'), { code: 'EIO' })
+        return (fs.openSync as (...a: unknown[]) => number)(p, ...rest)
+      }) as typeof fs.openSync,
+    } as typeof fs
+    const journal = journalStore(jdir, clock, { fs: failing, keyOf: scope.keyOf, pathKeyOf: pathKey, canonicalHome: scope.canonical })
+    const made = journalHost(jdir, clock, { journal: { keyOf: scope.keyOf } })
+    const host = createOfflineHost({ ...made.deps, journal, keyOf: scope.keyOf, canonical: scope.canonical })
+    host.configure(jslice({ home: HOME_A }))
+    expect(journal.append(HOME_A, { kind: 'settings', sid: SID, effort: 'low' }, { opId: 'op-owna0001' })).toMatchObject({ ok: true })
+    expect(journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'high' }, { opId: 'op-fromb001' })).toMatchObject({ ok: true })
+    declare(scope)
+    const foldedOnDisk = () => (fs.existsSync(path.join(jdir, aState)) ? (JSON.parse(fs.readFileSync(path.join(jdir, aState), 'utf8')) as { foldedIn?: string[] }).foldedIn ?? [] : [])
+    broken.writes = 1
+    expect(host.foldHome(HOME_B, HOME_A).error).toBeTruthy()
+    expect(fs.existsSync(path.join(jdir, `journal-${pathKey(HOME_B)}.ndjson`)), 'from is not acked or set aside').toBe(true)
+    expect(foldedOnDisk()).toEqual([])
+    // The record is in `to` and drains; the drain's state write saves the folded ids before any ack.
+    const drained = drainAll(host, HOME_A)
+    expect(drained.map((r) => r.opId)).toEqual(['op-owna0001', 'op-fromb001'])
+    expect(foldedOnDisk()).toEqual(['op-fromb001'])
+    expect(host.ack(HOME_A, { seqs: drained.map((r) => r.seq) })).toMatchObject({ remaining: 0 })
+    // The minute sweep finishes the fold: nothing comes back, and a sweep with nothing to do counts nothing.
+    expect(journal.foldAliased()).toEqual({ files: 1, moved: 0 })
+    expect(journal.foldAliased()).toEqual({ files: 0, moved: 0 })
+    expect(drainAll(host, HOME_A)).toEqual([])
+    expect(fs.existsSync(path.join(jdir, `journal-${pathKey(HOME_B)}.ndjson.folded`))).toBe(true)
+  })
+
   it('a session started here for `from` and acked (known only to the overlay) is the Walnut\'s', () => {
     const { jdir, scope, clock } = fixture()
     const d = daemonAt(jdir, scope, clock)
@@ -142,54 +206,81 @@ describe('foldHome: what was journaled under the new home before its declared mo
   })
 })
 
-/** The maps a factory keeps at its top level (two-space indent), read from its source. */
-function factoryMaps(file: string, start: string, end: string): string[] {
-  const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
-  const from = src.indexOf(start)
-  const to = src.indexOf(end, from)
-  expect(from, `${start} in ${file}`).toBeGreaterThan(-1)
-  expect(to, `${end} in ${file}`).toBeGreaterThan(from)
-  const body = src.slice(from, to)
-  return [...body.matchAll(/^ {2}(?:const|let) (\w+)(?::[^=\n]+)? = new (?:Map|Set|WeakMap)\b/gm)].map((m) => m[1]!)
+/** Source with its comments removed: a name a comment mentions is not code that handles it. */
+function code(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
 }
 
-/** The body of a factory's `function foldHome`, up to the next function at its level. */
-function foldBody(file: string): string {
+/**
+ * The containers a scope keeps at one indent (two spaces: a factory's top level; none: a module's),
+ * read from its source: a Map, Set or WeakMap, an object or array literal, or a map declared empty
+ * for later. Upper-case names are constants.
+ */
+function stateOf(body: string, indent: string): string[] {
+  const decl = new RegExp(`^${indent}(?:const|let) (\\w+)(?::[^=\\n]+)? = (?:new (?:Map|Set|WeakMap)\\b|\\{\\}|\\[\\])`, 'gm')
+  const later = new RegExp(`^${indent}let (\\w+): (?:Map|Set|WeakMap|Record)<[^=\\n]*(?:= (?:null|undefined))?$`, 'gm')
+  const names = [...body.matchAll(decl), ...body.matchAll(later)].map((m) => m[1]!)
+  return [...new Set(names)].filter((n) => !/^[A-Z0-9_]+$/.test(n))
+}
+
+function slice(file: string, start: string, end: string): string {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
-  const at = src.indexOf('\n  function foldHome(')
-  expect(at, `foldHome in ${file}`).toBeGreaterThan(-1)
-  const next = src.indexOf('\n  function ', at + 10)
-  return src.slice(at, next)
+  const from = src.indexOf(start)
+  const to = src.indexOf(end, from + start.length)
+  expect(from, `${start} in ${file}`).toBeGreaterThan(-1)
+  expect(to, `${end} in ${file}`).toBeGreaterThan(from)
+  return src.slice(from, to)
+}
+
+/** The code (no comments) of the function `name` at `indent`, up to the next function at that level. */
+function fnCode(file: string, name: string, indent: string): string {
+  return code(slice(file, `\n${indent}function ${name}(`, `\n${indent}function `))
 }
 
 describe('ratchet: every per-home state says what a home fold does with it', () => {
-  const RULE = 'A map the offline host or its journal store keeps must be listed in OFFLINE_HOST_STATE (offline-host-core.ts) or JOURNAL_STORE_STATE (offline-journal-core.ts): folded by foldHome when it is keyed by a home, else why it stays.'
+  const RULE = 'A map the daemon, the offline host or its journal store keeps must be listed in DAEMON_HOME_FOLD_STATE (daemon-home-fold.ts), OFFLINE_HOST_STATE (offline-host-core.ts) or JOURNAL_STORE_STATE (offline-journal-core.ts): folded when it is keyed by a home, else why it stays.'
+  const named = (body: string, name: string) => new RegExp(`\\b${name}\\b`).test(body)
 
-  it('the offline host: each map is listed, and each folded one is named in foldHome', () => {
-    const maps = factoryMaps('src/providers/offline-host-core.ts', 'export function createOfflineHostCore(', '\nexport function createOfflineHost(')
+  it('the offline host: each map is listed, and the code of foldHome handles each folded one', () => {
+    const maps = stateOf(slice('src/providers/offline-host-core.ts', 'export function createOfflineHostCore(', '\nexport function createOfflineHost('), '  ')
     expect(maps.length).toBeGreaterThan(10)
     // The journal store is the host's per-home state too (`const journal = deps.journal!`).
     expect([...maps, 'journal'].sort(), RULE).toEqual(Object.keys(OFFLINE_HOST_STATE).sort())
-    const body = foldBody('src/providers/offline-host-core.ts')
+    const body = fnCode('src/providers/offline-host-core.ts', 'foldHome', '  ')
     for (const [name, what] of Object.entries(OFFLINE_HOST_STATE)) {
-      if ('fold' in what) expect(body, `${name} is folded: foldHome must name it. ${RULE}`).toMatch(new RegExp(`\\b${name}\\b`))
+      if ('fold' in what) expect(named(body, name), `${name} is folded: the code of foldHome must handle it. ${RULE}`).toBe(true)
     }
   })
 
-  it('the journal store: each map is listed, and its journals are folded', () => {
-    const maps = factoryMaps('src/providers/offline-journal-core.ts', 'export function createOfflineJournal(', '\nexport type OfflineJournal ')
+  it('the journal store: each map is listed, and the code of foldHome handles its journals', () => {
+    const maps = stateOf(slice('src/providers/offline-journal-core.ts', 'export function createOfflineJournal(', '\nexport type OfflineJournal '), '  ')
     expect(maps.sort(), RULE).toEqual(Object.keys(JOURNAL_STORE_STATE).sort())
-    const body = foldBody('src/providers/offline-journal-core.ts')
+    const body = fnCode('src/providers/offline-journal-core.ts', 'foldHome', '  ')
     for (const [name, what] of Object.entries(JOURNAL_STORE_STATE)) {
-      if ('fold' in what) expect(body, `${name} is folded: foldHome must name it. ${RULE}`).toMatch(new RegExp(`\\b${name}\\b`))
+      if ('fold' in what) expect(named(body, name), `${name} is folded: the code of foldHome must handle it. ${RULE}`).toBe(true)
     }
   })
 
-  it('the daemon folds the offline host when a declared move makes an alias, and its journal store knows each home\'s own key', () => {
+  it('the daemon: each module map is listed, and foldAliasedHome (or a fold it calls) handles each folded one', () => {
+    const daemon = 'src/providers/daemon-standalone.ts'
+    const maps = stateOf(fs.readFileSync(path.join(ROOT, daemon), 'utf8'), '')
+    expect(maps.length).toBeGreaterThan(15)
+    expect(maps.sort(), RULE).toEqual(Object.keys(DAEMON_HOME_FOLD_STATE).sort())
+    const fold = fnCode(daemon, 'foldAliasedHome', '')
+    const calls = ['foldTriggerScope', 'foldHooks', 'foldBridgeLink'].filter((f) => named(fold, f))
+    expect(calls, 'foldAliasedHome calls its folds').toEqual(['foldTriggerScope', 'foldHooks', 'foldBridgeLink'])
+    const body = [fold, ...calls.map((f) => fnCode(daemon, f, ''))].join('\n')
+    for (const [name, what] of Object.entries(DAEMON_HOME_FOLD_STATE)) {
+      if ('fold' in what) expect(named(body, name), `${name} is folded: foldAliasedHome must handle it. ${RULE}`).toBe(true)
+    }
+    expect(fold).toContain('offlineHost.foldHome(from, to)')
+  })
+
+  it('the journal store knows each home\'s own key, and the sweep finishes a fold cut short', () => {
     const daemon = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-standalone.ts'), 'utf8')
-    expect(daemon).toContain('offlineHost.foldHome(from, to)')
     expect(daemon).toContain('pathKeyOf: walnutScope.pathKeyOf')
-    const hostJournal = fs.readFileSync(path.join(ROOT, 'src/providers/host-journal-core.ts'), 'utf8')
+    const hostJournal = code(fs.readFileSync(path.join(ROOT, 'src/providers/host-journal-core.ts'), 'utf8'))
     expect(hostJournal).toContain('canonicalHome: deps.canonical')
+    expect(hostJournal).toContain('store.foldAliased()')
   })
 })

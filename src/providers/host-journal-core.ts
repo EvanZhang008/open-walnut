@@ -109,6 +109,10 @@ export function createHostJournal(deps: HostJournalDeps) {
   /** One minute's sweep (replies whose deadline passed), none while a Demo stops. */
   function sweepTick(): void {
     if (deps.fenced()) return
+    // A home fold a refusal or a failed write cut short (offline-journal-core.ts foldHome) is finished here.
+    try {
+      if (store.foldAliased().moved > 0) deps.rearm()
+    } catch (err) { deps.log('warn', 'offline host: the sweep\'s home fold failed', { error: String(err) }) }
     host.sweep().catch((err: unknown) => deps.log('warn', 'offline host: the minute sweep failed', { error: String(err) }))
   }
 
