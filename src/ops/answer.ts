@@ -194,6 +194,18 @@ export function cutTextRefusal(op: Pick<WalnutOp, 'answer' | 'tags' | 'name'>, a
 const KEEP_KEYS = new Set(['outcome', 'next', 'ref', 'instruction', 'walnut_note', 'error', 'code', 'hint'])
 const keepKey = (key: string): boolean => KEEP_KEYS.has(key) || /(^id$|_id$|Id$|^path$|_path$|Path$|^file$|^url$)/.test(key)
 
+/**
+ * A short list of choices (an ask's options, a form's) is read as the whole set: one missing is a
+ * choice the reader never sees offered. 2026-11-30: a keep-or-delete ask read back from task_get with
+ * only "keep", its last option cut with the tail of the list. Such a list is never cut in part: its
+ * texts may be shortened, and when nothing else is left it is left out whole, which `_cut` names. A
+ * long list under such a name is lookup results, cut like any list.
+ */
+const CHOICE_KEYS = /(^|_)(options|choices)$|(Options|Choices)$/
+export const CHOICES_WHOLE_MAX = 12
+export const isChoiceKey = (key: string): boolean => CHOICE_KEYS.test(key)
+const wholeChoices = (key: unknown, list: readonly unknown[]): boolean => typeof key === 'string' && isChoiceKey(key) && list.length <= CHOICES_WHOLE_MAX
+
 interface Leaf { parent: Record<string, unknown> | unknown[]; key: string | number; path: string; size: number }
 
 function leaves(value: unknown, path: string, out: { strings: Leaf[]; arrays: Leaf[] }, parent?: Leaf['parent'], key?: Leaf['key']): void {
@@ -204,7 +216,7 @@ function leaves(value: unknown, path: string, out: { strings: Leaf[]; arrays: Le
     return
   }
   if (Array.isArray(value)) {
-    if (parent && value.length > 1) out.arrays.push({ parent, key: key!, path, size: JSON.stringify(value).length })
+    if (parent && value.length > 1 && !wholeChoices(key, value)) out.arrays.push({ parent, key: key!, path, size: JSON.stringify(value).length })
     value.forEach((item, i) => leaves(item, `${path}[${i}]`, out, value, i))
     return
   }
