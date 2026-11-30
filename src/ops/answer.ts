@@ -347,7 +347,7 @@ export function cutToFit(value: unknown, max: number, whole?: string): unknown {
       note(leaf.path, 0, dropped, older)
     }
   }
-  // Last: the biggest nested object or list is left out whole, until the answer fits.
+  // Last: nested objects and lists are left out whole, innermost first, until the answer fits.
   const dropBranches = (): void => {
     for (let round = 0; round < 200; round++) {
       const over = size(root) - budget
@@ -361,8 +361,11 @@ export function cutToFit(value: unknown, max: number, whole?: string): unknown {
           const at = typeof k === 'number' ? `${path}[${k}]` : path ? `${path}.${k}` : k
           if (v && typeof v === 'object') {
             const n = size(v)
-            // The smallest branch that alone covers what is over, else the biggest one.
-            if (n > 60 && (!best || (n >= over ? (best.size < over || n < best.size) : (best.size < over && n > best.size)))) {
+            // Only a branch with nothing left to drop inside it goes (2026-11-30: a task_get over the
+            // CLI limit lost its whole `task` while its lists and nested records were still there):
+            // the smallest such branch that alone covers what is over, else the biggest one.
+            const inner = depth < 6 && Object.values(v as Record<string, unknown>).some((x) => x && typeof x === 'object' && size(x) > 60)
+            if (!inner && n > 60 && (!best || (n >= over ? (best.size < over || n < best.size) : (best.size < over && n > best.size)))) {
               best = { parent: value as Record<string, unknown> | unknown[], key: k, path: at, size: n }
             }
             if (depth < 6) walk(v, at, depth + 1)

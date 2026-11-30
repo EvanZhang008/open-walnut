@@ -389,6 +389,27 @@ describe('cutToFit on answers that are hard to fit', () => {
     expect(size(huge)).toBe(before)
   })
 
+  // 2026-11-30: `walnut tools call task_get` on a task with a long status answered `"task": "[left out: 5797
+  // characters]"`: the whole record went while its lists and nested records were still there to drop.
+  it('a record goes whole only when nothing inside it is left to drop, at every size and on every surface', () => {
+    const record = (texts: number, nested: number): Record<string, unknown> => ({
+      ...Object.fromEntries(Array.from({ length: texts }, (_, i) => [`text${i}`, 'w'.repeat(700)])),
+      ...Object.fromEntries(Array.from({ length: nested }, (_, i) => [`part${i}`, { state: 'needs', now: 'n'.repeat(300), options: [{ label: 'a'.repeat(90) }, { label: 'b'.repeat(90) }] }])),
+      rows: Array.from({ length: 12 }, (_, i) => ({ row: i, title: 't'.repeat(120) })),
+    })
+    const maxes = [...ANSWER_SURFACE_NAMES.map((s) => ANSWER_SURFACES[s].max), 5_158, ...Array.from({ length: 12 }, (_, i) => 3_000 + i * 500)]
+    for (const [texts, nested] of [[4, 6], [12, 10], [2, 20]] as const) {
+      const answer = { id: 'x', title: 'A task', task: record(texts, nested), outcome: 'ok', next: 'none' }
+      // The record with every nested part already left out, its texts at their floor: when that fits, the record stays.
+      const bare = { ...answer, task: Object.fromEntries(Object.entries(answer.task).map(([k, v]) => [k, typeof v === 'string' ? 'w'.repeat(230) : '[left out: 99999 characters]'])) }
+      for (const max of maxes) {
+        const cut = cutToFit(answer, max) as { task: unknown; _cut: unknown }
+        expect(size(cut), `${texts}/${nested} at ${max}`).toBeLessThanOrEqual(max)
+        if (size(bare) + 420 <= max) expect(typeof cut.task, `${texts}/${nested} at ${max}`).toBe('object')
+      }
+    }
+  })
+
   it('a result JSON cannot hold is answered as it is, never an error', () => {
     const cycle: Record<string, unknown> = { a: 1 }
     cycle.self = cycle
