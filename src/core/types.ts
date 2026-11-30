@@ -907,7 +907,7 @@ export interface Task {
    *  usage (core/agents/fallback-engine.ts); cleared by a switch of its engine or the user. */
   engine_fallback?: EngineFallbackNote | null;
   /** The engine split's pick for this task's first start (core/agents/engine-split.ts). */
-  engine_pick?: { key: string; engine: SessionEngine; model?: string; at: string };
+  engine_pick?: { key: string; engine: SessionEngine; model?: string; subagent_model?: string; at: string };
   /** Starts of this task that failed (last_start keeps only the latest attempt). */
   start_failures?: number;
   /** How many times the task was reopened after it was completed (more work sent to it). */
@@ -2862,6 +2862,11 @@ export interface EngineSplitEntry {
   engine: SessionEngine;
   /** A Claude Code model id (for example a model another company makes, served through a proxy). */
   model?: string;
+  /**
+   * Claude Code only: a model every Agent-tool subagent of a task on this entry runs on (`sonnet`, `opus`,
+   * `fable`, or a full id a proxy serves). Its key is `engine[:model]>subagent_model` (engine-split.ts).
+   */
+  subagent_model?: string;
   /** Relative share (default 1). */
   weight?: number;
 }
@@ -4175,6 +4180,9 @@ export interface SessionRecord {
    *  level to 'high', and still ACK success. For what the model ACTUALLY uses, see
    *  `effectiveEffort` below. */
   effort?: SessionEffort;
+  /** The model every Agent-tool subagent of this session runs on, forced through the session's `--settings` env
+   *  (the engine split's `subagent_model`, core/agents/engine-split.ts). Kept for every cold respawn. */
+  subagentModel?: string;
   /** TRUE runtime effort as reported by the CLI's get_settings (`applied.effort`),
    *  read back at session start, each turn-end, and after every effort change. This is
    *  the authoritative value the model actually uses — it already reflects env overrides

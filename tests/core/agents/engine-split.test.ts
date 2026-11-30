@@ -184,3 +184,45 @@ describe('picks', () => {
     expect(second?.key).not.toBe(first?.key);
   });
 });
+
+describe('splitBuilders: a Claude Code entry with a subagent model', () => {
+  const read = (...entries: unknown[]) => splitBuilders({ defaults: { engine_split: entries } });
+
+  it('keys it engine[:model]>subagent_model, trims it, and leaves a key with none as it was', () => {
+    const b = read('claude', { engine: 'claude', model: 'opus', subagent_model: ' sonnet ' }, { engine: 'claude', subagent_model: 'gpt-6.2-sol' });
+    expect(b.map((x) => x.key)).toEqual(['claude', 'claude:opus>sonnet', 'claude>gpt-6.2-sol']);
+    expect(b[1]).toMatchObject({ engine: 'claude', model: 'opus', subagent_model: 'sonnet' });
+    expect(b[0]).not.toHaveProperty('subagent_model');
+    // A blank value is no subagent model: the key is the old one.
+    expect(read('claude', { engine: 'claude', model: 'opus', subagent_model: '  ' }).map((x) => x.key)).toEqual(['claude', 'claude:opus']);
+  });
+
+  it('dedupes by the whole key: the same subagent model twice is one entry, two models are two', () => {
+    const b = read({ engine: 'claude', model: 'opus', subagent_model: 'opus' }, { engine: 'claude', model: 'opus', subagent_model: 'sonnet' }, { engine: 'claude', model: 'opus', subagent_model: 'sonnet' });
+    expect(b.map((x) => x.key)).toEqual(['claude:opus>opus', 'claude:opus>sonnet']);
+  });
+
+  it('names the entry, with the subagent model', () => {
+    const [, b] = read('claude', { engine: 'claude', model: 'opus', subagent_model: 'sonnet' });
+    expect(builderLabel(b)).toBe('Claude Code · opus, subagents sonnet');
+    expect(builderLabel({ engine: 'claude', subagent_model: 'sonnet' })).toBe('Claude Code, subagents sonnet');
+  });
+
+  it('ignores it on an ACP engine, with a warning', () => {
+    const b = read('claude', { engine: 'codex', subagent_model: 'sonnet' });
+    expect(b[1]).toEqual({ key: 'codex', engine: 'codex', weight: 1 });
+  });
+});
+
+describe('picks with a subagent model', () => {
+  beforeEach(async () => { await fs.rm(picksFile, { force: true }); _resetSplitReservations(); });
+
+  it('carries the subagent model on the pick', async () => {
+    const entries = splitBuilders({ defaults: { engine_split: [{ engine: 'claude', model: 'opus', subagent_model: 'sonnet' }, { engine: 'claude', model: 'opus', subagent_model: 'opus' }] } });
+    const first = await pickSplitEngine(entries, async () => true, Date.now(), 'a');
+    expect(first).toMatchObject({ key: 'claude:opus>sonnet', engine: 'claude', model: 'opus', subagent_model: 'sonnet' });
+    const second = await pickSplitEngine(entries, async () => true, Date.now(), 'b');
+    expect(second).toMatchObject({ key: 'claude:opus>opus', subagent_model: 'opus' });
+    expect(second?.shares).toEqual({ 'claude:opus>sonnet': 1, 'claude:opus>opus': 0 });
+  });
+});

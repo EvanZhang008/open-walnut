@@ -91,6 +91,7 @@ export async function forkLaneConversation(
     // effort, re-applied from the record on every cold resume.
     ...(source.profile ? { profile: source.profile } : {}),
     ...(source.effort ? { effort: source.effort } : {}),
+    ...(source.subagentModel ? { subagentModel: source.subagentModel } : {}),
     lane,
     forkedFromSessionId: resumeFromId,
     initialProcessStatus: 'idle',
@@ -105,6 +106,7 @@ export async function forkLaneConversation(
     title: forkTitle,
     ...(source.profile ? { profile: source.profile } : {}),
     ...(source.effort ? { effort: source.effort } : {}),
+    ...(source.subagentModel ? { subagentModel: source.subagentModel } : {}),
     // Fork must resume on the parent's exact --model arg (see session-controls:
     // the CLI does not inherit a model across --fork-session).
     ...(source.cliModel ? { model: source.cliModel } : {}),

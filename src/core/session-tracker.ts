@@ -1981,6 +1981,8 @@ export async function createSessionRecord(
     rewoundAtMessageUuid?: string;
     cliModel?: string;
     effort?: import('./types.js').SessionEffort;
+    /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
+    subagentModel?: string;
     /** Launch-config bundle re-applied on every cold resume (see SessionProfile). */
     profile?: import('./types.js').SessionProfile;
     /** Marks the session as lane-bound: skipped by capacity + default lists. */
@@ -2037,6 +2039,7 @@ export async function createSessionRecord(
         if (extra?.forkedFromSessionId && existing.forkedFromSessionId !== extra.forkedFromSessionId) materialChange = true;
         if (extra?.cliModel && existing.cliModel !== extra.cliModel) materialChange = true;
         if (extra?.effort && existing.effort !== extra.effort) materialChange = true;
+        if (extra?.subagentModel && existing.subagentModel !== extra.subagentModel) materialChange = true;
         if (extra?.modeChosen && !existing.modeChosen) materialChange = true;
         // Lane: NEVER written from this path. The runner echoes its spawn-time
         // _lane through here on EVERY turn result, which is stale the moment a
@@ -2095,6 +2098,7 @@ export async function createSessionRecord(
         if (extra?.forkedFromSessionId) existing.forkedFromSessionId = extra.forkedFromSessionId;
         if (extra?.cliModel) existing.cliModel = extra.cliModel;
         if (extra?.effort) existing.effort = extra.effort;
+        if (extra?.subagentModel) existing.subagentModel = extra.subagentModel;
         // Write-once (see materialChange above): never clobber a record profile
         // with the runner's stale in-memory copy.
         const profileFilled = !!extra?.profile && existing.profile === undefined;
@@ -2143,6 +2147,7 @@ export async function createSessionRecord(
         ...(extra?.cliModel ? { cliModel: extra.cliModel } : {}),
         ...(extra?.modeChosen ? { modeChosen: true } : {}),
         ...(extra?.effort ? { effort: extra.effort } : {}),
+        ...(extra?.subagentModel ? { subagentModel: extra.subagentModel } : {}),
         ...(extra?.profile ? { profile: extra.profile } : {}),
         ...(extra?.lane ? { lane: extra.lane } : {}),
         ...(extra?.appliedAppendSystemPrompt !== undefined

@@ -156,7 +156,8 @@ import { joinQueuedRows } from '../lib/ai-only-envelope.js'
 import { isSubagentLane } from '../core/subagents/types.js'
 import { hasRunningLightSubagents } from '../core/subagents/registry.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
-import { buildSessionSettings } from './claude-session-settings.js'
+import { buildSessionSettings, subagentModelEnv } from './claude-session-settings.js'
+import { CLI_VALUE_RE } from './host-start-core.js'
 import { currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
 import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
 import type { SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
@@ -819,18 +820,21 @@ async function parkUnstartedFirstLine(sessionId: string, line: { text: string; u
  * live control_request, so every cold-spawn path must re-emit them. One helper
  * = one place to keep the resume paths honest.
  */
-function resumeProfileOpts(
+export function resumeProfileOpts(
   profile: import('../core/types.js').SessionProfile | undefined,
   lane: string | undefined,
   resumeSessionAt?: string,
   /** Pre-assigned user-line uuid for the batch this cold resume carries. */
   uuid?: string,
+  /** The record's subagent model (engine split): a cold respawn forces it again. */
+  subagentModel?: string,
 ): {
   profile?: import('../core/types.js').SessionProfile; lane?: string;
-  resumeSessionAt?: string; uuid?: string;
+  resumeSessionAt?: string; uuid?: string; subagentModel?: string;
 } | undefined {
-  if (!profile && !lane && !resumeSessionAt && !uuid) return undefined
+  if (!profile && !lane && !resumeSessionAt && !uuid && !subagentModel) return undefined
   return {
+    ...(subagentModel ? { subagentModel } : {}),
     ...(profile ? { profile } : {}),
     ...(lane ? { lane } : {}),
     // In-place rewind pending window: record.pendingResumeSessionAt rides every
@@ -1622,6 +1626,8 @@ export class ClaudeCodeSession {
   /** REQUESTED reasoning-effort passed to --effort (low/medium/high/xhigh/max). User intent;
    *  preserved for resume. NOT ground truth — see _effectiveEffort. */
   private _effort: import('../core/types.js').SessionEffort | undefined
+  /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`), forced through the `--settings` env. */
+  private _subagentModel: string | undefined
   /** The effort this CLI process was spawned with (its --effort, or the intent
    *  kept for a model that takes none). A pick held for the spawn that differs
    *  from it is applied live once the spawn lands. */
@@ -2914,6 +2920,11 @@ export class ClaudeCodeSession {
        */
       preassignedSessionId?: string
       /**
+       * The model every Agent-tool subagent of this session runs on, forced through the `--settings`
+       * env (claude-session-settings.ts subagentModelEnv); kept on the record for every cold resume.
+       */
+      subagentModel?: string
+      /**
        * Launch-config bundle (system prompt / MCP mounts / allowedTools) expanded
        * into CLI args below and persisted on the record so a cold `--resume`
        * re-applies it (resolveResumeArgs). See core/types.ts SessionProfile.
@@ -2995,6 +3006,11 @@ export class ClaudeCodeSession {
       this._effort = undefined
     }
     this._spawnEffort = this._effort
+    // One CLI value or none: a refused value is dropped here, so the record never keeps it either.
+    if (opts?.subagentModel && !CLI_VALUE_RE.test(opts.subagentModel)) {
+      log.session.warn('subagent model refused: not one CLI value', { taskId: this.taskId, subagentModel: opts.subagentModel })
+    }
+    this._subagentModel = subagentModelEnv(opts?.subagentModel).CLAUDE_CODE_SUBAGENT_MODEL
     if (resumeSessionId) {
       sessionArgs.push('--resume', resumeSessionId)
       // Rewind: cut the resumed transcript at a message. Only meaningful with a
@@ -3151,7 +3167,7 @@ export class ClaudeCodeSession {
     const hookPrompt = slim ? '' : [profile?.systemPrompt ?? '', ...appendParts].join('\n\n')
     const sessionSettings = buildSessionSettings({
       env: process.env, slim, overrides: slimOverrides ? JSON.parse(slimOverrides) as Record<string, unknown> : undefined,
-      sessionEnv: { ...slimEnv, ...walnutEnv, ...tagEnv },
+      sessionEnv: { ...slimEnv, ...walnutEnv, ...tagEnv, ...subagentModelEnv(this._subagentModel) },
       // The outward hook (lib/outward-language.ts) watches the steps the user listed as ones others read.
       hooks: { orgRole: orgRoleOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage() },
     })
@@ -12277,6 +12293,7 @@ export class ClaudeCodeSession {
       forkedFromSessionId: this.forkedFromSessionId,
       cliModel: this._cliModel,
       effort: this._effort,
+      subagentModel: this._subagentModel,
       profile: this._profile,
       lane: this._lane,
       // Born with the prompt it runs: the runner's own write of it fails until the
@@ -13777,6 +13794,8 @@ export class SessionRunner {
     mode?: string
     model?: string
     effort?: import('../core/types.js').SessionEffort
+    /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
+    subagentModel?: string
     title?: string
     appendSystemPrompt?: string
     appendSystemPromptExact?: string | null
@@ -14880,6 +14899,8 @@ export class SessionRunner {
     mode?: string
     model?: string
     effort?: import('../core/types.js').SessionEffort
+    /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
+    subagentModel?: string
     title?: string
     appendSystemPrompt?: string
     /** Fork only: the parent's exact append prompt (null = none). See event-types.ts. */
@@ -15208,6 +15229,7 @@ export class SessionRunner {
     const resolvedProfile = data.profile
     const sendOpts = {
       ...(data.preassignedSessionId ? { preassignedSessionId: data.preassignedSessionId } : {}),
+      ...(data.subagentModel ? { subagentModel: data.subagentModel } : {}),
       ...(resolvedProfile ? { profile: resolvedProfile } : {}),
       ...(data.lane ? { lane: data.lane } : {}),
       // A client's own send id for the first line (never on a fork: its first line is not that send).
@@ -16183,6 +16205,8 @@ export class SessionRunner {
   private async resolveResumeArgs(sessionId: string): Promise<{
     model?: string
     effort?: import('../core/types.js').SessionEffort
+    /** The record's subagent model: every cold respawn forces it again. */
+    subagentModel?: string
     profile?: import('../core/types.js').SessionProfile
     lane?: string
     resumeSessionAt?: string
@@ -16192,6 +16216,7 @@ export class SessionRunner {
     let resolvedMode: SessionMode | undefined
     let resolvedModel: string | undefined
     let resolvedEffort: import('../core/types.js').SessionEffort | undefined
+    let resolvedSubagentModel: string | undefined
     let resolvedProfile: import('../core/types.js').SessionProfile | undefined
     let resolvedLane: string | undefined
     let resolvedResumeSessionAt: string | undefined
@@ -16266,6 +16291,7 @@ export class SessionRunner {
       if (record?.effort) {
         resolvedEffort = record.effort
       }
+      if (record?.subagentModel) resolvedSubagentModel = record.subagentModel
       if (record?.profile) resolvedProfile = currentAreaProfile ?? record.profile
       if (record?.lane) resolvedLane = record.lane
       // In-place rewind pending window: until the first turn completes after a
@@ -16355,7 +16381,7 @@ export class SessionRunner {
       log.session.warn('resolveResumeArgs: launch defaults unread; the resume runs on its own values', { sessionId, error: err instanceof Error ? err.message : String(err) })
     }
     return {
-      model: resolvedModel, effort: resolvedEffort, profile: resolvedProfile,
+      model: resolvedModel, effort: resolvedEffort, subagentModel: resolvedSubagentModel, profile: resolvedProfile,
       lane: resolvedLane, resumeSessionAt: resolvedResumeSessionAt,
       appendSystemPrompt: resolvedAppendSystemPrompt, mode: resolvedMode,
     }
@@ -16836,7 +16862,7 @@ export class SessionRunner {
     // Model/effort routes persist BEFORE applying their process-local control
     // requests. Re-read after the old process is stopped so changes made during
     // the restart window are applied to the replacement CLI.
-    const { model, effort, profile: storedProfile, lane, resumeSessionAt, appendSystemPrompt: storedPrompt } = await this.resolveResumeArgs(sessionId)
+    const { model, effort, subagentModel, profile: storedProfile, lane, resumeSessionAt, appendSystemPrompt: storedPrompt } = await this.resolveResumeArgs(sessionId)
     let resumePrompt: string | undefined
     if (opts.prompt !== undefined) {
       resumePrompt = opts.prompt
@@ -16883,7 +16909,7 @@ export class SessionRunner {
         },
         // Re-emit the profile's spawn-time flags on the replacement CLI —
         // "Restart" must not silently strip a session's identity.
-        { ...resumeProfileOpts(profile, lane, resumeSessionAt), stopFence })
+        { ...resumeProfileOpts(profile, lane, resumeSessionAt, undefined, subagentModel), stopFence })
       onSent()
     })
   }
@@ -17692,6 +17718,7 @@ export class SessionRunner {
       const {
         model: resolvedModel,
         effort: resolvedEffort,
+        subagentModel: resolvedSubagentModel,
         profile: resolvedProfile,
         lane: resolvedLane,
         resumeSessionAt: resolvedResumeAt,
@@ -17978,7 +18005,7 @@ export class SessionRunner {
             // Cold resume: re-emit the record's profile flags (spawn-time only),
             // plus the batch's line uuid.
             {
-              ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid),
+              ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid, resolvedSubagentModel),
               stopFence,
               markers: msgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
             })
@@ -18042,7 +18069,7 @@ export class SessionRunner {
         // the batch's line uuid (the old process may have taken the line before it
         // died; the CLI then skips it instead of running it twice).
         {
-          ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid),
+          ...resumeProfileOpts(spawnProfile, resolvedLane, resolvedResumeAt, lineUuid, resolvedSubagentModel),
           stopFence,
           markers: msgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
         })

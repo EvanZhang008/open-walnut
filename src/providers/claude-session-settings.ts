@@ -6,6 +6,7 @@
  * keeps other files from calling sessionSettingsHooks. Pure: it reads only the env it is given.
  */
 import { walnutCoordinationAllowRules } from './claude-walnut-allow.js'
+import { CLI_VALUE_RE } from './host-start-core.js'
 import { sessionSettingsHooks } from './session-settings-hooks.js'
 
 export type SessionHookOpts = NonNullable<Parameters<typeof sessionSettingsHooks>[1]>
@@ -35,4 +36,13 @@ export function buildSessionSettings(i: SessionSettingsInput): Record<string, un
   const hooks = i.slim ? null : sessionSettingsHooks(i.env, i.hooks)
   if (hooks) settings.hooks = hooks
   return settings
+}
+
+/**
+ * The model every Agent-tool subagent of a session runs on (the engine split's `subagent_model`):
+ * Claude Code's own pair, where FORCE makes the model win over one the agent passes and over hooks.
+ * A value that is not one CLI value (CLI_VALUE_RE) gives no env.
+ */
+export function subagentModelEnv(model: string | undefined): Record<string, string> {
+  return model && CLI_VALUE_RE.test(model) ? { CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } : {}
 }

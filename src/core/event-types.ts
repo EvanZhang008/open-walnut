@@ -127,6 +127,8 @@ export interface SessionStartEvent {
   mode?: string;
   model?: string;
   effort?: import('./types.js').SessionEffort;
+  /** The model every Agent-tool subagent of this session runs on (the engine split's `subagent_model`). */
+  subagentModel?: string;
   /** Coding-agent engine ('claude' default, 'codex' → ACP worker backend). */
   engine?: import('./types.js').SessionEngine;
   project?: string;

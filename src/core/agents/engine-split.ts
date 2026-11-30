@@ -25,11 +25,13 @@ import { engineCaps, isAcpEngine, isKnownEngine, resolveEngine } from './engine-
 
 /** One usable entry of the split, normalized. */
 export interface SplitBuilder {
-  /** `engine`, or `engine:model` when the entry names a model. */
+  /** `engine`, `engine:model` when the entry names a model, then `>subagent_model` when it names one (`claude:opus>sonnet`). */
   key: string;
   engine: SessionEngine;
   /** A Claude Code model id; ACP engines take their model from `engines.<id>.model`. */
   model?: string;
+  /** Claude Code only: the model every Agent-tool subagent of a task on this entry runs on. */
+  subagent_model?: string;
   weight: number;
 }
 
@@ -38,6 +40,7 @@ export interface EnginePick {
   key: string;
   engine: SessionEngine;
   model?: string;
+  subagent_model?: string;
   at: string;
   /** How many of the recent picks each entry had before this one, for the outcome line. */
   shares?: Record<string, number>;
@@ -50,6 +53,11 @@ export interface EnginePick {
 /** Picks older than this no longer count toward the shares. */
 export const SPLIT_WINDOW_MS = 14 * 24 * 3600_000;
 const KEEP_PICKS = 2000;
+
+/** An entry's key: `engine[:model][>subagent_model]`. An entry with no subagent model keeps the key it always had. */
+export function splitKey(engine: string, model?: string, subagentModel?: string): string {
+  return `${engine}${model ? `:${model}` : ''}${subagentModel ? `>${subagentModel}` : ''}`;
+}
 
 /** The split's entries, or [] when it is off. Bad entries are skipped, never fatal. */
 export function splitBuilders(config: { defaults?: { engine_split?: unknown; engine_split_off?: unknown } } | null | undefined): SplitBuilder[] {
@@ -67,11 +75,16 @@ export function splitBuilders(config: { defaults?: { engine_split?: unknown; eng
       log.session.warn('engine split: a model on an ACP engine is ignored (set engines.<id>.model)', { engine, model });
       model = undefined;
     }
+    let subagentModel = typeof entry.subagent_model === 'string' && entry.subagent_model.trim() ? entry.subagent_model.trim() : undefined;
+    if (subagentModel && isAcpEngine(engine)) {
+      log.session.warn('engine split: a subagent model on an ACP engine is ignored (only Claude Code sets one)', { engine, subagent_model: subagentModel });
+      subagentModel = undefined;
+    }
     const weight = typeof entry.weight === 'number' && Number.isFinite(entry.weight) && entry.weight > 0 ? entry.weight : 1;
-    const key = model ? `${engine}:${model}` : engine;
+    const key = splitKey(engine, model, subagentModel);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ key, engine, ...(model ? { model } : {}), weight });
+    out.push({ key, engine, ...(model ? { model } : {}), ...(subagentModel ? { subagent_model: subagentModel } : {}), weight });
   }
   return out.length >= 2 ? out : [];
 }
@@ -133,10 +146,16 @@ export function chooseBuilder(builders: readonly SplitBuilder[], credits: Readon
   return best;
 }
 
-/** A display name for an entry: "Codex", "Claude Code · gpt-6.1-sol". */
-export function builderLabel(b: Pick<SplitBuilder, 'engine' | 'model'>): string {
-  const name = engineCaps(b.engine).displayName.replace(/^Claude\b(?! Code)/, 'Claude Code');
-  return b.model ? `${name} · ${b.model}` : name;
+/** The engine's name as the split shows it: "Codex", "Claude Code". */
+export function engineName(engine: SessionEngine): string {
+  return engineCaps(engine).displayName.replace(/^Claude\b(?! Code)/, 'Claude Code');
+}
+
+/** A display name for an entry: "Codex", "Claude Code · gpt-6.1-sol", "Claude Code · opus, subagents sonnet". */
+export function builderLabel(b: Pick<SplitBuilder, 'engine' | 'model' | 'subagent_model'>): string {
+  const name = engineName(b.engine);
+  const base = b.model ? `${name} · ${b.model}` : name;
+  return b.subagent_model ? `${base}, subagents ${b.subagent_model}` : base;
 }
 
 /**
@@ -267,7 +286,8 @@ export async function pickSplitEngine(
   if (!chosen) return null;
   reserved.push({ key: chosen.key, taskId, at: nowMs });
   return {
-    key: chosen.key, engine: chosen.engine, ...(chosen.model ? { model: chosen.model } : {}), at: new Date(nowMs).toISOString(),
+    key: chosen.key, engine: chosen.engine, ...(chosen.model ? { model: chosen.model } : {}),
+    ...(chosen.subagent_model ? { subagent_model: chosen.subagent_model } : {}), at: new Date(nowMs).toISOString(),
     shares: Object.fromEntries(builders.map((b) => [b.key, counts.get(b.key) ?? 0])),
     ...(skipped.length ? { skipped } : {}),
   };

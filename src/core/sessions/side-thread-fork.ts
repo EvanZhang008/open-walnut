@@ -211,6 +211,7 @@ export async function forkSideThreadSession(
     // the record on every cold resume.
     ...(parent.profile ? { profile: parent.profile } : {}),
     ...(effort ? { effort } : {}),
+    ...(parent.subagentModel ? { subagentModel: parent.subagentModel } : {}),
     ...(cliModel ? { cliModel } : {}),
     // '' = the parent runs without an append prompt, and so does the thread.
     appliedAppendSystemPrompt: prefix.appendSystemPrompt ?? '',
@@ -240,6 +241,7 @@ export async function forkSideThreadSession(
     ...(parent.host ? { host: parent.host } : {}),
     ...(parent.profile ? { profile: parent.profile } : {}),
     ...(effort ? { effort } : {}),
+    ...(parent.subagentModel ? { subagentModel: parent.subagentModel } : {}),
     // Must be `cliModel` (the parent's verbatim --model arg, [1m] marker
     // included): the CLI does NOT inherit a model across --fork-session, and
     // the reported `model` has lost the marker.

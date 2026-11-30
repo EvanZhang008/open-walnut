@@ -16,6 +16,30 @@ defaults:
       model: gpt-6.1-sol
 ```
 
+A Claude Code entry may also name `subagent_model` (`sonnet`, `opus`, `fable`, or a full model id your proxy
+serves), to compare leader and worker model pairs on real tasks. A task the split gives that entry runs every
+Agent-tool subagent of its session on that model: Walnut puts `CLAUDE_CODE_SUBAGENT_MODEL` and
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` in the session's `--settings` env (the force makes it win over a `model` the
+agent passes), keeps it on the session record, and sets it again on every cold resume, restart, fork and rewind.
+The entry's key is `engine[:model][>subagent_model]` (`claude:opus>sonnet`, `claude>sonnet`), so
+`claude:opus>opus` and `claude:opus>sonnet` are two entries, and a key with no subagent model stays as it was. The pick
+keeps it on the task (`engine_pick.subagent_model`), and the entry is named "Claude Code · Opus, subagents Sonnet" in
+Settings and in "Engines compared". It is ignored with a warning on an ACP engine, and a value that is not a single CLI
+value (letters, digits and `._:[]/-`, at most 128 characters) is dropped with a warning. Not covered: a task a host starts
+while the leader is away (no split pick there), and a daemon resume whose spawn record is lost
+(`daemon-session-resume.ts` rebuilds the command line with empty settings, which loses the effort too).
+
+```yaml
+defaults:
+  engine_split:
+    - engine: claude
+      model: opus
+      subagent_model: sonnet
+    - engine: claude
+      model: opus
+      subagent_model: opus
+```
+
 ## Which starts it picks for
 
 A task start that names no engine, model or effort, for ordinary work: not Main, a VP or a

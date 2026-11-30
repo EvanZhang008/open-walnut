@@ -299,3 +299,43 @@ describe("the engine split and a project's launch defaults", () => {
     expect(record?.mode).toBe('plan')
   }, 60_000)
 })
+
+describe('the engine split: a subagent model on an entry', () => {
+  /** The `env` of the `--settings` JSON a start command carried. */
+  const settingsEnv = (args: readonly string[]): Record<string, string> => {
+    const raw = args[args.indexOf('--settings') + 1]
+    return (JSON.parse(raw) as { env?: Record<string, string> }).env ?? {}
+  }
+  const startsOf = (sid: string) => daemon.getStartHistory().filter((s) => s.sid === sid)
+
+  it('keeps the pick on the task and the record, forces the model on the first spawn and on every cold resume', async () => {
+    const config = await getConfig()
+    await updateConfig({ defaults: { ...config.defaults, engine_split: [{ engine: 'claude' }, { engine: 'claude', subagent_model: 'sonnet' }] } })
+    const placeholder = await op('task_create', { title: 'Subagent model pick', project: 'Marina', record_only: true })
+    // Its first try picked the entry with a subagent model, then waited in the running-subtask queue.
+    await updateTaskRaw(placeholder.id, { engine_pick: { key: 'claude>sonnet', engine: 'claude', subagent_model: 'sonnet', at: new Date().toISOString() } })
+    const replay = await startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Ready', source: 'start-queue', expectReply: false })
+    expect(replay.enginePick).toMatchObject({ key: 'claude>sonnet', subagent_model: 'sonnet', reused: true })
+    expect((await task(placeholder.id)).engine_pick).toMatchObject({ key: 'claude>sonnet', subagent_model: 'sonnet' })
+    // The record is seeded with it at creation, so it is durable before the spawn.
+    await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.subagentModel, { timeout: 20_000 }).toBe('sonnet')
+    const sid = (await getSessionsForTask(placeholder.id))[0].claudeSessionId
+    await expect.poll(() => startsOf(sid).length, { timeout: 20_000 }).toBeGreaterThan(0)
+    expect(settingsEnv(startsOf(sid)[0].args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+    // Its turn ended and the CLI exited: the next message is a cold resume built from the record.
+    await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.firstTurnAt, { timeout: 30_000 }).toBeTruthy()
+    await startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Again', expectReply: false })
+    await expect.poll(() => startsOf(sid).filter((s) => s.resume).length, { timeout: 30_000 }).toBeGreaterThan(0)
+    expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+  }, 90_000)
+
+  it('a start on an entry with no subagent model sets neither variable', async () => {
+    const plain = await op('task_create', { title: 'No subagent model', project: 'Marina', cwd: WALNUT_HOME, message: 'Ready', engine: 'claude' })
+    await expect.poll(async () => (await getSessionsForTask(plain.id))[0]?.claudeSessionId, { timeout: 20_000 }).toBeTruthy()
+    const sid = (await getSessionsForTask(plain.id))[0].claudeSessionId
+    await expect.poll(() => startsOf(sid).length, { timeout: 20_000 }).toBeGreaterThan(0)
+    expect(settingsEnv(startsOf(sid)[0].args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL')
+    expect(settingsEnv(startsOf(sid)[0].args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')
+    expect((await getSessionsForTask(plain.id))[0].subagentModel).toBeUndefined()
+  }, 60_000)
+})

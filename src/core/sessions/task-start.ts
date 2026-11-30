@@ -311,7 +311,7 @@ async function splitPick(task: Task, params: SessionStartParams) {
     return row ? row.installed : null;
   }, Date.now(), task.id);
   if (!pick) return null;
-  const kept = { key: pick.key, engine: pick.engine, ...(pick.model ? { model: pick.model } : {}), at: pick.at };
+  const kept = { key: pick.key, engine: pick.engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.subagent_model ? { subagent_model: pick.subagent_model } : {}), at: pick.at };
   try {
     // Written only while the task still holds the pick this start read: of two starts at once, the first pick stands.
     const stale = task.engine_pick?.key;
@@ -519,6 +519,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // workspace or a slot replays the start as asked, and decides again then. So do the project's
   // model and mode: the replay reads the project again.
   const fallback = inherited?.fallback;
+  // The split's subagent model rides only a Claude Code session: a fallback to another engine leaves it behind.
+  const subagentModel = split?.subagent_model && !isAcpEngine(resolveEngine(engine)) ? split.subagent_model : undefined;
   const inheritedModel = fallback?.model ?? inherited?.model;
   const projectMode = params.mode === undefined ? defaults.mode : undefined;
   const launchSource: LaunchSourceRecord = {
@@ -758,6 +760,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
           await createSessionRecord(sid, task.id, task.project ?? '', launch.cwd, {
             title: task.title, host: launch.host, mode: launch.mode as SessionMode | undefined,
             ...(launch.effort ? { effort: launch.effort } : {}),
+            ...(subagentModel ? { subagentModel } : {}),
             ...(launch.profile ? { profile: launch.profile } : {}),
             engine, initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn',
             ...(startBody.trim() ? {} : { startedIdle: true }),
@@ -803,7 +806,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         const { pendingAppState } = await import('./app-state.js');
         const appState = !area && firstMessage.trim() ? await pendingAppState(runtimeId, firstMessage, Date.now(), { taskId: task.id }) : null;
         if (appState) firstMessage = `${appState.text}\n\n${firstMessage}`;
-        const starting = spawnStill = sessionRunner.startSession({ ...launch, message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
+        const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           await settle({ state: 'started', session_id: ready.claudeSessionId });
           return { ...result, sessionId: ready.claudeSessionId, started: true };

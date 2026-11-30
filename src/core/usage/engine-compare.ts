@@ -20,7 +20,7 @@ import { resolveEngine } from '../agents/engine-registry.js';
 import type { CostRollup } from './cost-rollup.js';
 import { CostPricer } from './cost-report.js';
 import { ensurePriceBook, priceThresholds, type UserPriceRates } from './price-book.js';
-import { columnLabelOf, ENGINE_FAMILY, modelFamily, modelLineLabel, modelTier, type ModelFamily } from './model-line.js';
+import { columnLabelOf, ENGINE_FAMILY, entryLineLabel, modelFamily, modelTier, subagentsPart, type ModelFamily } from './model-line.js';
 
 export { modelFamily, modelTier, type ModelFamily } from './model-line.js';
 
@@ -196,8 +196,8 @@ function columnLabel(engine: string, family: ModelFamily, tier: string | null): 
 }
 
 /** A split entry's name, as its column is named in the fair view: "Claude Code", "Claude Code · Sonnet". */
-function entryLabelOf(b: { engine: SessionEngine; model?: string }): string {
-  return modelLineLabel(builderLabel({ engine: b.engine }), resolveEngine(b.engine), b.model);
+function entryLabelOf(b: { engine: SessionEngine; model?: string; subagent_model?: string }): string {
+  return entryLineLabel(builderLabel({ engine: b.engine }), resolveEngine(b.engine), b.model, b.subagent_model);
 }
 
 /**
@@ -205,10 +205,12 @@ function entryLabelOf(b: { engine: SessionEngine; model?: string }): string {
  * same engine that names a model, says it runs the engine's default ("Claude Code · default model"
  * beside "Claude Code · Sonnet"), so the two columns are told apart.
  */
-function entryLabels(builders: ReadonlyArray<{ key: string; engine: SessionEngine; model?: string }>): Map<string, string> {
+function entryLabels(builders: ReadonlyArray<{ key: string; engine: SessionEngine; model?: string; subagent_model?: string }>): Map<string, string> {
   return new Map(builders.map((b) => {
     const twin = !b.model && builders.some((o) => o.engine === b.engine && !!o.model);
-    return [b.key, `${entryLabelOf(b)}${twin ? ' · default model' : ''}`];
+    if (!twin) return [b.key, entryLabelOf(b)];
+    const tail = subagentsPart(builderLabel({ engine: b.engine }), resolveEngine(b.engine), b.subagent_model);
+    return [b.key, `${entryLabelOf({ engine: b.engine })} · default model${tail}`];
   }));
 }
 
@@ -441,7 +443,7 @@ export function aggregateEngineCompare(input: CompareInput): EngineCompare {
       // One column per split entry: two entries of one engine and family (Claude Code and Claude Code
       // on Sonnet) are what the fair test compares, so they never merge.
       byPick = { key: `split:${t.engine_pick.key}`, familyKey: `${pe}|${pf}|${pickTier ?? ''}`, engine: pe, family: pf,
-        label: entryLabel.get(t.engine_pick.key) ?? entryLabelOf({ engine: pe as SessionEngine, model: t.engine_pick.model }) };
+        label: entryLabel.get(t.engine_pick.key) ?? entryLabelOf({ engine: pe as SessionEngine, model: t.engine_pick.model, subagent_model: t.engine_pick.subagent_model }) };
     }
     const hours = done && sessionStart ? (Date.parse(finishedAt!) - Date.parse(sessionStart)) / 3600_000 : null;
     // Any session it held: a task that failed on one engine and finished on another still had the error.

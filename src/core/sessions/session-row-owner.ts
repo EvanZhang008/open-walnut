@@ -35,7 +35,7 @@ export const SESSION_FIELD_OWNER = {
   fromPlanSessionId: H, forkedFromSessionId: H, startedIdle: H, rewoundAtMessageUuid: H, inPlaceRewinds: H, pendingResumeSessionAt: H,
   appliedAppendSystemPrompt: H, appliedAppendSystemPromptRef: H, placeNoted: H, taskRoutingNoted: H, lastCompactUuid: H, lastCompactAt: H,
   asksSent: H, commitShas: H, mcpMountStatus: H, outputModeHookAt: H,
-  model: H, cliModel: H, effort: H, effectiveEffort: H, modelMaxWindow: H, modelMaxWindowSource: H,
+  model: H, cliModel: H, effort: H, subagentModel: H, effectiveEffort: H, modelMaxWindow: H, modelMaxWindowSource: H,
   modelMaxWindowModel: H, autoCompactAt: H, contextTokens: H, promptCache: H, idleCompaction: H,
   contextRecovery: H, safeguardSwitch: H, modelTemporary: H, contextStopsAt: H, idleCompactionLog: H,
   promptRefresh: H, planContent: H, lastTurnSpeed: H, speedTotals: H, firstTurnAt: H, errorMessage: H,

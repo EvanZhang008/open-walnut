@@ -42,3 +42,18 @@ export function modelLineLabel(name: string, engine: string, model?: string): st
   if (model && !tier) return `${name} · ${model}`;
   return columnLabelOf(name, engine, modelFamily(model) ?? ENGINE_FAMILY[engine] ?? 'Other', tier);
 }
+
+/** The tail of an entry that names a subagent model: ", subagents Sonnet", ", subagents GPT Sol"; nothing when none. */
+export function subagentsPart(name: string, engine: string, subagentModel?: string): string {
+  if (!subagentModel) return '';
+  const line = modelLineLabel(name, engine, subagentModel);
+  return `, subagents ${line.startsWith(`${name} · `) ? line.slice(name.length + 3) : subagentModel}`;
+}
+
+/**
+ * An entry of the engine split as its row and column are named: the engine on its model, then the
+ * model its subagents run on: "Claude Code · Opus, subagents Sonnet", "Claude Code, subagents GPT Sol".
+ */
+export function entryLineLabel(name: string, engine: string, model?: string, subagentModel?: string): string {
+  return `${modelLineLabel(name, engine, model)}${subagentsPart(name, engine, subagentModel)}`;
+}

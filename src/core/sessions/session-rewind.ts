@@ -570,6 +570,7 @@ export async function rewindSessionToMessage(
       rewoundAtMessageUuid: resumeAnchorUuid,
       ...(record.cliModel ? { cliModel: record.cliModel } : {}),
       ...(record.effort ? { effort: record.effort } : {}),
+      ...(record.subagentModel ? { subagentModel: record.subagentModel } : {}),
       ...(record.profile ? { profile: record.profile } : {}),
       ...(record.lane ? { lane: record.lane } : {}),
       initialProcessStatus: 'idle',
@@ -598,6 +599,7 @@ export async function rewindSessionToMessage(
     // cliModel is the only value that still carries the [1m] marker.
     ...(record.cliModel ? { model: record.cliModel } : {}),
     ...(record.effort ? { effort: record.effort } : {}),
+    ...(record.subagentModel ? { subagentModel: record.subagentModel } : {}),
     title,
     ...(record.host ? { host: record.host } : {}),
     ...(record.lane ? { lane: record.lane } : {}),

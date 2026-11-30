@@ -237,6 +237,17 @@ describe('aggregateEngineCompare', () => {
     expect(on.split.entries.map((e) => e.label)).toEqual(['Claude Code · default model', 'Claude Code · GPT Sol']);
   });
 
+  it('names a split entry with a subagent model, in the entry row and in the column of its tasks', () => {
+    const at = '2026-11-02T00:00:00.000Z';
+    const cfg = { config: { defaults: { engine_split: [{ engine: 'claude', model: 'opus', subagent_model: 'sonnet' }, { engine: 'claude', model: 'opus', subagent_model: 'gpt-6.2-sol' }, { engine: 'claude', subagent_model: 'sonnet' }, 'claude'] } } };
+    const on = aggregateEngineCompare(input([], {}, cfg));
+    expect(on.split.entries.map((e) => e.label)).toEqual([
+      'Claude Code · Opus, subagents Sonnet', 'Claude Code · Opus, subagents GPT Sol', 'Claude Code · default model, subagents Sonnet', 'Claude Code · default model']);
+    const tasks = [done('s', 1, { engine_pick: { key: 'claude:opus>sonnet', engine: 'claude', model: 'opus', subagent_model: 'sonnet', at } })];
+    const out = aggregateEngineCompare(input(tasks, {}, { ...cfg, splitOnly: true }));
+    expect(out.rows.map((r) => r.label)).toContain('Claude Code · Opus, subagents Sonnet');
+  });
+
   it('requests with no token counts make cost and tokens unknown, never a zero that wins', () => {
     const tasks = Array.from({ length: 5 }, (_, i) => done(`z${i}`, 1));
     const out = aggregateEngineCompare(input(tasks, Object.fromEntries(tasks.map((t) => [t.id, { unknown: 12 }]))));

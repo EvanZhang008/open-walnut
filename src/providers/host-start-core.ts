@@ -260,14 +260,15 @@ export interface HostStart {
   pendingStarts(): Array<PendingStart & { home: string; at: number }>
 }
 
+/** One CLI value: never a flag (it starts with a letter or digit), never a shell word. */
+export const CLI_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]/-]{0,127}$/
+
 export function createHostStart(deps: HostStartDeps): HostStart {
   const { fs, path } = deps
   const SLOTS = ['sid', 'mode', 'model', 'effort', 'persona', 'tools']
   const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   const ID_RE = /^[A-Za-z0-9_-]{1,80}$/
   const MODE_RE = /^[A-Za-z]{1,32}$/
-  /** One CLI value: never a flag (it starts with a letter or digit), never a shell word. */
-  const CLI_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]/-]{0,127}$/
   /** A tool rule (`Bash(walnut:*)`): never a flag, never two rules in one. */
   const TOOL_RE = /^[A-Za-z0-9_.:*()/][A-Za-z0-9_.:*()/ -]{0,199}$/
   const MATCH_RE = /^[a-z0-9._-]{1,64}$/

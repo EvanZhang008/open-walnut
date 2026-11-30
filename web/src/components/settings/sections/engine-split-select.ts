@@ -2,9 +2,10 @@
  * Settings, Sessions: "Share new tasks" (EngineSplitRow), the engines new task work takes
  * turns between (`defaults.engine_split`, core/agents/engine-split.ts).
  *
- * Every entry is one checkbox, keyed as the split keys it: the engine id, or `engine:model` for
- * an entry that names a model (Claude Code on another model). An entry the config gives a weight
- * keeps it. Like the default engine's save, every sibling of `defaults` is spread back.
+ * Every entry is one checkbox, keyed as the split keys it: the engine id, `engine:model` for
+ * an entry that names a model (Claude Code on another model), then `>subagent_model` for one that
+ * names the model of its subagents (`claude:opus>sonnet`). An entry the config gives a weight
+ * keeps it, and so every other field it has. Like the default engine's save, every sibling of `defaults` is spread back.
  */
 import type { Config, EngineSplitEntry, SessionEngine } from '@open-walnut/core';
 
@@ -28,29 +29,39 @@ function entries(config: Defaults | undefined): EngineSplitEntry[] {
     .filter((e) => e && typeof e.engine === 'string');
 }
 
-/** An entry's key, as the split names it: `claude`, or `claude:sonnet`. */
-export function entryKey(e: { engine: string; model?: string }): string {
-  return e.model ? `${e.engine}:${e.model}` : e.engine;
+/** An entry's key, as the split names it (core/agents/engine-split.ts splitKey): `claude`, `claude:sonnet`, `claude:opus>sonnet`. */
+export function entryKey(e: { engine: string; model?: string; subagent_model?: string }): string {
+  return `${e.engine}${e.model ? `:${e.model}` : ''}${e.subagent_model ? `>${e.subagent_model}` : ''}`;
 }
 
-/** The entry a key names (an engine id holds no colon; a model id may). */
+/** The entry a key names (an engine id holds no colon; a model id may; no model value holds a `>`). */
 export function entryOfKey(key: string): EngineSplitEntry {
-  const at = key.indexOf(':');
-  return at < 0 ? { engine: key as SessionEngine } : { engine: key.slice(0, at) as SessionEngine, model: key.slice(at + 1) };
+  const gt = key.indexOf('>');
+  const head = gt < 0 ? key : key.slice(0, gt);
+  const subagent = gt < 0 ? '' : key.slice(gt + 1);
+  const at = head.indexOf(':');
+  return {
+    engine: (at < 0 ? head : head.slice(0, at)) as SessionEngine,
+    ...(at >= 0 ? { model: head.slice(at + 1) } : {}),
+    ...(subagent ? { subagent_model: subagent } : {}),
+  };
 }
 
-/** The entries checked now, as one comparable string: plain engines in `order`, then the model entries in config order. */
+/** An entry that is more than its engine: it names a model or a subagent model, so it has its own row. */
+const isPlain = (e: { model?: string; subagent_model?: string }): boolean => !e.model && !e.subagent_model;
+
+/** The entries checked now, as one comparable string: plain engines in `order`, then the other entries in config order. */
 export function splitChecked(config: Defaults | undefined, order: readonly string[]): string {
   const all = entries(config);
-  const plain = new Set(all.filter((e) => !e.model).map((e) => e.engine as string));
+  const plain = new Set(all.filter(isPlain).map((e) => e.engine as string));
   const keys = [...order.filter((id) => plain.has(id)), ...[...plain].filter((id) => !order.includes(id)),
-    ...all.filter((e) => !!e.model).map(entryKey)];
+    ...all.filter((e) => !isPlain(e)).map(entryKey)];
   return [...new Set(keys)].join(',');
 }
 
-/** The entries that name a model, as the config keeps them. */
+/** The entries that name a model or a subagent model, as the config keeps them. */
 export function splitModelEntries(config: Defaults | undefined): EngineSplitEntry[] {
-  return entries(config).filter((e) => !!e.model);
+  return entries(config).filter((e) => !isPlain(e));
 }
 
 /** The write for a new set of checked entries (keys, in the order they should take turns). */
@@ -63,14 +74,14 @@ export function engineSplitSave(config: Defaults, checked: string, _order: reado
 
 /**
  * How many entries the split would really have: two or more turn it on. As the server reads them
- * (core/agents/engine-split.ts): a model on an engine in `noModel` (an ACP engine) is ignored, so
+ * (core/agents/engine-split.ts): a model or subagent model on an engine in `noModel` (an ACP engine) is ignored, so
  * "Codex" and "Codex on gpt-x" are one entry.
  */
 export function splitSize(checked: string, noModel: ReadonlySet<string> = new Set()): number {
   if (!checked) return 0;
   return new Set(checked.split(',').map((k) => {
     const e = entryOfKey(k);
-    return e.model && !noModel.has(e.engine) ? k : e.engine;
+    return !isPlain(e) && !noModel.has(e.engine) ? k : e.engine;
   })).size;
 }
 

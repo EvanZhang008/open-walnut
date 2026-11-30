@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { Config } from '@open-walnut/core';
+import { entryLineLabel } from '@open-walnut/model-line';
 import { engineSplitProjectsSave, engineSplitSave, engineSplitSwitchSave, entryKey, entryOfKey, splitChecked, splitIsOff, splitModelEntries, splitProjectsOf, splitSize } from '@/components/settings/sections/engine-split-select';
 
 const ORDER = ['claude', 'codex', 'opencode'];
@@ -46,6 +47,40 @@ describe('engine split settings', () => {
     expect(splitSize('codex,codex:gpt-6.1-sol', acp)).toBe(1);
     expect(splitSize('claude,codex:gpt-6.1-sol', acp)).toBe(2);
     expect(splitSize('claude,claude:sonnet', acp)).toBe(2);
+  });
+
+  it('keys an entry with a subagent model as the split does, and round-trips it', () => {
+    expect(entryKey({ engine: 'claude', model: 'opus', subagent_model: 'sonnet' })).toBe('claude:opus>sonnet');
+    expect(entryKey({ engine: 'claude', subagent_model: 'sonnet' })).toBe('claude>sonnet');
+    expect(entryKey({ engine: 'claude', model: 'opus' })).toBe('claude:opus');
+    for (const e of [{ engine: 'claude', model: 'opus', subagent_model: 'sonnet' }, { engine: 'claude', subagent_model: 'gpt-6.2-sol' },
+      { engine: 'claude', model: 'us.vendor.model-v1:0', subagent_model: 'us.vendor.other-v2:0' }, { engine: 'claude', model: 'sonnet' }, { engine: 'codex' }]) {
+      expect(entryOfKey(entryKey(e))).toEqual(e);
+    }
+  });
+
+  it('saves with the subagent model kept, beside the weight, and lists it as an entry of its own', () => {
+    const before = cfg([{ engine: 'claude' }, { engine: 'claude', model: 'opus', subagent_model: 'sonnet', weight: 2 }, { engine: 'claude', subagent_model: 'opus' }]);
+    expect(splitChecked(before, ORDER)).toBe('claude,claude:opus>sonnet,claude>opus');
+    expect(splitModelEntries(before)).toHaveLength(2);
+    // Checking and unchecking other entries keeps every field of the ones left.
+    const out = engineSplitSave(before, 'claude,claude:opus>sonnet,codex', ORDER) as Pick<Config, 'defaults'>;
+    expect(out.defaults.engine_split).toEqual([{ engine: 'claude' }, { engine: 'claude', model: 'opus', subagent_model: 'sonnet', weight: 2 }, { engine: 'codex' }]);
+    // Unchecking the plain engine leaves its subagent-model twin alone, and the other way round.
+    expect((engineSplitSave(before, 'claude>opus', ORDER) as Pick<Config, 'defaults'>).defaults.engine_split).toEqual([{ engine: 'claude', subagent_model: 'opus' }]);
+    expect((engineSplitSave(before, 'claude', ORDER) as Pick<Config, 'defaults'>).defaults.engine_split).toEqual([{ engine: 'claude' }]);
+  });
+
+  it('counts an entry with a subagent model as its own entry, but not on an ACP engine', () => {
+    expect(splitSize('claude,claude>sonnet')).toBe(2);
+    expect(splitSize('claude:opus>opus,claude:opus>sonnet')).toBe(2);
+    expect(splitSize('codex,codex>sonnet,codex:gpt-x>sonnet', new Set(['codex']))).toBe(1);
+  });
+
+  it('names the row as the server names the entry', () => {
+    expect(entryLineLabel('Claude Code', 'claude', 'opus', 'sonnet')).toBe('Claude Code · Opus, subagents Sonnet');
+    expect(entryLineLabel('Claude Code', 'claude', undefined, 'gpt-6.2-sol')).toBe('Claude Code, subagents GPT Sol');
+    expect(entryLineLabel('Claude Code', 'claude', 'opus')).toBe('Claude Code · Opus');
   });
 
   it('the switch turns the split off and on again with every entry kept', () => {

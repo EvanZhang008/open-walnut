@@ -22,7 +22,7 @@ import { useEngineCatalog, useEngineCatalogHydration } from '@/hooks/useEngineCa
 import { engineRunsHere } from '@/utils/engines';
 import { engineName } from './DefaultEngineRow';
 import { defaultEnginePickerReady } from './default-engine-select';
-import { modelLineLabel } from '@open-walnut/model-line';
+import { entryLineLabel, modelLineLabel } from '@open-walnut/model-line';
 import { useModelOptions } from '@/components/sessions/path-selector/model-options';
 import { engineSplitProjectsSave, engineSplitSave, engineSplitSwitchSave, entryKey, entryOfKey, splitChecked, splitIsOff, splitProjectsOf, splitSize } from './engine-split-select';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
@@ -46,7 +46,7 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
   // An entry with a model is listed while it is in the config, and one unchecked here stays listed
   // (unchecked) until the page is left, so a slip of the click is undone with another.
   const [shownModelKeys, setShownModelKeys] = useState<string[]>([]);
-  const modelKeys = [...new Set([...shownModelKeys, ...keys.filter((k) => entryOfKey(k).model)])];
+  const modelKeys = [...new Set([...shownModelKeys, ...keys.filter((k) => k !== entryOfKey(k).engine)])];
   useEffect(() => {
     if (modelKeys.some((k) => !shownModelKeys.includes(k))) setShownModelKeys(modelKeys);
   }, [modelKeys.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -154,10 +154,10 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
         />
       ))}
       {modelKeys.map((k) => {
-        const { engine, model } = entryOfKey(k);
+        const { engine, model, subagent_model: subagentModel } = entryOfKey(k);
         return (
           <SettingsCheckbox key={k} checked={checked.has(k)} onChange={(v) => toggle(k, v)} disabled={!ready}
-            label={modelLineLabel(nameOf(engine), engine, model)}
+            label={entryLineLabel(nameOf(engine), engine, model, subagentModel)}
             trailing={acp.has(engine) ? <span className="settings-addons-muted">takes no model here: set it in <code>engines.{engine}.model</code> in <code>config.yaml</code></span>
               : modelLineLabel(nameOf(engine), engine, model).toLowerCase().endsWith((model ?? "").toLowerCase()) ? undefined : <span className="settings-addons-muted">{model}</span>}
             data-testid={`engine-split-${k}`} />
