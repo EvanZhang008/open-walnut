@@ -98,6 +98,9 @@ export function readMergeRead(answer: string, n: number): Array<{ verdict: 'merg
 }
 
 const q = (s: string): string => JSON.stringify(s.length > 48 ? `${s.slice(0, 45)}...` : s);
+/** What the note says for a read that gave no reason (the agent reads it, never the user: no title and no letter carries it). */
+const NO_FIRST_REASON = 'one subject';
+const NO_SECOND_REASON = 'nothing lost as one card';
 const DETAIL_MAX = 160;
 const SPLIT_IDS_MAX = 3;
 
@@ -107,7 +110,7 @@ export function mergedLine(f: AuditFinding, why: { first: string; second: string
   const o = f.other!;
   const on = (taskId: string, title?: string) => (t.taskId !== o.taskId ? ` on ${title ? q(title) : 'task'} (${taskId})` : '');
   const head = `Walnut merged thread ${t.id} ${q(t.title)}${on(t.taskId, t.taskTitle)} into ${o.id} ${q(o.title)}${on(o.taskId, o.taskTitle)}: `
-    + `its thread check read them as one matter twice (${why.first || 'one subject'}; second read: ${why.second || 'nothing lost as one card'}). `
+    + `its thread check read them as one matter twice (${why.first || NO_FIRST_REASON}; second read: ${why.second || NO_SECOND_REASON}). `
     + `His messages and their answers are in ${o.id} now.`;
   if (!holder) return head;
   const ids = messageIds.slice(0, SPLIT_IDS_MAX);
