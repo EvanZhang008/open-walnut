@@ -1408,9 +1408,17 @@ link and keeps on disk with the spec (a daemon restart says them again):
   as named, never made the Walnut's first home there, so the spec's home stays the one the service role
   names. Before this (2026-11-30) the mac-shaped rehearsal's switch back rolled back on "this Walnut moved
   to another data dir", the rollback's take-back was refused the same way (the record stayed behind), and
-  in a passing switch back the follower's hello was refused until the new leader's move back came. Tests:
+  in a passing switch back the follower's hello was refused until the new leader's move back came. A daemon
+  says it takes this as `host-server-switch-back-v1`. One with `host-server-other-home-v1` but not that is
+  asked before the switch starts (`host-follow-ready.ts`, from the old leader's begin through
+  `handover-host-steps.ts beforeHandoverRefusal`): when this home was made by a switch (its promotion record)
+  or the daemon reads the new leader's data dir as a home this Walnut left, the begin answers 409 with
+  `code: 'host_daemon_update'` and words to update this machine's daemon first, so the preflight refuses
+  and nothing changes; a first switch goes on. The follower's journal is kept by the follower's home: from
+  the switch back on that is the Walnut's first home there, so one journal. Tests:
   `tests/core/leader/switch/old-machine-switch-back.test.ts` (two daemon twins, four switches there and
-  back, a rollback of a switch back, a stale socket).
+  back with the follower's journal home, a rollback of a switch back, a stale socket, an older daemon refused
+  at the preflight) and `tests/core/leader/switch/handover-route.test.ts` (the begin's refusal).
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit

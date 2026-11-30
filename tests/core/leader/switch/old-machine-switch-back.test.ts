@@ -14,6 +14,9 @@
  *                   daemon
  *   a rollback      a switch back that does not happen takes its follower back (the handover undone)
  *   a stale socket  a server whose Walnut moved away from its home is refused for another home's follower too
+ *   an older daemon one without host-server-switch-back-v1 (host-follow-ready.ts) refuses a switch back at its
+ *                   preflight, before anything changes, and never a first switch; the switch command's
+ *                   preflight hears it through the old leader's begin, and writes nothing
  *
  * 2026-11-30: the mac-shaped rehearsal's switch back rolled back, "this machine's daemon refused the host
  * service: this Walnut moved to another data dir": the old machine's daemon read the follower's home as the
@@ -30,6 +33,14 @@ vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-ma
 
 import { configureOldMachineHostService, hostServiceRecordFile, removeSwitchHostService, undoHandoverHostSteps, type OwnDaemon } from '../../../../src/core/leader/switch/host-follow.js'
 import { followerSpecsFor } from '../../../../src/binary/service-mode.js'
+import { oldMachineDaemonRefusal, SWITCH_BACK_CAPABILITY } from '../../../../src/core/leader/switch/host-follow-ready.js'
+import { beforeHandoverRefusal, setHandoverHostSteps, type HostStepsContext } from '../../../../src/core/leader/switch/handover-host-steps.js'
+import { hostFollowSteps } from '../../../../src/core/leader/switch/host-follow-steps.js'
+import { runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
+import { switchStateFile } from '../../../../src/core/leader/switch/flow.js'
+import { readMarker, writePromoted } from '../../../../src/core/leader/switch/records.js'
+import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
+import YAML from 'yaml'
 import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
 import { testBun } from '../../../helpers/bun-runtime.js'
 
@@ -103,15 +114,22 @@ describe.skipIf(!BUN)('every switch finds the old machine\'s daemon ready: there
       // Its server's follower.hello names the home it follows, and is let in before the new leader reaches
       // this daemon (it may never: the old machine dials the new leader's door).
       const follower = await twins[from].open()
-      const hello = await follower.send('follower.hello', { home: homes[to], walnutId: W, token: savedOn(from, W)[0]!.token }, 10_000) as { ok?: boolean; error?: string; walnutId?: string }
-      follower.close()
+      const hello = await follower.send('follower.hello', { home: homes[to], walnutId: W, token: savedOn(from, W)[0]!.token }, 10_000) as { ok?: boolean; error?: string; walnutId?: string; home?: string }
       expect(hello, `${step}: ${hello.error ?? ''}`).toMatchObject({ ok: true, walnutId: W })
+      // The home its journal is kept by (journalStats, follower.op: the follower's home). From the switch back on it is
+      // this Walnut's first home on that daemon (A's, which led first on both), the home every drain is read as there,
+      // so one journal: none drained twice, none left. The first switch's is the new leader's own, a home the
+      // daemon does not know yet.
+      expect(hello.home, step).toBe(n === 1 ? homes.b : homes.a)
       // The new leader commits and declares its move on the daemons it reaches: the old machine's, and its own.
       const moved = { movedFrom: homes[from], formerHomes: [homes[from]] }
       newLeaderOnOld = await socketOn(from, homes[to], W, moved)
       expect(newLeaderOnOld.said.moveNotTaken, step).toBeUndefined()
       own = await socketOn(to, homes[to], W, moved)
       expect(own.said.moveNotTaken, step).toBeUndefined()
+      // Once the move is declared there, the follower is kept by that first home on every switch, the first's included.
+      expect(((await follower.send('follower.status', {}, 10_000)) as { home?: string }).home, step).toBe(homes.a)
+      follower.close()
       // Its first lead takes back what its home's handover left on its own daemon (nothing before the first switch back).
       const back = await removeSwitchHostService({ daemon: own, home: homes[to] })
       expect(back, step).toEqual({ ok: true, removed: n > 1 })
@@ -176,5 +194,85 @@ describe.skipIf(!BUN)('every switch finds the old machine\'s daemon ready: there
     expect((await stateOf(bOnA, homes.a)).status?.state).toBe('running')
     expect((await bOnA.send('server.configure', { home: homes.b, spec: null }, 15_000)).ok).toBe(true)
     expect(specsOn('a', W)).toEqual([])
+  }, 120_000)
+  it('a daemon older than host-server-switch-back-v1 refuses a switch back before it starts, never a first switch, and says how to update it', async () => {
+    const W = 'feedface'.repeat(4)
+    const homes = homesFor('older')
+    const aOwn = await socketOn('a', homes.a, W)
+    await socketOn('b', homes.a, W)
+    /** `d` as a daemon with the other home but not the switch back says it, every command it is sent kept. */
+    const older = (d: Linked, sent: string[]): OwnDaemon => ({
+      send: (cmd, p, ms) => { sent.push(cmd); return d.send(cmd, p, ms) },
+      hasCapability: (n) => n !== SWITCH_BACK_CAPABILITY && d.hasCapability(n),
+    })
+    // The first switch (A -> B): B's home is new to A's daemon, which reads it, and the switch goes on.
+    const firstSent: string[] = []
+    expect(await oldMachineDaemonRefusal({ home: homes.a, leaderHome: homes.b, daemon: older(aOwn, firstSent) })).toBeNull()
+    expect(firstSent).toEqual(['server.status'])
+    expect((await configureFrom('a', aOwn, homes, W, 31, 'older')).ok).toBe(true)
+    const moved = { movedFrom: homes.a, formerHomes: [homes.a] }
+    const bOnA = await socketOn('a', homes.b, W, moved)
+    const bOwn = await socketOn('b', homes.b, W, moved)
+    // The switch back from B: B's home was made by that switch (its promotion record), so its daemon keeps A's home.
+    writePromoted(homes.b, { switchId: 'older-31', state: 'led', to: 'machine-b', fromHomeOnHosts: homes.a, at: new Date().toISOString() })
+    const sent: string[] = []
+    const why = await oldMachineDaemonRefusal({ home: homes.b, leaderHome: homes.a, daemon: older(bOwn, sent) })
+    expect(why).toContain(`this machine's daemon is older than host-server-switch-back-v1, and the new leader's data dir (${homes.a}) is a home this Walnut used before on it`)
+    expect(why).toContain('Update this machine\'s daemon first (host_daemon_update): Walnut updates this machine\'s daemon itself when it starts')
+    expect(sent).toEqual([])
+    // With the capability, the same daemon takes it.
+    expect(await oldMachineDaemonRefusal({ home: homes.b, leaderHome: homes.a, daemon: bOwn })).toBeNull()
+    // A daemon that reads that home as one this Walnut left (an older daemon's own answer, 2026-11-30), with no
+    // promotion record here: refused the same way; a read it cannot give is no answer (the configure decides).
+    const answering = (said: Record<string, unknown> | Error): OwnDaemon => ({ send: async () => { if (said instanceof Error) throw said; return said }, hasCapability: (n) => n !== SWITCH_BACK_CAPABILITY })
+    expect(await oldMachineDaemonRefusal({ home: homes.a, leaderHome: homes.b, daemon: answering({ ok: false, errorKind: 'walnut_home_busy', error: 'this Walnut moved to another data dir: x' }) })).toContain('older than host-server-switch-back-v1')
+    expect(await oldMachineDaemonRefusal({ home: homes.a, leaderHome: homes.b, daemon: answering(new Error('no link to the daemon')) })).toBeNull()
+    // A daemon older than the other home keeps the follower under this home, which it takes: nothing to refuse.
+    expect(await oldMachineDaemonRefusal({ home: homes.b, leaderHome: homes.a, daemon: { send: bOwn.send, hasCapability: () => false } })).toBeNull()
+
+    // The switch command's preflight, through the old leader's begin and the real host steps: refused, and nothing changes.
+    fs.writeFileSync(path.join(homes.b, 'config.yaml'), YAML.stringify({
+      experimental: { switchable_leader: true },
+      leader_switch: {
+        witnesses: [{ id: 'w1', machine: 'machine-a' }, { id: 'w2', machine: 'machine-b' }, { id: 'w3', url: 'https://k.example/leader-witness', key: 'ab'.repeat(32) }],
+        machines: [
+          { id: 'machine-a', home: homes.a, standby_dir: path.join(dir, 'older', 'a-standby'), port: 4991, doors: ['wss://a.example/host-door'], host_key: 'machine-a' },
+          { id: 'machine-b', home: homes.b, standby_dir: path.join(dir, 'older', 'b-standby'), port: 4992, doors: ['wss://b.example/host-door'], host_key: 'machine-b' },
+        ],
+      },
+    }))
+    const daemonSent: string[] = []
+    setHandoverHostSteps({ ...hostFollowSteps, oldMachineDaemonRefusal: (o) => oldMachineDaemonRefusal({ ...o, daemon: older(bOwn, daemonSent) }) })
+    const asked: string[] = []
+    const machine = (id: string, home: string) => ({ id, home, standbyDir: path.join(dir, 'older', `${id}-standby`), port: 1, doors: ['wss://x.example/host-door'], hostKey: id })
+    const side = {
+      machine: machine('machine-b', homes.b),
+      runningServer: () => ({ pid: process.pid, port: 4992 }),
+      standbyServer: () => null,
+      async api(method: string, url: string, body?: { to?: string; switchId?: string }) {
+        asked.push(`${method} ${url}`)
+        if (method === 'GET' && url === '/api/leader/status') return { status: 200, json: { version: '1', permit: { mayAct: true, state: 'leading' }, homeOnHosts: { home: homes.b, formerHomes: [] }, daemonShape: 'program' } }
+        // The begin route's own step (web/routes/leader-switch.ts): the host steps' look ahead, its answer as the route gives it.
+        if (method === 'POST' && url === '/api/leader/switch/begin') {
+          const c: HostStepsContext = { home: homes.b, walnutId: W, machineId: 'machine-b', self: machine('machine-b', homes.b), target: machine('machine-a', homes.a), commitWindowMs: 300_000, switchId: body?.switchId, log: () => {} }
+          const notReady = await beforeHandoverRefusal(c)
+          return notReady ? { status: 409, json: { ok: false, why: notReady, code: 'host_daemon_update', machine: 'machine-b' } } : { status: 200, json: { ok: true } }
+        }
+        return { status: 404, json: null }
+      },
+    } as unknown as SwitchSide
+    const held = { kind: 'renew', holder: 'machine-b', by: 'machine-b', number: 10, nonce: 'n', validMs: 60_000, list: ['w1', 'w2', 'w3'], cfg: 'c', epoch: 0 }
+    try {
+      await expect(runSourceJob({ home: homes.b, to: 'machine-a', side, notes: null, readWitnesses: async () => ({ standing: held, answered: 3 }) as never, setServiceRole: async () => ({ changed: false }) as never }))
+        .rejects.toThrow(/the old leader refused the switch: this machine's daemon is older than host-server-switch-back-v1/)
+    } finally { setHandoverHostSteps(null) }
+    expect(asked).toEqual(['GET /api/leader/status', 'POST /api/leader/switch/begin'])
+    expect(daemonSent).toEqual([])
+    expect(fs.existsSync(switchStateFile(homes.b))).toBe(false)
+    expect(readMarker(homes.b)).toBeNull()
+    expect(fs.existsSync(hostServiceRecordFile(homes.b))).toBe(false)
+    expect(specsOn('b', W)).toEqual([])
+    // Switch 1's follower on A's daemon: B, leading, removes it there.
+    expect((await bOnA.send('server.configure', { home: homes.b, spec: null }, 15_000)).ok).toBe(true)
   }, 120_000)
 })

@@ -68,7 +68,8 @@ export type HookResult<T extends object = object> = ({ ok: true } & T) | { ok: f
 
 const why = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
-async function ownDaemon(d?: OwnDaemon): Promise<OwnDaemon> {
+/** This machine's own daemon: `d`, else this server's link to it. */
+export async function ownDaemon(d?: OwnDaemon): Promise<OwnDaemon> {
   if (d) return d
   const { link } = await import('../../hosts/link.js')
   return link('__local__')

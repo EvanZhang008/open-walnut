@@ -34,6 +34,8 @@ export interface HandoverHostSteps {
    * `leaderHome`: the new leader's data dir as the switch names it (the target's home), the home the service follows.
    */
   configureOldMachineHostService(o: { home: string; leaderHome: string; walnutId: string; hostKey: string; switchId?: string; doors: readonly string[] }): Promise<HostStepResult>
+  /** Before the switch starts (its preflight): why this machine's daemon would refuse that host service, or null (host-follow-ready.ts). */
+  oldMachineDaemonRefusal?(o: { home: string; leaderHome: string }): Promise<string | null>
   announceSwitchStop(commitWindowMs: number): Promise<unknown>
   /** Every net host told the member lists and the new leader let in; else why (the hosts it missed). */
   retellNetMembers(o: { target: MachinePlace }): Promise<HostStepResult>
@@ -76,11 +78,11 @@ export interface HostStepsContext {
   log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
 
-/** The steps for this handover, or why none run. */
-function stepsFor(c: HostStepsContext): { s: HandoverHostSteps; hostKey: string; doors: readonly string[] } | null {
+/** The steps for this handover, or why none run (`quiet`: a look ahead, which logs nothing). */
+function stepsFor(c: HostStepsContext, quiet = false): { s: HandoverHostSteps; hostKey: string; doors: readonly string[] } | null {
   if (!steps) return null
   if (!c.target.doors?.length || !c.self.hostKey) {
-    c.log('warn', 'leader switch: hosts do not follow this handover (leader_switch.machines names no doors for the new leader, or no host_key for this machine)', { to: c.target.id })
+    if (!quiet) c.log('warn', 'leader switch: hosts do not follow this handover (leader_switch.machines names no doors for the new leader, or no host_key for this machine)', { to: c.target.id })
     return null
   }
   return { s: steps, hostKey: c.self.hostKey, doors: c.target.doors }
@@ -88,6 +90,16 @@ function stepsFor(c: HostStepsContext): { s: HandoverHostSteps; hostKey: string;
 
 /** What afterHandoverRecord answers when the handover was taken back while it ran (nothing was dropped). */
 export const TAKEN_BACK = 'the handover was taken back while the hosts were told'
+
+/**
+ * Before the switch starts (the old leader's begin, the preflight's): why these host steps would fail halfway
+ * through the handover, or null. Today the one known: this machine's daemon would refuse the new leader's
+ * follower (configureOldMachineHostService). No step runs for this handover: nothing to refuse.
+ */
+export async function beforeHandoverRefusal(c: HostStepsContext): Promise<string | null> {
+  const h = stepsFor(c, true)
+  return h?.s.oldMachineDaemonRefusal ? h.s.oldMachineDaemonRefusal({ home: c.home, leaderHome: c.target.home }) : null
+}
 
 /** Before the handover record, in order; the first that fails takes back the ones before it and refuses. */
 export async function beforeHandoverRecord(c: HostStepsContext): Promise<HostStepResult> {

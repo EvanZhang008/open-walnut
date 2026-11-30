@@ -99,6 +99,9 @@ export const hostFollowSteps: HandoverHostSteps = {
     const port = await hostServicePort(o.home, o.switchId ? { switchId: o.switchId } : {})
     return plain(await (await import('./host-follow.js')).configureOldMachineHostService({ ...o, port }))
   },
+  async oldMachineDaemonRefusal(o) {
+    return (await import('./host-follow-ready.js')).oldMachineDaemonRefusal(o)
+  },
   async announceSwitchStop(commitWindowMs) {
     return (await import('./host-follow.js')).announceSwitchStop(commitWindowMs)
   },

@@ -68,7 +68,10 @@ vi.mock('../../../../src/core/leader/switch/leader-relay-door.js', async (orig) 
 const caughtUp = { ok: true, manifest: {}, commit: { batch: 9, unchanged: false, written: 1, deleted: 0 }, stats: { totalMs: 1_200, sentBytes: 4096 } }
 let looks: unknown[] = []
 vi.mock('../../../../src/core/standby/runner.js', () => ({ standbyRunner: () => ({ runOnce: async () => { calls.push('look'); return looks.shift() ?? caughtUp } }) }))
+// What this machine's daemon would say of the follower the handover sets up (host-follow-ready.ts): null, it takes it.
+const daemonCtl = vi.hoisted(() => ({ refusal: null as string | null, asked: [] as Array<{ home: string; leaderHome: string }> }))
 vi.mock('../../../../src/core/leader/switch/handover-host-steps.js', () => ({
+  beforeHandoverRefusal: async (c: { home: string; target: { home: string } }) => { daemonCtl.asked.push({ home: c.home, leaderHome: c.target.home }); return daemonCtl.refusal },
   beforeHandoverRecord: async () => { calls.push('host steps before'); return { ok: true } },
   afterHandoverRecord: async () => { calls.push('retell'); return { ok: false, why: 'retellNetMembers: not told: box-net-only' } },
   retellWaitMs: () => 60_000,
@@ -254,6 +257,24 @@ describe('the begin a source job asks on loopback', () => {
       expect(other.json).toEqual({ ok: true, startedBy: { machine: 'machine-a', via: 'cli' }, homeSessions: 'no session works in the data home', oldMachine: expect.any(String) })
       expect(began).toEqual([{ switchId: '20261124T000000-cccccc', from: 'machine-a', to: 'machine-b', by: { machine: 'machine-a', via: 'cli' } }])
     } finally { fs.rmSync(forwardedBeginFile(WALNUT_HOME, kept), { force: true }) }
+  })
+
+  it('refuses before anything changes when this machine\'s daemon would refuse the new leader\'s follower at the handover', async () => {
+    began.length = 0
+    daemonCtl.asked.length = 0
+    daemonCtl.refusal = 'this machine\'s daemon is older than host-server-switch-back-v1 (test)'
+    try {
+      const r = await begin({ to: 'machine-b', switchId: '20261130T000000-aaaaaa' })
+      expect(r.status).toBe(409)
+      expect(r.json).toMatchObject({ ok: false, why: daemonCtl.refusal, code: 'host_daemon_update', machine: 'machine-a' })
+      // Asked for the new leader's data dir as the switch names it; nothing recorded, nothing handed over.
+      const { WALNUT_HOME } = await import('../../../../src/constants.js')
+      expect(daemonCtl.asked).toEqual([{ home: WALNUT_HOME, leaderHome: '/b/home' }])
+      expect(began).toEqual([])
+      expect(calls).toEqual(['peer close'])
+      daemonCtl.refusal = null
+      expect((await begin({ to: 'machine-b', switchId: '20261130T000000-aaaaab' })).json).toMatchObject({ ok: true })
+    } finally { daemonCtl.refusal = null }
   })
 
   it('says plainly when the old machine becomes a host Walnut cannot reach, and only then', async () => {

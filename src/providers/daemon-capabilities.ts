@@ -444,11 +444,17 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // the same Walnut with no leader record of another one here (a leader switch's old machine sets up the
   // follower of the new leader's data dir before its handover: core/leader/switch/host-follow.ts), and no
   // record is made for it; every lookup takes one home by its alias and real path, so the new leader's
-  // own configure after its declared move finds that same server. That home may be one the Walnut left
-  // here (a switch back) or an alias of where it is now (a third switch): the socket is judged by the home
-  // it speaks as, and that home is kept as named (daemon-standalone.ts speakerHomeOf). Optional: without it the old machine
+  // own configure after its declared move finds that same server. Optional: without it the old machine
   // keeps the follower under its own home, as before, and its service role says the daemon is too old.
   'host-server-other-home-v1',
+  // 'host-server-switch-back-v1' (daemon-standalone.ts speakerHomeOf): that other home may be one this
+  // Walnut left here (a switch back) or an alias of where it is now (every later switch). The moved-home
+  // refusal judges the home a command's socket speaks as: `server.configure` and `server.status` speak as
+  // their socket's leader.configure home, and another home they name is kept as named (the spec's home
+  // stays the one the switch's service role names); `follower.hello` is judged by its token alone. A daemon
+  // with host-server-other-home-v1 but not this one refuses that follower at the handover's configure: the
+  // switch's preflight refuses such a switch before it starts (core/leader/switch/host-follow-ready.ts).
+  'host-server-switch-back-v1',
   // 'stream-relay-v1' (stream-relay-core.ts): byte streams between two servers
   // linked to this daemon (`stream.open {sid, to}`, then accept / data / ack /
   // end / close frames, never answered by id). The follower opens to the primary
