@@ -9,11 +9,12 @@
  * switchable_leader off, on a server without the route, without a switch that made this machine the leader, or when
  * the old machine had no VP or lead to move.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@/api/client';
-import { fetchAgentsFollow, reportAgentsFollowUnread } from '@/api/agents-follow';
+import { fetchAgentsFollow, reportAgentsFollowUnread, type AgentsFollowAnswer, type CurrentSwitch } from '@/api/agents-follow';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useAllHostStatus } from '@/hooks/useHostStatus';
 import { hostDisplayLabel, LOCAL_HOST_LABEL } from '@/utils/host-display-label';
@@ -59,17 +60,21 @@ function useFollowReads(on: boolean): FollowReads {
   return reads;
 }
 
+type HostStatuses = ReturnType<typeof useAllHostStatus>;
+
+/** Built outside the render, so the names' `host` closure keeps only what it reads (lean-callback-ratchet.test.ts). */
+function namesOf(statuses: HostStatuses, here: AgentsFollowAnswer['here'], current: CurrentSwitch | null | undefined): Names {
+  const me = hereName(here, current, LOCAL_HOST_LABEL);
+  const host = (key: string) => (!key || key === '__local__' ? me : hostDisplayLabel(key, statuses.find((s) => s.host === key)?.label));
+  return { here: me, old: host(current?.oldMachineHost ?? ''), host };
+}
+
 /** The machines by the names Settings gives them: this one as Settings names it, any other by its Remote Hosts label. */
 function useNames(r: FollowReads): Names {
   const statuses = useAllHostStatus();
   const here = r.last?.here;
   const current = r.last?.current;
-  const oldKey = current?.oldMachineHost ?? '';
-  return useMemo(() => {
-    const me = hereName(here, current, LOCAL_HOST_LABEL);
-    const host = (key: string) => (!key || key === '__local__' ? me : hostDisplayLabel(key, statuses.find((s) => s.host === key)?.label));
-    return { here: me, old: host(oldKey), host };
-  }, [statuses, here, current, oldKey]);
+  return useMemo(() => namesOf(statuses, here, current), [statuses, here, current]);
 }
 
 export function AgentsFollowCard() {
@@ -83,7 +88,7 @@ export function AgentsFollowCard() {
   // The card went (the experiment off, the record gone): its dialog goes with it.
   useEffect(() => { if (!listed) setDialogOpen(false); }, [listed]);
   // Open agent opens a task: the dialog yields to it (the task opens on Home), the focus goes with the task.
-  const yieldToTask = useCallback(() => setDialogOpen(false), []);
+  const yieldToTask = useLeanCallback(() => setDialogOpen(false), []);
   useYieldsToTaskOpen(yieldToTask, dialogOpen);
   if (!card.shown) return null;
   const close = () => {
