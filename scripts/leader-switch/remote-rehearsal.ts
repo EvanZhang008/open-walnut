@@ -1425,12 +1425,14 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
     return
   }
   // The mint comes a moment after the commit (the gate's next look, up to 5 s): wait for it, 60 s at most.
-  const bridgeLines = async () => (await serverLog(B, /bridge: (machine token minted|no machine token minted until|the leader switch's commit is confirmed)/)).filter((l) => forH(l) && at(l) >= o.switchAt)
-  await waitFor('B\'s mint of H\'s token', async () => (await bridgeLines()).some((l) => /^bridge: machine token minted$/.test(String(l.message))), 60_000, 1_000).catch(() => {})
+  // The gate's lines and every host's, in B's order: the gate's release names only the hosts it held, and a host pushed
+  // after the gate opened is minted under the same open gate with no release line of its own (own-commit.ts).
+  const bridgeLines = async () => (await serverLog(B, /bridge: (machine token minted|no machine token minted until|the leader switch's commit is confirmed)|leader switch: the commit gate is open/)).filter((l) => at(l) >= o.switchAt)
+  await waitFor('B\'s mint of H\'s token', async () => (await bridgeLines()).some((l) => forH(l) && /^bridge: machine token minted$/.test(String(l.message))), 60_000, 1_000).catch(() => {})
   const after = await bridgeLines()
-  const heldLine = after.find((l) => /no machine token minted until/.test(String(l.message)))
+  const heldLine = after.find((l) => forH(l) && /no machine token minted until/.test(String(l.message)))
   // B's own order, one process and one clock (own-commit.ts): its may-act line of its commit, the gate's release, the mint.
-  const order = mintAfterOwnCommit({ machine: B.id, handover: o.handover, mayAct: await mayAct(B.home), log: after })
+  const order = mintAfterOwnCommit({ machine: B.id, host: h, handover: o.handover, mayAct: await mayAct(B.home), log: after })
   c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood (B\'s own may-act and server log)',
     order.ok, `held ${heldLine?.time ?? 'never (the push to H waited)'}; ${order.why}`)
   if (order.mintAt === undefined) return

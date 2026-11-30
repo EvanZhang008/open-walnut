@@ -114,13 +114,22 @@ export function switchCommitStanding(input: { promoted: PromotedRecord | null; h
  * `confirmed` looks again from every 250 ms up to every 5 s, with no deadline (it waits on no host),
  * and settles false once the permit stopped before the commit stood.
  */
-export function switchCommitGate(home: string, view: () => PermitSeen): SwitchCommitGate {
+export function switchCommitGate(home: string, view: () => PermitSeen, onOpen?: (o: { switchId?: string; how: 'stood' | 'led' | 'no switch' }) => void): SwitchCommitGate {
   let stood = false
+  let saidOpen = false
   const unconfirmed = (): string | null => {
     if (stood) return null
-    const v = switchCommitStanding({ promoted: readPromoted(home), handedOver: readMarker(home) !== null, permit: view() })
+    const promoted = readPromoted(home)
+    const v = switchCommitStanding({ promoted, handedOver: readMarker(home) !== null, permit: view() })
     if (v === 'stood') stood = true
-    return typeof v === 'object' ? v.why : null
+    if (typeof v === 'object') return v.why
+    // Said once a process, at the first ask it lets go (before that act): the commit stood here, or the job had marked
+    // the switch led first (then the gate has nothing to wait for either), or this home has no switch to wait for.
+    if (!saidOpen) {
+      saidOpen = true
+      try { onOpen?.({ ...(promoted?.switchId ? { switchId: promoted.switchId } : {}), how: v === 'stood' ? 'stood' : promoted?.switchId && promoted.state === 'led' ? 'led' : 'no switch' }) } catch { /* a log line only */ }
+    }
+    return null
   }
   return {
     unconfirmed,

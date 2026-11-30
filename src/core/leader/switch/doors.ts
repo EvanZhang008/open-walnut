@@ -386,6 +386,8 @@ export function linkCutDoorRefusal(kind: OutwardDoorKind, opId: string): string 
 /** The code a person's request answers (503) while a leader switch's commit holds it: it goes through in a moment. */
 export const SWITCH_COMMIT_PENDING = 'switch_commit_pending'
 export const SWITCH_COMMIT_PENDING_MESSAGE = 'Walnut is finishing the switch to this machine; try again in a minute.'
+/** The server log's line when the commit gate first lets an act go in this process (moved-home.ts switchCommitGate): said once. */
+export const SWITCH_COMMIT_GATE_OPEN_LINE = 'leader switch: the commit gate is open; acts that can cut a host\'s link may go'
 
 /**
  * linkCutDoorRefusal with what held it, for an answer to a person: `switch_commit_pending` (the

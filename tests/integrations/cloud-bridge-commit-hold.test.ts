@@ -161,6 +161,31 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ enabled: true, token: 'minted-1' })
   })
 
+  it('the gate says once, before the first mint it lets go, that it is open (its line orders a later host\'s mint)', async () => {
+    writePromoted(WALNUT_HOME, { switchId: 'sw-1', state: 'promoted', to: 'machine-b', handover: 7, fromHomeOnHosts: '/old/home', at: new Date().toISOString() })
+    permit.state = 'leading'
+    permit.record = { number: 8, holder: 'machine-b' }
+    const said: string[] = []
+    setOutwardDoorChecker(() => { /* holds it */ }, () => true)
+    setSwitchCommitGate(switchCommitGate(WALNUT_HOME, view, (o) => { said.push(`${o.how} ${o.switchId} after ${writes().length} writes`) }))
+    // A host pushed only after the commit stood: never held, minted at once under the open gate.
+    await expect(getBridgeConfigForHost('machine-h')).resolves.toMatchObject({ enabled: true })
+    await getBridgeConfigForHost('machine-h')
+    expect(said).toEqual(['stood sw-1 after 0 writes'])
+    expect(machineTokensHeldForCommit()).toEqual([])
+  })
+
+  it('the job marked the switch led before the gate looked again: open, and said so once', async () => {
+    newLeaderBeforeCommit()
+    const said: string[] = []
+    setSwitchCommitGate(switchCommitGate(WALNUT_HOME, view, (o) => { said.push(`${o.how} ${o.switchId}`) }))
+    expect(switchCommitUnconfirmed()).toMatch(/has not committed/)
+    writePromoted(WALNUT_HOME, { switchId: 'sw-1', state: 'led', to: 'machine-b', handover: 7, fromHomeOnHosts: '/old/home', at: new Date().toISOString() })
+    expect(switchCommitUnconfirmed()).toBeNull()
+    expect(switchCommitUnconfirmed()).toBeNull()
+    expect(said).toEqual(['led sw-1'])
+  })
+
   it('an automatic takeover\'s promotion (no fromHomeOnHosts: it declares no move) holds the mint the same way', async () => {
     newLeaderBeforeCommit()
     writePromoted(WALNUT_HOME, { switchId: 'takeover-1', state: 'promoted', to: 'machine-b', handover: 7, at: new Date().toISOString() })

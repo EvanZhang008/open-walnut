@@ -30,23 +30,34 @@ export interface Order {
   mintAt?: number
 }
 
+/** The server log's line when the commit gate first lets an act go in that process (doors.ts SWITCH_COMMIT_GATE_OPEN_LINE). */
+export const STOOD_LINE = /^leader switch: the commit gate is open; acts that can cut a host's link may go$/
+
 /**
  * Did the new leader mint a host's machine token only after its own commit stood? From its may-act lines and its
- * server log lines about this host's token, in the order the process wrote them (the gate's release, then the mint):
- * one process, one clock.
+ * server log's lines (the gate's and every host's bridge lines), in the order the process wrote them: one process,
+ * one clock.
+ *
+ * The commit gate (moved-home.ts switchCommitGate) latches once the commit stood, and every mint asks it
+ * (cloud-bridge-config.ts mintMachineToken: assertLinkCutDoor). It says once, at the first ask it lets go and before
+ * that act, that it is open (STOOD_LINE: the commit stood, or the job marked the switch led first); its release of the mints it held (CONFIRM_LINE) names only the hosts it held back, so a host whose push
+ * came after the gate opened is minted under the same open gate with no release line naming it (2026-11-30, a
+ * false red: H minted after a release that named only machine-a). A mint is let go by the gate when either line,
+ * of any host, comes before it; one with neither before it fails.
  */
-export function mintAfterOwnCommit(o: { machine: string; handover: number; mayAct: MayActLine[]; log: LogLine[] }): Order {
+export function mintAfterOwnCommit(o: { machine: string; host: string; handover: number; mayAct: MayActLine[]; log: LogLine[] }): Order {
   const commit = ownCommit(o.mayAct, o.machine, o.handover)
-  const mintIx = o.log.findIndex((l) => MINT_LINE.test(String(l.message)))
-  const confirmIx = o.log.findIndex((l) => CONFIRM_LINE.test(String(l.message)))
+  const mintIx = o.log.findIndex((l) => l.hostAlias === o.host && MINT_LINE.test(String(l.message)))
+  const opened = mintIx >= 0 ? o.log.slice(0, mintIx).find((l) => STOOD_LINE.test(String(l.message)) || CONFIRM_LINE.test(String(l.message))) : undefined
   const mintAt = mintIx >= 0 ? Date.parse(o.log[mintIx]!.time) : undefined
   const commitAt = commit?.t
-  if (mintIx < 0) return { ok: false, why: 'no mint', commitAt }
+  if (mintIx < 0) return { ok: false, why: `no mint for ${o.host}`, commitAt }
   if (!commit) return { ok: false, why: `minted ${o.log[mintIx]!.time}, but ${o.machine} noted no record above handover ${o.handover}`, mintAt }
   const said = `commit (record ${commit.record}) ${commit.at}; minted ${o.log[mintIx]!.time}`
-  if (confirmIx < 0 || confirmIx > mintIx) return { ok: false, why: `${said}: the mint was not released by the commit gate (no "commit is confirmed" before it)`, commitAt, mintAt }
+  if (!opened) return { ok: false, why: `${said}: the commit gate had not said it opened before this mint`, commitAt, mintAt }
   if (mintAt! < commit.t) return { ok: false, why: `${said}: the mint came before the commit`, commitAt, mintAt }
-  return { ok: true, why: `${said}, ${mintAt! - commit.t} ms after, released by the commit gate`, commitAt, mintAt }
+  const gate = STOOD_LINE.test(String(opened.message)) ? `the gate opened ${opened.time} (${String(opened.how ?? '')})` : `the gate released ${JSON.stringify(opened.hosts ?? [])} ${opened.time}`
+  return { ok: true, why: `${said}, ${mintAt! - commit.t} ms after; ${gate}`, commitAt, mintAt }
 }
 
 /**

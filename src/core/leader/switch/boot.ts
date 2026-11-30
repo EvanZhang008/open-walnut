@@ -169,7 +169,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   // stand (doors.ts assertLinkCutDoor): one the commit needs may be reached over that very link (the witness relay).
   // A boot that throws leaves it for the next boot, which clears it (server.ts setOutwardDoorChecker(null)).
   const [moved, doorsNow] = await Promise.all([import('./moved-home.js'), import('./doors.js')])
-  doorsNow.setSwitchCommitGate(moved.switchCommitGate(input.home, await moved.permitSeenNow()))
+  doorsNow.setSwitchCommitGate(moved.switchCommitGate(input.home, await moved.permitSeenNow(), (open) => input.log?.('info', doorsNow.SWITCH_COMMIT_GATE_OPEN_LINE, open)))
   rt = await startPermitRuntime({
     home: input.home,
     holderId: id,
