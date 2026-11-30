@@ -35,3 +35,58 @@ describe('page vitals', () => {
     expect(readPageVitals(document, window).historyRows).toBeUndefined()
   })
 })
+
+describe('layer candidates', () => {
+  it('names the scrollers that overflow and the elements with a layer hint, by first class', async () => {
+    const { readLayerCandidates } = await import('../../web/src/utils/page-layer-candidates')
+    const { document, window } = page(`
+      <div class="session-history" data-k="hist">
+        <div class="md-code wide" data-k="code"></div>
+        <div class="md-code" data-k="code"></div>
+        <div class="md-table" data-k="short"></div>
+      </div>
+      <div class="wn-glass-frost bar" data-k="glass"></div>
+      <div class="sticky-head" data-k="sticky"></div>`)
+    const styles: Record<string, Partial<CSSStyleDeclaration>> = {
+      hist: { overflowY: 'auto' }, code: { overflowX: 'auto' }, short: { overflowX: 'auto' },
+      glass: { transform: 'matrix(1, 0, 0, 1, 0, 0)' }, sticky: { position: 'sticky' },
+    }
+    const sizes: Record<string, [number, number, number, number]> = {
+      hist: [800, 600, 800, 9000], code: [700, 200, 1500, 200], short: [700, 100, 700, 100],
+    }
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-k]'))) {
+      const [cw, ch, sw, sh] = sizes[el.dataset.k!] ?? [10, 10, 10, 10]
+      Object.defineProperties(el, { clientWidth: { value: cw }, clientHeight: { value: ch }, scrollWidth: { value: sw }, scrollHeight: { value: sh } })
+    }
+    const win = ({ performance: window.performance,
+      getComputedStyle: (el: HTMLElement) => ({
+        overflowX: 'visible', overflowY: 'visible', willChange: 'auto', transform: 'none', filter: 'none', position: 'static',
+        getPropertyValue: () => '', ...styles[el.dataset?.k ?? ''],
+      }),
+    }) as unknown as Window
+    const v = readLayerCandidates(document, win)
+    expect(v).toMatchObject({ scrollers: 3, chatScrollers: 2, layerHints: 2 })
+    expect(v.topScrollers).toBe('md-code=2,session-history=1')
+    expect(v.topLayerHints).toContain('wn-glass-frost=1')
+    expect(v.scrollerMpx).toBeCloseTo(7.8, 1)
+  })
+})
+
+describe('layer candidates, in chunks', () => {
+  it('reads the same as one pass, yielding between chunks', async () => {
+    const { readLayerCandidates, collectLayerCandidates } = await import('../../web/src/utils/page-layer-candidates')
+    const { document } = page(Array.from({ length: 4000 }, (_, i) => `<div class="${i % 3 ? 'row' : 'pin'}"></div>`).join(''))
+    const win = { performance: { now: () => 0 }, getComputedStyle: (el: HTMLElement) => ({
+      overflowX: 'visible', overflowY: 'visible', willChange: 'auto', transform: 'none', filter: 'none',
+      position: el.className === 'pin' ? 'sticky' : 'static', getPropertyValue: () => '' }) } as unknown as Window
+    let yields = 0
+    const realSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => { yields++; return realSetTimeout(fn, ms) }) as typeof setTimeout
+    try {
+      const chunked = await collectLayerCandidates(document, win)
+      expect(chunked).toEqual(readLayerCandidates(document, win))
+      expect(chunked.layerHints).toBe(1334)
+      expect(yields).toBeGreaterThanOrEqual(3)
+    } finally { globalThis.setTimeout = realSetTimeout }
+  })
+})

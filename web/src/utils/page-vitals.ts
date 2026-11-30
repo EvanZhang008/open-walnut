@@ -11,6 +11,7 @@
  * scroll heights of the chat columns), one line every SAMPLE_MS while the page is visible.
  */
 import { log } from './log';
+import { collectLayerCandidates } from './page-layer-candidates';
 
 const SAMPLE_MS = 5 * 60_000;
 
@@ -93,9 +94,12 @@ let started = false;
 export function initPageVitals(): void {
   if (started || typeof document === 'undefined') return;
   started = true;
-  const sample = () => {
+  const sample = async () => {
     if (document.visibilityState !== 'visible') return;
-    log.info('page-vitals', 'sample', readPageVitals() as unknown as Record<string, unknown>);
+    const vitals = readPageVitals();
+    // What WebKit may draw as layers of its own (page-layer-candidates.ts), read in chunks.
+    const layers = await collectLayerCandidates().catch(() => ({}));
+    log.info('page-vitals', 'sample', { ...vitals, ...layers } as unknown as Record<string, unknown>);
   };
-  setInterval(sample, SAMPLE_MS);
+  setInterval(() => { void sample(); }, SAMPLE_MS);
 }
