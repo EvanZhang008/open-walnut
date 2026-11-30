@@ -20,7 +20,7 @@ import { codeMissingRefusal, placementReceipt } from '../../../src/core/plugins/
 test.setTimeout(180_000)
 test.use({ viewport: { width: 1512, height: 920 }, colorScheme: 'light' })
 
-const SHOTS = process.env.WALNUT_SHOTS_DIR ?? path.join(process.env.WALNUT_TASK_DIR ?? 'test-results', 'runson', 'shots-r3')
+const SHOTS = process.env.WALNUT_SHOTS_DIR ?? path.join(process.env.WALNUT_TASK_DIR ?? 'test-results', 'runson', 'shots-r4')
 fs.mkdirSync(SHOTS, { recursive: true })
 
 const PHONE = { width: 390, height: 844 }
@@ -264,6 +264,37 @@ test('6 the menu of a built-in plugin with three machines: one picked, one that 
   }
   await size(page, DESKTOP)
 })
+
+// Review round 4 (M1): the gate a send really passes decides what the menu offers, and the words say what to do.
+for (const [why, say, link] of [
+  ['not-set-up', 'IMAP Mail can run on another machine once the leader switch is set up', true],
+  ['waiting', 'Waiting for Walnut to reach the machines that confirm it can send, then try again.', false],
+  ['trial', 'Finish moving Walnut, then try again.', false],
+] as const) {
+  test(`8 the send gate is shut (${why}): the machines are greyed with one short line and the note says what to do`, async ({ page }) => {
+    await experiment(page, true)
+    await fakeRunsOn(page, 'mail-imap', viewOf({ sendGate: why }))
+    await openImap(page)
+    const key = page.getByTestId('plugin-runs-on-key-mail-imap')
+    const menu = page.getByTestId('plugin-runs-on-key-mail-imap-menu')
+    for (const [suffix, to] of [['1512', DESKTOP], ['390', PHONE]] as const) {
+      await size(page, to)
+      await key.scrollIntoViewIfNeeded()
+      await key.click()
+      const option = page.getByTestId('plugin-runs-on-key-mail-imap-option-home-pc')
+      await expect(option).toHaveAttribute('aria-disabled', 'true')
+      await expect(option).toContainText("Walnut can't prevent duplicate sends")
+      await expect(menu).toContainText(say)
+      const anchor = menu.getByRole('link', { name: 'How to set up the leader switch' })
+      await expect(anchor).toHaveCount(link ? 1 : 0)
+      if (link) await expect(anchor).toHaveAttribute('href', /leader-switch\.md#setting-it-up$/)
+      await menu.screenshot({ path: path.join(SHOTS, `8-menu-gate-${why}-${suffix}.png`) })
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+    }
+    await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), `8-row-gate-${why}`)
+  })
+}
 
 test('7 the experiment off: the same plugin page as today', async ({ page }) => {
   await experiment(page, false)

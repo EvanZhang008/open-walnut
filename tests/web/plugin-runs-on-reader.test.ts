@@ -29,6 +29,16 @@ const answer = {
   needs: null,
 }
 
+describe('readRunsOnView: the menu link (review round 4)', () => {
+  it('reads the link under the menu note, only a web link with a label', () => {
+    expect(readRunsOnView({ ...answer, menuLink: { label: 'How to set up the leader switch', href: 'https://example.invalid/guide#setting-it-up' } })!.menuLink).toEqual({ label: 'How to set up the leader switch', href: 'https://example.invalid/guide#setting-it-up' })
+    expect(readRunsOnView(answer)!.menuLink).toBeUndefined()
+    // A link that is not a web address is never shown.
+    expect(readRunsOnView({ ...answer, menuLink: { label: 'x', href: 'javascript:alert(1)' } })!.menuLink).toBeUndefined()
+    expect(readRunsOnView({ ...answer, menuLink: { href: 'https://example.invalid' } })!.menuLink).toBeUndefined()
+  })
+})
+
 describe('readRunsOnView: the retry key and the row\'s Details (Sol round 2)', () => {
   it('reads the retry key and the details as the server wrote them, and an older server that sends none reads as none', () => {
     const v = readRunsOnView({ ...answer, retry: { host: 'home-pc', label: 'home-pc', action: 'Try home-pc again', title: 'Tries home-pc once more.' }, details: 'home-pc said: the manifest is not valid.' })!

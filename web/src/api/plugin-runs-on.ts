@@ -37,6 +37,7 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
   const hold = obj(r.hold);
   const signIn = obj(r.signIn);
   const retry = obj(r.retry);
+  const menuLink = obj(r.menuLink);
   // The three facts every view reads alike (picked, runs where, can do its work); an older server
   // that sends none reads as nothing known.
   const facts = obj(r.facts);
@@ -62,6 +63,7 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
     ...(retry && str(retry.host) && str(retry.action) ? { retry: { host: str(retry.host)!, label: str(retry.label) ?? str(retry.host)!, action: str(retry.action)!, title: str(retry.title) ?? '' } } : {}),
     details: str(r.details),
     menuNote: str(r.menuNote),
+    ...(menuLink && str(menuLink.label) && /^https:\/\//.test(str(menuLink.href) ?? '') ? { menuLink: { label: str(menuLink.label)!, href: str(menuLink.href)! } } : {}),
     facts: {
       picked: str(facts?.picked),
       runsNow: str(facts?.runsNow),

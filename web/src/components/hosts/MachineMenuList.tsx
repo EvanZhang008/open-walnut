@@ -53,8 +53,10 @@ export const MachineMenuList = forwardRef<MachineMenuListHandle, {
   rowTestId: (key: string) => string;
   /** One quiet line under the rows (what a pick means where it is not plain). */
   note?: string | null;
+  /** Where the note's steps are written (a web link, opened in a new tab). */
+  noteLink?: { label: string; href: string } | null;
   testId?: string;
-}>(function MachineMenuList({ id, heading, options, onPick, rowTestId, note, testId }, ref) {
+}>(function MachineMenuList({ id, heading, options, onPick, rowTestId, note, noteLink, testId }, ref) {
   const listRef = useRef<HTMLDivElement>(null);
   const rows = () => [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
   useImperativeHandle(ref, () => ({
@@ -94,7 +96,12 @@ export const MachineMenuList = forwardRef<MachineMenuListHandle, {
           </span>
         </button>
       ))}
-      {note && <p className="machine-menu-note">{note}</p>}
+      {note && (
+        <p className="machine-menu-note">
+          {note}
+          {noteLink && <>{' '}<a className="machine-menu-note-link" href={noteLink.href} target="_blank" rel="noreferrer" data-testid={testId ? `${testId}-note-link` : undefined}>{noteLink.label}</a></>}
+        </p>
+      )}
     </div>
   );
 });

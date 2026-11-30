@@ -18,7 +18,7 @@ import { MachineMenuList, type MachineMenuListHandle, type MachineMenuOption } f
 
 export type MachinePickerOption = MachineMenuOption;
 
-export function MachinePicker({ label, heading, options, note, disabled = false, busy = false, onPick, testId, ariaLabel, describedBy }: {
+export function MachinePicker({ label, heading, options, note, noteLink, disabled = false, busy = false, onPick, testId, ariaLabel, describedBy }: {
   /** What the key shows: the current choice. */
   label: string;
   /** The menu's heading, and its accessible name. */
@@ -26,6 +26,8 @@ export function MachinePicker({ label, heading, options, note, disabled = false,
   options: readonly MachinePickerOption[];
   /** One quiet line under the rows. */
   note?: string | null;
+  /** Where the note's steps are written. */
+  noteLink?: { label: string; href: string } | null;
   disabled?: boolean;
   busy?: boolean;
   onPick: (key: string) => void;
@@ -101,6 +103,7 @@ export function MachinePicker({ label, heading, options, note, disabled = false,
           heading={heading}
           options={options}
           note={note}
+          noteLink={noteLink}
           rowTestId={(key) => `${testId}-option-${key}`}
           onPick={(o) => { close(); if (!o.picked) onPick(o.key); }}
         />
