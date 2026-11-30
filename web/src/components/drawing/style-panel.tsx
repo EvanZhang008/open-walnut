@@ -36,7 +36,8 @@ export function StylePanelToggle({ shown, onToggle }: { shown: boolean; onToggle
   return (
     <button type="button" className="btn btn-sm drawing-style-toggle" aria-expanded={shown}
       aria-label={shown ? 'Hide style panel' : 'Show style panel'} title={shown ? 'Hide style panel' : 'Show style panel'}
-      onPointerDown={(e) => e.stopPropagation()} onClick={onToggle}>
+      // The keyboard stays with the editor (its tool keys: R, T, O...): a press here never takes focus.
+      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()} onClick={onToggle}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={shown ? ICON_FOLD : ICON_STYLE} />
       </svg>

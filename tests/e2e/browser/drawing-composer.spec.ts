@@ -14,7 +14,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { seedColumns } from './draft-helpers';
-import { startSessionAt, panelFor, openPlusMenu } from './engine-settings-popover-helpers';
+import { panelFor, openPlusMenu } from './engine-settings-popover-helpers';
 import { useDrawingFixture } from './plugin-fixture';
 import { openKebabGroup } from './kebab-group-helpers';
 
@@ -33,8 +33,14 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css' });
 }
 
+/** A session in a project of its own: a Draw opens the project's last used drawing, so one test's
+ *  drawings never open in the next (drawing-open-rule.ts). */
 async function openSession(page: Page) {
-  const sid = await startSessionAt(page.request, path.join(fixture.home(), 'projects'), 'claude');
+  const res = await page.request.post('/api/sessions/quick-start', {
+    data: { cwd: path.join(fixture.home(), 'projects'), message: 'Sketch a service', project: `Drawing ${Math.random().toString(36).slice(2, 8)}`, engine: 'claude' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { sessionId: sid } = await res.json() as { sessionId: string };
   await seedColumns(page, [sid]);
   await page.evaluate((url) => { location.href = url; }, `${fixture.base()}/`);
   const panel = panelFor(page, sid);
@@ -681,7 +687,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
 
   test("a session whose task has a drawing opens it in its tab at once", async ({ page }) => {
     const res = await page.request.post('/api/sessions/quick-start', {
-      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Map the payment retries', project: 'Drawing Fixture', engine: 'claude' },
+      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Map the payment retries', project: 'Drawing Retries', engine: 'claude' },
     });
     expect(res.ok(), await res.text()).toBe(true);
     const { sessionId, taskId } = await res.json() as { sessionId: string; taskId: string };

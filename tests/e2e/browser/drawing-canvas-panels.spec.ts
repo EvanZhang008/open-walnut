@@ -116,7 +116,7 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   await keyOf(pane).click();
   await expect(panelOf(pane)).toBeVisible();
 
-  // Lists in a text box: Enter continues the list, Tab indents, Enter on an empty item ends it.
+  // The Style key never took the keyboard: the editor's tool keys still work.
   await page.keyboard.press('t');
   await page.mouse.click(box.x + 600, box.y + 420);
   const editor = pane.locator('textarea.excalidraw-wysiwyg');
