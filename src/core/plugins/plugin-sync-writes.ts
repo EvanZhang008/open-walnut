@@ -52,27 +52,28 @@ export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> 
   }
   const { placedAutoPush } = await import('./placed-push.js')
   const scope = syncScope(pluginId)
-  const send = <T>(call: string, ...args: unknown[]) => leaderWrite(scope, call, args) as Promise<T>
+  // A write to the leader over the plugin's door (leaderWrite), not a daemon command.
+  const onLeader = <T>(call: string, ...args: unknown[]) => leaderWrite(scope, call, args) as Promise<T>
   return {
     updateTaskRaw(id, updates, opts) {
       // A patch that is a function of the current row cannot cross to the leader: the poll never uses one.
       if (typeof updates === 'function') return Promise.reject(new TypeError('sync.updateTaskRaw needs the leader: a function patch cannot be sent to it'))
-      return send('sync.updateTaskRaw', id, updates, opts?.pulledTags ? { pulledTags: true } : {})
+      return onLeader('sync.updateTaskRaw', id, updates, opts?.pulledTags ? { pulledTags: true } : {})
     },
-    addTaskFull: (taskData) => send('sync.addTaskFull', taskData),
-    deleteTask: (id) => send('sync.deleteTask', id),
+    addTaskFull: (taskData) => onLeader('sync.addTaskFull', taskData),
+    deleteTask: (id) => onLeader('sync.deleteTask', id),
     // A big pull goes in requests under the door's limit, in order (plugin-write-wire.ts).
     async updateTasksBulk(updates, opts) {
       const changed: Task[] = []
       for (const run of chunksUnder(updates, SEND_LIMIT - 4096)) {
-        changed.push(...(await send<{ changed: Task[] }>('sync.updateTasksBulk', run, opts?.pulledTags ? { pulledTags: true } : {})).changed)
+        changed.push(...(await onLeader<{ changed: Task[] }>('sync.updateTasksBulk', run, opts?.pulledTags ? { pulledTags: true } : {})).changed)
       }
       return { changed }
     },
     // The leader takes the plugin from the caller (the door's check), never from the arguments.
-    approveOutsideText: (id, fields) => send('sync.approveOutsideText', id, fields),
-    autoPush: (task) => placedAutoPush(task, (id, outcome) => send('sync.recordPush', id, outcome)),
-    confirmRemoteDelete: (remoteId) => send('sync.confirmRemoteDelete', remoteId),
+    approveOutsideText: (id, fields) => onLeader('sync.approveOutsideText', id, fields),
+    autoPush: (task) => placedAutoPush(task, (id, outcome) => onLeader('sync.recordPush', id, outcome)),
+    confirmRemoteDelete: (remoteId) => onLeader('sync.confirmRemoteDelete', remoteId),
   }
 }
 
