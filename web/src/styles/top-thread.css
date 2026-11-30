@@ -41,8 +41,21 @@
 /* The words that give way: each scrolls inside itself. */
 .top-thread-list > .org-thread > :is(.org-thread-summary, .org-thread-unread, .org-thread-conversation),
 .top-thread-list .org-thread-held-ask > .org-thread-summary { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
-/* A popped thread's whole summary (org-threads.css) scrolls inside itself within part of the room. */
-.top-thread-list .org-thread .ask-card-detail { max-height: max(3em, calc(var(--session-top-room, 300px) * 0.35)); overflow-y: auto; overscroll-behavior: contain; }
+/* A card that asks (a popped thread's, a held ask's): its summary is one of the words that give way.
+   While the level shows it (full, snug), the card may shrink down to --ask-card-floor: its other rows
+   at their height plus the summary's floor of lines (SessionActionStrip floorWords measures it), and
+   the summary scrolls inside itself, within part of the room at most. Never below that floor: the
+   card is a size container (ask-card.css), so rows running out of it would not count in the top's
+   fit and would draw over the chat. With no floor measured the card keeps its whole height, as
+   before. While it always kept it, a long summary ran past the top by a few pixels and the next
+   level that fits (lean) hides the summary altogether (2026-11-30, a 1280 x 800 window: a decision
+   of a task below showed its question and its choices and none of what the choice is about). */
+.session-top:is([data-room="full"], [data-room="snug"]) .top-thread-list .org-thread .ask-card:has(> .ask-card-detail) { flex: 0 1 auto; min-height: var(--ask-card-floor, auto); }
+.top-thread-list .org-thread .ask-card:has(> .ask-card-detail) > * { flex: none; }
+.top-thread-list .org-thread .ask-card > .ask-card-detail {
+  flex: 0 1 auto; min-height: 1.25em; max-height: max(3em, calc(var(--session-top-room, 300px) * 0.35));
+  overflow-y: auto; overscroll-behavior: contain;
+}
 /* Too little room for all of it even in a half (SessionActionStrip ROOM_LEVELS, data-room), each
    level folding more away. Snug: the strip (its letters still in Needs you and the inbox), the
    card's words keeping two lines each. Lean (a phone's short body): the card's words too; the

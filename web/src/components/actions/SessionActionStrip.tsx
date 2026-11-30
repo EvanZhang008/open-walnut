@@ -102,18 +102,29 @@ const ROOM_LEVELS = [
 ] as const;
 /** The most a level with no cap (min) may take of the body before the next one is tried. */
 const MIN_SHARE = 0.6;
-/** The card's words that give way, each down to its level's floor of lines (top-thread.css scrolls them). */
-const WORDS = '.top-thread-list :is(.org-thread-summary, .org-thread-unread, .org-thread-conversation)';
+/**
+ * The card's words that give way, each down to its level's floor of lines (top-thread.css scrolls
+ * them): a card's own summary, unread answers and open conversation, and the summary of a card that
+ * asks (a thread of a task below, a held ask), which lives in its ask card.
+ */
+const WORDS = '.top-thread-list :is(.org-thread-summary, .org-thread-unread, .org-thread-conversation, .ask-card-detail)';
 
 /** Each block of the card's words keeps `lines` lines, or all of it when shorter (0: no floor, the level hides them). */
 function floorWords(top: HTMLElement, lines: number): void {
   for (const w of top.querySelectorAll<HTMLElement>(WORDS)) {
     w.style.minHeight = '';
+    // A summary inside an ask card: the card gives way with it, down to its own floor (below).
+    const card = w.classList.contains('ask-card-detail') ? w.closest<HTMLElement>('.ask-card') : null;
+    card?.style.removeProperty('--ask-card-floor');
     if (!lines) continue;
     const cs = getComputedStyle(w);
     const line = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.45;
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    w.style.minHeight = `${Math.ceil(Math.min(w.scrollHeight, lines * line + pad))}px`;
+    const floor = Math.ceil(Math.min(w.scrollHeight, lines * line + pad));
+    w.style.minHeight = `${floor}px`;
+    // Read with no floor set, the card stands at its whole height: all its rows, and the summary as
+    // tall as it now is. The least it may be is that with the summary at its floor (top-thread.css).
+    if (card && w.offsetHeight > floor) card.style.setProperty('--ask-card-floor', `${Math.ceil(card.offsetHeight - (w.offsetHeight - floor))}px`);
   }
 }
 

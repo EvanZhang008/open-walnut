@@ -539,7 +539,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   const ASKS = `Which hedge goes along the north fence ${STAMP}`
-  const summary = `Pick the hedge for the north fence; I recommend hornbeam. ${'Hornbeam keeps its leaves through winter and takes hard pruning; beech is slower and dearer; privet is the cheapest and needs cutting three times a year. '.repeat(4)}`
+  const summary = `Pick the hedge for the north fence; I recommend hornbeam. ${'Hornbeam keeps its leaves through winter and takes hard pruning; beech is slower and dearer; privet is the cheapest and needs cutting three times a year. '.repeat(8)}`
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
     title: ASKS, text: `${ASKS}?`, state: 'needs', from: 'node', reply: summary,
     options: [{ label: 'Hornbeam', detail: 'Keeps its leaves in winter', recommended: true }, { label: 'Beech', detail: 'Slower, dearer' }, { label: 'Privet', detail: 'Cheapest, three cuts a year' }],
@@ -580,6 +580,28 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
       }
       throw new Error(`the top of the chat never reached the ${want} room`)
     }
+    // A window where half the chat holds the card's rows and a few lines of its summary, not all of
+    // it: the summary is the part that gives way, never the part that goes. It keeps a few lines and
+    // scrolls inside itself, above the three choices and the box, and the card stays inside the top
+    // (2026-11-30, his data in a 1280 x 800 window: such a card showed its question and choices only).
+    await page.setViewportSize({ width: 1280, height: 1000 })
+    await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug)$/)
+    // It settles there: a level that came and went would show as a card flashing.
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(150); expect(await room.getAttribute('data-room')).toMatch(/^(full|snug)$/) }
+    await expect(card.getByTestId('org-thread-popped-summary')).toBeVisible()
+    const words = (await card.locator('.ask-card-detail').boundingBox())!
+    expect(words.height).toBeGreaterThanOrEqual(30)
+    const choices = card.getByTestId('org-answer-option')
+    await expect(choices).toHaveCount(3)
+    expect(words.y + words.height).toBeLessThanOrEqual((await choices.first().boundingBox())!.y + 1)
+    for (const choice of await choices.all()) await expect(choice).toBeInViewport()
+    await expect(card.getByTestId('org-thread-popped-input')).toBeInViewport()
+    const roomBox = (await room.boundingBox())!
+    const askBox = (await card.locator('.ask-card').boundingBox())!
+    expect(askBox.y + askBox.height).toBeLessThanOrEqual(roomBox.y + roomBox.height + 1)
+    expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+    // The rest of the summary is a click away.
+    await expect(top.getByTestId('top-thread-whole')).toBeVisible()
     // lean: the summary gives way; the question, the three choices and the box stay.
     await levelAt('lean')
     await expect(question).toBeVisible()
