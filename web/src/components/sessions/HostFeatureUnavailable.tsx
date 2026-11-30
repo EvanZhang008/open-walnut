@@ -54,7 +54,7 @@ export function DaemonUpdateFix({ host }: { host: string | null | undefined }) {
   return (
     <>
       {fixLine}
-      <button type="button" className="btn btn-sm" data-testid="host-feature-update-daemon"
+      <button aria-busy={ask.state === 'asking' ? true : undefined} type="button" className="btn btn-sm" data-testid="host-feature-update-daemon"
         disabled={ask.state === 'asking' || ask.state === 'done'} onClick={update}>
         {ask.state === 'asking' ? 'Asking…' : ask.state === 'done' ? 'Update started' : 'Update the daemon'}
       </button>

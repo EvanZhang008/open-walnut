@@ -227,7 +227,7 @@ export function PermissionFixDialog({ permission, launcherName, onClose, onGrant
             {state === 'granted' ? 'Done' : 'Close'}
           </button>
           {state !== 'granted' && showPromptButton && (
-            <button className="btn btn-primary" disabled={requesting} onClick={triggerPrompt}>
+            <button aria-busy={requesting ? true : undefined} className="btn btn-primary" disabled={requesting} onClick={triggerPrompt}>
               {requesting ? 'Waiting for macOS dialog…' : 'Request access'}
             </button>
           )}

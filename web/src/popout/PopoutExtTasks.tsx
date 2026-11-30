@@ -202,7 +202,7 @@ function FocusButton({ task, inRow }: { task: Task; inRow?: boolean }) {
       log.warn('ext-tasks', 'adding to Focus failed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
     }
   };
-  return <button type="button" className={`btn btn-sm ext-task-focus${inRow ? ' is-row' : ''}`} data-testid={inRow ? 'ext-task-focus-row' : 'ext-task-focus'}
+  return <button aria-busy={state === 'busy' ? true : undefined} type="button" className={`btn btn-sm ext-task-focus${inRow ? ' is-row' : ''}`} data-testid={inRow ? 'ext-task-focus-row' : 'ext-task-focus'}
     disabled={state === 'busy'} title="Add this task to your Focus" onClick={(e) => { e.stopPropagation(); void add(); }}>
     {state === 'busy' ? 'Adding…' : state === 'error' ? 'Try again' : 'Add to Focus'}
   </button>;

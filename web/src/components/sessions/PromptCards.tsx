@@ -271,6 +271,8 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
           className="btn btn-sm btn-primary permission-request-btn permission-request-btn--allow"
           disabled={(!complete && !gate.micBusy && !gate.waiting) || locked}
           onClick={gate.send}
+          // Sending, it is busy, not off: it keeps its blue while the choices above read locked.
+          aria-busy={busy || undefined}
           {...dictationWaitProps(gate)}
         >
           {busy ? 'Sending...' : 'Submit'}
@@ -598,6 +600,8 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
               type="button"
               className={`btn btn-sm permission-request-btn ${c.allow ? 'permission-request-btn--allow' : 'permission-request-btn--deny'}${i === strongIdx && !noteText ? ' btn-primary' : ''}${asRows ? ' permission-request-choice' : ''}${c.remembers ? ' is-remembering' : ''}${picked === i ? ' is-picked' : ''}${noteText ? (c.takesNote ? ' btn-danger is-noted' : ' is-muted') : ''}${isHeld(c) && picked !== i ? ' btn-danger is-failed' : ''}${btnBusy(c.key)}`}
               data-on={picked === i ? 'true' : undefined}
+              // The answer tapped is on its way: that key is busy, not off.
+              aria-busy={btnBusy(c.key) ? true : undefined}
               data-choice={c.optionId ?? c.key}
               data-choice-index={i}
               aria-keyshortcuts={keysOn && keys[i] <= 9 ? String(keys[i]) : undefined}

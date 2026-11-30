@@ -876,6 +876,7 @@ function SideQuestionDrawerBody({
                   when it is ten turns of debugging the main session would have to
                   re-read. The summary is written by the thread itself. */}
               <button
+                aria-busy={injecting ? true : undefined}
                 className="btn btn-sm"
                 onClick={() => void injectToComposer(activeThread)}
                 disabled={injecting || digesting || !onInjectToComposer}

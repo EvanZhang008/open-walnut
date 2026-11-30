@@ -3508,7 +3508,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
                         <div className="plan-popup-header-actions" data-fit-actions="">
                           {showExecuteButtons && (
                             <>
-                              <button className="btn btn-sm btn-primary execute-plan-btn" onClick={handleExecuteContinue} disabled={executing}>
+                              <button aria-busy={executing ? true : undefined} className="btn btn-sm btn-primary execute-plan-btn" onClick={handleExecuteContinue} disabled={executing}>
                                 {executing ? 'Starting\u2026' : <><PlayGlyphIcon size={10} /> Execute</>}
                               </button>
                               <FitButton icon={ICON_SKIP_FORWARD} label="Clear Context & Execute" onClick={handleClearContextExecute} disabled={executing} />
@@ -3896,7 +3896,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             className="session-error-banner session-error-banner--warning"
             icon={<WarningTriangleIcon size={14} />}
             actions={(
-              <button className="btn btn-sm btn-primary session-retry-btn" onClick={handleRestart} disabled={restartBusy}>
+              <button aria-busy={restartBusy ? true : undefined} className="btn btn-sm btn-primary session-retry-btn" onClick={handleRestart} disabled={restartBusy}>
                 {restartBusy ? 'Restarting...' : 'Restart'}
               </button>
             )}
@@ -3909,7 +3909,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
         {session?.mode === 'auto' && session.autoPermissionDenial && !closes.denial.hidden && (
           <PanelNotice className="session-error-banner session-error-banner--warning" icon={<WarningTriangleIcon size={14} />}
             onClose={closes.denial.dismiss} closeTestId="auto-permission-denial-close"
-            actions={<button className="btn btn-sm btn-primary session-retry-btn" onClick={() => void askAfterAutoDenial()} disabled={modeSwitchBusy}>
+            actions={<button aria-busy={modeSwitchBusy ? true : undefined} className="btn btn-sm btn-primary session-retry-btn" onClick={() => void askAfterAutoDenial()} disabled={modeSwitchBusy}>
               {modeSwitchBusy ? 'Switching...' : 'Switch to asking'}
             </button>}>
             <span className="session-error-banner-text panel-notice-prose" data-testid="auto-permission-denial">

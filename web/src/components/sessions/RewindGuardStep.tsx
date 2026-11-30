@@ -56,7 +56,7 @@ export function RewindGuardStep({ guard, busy, error, onConversationOnly, onRest
         <div className="app-modal-actions rewind-guard-actions wn-dialog-foot">
           <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
           <button type="button" className="btn btn-primary btn-danger" onClick={onRestoreAnyway} disabled={busy}>Restore anyway</button>
-          <button type="button" className="btn btn-primary" onClick={onConversationOnly} disabled={busy}>
+          <button aria-busy={busy ? true : undefined} type="button" className="btn btn-primary" onClick={onConversationOnly} disabled={busy}>
             {busy ? 'Rewinding…' : 'Rewind conversation only'}
           </button>
         </div>

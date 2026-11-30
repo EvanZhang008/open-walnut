@@ -95,7 +95,7 @@ export function OrgRouterSetup({ tasks, onDone, onCancel }: {
       <p>Created paused. It reads a message only after you confirm that message's area, or a rule does.</p>
       {error && <p ref={errorRef} role="alert" data-testid="router-setup-error">{error}</p>}
       <div className="org-router-setup-actions">
-        <button type="submit" className="btn btn-sm btn-primary" data-testid="router-setup-create" disabled={busy || (!draft.value.name.trim() && !gate.micBusy && !gate.waiting)} {...dictationWaitProps(gate)}>{busy ? 'Creating…' : 'Create router'}</button>
+        <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-sm btn-primary" data-testid="router-setup-create" disabled={busy || (!draft.value.name.trim() && !gate.micBusy && !gate.waiting)} {...dictationWaitProps(gate)}>{busy ? 'Creating…' : 'Create router'}</button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
       </div>
     </>}

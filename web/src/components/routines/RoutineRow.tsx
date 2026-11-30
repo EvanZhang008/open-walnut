@@ -255,7 +255,7 @@ export function RoutineRow({
                   <span className="routine-missed-text">{describeMissed(m)}</span>
                   <span className="routine-missed-actions">
                     {onCatchUp && (
-                      <button type="button" className="btn btn-sm routine-missed-run" data-testid="routine-missed-run"
+                      <button aria-busy={missedBusy === m.slotMs ? true : undefined} type="button" className="btn btn-sm routine-missed-run" data-testid="routine-missed-run"
                         disabled={missedBusy !== null} onClick={() => actOnMissed(m.slotMs, onCatchUp)}>
                         {missedBusy === m.slotMs ? 'Running…' : 'Run it now'}
                       </button>
@@ -326,7 +326,7 @@ export function RoutineRow({
             ) : (
               <>
                 {canRunNow && (
-                  <button type="button" className="btn btn-sm" disabled={running} onClick={() => void runNow()}>
+                  <button aria-busy={running ? true : undefined} type="button" className="btn btn-sm" disabled={running} onClick={() => void runNow()}>
                     {running ? 'Starting…' : routine.check ? 'Run check now' : 'Run now'}
                   </button>
                 )}

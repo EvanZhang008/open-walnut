@@ -124,7 +124,9 @@ export function UpdatesHead({ updates, slowLoad, onCheckAll }: {
   let retry = false;
   if (updates.offline) text = `Offline, ${lastChecked}`;
   else if (updates.error) { text = 'Could not check'; retry = true; }
-  else if (checking) text = 'Checking for updates...';
+  // While it checks, the key that started it says so (Checking…, busy, not off): the line beside it
+  // says nothing it would repeat, and no time it knew before the check.
+  else if (checking) text = '';
   // Before the first GET answers the header says nothing: "Not checked yet" is the SERVER's
   // answer (checkedAt null), not the client's not-having-asked (N8). A load past 3 s is
   // covered by `checking` above.
@@ -148,10 +150,11 @@ export function UpdatesHead({ updates, slowLoad, onCheckAll }: {
           className="btn btn-sm"
           data-testid="plugin-updates-check-now"
           disabled={checking || updates.offline}
+          aria-busy={checking && !updates.offline ? true : undefined}
           title={updates.offline ? OFFLINE_TITLE : undefined}
           onClick={onCheckAll}
         >
-          Check now
+          {checking && !updates.offline ? 'Checking…' : 'Check now'}
         </button>
       )}
     </span>

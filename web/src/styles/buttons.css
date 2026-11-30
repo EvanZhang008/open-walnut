@@ -250,19 +250,19 @@
    main action loses its blue; a quiet key (ghost, icon, link, and every key of its own drawn without
    a fill: the box's mic and attach, a card's tools) stays without one, which on it would only mean the
    pointer. So the off rule swaps the plain fill's token, never the background itself. Its parts that
-   carry a colour of their own (a bold value) take the off words too. A main action at work
-   (aria-busy: Saving...) keeps its blue and white words: it is busy, not off. ── */
-.btn:is(:disabled, [aria-disabled='true']) {
+   carry a colour of their own (a bold value) take the off words too.
+   A key at work (aria-busy, its words say so: Saving...) is busy, not off: it keeps its rest look, a
+   main action its blue and white words, and only its cursor says to wait (2026-11-29 review: a busy
+   Build it and Create vault turned grey, a busy Check now read as off). ── */
+.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
   --btn-fill: var(--btn-off-fill);
   color: var(--btn-off-text);
   cursor: default;
 }
 .btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
   background: var(--btn-off-fill);
-  color: var(--btn-off-text);
 }
-.btn-primary:is(:disabled, [aria-disabled='true'])[aria-busy='true'] { color: var(--on-accent); }
-.btn:is(:disabled, [aria-disabled='true']) .btn-value { color: inherit; }
+.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .btn-value { color: inherit; }
 .btn[aria-busy='true'] { cursor: progress; }
 
 /* ── Compound trigger slots: "Cost $2077 v" is .btn > label, .btn-value, .btn-caret ── */

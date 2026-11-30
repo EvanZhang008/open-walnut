@@ -841,7 +841,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
                   />
                 </div>
                 <div className="routine-check-actions">
-                  <button type="button" className="btn btn-sm" onClick={runCheckTest} disabled={checkTest.busy}>
+                  <button aria-busy={checkTest.busy ? true : undefined} type="button" className="btn btn-sm" onClick={runCheckTest} disabled={checkTest.busy}>
                     {checkTest.busy ? 'Testing…' : 'Test check'}
                   </button>
                   <button type="button" className="btn btn-sm btn-ghost" onClick={removeCheck}>
@@ -895,7 +895,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
             {error && <div className="cron-form-error routine-save-error" role="alert">{error}</div>}
             <div className="form-actions">
               <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
+              <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
                 {saving ? 'Saving…' : routine ? 'Save' : 'Create'}
               </button>
             </div>

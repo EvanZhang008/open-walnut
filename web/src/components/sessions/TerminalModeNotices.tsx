@@ -68,7 +68,7 @@ export function TerminalPlainNotice({ plain, retrying, disabled = false, onRetry
           )}
         </span>
         <CopyCommandButton command={plain.installCommand} />
-        <button className="btn btn-sm" onClick={onRetry} disabled={retrying || disabled} title="Check for dtach again; if it can be built, this shell is replaced by a persistent one">
+        <button aria-busy={retrying ? true : undefined} className="btn btn-sm" onClick={onRetry} disabled={retrying || disabled} title="Check for dtach again; if it can be built, this shell is replaced by a persistent one">
           {retrying ? 'Retrying…' : 'Retry'}
         </button>
         <NoticeClose onClose={closed.close} label="Hide this notice" testId="terminal-plain-close" />
@@ -115,7 +115,7 @@ export function TerminalEndUnconfirmedNotice({ reason, ending, onRetry }: EndUnc
         <span className="session-terminal-plain-text" title={reason}>
           {END_UNCONFIRMED_TEXT} <span className="session-terminal-end-reason">Reason: {reason}. {END_REATTACH_HINT}</span>
         </span>
-        <button type="button" className="btn btn-sm" onClick={onRetry} disabled={ending} title="Try to end the terminal again">
+        <button aria-busy={ending ? true : undefined} type="button" className="btn btn-sm" onClick={onRetry} disabled={ending} title="Try to end the terminal again">
           {ending ? 'Ending…' : 'Try again'}
         </button>
         <NoticeClose onClose={closed.close} label="Hide this notice" testId="terminal-end-unconfirmed-close" />

@@ -475,7 +475,7 @@ export function RouterSettingsBody({ id, draftKey: key, area, sources = [], valu
       {error && <p className="org-router-error" role="alert" data-testid="org-router-error">{error}</p>}
       {!error && problem && dirty && <p className="org-router-error" data-testid="org-router-problem">{problem}</p>}
       <div className="org-router-actions">
-        <button type="submit" className="btn btn-sm btn-primary" data-testid="org-router-save" disabled={busy || ((!dirty || !!problem) && !gate.micBusy && !gate.waiting)} {...dictationWaitProps(gate)}>
+        <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-sm btn-primary" data-testid="org-router-save" disabled={busy || ((!dirty || !!problem) && !gate.micBusy && !gate.waiting)} {...dictationWaitProps(gate)}>
           {busy ? 'Saving…' : 'Save'}
         </button>
         <button type="button" className="btn btn-sm" data-testid="org-router-discard" disabled={busy || !dirty} onClick={onDiscard}>

@@ -739,7 +739,8 @@ test.describe('update status', () => {
     const checkedAt = page.getByTestId('plugin-updates-checked-at')
     const checkNow = page.getByTestId('plugin-updates-check-now')
     await checkNow.click()
-    await expect(checkedAt).toHaveText('Checking for updates...')
+    // The key that started the check says so; the line beside it shows no time it knew before.
+    await expect(checkNow).toHaveText('Checking…')
     await expect(checkedAt).not.toHaveText(/\d/)
     await expect(checkedAt).toHaveText(CHECKED_AT, { timeout: 30_000 })
     // The card says it too, so the grid shows what is behind without opening anything.

@@ -112,6 +112,7 @@ export function MakeAppCard() {
             />
             <BoxMic boxRef={requestRef} text={request} setText={setRequest} handleRef={mic} disabled={busy} />
             <button
+              aria-busy={busy ? true : undefined}
               type="submit"
               className="btn btn-primary btn-sm apps-make-go"
               disabled={busy || (!request.trim() && !gate.micBusy && !gate.waiting)}

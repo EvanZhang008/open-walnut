@@ -167,6 +167,7 @@ export function MailCorrectStepRule(props: StepRuleProps) {
       <div className="mail-correct-actions">
         <button type="button" className="btn btn-sm btn-ghost" onClick={props.onBack} disabled={props.saving} data-testid="mail-correct-back">Back</button>
         <button
+          aria-busy={props.saving ? true : undefined}
           type="button"
           className="btn btn-sm btn-primary"
           disabled={props.saving || props.loading || !props.selectedKey || error?.kind === 'changed'}

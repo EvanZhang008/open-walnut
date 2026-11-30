@@ -448,7 +448,7 @@ export function ClaudeSignIn({ command }: { command: string }) {
   if (!canOpenClaudeSignIn()) return <SignInCopy command={command} />;
   return (
     <div className="setup-alt">
-      <button type="button" className="btn btn-sm" disabled={opening} onClick={() => {
+      <button aria-busy={opening ? true : undefined} type="button" className="btn btn-sm" disabled={opening} onClick={() => {
         setOpening(true);
         setError(null);
         void openClaudeSignIn().catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setOpening(false));

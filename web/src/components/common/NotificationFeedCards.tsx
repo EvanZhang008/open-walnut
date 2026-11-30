@@ -420,6 +420,7 @@ const FeedItem = memo(function FeedItem({
               </button>
               {/* Quiet secondary: the first session may have finished or gone wrong. */}
               {!agentBlocked && <button
+                aria-busy={fixBusy ? true : undefined}
                 className="btn btn-sm nfc-card-action nfc-fix-restart"
                 data-testid="nfc-fix-restart"
                 title="Start a fresh repair session for this error"

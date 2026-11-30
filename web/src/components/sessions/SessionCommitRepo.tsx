@@ -285,7 +285,7 @@ export function SessionCommitRepo(props: {
           disabled={running}
         />
         <BoxMic boxRef={messageBox} text={message} setText={writeMessage} handleRef={messageMic} disabled={running} />
-        <button type="button" className="btn scd-suggest" data-testid="scd-suggest" onClick={() => void suggest()} disabled={suggesting || running || counts.files === 0} title="Draft a message from the selected changes">
+        <button aria-busy={suggesting ? true : undefined} type="button" className="btn scd-suggest" data-testid="scd-suggest" onClick={() => void suggest()} disabled={suggesting || running || counts.files === 0} title="Draft a message from the selected changes">
           {suggesting ? 'Drafting…' : '✦ Suggest'}
         </button>
       </div>

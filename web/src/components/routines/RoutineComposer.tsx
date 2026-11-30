@@ -114,6 +114,7 @@ export function RoutineComposer({ onDraft, onDraftFailed, onManual, autoFocus = 
           Build it myself
         </button>
         <button
+          aria-busy={drafting ? true : undefined}
           type="button"
           className="btn btn-sm btn-primary"
           onClick={gate.send}

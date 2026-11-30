@@ -462,6 +462,7 @@ function ComposerForm({ composer, canSend, cannotSendTitle, senderAddressedBy }:
               className="btn btn-primary"
               data-testid="mail-compose-send"
               disabled={!sendable}
+              aria-busy={composer.busy ? true : undefined}
               onClick={sendGate.send}
               {...dictationWaitProps(sendGate, sendTitle)}
             >

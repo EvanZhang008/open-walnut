@@ -68,7 +68,7 @@ export function FirstUseSetup({ health, loading, onClose }: { health: SystemHeal
                   <p>If you have not signed in, sign in once, then Check again.</p>
                   <ClaudeSignIn command="claude auth login" />
                 </>}
-                <button type="button" className="btn" disabled={checking} onClick={() => {
+                <button aria-busy={checking ? true : undefined} type="button" className="btn" disabled={checking} onClick={() => {
                   setChecking(true); setError(null);
                   void checkLocalClaude(false).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setChecking(false));
                 }}>{checking ? 'Checking...' : 'Check again'}</button>

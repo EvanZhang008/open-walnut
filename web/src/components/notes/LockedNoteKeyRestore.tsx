@@ -109,7 +109,7 @@ export function LockedNoteKeyRestore({ notePath, onRestored, onBack }: { notePat
               placeholder="W1-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} disabled={busy}
               data-testid="locked-note-restore-secret-key" />
             {error && <div className="pw-hint pw-hint-bad" role="alert" data-testid="locked-note-restore-error">{error}</div>}
-            <button type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!pw || !secretKey.trim() || busy} data-testid="locked-note-restore">
+            <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!pw || !secretKey.trim() || busy} data-testid="locked-note-restore">
               {busy ? 'Restoring…' : 'Restore and show'}
             </button>
           </>

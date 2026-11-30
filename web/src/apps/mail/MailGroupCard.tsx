@@ -231,6 +231,7 @@ export function MailGroupCard({ request }: { request: MailGroupCardRequest }) {
             Cancel
           </button>
           <button
+            aria-busy={saving ? true : undefined}
             type="button"
             className="btn btn-sm btn-primary"
             disabled={saving || renameProblem !== null || unchanged}

@@ -44,7 +44,7 @@
  *     scopedButton, a scope drawing the bare `button` element (the calendar's event dialog drew its own
  *     keys so); offOverridden, a rule that still draws an off key and beats its off look: a hover that
  *     lights it, a red or blue drawn after the off rule, a variant's fill it leaves set (0 in every file).
- *     The browser extension's pages (packages/browser-extension/src) are scanned for these too.
+ *     For now these count the console's own pages (web/src); the plugins and the extension follow.
  * The counts that exist today are in ui-standard-baseline.json and may only go down. A new file or
  * a higher count fails: use the family the standard names. A lower count fails too until the
  * baseline is lowered with `UI_STANDARD_RECORD=1` on this file, so the ratchet stays tight.
@@ -52,10 +52,10 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fadesOffKey, fadesInline, restsMuted, offWordsFaint, offOverrides, keyClasses, OFF_KEY_KINDS } from './ui-off-key-scan';
+import { fadesOffKey, fadesInline, restsMuted, offWordsFaint, offOverrides, keyClasses, busyWordsUnmarked, OFF_KEY_KINDS } from './ui-off-key-scan';
 import { pluginCss, pluginStyles, countAll, isSquareKey, isRoundRow, restylesBtn, ownBehaviour, isOwnControl, TOKEN_KINDS, buttonTags, isBareButton, FAMILY_CSS, inputParts, restylesInput, cutsTitle, fieldClasses, restylesField, isOwnLabel, paintsLabel, isBoxedLabelName, drawsBox, LABEL_HOME, isCard, offCardFill, META_MARK, SIZE_MARK, WEB_SRC, type Counts } from './ui-standard-scan';
 import { tokenBreaks } from './ui-token-scan';
-import { scanCss, type Decl } from './css-scan';
+import { scanCss, walk, type Decl } from './css-scan';
 
 const BASELINE = path.join(__dirname, 'ui-standard-baseline.json');
 /** The one home of the card button family (standard.md, "The button family"). */
@@ -257,6 +257,21 @@ describe('UI standard: one look per kind of control', () => {
     expect(hits(`${base}.x-btn[aria-busy='true'] { color: var(--accent); }`)).toEqual([]);
     // A state every off rule leaves out on purpose keeps its look (the answer picked stays readable).
     expect(hits(`.x-opt:disabled:not(.is-picked) { color: var(--btn-off-text); }\n.x-opt.is-picked { color: var(--accent); }`)).toEqual([]);
+  });
+
+  // 2026-11-29 review: a key whose words say it is at work ("Saving…") is off meanwhile, and without
+  // aria-busy it read as off: a busy main key lost its blue (Build it, Create vault), a busy plain key
+  // took the off grey. Busy, a key keeps its rest look (styles/buttons.css); aria-busy says it is busy.
+  it('a key whose words say it is at work says so to the page (aria-busy)', () => {
+    const files = walk(WEB_SRC, ['.tsx']);
+    const found = files.flatMap((f) => busyWordsUnmarked(fs.readFileSync(f, 'utf8')).map((b) => `${path.relative(path.join(WEB_SRC, '../..'), f)}:${b.line} ${b.when} -> ${b.words}`));
+    expect(found, 'add aria-busy={<the same condition> || undefined} to the key').toEqual([]);
+    expect(busyWordsUnmarked("<button className=\"btn btn-primary\" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>")).toEqual([{ line: 1, when: 'busy', words: 'Saving…' }]);
+    expect(busyWordsUnmarked("<button className={`btn btn-sm${x}`} disabled={s.has(k)}>\n  {s.has(k) ? 'Stopping...' : 'Stop'}\n</button>")).toHaveLength(1);
+    expect(busyWordsUnmarked("<button className=\"btn\" disabled={busy} aria-busy={busy || undefined}>{busy ? 'Saving…' : 'Save'}</button>")).toEqual([]);
+    // Words that say a state, not work (no ellipsis), and a key outside the family.
+    expect(busyWordsUnmarked("<button className=\"btn\" onClick={t}>{only ? 'Showing unread letters only' : 'Show all'}</button>")).toEqual([]);
+    expect(busyWordsUnmarked("<button className=\"own-key\" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>")).toEqual([]);
   });
 
   it('roundRow: no row, menu row or option row is drawn as a capsule', () => {

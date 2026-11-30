@@ -2586,7 +2586,7 @@ export function FileContentView({
           )}
           {retryOpen && (
             <span className="fv-save-error-actions">
-              <button type="button" className="btn btn-sm btn-primary fv-retry-save-btn" onClick={() => { void retrySave(); }} disabled={saving}>
+              <button aria-busy={saving ? true : undefined} type="button" className="btn btn-sm btn-primary fv-retry-save-btn" onClick={() => { void retrySave(); }} disabled={saving}>
                 {saving ? 'Saving…' : 'Try again'}
               </button>
             </span>

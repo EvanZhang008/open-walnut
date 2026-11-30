@@ -113,7 +113,7 @@ function AddedFailure({ row, onUndo, onRetry }: { row: FirstRunHostRow; onUndo: 
       <div className="fr-failure-actions">
         {/* A machine that is not Linux never connects over SSH: trying again only fails again. */}
         {state.kind !== 'not_linux' && (
-          <button type="button" tabIndex={0} className="btn btn-primary" onClick={() => void retry()} disabled={retrying} data-testid={`first-run-retry-${row.alias}`}>
+          <button aria-busy={retrying ? true : undefined} type="button" tabIndex={0} className="btn btn-primary" onClick={() => void retry()} disabled={retrying} data-testid={`first-run-retry-${row.alias}`}>
             {retrying ? 'Trying…' : 'Try again'}
           </button>
         )}
@@ -158,6 +158,7 @@ function HostRow({ row, adding, addError, onAdd, onUndo }: {
           {row.waits
             ? (
               <button
+                aria-busy={adding ? true : undefined}
                 type="button"
                 tabIndex={0}
                 className="btn fr-add"

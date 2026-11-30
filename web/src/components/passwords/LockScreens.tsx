@@ -160,7 +160,7 @@ export function SetupFlow({ onKit }: { onKit: (k: KitToShow) => void }) {
         <NewPasswordFields pw={pw} pw2={pw2} setPw={setPw} setPw2={setPw2} idPrefix="pw-setup" autoFocus />
         <HintInput id="pw-setup-hint" value={hint} onChange={setHint} password={pw} />
         {error && <div className="pw-hint pw-hint-bad" role="alert">{error}</div>}
-        <button type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!ok || busy}>{busy ? 'Creating…' : 'Create vault'}</button>
+        <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!ok || busy}>{busy ? 'Creating…' : 'Create vault'}</button>
       </form>
     </div>
   )
@@ -305,7 +305,7 @@ function RecoverFlow({ status, onBack, onKit, onBusy }: { status: VaultStatus; o
         <NewPasswordFields pw={pw} pw2={pw2} setPw={setPw} setPw2={setPw2} idPrefix="pw-recover" />
         <HintInput id="pw-recover-hint" value={hint} onChange={setHint} password={pw} />
         {error && <div className="pw-hint pw-hint-bad" role="alert">{waitS > 0 ? `Too many wrong tries. Try again in ${waitS} s.` : error}</div>}
-        <button type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!ok || busy || waitS > 0}>{busy ? 'Checking…' : 'Set new master password'}</button>
+        <button aria-busy={busy ? true : undefined} type="submit" className="btn btn-primary btn-block pw-btn-block" disabled={!ok || busy || waitS > 0}>{busy ? 'Checking…' : 'Set new master password'}</button>
         <button type="button" className="btn btn-link pw-link-btn" onClick={onBack}>Back to unlock</button>
       </form>
     </div>

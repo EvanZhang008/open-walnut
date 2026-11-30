@@ -100,7 +100,7 @@ export function ItemTaskSelector({ open, letterId, itemId, onClose, onChoose, on
             <details><summary>Task ID</summary><code>{task.id}</code></details>
           </div>)}
           {page && page.tasks.length > 0 && <p>Showing {page.tasks.length} of {page.total}.{page.hasMore ? ' Refine your search.' : ''}</p>}
-          {page?.hasMore && <button type="button" className="btn btn-sm hib-row-btn" disabled={moreLoading} onClick={() => void more()}>{moreLoading ? 'Loading more…' : 'Load more'}</button>}{/* empty-state-ok: button label */}
+          {page?.hasMore && <button aria-busy={moreLoading ? true : undefined} type="button" className="btn btn-sm hib-row-btn" disabled={moreLoading} onClick={() => void more()}>{moreLoading ? 'Loading more…' : 'Load more'}</button>}{/* empty-state-ok: button label */}
         </div>}
       <footer className="wn-dialog-foot"><div>Selected task: {selected?.title ?? 'None'}
         {selected?.phase === 'COMPLETE' && <p>This task is completed. Open it to review or choose an open task.</p>}</div>

@@ -504,7 +504,7 @@ export function RepoForm({ editSlug, onSave, onCancel }: RepoFormProps) {
 
       <div className="repo-form-actions">
         <button type="button" className="btn btn-ghost" onClick={() => { draft.clear(); onCancel(); }}>Cancel</button>
-        <button type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
+        <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
           {saving ? 'Saving...' : (editSlug ? 'Update' : 'Create')}
         </button>
       </div>

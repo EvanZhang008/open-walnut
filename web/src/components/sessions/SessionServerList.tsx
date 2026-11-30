@@ -134,7 +134,7 @@ function StopPopover({ server, anchor, placeAt, sent, onConfirm, onCancel }: {
       <div className="session-server-popover-body">{stopScopeLine(server)}</div>
       <div className="session-server-popover-actions">
         <button ref={cancelRef} type="button" className="btn btn-sm btn-ghost" onClick={onCancel} disabled={sent}>Cancel</button>
-        <button type="button" className="btn btn-sm btn-primary btn-danger" data-testid="session-server-stop-confirm" onClick={onConfirm} disabled={sent}>
+        <button aria-busy={sent ? true : undefined} type="button" className="btn btn-sm btn-primary btn-danger" data-testid="session-server-stop-confirm" onClick={onConfirm} disabled={sent}>
           {sent ? 'Stopping…' : 'Stop server'}
         </button>
       </div>
@@ -235,7 +235,7 @@ export function SessionServerList({
     const busy = stopping.has(key);
     // The same button says "Stopping…" while it runs: the row keeps its width and its focus.
     return (
-      <button type="button"
+      <button aria-busy={busy ? true : undefined} type="button"
         className={`btn btn-sm session-server-btn${inStrip ? ' session-servers-strip-stop' : ' session-server-row-stop'}${confirming?.key === key ? ' btn-danger' : ''}`}
         disabled={s.stopScope === 'none' || busy}
         title={busy ? 'Stopping…' : stopTitle(s)}

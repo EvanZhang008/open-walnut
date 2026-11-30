@@ -65,6 +65,7 @@ function StoreItem({ row, tint, store, onOpen }: { row: RegistryRow; tint: strin
           </div>
         </div>
         <button
+          aria-busy={busy ? true : undefined}
           type="button"
           className="btn btn-sm apps-store-get"
           disabled={busy}

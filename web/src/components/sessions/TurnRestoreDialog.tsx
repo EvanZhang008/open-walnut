@@ -111,6 +111,7 @@ export function TurnRestoreDialog({ sessionId, snapshot, label, turnRunning, onC
         <div className="app-modal-actions wn-dialog-foot">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
           <button
+            aria-busy={busy ? true : undefined}
             type="button"
             className="btn btn-primary"
             onClick={confirm}

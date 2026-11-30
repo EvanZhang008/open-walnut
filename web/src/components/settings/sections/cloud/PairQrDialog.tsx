@@ -101,6 +101,7 @@ export function PairQrDialog({ name, phase, repair, reach, created, qrDataURL, e
               <button tabIndex={0} className="btn btn-ghost" onClick={onClose} disabled={working} data-testid="devices-show-qr-cancel">Cancel</button>
               {(repair || phase === 'failed') && (
                 <button
+                  aria-busy={working ? true : undefined}
                   ref={primaryRef}
                   tabIndex={0}
                   className="btn btn-primary"

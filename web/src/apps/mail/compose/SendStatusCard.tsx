@@ -108,6 +108,7 @@ export function SendStatusCard({ composer, inboxMailboxId, onDiscard }: Props) {
         )}
         {canRetry(status) && (
           <button
+            aria-busy={busy ? true : undefined}
             type="button"
             className="btn btn-primary"
             data-testid="mail-send-retry"

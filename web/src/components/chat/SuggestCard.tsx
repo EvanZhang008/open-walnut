@@ -233,6 +233,7 @@ export function SuggestCard({ card, onContentClick }: {
           return (
             <span key={action.id} className="sug-action">
               <button
+                aria-busy={state.phase === 'running' ? true : undefined}
                 className={`btn btn-sm sug-btn${action.style === 'default' ? '' : ` btn-${action.style}`}`}
                 disabled={disabled}
                 title={blockedReason ?? action.tool ?? undefined}

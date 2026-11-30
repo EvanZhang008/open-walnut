@@ -233,6 +233,7 @@ function ImportPreviewRows({ engine, name, preview, written, applying, onApply }
                 : `Writes ${preview.extension.path} and the changed keys of ${preview.settings.path}.`}
         control={!written && !preview.upToDate ? (
           <button
+            aria-busy={applying ? true : undefined}
             type="button"
             className="btn btn-sm btn-primary"
             data-testid={`cc-import-apply-${engine}`}

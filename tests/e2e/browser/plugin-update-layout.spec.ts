@@ -343,7 +343,9 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   }
   await pickTheme(page, 'Light')
 
-  // The header's Check now while a check runs: dead verb, not the tail of the sentence (N2-11).
+  // The header's Check now while a check runs: the key that started it says so (N2-11). Busy, not
+  // off (2026-11-29 review: it read "Check now" in the off grey): "Checking…", aria-busy, its rest
+  // look at full strength, and the line beside it repeats nothing.
   // Only the first refresh is held back (times: 1), so nothing has to be unrouted mid-flight.
   await page.route('**/api/plugin-updates?refresh=1', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500))
@@ -351,16 +353,19 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   }, { times: 1 })
   const checkNow = page.getByTestId('plugin-updates-check-now')
   const status = page.getByTestId('plugin-updates-checked-at')
+  const idle = await styleOf(checkNow)
   await checkNow.click()
-  await expect(status).toHaveText('Checking for updates...')
+  await expect(checkNow).toHaveText('Checking…')
+  await expect(checkNow).toHaveAttribute('aria-busy', 'true')
   await expect(checkNow).toBeDisabled()
-  const [statusStyle, verbStyle] = [await styleOf(status), await styleOf(checkNow)]
-  // The off key's words are a grey near the status line's (--btn-off-text): what keeps it a key,
-  // not the sentence's tail, is the plain key's fill, at full strength.
-  expect(verbStyle.opacity, 'busy Check now is drawn at full strength').toBe('1')
-  expect(alphaOf(verbStyle.background), 'busy Check now keeps the plain key\'s fill').toBeGreaterThan(0)
-  expect(verbStyle.background, 'busy Check now is not drawn like the status words').not.toBe(statusStyle.background)
+  await expect(status).toHaveText('')
+  await checkNow.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
+  const busy = await styleOf(checkNow)
+  expect(busy.opacity, 'busy Check now is drawn at full strength').toBe('1')
+  expect(busy.background, 'busy, it keeps its rest fill').toBe(idle.background)
+  expect(busy.color, 'busy, it keeps its rest words').toBe(idle.color)
   await expect(status).toHaveText(/^Checked /, { timeout: 30_000 })
+  await expect(checkNow).toHaveText('Check now')
 
   // Back to a clean checkout for the tests after this one.
   await fs.rm(scratch, { force: true })

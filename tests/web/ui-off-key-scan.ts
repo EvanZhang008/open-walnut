@@ -215,6 +215,29 @@ function classWords(tag: string, src: string): string[] {
   return [...value.replace(/\$\{/g, ' ').matchAll(WORD)].map((m) => m[0]);
 }
 
+/** A key's words while it works: `{saving ? 'Saving…' : 'Save'}`, an -ing word ending in an ellipsis. */
+const BUSY_WORDS = /\{\s*([^{}?]+?)\s*\?\s*(['"`])([A-Z][a-z]+ing\b[^'"`]*?(?:…|\.\.\.|\\u2026))\2/;
+/**
+ * The family keys (`<button className="btn ...">`) whose words say they are at work and that do not say
+ * so to the page (no `aria-busy`): off while they work, they read as off, not busy (2026-11-29 review:
+ * Build it read "Starting..." in the off grey, Create vault "Creating…"). Each as `line: condition`.
+ */
+export function busyWordsUnmarked(src: string): { line: number; when: string; words: string }[] {
+  const out: { line: number; when: string; words: string }[] = [];
+  for (const m of src.matchAll(/<button\b/g)) {
+    const tag = openingTags(src.slice(m.index!), 'button')[0] ?? '';
+    if (!/\bclassName=(?:"btn[\s"]|\{`btn[\s`$]|\{['"]btn[\s'"])/.test(tag)) continue;
+    const end = src.indexOf('</button>', m.index! + tag.length);
+    if (end < 0) continue;
+    const children = src.slice(m.index! + tag.length, end);
+    if (/<button\b/.test(children)) continue;
+    const busy = BUSY_WORDS.exec(children);
+    if (!busy || /\saria-busy=/.test(tag)) continue;
+    out.push({ line: src.slice(0, m.index!).split('\n').length, when: busy[1]!.trim(), words: busy[3]! });
+  }
+  return out;
+}
+
 /**
  * From TSX sources: the classes written on a key (a `<button>`, or an element with a key's role: a menu
  * row, an option, a tab), and those a key can be off with: only a component that really writes

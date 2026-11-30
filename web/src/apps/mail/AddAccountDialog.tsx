@@ -289,6 +289,7 @@ export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
             <div className="app-modal-actions wn-dialog-foot">
               <button type="button" className="btn" onClick={() => { draft.clear(); onClose(); }}>Cancel</button>
               <button
+                aria-busy={busy ? true : undefined}
                 type="submit"
                 className="btn btn-primary"
                 data-testid="mail-add-submit"
