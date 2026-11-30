@@ -69,11 +69,13 @@ export interface PermitRuntime {
    */
   /**
    * `waitMs`: how long to wait for the witnesses that have not answered (the read ends once each answered or said it holds
-   * nothing). `behind`, while this process leads: the witnesses that answered holding no record of this process (one
-   * that missed its records while out of reach, and keeps an older record until it runs out there). The permission
-   * stands on the others; a switch started now would stand on them alone (source-job.ts preflight waits for them).
+   * nothing). `leading`: whether this process led when the read ended. `behind`, only then: the witnesses that answered
+   * holding no record of this process (one that missed its records while out of reach, and keeps an older record until
+   * it runs out there). The permission stands on the others; a switch started now would stand on them alone
+   * (source-job.ts preflight waits for them). The read takes its turn with the permission's own steps (`serial`): the
+   * client's reads table is one, and a read begun beside a renew's would clear the answers that renew counts on.
    */
-  readWitnesses(waitMs?: number): Promise<{ standing: PermitRecord | null; agreed: boolean; answered: number; of: number; sightings: WitnessSighting[]; behind: string[] }>
+  readWitnesses(waitMs?: number): Promise<{ standing: PermitRecord | null; agreed: boolean; answered: number; of: number; sightings: WitnessSighting[]; leading: boolean; behind?: string[] }>
   /** New ways to the same fixed list (keys `walnut leader witnesses init` minted): false when the list itself differs. */
   setWitnessPlaces(places: WitnessPlace[]): boolean
   /** Whether this server has held the permission at least once (its daemon links may open from then on). */
@@ -856,12 +858,13 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     status: () => ({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),
     handover,
     cancel,
-    readWitnesses: async (waitMs) => {
+    readWitnesses: (waitMs) => serial(async () => {
       const r = await readStanding(h, waitMs)
       const mine = (x: PermitRecord | null | undefined) => !!x && x.by === me && x.nonce === h.client.incarnation() && x.kind !== 'handover' && x.kind !== 'release'
-      const behind = state === 'leading' ? r.replies.filter((x) => !mine(x.held)).map((x) => x.witness).sort() : []
-      return { standing: r.standing ?? null, agreed: r.standing !== undefined, answered: r.answered, of: h.places.length, sightings: sightingsOf(r.replies, r.absent), behind }
-    },
+      const leading = state === 'leading'
+      const behind = leading ? { behind: r.replies.filter((x) => !mine(x.held)).map((x) => x.witness).sort() } : {}
+      return { standing: r.standing ?? null, agreed: r.standing !== undefined, answered: r.answered, of: h.places.length, sightings: sightingsOf(r.replies, r.absent), leading, ...behind }
+    }, 'read'),
     setWitnessPlaces: (places) => h.setPlaces(places),
     hasLed: () => everLed,
     witnessList: () => h.client.witnessList(),

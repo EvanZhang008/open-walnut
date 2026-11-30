@@ -19,7 +19,7 @@ import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witn
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
   SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, killPoint, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
-  type SourceStep, type StartedBy, type SwitchState, type TargetState,
+  type SourceStep, type StartedBy, type SwitchState, type TargetState, type WitnessesBehindWait,
 } from './flow.js'
 import { notesAccessOf, readSwitchNotes, writeSwitchNote, type NotesAccess } from './switch-notes.js'
 import { applyServiceRole, writeSwitchPointer, type SetServiceRole } from './service-role.js'
@@ -478,28 +478,34 @@ export function behindWaitMs(settings: Pick<LeaderSwitchSettings, 'params'>): nu
 /**
  * Wait, up to `boundMs`, until no witness that answers the leader is behind it (WitnessReading.behind: it holds none
  * of the leader's records). The leader's renewals catch such a witness up by themselves once its old record ran out
- * there (permit/client.ts renew: a grant to the witnesses behind). Says what it waits for and how it ended; never
- * refuses: past the bound the switch goes on, on the witnesses that hold the leader's records (a majority, or the
- * preflight's reading would have refused it), and the line says what that leaves.
+ * there (permit/client.ts renew: a grant to the witnesses behind). Says what it waits for and how it ended. Refuses
+ * nothing itself: past the bound the switch goes on, on the witnesses that hold the leader's records (a majority, or the
+ * preflight's reading would have refused it), and the line says what that leaves; a leader that stopped leading ends
+ * the wait at once (who is behind is no longer known), and the preflight refuses on that.
  */
-export async function waitForWitnessesBehind(first: WitnessReading, read: () => Promise<WitnessReading>, o: { boundMs: number; from: string; out: (line: string) => void; pollMs?: number }): Promise<{ behind: string[]; waitedMs: number }> {
+export async function waitForWitnessesBehind(first: WitnessReading, read: () => Promise<WitnessReading>, o: { boundMs: number; from: string; out: (line: string) => void; pollMs?: number }): Promise<WitnessesBehindWait | null> {
   const t0 = Date.now()
-  let behind = first.behind ?? []
-  if (!behind.length) return { behind, waitedMs: 0 }
+  const first0 = first.behind ?? []
+  if (!first0.length) return null
+  let behind = first0
   const names = (l: string[]) => l.join(', ')
   const verb = (l: string[], one: string, many: string) => (l.length === 1 ? one : many)
   o.out(`waiting for ${names(behind)} to take ${o.from}'s records: ${verb(behind, 'it answers', 'they answer')} but ${verb(behind, 'holds', 'hold')} an older record (missed while out of reach), kept at most ${Math.round(o.boundMs / 1000)} s; a handover now would stand on the other witnesses alone`)
-  const first0 = behind
+  let stopped = false
   while (behind.length && Date.now() - t0 < o.boundMs) {
     await sleep(o.pollMs ?? 2_000)
     const r = await read().catch(() => null)
+    if (r?.leading === false) { stopped = true; break }
     // Not known in this read (no answer, no leading server): asked again, never taken as caught up.
     if (r?.behind) behind = r.behind
   }
-  const s = Math.round((Date.now() - t0) / 1000)
-  if (!behind.length) o.out(`${names(first0)} took ${o.from}'s records after ${s} s`)
+  const waitedMs = Date.now() - t0
+  const s = Math.round(waitedMs / 1000)
+  const outcome: WitnessesBehindWait['outcome'] = stopped ? 'stopped-leading' : behind.length ? 'still-behind' : 'caught-up'
+  if (outcome === 'stopped-leading') o.out(`${o.from} no longer leads after ${s} s of waiting for ${names(behind)}: whether ${verb(behind, 'it', 'they')} took its records is not known`)
+  else if (outcome === 'caught-up') o.out(`${names(first0)} took ${o.from}'s records after ${s} s`)
   else o.out(`${names(behind)} still ${verb(behind, 'holds', 'hold')} no record of ${o.from} after ${s} s: the handover stands on the other witnesses alone, and one of them lost during the switch leaves the new leader no majority for its commit`)
-  return { behind, waitedMs: Date.now() - t0 }
+  return { outcome, first: first0, witnesses: behind, waitedMs }
 }
 
 async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: SwitchSide, read: () => Promise<WitnessReading>, out: (line: string) => void = () => {}): Promise<void> {
@@ -528,10 +534,13 @@ async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: S
   // record it had until that runs out there, counted from its own start when it restarted) is given that time to take
   // them first: a handover now would stand on the other witnesses alone, and one of those lost during the switch would
   // leave the new leader no majority for its commit (the remote rehearsal's witness-down, 2026-11-30).
-  if (running && !problems.length && reading.behind?.length) {
-    await waitForWitnessesBehind(reading, read, { boundMs: behindWaitMs(settings), from: st.from, out })
-  }
+  // A home that carries a marker is refused at once, never after that wait.
   if (readMarker(st.sourceHome)) problems.push('this home carries a leader-switch marker already')
+  if (running && !problems.length && reading.behind?.length) {
+    const waited = await waitForWitnessesBehind(reading, read, { boundMs: behindWaitMs(settings), from: st.from, out })
+    if (waited) st.witnessesBehind = waited
+    if (waited?.outcome === 'stopped-leading') problems.push(`the old leader stopped leading while the preflight waited for ${waited.witnesses.join(', ')} to take its records`)
+  }
   // Who started it, recorded by the leader (console and Walnut Health), and the trust rule for a begin.
   if (running && !problems.length) {
     const b = await src.api('POST', '/api/leader/switch/begin', { to: st.to, switchId: st.id }).catch(() => null)

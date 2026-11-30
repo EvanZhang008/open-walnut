@@ -48,6 +48,20 @@ export interface StartedBy { machine: string; via: 'cli' | 'forwarded' }
 /** A service role the job asked for and whether it was set: recorded before the mode (service-role.ts). */
 export interface RoleStep { role: 'leader' | 'replica'; home: string; walnutId: string; at: string; set?: boolean; why?: string }
 
+/**
+ * How the preflight's wait for witnesses behind the old leader ended: 'caught-up' (each took its records), 'still-behind'
+ * (past the bound, `witnesses` still behind), 'stopped-leading' (the old leader no longer led, so who is behind was no
+ * longer known).
+ */
+export interface WitnessesBehindWait {
+  outcome: 'caught-up' | 'still-behind' | 'stopped-leading'
+  /** Behind at the first read. */
+  first: string[]
+  /** Behind when the wait ended (the last known). */
+  witnesses: string[]
+  waitedMs: number
+}
+
 export interface SwitchState {
   id: string
   from: string
@@ -69,6 +83,8 @@ export interface SwitchState {
    * starts the service again as the standby, and the switch starts no second process), or 'program'.
    */
   sourceDaemonShape?: 'service' | 'in-process' | 'program'
+  /** The preflight's wait for witnesses behind the old leader (source-job.ts waitForWitnessesBehind), when it waited. */
+  witnessesBehind?: WitnessesBehindWait
   step: SourceStep
   log: StepLog[]
   handover?: number

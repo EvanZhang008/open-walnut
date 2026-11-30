@@ -72,7 +72,16 @@ describe('reading remote witnesses through the running leader server', () => {
     expect(runtime!.decision, JSON.stringify(runtime!.status())).toMatchObject({ kind: 'lead' })
     const r = await api('GET', '/api/leader/witnesses')
     expect(r.status).toBe(200)
-    expect(r.json).toMatchObject({ ok: true, agreed: true, answered: 3, of: 3, standing: { holder: 'machine-a', by: 'machine-a' } })
+    expect(r.json).toMatchObject({ ok: true, agreed: true, answered: 3, of: 3, standing: { holder: 'machine-a', by: 'machine-a' }, leading: true, behind: [] })
+  })
+
+  it('the reader carries what the server says of the witnesses behind it, and whether it leads (the preflight waits on them)', async () => {
+    const read = makeWitnessReader('machine-a-switch-reader', settings, () => [{ api }])
+    expect(await read()).toMatchObject({ answered: 3, leading: true, behind: [] })
+    // As a server answers: a witness behind, then a server that no longer leads (no list: not known).
+    const told = (json: unknown) => makeWitnessReader('r', settings, () => [{ api: async () => ({ status: 200, json }) }])()
+    expect(await told({ ok: true, agreed: true, answered: 3, standing: null, leading: true, behind: ['w2'] })).toEqual({ standing: null, answered: 3, leading: true, behind: ['w2'] })
+    expect(await told({ ok: true, agreed: true, answered: 3, standing: null, leading: false })).toEqual({ standing: null, answered: 3, leading: false })
   })
 
   it('the reader returns it, and the preflight rule (a majority answered, the old leader named) holds with one witness down', async () => {

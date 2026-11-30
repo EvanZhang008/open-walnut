@@ -186,14 +186,18 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   const answeredRound = new Map<string, number>()
   /**
    * Per witness: which of its ways is tried next (the one that last answered, or the next after one that did not). A
-   * witness this machine keeps is the exception: way a (`here`, its record opened in this process) is tried again after
-   * any other way, answered or not. Kept on another way that once answered first (its door, while way a still said no
-   * witness here before the setup), the leader would reach its own witness only through its door, and a door that
-   * stops answering (a network that holds the connection) would cut the leader from its own witness: that witness
-   * then misses the leader's renewals and its handover, keeps the old record past the switch and refuses the new
-   * leader until it runs out (the remote rehearsal's witness-down, 2026-11-30).
+   * witness this machine keeps is the exception: way a (`here`, its record opened in this process) is tried first in
+   * every send, and a send it does not answer goes on at once to that witness's other way in turn (`other`: the one
+   * that last answered, or the next after one that did not, so here, direct, here, link, here, relay while none
+   * answers). Kept on another way that once answered first (its door, while way a still said no witness here before
+   * the setup), the leader would reach its own witness only through its door, and a door that stops answering (a
+   * network that holds the connection) would cut the leader from its own witness: that witness then misses the
+   * leader's renewals and its handover, keeps the old record past the switch and refuses the new leader until it runs
+   * out (the remote rehearsal's witness-down, 2026-11-30). Going on at once, a way a that says no costs a read nothing:
+   * the read is not left waiting out READ_WAIT_MS for an answer that will not come on that way.
    */
   const turn = new Map<string, number>()
+  const other = new Map<string, number>()
   /**
    * Reads still open per witness and way (`<id>:<way index>`). A door that holds a connection answers nothing until the
    * request's timeout (WITNESS_REQUEST_TIMEOUT_MS), so a read asked again on it would only wait the same, and a witness
@@ -201,10 +205,21 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
    */
   const openReads = new Map<string, number>()
   const deliver = (reply: PermitReply): void => { defer(() => opts.deliver(reply)) }
-  const missed = (id: string, way: number, homeFirst = false): void => { if ((turn.get(id) ?? 0) === way) turn.set(id, homeFirst && way > 0 ? 0 : way + 1) }
-  const answered = (id: string, way: number, homeFirst: boolean): void => { turn.set(id, homeFirst ? 0 : way) }
+  // A witness kept here (`home`: its way count, way 0 is `here`) has no turn (way a first in every send): its other way
+  // moves on past one that did not answer, and stays on one that did.
+  const missed = (id: string, way: number, home = 0): void => {
+    if (!home) { if ((turn.get(id) ?? 0) === way) turn.set(id, way + 1); return }
+    if (way > 0 && (other.get(id) ?? 1) === way) other.set(id, way + 1 < home ? way + 1 : 1)
+  }
+  const answered = (id: string, way: number, home: number): void => {
+    if (!home) turn.set(id, way)
+    else if (way > 0) other.set(id, way)
+  }
+  /** The other way of a witness kept here: tried right after way a did not answer. */
+  const otherWay = (id: string, home: number): number => { const k = other.get(id) ?? 1; return k >= 1 && k < home ? k : 1 }
 
-  function sendCall(call: RemoteCall, way: WitnessWay, place: RemoteWitnessPlace, req: PermitRequest, at: number, homeFirst = false): void {
+  /** `onMiss`: what follows a send not answered (way a's: the same request on the witness's other way). */
+  function sendCall(call: RemoteCall, way: WitnessWay, place: RemoteWitnessPlace, req: PermitRequest, at: number, home = 0, onMiss?: () => void): void {
     const slot = `${place.id}:${req.type}`
     const maxOpen = opts.maxInFlight ?? (req.type === 'read' ? WITNESS_MAX_READS_IN_FLIGHT : WITNESS_MAX_PROPOSALS_IN_FLIGHT)
     const n = open.get(slot) ?? 0
@@ -222,17 +237,17 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
       cancelTimer?.()
       open.set(slot, Math.max(0, (open.get(slot) ?? 1) - 1))
       if (req.type === 'read') openReads.set(wayKey, Math.max(0, (openReads.get(wayKey) ?? 1) - 1))
-      if (late) { abandon?.(); missed(place.id, at, homeFirst); opts.onDrop?.('late-reply', { witness: place.id, way }); return }
-      if (!r) { missed(place.id, at, homeFirst); opts.onDrop?.('no-answer', { witness: place.id, way }); return }
+      if (late) { abandon?.(); missed(place.id, at, home); opts.onDrop?.('late-reply', { witness: place.id, way }); onMiss?.(); return }
+      if (!r) { missed(place.id, at, home); opts.onDrop?.('no-answer', { witness: place.id, way }); onMiss?.(); return }
       const error = (r.body as { error?: unknown } | null)?.error
-      if (r.status !== 200) { missed(place.id, at, homeFirst); opts.onDrop?.('bad-status', { witness: place.id, way, status: r.status, ...(typeof error === 'string' ? { error } : {}) }); return }
+      if (r.status !== 200) { missed(place.id, at, home); opts.onDrop?.('bad-status', { witness: place.id, way, status: r.status, ...(typeof error === 'string' ? { error } : {}) }); onMiss?.(); return }
       const reply = acceptReply(r.body, place.id, req, round)
       if (reply && round !== undefined) {
         if (round <= (answeredRound.get(place.id) ?? 0)) { opts.onDrop?.('late-reply', { witness: place.id, way }); return }
         answeredRound.set(place.id, round)
       }
-      if (!reply) { missed(place.id, at, homeFirst); opts.onDrop?.('invalid-reply', { witness: place.id, way }); return }
-      answered(place.id, at, homeFirst)
+      if (!reply) { missed(place.id, at, home); opts.onDrop?.('invalid-reply', { witness: place.id, way }); onMiss?.(); return }
+      answered(place.id, at, home)
       opts.onAnswer?.(place.id, way)
       deliver(reply)
     }
@@ -246,15 +261,28 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   function sendRemote(place: RemoteWitnessPlace, req: PermitRequest): void {
     const ways = waysOf(place, opts)
     if (!ways.length) { opts.onDrop?.('no-way', { witness: place.id }); return }
+    // A read asked again while one is still open on the way it would take: that way counts as missed for now and the
+    // next is tried (one that fails at once moves the turn on by itself). A late answer on it sets the turn back.
+    const busy = (at: number) => req.type === 'read' && ways.length > 1 && !!openReads.get(`${place.id}:${at}`)
+    const home = ways[0] === 'here' && ways.length > 1 ? ways.length : 0
+    if (home) {
+      // Way a first, and the same request on the witness's other way at once when it does not answer (never way a again
+      // within one send); the turn of a witness kept here stays on way a.
+      let at = busy(0) ? otherWay(place.id, home) : 0
+      if (at && busy(at)) at = at + 1 < home ? at + 1 : 1
+      sendOn(ways, at, place, req, home, at === 0 ? () => { sendOn(ways, otherWay(place.id, home), place, req, home) } : undefined)
+      return
+    }
     let at = (turn.get(place.id) ?? 0) % ways.length
-    // A read asked again while one is still open on its turn's way: that way counts as missed for now and the next is
-    // tried (one that fails at once moves the turn on by itself). A late answer on it sets the turn back.
-    if (req.type === 'read' && ways.length > 1 && openReads.get(`${place.id}:${at}`)) at = (at + 1) % ways.length
+    if (busy(at)) at = (at + 1) % ways.length
     turn.set(place.id, at)
+    sendOn(ways, at, place, req, 0)
+  }
+
+  function sendOn(ways: WitnessWay[], at: number, place: RemoteWitnessPlace, req: PermitRequest, home: number, onMiss?: () => void): void {
     const way = ways[at]!
-    const homeFirst = ways[0] === 'here'
-    if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at, homeFirst); return }
-    sendCall(way === 'here' ? hereCall(opts.here!, opts.params) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, homeFirst)
+    if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at, home, onMiss); return }
+    sendCall(way === 'here' ? hereCall(opts.here!, opts.params) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, home, onMiss)
   }
 
   return {

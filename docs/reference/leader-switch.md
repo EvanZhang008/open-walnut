@@ -134,7 +134,10 @@ Source job:
    and one renewal and 5 s (82 s by default; `source-job.ts` `waitForWitnessesBehind`, the leader's `behind` in
    `GET /api/leader/witnesses`): a handover now would stand on the other witnesses alone, and one of them lost during the
    switch would leave the new leader no majority for its commit and nobody leading until a person's `--resume`. Past the
-   bound the switch goes on and its line says so. Then the
+   bound the switch goes on and its line says so; an old leader that stops leading meanwhile ends the wait and the
+   preflight refuses. How the wait ended goes into the switch state (`witnessesBehind`). A home that carries a marker is
+   refused before any wait. The server's read of the witnesses takes its turn with the permission's own renewals, so a
+   read every 2 s never clears the answers a renewal counts on. Then the
    old leader's server is asked to begin (`POST /api/leader/switch/begin`, the trust rule below; it records who
    started the switch on which machine in its console and in Walnut Health), and the
    **candidate's own check** runs as a target job with `--check` over the copy link: the new
@@ -2346,10 +2349,12 @@ each other, and in an automatic takeover the old leader is gone.
 A witness kept by a machine (`{ id, machine?, host?, url?, key? }`, at least one of the first three) is reached by one of three
 ways behind the one transport (`witness-transport.ts` `waysOf`), a candidate's probe by a fourth (`host-link`), and any caller by a
 fifth when the config names a relay (`relay`), tried in the order here, host-link, direct, link, relay, the next one after a way that
-did not answer, the one that answered kept, except for a witness this machine keeps: way a is tried again after any
-other way, answered or not, so a door that stops answering never cuts a process from its own machine's witness (kept on
+did not answer, the one that answered kept, except for a witness this machine keeps: way a is tried first in every ask,
+and an ask it does not answer goes on at once to that witness's other way in turn (the one that last answered, or the
+next after one that did not: here, direct, here, link, here, relay while none answers), so a way a that says no costs a
+read nothing and a door that stops answering never cuts a process from its own machine's witness (kept on
 the door that answered first while way a still said no witness here before the setup, a leader missed its own renewals and
-handover there while its door was cut: the remote rehearsal's witness-down, 2026-11-30). One ask takes one way: a read that waits longer than a renew's (init's setup read, 10 s;
+handover there while its door was cut: the remote rehearsal's witness-down, 2026-11-30). One ask takes one way (a witness kept here: way a, and one other when way a says no): a read that waits longer than a renew's (init's setup read, 10 s;
 a candidate's probe, 5 s) asks again every 1.5 s the witnesses that have neither answered nor been found absent, each time on
 their next way (`permit-ops.ts` `readStanding`), so a witness whose turn sits on a way that cannot answer yet (a link that opens
 only once this server leads, a relay with nothing parked) is still heard within that read:

@@ -19,6 +19,8 @@ export interface WitnessReading {
    * that server (they missed its records and keep an older one). Absent: not known (no leading server read them).
    */
   behind?: string[]
+  /** Read through a server: whether it led when its read ended (false: it no longer leads, and `behind` is not known). Absent: no server read. */
+  leading?: boolean
 }
 
 /** The server a command may ask: its port, and a request to it. */
@@ -51,10 +53,10 @@ export function makeWitnessReader(id: string, settings: LeaderSwitchSettings, se
   return async () => {
     for (const server of servers()) {
       const r = await server.api('GET', '/api/leader/witnesses').catch(() => null)
-      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown } | null | undefined
+      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown; leading?: unknown } | null | undefined
       if (r?.status === 200 && j?.ok && typeof j.answered === 'number') {
         const behind = Array.isArray(j.behind) ? j.behind.filter((w): w is string => typeof w === 'string') : undefined
-        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered, ...(behind ? { behind } : {}) }
+        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered, ...(behind ? { behind } : {}), ...(typeof j.leading === 'boolean' ? { leading: j.leading } : {}) }
       }
     }
     const read = own ? await own().catch(() => null) : null

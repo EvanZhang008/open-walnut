@@ -85,20 +85,65 @@ describe('way a and way c reach the one record of a machine', () => {
       deliver: (r) => delivered.push(r), timeoutMs: 60_000,
     })
     const settle = () => new Promise((r) => setTimeout(r, 100))
-    t.send('w1', { type: 'read' })
-    await settle()
-    known = true
+    // Way a says nothing: the same send goes on to the door at once, which answers.
     t.send('w1', { type: 'read' })
     await settle()
     expect(doorCalls).toHaveLength(1)
     expect(delivered).toHaveLength(1)
+    known = true
+    t.send('w1', { type: 'read' })
+    await settle()
+    expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(2)
     doorUp = false
     t.send('w1', { type: 'read' })
     await settle()
     // Way a again: m1's record answers in this process, and the silent door is not asked.
     expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(3)
+    expect(delivered[2]!.witness).toBe('w1')
+  })
+
+  it('a witness kept here whose way a and door both fail: each send asks way a, then its other way at once, in turn, so the link is reached', async () => {
+    // Way a cannot open the record (no Walnut id), the door answers nothing, the link answers. On the rule before, the
+    // turn went here, direct, here, direct...: the link never got a send (the review's probe, 12 reads, 0 answers).
+    const used: string[] = []
+    const delivered: PermitReply[] = []
+    const reply = (b: unknown) => ({ status: 200, body: { ok: true, reply: { witness: 'w1', re: 'read', ok: true, held: null, list: LIST, joint: null, cfg: 'c', epoch: 0, progress: null, ops: [], grantable: true }, round: (b as { round?: number }).round } })
+    const t = createWitnessTransport({
+      placeOf: () => ({ id: 'w1', machine: 'm1', host: 'm1', url: 'https://m1/leader-witness', key: 'a'.repeat(64) }), params: DEFAULT_PERMIT_PARAMS, walnutId: WALNUT,
+      here: { machineId: 'm1', root: rootOf('m1'), walnutId: () => { used.push('here'); return null } },
+      direct: (_p, _path, _b, done) => { used.push('direct'); done(null) },
+      remote: (_p, _path, b, done) => { used.push('link'); done(reply(b)) },
+      deliver: (r) => delivered.push(r), timeoutMs: 60_000,
+    })
+    const settle = () => new Promise((r) => setTimeout(r, 50))
+    for (let i = 0; i < 3; i++) { t.send('w1', { type: 'read' }); await settle() }
+    expect(used).toEqual(['here', 'direct', 'here', 'link', 'here', 'link'])
+    // Answered within the send that reached the link: a read is not left waiting for a second ask.
     expect(delivered).toHaveLength(2)
-    expect(delivered[1]!.witness).toBe('w1')
+  })
+
+  it('a witness kept here goes back to way a after its door missed (a late answer), not on to the door again', async () => {
+    let known = false
+    const doorCalls: number[] = []
+    const delivered: PermitReply[] = []
+    const t = createWitnessTransport({
+      placeOf: () => ({ id: 'w1', machine: 'm1', host: 'm1', url: 'https://m1/leader-witness', key: 'a'.repeat(64) }), params: DEFAULT_PERMIT_PARAMS, walnutId: WALNUT,
+      here: { machineId: 'm1', root: rootOf('m1'), walnutId: () => (known ? WALNUT : null) },
+      // A door that holds the connection: it never answers, and each send on it ends at the timeout.
+      direct: () => { doorCalls.push(Date.now()) },
+      deliver: (r) => delivered.push(r), timeoutMs: 100,
+    })
+    t.send('w1', { type: 'read' })
+    await new Promise((r) => setTimeout(r, 250))
+    expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(0)
+    known = true
+    t.send('w1', { type: 'read' })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(1)
   })
 
   it('the leader holds over links; a process on m1 opens m1\'s record itself and sees the same holder, and cannot take it', async () => {

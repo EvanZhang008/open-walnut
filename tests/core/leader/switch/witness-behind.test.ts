@@ -77,9 +77,10 @@ describe('a witness behind the leader', () => {
     expect(Date.now()).toBeLessThan(w3Free - 300)
     const now = await b.readWitnesses()
     expect(now.answered).toBe(3)
+    expect(now.leading).toBe(true)
     expect(now.behind).toEqual(['w3'])
     // Once that record ran out at w3, the leader's next renewal round (a grant to the witness behind) catches it up.
-    await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind.length === 0, witnessHoldMs(params) + 4 * params.renewEveryMs + 2_000)
+    await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind?.length === 0, witnessHoldMs(params) + 4 * params.renewEveryMs + 2_000)
     expect(Date.now()).toBeGreaterThanOrEqual(w3Free - 100)
     expect(Date.now() - t0).toBeLessThan(20_000)
   }, 30_000)
@@ -93,7 +94,9 @@ describe('a witness behind the leader', () => {
     const now = await b.readWitnesses()
     expect(b.mayAct()).toBe(false)
     expect(now.answered).toBe(3)
-    expect(now.behind).toEqual([])
+    // Not known, never an empty list a wait would take as caught up.
+    expect(now.leading).toBe(false)
+    expect(now.behind).toBeUndefined()
     a.client.stop('done')
   }, 30_000)
 })
@@ -106,7 +109,7 @@ describe('the preflight waits for a witness behind', () => {
     let reads = 0
     const lines: string[] = []
     const r = await waitForWitnessesBehind(reading(['w-a']), async () => reading(seq[Math.min(reads++, seq.length - 1)]), { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
-    expect(r.behind).toEqual([])
+    expect(r).toMatchObject({ outcome: 'caught-up', first: ['w-a'], witnesses: [] })
     expect(reads).toBe(3)
     expect(lines[0]).toMatch(/^waiting for w-a to take machine-b's records: it answers but holds an older record/)
     expect(lines[1]).toMatch(/^w-a took machine-b's records after \d+ s$/)
@@ -117,13 +120,24 @@ describe('the preflight waits for a witness behind', () => {
     const t0 = Date.now()
     const r = await waitForWitnessesBehind(reading(['w-a']), async () => reading(undefined), { boundMs: 300, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
     expect(Date.now() - t0).toBeGreaterThanOrEqual(300)
-    expect(r.behind).toEqual(['w-a'])
+    expect(r).toMatchObject({ outcome: 'still-behind', witnesses: ['w-a'] })
     expect(lines[1]).toMatch(/^w-a still holds no record of machine-b after \d+ s: the handover stands on the other witnesses alone/)
+  })
+
+  it('a leader that stops leading while it waits ends the wait at once and says only what is known', async () => {
+    const lines: string[] = []
+    const t0 = Date.now()
+    // The old reading said behind [] once the server no longer led: taken as caught up, the line said w-a took the records.
+    const r = await waitForWitnessesBehind(reading(['w-a']), async () => ({ standing: null, answered: 3, leading: false }), { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(r).toMatchObject({ outcome: 'stopped-leading', witnesses: ['w-a'] })
+    expect(lines[1]).toMatch(/^machine-b no longer leads after \d+ s of waiting for w-a: whether it took its records is not known$/)
+    expect(lines.join('\n')).not.toMatch(/took machine-b's records after/)
   })
 
   it('waits for nothing when none is behind, and its bound covers a whole hold and one renewal', async () => {
     const lines: string[] = []
-    expect(await waitForWitnessesBehind(reading([]), async () => { throw new Error('not read') }, { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l) })).toEqual({ behind: [], waitedMs: 0 })
+    expect(await waitForWitnessesBehind(reading([]), async () => { throw new Error('not read') }, { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l) })).toBeNull()
     expect(lines).toEqual([])
     expect(behindWaitMs({ params: DEFAULT_PERMIT_PARAMS })).toBe(witnessHoldMs(DEFAULT_PERMIT_PARAMS) + DEFAULT_PERMIT_PARAMS.renewEveryMs + 5_000)
   })
