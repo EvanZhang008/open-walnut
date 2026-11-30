@@ -129,7 +129,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         let thread = ids[2]
         let input = followUpInput(thread)
         XCTAssertTrue(input.waitForExistence(timeout: 10), "W: the card has no Follow up box")
-        bringIntoView(input)
+        bringIntoView(followUpBox(thread))
         touch(input)
         clear(input)
         input.typeText("First words")
@@ -140,7 +140,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         el("org.bar.threads").tap()
         XCTAssertTrue(card(thread).waitForExistence(timeout: 20), "W: the page did not open again")
         XCTAssertTrue(input.waitForExistence(timeout: 10), "W: the box is not on the card again")
-        bringIntoView(input)
+        bringIntoView(followUpBox(thread))
         touch(input)
         clear(input)
         let newer = "Newer words after the send"

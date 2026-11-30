@@ -65,6 +65,12 @@ class ThreadPushUITestCase: XCTestCase {
         card(threadId).descendants(matching: .any).matching(identifier: ThreadFollowUpID.of(threadId, part)).firstMatch
     }
 
+    /// The whole Follow up box on a thread's card: what a scroll toward the box measures
+    /// (`reachFollowUp`, `bringIntoView`), never its text input (`ThreadFollowUpID.box`).
+    func followUpBox(_ threadId: String) -> XCUIElement {
+        card(threadId).descendants(matching: .any).matching(identifier: ThreadFollowUpID.box(threadId)).firstMatch
+    }
+
     func cardTitle(_ threadId: String) -> XCUIElement {
         card(threadId).descendants(matching: .any).matching(identifier: "org.thread.title").firstMatch
     }
@@ -123,7 +129,8 @@ class ThreadPushUITestCase: XCTestCase {
             .tap()
     }
 
-    /// Small drags of the thread list until `e` sits whole in the viewport.
+    /// Small drags of the thread list until `e` sits whole in the viewport. `e` is never a text
+    /// input: one above the screen has no frame, and its "below" reads true (`ThreadFollowUpID.box`).
     func bringIntoView(_ e: XCUIElement) {
         let list = el("org.threads")
         for _ in 0..<8 {
@@ -145,8 +152,11 @@ class ThreadPushUITestCase: XCTestCase {
     /// drags from y 734 under a keyboard from y 540 left the box at y 1111). The keyboard begins at
     /// the predictions bar over its keys (`keyboardTop`): placed above the keys alone, 24 drags from
     /// y 541 landed on that bar and left the box at y 1002 (2026-11-28, run 46105099856).
+    /// The scroll measures the whole box, not its text input: an input scrolled above the screen
+    /// has no frame, and 30 drags looked for it the wrong way (`ThreadFollowUpID.box`).
     func reachFollowUp(_ threadId: String, file: StaticString = #filePath, line: UInt = #line) {
         let follow = followUpInput(threadId)
+        let box = followUpBox(threadId)
         // At accessibility text sizes the view switch is a menu, not the
         // segmented control `viewport()` looks for.
         let list = el("org.threads")
@@ -160,7 +170,7 @@ class ThreadPushUITestCase: XCTestCase {
         // `distanceIntoBand` calls a frame within 1 pt of them in place.
         // Another card's box may still be the one typed in: no drag starts on it (`dragList`).
         let typing = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
-        scrollList(app, follow, tries: 24, band: band, avoiding: typing) { frame in
+        scrollList(app, box, tries: 24, band: band, avoiding: typing) { frame in
             let b = band()
             return distanceIntoBand(frame, (b.lowerBound + 1)...max(b.lowerBound + 2, b.upperBound - 1), margin: 12)
         }
@@ -315,6 +325,17 @@ class ThreadPushUITestCase: XCTestCase {
 
 /// The identifiers of a thread card's Follow up box: one set per thread (the app's
 /// `OrgThreadFollowUpDraft.idPrefix`), so each card's field and Send are told apart.
+///
+/// A scroll toward the box aims at `box`, never at `of(_, "input")`: the input is a text view, and
+/// one scrolled above the top of the screen reports no frame ({inf, inf, 0, 0}) while every other
+/// element of its card, the box included, reports where it is. Below the screen it does report
+/// one. So a scroll that measured the input saw "not built yet" and searched downward, away from it:
+/// 30 drags carried the list 6,000 pt and the Follow up box read y inf (2026-11-29, CI run
+/// 46308803481, ThreadFollowUpVoiceUITests.testLateWordsStayWithTheThreadTheyWereSpokenInto; the
+/// same frameless input in ThreadPushHoldUITests' failure hierarchy of run 46288376490).
+/// `tests/web/ios-ui-test-frameless-input-scroll-guard.test.ts` fails on a scroll aimed at an input.
 enum ThreadFollowUpID {
     static func of(_ threadId: String, _ part: String) -> String { "org.thread.followUp.\(threadId).\(part)" }
+    /// The box itself (its attach button, input, mic and Send).
+    static func box(_ threadId: String) -> String { "org.thread.followUp.\(threadId)" }
 }

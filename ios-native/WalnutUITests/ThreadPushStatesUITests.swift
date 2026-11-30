@@ -253,9 +253,11 @@ final class ThreadPushStatesUITests: XCTestCase {
         let thread = ids[1]
         // The box is on the card with no tap: no Follow up button, no sheet.
         let input = card(thread).descendants(matching: .any).matching(identifier: ThreadFollowUpID.of(thread, "input")).firstMatch
+        // Scrolls measure the box: its input has no frame above the screen (`ThreadFollowUpID.box`).
+        let box = card(thread).descendants(matching: .any).matching(identifier: ThreadFollowUpID.box(thread)).firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 10), "M: the card has no Follow up box")
         XCTAssertFalse(card(thread).buttons["org.thread.followUp"].exists, "M: a Follow up button is still on the card")
-        bringIntoView(input)
+        bringIntoView(box)
         XCTAssertTrue(poll(5) { inView(input) }, "M: the Follow up box is not in view: \(whereIs(input))")
         touch(input)
         clear(input)
@@ -270,7 +272,7 @@ final class ThreadPushStatesUITests: XCTestCase {
         let list = el("org.threads")
         for _ in 0..<10 where !inView(cardTitle(thread)) { list.swipeDown() }
         XCTAssertTrue(poll(5) { inView(cardTitle(thread)) }, "M: the thread is not back in view")
-        bringIntoView(input)
+        bringIntoView(box)
         XCTAssertTrue(poll(5) { (input.value as? String) == words }, "M: the words did not stay: \(input.value ?? "nil")")
         shot("M-kept")
 

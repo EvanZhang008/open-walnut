@@ -298,7 +298,8 @@ final class ThreadPushLiveUITests: XCTestCase {
         XCTAssertTrue(poll(5) { app.keyboards.count == 0 }, "E: the keyboard stayed up")
         reportRevealMarks()
         // His words stay in the first thread's box (its draft), and this run leaves none.
-        revealInList(app, input, up: true)
+        // The box, not its input: an input above the screen has no frame (`ThreadFollowUpID.box`).
+        revealInList(app, card(ids[0]).descendants(matching: .any).matching(identifier: ThreadFollowUpID.box(ids[0])).firstMatch, up: true)
         XCTAssertTrue(poll(5) { (input.value as? String) == "Checking in on this" }, "E: the words left the box: \(input.value ?? "nil")")
         touch(input)
         let n = (input.value as? String)?.count ?? 0

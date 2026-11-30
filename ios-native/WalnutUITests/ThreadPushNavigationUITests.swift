@@ -124,7 +124,7 @@ final class ThreadPushNavigationUITests: ThreadPushUITestCase {
         let list = el("org.threads")
         for _ in 0..<8 where !inView(cardTitle(ids2[0])) { list.swipeDown() }
         XCTAssertTrue(input.waitForExistence(timeout: 10), "Z: the card has no Follow up box")
-        bringIntoView(input)
+        bringIntoView(followUpBox(ids2[0]))
         touch(input)
         input.typeText("Z")
         push(ids[4])
