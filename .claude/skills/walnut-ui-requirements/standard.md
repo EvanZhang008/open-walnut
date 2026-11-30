@@ -529,6 +529,13 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   13 px, the row padding and hairline (`empty-state.css` does it; never a class of the pane's own).
 - An agenda or grid that stays usable when empty gets a `row` state above it (no events, still
   loading, or a calendar that could not be read, with Retry), never a silent empty grid.
+- **Never over a row without saying why it is there.** A state that says nothing matches stands
+  alone only when the list draws nothing. When the list still draws a row past its filters (the
+  task that is open, one just created), the state is one `row` line whose hint names why that row
+  is there ("The task you opened stays in view.") and keeps the way out (Clear filters, Show)
+  (2026-11-29, the user, of "No tasks match these filters" above a Needs you row: "既然显示了 no
+  task message，为什么下面还有一个它"). `tests/web/todo-empty-beside-row-guard.test.ts` reads every
+  empty state of the home task panel.
 - A line that only looks like a state (a button's "Loading…", an option "No limit") carries
   `empty-state-ok` in a comment on that line.
 
