@@ -115,7 +115,7 @@
     "apps/mail/mail-compose.css": 3,
     "apps/mail/mail-reader.css": 12,
     "apps/mail/mail.css": 3,
-    "components/chat/camera/camera-dock.css": 14,
+    "components/chat/camera/camera-dock.css": 13,
     "components/chat/drawing-pad.css": 5,
     "components/drawing/drawing-workspace.css": 1,
     "components/notes/notes-attachment.css": 1,
@@ -574,7 +574,6 @@
   "fadedKey": {},
   "mutedKey": {},
   "scopedButton": {
-    "../../packages/browser-extension/src/ui.css": 2,
     "components/approvals/approvals.css": 3,
     "components/calendar/grid-controls.css": 4,
     "components/chat/drawing-pad.css": 3,

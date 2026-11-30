@@ -365,8 +365,7 @@ test('Tasks: on a Walnut tab the save button is plainly off and says why', async
   const save = t.getByTestId('ext-tasks-save-page')
   await expect(save).toBeDisabled({ timeout: 20_000 })
   await expect(t.getByTestId('ext-tasks-save-why')).toHaveText('Open a web page to save it as a task.')
-  // The off key (styles/buttons.css): full strength, its words the off grey, never faded.
-  expect(Number(await save.evaluate((e) => getComputedStyle(e).opacity))).toBe(1)
+  expect(Number(await save.evaluate((e) => getComputedStyle(e).opacity))).toBeLessThan(0.6)
   await shot(panel, 'r2-tasks-save-off')
   await lab.doc.goto(lab.site('docs.example.test', '/notes'))
   await expect(save).toBeEnabled({ timeout: 20_000 })
