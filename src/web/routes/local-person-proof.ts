@@ -119,7 +119,7 @@ function routeOf(url: string | undefined): string {
     .map((part) => (/\d/.test(part) || part.length > 24 ? ':id' : part)).join('/')
 }
 
-function note(kind: 'local' | 'claimed-remote' | 'no-session', req: { headers: IncomingHttpHeaders; url?: string; method?: string }): void {
+function note(kind: 'local' | 'claimed-remote' | 'no-session' | 'forward-ok', req: { headers: IncomingHttpHeaders; url?: string; method?: string }): void {
   const path = routeOf(req.url)
   const ua = uaClass(req.headers)
   const key = `${mode}|${kind}|${req.method ?? ''}|${path}|${ua}`
@@ -130,7 +130,8 @@ function note(kind: 'local' | 'claimed-remote' | 'no-session', req: { headers: I
   // Info, never warn: these lines are the record observe exists to collect, and in enforce the
   // expected turn-away of an agent's plain request; Walnut Health counts warnings (2026-11-28: about
   // 30 an hour set off its log-spike alarm). A route that refuses one logs its own refusal.
-  log.web.info(mode === 'enforce' ? 'local request not counted as the person: no proof' : 'local request would not count as the person: no proof', {
+  log.web.info(kind === 'forward-ok' ? 'paired-device forward carried this server\'s proof'
+    : mode === 'enforce' ? 'local request not counted as the person: no proof' : 'local request would not count as the person: no proof', {
     mode, kind, method: req.method ?? '', path, ua,
     ...(kind === 'no-session' ? { callerKind: one(req.headers, CALLER_KIND_HEADER) || 'none', sender: one(req.headers, SENDER_LABEL_HEADER).slice(0, 40) || 'none' } : {}),
   })
@@ -182,6 +183,18 @@ export function noSessionStands(req: ProofRequest, isPerson: boolean): boolean {
   if (mode === 'enforce') return isPerson
   if (mode === 'observe' && !isPerson) note('no-session', req)
   return true
+}
+
+/**
+ * Every loopback request that claims to be for a paired device (the phone's calls this server
+ * forwards to itself), whatever the route: logs, at most once an hour per route, that it carried
+ * the forward proof or that it did not, so the phone's own use shows the proof holds before
+ * enforce turns away a claim without it (routes decide only on writes; reads would show nothing).
+ */
+export function noteRemoteClaim(req: ProofRequest, origin: string, loopback: boolean): void {
+  if (mode === 'off' || !loopback || origin !== REMOTE_HTTP_ORIGIN) return
+  if (forwardProven.has(req)) note('forward-ok', req)
+  else if (mode === 'observe') note('claimed-remote', req)
 }
 
 /** The sender label a stamped request carries (cli-sender.ts SENDER_LABEL_HEADER). */

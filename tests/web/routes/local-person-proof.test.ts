@@ -18,7 +18,7 @@ import { createPluginBodyParser, createPluginRouteDispatcher } from '../../../sr
 import { forwardProofHeader } from '../../../src/lib/forward-proof.js'
 import { isPersonCaller } from '../../../src/web/routes/person-caller.js'
 import {
-  initLocalPersonProof, localPersonProof, takeForwardProof, localProofMode, parseLocalProofMode, setLocalProofModeForTest, UNPROVEN_LOCAL_SENDER, type LocalProofMode,
+  initLocalPersonProof, localPersonProof, noteRemoteClaim, takeForwardProof, localProofMode, parseLocalProofMode, setLocalProofModeForTest, UNPROVEN_LOCAL_SENDER, type LocalProofMode,
 } from '../../../src/web/routes/local-person-proof.js'
 import { createMockPlugin } from '../../core/plugin-test-utils.js'
 
@@ -124,6 +124,31 @@ describe('what the proof logs', () => {
   it('has no warn or error call at all in its source', () => {
     const src = fs.readFileSync(path.join(REPO, 'src/web/routes/local-person-proof.ts'), 'utf8')
     expect(src).not.toMatch(/log\.\w+\.(warn|error)\(/)
+  })
+})
+
+describe('a paired-device claim is logged on every route, read or write', () => {
+  it('says once an hour per route whether the forward carried the proof (observe), at info', () => {
+    const info = vi.spyOn(log.web, 'info')
+    try {
+      setLocalProofModeForTest('observe')
+      const own = { ...local({ ...OWN_FORWARD }), url: '/api/v1/claim-probe-ok', method: 'GET' }
+      takeForwardProof(own)
+      noteRemoteClaim(own, 'remote-http', true)
+      const bare = { ...local({ ...CLAIMS_REMOTE }), url: '/api/v1/claim-probe-bare', method: 'GET' }
+      noteRemoteClaim(bare, 'remote-http', true)
+      const msgs = info.mock.calls.map((c) => [c[0], (c[1] as { kind?: string })?.kind])
+      expect(msgs).toContainEqual(["paired-device forward carried this server's proof", 'forward-ok'])
+      expect(msgs).toContainEqual(['local request would not count as the person: no proof', 'claimed-remote'])
+      // Not loopback (the phone's own socket) or off: nothing.
+      const n = info.mock.calls.length
+      noteRemoteClaim({ ...bare, url: '/api/v1/claim-probe-lan' }, 'remote-http', false)
+      setLocalProofModeForTest('off')
+      noteRemoteClaim({ ...bare, url: '/api/v1/claim-probe-off' }, 'remote-http', true)
+      expect(info.mock.calls.length).toBe(n)
+    } finally {
+      info.mockRestore()
+    }
   })
 })
 
