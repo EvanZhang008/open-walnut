@@ -1266,7 +1266,7 @@ export interface MacShapedVariant {
 
 async function rehearseMacShaped(root: string, c0: Checks, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting }, times: Record<string, string>, notes: string[], log: (s: string) => void, variant?: MacShapedVariant): Promise<void> {
   // A variant's checks go to the same list, under its own prefix.
-  const c: Checks = variant ? Object.assign(Object.create(c0) as Checks, { add: (n: string, ok: boolean, d?: string) => c0.add(n.replace(/^mac-shaped/, variant.prefix), ok, d) }) : c0
+  const c: Checks = variant ? Object.assign(Object.create(c0) as Checks, { add: (n: string, ok: boolean, d?: string) => c0.add(n.replace(/^mac-shaped/, () => variant.prefix), ok, d) }) : c0
   const off = variant?.portOffset ?? 20
   let w: RemoteWorld
   try {
