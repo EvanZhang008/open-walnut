@@ -94,14 +94,14 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   const directMs = Math.min(budget, fastCallBudgetMs(config, c.directMs, direct.provider));
   try {
     const text = await attempt(directMs, direct);
-    noteDirectRouteAnswered();
+    noteDirectRouteAnswered(direct.provider);
     return { text, ms: Date.now() - started };
   } catch (err) {
     const timedOut = err instanceof FastCallTimeoutError;
     // What the failure says about the route: broken (no credentials, not set up), hanging (out of a
     // fair budget, twice in a row), or nothing (the API's own refusal of this one call, a cut-short try).
     const skipped = timedOut
-      ? directMs >= FAIR_DIRECT_TRY_MS && noteDirectRouteTimedOut(direct.provider)
+      ? directMs >= FAIR_DIRECT_TRY_MS && noteDirectRouteTimedOut(direct.provider, started)
       : directRouteBroken(err) && (noteDirectRouteFailed(direct.provider), true);
     const left = budget - (Date.now() - started);
     const { log } = await import('../logging/index.js');

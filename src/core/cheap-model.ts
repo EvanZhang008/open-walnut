@@ -132,9 +132,16 @@ export const DIRECT_ROUTE_RETRY_MS = 5 * 60_000;
 /** This many direct calls in a row out of their own time, and the route is left alone too: one slow
  *  answer says nothing, a route that hangs costs every read its whole budget. */
 export const DIRECT_TIMEOUTS_TO_SKIP = 2;
-/** The direct route's last failure: one provider name and a time, never more. */
-let directFailed: { provider: string; at: number } | undefined;
-let directTimeouts = 0;
+/**
+ * How long a route that only timed out is left alone: shorter than a broken one. A provider's
+ * adapter retries a throttle inside the call until the call's time runs out, so a throttled route
+ * reads as a hanging one here; it is tried again after a minute, not five.
+ */
+export const DIRECT_TIMEOUT_SKIP_MS = 60_000;
+/** The direct route's last failure: one provider name, a time and how long it holds, never more. */
+let directFailed: { provider: string; at: number; forMs: number } | undefined;
+/** The timeouts in a row of one provider's direct calls, and when the last one ended. */
+let directTimeouts: { provider: string; count: number; lastAt: number } | undefined;
 
 /**
  * A direct call's failure that says the ROUTE does not work here: no credentials, a provider not
@@ -148,40 +155,47 @@ export function directRouteBroken(err: unknown): boolean {
 }
 
 /** A call on `provider`'s direct route failed in a way that says the route is broken (directRouteBroken). */
-export function noteDirectRouteFailed(provider: string, now = Date.now()): void {
-  directTimeouts = 0;
-  directFailed = { provider, at: now };
+export function noteDirectRouteFailed(provider: string, now = Date.now(), forMs = DIRECT_ROUTE_RETRY_MS): void {
+  directTimeouts = undefined;
+  directFailed = { provider, at: now, forMs };
 }
 
-/** A direct call ran out of its own time; true when that made the route skipped (DIRECT_TIMEOUTS_TO_SKIP in a row). */
-export function noteDirectRouteTimedOut(provider: string, now = Date.now()): boolean {
-  if (++directTimeouts < DIRECT_TIMEOUTS_TO_SKIP) return false;
-  noteDirectRouteFailed(provider, now);
+/**
+ * A direct call of `provider`, started at `startedAt`, ran out of its own time; true when that made
+ * the route skipped (DIRECT_TIMEOUTS_TO_SKIP in a row, for DIRECT_TIMEOUT_SKIP_MS). A call already
+ * in flight when the last one timed out is the same slow moment, not a second one.
+ */
+export function noteDirectRouteTimedOut(provider: string, startedAt: number, now = Date.now()): boolean {
+  const mine = directTimeouts?.provider === provider ? directTimeouts : undefined;
+  if (mine && startedAt < mine.lastAt) return false;
+  const count = (mine?.count ?? 0) + 1;
+  if (count < DIRECT_TIMEOUTS_TO_SKIP) { directTimeouts = { provider, count, lastAt: now }; return false; }
+  noteDirectRouteFailed(provider, now, DIRECT_TIMEOUT_SKIP_MS);
   return true;
 }
 
-/** A direct call answered: its timeouts so far were not a hanging route. */
-export function noteDirectRouteAnswered(): void {
-  directTimeouts = 0;
+/** A direct call of `provider` answered: its timeouts so far were not a hanging route. */
+export function noteDirectRouteAnswered(provider: string): void {
+  if (directTimeouts?.provider === provider) directTimeouts = undefined;
 }
 
 /** Test seam: forget the direct route's last failure. */
 export function resetDirectRouteMemory(): void {
   directFailed = undefined;
-  directTimeouts = 0;
+  directTimeouts = undefined;
 }
 
 /**
  * The route of a cheap background call: the direct-API route (directFastRoute) when the main
  * provider rides the CLI and one exists, so the call never spawns `claude -p` first; undefined
  * means the main provider's own path (a direct API or a local model server already is one, and a
- * CLI-only setup keeps the CLI). A direct route that failed within DIRECT_ROUTE_RETRY_MS is
- * skipped. The caller keeps the CLI as its fallback when the direct call throws.
+ * CLI-only setup keeps the CLI). A direct route that failed within DIRECT_ROUTE_RETRY_MS, or kept
+ * timing out within DIRECT_TIMEOUT_SKIP_MS, is skipped. The caller keeps the CLI as its fallback when the direct call throws.
  */
 export function fastCallRoute(config: Config, now = Date.now()): { provider: string; model: string } | undefined {
   if (!fastModelRidesCli(config)) return undefined;
   const route = directFastRoute(config);
-  if (route && directFailed?.provider === route.provider && now - directFailed.at < DIRECT_ROUTE_RETRY_MS) return undefined;
+  if (route && directFailed?.provider === route.provider && now - directFailed.at < directFailed.forMs) return undefined;
   return route;
 }
 

@@ -19,7 +19,9 @@
  * it (2026-11-30 review: a thread check started beside a write was cut to the caller's last
  * seconds, and that work was lost). Every file that makes a read is listed as WAITED_ON (each of
  * its reads carries a cap) or BACKGROUND (none does, with what bounds it): a new read fails here
- * until it is put in one.
+ * until it is put in one. What this half cannot see: whether a BACKGROUND read is in fact awaited
+ * by a write (its line says what bounds it; a reviewer checks that), and a read made through
+ * another name.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -61,6 +63,7 @@ const READ_HELPERS = ['src/core/fast-model-call.ts', 'src/core/org/thread-audit-
 const WAITED_ON = [
   'src/core/org/card-whole.ts', // the whole-card read, before a card that asks him is written
   'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)
+  'src/core/org/thread-one-matter-check.ts', // the matter read, before a card is made (thread_create, a status answer)
   'src/core/org/thread-seen-check.ts', // a known mark or a close waits on it
   'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
 ]
@@ -72,7 +75,31 @@ const BACKGROUND: Record<string, string> = {
   'src/core/org/thread-answered-check.ts': 'started at the turn\'s end, never awaited by it',
   'src/core/org/thread-join-check.ts': 'started beside a filed message, never awaited by it',
   'src/core/org/thread-for-now.ts': 'races its own timer (judgeMs) at the turn\'s end',
-  'src/core/org/thread-one-matter-check.ts': 'held by its own deadline (withDeadline)',
+}
+
+/**
+ * Every read a file makes, each as the whole text of its call (to the bracket that closes it; text
+ * in quotes is skipped, so a bracket in a prompt ends nothing). It finds a call written as
+ * `callFastModel({` or `auditRead('<read>'`: one made through another name or with its arguments in
+ * a variable is not seen here.
+ */
+function calls(rel: string): string[] {
+  const src = code(rel)
+  const out: string[] = []
+  for (const m of src.matchAll(/\b(?:callFastModel\(\{|auditRead\(')/g)) {
+    let depth = 0
+    let quote = ''
+    for (let i = m.index + m[0].indexOf('('); i < src.length; i += 1) {
+      const ch = src[i]!
+      if (quote) {
+        if (ch === '\\') i += 1
+        else if (ch === quote) quote = ''
+      } else if (ch === '\'' || ch === '"' || ch === '`') quote = ch
+      else if (ch === '(') depth += 1
+      else if (ch === ')' && (depth -= 1) === 0) { out.push(src.slice(m.index, i + 1)); break }
+    }
+  }
+  return out
 }
 
 function routeFiles(dir = 'src/web'): string[] {
@@ -98,8 +125,8 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
   })
 
   it('every read is one something waits on (capped) or background work (no cap), never a mix', () => {
-    const calls = (rel: string) => [...code(rel).matchAll(/\b(?:callFastModel\(\{|auditRead\(')[\s\S]{0,400}?\}\)/g)].map((m) => m[0])
     const makers = routeFiles('src').filter((f) => !READ_HELPERS.includes(f) && calls(f).length > 0).sort()
+    expect(calls('src/core/org/card-whole.ts')[0], 'the whole of a call is read, to its closing bracket').toMatch(/^auditRead\('whole', \{[\s\S]*\}\)$/)
     expect(makers, 'a new model read: give it a capMs and list its file in WAITED_ON when a write or an answer waits on it, else list it in BACKGROUND with what bounds it')
       .toEqual([...WAITED_ON, ...Object.keys(BACKGROUND)].sort())
     for (const f of WAITED_ON) for (const c of calls(f)) expect(c, `${f}: a read something waits on carries a cap`).toMatch(/\bcapMs\b/)

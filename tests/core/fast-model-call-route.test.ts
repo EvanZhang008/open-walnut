@@ -28,7 +28,7 @@ vi.mock('../../src/core/cheap-model.js', async (orig) => ({
 }));
 
 import { callFastModel, CLI_FALLBACK_MIN_MS, FAIR_DIRECT_TRY_MS } from '../../src/core/fast-model-call.js';
-import { DIRECT_ROUTE_RETRY_MS, DIRECT_TIMEOUTS_TO_SKIP, FastCallTimeoutError, directFastRoute, directRouteBroken, fastCallRoute, noteDirectRouteFailed, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
+import { DIRECT_ROUTE_RETRY_MS, DIRECT_TIMEOUT_SKIP_MS, DIRECT_TIMEOUTS_TO_SKIP, FastCallTimeoutError, directFastRoute, directRouteBroken, fastCallRoute, noteDirectRouteFailed, noteDirectRouteTimedOut, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
 import type { Config } from '../../src/core/types.js';
 
 const text = (t: string) => ({ content: [{ type: 'text', text: t }], stopReason: 'end_turn' });
@@ -133,6 +133,29 @@ describe('callFastModel takes the direct route when the CLI is the main provider
     await uncapped();
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
     expect(providerOf(0)).toBeUndefined();
+  });
+
+  it('a route left alone for its timeouts is tried again after DIRECT_TIMEOUT_SKIP_MS, sooner than a broken one', async () => {
+    expect(DIRECT_TIMEOUT_SKIP_MS).toBeLessThan(DIRECT_ROUTE_RETRY_MS);
+    sendMessageMock.mockImplementation(async (m: { config: { provider?: string } }) => {
+      if (m.config.provider) { skew += 20_000; return timedOut; }
+      return text('NONE');
+    });
+    for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP; i += 1) await uncapped();
+    const now = Date.now();
+    expect(fastCallRoute(config as unknown as Config, now + DIRECT_TIMEOUT_SKIP_MS - 1)).toBeUndefined();
+    expect(fastCallRoute(config as unknown as Config, now + DIRECT_TIMEOUT_SKIP_MS)?.provider).toBe('bedrock');
+  });
+
+  it('two reads in flight that time out together are one slow moment, not two in a row', () => {
+    const t = Date.now();
+    expect(noteDirectRouteTimedOut('bedrock', t, t + 20_000)).toBe(false);
+    // Started before the first one ended: the same slow moment.
+    expect(noteDirectRouteTimedOut('bedrock', t + 5, t + 20_001)).toBe(false);
+    expect(routeOn()).toBe(true);
+    // Started after it: the second in a row.
+    expect(noteDirectRouteTimedOut('bedrock', t + 20_002, t + 40_000)).toBe(true);
+    expect(routeOn()).toBe(false);
   });
 
   it('an answer between two timeouts keeps the route', async () => {

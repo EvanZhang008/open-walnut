@@ -20,6 +20,7 @@
  * Mocked: constants and the model (the check's read seams); no CLI is started.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { withAnswerBy } from '../../src/lib/answer-by.js'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -196,6 +197,24 @@ describe('one matter, one card', () => {
     expect(Date.now() - started).toBeLessThan(1800)
     expect(await open(lead)).toHaveLength(2)
   })
+
+  // 2026-11-30 review: the matter read is awaited by the card's write, after the same-ask and the
+  // whole-card reads; with its own deadline only, it ran on after the write's caller had given up.
+  it('the matter read never outlasts the write\'s caller: the call answers before its deadline, the card made', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    process.env.WALNUT_ONE_MATTER_DEADLINE_MS = '20000'
+    try {
+      matterAnswer = () => new Promise<string>(() => {})
+      const lead = await newLead()
+      await ventCard(lead)
+      const by = Date.now() + 4_000
+      const made = await withAnswerBy(by, () => op(lead, 'thread_create', RESULT))
+      expect(Date.now()).toBeLessThan(by)
+      expect(made.ok, JSON.stringify(made)).toBe(true)
+      expect(await open(lead)).toHaveLength(2)
+    } finally { process.env.WALNUT_ONE_MATTER_DEADLINE_MS = '300' }
+  }, 15_000)
 
   it('a decision about the matter is asked on its card, and its earlier result stays readable there', async () => {
     await setSwitches(true)

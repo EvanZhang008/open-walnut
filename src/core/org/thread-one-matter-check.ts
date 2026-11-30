@@ -10,7 +10,8 @@
  * MATTER_PAIRS); only the model's verdict `same` decides, `unsure` never does (the word rule refused
  * wrongly about half the time and was removed: tests/core/org/thread-create-no-word-refusal-guard.test.ts).
  *
- * The call has its own deadline (MATTER_DEADLINE_MS): no answer in time, a model failure or no model
+ * The call has its own deadline (MATTER_DEADLINE_MS, the read's cap, cut further to what the write's
+ * caller still waits): no answer in time, a model failure or no model
  * at all, and the card is made as before, with the thread check's soon read armed for it. Its
  * verdicts go into the thread check's store once the card has its id (recordMadeCard), so the clocked
  * check never judges those pairs again and the duplicate record shows them; a pair the node opened
@@ -127,17 +128,6 @@ function memoKey(taskId: string, made: OrgThread, sides: readonly RepeatSide[]):
   return crypto.createHash('sha1').update(rows.join('\n')).digest('hex');
 }
 
-/** The model's answer, or null at the deadline (the call itself goes on and is dropped). */
-async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); timer.unref?.(); });
-  try {
-    return await Promise.race([p, late]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 /**
  * The one function: is the matter of `card` already on an open card of `taskId` or its tree? `tree`:
  * treeOpenThreads, read when not given. Never throws: a failure reads as unread.
@@ -153,10 +143,13 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
     const hit = memoCache.get(key);
     if (hit && now - hit.at < MEMO_MS) return hit.v;
     const pairs = sides.map((s) => matterPair(taskId, made, s));
-    const read = await withDeadline(auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId, maxTokens: 1024 }), opts.deadlineMs ?? deadlineMs());
-    const answer = read?.text ? readJudgement(read.text, pairs.length) : null;
+    // A write waits on this read, so its deadline is the read's cap: the call is given up there (no
+    // call runs on after it) and never runs past the moment the write's caller stops waiting.
+    const capMs = opts.deadlineMs ?? deadlineMs();
+    const read = await auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId, maxTokens: 1024, capMs });
+    const answer = read.text ? readJudgement(read.text, pairs.length) : null;
     if (!answer || answer.every((x) => !x)) {
-      log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, timedOut: read === null });
+      log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, timedOut: read.called && read.ms >= capMs - 50 });
       return { kind: 'unread', why: 'no_answer' };
     }
     const judged: MatterJudged[] = sides.flatMap((side, i) => (answer[i] ? [{ side, verdict: answer[i]!.verdict, reason: answer[i]!.reason }] : []));
