@@ -1,23 +1,22 @@
 /* The side edges of a full-screen session sheet (components/sessions/SheetWidthEdges.tsx).
    Each is an invisible 8px strip just OUTSIDE the sheet's edge, in the backdrop's gutter
-   (at least 12px), so it never covers the chat's scrollbar inside the sheet. It is fixed to
-   the viewport and placed by the sheet's own insets, which it inherits (fullscreen-tab.css):
-   the sheet animates only its opacity and sets no transform, so a fixed child is placed by the
-   viewport and the sheet's overflow does not clip it. The pointer turns into a sideways arrow
-   on it, and a thin line along the sheet's edge shows it while pointed at, focused or dragged.
-   Drawn only inside a full-screen sheet (SessionPanel renders them only then). */
+   (at least 12px), so it never covers the chat's scrollbar inside the sheet. They live in the
+   page body, not in the sheet, and are placed from the sheet's measured box (inline left, top
+   and height): a fixed-position element inside the sheet made the Mac app's WebKit drop the
+   sheet's rounded clip, and its corners showed square (2026-11-30, the user: "why the corner is
+   square"; tests/e2e/browser/sheet-width-edges.spec.ts, "nothing inside a full-screen sheet is fixed"). Above the backdrop (9000) and the
+   session sheet (9001), under a sheet opened over it (9290), dialogs and menus. The pointer turns
+   into a sideways arrow on it, and a thin line along the sheet's edge shows it while pointed at,
+   focused or dragged. */
 .sheet-width-edge {
   position: fixed;
-  top: var(--fullscreen-gutter, 12px);
-  bottom: var(--fullscreen-gutter, 12px);
   width: 8px;
-  z-index: 1;
+  z-index: calc(var(--z-sheet) + 2);
   cursor: ew-resize;
   touch-action: none;
   outline: none;
 }
-.sheet-width-edge--left { left: calc(var(--fullscreen-left, 0px) + var(--fullscreen-side) - 8px); }
-.sheet-width-edge--right { right: calc(var(--fullscreen-side) - 8px); }
+.sheet-width-edge[hidden] { display: none; }
 .sheet-width-edge::after {
   content: '';
   position: absolute;

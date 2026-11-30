@@ -10,6 +10,7 @@
  * tests/e2e/browser/sheet-width-edges.spec.ts drags it.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import '@/styles/sheet-width.css';
 
@@ -102,12 +103,19 @@ function apply(panel: HTMLElement, width: number | null): void {
   panel.setAttribute('data-sheet-width', String(Math.round(width)));
 }
 
-/** What a screen reader hears: the width the sheet has now and the range a drag allows. */
-interface Range { now: number; min: number; max: number; dragged: boolean }
+/**
+ * What a screen reader hears (the width the sheet has now and the range a drag allows), and
+ * where the edges go: the sheet's box on screen, and whether it is shown at all (a sheet whose
+ * page is not on show, or one covered by a sheet opened over it, hides its edges too).
+ */
+interface Range { now: number; min: number; max: number; dragged: boolean; left: number; right: number; top: number; height: number; hidden: boolean }
 
 function rangeOf(panel: HTMLElement): Range {
   const max = Math.max(0, Math.round(maxOf(panel)));
+  const box = panel.getBoundingClientRect();
   return {
+    left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), height: Math.round(box.height),
+    hidden: panel.classList.contains('open-walnut-fullscreen-away') || getComputedStyle(panel).visibility === 'hidden' || box.width === 0,
     now: Math.min(max, Math.round(widthOf(panel))),
     min: Math.min(SHEET_MIN_WIDTH, max),
     max,
@@ -167,9 +175,14 @@ function Edge({ side, panelRef, range, widthKey }: {
     apply(panel, to);
     keep(widthKey, to);
   };
-  return (
+  // In the page body, never inside the sheet: a fixed-position child of the sheet made the Mac
+  // app's WebKit drop the sheet's rounded clip (square corners, 2026-11-30). Placed from the
+  // sheet's measured box, just outside its edge.
+  return createPortal(
     <div
       className={`sheet-width-edge sheet-width-edge--${side}${drag.isDragging ? ' is-dragging' : ''}`}
+      hidden={!range || range.hidden}
+      style={range ? { left: side === 'left' ? range.left - 8 : range.right, top: range.top, height: range.height } : undefined}
       data-testid={`sheet-width-edge-${side}`}
       role="separator"
       tabIndex={0}
@@ -183,7 +196,8 @@ function Edge({ side, panelRef, range, widthKey }: {
       onPointerDown={drag.onPointerDown}
       onKeyDown={onKey}
       onDoubleClick={reset}
-    />
+    />,
+    document.body,
   );
 }
 
@@ -210,16 +224,31 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     if (!panel) return;
     panel.toggleAttribute('data-sheet-wide', wide);
     apply(panel, stored(widthKey));
-    // The sheet's size is the one source: a drag, a key, a window resize, the review column.
+    // The sheet's box is the one source. A drag, a key, a window resize and the review column
+    // resize the panel or change its own attributes (measured at once by the observers); the sidebar
+    // sliding it over without resizing it (--fullscreen-left lives on <html>) and a sheet opened over
+    // it hiding it (:has(.fv-fullscreen) in fullscreen-tab.css) reach no observer on the panel, so
+    // each frame also reads its box and visibility, and measures on a change.
     const measure = () => setRange((r) => {
       const n = rangeOf(panel);
-      return r && r.now === n.now && r.min === n.min && r.max === n.max && r.dragged === n.dragged ? r : n;
+      return r && (Object.keys(n) as Array<keyof Range>).every((k) => r[k] === n[k]) ? r : n;
     });
     measure();
+    let seen = '';
+    let frame = 0;
+    const watch = () => {
+      const b = panel.getBoundingClientRect();
+      const now = `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)},${getComputedStyle(panel).visibility},${panel.className},${panel.getAttribute('data-sheet-width')}`;
+      if (now !== seen) { seen = now; measure(); }
+      frame = requestAnimationFrame(watch);
+    };
+    frame = requestAnimationFrame(watch);
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
+    const mo = new MutationObserver(measure);
+    mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width'] });
     window.addEventListener('resize', measure);
-    return () => { ro.disconnect(); window.removeEventListener('resize', measure); apply(panel, null); panel.removeAttribute('data-sheet-wide'); };
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', measure); apply(panel, null); panel.removeAttribute('data-sheet-wide'); };
   }, [panelRef, wide, widthKey]);
   return (
     <>

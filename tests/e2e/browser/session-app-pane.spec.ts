@@ -193,7 +193,7 @@ test('in full screen an App beside the chat takes the whole page area by default
   expect(app.view - app.right, 'the backdrop strip stays on the right').toBeGreaterThanOrEqual(11)
   expect(app.width).toBeGreaterThan(chat.width + 200)
   // A drag gives the App sheet its own width; the chat's is untouched.
-  const right = sheet.getByTestId('sheet-width-edge-right')
+  const right = page.getByTestId('sheet-width-edge-right')
   const b = (await right.boundingBox())!
   await page.mouse.move(b.x + b.width / 2, b.y + 300)
   await page.mouse.down()
@@ -213,7 +213,7 @@ test('in full screen an App beside the chat takes the whole page area by default
   await expect(pane(page)).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(200)
   expect(Math.abs((await geo()).width - dragged.width), 'the App sheet keeps its dragged width').toBeLessThanOrEqual(1)
-  await sheet.getByTestId('sheet-width-edge-left').dblclick()
+  await page.getByTestId('sheet-width-edge-left').dblclick()
   await page.waitForTimeout(200)
   expect(Math.abs((await geo()).width - app.width), 'a double-click puts back the whole page area').toBeLessThanOrEqual(1)
 })
