@@ -18,6 +18,7 @@
  * never loads it, and a test can hand in a fake class instead of a socket.
  */
 import type { ProviderHealth, ProviderErrorCode } from '../mail/api.js'
+import { asAccountConnection } from '../../core/plugins/outward-send.js'
 
 /**
  * ONE budget per `run`, covering the connect AND the command.
@@ -510,7 +511,9 @@ export class ImapConnection {
       if (this.client === client) this.client = null
     })
     try {
-      await withDeadline(client.connect(), CONNECT_TIMEOUT_MS, 'a connection')
+      // On a host replica that runs this plugin for its leader the connection itself is let through (a read
+      // session); every command that changes the account runs inside a counted send (the mail plugin's doors).
+      await withDeadline(asAccountConnection(settings.host, () => client.connect()), CONNECT_TIMEOUT_MS, 'a connection')
     } catch (error) {
       try { client.close?.() }
       catch { /* nothing to close */ }

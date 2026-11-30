@@ -34,6 +34,7 @@ import { walnutLetterLanguage } from '../../core/human-inbox/walnut-letters/lang
 import { MAIL_APPROVAL_WORDS, type MailApprovalNote } from '../../core/human-inbox/walnut-letters/mail-approval.js'
 import { renderOutgoingHtml } from './render.js'
 import { beginOutwardSend, knownOpState, reportOutwardSend, type KnownOpState } from '../../core/leader/switch/doors.js'
+import { runApprovedSend } from '../../core/plugins/outward-send.js'
 import type { MailService } from './service.js'
 import type { DraftRow, MailStore, SendRow } from './store.js'
 import type { OutgoingMail } from './types.js'
@@ -162,11 +163,13 @@ export class MailSends {
       try {
         const result = await callProvider(
           `a send for ${send.draft_id}`,
-          () => this.deps.service.provider(send.account_id).send(
+          // Begun above under its own op id, which the leader counts: the send runs in an approved scope
+          // on a host replica that runs this plugin for it (nothing else there lets it reach the server).
+          () => runApprovedSend('mail', () => this.deps.service.provider(send.account_id).send(
             send.account_id,
             mail,
             { idempotencyKey: send.idempotency_key },
-          ),
+          )),
           SEND_DEADLINE_MS,
         )
         outcome = 'sent'

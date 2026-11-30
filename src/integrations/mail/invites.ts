@@ -13,7 +13,9 @@
  *   route cannot be used to point a calendar write at an ordinary mail.
  */
 import { callProvider, MailServiceError } from './contract.js'
-import { accountDoorsGuarded, assertOutwardDoor } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
+import { MAIL_WRITE_SEND } from './counted-write.js'
 import type { MailService } from './service.js'
 import type {
   MailAddress,
@@ -143,14 +145,15 @@ export class MailInvites {
       throw new MailServiceError('in-flight', 'Walnut is still sending your answer to this invite.', 409)
     }
     // The outward door: an invite answer is a mail to the organizer.
-    if (accountDoorsGuarded()) assertOutwardDoor('mail-write', `invite:${accountId}:${request.messageId}`)
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('mail-write', `invite:${accountId}:${request.messageId}`)
     this.answering.set(key, response)
     try {
-      const answered = await callProvider(
+      // The answer is a mail to the organizer: one counted send per answer asked for.
+      const answered = await withOutwardSend(actionSendId('mail-invite'), () => callProvider(
         'an answer to a meeting invite',
         () => spec.respondToInvite!(accountId, request, response),
         INVITE_ANSWER_DEADLINE_MS,
-      ).then(inviteDetailsDto)
+      ), MAIL_WRITE_SEND).then(inviteDetailsDto)
       this.deps.log?.info('mail invite answered', { accountId, messageId: request.messageId, response })
       return answered
     } finally {

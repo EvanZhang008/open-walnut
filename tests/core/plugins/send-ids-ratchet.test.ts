@@ -36,6 +36,11 @@ const SITES: Record<string, Record<string, Kind>> = {
   },
   'src/integrations/microsoft-todo.ts': { "actionSendId('ms-todo-create-list')": 'action' },
   'src/integrations/jira/sync.ts': { 'pushSendId(task)': 'revision' },
+  // The mail plugin's writes to an account: each is one action a person, an agent or a rule asked for.
+  'src/integrations/mail/service.ts': { "actionSendId('mail-read')": 'action', "actionSendId('mail-read-many')": 'action' },
+  'src/integrations/mail/mail-filter-moves.ts': { "actionSendId('mail-move')": 'action' },
+  'src/integrations/mail/invites.ts': { "actionSendId('mail-invite')": 'action' },
+  'src/integrations/mail/unsubscribe.ts': { "actionSendId('mail-unsubscribe')": 'action' },
   'src/integrations/calendar/service.ts': {
     "actionSendId('calendar-update')": 'action',
     "actionSendId('calendar-create')": 'action',

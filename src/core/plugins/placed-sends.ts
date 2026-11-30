@@ -1,5 +1,5 @@
 /**
- * Which built-in plugins may run their backend on the machine that led before, as far as their
+ * Which built-in plugins may run their backend on another machine, as far as their
  * writes to the person's accounts go (the experiment plugin_backend_on_host): only one whose every
  * outward write is one counted send (outward-send.ts withOutwardSend, under a stable send id). There
  * the sync door (doors.ts assertOutwardDoor) refuses every account write, because it cannot ask the
@@ -20,8 +20,8 @@ export const PLACED_SENDS: Readonly<Record<string, Wiring>> = {
   jira: { wired: true, how: 'every push of a task (autoPushTask): a create keyed by the Walnut task, an update by its revision' },
   'ms-todo': { wired: true, how: 'every push, delete, list rename and list delete of its sync, each keyed by its task, revision or list' },
   local: { wired: true, how: 'it writes to no account' },
-  mail: { wired: false, why: 'its mail sends, read marks, moves, unsubscribes and invite answers are not counted through the leader yet' },
-  'mail-imap': { wired: false, why: 'it is an account of the mail plugin, whose sends and changes are not counted through the leader yet' },
+  mail: { wired: true, how: 'its sends (each under its idempotency key), read marks, moves, unsubscribes and invite answers, each a counted send keyed by the action that asked for it (mail/counted-write.ts)' },
+  'mail-imap': { wired: true, how: 'an account of the mail plugin: its connection is a read session, and every change it makes to the account is made by one of the mail plugin\'s counted writes' },
 }
 
 /**

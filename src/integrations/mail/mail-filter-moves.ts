@@ -24,7 +24,9 @@
  */
 import type { MailBodyStore } from './bodies.js'
 import { providerIdOf } from './contract.js'
-import { accountDoorsGuarded, assertOutwardDoor, holdUntilDoorsOpen, isPermitRefusal } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, holdUntilDoorsOpen, isPermitRefusal, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
+import { MAIL_WRITE_SEND } from './counted-write.js'
 import type { MailProviderRegistry } from './provider-registry.js'
 import type { MailStore } from './store.js'
 import type { MoveRequest, MoveRow, SettleRow } from './store-moves.js'
@@ -285,11 +287,11 @@ export class MailFilterMover {
     }
     // The outward door, before the provider is asked: a refusal throws, so no row is settled (no
     // attempt counted) and the run waits for the permission (runNow).
-    if (accountDoorsGuarded()) assertOutwardDoor('mail-write', `move:${accountId}:${rows.length}`)
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('mail-write', `move:${accountId}:${rows.length}`)
     let clock: ReturnType<typeof setTimeout> | undefined
     try {
       const answer = await Promise.race([
-        call(rows.map((row) => row.message_id)),
+        withOutwardSend(actionSendId('mail-move'), () => call(rows.map((row) => row.message_id)), MAIL_WRITE_SEND),
         new Promise<never>((_, reject) => {
           clock = setTimeout(() => reject(new Error('The mail server took too long.')), MOVE_CALL_MS + rows.length * MOVE_PER_MESSAGE_MS)
         }),

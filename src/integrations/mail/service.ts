@@ -16,7 +16,9 @@
  *   than a mailbox-sized download.
  */
 import type { MailBodyStore } from './bodies.js'
-import { accountDoorsGuarded, assertOutwardDoor } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
+import { MAIL_WRITE_SEND } from './counted-write.js'
 import { MailBodySnapshotError, MailBodyTooLargeError, MAX_BODY_BYTES, snippetOf } from './bodies.js'
 import { keyOfMessage } from './message-tasks.js'
 import {
@@ -803,8 +805,10 @@ export class MailService {
     }
     // The outward door, before the provider is asked: a server without the write permission
     // changes nothing at the mail server (the caller hears the refusal).
-    if (accountDoorsGuarded()) assertOutwardDoor('mail-write', `read:${accountId}:${messageId}`)
-    await callProvider('a read flag', () => spec.markRead!(accountId, messageId, read))
+    // On a host replica that runs this plugin for its leader the door is the leader's count of the send
+    // (withOutwardSend, one id per action), never the sync check; elsewhere it runs the write as it is.
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('mail-write', `read:${accountId}:${messageId}`)
+    await withOutwardSend(actionSendId('mail-read'), () => callProvider('a read flag', () => spec.markRead!(accountId, messageId, read)), MAIL_WRITE_SEND)
     const flags = new Set(parseJson<string[]>(row.flags_json, []))
     const wasRead = flags.has('\\Seen')
     if (read) flags.add('\\Seen')
@@ -836,8 +840,8 @@ export class MailService {
     }
     if (messageIds.length === 0) return []
     // The outward door, as in markRead.
-    if (accountDoorsGuarded()) assertOutwardDoor('mail-write', `read:${accountId}:${messageIds.length}`)
-    const outcomes = await callProvider('read flags', () => spec.markReadMany!(accountId, [...messageIds], read))
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('mail-write', `read:${accountId}:${messageIds.length}`)
+    const outcomes = await withOutwardSend(actionSendId('mail-read-many'), () => callProvider('read flags', () => spec.markReadMany!(accountId, [...messageIds], read)), MAIL_WRITE_SEND)
     const byId = new Map(outcomes.map((one) => [one.messageId, one]))
     const rows = await this.deps.store.messagesByIds(accountId, messageIds.filter((id) => byId.get(id)?.ok))
     const deltas = new Map<string, number>()

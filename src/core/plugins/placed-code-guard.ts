@@ -93,7 +93,7 @@ export function placedConnectionRefusal(way: string, host: string | null): Error
   const pluginId = placedCaller()
   if (!pluginId) return null
   const local = host === null || host === '' || isLocalHost(host)
-  if (typeof placedPluginWriteRefusal(!local) !== 'string') return null
+  if (typeof placedPluginWriteRefusal(!local, host ? { method: 'CONNECT', host } : undefined) !== 'string') return null
   return refusal(`${pluginId} opened ${way} to ${host} with no send id: ${COUNTED}`)
 }
 

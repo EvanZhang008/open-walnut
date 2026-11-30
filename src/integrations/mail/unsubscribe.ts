@@ -60,7 +60,9 @@ import {
   type UnsubscribeHttpSeam,
 } from './unsubscribe-http.js'
 import { parseUnsubscribeMailto } from './unsubscribe-mailto.js'
-import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
+import { MAIL_UNSUBSCRIBE_SEND } from './counted-write.js'
 import { holdDurablyUntilDoorsOpen, registerDeferredReplay } from '../../core/deferred-door-work.js'
 import { unsubscribeSentence, unsubscribeVerdict } from './unsubscribe-verdict.js'
 
@@ -331,7 +333,7 @@ export class MailUnsubscribe {
     const method = this.chooseRung(subject, request.method)
 
     // The outward door before the claim: a refusal takes no ledger row, so nothing waits on a lock.
-    if (accountDoorsGuarded()) assertOutwardDoor('mail-unsubscribe', `${subject.accountId}:${subject.messageId}`)
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('mail-unsubscribe', `${subject.accountId}:${subject.messageId}`)
     const startedAt = this.now
     // A mailto attempt's row is settled from its send first, and never reclaimed while that mail
     // may still go out: a second click would mint a second mail.
@@ -374,7 +376,9 @@ export class MailUnsubscribe {
     // failure path, not only on the paths its author thought of.
     try {
       for (const rung of rungsFor(method)) {
-        const outcome = await this.runRung(rung, subject, deadlineAt, startedAt, authority)
+        // Each rung is one counted send on a machine that runs this plugin for the leader (a request
+        // to the sender's server, or the mail the mailto rung sends under its own op id).
+        const outcome = await withOutwardSend(actionSendId('mail-unsubscribe'), () => this.runRung(rung, subject, deadlineAt, startedAt, authority), MAIL_UNSUBSCRIBE_SEND)
         last = outcome
         if (outcome.status === 'done') break
         trail.push(`${rung}: ${outcome.detail ?? outcome.reason ?? 'no answer'}`)

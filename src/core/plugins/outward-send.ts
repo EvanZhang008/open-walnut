@@ -37,6 +37,8 @@ interface PluginScope {
   walnut?: true
   /** A read its service takes as a request that may write (asAccountRead): this one request goes, uncounted. */
   read?: AccountRead
+  /** A connection to this host may be opened (asAccountConnection): what is sent on it is the plugin's to count. */
+  connect?: string
   /** The leader counted a send for this scope (withOutwardSend): its writes may go. */
   approved: boolean
   /** Writes the network guard let through in this scope. */
@@ -82,6 +84,29 @@ export function asAccountRead<T>(read: AccountRead, fn: () => T): T {
   return scopes.run({ pluginId: scope.pluginId, read: { method: read.method.toUpperCase(), host: read.host.toLowerCase() }, approved: false, writes: 0 }, fn)
 }
 
+/**
+ * `fn`, which opens the connection a placed built-in plugin reads its account over (an IMAP session): on a
+ * host replica that runs the plugin for its leader the socket guard lets exactly a connection to `host`
+ * go outside a counted send. Nothing is judged of what is said on it: every command that changes the
+ * account (a flag, a move, a folder, an append) is made inside a counted send, which the ratchet
+ * (tests/core/plugins/placed-sends-ratchet.test.ts) pins. Inside a counted send, or outside a plugin's
+ * scope (the leader, every other server), it is `fn()`.
+ */
+export function asAccountConnection<T>(host: string, fn: () => T): T {
+  const scope = scopes.getStore()
+  if (!scope || scope.walnut || scope.approved) return fn()
+  return scopes.run({ pluginId: scope.pluginId, connect: host.toLowerCase(), approved: false, writes: 0 }, fn)
+}
+
+/**
+ * `fn` as a send the caller counted itself under its own stable op id (a mail's idempotency key,
+ * mail/sends.ts, begun with beginOutwardSend): the plugin's writes inside it go, as in withOutwardSend's
+ * approved scope. The caller reports the op's outcome. Outside a plugin's scope it is `fn()`.
+ */
+export function runApprovedSend<T>(pluginId: string, fn: () => T): T {
+  return scopes.run({ pluginId, approved: true, writes: 0 }, fn)
+}
+
 /** The host of `url` for asAccountRead (no port), or '' for one that does not parse (it matches nothing). */
 export function hostOfUrl(url: string | URL): string {
   try { return new URL(url).hostname.toLowerCase() } catch { return '' }
@@ -110,6 +135,7 @@ export function placedPluginWriteRefusal(toAccount: boolean, request?: { method:
   const scope = scopes.getStore()
   if (!scope) return undefined
   if (scope.walnut) return null
+  if (scope.connect && request && request.method === 'CONNECT' && (request.host ?? '').toLowerCase() === scope.connect) return null
   if (scope.read) {
     if (request && request.method.toUpperCase() === scope.read.method && (request.host ?? '').toLowerCase() === scope.read.host) return null
     if (!toAccount) return undefined

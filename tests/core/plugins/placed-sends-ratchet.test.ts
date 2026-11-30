@@ -65,14 +65,26 @@ function syncMethods(text: string): Map<string, string> {
   return out
 }
 
-describe('which built-in plugins may run on the machine that led before (placed-sends.ts)', () => {
+/**
+ * Door functions of a wired plugin that write nothing themselves: the mail approvals only hold a
+ * draft back before the send, which sends.ts execute counts under the draft's idempotency key.
+ */
+const PRECHECKS: Record<string, string> = {
+  'integrations/mail/approvals.ts#consoleSend': 'it approves the draft; sends.ts execute begins the counted op before anything is sent',
+  'integrations/mail/approvals.ts#mintAndSend': 'it approves the draft; sends.ts execute begins the counted op before anything is sent',
+  // The body reader reads this one's multi-line return type as its body: its write site is pinned by the mail test below.
+  'integrations/mail/service.ts#markReadMany': 'its write is pinned inside a counted send by the mail test below',
+  'integrations/mail/mail-filter-moves.ts#move': 'a private method the body reader does not find: its write is pinned inside a counted send by the mail test below',
+}
+
+describe('which built-in plugins may run on another machine (placed-sends.ts)', () => {
   it('every built-in plugin has an entry, and no entry names a plugin that is gone', () => {
     expect(builtins.map((b) => b.id).sort()).toEqual(Object.keys(PLACED_SENDS).sort())
   })
 
-  it('says why for one that is not wired, and nothing for a wired one or a plugin the person installed', () => {
-    expect(placedSendsWired('mail')).toMatch(/cannot run on another machine yet: its mail sends/)
-    expect(placedSendsWired('calendar')).toBeNull()
+  it('says nothing for a wired plugin or one the person installed, and why for one that is not wired', () => {
+    for (const id of Object.keys(PLACED_SENDS)) expect(placedSendsWired(id), id).toBeNull()
+    expect(Object.values(PLACED_SENDS).every((w) => w.wired)).toBe(true)
     expect(placedSendsWired('acme-notes')).toBeNull()
   })
 
@@ -81,9 +93,11 @@ describe('which built-in plugins may run on the machine that led before (placed-
     const rows = OUTWARD_DOORS.filter((d) => wiredDirs.some((dir) => d.file.startsWith(dir)))
     expect(rows.length, 'the calendar\'s doors are found').toBeGreaterThanOrEqual(3)
     for (const door of rows) {
+      if (PRECHECKS[`${door.file}#${door.fn}`]) continue
       const body = bodyOf(code(door.file), door.fn)
       expect(body, `${door.file} ${door.fn}`).not.toBeNull()
-      expect(body, `${door.file} ${door.fn} writes to an account outside a counted send`).toMatch(/\bwithOutwardSend\(/)
+      // A mail's send counts under its own op id (begun with beginOutwardSend); every other write is a counted send.
+      expect(body, `${door.file} ${door.fn} writes to an account outside a counted send`).toMatch(/\bwithOutwardSend\(|\bbeginOutwardSend\(/)
     }
   })
 
@@ -131,6 +145,27 @@ describe('which built-in plugins may run on the machine that led before (placed-
           }
         }
       }
+    }
+  })
+
+  it('the mail plugin\'s writes to the mail server each sit inside a counted send, and its connection is a read session', () => {
+    const SITES: Array<[file: string, call: RegExp, around: string]> = [
+      ['integrations/mail/service.ts', /spec\.markRead!\(/g, 'withOutwardSend'],
+      ['integrations/mail/service.ts', /spec\.markReadMany!\(/g, 'withOutwardSend'],
+      ['integrations/mail/invites.ts', /spec\.respondToInvite!\(/g, 'withOutwardSend'],
+      ['integrations/mail/mail-filter-moves.ts', /\bcall\(rows/g, 'withOutwardSend'],
+      ['integrations/mail/unsubscribe.ts', /this\.runRung\(rung/g, 'withOutwardSend'],
+      // The send itself: begun under its idempotency key, run in the approved scope of that count.
+      ['integrations/mail/sends.ts', /\.provider\(send\.account_id\)\.send\(/g, 'runApprovedSend'],
+      // The IMAP session: the connection is let through as a read session, every change rides a counted send above.
+      ['integrations/mail-imap/client.ts', /\bclient\.connect\(\)/g, 'asAccountConnection'],
+    ]
+    for (const [file, call, around] of SITES) {
+      const text = code(file)
+      const spans = callSpans(text, around)
+      const found = [...text.matchAll(call)]
+      expect(found.length, `${file}: ${call} is no longer found: update this ratchet`).toBeGreaterThan(0)
+      for (const m of found) expect(inside(m.index!, spans), `${file}: ${m[0]} outside ${around}`).toBe(true)
     }
   })
 
