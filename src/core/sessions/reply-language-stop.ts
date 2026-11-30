@@ -44,9 +44,13 @@ export function replyMissesScript(c: ReplyCounts, script: Script | null): boolea
 
 /** The note the session gets; the user never sees it. */
 export function replyLanguageStopReason(rule: string): string {
+  // 2026-11-30, real CLI runs: told only "say nothing about this note", a model whose prompt asked for
+  // English kept its reply and explained why in a line that named the setting; told to "write nothing
+  // more" then, it wrote nothing, the CLI asked for visible output, and it wrote the reply twice.
   return `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote has no word in the language the user's Reply language setting asks for `
     + `("${rule}"), and the user reads every line of it. Write the same reply again now, whole, in that language: code, commands, paths and `
-    + 'identifiers stay as they are. Say nothing about this note.'
+    + 'identifiers stay as they are. Words asked for in another language (a draft for other people, an answer the user wants in English) '
+    + 'stay as they are, with your own words around them in his language. Write no word about this note or the setting.'
 }
 
 /** The Stop hook's reason for `callerSid`'s reply with these counts, or null to let the turn end. */

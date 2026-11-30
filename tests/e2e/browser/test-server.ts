@@ -34,6 +34,7 @@ import { buildCompareFixture, compareFixtureTask } from './compare-fixture'
 import { writeHealthMonitorSeed } from './health-monitor-fixture'
 import { REAL_VOICE_STT, realVoiceInstall } from './real-voice-fixture'
 import { oldImportRecord, oldImportTask, writeImportedRunTranscripts } from './imported-run-fixture'
+import { replyLanguageSessionRecord, replyLanguageTask, writeReplyLanguageTranscript } from './reply-language-fixture'
 
 // Set WALNUT_HOME to temp dir BEFORE importing server modules.
 // Ephemeral identity is argv-based (see IS_EPHEMERAL in src/constants.ts) — the
@@ -350,6 +351,7 @@ await fs.writeFile(
       Errands: { source: 'ms-todo' },
     },
     tasks: [
+      replyLanguageTask(),
       {
         id: 'pw-task-001',
         title: 'Playwright test task',
@@ -4132,6 +4134,8 @@ await fs.mkdir(searchAskFixtureRoot, { recursive: true })
     )
   }
 }
+// The turn-end reply-language rewrite (reply-language-fixture.ts): a held reply and its rewrite.
+await writeReplyLanguageTranscript(path.join(tmpBase, '.claude', 'projects', vscodeFixtureRoot.replace(/[^a-zA-Z0-9]/g, '-')), sessionFixtureNow)
 const oldExactTargetAt = new Date(sessionFixtureNow - 30 * 24 * 60 * 60 * 1_000).toISOString()
 const scaleSessions = Array.from({ length: 501 }, (_, index) => ({
   claudeSessionId: `pw-scale-session-${String(index).padStart(3, '0')}`,
@@ -4154,6 +4158,7 @@ await fs.writeFile(
     version: 2,
     sessions: [
       oldImportRecord(new Date().toISOString()),
+      replyLanguageSessionRecord(sessionFixtureNow, vscodeFixtureRoot),
       {
         claudeSessionId: 'pw-vscode-session',
         taskId: 'pw-task-vscode',
