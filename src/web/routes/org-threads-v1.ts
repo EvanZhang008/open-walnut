@@ -466,7 +466,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const { by, source } = await callerOf(req)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }

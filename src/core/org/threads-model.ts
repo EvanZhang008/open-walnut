@@ -74,6 +74,7 @@ import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
+import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 
 export { isPlainReaction };
 
@@ -140,6 +141,12 @@ export interface ThreadMessage {
    * (sessions/status-thread-split.ts), and a split or that answer takes the mark off.
    */
   joined?: 'recent';
+  /**
+   * The node took Walnut's answer off it (thread_update `answer_off`, thread-answer-off.ts): that
+   * reply never goes back under it; a later one in other words may, and keeping it ends the mark.
+   * Additive: an older release keeps it and may put the answer back.
+   */
+  answerOff?: ThreadAnswerOff;
 }
 
 /**
@@ -581,7 +588,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   }
   if (next.answer && !(typeof next.answer === 'object' && isStr(next.answer.text) && isStr(next.answer.at))) delete next.answer;
   else if (next.answer) next.answer = withSource(next.answer, false);
-  return next;
+  return normalizedAnswerOff(next);
 }
 
 /** One thread read from disk: what every reader relies on is there, or the thread is left out. */
@@ -1095,6 +1102,8 @@ export interface ThreadPatch {
   place_why?: string;
   /** With state needs: the choices he picks from (thread-options.ts); [] clears them. */
   options?: unknown;
+  /** A message of his (tm-...) whose answer Walnut put there wrongly: it comes off and its question waits again (thread-answer-off.ts). */
+  answer_off?: string;
 }
 
 /**
@@ -1157,6 +1166,10 @@ function checkPatch(p: ThreadPatch): void {
   if (p.known !== undefined && p.known !== 'all' && !(typeof p.known === 'string' && THREAD_MESSAGE_ID_RE.test(p.known))) {
     throw new ThreadError('bad_input', 400, 'known must be a message id of this thread (tm-...) or "all".');
   }
+  if (p.answer_off !== undefined && !(typeof p.answer_off === 'string' && THREAD_MESSAGE_ID_RE.test(p.answer_off))) {
+    throw new ThreadError('bad_input', 400, 'answer_off must be a message id of this thread (tm-...).');
+  }
+  if (p.answer_off !== undefined && p.close) throw new ThreadError('bad_input', 400, 'answer_off and close cannot go together: the question waits again.');
 }
 
 /** The newest of the user's messages to this node, any thread (every one he sends is filed). */
@@ -1435,6 +1448,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
   const next: OrgThread = { ...cur, updatedAt: at, by };
+  if (patch.answer_off !== undefined) {
+    const off = takeAnswerOff(patch.reopen ? { ...cur, closed: undefined } : cur, patch.answer_off, by, at);
+    if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);
+    next.messages = off;
+  }
   if (patch.title !== undefined) { next.title = clip(patch.title, THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; }
   if (patch.ask !== undefined) { if (patch.ask.trim()) next.ask = clip(patch.ask, THREAD_ASK_MAX); else delete next.ask; }
   // The summary's writer moves only with its words: the same words sent again (a state move that
@@ -1451,6 +1469,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
   if (patch.state !== undefined) next.state = patch.state;
+  // Its answer taken off: the question waits again, on the node.
+  else if (patch.answer_off !== undefined) next.state = 'working';
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
@@ -1723,7 +1743,8 @@ function mergeMovedCopy(copy: OrgThread, src: Pick<OrgThread, 'messages' | 'task
   const messages = [...copy.messages.map((m) => {
     const theirs = src.messages.find((x) => x.id === m.id);
     const readAt = [m.readAt, theirs?.readAt].filter((x): x is string => !!x).sort().pop();
-    return { ...m, ...(!m.answer && theirs?.answer ? { answer: theirs.answer } : {}), ...(readAt ? { readAt } : {}) };
+    // The answer either copy holds, unless a mark either holds refuses it (thread-answer-off.ts).
+    return { ...carryAnswer(m, theirs), ...(readAt ? { readAt } : {}) };
   }), ...src.messages.filter((m) => !mine.has(m.id))].sort((a, b) => a.at.localeCompare(b.at));
   const reactedAt = [copy.reactedAt, src.reactedAt].filter((x): x is string => !!x).sort().pop();
   const added = messages.length > copy.messages.length;
@@ -1922,10 +1943,13 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
       // A letter note's answer from its letter replaces one an older Walnut took from the chat.
       const replaces = !!opts.replace && m.via !== 'letter' && !!m.answer && !(m.answer.at === a?.at && m.answer.text === a?.text);
       if (!a || (m.answer && !replaces && !(a.from === 'letter' && letterAnswerMissing(m)))) return m;
+      // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
+      if (!answerMayAttach(m, a)) return m;
       hit = true;
       const clipped = a.text.length > THREAD_ANSWER_MAX;
+      const { answerOff: _ended, ...kept } = m;
       // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
-      return { ...m, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
+      return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
     });
     if (!hit) return t;
     changed.push(t.id);

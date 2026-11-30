@@ -24,6 +24,7 @@ import { isQuietTurn } from '../sessions/quiet-turn.js';
 import { intermediateResult, type ResultOutliving } from '../sessions/outliving-work.js';
 import { splitComposedFraming } from '../../lib/composed-framing.js';
 import { keepsThreads } from './keeps-threads.js';
+import { answerMayAttach } from './thread-answer-off.js';
 
 /** A transcript row as the projection gives it (session-projection.ts). */
 export interface AnswerRow {
@@ -132,7 +133,8 @@ export function answersFromRows(
     // in one thread wore a reply about a task menu).
     if (m.answer || m.via === 'letter') continue;
     const answer = answerAfter(rows, i, opts.wholeUntil);
-    if (answer) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);
+    // The reply the node took off this message stays off (thread-answer-off.ts).
+    if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);
   }
   return out;
 }

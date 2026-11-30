@@ -320,7 +320,7 @@ const UPDATE_INPUT = {
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
   state: z.enum([...THREAD_STATES, 'waiting']).optional().describe('working (you are on it), needs (waits on him), answered (your answer is in; he may close it) or pending, also called waiting (handed off: hidden); a new reply with no state sets answered'),
   ...ASK_INPUT,
-  ask_owner: z.string().max(128).optional().describe('The id of a team task whose Needs you already asks him this decision: the thread reads pending with askedIn and waits on him again once that task stops asking it. Refused (409) when it asks him nothing now; "" takes it off'),
+  ask_owner: z.string().max(128).optional().describe('The id of a team task whose Needs you already asks him this decision: the thread reads pending with askedIn and waits on him again once that task stops asking it; "" takes it off'),
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
   decision: z.enum(['same', 'new']).optional().describe('On a thread that asked him before, going back to needs after he wrote or getting new options: "same" when it asks that decision again; "new" (another decision) is refused: open that one with thread_create'),
@@ -331,13 +331,14 @@ const UPDATE_INPUT = {
   add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add to it'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...), or "all" (true reads as "all"): they leave the card. Refused before he reacted'),
+  answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (he reacted to it as finished) or dropped (no longer wanted). Refused before he reacted, unless user_words quotes him'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message in this thread, after everything else said in it (merge in the thread holding them first). With merge_into: asking to combine the threads, from any message of his'),
   reopen: z.boolean().optional().describe('Open a closed thread again'),
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (it is over), waiting (on something outside) or working (its work still runs). Only with place_why'),
   place_why: z.string().max(PLACE_WHY_MAX).optional().describe('With place: one line his card shows (what it waits on, or why it is over)'),
-  snooze: z.string().max(40).optional().describe('He asked to come back to it later: hidden (Snoozed) until an ISO time, a date or a duration ("4h", "3d"), at most a year; back sooner when he writes in it, you answer it or it moves to needs or answered; "" ends it'),
-  watch: z.boolean().optional().describe('true adds it to his Watching group (it stays in its own group too); false removes it. You cannot unwatch or close his'),
+  snooze: z.string().max(40).optional().describe('He asked to come back to it later: hidden (Snoozed) until an ISO time, a date or a duration ("4h", "3d"), at most a year (back sooner on news); "" ends it'),
+  watch: z.boolean().optional().describe('true adds it to his Watching group; false removes it. You cannot unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open thread (same subject); alone in its call'),
   task: TASK_ARG,
@@ -378,7 +379,7 @@ defineOp({
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
-        : `Thread ${body.thread.id} "${body.thread.title}": ${body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
+        : `${typeof patch.answer_off === 'string' ? `The answer under ${patch.answer_off} is off and never goes back; its question waits for your answer. ` : ''}Thread ${body.thread.id} "${body.thread.title}": ${body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
       long ?? 'No further action is required.',
     )
   },

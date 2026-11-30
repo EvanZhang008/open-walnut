@@ -53,6 +53,7 @@ import { titledForAll } from './thread-one-reply.js';
 import { mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
 import { ackHoldsResult } from './thread-known.js';
+import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
 
 export const ANSWERED_JUDGE_PROMPT = [
@@ -343,7 +344,8 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   const first = t?.messages.find((m) => questions.has(m.id));
   if (!t || !first) return null;
   const followed = (a: ThreadAnswer) => t.messages.some((x) => x.at > a.at && x.at < answer.at && !questions.has(x.id));
-  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || !followed(m.answer)));
+  // Never under a message the node took this reply off (thread-answer-off.ts).
+  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || !followed(m.answer)) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;
