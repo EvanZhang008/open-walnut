@@ -242,10 +242,26 @@ export async function openSystemHosts(page: Page): Promise<Locator> {
 }
 
 /**
+ * The asks still pending in the feed this page reads (a seeded one, or the
+ * server's), each named by its tool and session.
+ */
+export async function pendingAsks(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const body = await (await fetch('/api/notifications')).json() as { feed?: Array<Record<string, unknown>> }
+    return (body.feed ?? []).filter((n) => n.kind === 'permission' && !n.resolved)
+      .map((n) => `${String(n.title)} asked by ${String(n.sessionTitle ?? n.sessionId)}`)
+  })
+}
+
+/**
  * Open the bell with no ask waiting: the panel lands on All, whose first block
- * is the problems block; returns its Remote hosts list.
+ * is the problems block; returns its Remote hosts list. A pending ask would land
+ * it on Needs Action, so one is named first: on the shared fixture server it is
+ * one another spec left (2026-11-30: a stopped session kept its ask, and 30
+ * tests of this project found Needs Action open).
  */
 export async function openProblems(page: Page): Promise<Locator> {
+  expect(await pendingAsks(page), 'an ask is waiting, so the bell opens on Needs Action, not All').toEqual([])
   await openBell(page)
   await expect(railButton(page, 'All')).toHaveAttribute('aria-current', 'page')
   await expect(problemHosts(page)).toBeVisible({ timeout: 20_000 })

@@ -26,6 +26,8 @@ import { presetPanelView } from './todo-panel-helpers'
 
 const COLUMNS_KEY = 'open-walnut-home-session-columns'
 let rpcSeq = 0
+/** Every task this file makes, its sessions stopped and the task deleted once the file is done. */
+const made: string[] = []
 
 async function startRealSession(page: Page, message: string, taskId: string, mode?: string): Promise<void> {
   const reqId = `pw-mention-start-${++rpcSeq}`
@@ -69,7 +71,9 @@ async function newTask(request: APIRequestContext, title: string): Promise<strin
   })
   expect(res.ok(), `create task: ${res.status()}`).toBe(true)
   const body = await res.json() as { task?: { id: string }; id?: string }
-  return body.task?.id ?? body.id!
+  const id = body.task?.id ?? body.id!
+  made.push(id)
+  return id
 }
 
 async function sessionIdsFor(request: APIRequestContext, taskId: string): Promise<Set<string>> {
@@ -88,6 +92,18 @@ async function waitForNewSessionId(request: APIRequestContext, taskId: string, b
   }
   throw new Error(`no new mock session appeared for task ${taskId}`)
 }
+
+// The waiting task's session stays parked on its prompt until it is stopped: left on the
+// shared fixture server, every later spec that opens the bell found Needs Action instead of
+// All (2026-11-30: host-problems-settings, after this file in the same browser leg).
+test.afterAll(async ({ request }) => {
+  for (const id of made) {
+    for (const sid of await sessionIdsFor(request, id)) {
+      await request.post(`/api/v1/sessions/${sid}/terminate`, { data: { force: true } })
+    }
+    await request.delete(`/api/tasks/${id}?force=true`)
+  }
+})
 
 function columnFor(page: Page, sid: string): Locator {
   return page.locator('.main-page-sessions-area > .main-page-session-column')
@@ -220,6 +236,7 @@ test('a draft column offers the same Tasks group, and a Start carrying a referen
   const quickStart = await quickStartResponse
   expect(quickStart.status()).toBe(200)
   const { taskId } = await quickStart.json() as { taskId: string }
+  made.push(taskId)
   const sid = await waitForNewSessionId(request, taskId, new Set())
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sid}"]`)
   await expect(panel).toBeVisible({ timeout: 30_000 })

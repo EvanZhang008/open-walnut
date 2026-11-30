@@ -1066,6 +1066,16 @@ export async function querySessions(options: SessionQueryOptions = {}): Promise<
   };
 }
 
+/**
+ * A session that can no longer answer a prompt it asked: its CLI is gone (stopped) or died
+ * (error). A prompt never outlives its CLI, so a session moving here drops its pending one,
+ * the record's copy and the feed's alike. The boot heal (healStalePendingPermissions) and the
+ * feed's startup sweep (notifications/permission-expiry.ts) read the same two statuses.
+ */
+export function cannotAnswerPrompts(s: { process_status?: string }): boolean {
+  return s.process_status === 'stopped' || s.process_status === 'error';
+}
+
 /** A session is terminal if process_status is 'error' OR the task's phase is 'COMPLETE'. */
 export function isTerminalSession(s: { process_status?: string }, taskPhase?: TaskPhase): boolean {
   return s.process_status === 'error' || taskPhase === 'COMPLETE';
@@ -2727,7 +2737,11 @@ function applyUpdateToSession(
 
   // Terminal-TRANSITION pendingPermission clear (incident d9df1a86, 2026-08-15).
   // Invariant: a permission prompt cannot outlive its CLI, and the CLI never
-  // sends control_cancel_request when it dies — death IS the cancel. The
+  // sends control_cancel_request when it dies — death IS the cancel. A stop
+  // ends the CLI as surely as a death: a session moving to 'stopped' (a person's
+  // stop, a liveness check, an idle eviction) drops its prompt too, or its ask
+  // stayed in Needs Action, offering buttons nothing could answer, until the
+  // next restart's sweep (2026-11-30). The
   // startup heal (healStalePendingPermissions) only covers records that were
   // ALREADY terminal at boot; a session dying MID-FLIGHT kept its prompt, and
   // the attach-time Layer-2 recovery then resurrected it from the record 2s
@@ -2746,7 +2760,7 @@ function applyUpdateToSession(
   if (
     updates.process_status
     && updates.process_status !== prevStatus
-    && isTerminalSession(session)
+    && cannotAnswerPrompts(session)
     && session.pendingPermission
     && session.status_reason !== 'remote_unreachable'
   ) {
@@ -3466,6 +3480,10 @@ export async function completeTaskSessions(
     // subscriber hears leaves them reading it as alive (2026-11-14: a completed task's
     // isolated workspace waited for its session's stop, which never came, and stayed).
     const stoppedRows: SessionRecord[] = [];
+    // The prompts those stops end (cannotAnswerPrompts): written here, not through
+    // applyUpdateToSession, so this pass drops them itself (2026-11-30: a task completed or
+    // force-deleted while its session asked left the ask in Needs Action until a restart).
+    const endedPrompts: { sid: string; taskId?: string; requestId?: string }[] = [];
     let stopAtTurnEnd: string | undefined;
     // A stop the owner cannot receive now is not written as done (2026-11-18: the boot
     // migration wrote a live session stopped while its host was not connected yet, and
@@ -3567,6 +3585,10 @@ export async function completeTaskSessions(
         }
         toReap.push({ claudeSessionId: session.claudeSessionId, host: session.host });
         session.process_status = 'stopped';
+        if (session.pendingPermission) {
+          endedPrompts.push({ sid: session.claudeSessionId, taskId: session.taskId, requestId: session.pendingPermission.requestId });
+          session.pendingPermission = undefined;
+        }
         // Stamp the INTENT before the stop below lands: the death snapshot the
         // daemon folds after our kill has no clean result tail (the CLI can die
         // mid-turn, e.g. a task completed from the board while its session works)
@@ -3591,6 +3613,7 @@ export async function completeTaskSessions(
       }
     });
     if (lockWait instanceof Promise) await lockWait;
+    for (const ended of endedPrompts) expirePermissionNotificationOnDeath(ended.sid, ended.taskId, ended.requestId);
     for (const session of stoppedRows) emitSessionStatusChanged(session, {}, ['*'], { source: 'session-tracker' });
     if (hostStops.length > 0) {
       const atTurnEnd = hostStops.filter((h) => h.when === 'turn_end').length;
