@@ -1,7 +1,8 @@
 /**
  * Every card line a turn's end did not write is told to its session once (src/core/org/reply-card-told.ts):
  * on its thread's row of the status question when the question lists the thread, else on the
- * session's next message; never twice, and never what the Stop check already sent back.
+ * session's next message; once per turn end, and again for the same mistake at a later turn end;
+ * what the Stop check sent back is told all the same (its hook may have timed out at the CLI).
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -10,7 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { lostResultText, noteSaid, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn } from '../../../src/core/org/reply-card-told.js'
+import { lostResultText, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { CardLineLacks } from '../../../src/core/org/reply-card-decision.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
@@ -23,6 +24,8 @@ const TASK = 'garden-task'
 const FENCE = 'th-00000000f0'
 const SHED = 'th-00000000f1'
 const card = (c: Partial<CardTag>): CardTag => ({ thread: FENCE, state: 'answered', ...c }) as CardTag
+const END = '2026-11-30T09:00:00.000Z'
+const LATER = '2026-11-30T09:05:00.000Z'
 
 beforeEach(async () => {
   clearRiding()
@@ -60,7 +63,7 @@ describe('a refusal reads as the Stop check says it', () => {
 
 describe('told once', () => {
   it('rides the next message, and the question that lists its thread says it on its row instead', async () => {
-    const told = await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
+    const told = await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
     expect(told.map((r) => r.told)).toEqual([true])
     expect(ridingKeys(SID)).toEqual([`card-line:${FENCE}:merge`])
     const rows = refusedRowsFor(TASK, SID)
@@ -74,7 +77,7 @@ describe('told once', () => {
   })
 
   it('a message told it first: the question says nothing of it', async () => {
-    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.waits(FENCE)] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.waits(FENCE)] })
     const note = pendingRiding(SID)!
     expect(note.text).toContain(CARD_STOP_LINES.waits(FENCE))
     note.markTold()
@@ -83,26 +86,42 @@ describe('told once', () => {
 
   it('a closed thread, or a line naming no thread, only rides: the question never lists it', async () => {
     const why = `${FENCE} is closed: a new ask about it is a new thread, which Walnut files and names to you`
-    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.gone(card({ summary: 'Two metres.' }), why, true), refusal.unnamed('none')] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.gone(card({ summary: 'Two metres.' }), why, true), refusal.unnamed('none')] })
     expect(ridingKeys(SID).sort()).toEqual([`card-line:${FENCE}:gone`, 'card-line:unnamed:none:unnamed'])
     expect(refusedRowsFor(TASK, SID).size).toBe(0)
   })
 
-  it('a second turn end with the same refusal tells nothing; one the Stop check sent back is never told', async () => {
+  it('the same turn end announced again tells nothing; the same mistake at a later turn end is told again', async () => {
     const r = refusal.merge(card({ merge: SHED }), new Error('his own question'))
-    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [r] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [r] })
     pendingRiding(SID)!.markTold()
-    expect((await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [r] })).map((x) => x.told)).toEqual([undefined])
+    expect((await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [r, r] })).map((x) => x.told)).toEqual([undefined])
     expect(pendingRiding(SID)).toBeNull()
-    // The Stop check of the turn sent this one back already.
+    // The session ignored it, and its next turn's lines make the same mistake: told again.
+    expect((await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: LATER, refusals: [r] })).map((x) => x.told)).toEqual([true])
+    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.merge(FENCE, 'his own question'))
+  })
+
+  // Review 2026-11-30: the Stop check marked what it sent back as said, but its hook may time out at the CLI.
+  it('what the Stop check sent back in the turn is still told at its end', async () => {
+    const { cardLinesAtStop } = await import('../../../src/core/org/reply-card-stop.js')
+    expect(cardLinesAtStop).toBeTypeOf('function')
+    const src = (await import('node:fs')).readFileSync('src/core/org/reply-card-stop.ts', 'utf8')
+    expect(src).not.toMatch(/\bnoteSaid\(/)
     const close = refusal.close(card({ state: 'done', words: 'close it' }), new Error('not his words'))
-    noteSaid(SID, [close.key])
-    expect((await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [close, close] })).map((x) => x.told)).toEqual([undefined])
-    expect(pendingRiding(SID)).toBeNull()
+    expect((await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [close] })).map((x) => x.told)).toEqual([true])
+  })
+
+  it('a line that yielded to the turn\'s own thread_update says what stands and where a newer word goes', async () => {
+    const r = refusal.yielded(card({ state: 'answered', summary: 'Done, proof attached.' }))
+    expect(r).toMatchObject({ kind: 'yielded', thread: FENCE })
+    expect(await refusalText(r)).toBe(yieldedText(FENCE))
+    expect(yieldedText(FENCE)).toContain('your thread_update of this turn stands')
+    expect(yieldedText(FENCE)).toContain(`thread_update {"id":"${FENCE}"`)
   })
 
   it('two refusals of one thread share its row, and both stop riding when it is told', async () => {
-    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.unread(`2 card lines name ${FENCE}: one line per thread`, FENCE), refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
+    await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.unread(`2 card lines name ${FENCE}: one line per thread`, FENCE), refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
     expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain(CARD_STOP_LINES.merge(FENCE, 'his own question'))
     expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain('one line per thread')
     toldOnRows(TASK, SID, [FENCE])

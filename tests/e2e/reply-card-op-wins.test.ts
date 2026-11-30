@@ -19,6 +19,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { ridingKeys } from '../../src/core/sessions/status-riding.js'
+import { yieldedText } from '../../src/core/org/reply-card-told.js'
 import { cliTakes, filedUnder, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0a75'
@@ -55,7 +57,23 @@ describe('a card line beside the same turn\'s thread_update changes the thread o
     const q = await questionAfter(await turnEnds(rows, `Monday.\n\n<walnut-card thread="${fence}" state="working" summary="Posts on Monday."/>`))
     expect(await fenceNow(fence)).toMatchObject({ reply: LONG, state: 'answered' })
     expect(listed(q.prompt)).not.toContain('Orchard fence')
+    // The line said otherwise, so it is told: the op stands, and a newer word goes in with thread_update (review 2026-11-30).
+    expect(ridingKeys(SID)).toContain(`card-line:${fence}:yielded`)
   }, 40_000)
+
+  it('the review\'s case: the op said "started" early in the turn, the line gives the result; the session hears its op stands', async () => {
+    await say('Can you put up the gate today?', fence)
+    const rows = await cliTakes()
+    const r = await executeOp('thread_update', { id: fence, reply: 'Started on the gate.', state: 'working' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    await questionAfter(await turnEnds(rows, `Done.\n\n<walnut-card thread="${fence}" state="answered" summary="Gate is up, photo at /tmp/gate.png."/>`))
+    expect(await fenceNow(fence)).toMatchObject({ reply: 'Started on the gate.', state: 'working' })
+    // His next message carries it to the session.
+    await say('Great, thanks.', fence)
+    const next = await cliTakes()
+    expect(next[0].message).toContain(yieldedText(fence))
+    await questionAfter(await turnEnds(next, `Glad it works.\n\n<walnut-card thread="${fence}" state="answered" summary="Gate is up, photo at /tmp/gate.png."/>`))
+  }, 60_000)
 
   it('the next turn\'s line writes as before', async () => {
     await say('And the wire?', fence)

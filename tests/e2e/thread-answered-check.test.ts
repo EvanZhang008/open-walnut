@@ -87,8 +87,9 @@ afterAll(async () => {
   await stopFlow()
 })
 
-async function switches(each: boolean): Promise<void> {
-  await setTag(false, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: each })
+/** `tag`: card lines on, where the check reads only the reply's own turn; off, no turn bound (as before card lines). */
+async function switches(each: boolean, tag = false): Promise<void> {
+  await setTag(tag, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: each })
   await vi.waitFor(() => { expect(eachQuestionNow()).toBe(each) }, { timeout: 5000 })
 }
 
@@ -150,7 +151,8 @@ describe('a reply that answers his question marks its thread answered', () => {
   // started; the check had been built for that case, and the same breadth attached a reply to a vague
   // question of a week before. A question of an earlier turn is the node's own line's to answer: the
   // status question lists it each turn.
-  it('an interim reply with its working line, then the real answer in a turn he did not start: the check reads none of it, and the status question asks its line', async () => {
+  it('card lines on: an interim reply with its working line, then the real answer in a turn he did not start: the check reads none of it, and the status question asks its line', async () => {
+    await switches(true, true)
     const question = 'When does the hardware shop near the station close on Sunday?'
     const id = await askAndEnd(question, INTERIM, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | working | Checking the Saturday timetable for him.`)
     const real = 'The hardware shop near the station closes at five on Sunday and opens again at nine on Monday.'
@@ -162,6 +164,28 @@ describe('a reply that answers his question marks its thread answered', () => {
     expect(await thread(id)).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
     // The turn's status question asks the node where his question stands.
     expect(listed(q.prompt).some((title) => question.startsWith(title.replace(/\u2026$/, '').slice(0, 30)))).toBe(true)
+    await switches(true)
+  }, 90_000)
+
+  // Review 2026-11-30: the turn reaches the check by value, from its end through the status question.
+  it('card lines on: the reply of his question\'s own turn marks it answered (the turn its end saw is the one read)', async () => {
+    await switches(true, true)
+    const id = await askAndEnd('When does the hardware shop by the old mill open on Monday?', 'The hardware shop closes at five on Sunday and opens at eight on Monday.', WORKING)
+    await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
+    await switches(true)
+  }, 90_000)
+
+  // Review 2026-11-30: with card lines off the turn's start came from the last stored turn end, so a
+  // question he sent while that turn ran was never read in the next one. Off, there is no turn bound.
+  it('card lines off: the real answer in a turn he did not start is read for his question, as before card lines', async () => {
+    await switches(true)
+    const question = 'Why does the coast train skip the harbour stop on Sundays?'
+    const id = await askAndEnd(question, INTERIM, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | working | Checking the Sunday timetable for him.`)
+    const real = 'It skips the harbour stop on Sundays because the platform there is closed for repairs until spring.'
+    flow.statusAnswer = WORKING
+    await questionAfter(await noticeTurnEnds(NOTICE, real))
+    await vi.waitFor(() => { expect(judgedOn(real).some((j) => j.input.includes(question))).toBe(true) }, { timeout: 10_000 })
+    expect(await thread(id)).toBeTruthy()
   }, 90_000)
 
   it('a reply about another matter that the list call names his question for: the second read refuses it and the thread stays as it was (2026-11-26)', async () => {
@@ -182,7 +206,8 @@ describe('a reply that answers his question marks its thread answered', () => {
 
   // 2026-11-30, production: a reply about another matter was attached to "what is going on"-style
   // words he had asked seven days before in an unrelated thread, both reads saying yes.
-  it('an old open question with vague words, then a turn about something else: the question is not listed at all, so nothing is marked', async () => {
+  it('card lines on: an old open question with vague words, then a turn about something else: the question is not listed at all, so nothing is marked', async () => {
+    await switches(true, true)
     const vague = 'What is going on with it?'
     const id = await askAndEnd(vague, INTERIM, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, vague)} | working | Checking the Saturday timetable for him.`)
     // A judge that would say yes to anything.
@@ -200,6 +225,7 @@ describe('a reply that answers his question marks its thread answered', () => {
       expect((await thread(id)).messages[0].answer?.text).toBe(INTERIM)
     } finally {
       setAnsweredJudgeOverride(judge, confirm)
+      await switches(true)
     }
   }, 90_000)
 

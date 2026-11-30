@@ -45,7 +45,7 @@ describe('every stored turn-end status answer reaches the answered check', () =>
     const src = read('src/core/sessions/status-question.ts')
     const save = src.slice(src.indexOf('async function saveStatusAnswer('), src.indexOf('export function statusQuestionPending('))
     const lines = save.indexOf('await applyThreadLines(')
-    const check = save.indexOf('checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt)')
+    const check = save.indexOf('checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt, opts.turn)')
     // `since` is when the answer was stored, taken right before the check is sent (never when a queued check starts).
     expect(save.lastIndexOf('const storedAt = Date.now()', check)).toBeGreaterThan(lines)
     expect(lines).toBeGreaterThan(0)
@@ -119,8 +119,11 @@ describe('the node\'s own line wins over the answered check for its reply', () =
   it('every list of candidates the check reads is bounded to the reply\'s own turn, known before any read', () => {
     const src = read('src/core/org/thread-answered-check.ts')
     const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
-    const gate = body.indexOf('if (!turn) return 0;')
+    const gate = body.indexOf('if (tagged && !turn) return 0;')
     expect(gate, 'no turn known: nothing read').toBeGreaterThan(0)
+    // The turn is the one handed in by value, never looked up by time (review 2026-11-30).
+    expect(body).toMatch(/const turn = tagged \? await ended : undefined;/)
+    expect(src).not.toMatch(/turnThatEnded/)
     // Each call's arguments, by its parentheses.
     const calls: Array<{ at: number; args: string }> = []
     for (let i = body.indexOf('answerCandidates('); i >= 0; i = body.indexOf('answerCandidates(', i + 1)) {

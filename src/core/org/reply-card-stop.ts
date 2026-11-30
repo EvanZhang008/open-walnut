@@ -47,7 +47,6 @@ import { endsDecision, holdCards, noteStopCheck, queuedThreads, readBefore, repl
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
-import { noteSaid } from './reply-card-told.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { DONE_SAYS, doneLinesToAsk, type DoneKind } from './done-has-result.js';
@@ -250,8 +249,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);
-  // What goes back now is not told again at the turn's end (reply-card-told.ts).
-  noteSaid(sid, due.map((x) => x.key), nowMs);
+  // What goes back now marks nothing said: its hook may time out at the CLI, so the turn's end tells it too (reply-card-told.ts).
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
   return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => CARD_STOP_CALLS.includes(x.kind)).length) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))] };

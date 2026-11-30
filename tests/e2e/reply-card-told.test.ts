@@ -11,9 +11,13 @@
  *   1. one turn ends with three refused lines (a merge into a closed thread, a decision line with
  *      no kind, a result for a closed thread): the question that follows names the merge and the
  *      decision on their threads' rows with the store's reason; the closed thread's line, which
- *      the question never lists, rides his next message and says its result is on no card;
- *   2. a second turn end with the same lines says none of it again;
- *   3. a refusal the Stop check of the turn sent back is not said again by the turn's end.
+ *      the question never lists, rides his next message and says its result is on no card. The
+ *      question is a side question, whose words never enter the session's conversation, so the
+ *      two told on rows ride his next message as well (review 2026-11-30);
+ *   2. a second turn end with the same lines says them again: the session ignored them (review
+ *      2026-11-30: once a day was too little for a mistake made again);
+ *   3. a refusal the Stop check of the turn sent back is said at the turn's end too: its hook may
+ *      have timed out at the CLI, so nothing proves it arrived (review 2026-11-30).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -103,20 +107,20 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     expect(seedsRow).toContain('user_kind')
     expect(q.prompt.split(REFUSED_RULE)).toHaveLength(2)
     expect(listed(q.prompt)).not.toContain('Shed paint')
-    // Told on the rows, so those two ride nothing; the shed's line does.
-    expect(ridingKeys(SID)).toEqual([`card-line:${shed}:gone`])
+    // Told on the rows of a side question, which the conversation never holds: all three still ride.
+    expect(ridingKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
 
-    // (c) his next message carries it, in front of his words.
+    // (c) his next message carries them, in front of his words.
     await say('Thanks. What about the compost heap?')
     const next = await cliTakes()
     const carried = next[0].message
     expect(carried).toContain(`${shed} is closed`)
     expect(carried).toContain(lostResultText(shed))
-    expect(carried).not.toContain('was not merged')
-    expect(carried).not.toContain('was not put to him')
+    expect(carried).toContain('was not merged')
+    expect(carried).toContain('was not put to him')
     expect(ridingKeys(SID)).toEqual([])
 
-    // 2. The same lines at the next turn's end: none of it is said again.
+    // 2. The same lines at the next turn's end: said again, the session ignored them.
     const q2 = await questionAfter(await turnEnds(next, [
       'The compost goes behind the shed.',
       '',
@@ -125,11 +129,12 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
       BARE_SEEDS(seeds),
       `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
     ].join('\n')))
-    expect(q2.prompt).not.toContain('your card line was not written')
-    expect(ridingKeys(SID)).toEqual([])
+    expect(rowOf(q2.prompt, 'Gate swing')).toContain('your card line was not written')
+    expect(rowOf(q2.prompt, 'Seed order')).toContain('your card line was not written')
+    expect(ridingKeys(SID).sort()).toEqual([`card-line:${gate}:merge`, `card-line:${seeds}:needs`, `card-line:${shed}:gone`].sort())
   }, 90_000)
 
-  it('a refusal the Stop check sent back in the turn is not said again at its end', async () => {
+  it('a refusal the Stop check sent back in the turn is said at its end as well', async () => {
     await say('Which bulbs for the border?')
     const rows = await cliTakes()
     const bulbs = filedUnder(rows[0])
@@ -137,10 +142,10 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     const held = await stopHook(`Two kinds suit it.\n\n${line}`)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`the decision on ${bulbs} was not put to him.`)
-    // The session wrote the same line again and the turn ended.
+    // The session wrote the same line again and the turn ended: nothing proves the send-back arrived.
     const q = await questionAfter(await turnEnds(rows, `Two kinds suit it.\n\n${line}`))
-    expect(q.prompt).not.toContain('your card line was not written')
-    expect(ridingKeys(SID)).toEqual([])
+    expect(q.prompt).toContain(`the decision on ${bulbs} was not put to him.`)
+    expect(ridingKeys(SID)).toContain(`card-line:${bulbs}:needs`)
     // A line with the fields it lacked goes up.
     await say('Go on then.', bulbs)
     const again = await cliTakes()

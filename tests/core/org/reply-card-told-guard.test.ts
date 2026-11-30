@@ -69,7 +69,25 @@ describe('every refusal of a turn\'s end goes through the one function that logs
   })
 
   it('no log row of its own drops a line', () => {
-    const rows = lines(/log\.\w+\.(info|warn|error|debug)\(\s*'[^']*(not read|not written|refused|no thread named|dropped)/)
+    const rows = lines(/log\.\w+\.(info|warn|error|debug)\(\s*'[^']*(not read|not written|refused|no thread named|dropped|moves? nothing|yield)/)
     expect(rows.map(at), 'tell it through refuse( instead').toEqual([])
+  })
+
+  // Review 2026-11-30: a line that yielded to the turn's own thread_update was only a log row, so a
+  // result given only in the line sat on no card.
+  it('a line that yields to the turn\'s own thread_update and says otherwise is refused', () => {
+    const [cards0, cards1] = bodyOf(/^export function cardLines\(/)
+    const body = code.slice(cards0, cards1).join('\n')
+    expect(body).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?refused\.push\(refusal\.yielded\(c\)\)/)
+  })
+
+  // Review 2026-11-30: a throw part way through the writes dropped every refusal collected and the row.
+  it('what was collected is told and logged in a finally, whatever throws', () => {
+    const [apply0, apply1] = bodyOf(/^export async function applyReplyCards\(/)
+    const body = code.slice(apply0, apply1).join('\n')
+    const fin = body.indexOf('} finally {')
+    expect(fin).toBeGreaterThan(0)
+    expect(body.indexOf('tellRefusals(')).toBeGreaterThan(fin)
+    expect(body.indexOf("'reply card lines applied'")).toBeGreaterThan(fin)
   })
 })

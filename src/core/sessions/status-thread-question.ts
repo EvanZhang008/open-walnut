@@ -15,7 +15,7 @@ import { joinedToAsk } from './status-thread-split.js';
 import { heldTitleOf, nearAll } from './status-thread-title.js';
 import { isQuestionThread } from '../org/thread-question.js';
 import { cardWords } from './status-thread-card.js';
-import { decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor, toldOnRows } from './status-thread-asked.js';
+import { decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor } from './status-thread-asked.js';
 import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { lastReminder, noteQuestion, overdueTimes, pickForReminder, reminderDue, reminderOn, type Reminded, type RemindWhy } from './status-thread-remind.js';
@@ -111,8 +111,8 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
  * What the status question adds for `task`: '' and no refs for a task it does not ask. `at`: the
  * session asked and its last compaction, which bring the reminder (threads_reminder). Never throws.
  */
-export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>, langName?: string, at: { sessionId?: string; compactedAt?: string } = {}): Promise<{ block: string; refs: ThreadRefs }> {
-  if (!asksThreads(task)) return { block: '', refs: new Map() };
+export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>, langName?: string, at: { sessionId?: string; compactedAt?: string } = {}): Promise<{ block: string; refs: ThreadRefs; toldRows: string[] }> {
+  if (!asksThreads(task)) return { block: '', refs: new Map(), toldRows: [] };
   try {
     const { readThreads } = await import('../org/threads-store.js');
     // The card lines of the turn that just ended are written first (status-thread-carded.ts). A write
@@ -128,10 +128,8 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
     const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}) }, langName, readAt);
-    if (refused.size) {
-      const told = toldOnRows(task.id, at.sessionId, [...out.refs.values()].map((r) => r.id));
-      log.session.info('status question: refused card lines told on their rows', { taskId: task.id, sessionId: at.sessionId, told, riding: [...refused.keys()].filter((id) => !told.includes(id)) });
-    }
+    // The rows that say a refusal: told only once the question reached the session (status-question.ts askStatus).
+    const toldRows = refused.size ? [...out.refs.values()].map((r) => r.id).filter((id) => refused.has(id)) : [];
     // Which threads the reply's own lines spoke for, so the log shows what this question did not ask.
     if (carded.size) log.session.info('status question: threads their card line spoke for are left out', { taskId: task.id, sessionId: at.sessionId, leftOut: [...carded], listed: [...out.refs.values()].map((r) => r.id) });
     noteListed(task.id, [...out.refs.values()].map((r) => r.id), readAt);
@@ -141,8 +139,8 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     }
     // The decisions its threads already carry in needs are said once, on their cards (org/thread-report-ask.ts).
     const { askedOnThreads } = await import('../org/thread-report-ask.js');
-    return { block: out.block + decisionsUpPart(askedOnThreads(task, file.threads)), refs: out.refs };
+    return { block: out.block + decisionsUpPart(askedOnThreads(task, file.threads)), refs: out.refs, toldRows };
   } catch {
-    return { block: '', refs: new Map() };
+    return { block: '', refs: new Map(), toldRows: [] };
   }
 }

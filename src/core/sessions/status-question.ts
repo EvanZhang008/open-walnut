@@ -22,6 +22,10 @@ import type { Task } from '../types.js';
 import { STATUS_RULE_VERSION, type StatusReport } from '../user-status.js';
 import { setReportPending } from './report-pending.js';
 import { withFileLock } from '../../utils/file-lock.js';
+import type { ReplyTurn } from '../org/thread-question.js';
+
+/** The turn whose end armed a question, as that end saw it (org/reply-card.ts turnEndedWith): passed by value to the answered check. */
+type EndedTurn = Promise<ReplyTurn | undefined>;
 
 /** A turn end this quiet is the end (the CLI's own follow-up turn starts within ~3 s). */
 export const STATUS_SETTLE_MS = 5_000;
@@ -33,7 +37,7 @@ const inFlight = new Set<string>();
 /** The end of the question in flight per session, for a switch that must not stop a session mid-question. */
 const flightEnds = new Map<string, Promise<void>>();
 /** A turn end that came while an ask was in flight: asked again once that one settles. */
-const rerun = new Map<string, { taskId: string; turnEndedMs: number }>();
+const rerun = new Map<string, { taskId: string; turnEndedMs: number; turn?: EndedTurn }>();
 /**
  * Sessions whose status the side question owns for their latest turn: the summary neither asks
  * the status lines nor holds the report pending for them. 'failed' (no answer, or none it could
@@ -90,7 +94,7 @@ export function storedIsNewer(stored: Pick<StatusReport, 'at' | 'turn_ended_at'>
 
 /** The task's own words on where it stands: stored, and moving its phase as its report. */
 export async function applyStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number } = {},
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn } = {},
 ): Promise<boolean> {
   // A pointer binds under the decision-owner lock (report-set.ts), also one the session's own ask
   // brings back over this answer (own-ask-write.ts).
@@ -104,7 +108,7 @@ export async function applyStatusAnswer(
 }
 
 async function saveStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number },
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
@@ -192,7 +196,7 @@ async function saveStatusAnswer(
   // he did not start among them): judged after the lines, never awaited (org/thread-answered-check.ts).
   // `storedAt`: a summary written after this answer was stored is newer than the check, even one that waited in line.
   const storedAt = Date.now();
-  if (!opts.midTurn) void import('../org/thread-answered-check.js').then((m) => m.checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt)).catch(() => {});
+  if (!opts.midTurn) void import('../org/thread-answered-check.js').then((m) => m.checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt, opts.turn)).catch(() => {});
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
   // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).
@@ -240,7 +244,7 @@ async function askableSession(sessionId: string): Promise<boolean> {
 }
 
 /** Ask the status now. Never throws; answers whether a status was stored. */
-export async function askStatus(taskId: string, sessionId: string, turnEndedMs: number, why: 'turn-end' | 'reconcile' | 'watch' = 'turn-end'): Promise<boolean> {
+export async function askStatus(taskId: string, sessionId: string, turnEndedMs: number, why: 'turn-end' | 'reconcile' | 'watch' = 'turn-end', turn?: EndedTurn): Promise<boolean> {
   if (await routerScopedStatus(taskId, sessionId)) {
     cancelStatusQuestion(sessionId);
     owned.set(sessionId, 'answered');
@@ -248,7 +252,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
   }
   if (inFlight.has(sessionId)) {
     // Its answer may describe the turn before this one: ask again when it settles.
-    if (why === 'turn-end') rerun.set(sessionId, { taskId, turnEndedMs });
+    if (why === 'turn-end') rerun.set(sessionId, { taskId, turnEndedMs, ...(turn ? { turn } : {}) });
     return false;
   }
   inFlight.add(sessionId);
@@ -281,7 +285,16 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const { readThreadLines } = await import('./status-threads.js');
     const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
     const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + owed.block + threads.block;
+    // A native session is asked a side question, which never enters its conversation (askSideQuestion).
+    const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
     const answer = (await sessionRunner.requestTurnCompleteSelfReport(sessionId, prompt, STATUS_TIMEOUT_MS)).trim();
+    // The question reached the session: the refusals its rows said are told (status-thread-asked.ts).
+    if (threads.toldRows.length) {
+      const { toldOnRows } = await import('./status-thread-asked.js');
+      // A side question's words stay out of the conversation, so the riding item tells the session too.
+      const told = sideOnly ? [] : toldOnRows(taskId, sessionId, threads.toldRows);
+      log.session.info('status question: refused card lines told on their rows', { taskId, sessionId, rows: threads.toldRows, riding: sideOnly ? threads.toldRows : threads.toldRows.filter((id) => !told.includes(id)), sideOnly });
+    }
     if (owed.listed.length) await applyOwedAnswer(taskId, owed.listed, answer);
     let read = readStatusReport(answer);
     // An ask the user could not read on its own is asked once more, with what to fix (unclear-ask.ts).
@@ -297,7 +310,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       log.session.warn('status question: no status in the answer', { sessionId, taskId, why, head: answer.slice(0, 200) });
       return false;
     }
-    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt });
+    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, ...(turn ? { turn } : {}) });
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;
   } catch (err) {
@@ -310,7 +323,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const next = rerun.get(sessionId);
     rerun.delete(sessionId);
     if (next && !timers.has(sessionId)) {
-      void askStatus(next.taskId, sessionId, next.turnEndedMs);
+      void askStatus(next.taskId, sessionId, next.turnEndedMs, 'turn-end', next.turn);
     } else if (!timers.has(sessionId)) {
       // A turn-end ask that stored nothing hands the status back to the summary.
       if (why === 'turn-end' && owned.get(sessionId) === 'armed') owned.set(sessionId, stored ? 'answered' : 'failed');
@@ -319,8 +332,11 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
   }
 }
 
-/** A turn ended: ask once it stays quiet. Returns false when this session's status is not ours. */
-export async function armStatusQuestion(taskId: string, sessionId: string, turnEndedMs = Date.now()): Promise<boolean> {
+/**
+ * A turn ended: ask once it stays quiet. Returns false when this session's status is not ours.
+ * `turn`: that turn as its end saw it (org/reply-card.ts turnEndedWith), for the answered check.
+ */
+export async function armStatusQuestion(taskId: string, sessionId: string, turnEndedMs = Date.now(), turn?: EndedTurn): Promise<boolean> {
   if (await routerScopedStatus(taskId, sessionId)) {
     cancelStatusQuestion(sessionId);
     if (owned.size > 2000) owned.clear();
@@ -345,7 +361,7 @@ export async function armStatusQuestion(taskId: string, sessionId: string, turnE
         if (!timers.has(sessionId) && !inFlight.has(sessionId)) setReportPending(sessionId, false);
         return;
       }
-      await askStatus(taskId, sessionId, turnEndedMs);
+      await askStatus(taskId, sessionId, turnEndedMs, 'turn-end', turn);
     })().catch(() => {});
   };
   const timer = setTimeout(fire, STATUS_SETTLE_MS);

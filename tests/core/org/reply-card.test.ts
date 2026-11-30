@@ -224,10 +224,27 @@ describe('the op wins inside one turn', () => {
     const read = readCardTags(['Done.', '', ...line(t.id)].join('\n'))
     // The turn before ended at minute 8: the op at 10 was this turn's.
     const out = cardLines(f, read.cards, ALL, { sid: SID, since: at(8) })
-    expect(out.opWon).toEqual([t.id])
     expect(out.fields.threads).toBeUndefined()
     expect(out.spoke.map((s) => s.id)).toEqual([t.id])
     expect(fenceOf(written(f, out.fields))).toMatchObject({ state: 'answered', reply: LONG })
+    // It said another state and summary than what stands: refused, so the session hears the op stands (review 2026-11-30).
+    expect(out.opWon).toEqual([])
+    expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: t.id })])
+  })
+
+  it('a line that says what the op left standing is no refusal', () => {
+    setThreadsKept(true)
+    const f = byOp(10)
+    const t = fenceOf(f)
+    for (const words of [`<walnut-card thread="${t.id}" state="answered"/>`, `<walnut-card thread="${t.id}" state="answered" summary="${LONG}"/>`]) {
+      const out = cardLines(f, readCardTags(`Done.\n\n${words}`).cards, ALL, { sid: SID, since: at(8) })
+      expect(out.opWon, words).toEqual([t.id])
+      expect(out.refused, words).toEqual([])
+    }
+    // The same state with other words, or other state alone: refused.
+    for (const words of [`<walnut-card thread="${t.id}" state="answered" summary="Done, proof attached."/>`, `<walnut-card thread="${t.id}" state="working"/>`]) {
+      expect(cardLines(f, readCardTags(`Done.\n\n${words}`).cards, ALL, { sid: SID, since: at(8) }).refused.map((r) => r.kind), words).toEqual(['yielded'])
+    }
   })
 
   it('the line writes as today: an op of an earlier turn, another session\'s op, or no turn end known', () => {

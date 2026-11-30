@@ -34,7 +34,8 @@
  * a question of an earlier turn that still waits is answered by the node's own line, which the
  * status question asks each turn, never by this check. The reported case above (the answer in a
  * later turn a teammate's result started) is that line's now. The turn is read as its end saw it
- * (reply-card.ts noteTurnEnd, turnThatEnded); with none noted nothing is read. An answer this check
+ * (reply-card.ts turnEndedWith hands it on by value); with none given nothing is read. With the
+ * threads_reply_tag switch off there is no turn bound, as before card lines. An answer this check
  * wrote is open to a later reply of the same turn only (`rejudge` obeys the same bound).
  *
  * Bounds: one call per reply (a reply judged once per node), at most LIST_MAX questions in its list
@@ -421,7 +422,10 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([p, new Promise<T>((r) => { timer = setTimeout(() => r(fallback), ms); timer.unref?.(); })]).finally(() => clearTimeout(timer));
 }
 
-async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number): Promise<number> {
+/** A turn as its end saw it, handed on by value from that end (reply-card.ts turnEndedWith). */
+type TurnEnded = ReplyTurn | Promise<ReplyTurn | undefined>;
+
+async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number, ended?: TurnEnded): Promise<number> {
   const deadline = Date.now() + CHECK_DEADLINE_MS;
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
@@ -434,11 +438,14 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   }
   const [{ getTask }, { keepsThreads }, store] = await Promise.all([import('../task-manager.js'), import('./keeps-threads.js'), import('./threads-store.js')]);
   if (!keepsThreads(await getTask(taskId).catch(() => null))) return 0;
-  // Only his questions of the turn this reply ends, as that turn's end saw them (reply-card.ts
-  // turnThatEnded): none noted (a restart between the two), none read.
-  const { turnThatEnded } = await import('./reply-card.js');
-  const turn = turnThatEnded(sessionId, turnEndedMs);
-  if (!turn) return 0;
+  // With card lines on, only his questions of the turn this reply ends, as that turn's end saw them
+  // (handed here by value: reply-card.ts turnEndedWith); none given (a restart, an ask no turn end
+  // armed), none read. Off, no turn bound, as before card lines: its start would come from the last
+  // stored turn end, and a question he sent while that turn ran would never be read (review 2026-11-30).
+  const { replyTagOn } = await import('./reply-card-switch.js');
+  const tagged = await replyTagOn();
+  const turn = tagged ? await ended : undefined;
+  if (tagged && !turn) return 0;
   // No question of his of that turn out of his sight: no transcript read, no call (most turns end here).
   const endedAt = new Date(turnEndedMs + END_SLACK_MS).toISOString();
   const open = answerCandidates(await store.readThreads(taskId), endedAt, Date.now(), new Set(), turn);
@@ -490,10 +497,10 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
  * threads his questions opened (one check at a time per node, in order). Never throws; resolves to
  * how many threads it marked answered.
  */
-export function checkTurnAnswers(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now()): Promise<number> {
+export function checkTurnAnswers(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now(), turn?: TurnEnded): Promise<number> {
   let marked = 0;
   const prev = tails.get(taskId) ?? Promise.resolve();
-  const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs)).then((n) => { marked = n; }).catch((err) => {
+  const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs, turn)).then((n) => { marked = n; }).catch((err) => {
     log.task.warn('org threads: answered check failed, nothing changed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
   });
   tails.set(taskId, run);

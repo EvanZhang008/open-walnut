@@ -378,7 +378,8 @@ describe('the card lines at a turn\'s end', () => {
     const bare = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds"/>`
     const refused = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${bare}` })
     expect(refused.refused.map((r) => r.thread)).toContain(SEEDS)
-    // Its refusal waits to be told on its row (reply-card-told.ts), with the store's reason.
+    expect(linesThatAsked(taskId).has(SEEDS)).toBe(true)
+    // Its refusal waits to be told on its row too (reply-card-told.ts), with the store's reason.
     expect(refusedRowsFor(taskId, SID).get(SEEDS)).toContain(`the decision on ${SEEDS} was not put to him.`)
     const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${good}` })

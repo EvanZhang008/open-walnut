@@ -1306,9 +1306,10 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
-    await import('../org/reply-card.js').then((m) => m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}) })).catch(() => {});
+    // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
+    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}) }) })).catch(() => undefined);
     // Its status words now, not after the quiet window (sessions/status-question.ts).
-    if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId).catch(() => false);
+    if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId, undefined, ended?.turn).catch(() => false);
 
     // This turn is the session's last: its task completed, and it stops now
     // (sessions/self-complete-stop.ts), so the summary cannot wait. A session its host runs is

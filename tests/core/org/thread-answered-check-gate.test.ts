@@ -13,8 +13,9 @@ import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile }
 import type { AnswerRow } from '../../../src/core/org/thread-answers.js'
 
 const NODE = 'bakery-gate-node'
-const state: { file: ThreadsFile; rows: AnswerRow[]; rowReads: number } = { file: emptyThreads(NODE), rows: [], rowReads: 0 }
+const state: { file: ThreadsFile; rows: AnswerRow[]; rowReads: number; tag: boolean } = { file: emptyThreads(NODE), rows: [], rowReads: 0, tag: true }
 
+vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => state.tag, replyTagNow: () => state.tag }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
 vi.mock('../../../src/core/org/thread-question.js', async (orig) => ({ ...(await orig<object>()), eachQuestionOn: async () => true }))
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig<object>()), getTask: async () => ({ id: NODE, org_role: 'lead' }) }))
@@ -32,13 +33,13 @@ vi.mock('../../../src/core/org/thread-answers.js', async (orig) => ({
 
 const { checkTurnAnswers, markAnswered, setAnsweredJudgeOverride, __resetAnsweredCheck, CONFIRM_MAX, JUDGED_REOPEN_MS } = await import('../../../src/core/org/thread-answered-check.js')
 
-const { noteTurnEnd, resetHeldCards } = await import('../../../src/core/org/reply-card.js')
+const { replyTurnOf, resetHeldCards } = await import('../../../src/core/org/reply-card.js')
 
 const SID = 'sid-gate'
-/** The turn ends now and its status answer is stored: the turn as its end saw it is noted first (reply-card.ts turnEndedWith), then the check runs. */
+/** The turn ends now and its status answer is stored: the turn as its end saw it is handed to the check by value (reply-card.ts turnEndedWith). */
 function checkTurn(after?: string): Promise<number> {
-  noteTurnEnd(SID, after ? { status_report: { session_id: SID, turn_ended_at: after } as never } : {}, Date.now())
-  return checkTurnAnswers(NODE, SID, Date.now())
+  const turn = replyTurnOf(SID, after ? { status_report: { session_id: SID, turn_ended_at: after } as never } : {}, Date.now())
+  return checkTurnAnswers(NODE, SID, Date.now(), Date.now(), Promise.resolve(turn))
 }
 
 const REPLY = 'The bakery by the coast station opens at six on weekdays and at seven on Saturday mornings.'
@@ -54,6 +55,7 @@ function answeredAgo(agoMs: number): ThreadsFile {
 
 let calls = 0
 beforeEach(() => {
+  state.tag = true
   __resetAnsweredCheck()
   resetHeldCards()
   calls = 0
@@ -81,10 +83,31 @@ describe('the gate before the transcript read and the model call', () => {
     expect(calls).toBe(0)
   })
 
-  it('no turn noted for the reply (a restart between its end and the check): nothing read', async () => {
+  it('no turn handed to the check (a restart between its end and the check): nothing read', async () => {
     waiting(['When does the bakery by the coast station open?'])
     expect(await checkTurnAnswers(NODE, 'sid-never-ended', Date.now())).toBe(0)
+    expect(await checkTurnAnswers(NODE, SID, Date.now(), Date.now(), Promise.resolve(undefined))).toBe(0)
     expect(state.rowReads).toBe(0)
+  })
+
+  // Review 2026-11-30: with card lines off the turn's start came from the last stored turn end, so a
+  // question he sent while that turn ran was never a candidate in the next one.
+  it('with card lines off there is no turn bound: a question from before the last turn end is read', async () => {
+    state.tag = false
+    waiting(['When does the bakery by the coast station open?'])
+    expect(await checkTurnAnswers(NODE, SID, Date.now())).toBe(0)
+    expect(state.rowReads).toBe(1)
+    expect(calls).toBe(1)
+  })
+
+  // Review 2026-11-30: looked up by time, two turns under a minute apart gave the first one's check the second's bounds.
+  it('each check reads the turn it was handed, whatever ended since', async () => {
+    waiting(['When does the bakery by the coast station open?'])
+    const first = replyTurnOf(SID, {}, Date.now())
+    // A later turn that read everything up to now ended in between.
+    replyTurnOf(SID, { status_report: { session_id: SID, turn_ended_at: new Date().toISOString() } as never }, Date.now() + 1000)
+    expect(await checkTurnAnswers(NODE, SID, Date.now(), Date.now(), Promise.resolve(first))).toBe(0)
+    expect(state.rowReads).toBe(1)
   })
 
   it('within its window the next reply is read and judged once', async () => {
