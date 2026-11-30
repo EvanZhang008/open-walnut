@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import type { CostTaskDay } from '@/api/usage';
 import { SegmentedControl } from '@/components/settings/inputs/SegmentedControl';
+import { SettingsButton } from '@/components/settings/inputs/SettingsButton';
 import { usePersistentState } from '@/hooks/usePersistentState';
 import { META_LINE } from '@/utils/meta-line';
 import { autoGranularity, type Granularity } from './breakdown-model';
@@ -57,9 +58,9 @@ export function TaskCostBreakdown({ daily, days, taskKey }: { daily: CostTaskDay
         </tbody>
       </table>
       {hidden > 0 && (
-        <button type="button" className="usage-bd-more" onClick={() => setAll(true)} data-testid="usage-task-breakdown-more" {...META_LINE}>
+        <SettingsButton className="usage-task-bd-more" onClick={() => setAll(true)} data-testid="usage-task-breakdown-more">
           {`${hidden} more · ${money(rows.slice(VISIBLE_ROWS).reduce((n, r) => n + r.costUsd, 0))}`}
-        </button>
+        </SettingsButton>
       )}
     </div>
   );
