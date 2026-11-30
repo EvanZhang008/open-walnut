@@ -40,6 +40,14 @@ enum WatchdogVerdict: Equatable {
     case recycle(RecycleReason)
     /// Wanted to recycle; a gate said no. `why` is a stable token for logs.
     case suppressed(RecycleReason, why: String)
+
+    /// The page is over the recycle threshold (whatever holds its recycle back).
+    var isForMemory: Bool {
+        switch self {
+        case .hold: return false
+        case let .recycle(reason), let .suppressed(reason, _): return reason != .staleBundle
+        }
+    }
 }
 
 struct WebContentSample {
@@ -79,8 +87,9 @@ struct WebContentPolicy {
     var pauseCheckInterval: TimeInterval = 2
     /// How long the page has to say whether it holds unsaved text. A page process
     /// at critical memory can hang, and a question it never answers held every
-    /// later swap behind it (`recycleInFlight`): no answer in time counts as
-    /// "unsaved", so nothing is lost and the person decides.
+    /// later swap behind it (`recycleInFlight`): no answer in time is "unknown"
+    /// (UnsavedAnswer), which holds the swap like unsaved text, but at forceBytes
+    /// only for UnsavedHold.unansweredBound.
     var pageAnswerDeadline: TimeInterval = 3
     /// Nothing is wrong with a stale bundle, so it waits for a real break.
     var idleForStaleBundle: TimeInterval = 300
@@ -145,6 +154,14 @@ struct WebContentPolicy {
         if bytes >= recycleBytes { return .critical }
         if bytes >= warnBytes { return .high }
         return .normal
+    }
+
+    /// How far past freezing a critical page is, for the memory notice: 0 under forceBytes, then
+    /// one more for every forceBytes (3.5 GB: 1, 7 GB: 2, 14 GB: 4). A notice spent at one tier
+    /// does not silence a higher one (MemoryNoticeState): 2026-11-30, a notice shown and put off
+    /// at 2.2 GB was the only sign while the same page grew to 14 GB over twelve hours.
+    func noticeTier(for bytes: UInt64) -> Int {
+        bytes < forceBytes ? 0 : Int(bytes / forceBytes)
     }
 
     func verdict(for sample: WebContentSample, state: WebContentWatchdogState, now: Date) -> WatchdogVerdict {
@@ -216,84 +233,6 @@ struct WebContentPolicy {
     func wantsPauseCheck(_ verdict: WatchdogVerdict) -> Bool {
         guard case let .suppressed(reason, why) = verdict, why == "user_active" else { return false }
         return reason == .footprint || reason == .footprintForced
-    }
-}
-
-/// The notice the shell draws over the page while a page at critical memory is
-/// not replaced. It is native, not part of the page, because the failure it is
-/// for is a page process that no longer paints: a notice in the page would be
-/// as blank as the rest of it.
-///
-/// It is the last resort, never the way memory is handled (2026-11-11, the user,
-/// after it came back every ten minutes: "you cannot make the user reload all the
-/// time"). The quiet swap at the person's next short pause is the way: it keeps
-/// the URL and every draft, so a critical page whose swap only waits for a pause
-/// (or for its process to come of age) shows nothing. The notice shows only when
-/// the swap needs the person (text a reload would lose, the hourly budget spent)
-/// or has waited `quietWindow` for a pause that never came, and at most ONCE per
-/// page process: Later means not again until a new process. A reload in place
-/// keeps that (`pageLoadedAgain`).
-struct MemoryNoticeState {
-    /// How long a critical page may wait for the quiet swap before the notice shows.
-    static let quietWindow: TimeInterval = 300
-    /// How long a page must stay critical before even a hold only the person can end shows the
-    /// notice. A drawing redraw lifts the page 500 to 750 MB for about a minute and falls back by
-    /// itself (2026-11-29: 1392, 1944, 1207 MB; 2276 then 1962, 1633 MB a minute apart), and a
-    /// notice judged on that spike asked for a reload nothing needed.
-    static let spikeWindow: TimeInterval = 150
-    /// Holds that only the person can end: no pause will swap such a page.
-    static let needsPerson: Set<String> = ["unsaved_work", "rate_limited"]
-
-    private(set) var shown = false
-    /// Shown once in this page process (dismissed or still up).
-    private(set) var spent = false
-    private var criticalSince: Date?
-
-    /// One sample in, whether the notice should be on screen out. Once up it is
-    /// kept through the dips under the threshold a bloated page makes (2404,
-    /// 2168, 2214, 1993 MB a minute apart on 11-08) until the page is back under
-    /// the warn level, the person dismisses it, or its process is replaced (`reset`).
-    mutating func update(level: FootprintLevel, verdict: WatchdogVerdict, now: Date) -> Bool {
-        if level == .normal {
-            shown = false
-            criticalSince = nil
-            return false
-        }
-        if case .recycle = verdict { shown = false; return false }
-        if shown { return true }
-        // The wait counts only an unbroken run of critical samples: a page that fell back under
-        // the recycle level was not waiting, and a later spike starts it over (2026-11-29, the
-        // notice showed 11 s into a one-minute spike, on a wait that began at an earlier one).
-        guard level == .critical else { criticalSince = nil; return false }
-        guard !spent else { return false }
-        // Its Reload Page would not help either: the page already reloaded and stayed this large.
-        // The wait starts over, so a page that later passes forceBytes gets its full quiet window.
-        if case .suppressed(_, "reload_did_not_help") = verdict { criticalSince = nil; return false }
-        if criticalSince == nil { criticalSince = now }
-        var waitsOnPerson = false
-        if case let .suppressed(_, why) = verdict { waitsOnPerson = Self.needsPerson.contains(why) }
-        let waited = now.timeIntervalSince(criticalSince ?? now)
-        if (waitsOnPerson && waited >= Self.spikeWindow) || waited >= Self.quietWindow {
-            shown = true
-            spent = true
-        }
-        return shown
-    }
-
-    mutating func dismiss(at now: Date) {
-        shown = false
-        spent = true
-    }
-
-    /// A new page process: nothing it was told about the old one applies.
-    mutating func reset() { self = MemoryNoticeState() }
-
-    /// The page loaded again in its own process (a newer bundle, a reload for memory). The
-    /// process and its memory are the same, so a notice already shown in it is not shown again
-    /// (2026-11-29, the user: "this keep showing"): only a new process makes it news again.
-    mutating func pageLoadedAgain() {
-        shown = false
-        criticalSince = nil
     }
 }
 

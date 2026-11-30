@@ -44,9 +44,8 @@ final class WebContentWatchdog {
     private var noticeView: MemoryNoticeView?
     /// When this process's footprint breakdown was last logged, and at what level.
     private var breakdowns = BreakdownCadence()
-    /// After the page said a swap would lose text, the watchdog asks again only
-    /// after this (one sample), not at every pause check two seconds apart.
-    private var unsavedHoldUntil: Date?
+    /// What the page's last answer about unsaved text holds a swap back with (UnsavedHold).
+    private var unsavedHold = UnsavedHold()
 
     private static var e2eNoticesShown = 0
     private let portProvider: () -> Int?
@@ -95,7 +94,7 @@ final class WebContentWatchdog {
         notice.pageLoadedAgain()
         removeNotice()
         breakdowns = BreakdownCadence()
-        unsavedHoldUntil = nil
+        unsavedHold = UnsavedHold()
     }
 
     /// The page finished loading: remember which bundle it runs so a later
@@ -151,7 +150,7 @@ final class WebContentWatchdog {
         notice.reset()
         removeNotice()
         breakdowns = BreakdownCadence()
-        unsavedHoldUntil = nil
+        unsavedHold = UnsavedHold()
         state.forgetReloads()
     }
 
@@ -220,10 +219,7 @@ final class WebContentWatchdog {
     private func decide(sample: WebContentSample, level: FootprintLevel, fields: [String: String],
                         policy: WebContentPolicy, now: Date) {
         var fields = fields
-        var verdict = policy.verdict(for: sample, state: state, now: now)
-        if case let .recycle(reason) = verdict, let until = unsavedHoldUntil, now < until {
-            verdict = .suppressed(reason, why: "unsaved_work")
-        }
+        let verdict = unsavedHold.gate(policy.verdict(for: sample, state: state, now: now), now: now)
         if state.shouldReportSuppression(verdict), case let .suppressed(reason, why) = verdict {
             fields["reason"] = reason.rawValue
             fields["why"] = why
@@ -232,7 +228,7 @@ final class WebContentWatchdog {
         }
         if policy.wantsPauseCheck(verdict) { startPauseCheck(policy) } else { stopPauseCheck() }
         guard case let .recycle(reason) = verdict else {
-            updateNotice(level: level, verdict: verdict, now: now)
+            updateNotice(level: level, tier: policy.noticeTier(for: sample.footprintBytes), verdict: verdict, now: now)
             return
         }
         // The notice stays as it is until the swap either happens (it goes with
@@ -251,33 +247,43 @@ final class WebContentWatchdog {
         stopPauseCheck()
         // The person confirmed the loss (Reload Anyway): swap without asking the
         // page again, which may be the very thing that does not answer.
-        let ask: (@escaping (Bool) -> Void) -> Void = ignoreUnsaved
-            ? { $0(false) }
+        let gen = generation
+        let ask: (@escaping (UnsavedAnswer) -> Void) -> Void = ignoreUnsaved
+            ? { $0(.clean) }
             : { [weak self] done in
                 guard let self else { return }
-                self.checkUnsavedWork(reload: true, done)
+                self.checkUnsavedWork(reload: true, late: { [weak self] late in
+                    guard let self, self.generation == gen else { return }
+                    self.unsavedHold.lateAnswer(late)
+                }, done)
             }
-        let gen = generation
-        ask { [weak self, weak webView] unsaved in
+        ask { [weak self, weak webView] answer in
             guard let self, self.generation == gen else { return }
             guard let webView = webView, self.webView === webView else {
                 self.recycleInFlight = false
                 return
             }
-            if unsaved {
+            let policy = self.policyProvider()
+            let now = Date()
+            let wasUnsaved = self.unsavedHold.why == "unsaved_work"
+            let outcome: WatchdogVerdict = ignoreUnsaved ? .recycle(reason)
+                : self.unsavedHold.answered(answer, reason: reason, now: now, interval: policy.sampleInterval)
+            if case let .suppressed(_, why) = outcome {
                 self.recycleInFlight = false
-                self.unsavedHoldUntil = Date().addingTimeInterval(self.policyProvider().sampleInterval)
                 fields["reason"] = reason.rawValue
-                fields["why"] = "unsaved_work"
-                let held = WatchdogVerdict.suppressed(reason, why: "unsaved_work")
-                if self.state.shouldReportSuppression(held) {
+                fields["why"] = why
+                if self.state.shouldReportSuppression(outcome) {
                     DesktopLogger.shared.log("webcontent_recycle_suppressed", fields: fields)
                 }
-                self.updateNotice(level: level, verdict: held, now: Date())
+                // What the page holds, said once per hold: 2026-11-30's twelve hours of "unsaved"
+                // never said what was unsaved.
+                if !wasUnsaved && why == "unsaved_work" { self.logUnsavedItems(fields) }
+                self.updateNotice(level: level, tier: policy.noticeTier(for: sample.footprintBytes), verdict: outcome, now: now)
                 return
             }
-            let now = Date()
-            let newProcess = self.policyProvider().replacesProcess(reason, state: self.state)
+            // Past UnsavedHold.unansweredBound a page that never answers is swapped anyway: say so.
+            if answer != .clean && !ignoreUnsaved { fields["pageAnswer"] = answer.rawValue }
+            let newProcess = policy.replacesProcess(reason, state: self.state)
             // A reload in place is cheap: only a process swap spends the hourly budget.
             if origin == "watchdog" && newProcess { self.state.recordRecycle(at: now) }
             fields["reason"] = reason.rawValue
@@ -298,6 +304,8 @@ final class WebContentWatchdog {
         // A sheet on the window (a file or print panel, a close being confirmed): not under it.
         guard let window = webView.window, window.attachedSheet == nil else { return }
         state.recordReload(reason, at: Date())
+        // What the old page answered does not hold the page loading now (an unanswered run included).
+        unsavedHold = UnsavedHold()
         stopPauseCheck()
         lastSample = nil
         breakdowns = BreakdownCadence()
@@ -354,8 +362,8 @@ final class WebContentWatchdog {
 
     // MARK: The notice
 
-    private func updateNotice(level: FootprintLevel, verdict: WatchdogVerdict, now: Date) {
-        let show = notice.update(level: level, verdict: verdict, now: now)
+    private func updateNotice(level: FootprintLevel, tier: Int, verdict: WatchdogVerdict, now: Date) {
+        let show = notice.update(level: level, tier: tier, verdict: verdict, now: now)
         guard let webView else { return }
         if !show {
             removeNotice()
@@ -433,13 +441,13 @@ final class WebContentWatchdog {
         DesktopLogger.shared.log("webcontent_notice_reload", fields: lastFields)
         // A page that freezes is swapped, as the watchdog itself would (replacesProcess).
         let reason: RecycleReason = sample.footprintBytes >= policy.forceBytes ? .footprintForced : .footprint
-        checkUnsavedWork(reload: true) { [weak self, weak webView] unsaved in
+        checkUnsavedWork(reload: true) { [weak self, weak webView] answer in
             guard let self, let webView = webView, self.webView === webView else { return }
-            if !unsaved {
+            if answer == .clean {
                 self.startRecycle(reason, sample: sample, level: level, fields: self.lastFields, origin: "notice")
                 return
             }
-            self.listUnsavedWork { items in
+            self.listUnsavedWork(reload: true) { items in
                 guard let window = webView.window, window.attachedSheet == nil else { return }
                 DesktopLogger.shared.log("webcontent_notice_unsaved_alert", fields: ["items": String(items.count)])
                 let alert = NSAlert()
@@ -463,10 +471,11 @@ final class WebContentWatchdog {
         }
     }
 
-    /// The page's own list of what a reload would lose ("what · where"), empty
-    /// when the page cannot say (an older bundle).
-    private func listUnsavedWork(_ completion: @escaping ([String]) -> Void) {
-        let js = "(() => { try { const b = window.__walnutDesktop; return b && b.listUnsavedWork ? b.listUnsavedWork() : null; } catch { return null; } })()"
+    /// The page's own list of what a reload (`reload`) or the page going away would lose
+    /// ("what · where"), empty when the page cannot say (an older bundle, which also lists for
+    /// going away whatever it is asked).
+    private func listUnsavedWork(reload: Bool, _ completion: @escaping ([String]) -> Void) {
+        let js = "(() => { try { const b = window.__walnutDesktop; return b && b.listUnsavedWork ? b.listUnsavedWork('\(reload ? "reload" : "leave")') : null; } catch { return null; } })()"
         askPage(js, what: "listUnsavedWork") { result in
             let rows = (result as? [[String: Any]]) ?? []
             completion(rows.compactMap { row in
@@ -516,14 +525,27 @@ final class WebContentWatchdog {
         }
     }
 
+    /// Why a memory swap is held by the page's unsaved text, in both logs, once per hold.
+    private func logUnsavedItems(_ fields: [String: String]) {
+        listUnsavedWork(reload: true) { [weak self] items in
+            var fields = fields
+            fields["items"] = items.isEmpty ? "(the page did not list them)" : items.prefix(8).joined(separator: " | ")
+            DesktopLogger.shared.log("webcontent_unsaved_items", fields: fields)
+            self?.postToServer(level: "warn", message: "page memory swap held by unsaved work (\(items.count) items)", fields: fields)
+        }
+    }
+
     /// Would replacing the page throw away something the user typed? Prefers
     /// the web app's own answer (`window.__walnutDesktop.hasUnsavedWork`, the
     /// same rule its stale-asset reload uses); falls back to a DOM scan for an
-    /// older bundle. Any error answers "unsaved": the cost of a wrong yes is one
-    /// minute, the cost of a wrong no is lost text.
+    /// older bundle. A thrown error answers "unsaved"; no answer in time is
+    /// `.unknown`, which every page that goes away treats as unsaved
+    /// (`letsPageGo`) and a memory swap holds for a bound (UnsavedHold).
     /// `reload`: the page loads again in place (a recycle), so a draft it keeps in storage comes
-    /// back; otherwise the page goes away (a restart, a closing window).
-    func checkUnsavedWork(reload: Bool = false, _ completion: @escaping (Bool) -> Void) {
+    /// back; otherwise the page goes away (a restart, a closing window). `late` hears a reply that
+    /// came after the deadline.
+    func checkUnsavedWork(reload: Bool = false, late: ((UnsavedAnswer) -> Void)? = nil,
+                          _ completion: @escaping (UnsavedAnswer) -> Void) {
         let js = """
         (() => {
           try {
@@ -537,14 +559,16 @@ final class WebContentWatchdog {
           } catch { return true; }
         })()
         """
-        askPage(js, what: "hasUnsavedWork") { result in
-            completion((result as? Bool) ?? true)
+        askPage(js, what: "hasUnsavedWork", late: late.map { hear in { hear(UnsavedAnswer(pageResult: $0)) } }) { result in
+            completion(UnsavedAnswer(pageResult: result))
         }
     }
 
     /// Runs `js` in the page and delivers its result once: nil on an error, on no
-    /// page, or when the page has not answered by `pageAnswerDeadline`.
-    private func askPage(_ js: String, what: String, _ completion: @escaping (Any?) -> Void) {
+    /// page, or when the page has not answered by `pageAnswerDeadline`. A reply after
+    /// the deadline goes to `late`, if given, and is logged.
+    private func askPage(_ js: String, what: String, late: ((Any?) -> Void)? = nil,
+                         _ completion: @escaping (Any?) -> Void) {
         guard let webView else { completion(nil); return }
         let once = OnceAnswer<Any?>(completion)
         let deadline = policyProvider().pageAnswerDeadline
@@ -554,8 +578,14 @@ final class WebContentWatchdog {
                                          fields: (self?.lastFields ?? [:]).merging(["ask": what, "afterSec": String(Int(deadline))]) { $1 })
             }
         }
+        let askedAt = Date()
         webView.evaluateJavaScript(js) { result, error in
-            once.answer(error == nil ? result : nil)
+            let value = error == nil ? result : nil
+            guard !once.answer(value), let late else { return }
+            DesktopLogger.shared.log("webcontent_page_late_answer", fields: [
+                "ask": what, "afterSec": String(Int(Date().timeIntervalSince(askedAt))), "answer": String(describing: value ?? "nil"),
+            ])
+            late(value)
         }
     }
 

@@ -16,9 +16,17 @@ swiftc \
 
 swiftc \
     "$ROOT/desktop/WebContentPolicy.swift" \
+    "$ROOT/desktop/WebContentHolds.swift" \
     "$ROOT/tests/desktop/webcontent-policy-tests.swift" \
     -o "$OUT_DIR/walnut-webcontent-policy-tests"
 "$OUT_DIR/walnut-webcontent-policy-tests"
+
+swiftc \
+    "$ROOT/desktop/WebContentPolicy.swift" \
+    "$ROOT/desktop/WebContentHolds.swift" \
+    "$ROOT/tests/desktop/webcontent-holds-tests.swift" \
+    -o "$OUT_DIR/walnut-webcontent-holds-tests"
+"$OUT_DIR/walnut-webcontent-holds-tests"
 
 swiftc \
     "$ROOT/desktop/LinkPolicy.swift" \

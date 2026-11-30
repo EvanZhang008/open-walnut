@@ -146,8 +146,8 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             let watchdog = view === webView ? webContentWatchdog : popoutWatchdogs[ObjectIdentifier(view)]
             guard let watchdog else { clean = false; continue }
             group.enter()
-            watchdog.checkUnsavedWork { unsaved in
-                if unsaved || view.window?.contentView !== view { clean = false }
+            watchdog.checkUnsavedWork { answer in
+                if !answer.letsPageGo || view.window?.contentView !== view { clean = false }
                 group.leave()
             }
         }
@@ -186,8 +186,8 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
                 }
                 let watchdog = view === self?.webView ? self?.webContentWatchdog : self?.popoutWatchdogs[ObjectIdentifier(view)]
                 guard let watchdog else { group.leave(); return }
-                watchdog.checkUnsavedWork { unsaved in
-                    let items: [[String: Any]] = unsaved ? [["what": "Unsaved work", "where": ""]] : []
+                watchdog.checkUnsavedWork { answer in
+                    let items: [[String: Any]] = answer.letsPageGo ? [] : [["what": "Unsaved work", "where": ""]]
                     answers[i] = base.merging(["items": items]) { $1 }
                     group.leave()
                 }

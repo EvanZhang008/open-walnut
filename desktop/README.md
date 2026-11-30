@@ -280,11 +280,15 @@ threshold (2.2 GB) it replaces the process at the user's next 8 s pause in
 input, looked for every 2 s, or at once when the window is hidden; a swap keeps
 the page's URL and the drafts the page stores, and never runs over text a reload
 would lose. A native notice over the page with **Reload Page** is the last
-resort, at most once per page process: it shows only when the swap needs the
-person (unsaved text, three swaps already this hour) or a critical page waited
-five minutes for a pause that never came, and after **Later** it does not come
-back in that process. AppKit draws it, so it shows even when the page has
-stopped painting. Going high and again critical, it logs what holds the memory by
+resort: it shows only when the swap needs the person (unsaved text, a page that
+does not answer, three swaps already this hour) or a critical page waited five
+minutes for a pause that never came, and after **Later** it does not come back
+in that process until the page grows past another 3.5 GB (`noticeTier`), so a
+page that keeps growing is never left with no sign. A page past 3.5 GB that does
+not answer the unsaved-text question for ten minutes is reloaded anyway; text the
+page says a reload would lose is never thrown away by the watchdog, and what that
+text is goes to the log once per hold (`webcontent_unsaved_items`). AppKit draws
+the notice, so it shows even when the page has stopped painting. Going high and again critical, it logs what holds the memory by
 `footprint` category (`webcontent_breakdown`).
 
 A launch next to a Walnut server that already owns the data directory (its lock,

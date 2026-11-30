@@ -14,7 +14,7 @@
  * `evaluateJavaScript`, which sees only globals.
  */
 import { hasUnsavedWork } from '@/utils/stale-assets';
-import { listUnsavedWork, revealUnsavedWork } from '@/utils/unsaved-work';
+import { listUnsavedWork, revealUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
 import { openLink } from '@/utils/open-link';
 import { claimAgentRef } from '@/utils/agent-ref-open';
 
@@ -28,8 +28,8 @@ export interface DesktopBridge {
   /** `reload`: the shell reloads this page in place; anything else (or nothing, an older
    *  shell) means the page goes away, a restart or a closing window. */
   hasUnsavedWork(scope?: string): boolean;
-  /** The same answer as hasUnsavedWork, item by item; null when the check failed. */
-  listUnsavedWork(): DesktopUnsavedItem[] | null;
+  /** The same answer as hasUnsavedWork for the same scope, item by item; null when the check failed. */
+  listUnsavedWork(scope?: string): DesktopUnsavedItem[] | null;
   /** Bring the item at `index` of a fresh listUnsavedWork() into view. */
   revealUnsavedWork(index: number): boolean;
   /** An `open-walnut://` link the app was asked to open (desktop/AppLink.swift).
@@ -64,12 +64,18 @@ function playChord(target: Window, chord: string): boolean {
 }
 
 export function installDesktopBridge(target: Window = window): DesktopBridge {
+  const scopeOf = (scope?: string): UnsavedScope => (scope === 'reload' ? 'reload' : 'leave');
   const bridge: DesktopBridge = {
     hasUnsavedWork: (scope) => {
-      try { return hasUnsavedWork(target.document, scope === 'reload' ? 'reload' : 'leave'); } catch { return true; }
+      try { return hasUnsavedWork(target.document, scopeOf(scope)); } catch { return true; }
     },
-    listUnsavedWork: () => {
-      try { return listUnsavedWork(target.document).map(({ what, where }) => ({ what, where })); } catch { return null; }
+    // The memory notice's reload asks with 'reload', so it never names work a reload keeps
+    // (a quick bar message waiting to go out); a restart asks with nothing, as before.
+    listUnsavedWork: (scope) => {
+      try {
+        const doc = target.document;
+        return listUnsavedWork(doc, doc.activeElement, scopeOf(scope)).map(({ what, where }) => ({ what, where }));
+      } catch { return null; }
     },
     revealUnsavedWork: (index) => {
       try {

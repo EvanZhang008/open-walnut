@@ -189,18 +189,22 @@ struct WebContentPolicyTests {
         // kernel_task 1.3 to 2.3 GB larger (2026-11-23).
         let endsByItself: Set<String> = ["user_active", "process_too_young"]
         let keptOnPurpose: Set<String> = ["reload_did_not_help"]
-        let allHolds = ["user_active", "process_too_young", "rate_limited", "unsaved_work", "reload_did_not_help"]
+        let allHolds = ["user_active", "process_too_young", "rate_limited", "unsaved_work", "page_no_answer", "reload_did_not_help"]
         for why in allHolds {
             let sides = [endsByItself.contains(why), MemoryNoticeState.needsPerson.contains(why), keptOnPurpose.contains(why)]
             precondition(sides.filter { $0 }.count == 1, "hold \(why) is on no side or on two")
         }
         precondition(endsByItself.union(MemoryNoticeState.needsPerson).union(keptOnPurpose) == Set(allHolds))
-        // Every hold the policy can give is in that list (read from its source).
-        let policyFile = URL(fileURLWithPath: #filePath)
+        // Every hold the policy and the page's answers can give is in that list (read from their source).
+        let desktopDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("desktop/WebContentPolicy.swift")
-        let policySource = (try? String(contentsOf: policyFile, encoding: .utf8)) ?? ""
-        precondition(!policySource.isEmpty, "read \(policyFile.path)")
+            .appendingPathComponent("desktop")
+        let policySource = ["WebContentPolicy.swift", "WebContentHolds.swift"].map { name -> String in
+            let file = desktopDir.appendingPathComponent(name)
+            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            precondition(!text.isEmpty, "read \(file.path)")
+            return text
+        }.joined(separator: "\n")
         let holdPattern = try! NSRegularExpression(pattern: #"why: "([a-z_]+)""#)
         let holdsInSource = Set(holdPattern.matches(in: policySource, range: NSRange(policySource.startIndex..., in: policySource)).compactMap {
             Range($0.range(at: 1), in: policySource).map { String(policySource[$0]) }
@@ -477,7 +481,7 @@ struct WebContentPolicyTests {
 
         // The watchdog asks the policy, once, for both the swap and its log, and a reload that
         // hangs past its deadline gets the new process.
-        precondition(source.contains("let newProcess = self.policyProvider().replacesProcess(reason, state: self.state)"))
+        precondition(source.contains("let newProcess = policy.replacesProcess(reason, state: self.state)"))
         precondition(source.contains("if newProcess { self.recycle(reason, sample) } else { self.reloadInPlace(reason, sample, webView) }"),
                      "the watchdog swaps the process only when the policy says so")
         precondition(source.contains("state.judgeReload(sample, policy: policy, now: now)") && source.contains("state.forgetReloads()"),

@@ -2634,11 +2634,11 @@ extension AppDelegate: NSWindowDelegate {
         if approvedWindowCloses.remove(key) != nil { return true }
         guard !pendingWindowCloses.contains(key), let watchdog = popoutWatchdogs[key] else { return false }
         pendingWindowCloses.insert(key)
-        watchdog.checkUnsavedWork { [weak self, weak sender, weak child] unsaved in
+        watchdog.checkUnsavedWork { [weak self, weak sender, weak child] answer in
             guard let self, let sender, let child,
                   self.popoutWindows[key] === sender, sender.contentView === child else { return }
             self.pendingWindowCloses.remove(key)
-            if !unsaved {
+            if answer.letsPageGo {
                 self.approvedWindowCloses.insert(key)
                 sender.performClose(nil)
                 return

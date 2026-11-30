@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { parseHTML } from 'linkedom';
 import { installDesktopBridge } from '../../web/src/utils/desktop-bridge';
 import { hasUnsavedWork } from '../../web/src/utils/stale-assets';
+import { holdUnsavedWork } from '../../web/src/utils/unsaved-work';
 
 function windowWith(html: string): Window {
   const { window } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
@@ -29,6 +30,20 @@ describe('desktop bridge', () => {
     expect(draft.hasUnsavedWork()).toBe(true);
     const dirty = installDesktopBridge(windowWith('<div class="fv-dirty-dot"></div>'));
     expect(dirty.hasUnsavedWork()).toBe(true);
+  });
+
+  it('lists for the scope it is asked, the same as hasUnsavedWork', () => {
+    // Work a reload keeps but a restart loses (a quick bar message waiting to go out).
+    const release = holdUnsavedWork(() => ({ what: 'A quick bar message', where: 'the quick bar', lostOn: 'leave' }));
+    try {
+      const bridge = installDesktopBridge(windowWith('<textarea></textarea>'));
+      expect(bridge.hasUnsavedWork('reload')).toBe(false);
+      expect(bridge.listUnsavedWork('reload')).toEqual([]);
+      expect(bridge.hasUnsavedWork()).toBe(true);
+      expect(bridge.listUnsavedWork()).toEqual([{ what: 'A quick bar message', where: 'the quick bar' }]);
+    } finally {
+      release();
+    }
   });
 
   it('fails closed when the DOM check throws', () => {
