@@ -10,7 +10,7 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { doneDayFile, settleFile, settleOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -48,6 +48,8 @@ export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch
     const store = await import('./threads-store.js');
     const read = await store.readThreads(taskId);
     const known = tasks ?? await tasksNow();
+    // A sweep never reads a message of his that a running turn still has to answer (thread-settle.ts beforeHisOpenWord).
+    if (why !== 'turn') upTo ??= beforeHisOpenWord(read, Date.now());
     let extras: ReadonlyMap<string, ThreadExtras> = new Map();
     const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known.byId, extras, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];

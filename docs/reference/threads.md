@@ -522,11 +522,15 @@ chain after that reply's card lines are written and the thread his message opene
 turn's end count), leaving alone
 every thread that took a message or a join in that turn, so his follow-up lands on its thread
 before anything closes; and over every node at start and when the switch turns on (a node at a
-time, logged per node). It is its own switch (`ownSwitchOnly`): "Every experiment on" does not
+time, logged per node; a sweep reads his words only up to a message of his of the last hour still
+waiting for its answer, `beforeHisOpenWord`). It is its own switch (`ownSwitchOnly`): "Every experiment on" does not
 turn it on. What still waits on him is one check, `waitsOnHim`, which every close Walnut makes by
 itself asks (the settled rule and a done thread's day; the ratchet fails on a new one that skips it):
 a watch or snooze, Acknowledged, a decision (a letter, an ask, a Board choice, one asked in a task,
-read from the node's view), a word or reply of his, or a task it lists that still runs or asks him.
+read from the node's view), a word or reply of his, a task it lists that still runs or asks him, or
+an answer he read that is not plainly its own: one chat reply filed under his messages in more than
+one thread (`shared_answer`: the rule cannot tell which it answered), or an unread summary naming a
+proof (a link or path) no answer on it showed (`proof_unseen`).
 A thread Walnut closed by itself takes his words again (`settledByWalnut`, `reopenSettled`: its
 close goes, its messages and known marks stay): his message in it (a Follow up, `fileMessage`), a
 join of its subject (`mergeThreads`; for a day it is one of the join's candidates,

@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
-import { closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
+import { beforeHisOpenWord, closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
 
@@ -65,6 +65,15 @@ describe('a thread with nothing left for him closes', () => {
     expect(stays(f, { now: NOW, upTo: at(11) })).toBe('closes')
   })
 
+  it('a sweep reads his words only up to a message a running turn still has to answer', () => {
+    const f = asked()
+    // His fence question (minute 10) has no answer yet: a sweep reads up to just before it, so the compost thread waits for that turn's end.
+    expect(beforeHisOpenWord(f.file, T0 + 15 * 60_000)).toBe(new Date(T0 + 10 * 60_000 - 1).toISOString())
+    expect(stays(f, { now: NOW, upTo: beforeHisOpenWord(f.file, T0 + 15 * 60_000)! })).toBe('not_seen_since')
+    // An hour on, an unanswered message is no running turn.
+    expect(beforeHisOpenWord(f.file, T0 + 2 * 3600_000)).toBeUndefined()
+  })
+
   it('1. a message of his still unanswered keeps it', () => {
     const f = asked({ thread: {} })
     const t = f.file.threads.find((x) => x.id === f.id)!
@@ -119,6 +128,33 @@ describe('a thread with nothing left for him closes', () => {
     expect(stays(asked({ next: { sid: 'sess-garden-2' } }))).toBe('not_seen_since')
     // A word too soon to have read the answer is no proof either.
     expect(stays(asked({ next: { at: new Date(T0 + 61_000).toISOString() } }))).toBe('not_seen_since')
+  })
+
+  it('3. one chat reply filed under his messages in three threads settles none of them: it cannot tell which it answered', () => {
+    // Three short questions seconds apart, three threads, one progress reply filed under all three;
+    // the turn end's lines gave each its own summary. He wrote again ten minutes later.
+    let file = emptyThreads(TASK)
+    const ids: string[] = []
+    const qs = ['Are the tulip bulbs in?', 'Did the hose get fixed?', 'Is the shed roof dry?']
+    qs.forEach((text, i) => {
+      const r = fileMessage(file, { text, via: 'chat', sid: SID, at: at(i * 0.1), newThreadId: `th-cccc0${i}` })
+      file = r.file; ids.push(r.thread.id)
+    })
+    const reply = { text: 'Working through the garden list now; more soon.', at: at(1), sid: SID }
+    file = { ...file, threads: file.threads.map((t, i) => ({ ...t, state: 'answered' as const, reply: ['All forty bulbs are in.', 'The hose is fixed.', 'The roof is dry.'][i], replyAt: at(1.1), lineReplyAt: at(1.1), reply_by: `task:${TASK}`, messages: t.messages.map((m) => ({ ...m, answer: reply })) })) }
+    file = fileMessage(file, { text: 'And the compost?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-cccc09' }).file
+    for (const id of ids) expect(stays({ file, id }), id).toBe('shared_answer')
+    expect(settleFile(file, { now: NOW }).closed).toEqual([])
+  })
+
+  it('3. a summary naming a proof the chat answer never showed keeps it; the same proof in the answer closes', () => {
+    const proof = '/tmp/garden/compost-chart.png'
+    const unseen = asked({ thread: { reply: `Compost is ready in about three months; the chart is at ${proof}` } })
+    expect(stays(unseen)).toBe('proof_unseen')
+    const seen = asked({ answer: { text: `About three months in warm weather; the chart is at ${proof}.` }, thread: { reply: `Compost is ready in about three months; the chart is at ${proof}` } })
+    expect(stays(seen)).toBe('closes')
+    // A single thread whose own reply answers it still closes.
+    expect(stays(asked())).toBe('closes')
   })
 
   it('4. a thread the node opened is never closed this way', () => {

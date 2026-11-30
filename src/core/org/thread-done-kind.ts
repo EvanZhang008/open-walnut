@@ -68,6 +68,13 @@ export function withDoneKinds(text: string, on: boolean): string {
 const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
 /** Words that ask him to look at or try the result (English, and Chinese as escapes). */
 const HIS_CHECK = /\b(?:check|verify|review|confirm|try|test|look at|take a look)\b|\u9a8c\u8bc1|\u68c0\u67e5|\u770b\u4e00\u4e0b|\u786e\u8ba4|\u8bd5\u4e00\u4e0b|\u5ba1\u6838|\u8fc7\u76ee/i;
+/** The proofs `text` names (links, absolute or home paths), trimmed of trailing marks. Pure. */
+export function proofsIn(text: string | undefined): string[] {
+  if (!text) return [];
+  const g = new RegExp(PROOF.source, 'g');
+  return [...text.matchAll(g)].map((m) => m[0].replace(/^[^~/h]+/, '').replace(/[.,;:!?`*_]+$/, '')).filter(Boolean);
+}
+
 /**
  * A done line's words that still hold something for him: a proof to open, or a request to check
  * it. Such a line is the ordinary answered kind, whatever the word said. Pure.

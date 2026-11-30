@@ -38,7 +38,7 @@ import { asksQuestion } from './thread-question.js';
 import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
-import { doneDayPassed, setDoneKindRead } from './thread-done-kind.js';
+import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -54,7 +54,7 @@ export const SUMMARY_TURN_MS = 2 * 60_000;
 /** Why a thread stays open, one per condition, for the log and the count. */
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
-  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later',
+  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
 
@@ -89,6 +89,20 @@ function hisChatMessages(file: ThreadsFile, upTo?: string): ThreadMessage[] {
   return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/** How recent a message of his with no answer yet must be to count as a turn still running. */
+export const OPEN_WORD_MS = 60 * 60_000;
+
+/**
+ * For a sweep (start, switch): his words count only up to just before his first chat message of the
+ * last OPEN_WORD_MS still waiting for its answer. That message belongs to a turn still running, whose
+ * reply may join it to one of these threads; the turn's own end settles them after it. Undefined when
+ * none waits. Pure.
+ */
+export function beforeHisOpenWord(file: ThreadsFile, now: number): string | undefined {
+  const first = hisChatMessages(file).find((m) => !m.answer && now - Date.parse(m.at) < OPEN_WORD_MS);
+  return first ? new Date(Date.parse(first.at) - 1).toISOString() : undefined;
+}
+
 /** The first message he typed in session `sid` after he could read `word`, or null. */
 function wroteAfter(his: readonly ThreadMessage[], sid: string, word: { at: string; text?: string }): string | null {
   return his.find((h) => h.sid === sid && readAfter(word, h.at))?.at ?? null;
@@ -119,8 +133,8 @@ function endsAsking(text: string): boolean {
  * What on `t` still waits on him, or null: the ONE check every close Walnut makes by itself asks
  * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches
  * or snoozed it, it is in Acknowledged, it holds a decision (a letter, an ask, a Board choice, one
- * asked in a task: `extras`), a word or reply of his is open, or a task it lists still runs or asks
- * him. Pure.
+ * asked in a task: `extras`), a word or reply of his is open, a task it lists still runs or asks
+ * him, or what he read is not plainly its answer (answerUnseen). Pure.
  */
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
@@ -133,6 +147,35 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held || t.messages.some((m) => uncheckedJoin(m, opts.now))) return 'unanswered';
   const linked = (t.tasks ?? []).filter((id) => id !== file.taskId);
   if (opts.tasks && linked.some((id) => { const k = opts.tasks!.get(id); return k?.phase !== 'COMPLETE' || k.user_status?.state === 'needs'; })) return 'running';
+  return answerUnseen(t, file);
+}
+
+/** Same answer: the same time and words (one chat reply Walnut filed under several of his messages). */
+const sameAnswer = (a: { at: string; text: string }, b: { at: string; text: string }): boolean => a.at === b.at && a.text.trim() === b.text.trim();
+
+/**
+ * What he read is not plainly this thread's answer (2026-11-30, read on his data: three short
+ * questions seconds apart, three threads, ONE chat reply filed under all three that answered none,
+ * the answers only in the cards' summaries written at the turn end):
+ *   shared_answer  an answer of it he has not reacted to is also filed under a message of his in
+ *                  another thread of the node: the rule cannot tell which of them it answered;
+ *   proof_unseen   its summary, unread, names a proof (a link or a path) no answer on it shows: he
+ *                  never saw that proof in the chat.
+ * Asked by waitsOnHim, so every close Walnut makes by itself asks it. Pure.
+ */
+function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
+  const open = exchangesOf(t).filter((x) => x.answer && !x.known).map((x) => x.answer!);
+  if (open.length) {
+    // The record of a thread merged into this one, or one moved out, holds the same messages: not another subject.
+    const others = file.threads.filter((o) => o.id !== t.id && !o.mergedInto && !o.movedTo && !(t.was ?? []).includes(o.id));
+    if (others.some((o) => o.messages.some((m) => m.answer && open.some((a) => sameAnswer(a, m.answer!))))) return 'shared_answer';
+  }
+  const s = summaryAt(t);
+  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: t.reply! }, threadReactionAt(t)) && !(t.known?.by === 'human' && !!t.known.at && t.known.at >= s);
+  if (unread) {
+    const shown = t.messages.map((m) => m.answer?.text ?? '').join('\n');
+    if (proofsIn(t.reply).some((p) => !shown.includes(p))) return 'proof_unseen';
+  }
   return null;
 }
 

@@ -73,10 +73,11 @@ async function seed(threads: OrgThread[]): Promise<void> {
   await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, ...threads] }, out: null }))
 }
 
+// Each its own answer: one chat reply filed under several of his threads settles none of them (shared_answer).
 function standing(id: string, over: Partial<OrgThread> = {}, answerSid = SID): OrgThread {
   return {
     id, title: `Standing ${id}`, titled: true, state: 'answered', createdAt: ago(60), updatedAt: ago(58), by: `task:${flow.taskId}`,
-    messages: [{ id: `tm-${id.slice(3)}`, at: ago(60), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, answer: { text: 'Bark mulch, two inches deep.', at: ago(59), sid: answerSid } }],
+    messages: [{ id: `tm-${id.slice(3)}`, at: ago(60), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, answer: { text: `Bark mulch, two inches deep (${id.slice(-2)}).`, at: ago(59), sid: answerSid } }],
     ...over,
   }
 }
@@ -134,8 +135,9 @@ describe('a thread with nothing left for him closes by itself', () => {
   it('the sweep at start closes the standing eligible thread, and only it', async () => {
     await seed([
       standing('th-5e7100b1'),
-      // His message after it, in that chat: he went on.
-      standing('th-5e7100b2', { state: 'working', messages: [{ id: 'tm-5e7100b2', at: ago(50), text: 'Should the shed get a second coat?', via: 'chat', sid: SID }] }),
+      // His message after it, in that chat: he went on. Answered already: a message still waiting for
+      // its answer belongs to a turn still running, which a sweep leaves to that turn's end.
+      standing('th-5e7100b2', { state: 'working', messages: [{ id: 'tm-5e7100b2', at: ago(50), text: 'Should the shed get a second coat?', via: 'chat', sid: SID, answer: { text: 'Yes, a second coat on Friday.', at: ago(49), sid: SID } }] }),
       // Its answer came from another session: not seen.
       standing('th-5e7100b3', {}, 'sess-elsewhere'),
     ])

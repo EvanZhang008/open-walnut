@@ -170,6 +170,15 @@ describe('its clock', () => {
     expect(doneDayFile(file, { now: day, tasks: ended, extras }).closed).toEqual([])
   })
 
+  it('the day asks the same: a summary with a proof the answer never showed, or an answer shared with another thread, keeps it', () => {
+    const day = T0 + 30 * HOUR
+    expect(doneDayFile(done({ reply: 'Ordered: twelve trays, receipt at /tmp/garden/trays.pdf' }).file, { now: day }).closed).toEqual([])
+    const { file, t } = done()
+    const other = fileMessage({ ...file, threads: [] }, { text: 'And the pots?', via: 'chat', sid: 'sess-1', at: at(0.5) }).thread
+    const shared = { ...file, threads: [t, { ...other, state: 'answered' as const, messages: other.messages.map((m) => ({ ...m, answer: t.messages[0].answer! })) }] }
+    expect(doneDayFile(shared, { now: day }).closed).toEqual([])
+  })
+
   it('an answered thread never closes by the clock; nor one he watches or snoozed', () => {
     expect(doneDayFile(done({ doneAt: undefined }).file, { now: T0 + 90 * 24 * HOUR }).closed).toEqual([])
     expect(doneDayFile(done({ watched: { at: at(3), by: 'human' } }).file, { now: T0 + 30 * HOUR }).closed).toEqual([])
