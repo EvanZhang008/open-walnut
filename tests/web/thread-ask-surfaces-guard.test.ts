@@ -107,7 +107,8 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
 
   it('the chat\'s top draws a task\'s threads through TopThread', () => {
     const strip = text('web/src/components/actions/SessionActionStrip.tsx')
-    expect(strip).toMatch(/keepsThreads\(task, everyTask\)\) return <SessionTop\b/)
+    // threads_modes: a leader turned off draws none (keepsThreads with the switch).
+    expect(strip).toMatch(/keepsThreads\(task, everyTask, modes\)\) return <SessionTop\b/)
     expect(strip).toMatch(/<TopThread\b/)
   })
 

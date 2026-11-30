@@ -22,7 +22,8 @@ const ROOT = path.resolve(__dirname, '../../..')
 const WRITERS: Record<string, string[]> = {
   'src/core/sessions/reply-language-context.ts': ['reply-language', 'outward-language'],
   'src/core/sessions/user-profile-context.ts': ['user-profile'],
-  'src/core/sessions/session-context.ts': ['task-threads', 'task-threads', 'core-instructions', 'core-instructions', 'core-instructions'],
+  // A task's Threads rules and its Off line; a leader's Off and Threads only lines (threads_modes).
+  'src/core/sessions/session-context.ts': ['task-threads', 'task-threads', 'task-threads', 'task-threads', 'core-instructions', 'core-instructions', 'core-instructions'],
 }
 
 function calls(): Record<string, number> {
