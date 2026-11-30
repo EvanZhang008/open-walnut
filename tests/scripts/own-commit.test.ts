@@ -1,13 +1,13 @@
 /**
- * The mac-shaped rehearsal's "B minted H's token only after its commit stood" (scripts/leader-switch/mint-order.ts):
- * judged from B's own lines in B's own order, never against the target job's step times.
+ * The mac-shaped rehearsal's checks against B's commit (scripts/leader-switch/own-commit.ts): B's commit is its own
+ * may-act line of a record above the handover, never the target job's step times, which come later.
  *
  * 2026-11-30, at load 40: the check failed by 15 ms (minted 03:50:57.202, the target job's start-target 03:50:57.217)
  * with the commit already standing: the job sees the commit at its next look at the witnesses and writes start-target
  * after the service role. The seeded run below has that skew.
  */
 import { describe, expect, it } from 'vitest'
-import { mintAfterOwnCommit } from '../../scripts/leader-switch/mint-order.js'
+import { commitAfterServerGone, mintAfterOwnCommit } from '../../scripts/leader-switch/own-commit.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
 import type { LogLine } from '../../scripts/leader-switch/rehearsal.js'
 
@@ -48,5 +48,29 @@ describe('B minted H\'s token only after its own commit stood', () => {
     expect(r.ok).toBe(false)
     expect(r.why).toMatch(/noted no record above handover 8/)
     expect(mintAfterOwnCommit({ machine: 'machine-b', handover: 8, mayAct: [may(100, 9)], log: [] })).toMatchObject({ ok: false, why: 'no mint' })
+  })
+})
+
+describe('B\'s commit stood only after A\'s server process had ended', () => {
+  it('a commit before A\'s server was gone fails, though the target job wrote its start-target after (the old check passed it)', () => {
+    const goneSeenAt = Date.parse(iso(0))
+    const startTarget = Date.parse(iso(600))
+    // The old check: the job's start-target at or after A's stop.
+    expect(startTarget >= goneSeenAt).toBe(true)
+    const r = commitAfterServerGone({ machine: 'machine-b', handover: 8, mayAct: [may(-50, 9)], goneSeenAt, oneClock: true })
+    expect(r.ok).toBe(false)
+    expect(r.why).toMatch(/the commit stood 50 ms before the old server was seen gone/)
+  })
+
+  it('a commit after A\'s server was gone passes', () => {
+    expect(commitAfterServerGone({ machine: 'machine-b', handover: 8, mayAct: [may(-9000, 8), may(1200, 9)], goneSeenAt: Date.parse(iso(0)), oneClock: true }))
+      .toMatchObject({ ok: true, commitAt: Date.parse(iso(1200)) })
+  })
+
+  it('proves nothing without one clock, a seen end, or a commit of B\'s', () => {
+    const base = { machine: 'machine-b', handover: 8, mayAct: [may(1200, 9)], goneSeenAt: Date.parse(iso(0)), oneClock: true }
+    expect(commitAfterServerGone({ ...base, oneClock: false }).why).toMatch(/two machines/)
+    expect(commitAfterServerGone({ ...base, goneSeenAt: null }).why).toMatch(/never seen gone/)
+    expect(commitAfterServerGone({ ...base, mayAct: [may(1200, 8), may(1300, 9, 'machine-a')] }).why).toMatch(/noted no record above handover 8/)
   })
 })

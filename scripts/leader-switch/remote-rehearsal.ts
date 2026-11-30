@@ -34,7 +34,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
-import { mintAfterOwnCommit } from './mint-order.js'
+import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
 import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
@@ -1349,19 +1349,22 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
   const switchAt = Date.now()
   let aStoppedAt = 0
   let dialsAtStop = -1
+  // A's server process, by the pid it runs under now: its lock goes in its final batch, before the process ends.
+  const aPid = await w.side(A).runningPid()
   const r3 = await runSwitch(x, 'mac-shaped: the switch', {
     during: async () => {
-      // When A's server is gone (its pid), and what had come in to B by then (the copy link is the only way in).
-      const gone = await waitFor('A\'s server to stop', async () => ((await w.side(A).runningPid()) === null ? true : null), 300_000, 200).then(() => true).catch(() => false)
+      // When A's server process is gone, and what had come in to B by then (the copy link is the only way in).
+      const gone = await waitFor('A\'s server process to end', async () => (await pidAlive(A, aPid) ? null : true), 300_000, 50).then(() => true).catch(() => false)
       if (gone) { aStoppedAt = Date.now(); dialsAtStop = w.links.copy.accepted() }
     },
   })
   const t = r3.target
   const done = r3.code === 0 && r3.state?.step === 'done' && t?.step === 'done'
   c.add('mac-shaped: the switch to the Mac-shaped B completes (relay_commit on, w-h relayed by w-k)', done, `exit ${r3.code}; source ${r3.state?.step}; target ${t?.step}; ${last(r3.out, 3)}`)
-  const stood = t?.log.find((e) => e.step === 'start-target')?.at
-  c.add('mac-shaped: B\'s commit stood after A\'s server had stopped (its pid gone, before the target job\'s start-target)',
-    aStoppedAt > 0 && !!stood && Date.parse(stood) >= aStoppedAt, `A's server gone at ${aStoppedAt ? new Date(aStoppedAt).toISOString() : 'never seen'}; commit stood at ${stood ?? 'never'}`)
+  // B's own commit (own-commit.ts: its may-act line of a record above the handover), against A's process end, one clock.
+  const afterGone = commitAfterServerGone({ machine: B.id, handover: t?.handover ?? NaN, mayAct: await mayAct(B.home), goneSeenAt: aStoppedAt || null, oneClock: w.kind === 'one-box' })
+  c.add('mac-shaped: B\'s commit stood after A\'s server process had ended (B\'s own commit line, A\'s pid seen gone)', afterGone.ok,
+    `A's server pid ${aPid ?? 'none'}; ${afterGone.why}`)
   const report = r3.state ? JSON.parse((await text(path.join(switchFolder(B.standbyDir), checkReportName(r3.state.id)))) ?? 'null') as CheckReport | null : null
   const by = Object.fromEntries((report?.reach ?? []).map((r) => [r.id, r.answered ? `${r.way}${r.via ? `:${r.via}` : ''}` : 'no']))
   c.add('mac-shaped: B\'s check reached w-k by its door and w-h through w-k\'s relay, and not w-a (no witness of its own, no door of a dev box)',
@@ -1427,7 +1430,7 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
   await waitFor('B\'s mint of H\'s token', async () => (await bridgeLines()).some((l) => /^bridge: machine token minted$/.test(String(l.message))), 60_000, 1_000).catch(() => {})
   const after = await bridgeLines()
   const heldLine = after.find((l) => /no machine token minted until/.test(String(l.message)))
-  // B's own order, one process and one clock (mint-order.ts): its may-act line of its commit, the gate's release, the mint.
+  // B's own order, one process and one clock (own-commit.ts): its may-act line of its commit, the gate's release, the mint.
   const order = mintAfterOwnCommit({ machine: B.id, handover: o.handover, mayAct: await mayAct(B.home), log: after })
   c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood (B\'s own may-act and server log)',
     order.ok, `held ${heldLine?.time ?? 'never (the push to H waited)'}; ${order.why}`)
