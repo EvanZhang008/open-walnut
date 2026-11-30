@@ -37,8 +37,37 @@ cd "$ROOT/ios-native" || exit 1
 X() { nice -n 10 /usr/sbin/taskpolicy -c utility xcodebuild test-without-building -project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$DD" "$@"; }
 X -resultBundlePath "$OUT/Unit.xcresult" -only-testing:WalnutTests/ShareExtensionTests ${SHARE_UNIT_EXTRA:-}
 u=$?
-X -resultBundlePath "$OUT/UI.xcresult" -only-testing:WalnutUITests/ShareExtensionUITests
+# The UI test drives Photos, an app the OS launched, so it runs only with
+# WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH=1 (UITestLaunchRatchetTests). This run is the case that
+# opt-in is for: the simulator is paired to the throwaway harness above. An exported variable never
+# reaches the test runner (run-ui-tests.sh), so it goes into a copy of the .xctestrun, beside the
+# original (its paths are relative to its folder), checked there and removed after.
+XCTESTRUN=$(ls -t "$DD"/Build/Products/*.xctestrun 2>/dev/null | grep -v share-optin | head -1)
+[ -n "$XCTESTRUN" ] || { echo "no .xctestrun under $DD/Build/Products"; exit 1; }
+SHARE_RUN="$(dirname "$XCTESTRUN")/Walnut-share-optin.xctestrun"
+/usr/bin/python3 - "$XCTESTRUN" "$SHARE_RUN" <<'PY' || { echo "could not write $SHARE_RUN"; exit 1; }
+import plistlib, sys
+src, dst = sys.argv[1:3]
+with open(src, 'rb') as f: doc = plistlib.load(f)
+targets = [t for c in doc.get('TestConfigurations', []) for t in c.get('TestTargets', [])
+           if 'UITest' in t.get('BlueprintName', '')]
+for t in targets:
+    for key in ('EnvironmentVariables', 'TestingEnvironmentVariables'):
+        env = dict(t.get(key) or {}); env['WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH'] = '1'; t[key] = env
+if not targets: raise SystemExit("no UI test target in " + src)
+with open(dst, 'wb') as f: plistlib.dump(doc, f)
+PY
+/usr/bin/plutil -p "$SHARE_RUN" | grep -q WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH \
+  || { rm -f "$SHARE_RUN"; echo "the opt-in did not reach $SHARE_RUN: the share UI test would skip and look fine"; exit 1; }
+nice -n 10 /usr/sbin/taskpolicy -c utility xcodebuild test-without-building -xctestrun "$SHARE_RUN" \
+  -destination "platform=iOS Simulator,id=$SIM_UDID" -resultBundlePath "$OUT/UI.xcresult" \
+  -only-testing:WalnutUITests/ShareExtensionUITests
 i=$?
+rm -f "$SHARE_RUN"
+# A skip passes: a run where the share test skipped (no harness, no opt-in) is a failure here.
+skipped=$(/usr/bin/xcrun xcresulttool get test-results summary --path "$OUT/UI.xcresult" --compact 2>/dev/null \
+  | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("skippedTests", 0))' 2>/dev/null)
+if [ "$i" = 0 ] && [ "${skipped:-0}" != 0 ]; then echo "the share UI test skipped ($skipped)"; i=1; fi
 cp "$OUT/harness/share-server.jsonl" "$OUT/share-server.jsonl" 2>/dev/null
 echo "unit=$u ui=$i"
 [ $u = 0 ] && [ $i = 0 ]

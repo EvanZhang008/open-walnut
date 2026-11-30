@@ -41,6 +41,19 @@ final class ShareExtensionUITests: XCTestCase {
     }
 
     func testShareFromPhotosToTheCeoToATaskAndWhileWalnutIsAway() throws {
+        // Photos is an app the OS launched, and Walnut's extension and app come up from its share
+        // sheet with no launch arguments: they run on whatever server this simulator is paired to.
+        // `UITestLaunchRatchetTests` requires this gate around every such attach (the name is a
+        // literal on purpose, for that text-reading ratchet). run-share-ui.sh sets it, paired to
+        // its throwaway harness.
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH"] == "1",
+            """
+            skipped: this test drives Photos, an app the OS launched, whose share sheet brings up \
+            Walnut's extension unpinned. Run it through ios-native/tests/ui/run-share-ui.sh, which \
+            pairs the simulator to a throwaway harness and sets WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH=1.
+            """
+        )
         // The app pairs once: it hands its pairing to its extensions (ExtensionPairing).
         let app = UITestLaunch.launch([
             UITestLaunch.serverURLArgument, server,
