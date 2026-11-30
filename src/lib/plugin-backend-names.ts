@@ -32,8 +32,14 @@ const PLUGIN_SEND_PREFIX = 'plugin-backend:'
 export const PLUGIN_SEND_ID_MAX = 200
 
 export function pluginSendOpId(pluginId: string, sendId: string): string {
+  // A mail's send counts under its own op id (`mail:<idempotency key>`, mail/sends.ts) on every machine,
+  // so the machine that sent it and the one that runs the plugin next count one op, never two.
+  if (pluginId === MAIL_PLUGIN && sendId.startsWith(MAIL_OP_PREFIX)) return sendId
   return `${PLUGIN_SEND_PREFIX}${pluginId}:${sendId}`
 }
+
+const MAIL_PLUGIN = 'mail'
+const MAIL_OP_PREFIX = 'mail:'
 
 /** A send id the permit takes: non-empty, bounded, printable. Why not, or null. */
 export function pluginSendIdProblem(sendId: unknown): string | null {
@@ -46,6 +52,7 @@ export function pluginSendIdProblem(sendId: unknown): string | null {
 
 /** The plugin and send id inside an op id made by pluginSendOpId, or null for any other op id. */
 export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: string } | null {
+  if (opId.startsWith(MAIL_OP_PREFIX) && opId.length > MAIL_OP_PREFIX.length) return { pluginId: MAIL_PLUGIN, sendId: opId }
   if (!opId.startsWith(PLUGIN_SEND_PREFIX)) return null
   const rest = opId.slice(PLUGIN_SEND_PREFIX.length)
   const at = rest.indexOf(':')
