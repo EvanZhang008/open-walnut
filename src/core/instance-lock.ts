@@ -12,10 +12,16 @@
  * guards WALNUT_HOME, not the port.
  *
  * Mechanics: an O_EXCL-created lock file at {WALNUT_HOME}/server.lock.json
- * containing {pid, port, startedAt}. On conflict we probe the recorded pid
- * with kill(pid, 0):
+ * containing {pid, port, startedAt} and, on Linux, `mark` (the writer's pid
+ * namespace, boot id and start ticks, lib/proc-mark.ts). On conflict we probe
+ * the recorded pid with kill(pid, 0):
  *   - alive  → refuse to start (throw InstanceLockError with actionable text)
  *   - dead   → stale lock from a crash (SIGKILL skips our cleanup) → take over
+ * and, in the writer's own pid namespace on Linux, a pid that answers but is
+ * provably not the writer is dead too: a zombie (it exited and only its parent
+ * has not reaped it: it holds nothing), or a process of another boot or start
+ * time (the pid was reused). A killed server's restart was refused for minutes
+ * by a pid that still answered (2026-11-29 takeover rehearsal).
  * The lock is removed on stopServer() and on normal process exit. Ephemeral
  * servers / tests use their own throwaway HOME, so they lock their own dir and
  * never conflict with production.
@@ -26,6 +32,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { WALNUT_HOME, TASKS_DIR } from '../constants.js'
+import { linuxPidNamespace, linuxProcStat, linuxStartMark } from '../lib/proc-mark.js'
 import { log, redactSensitiveText } from '../logging/index.js'
 
 const execFileAsync = promisify(execFile)
@@ -42,6 +49,15 @@ interface LockPayload {
   pid: number
   port: number | null
   startedAt: string
+  /** Linux: `<pid namespace>|<boot id>:<start ticks>` of the writer (ownMark). An older lock has none. */
+  mark?: string
+}
+
+/** This process's mark for its lock, or undefined off Linux. */
+function ownMark(): string | undefined {
+  const ns = linuxPidNamespace()
+  const start = linuxStartMark(process.pid)
+  return ns && start ? `${ns}|${start}` : undefined
 }
 
 export class InstanceLockError extends Error {
@@ -80,6 +96,27 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Whether the server that wrote `holder` is gone: its pid answers no signal, or, read in the writer's pid namespace on
+ * Linux, the pid is a zombie or dead (state Z or X), or the process there now is not the writer (its boot id or start
+ * ticks differ from the lock's mark). A lock with no mark (an older Walnut, macOS) gets the zombie read only. Anything
+ * else, a live pid included, is the writer: the start is refused.
+ */
+export function instanceLockHolderGone(holder: Pick<LockPayload, 'pid' | 'mark'>): boolean {
+  if (!isAlive(holder.pid)) return true
+  const [ns, start] = holder.mark ? holder.mark.split('|') : [undefined, undefined]
+  // A pid of another namespace names another process here: only the signal probe above counts.
+  if (ns !== undefined && ns !== linuxPidNamespace()) return false
+  const st = linuxProcStat(holder.pid)
+  if (!st) return false
+  if (st.state === 'Z' || st.state === 'X') return true
+  if (start) {
+    const now = linuxStartMark(holder.pid)
+    if (now !== null && now !== start) return true
+  }
+  return false
+}
+
 let held = false
 
 /**
@@ -88,7 +125,8 @@ let held = false
  */
 export function acquireInstanceLock(port: number | null): void {
   fs.mkdirSync(WALNUT_HOME, { recursive: true })
-  const payload: LockPayload = { pid: process.pid, port, startedAt: new Date().toISOString() }
+  const mark = ownMark()
+  const payload: LockPayload = { pid: process.pid, port, startedAt: new Date().toISOString(), ...(mark ? { mark } : {}) }
   const body = JSON.stringify(payload)
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -100,7 +138,7 @@ export function acquireInstanceLock(port: number | null): void {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
       const holder = readLock()
-      if (holder && holder.pid !== process.pid && isAlive(holder.pid)) {
+      if (holder && holder.pid !== process.pid && !instanceLockHolderGone(holder)) {
         throw new InstanceLockError(holder)
       }
       // Stale (dead holder / corrupt) — remove and retry the exclusive create.

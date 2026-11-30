@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { singleFile } from '../../lib/single-file.js';
+import { linuxStartMark } from '../../lib/proc-mark.js';
 
 export function alive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 1) return false;
@@ -23,13 +24,7 @@ export function alive(pid: number): boolean {
 export async function processStartMark(pid: number): Promise<string | null> {
   if (!Number.isInteger(pid) || pid <= 1) return null;
   try {
-    if (process.platform === 'linux') {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      // The command name (field 2) may hold spaces and parentheses: the fields after its last ')' are plain.
-      const start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-      const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
-      return start ? `${boot}:${start}` : null;
-    }
+    if (process.platform === 'linux') return linuxStartMark(pid);
     const run = promisify(execFile);
     const start = (await run('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 5_000 })).stdout.trim();
     const boot = (await run('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8', timeout: 5_000 })).stdout.trim();

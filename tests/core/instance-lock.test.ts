@@ -12,7 +12,10 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-instance-lock'));
 
+import { spawn, type ChildProcess } from 'node:child_process';
+import { linuxBootId, linuxPidNamespace, linuxProcStat, linuxStartMark } from '../../src/lib/proc-mark.js';
 import {
+  instanceLockHolderGone,
   acquireInstanceLock,
   releaseInstanceLock,
   updateInstanceLockPort,
@@ -67,6 +70,57 @@ describe('instance lock', () => {
     expect(() => acquireInstanceLock(3456)).not.toThrow();
     const lock = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8'));
     expect(lock.pid).toBe(process.pid);
+  });
+
+  describe.skipIf(process.platform !== 'linux')('a pid that answers but is not the writer (Linux /proc)', () => {
+    const kids: ChildProcess[] = [];
+    afterEach(() => { for (const k of kids.splice(0)) k.kill('SIGTERM'); });
+    const lockOf = (pid: number, mark?: string) => fs.writeFileSync(LOCK_FILE, JSON.stringify({ pid, port: 3467, startedAt: 'earlier', ...(mark ? { mark } : {}) }));
+    const markOf = (pid: number) => `${linuxPidNamespace()}|${linuxStartMark(pid)}`;
+    const until = async (what: string, fn: () => boolean) => {
+      const end = Date.now() + 10_000;
+      while (!fn()) {
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+
+    it('the lock it writes carries its pid namespace, boot id and start ticks', () => {
+      acquireInstanceLock(3456);
+      const lock = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8'));
+      expect(lock.mark).toBe(markOf(process.pid));
+      expect(lock.mark).toMatch(/^pid:\[\d+\]\|[0-9a-f-]+:\d+$/);
+    });
+
+    it('the writer, alive, still refuses; the same pid with another start or boot is a reused pid and is taken over', () => {
+      const live = process.ppid;
+      lockOf(live, markOf(live));
+      expect(() => acquireInstanceLock(3456)).toThrow(InstanceLockError);
+      expect(instanceLockHolderGone({ pid: live, mark: `${linuxPidNamespace()}|${linuxBootId()}:1` })).toBe(true);
+      expect(instanceLockHolderGone({ pid: live, mark: `${linuxPidNamespace()}|00000000-0000-0000-0000-000000000000:${linuxProcStat(live)!.startTicks}` })).toBe(true);
+      // A lock of another pid namespace names another process here: only the signal probe counts (alive: refused).
+      expect(instanceLockHolderGone({ pid: live, mark: `pid:[1]|${linuxBootId()}:1` })).toBe(false);
+      // An older lock with no mark: alive is alive.
+      expect(instanceLockHolderGone({ pid: live })).toBe(false);
+      lockOf(live, `${linuxPidNamespace()}|${linuxBootId()}:1`);
+      expect(() => acquireInstanceLock(3456)).not.toThrow();
+      expect(JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8')).pid).toBe(process.pid);
+    });
+
+    it('a zombie holder (exited, its parent not reaping it) holds nothing: taken over, with a mark or without', async () => {
+      // `sleep 0` becomes a child of the exec'd `sleep 5`, which never waits for it: a zombie until that one ends.
+      const sh = spawn('sh', ['-c', 'sleep 0 & echo $!; exec sleep 5'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      kids.push(sh);
+      let out = '';
+      sh.stdout!.on('data', (b) => { out += String(b); });
+      await until('the zombie pid', () => /^\d+\n/.test(out));
+      const zombie = Number(out.trim());
+      await until('it to be a zombie', () => linuxProcStat(zombie)?.state === 'Z');
+      expect(instanceLockHolderGone({ pid: zombie })).toBe(true);
+      expect(instanceLockHolderGone({ pid: zombie, mark: `${linuxPidNamespace()}|${linuxBootId()}:${linuxProcStat(zombie)!.startTicks}` })).toBe(true);
+      lockOf(zombie);
+      expect(() => acquireInstanceLock(3456)).not.toThrow();
+    });
   });
 
   it('takes over a corrupt lock file', () => {
