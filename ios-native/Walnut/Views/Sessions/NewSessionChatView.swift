@@ -48,6 +48,15 @@ struct NewSessionChatView: View {
     /// already exists, and a second one would be a duplicate.
     var onSavedAsTodo: (() -> Void)? = nil
 
+    /// Set by a presenter that can open a task: the new-task sheet lists tasks like the one being
+    /// typed (`NewTaskMatchesOverlay`), and a tap hands the task here; the presenter opens it and
+    /// closes the page. The words stay in the draft (`ComposerDrafts`). nil = no such list.
+    var onOpenTask: ((WalnutTask) -> Void)? = nil
+    /// With `onOpenTask`: the page began a start of its own (Start task, Save as todo), so an open
+    /// still asking where the task's session is must act on nothing. Leaving the page is the
+    /// presenter's to see (its sheet closing).
+    var onDropOpen: (() -> Void)? = nil
+
     /// Called with the pre-seeded session once the launch is accepted; the
     /// presenter swaps this page for the session's conversation page.
     let onCreated: (WalnutSession) -> Void

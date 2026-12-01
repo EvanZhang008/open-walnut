@@ -148,7 +148,9 @@ struct SearchArrangement: Equatable {
     ///   - serverRows: the server's rows in rank order; nil until it answers this query.
     ///   - responseTasks: the tasks the response named (`tasks=1`).
     ///   - storeTasks: everything the phone holds, for the live copy of a hit.
-    ///   - localDone: the completed tasks the phone holds (the quick lane's half here).
+    ///   - localDone: the tasks the quick lane matches: on the Tasks tab the completed ones the
+    ///     phone holds (the open ones are above); the new-task sheet (`NewTaskMatches`), with
+    ///     nothing above it, passes every task it holds.
     ///   - visibleTaskIds: every id a row ABOVE answers to; those get no second row.
     ///   - nothingAbove: no row above matched, so when this section's own primary list
     ///     is empty the first non-empty fold is the answer and shows directly.
@@ -170,7 +172,7 @@ struct SearchArrangement: Equatable {
         var matches: [SearchHit] = []
         var slot: [String: Int] = [:]
 
-        // Quick lane: the completed tasks the phone holds (the open ones are above).
+        // Quick lane: the tasks the phone holds that the caller hands it (`localDone`).
         for task in localDone
         where slot[task.id] == nil
             && !onScreen.contains(task.id)
@@ -233,9 +235,15 @@ struct SearchArrangement: Equatable {
                 if hit.isOpen { serverOpen.append(hit) } else { serverDone.append(hit) }
             }
         }
-        // Completed title hits: the query nearest the title's start first (a long pasted
-        // prompt that merely contains the word ranks last), most recently completed next.
+        // Completed title hits: the phone's own first, as they stood before the server answered
+        // (the web's rule, "literal rows ... never move when it does": a task finished weeks ago,
+        // which only the server holds, used to sort in among them and push one of the three
+        // inline rows down or behind the fold as he went to tap it). Then, in each half, the
+        // query nearest the title's start first (a long pasted prompt that merely contains the
+        // word ranks last), most recently completed next.
         literalDone.sort { a, b in
+            let la = a.hit.row == nil, lb = b.hit.row == nil
+            if la != lb { return la }
             let pa = titlePosition(a.hit.task, folded), pb = titlePosition(b.hit.task, folded)
             if pa != pb { return pa < pb }
             let ca = a.hit.task?.completedAt ?? "", cb = b.hit.task?.completedAt ?? ""

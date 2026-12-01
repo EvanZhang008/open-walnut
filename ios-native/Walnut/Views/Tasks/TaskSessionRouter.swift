@@ -43,6 +43,13 @@ final class TaskSessionRouter {
         if resolvingRowId != nil { resolvingRowId = nil }
     }
 
+    /// The tab's draft sheet closed or began a start of its own: a lookup a tap in it began is no
+    /// longer his request, so its answer neither switches the page nor opens a task's sheet
+    /// (Cancel undone by a late reply, 2026-12-01 review).
+    func draftEnded() {
+        supersede()
+    }
+
     /// A session went on the page, by whatever path.
     func didShow() {
         supersede()

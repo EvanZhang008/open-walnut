@@ -34,7 +34,12 @@ extension NewSessionChatView {
             onTry: { words in
                 ComposerDrafts.shared.setDraft(words, key: ContentActionLink.newSessionDraftKey)
                 composerFocus += 1
-            }
+            },
+            // Tasks like the one being typed (`NewTaskMatchesSlot`): in Start task only, as on the
+            // web, and only where a tap can open one.
+            matchesOn: firstDraft.mode == .task && !creating && onOpenTask != nil,
+            store: tasks,
+            onOpenTask: { task in onOpenTask?(task) }
         )
     }
 
@@ -93,6 +98,8 @@ extension NewSessionChatView {
         }
         .padding(.bottom, 4)
         .background(ComposerCard.backdrop, ignoresSafeAreaEdges: [])
+        // Here, not on the page: the page gives way to the launching row in the same update.
+        .onChange(of: creating) { _, now in if now { onDropOpen?() } }
     }
 
     /// Under the composer: the model and permission pills, and More in a project that syncs.

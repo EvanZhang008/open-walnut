@@ -64,6 +64,23 @@ final class SearchArrangementTests: XCTestCase {
         XCTAssertTrue(a.related.isEmpty)
     }
 
+    func testThePhonesOwnCompletedTitleHitsKeepTheirPlaceWhenTheServerAnswers() {
+        // The phone holds two finished picnic tasks; the server adds one finished weeks ago whose
+        // title starts with the word and one more recent still. Before the fix they sorted in
+        // among the phone's and pushed its rows down, one of them behind the fold.
+        let local = [task("l1", "Picnic list", done: true, completedAt: "2026-09-02T00:00:00Z"),
+                     task("l2", "Book the picnic tables", done: true, completedAt: "2026-09-01T00:00:00Z")]
+        let before = arrange("picnic", rows: nil, localDone: local)
+        XCTAssertEqual(ids(before.primary), ["l1", "l2"])
+
+        let old = [task("s1", "Picnic menu", done: true, completedAt: "2026-09-09T00:00:00Z"),
+                   task("s2", "Picnic", done: true, completedAt: "2026-09-08T00:00:00Z")]
+        let rows = old.map { taskRow($0.id, $0.title) }
+        let after = arrange("picnic", rows: rows, carried: old, store: local, localDone: local)
+        XCTAssertEqual(ids(after.primary), ["l1", "l2", "s1"], "the phone's rows lead as they stood")
+        XCTAssertEqual(ids(after.completed), ["s2"])
+    }
+
     func testTheQueryNearestTheTitleStartRanksFirstAmongCompleted() {
         let late = task("late", "A long pasted prompt that merely mentions invoice", done: true, completedAt: "2026-09-09T00:00:00Z")
         let early = task("early", "Invoice for the boat", done: true, completedAt: "2026-08-01T00:00:00Z")

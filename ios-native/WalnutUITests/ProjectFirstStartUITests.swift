@@ -245,6 +245,74 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(use, "isEnabled == false"), "a missing folder can be used")
     }
 
+    /// Tasks like the one being typed: from three characters of the first line, the open task whose
+    /// title holds them, then the finished ones only the search finds (the demo's four crash fixes
+    /// of weeks ago, three of them inline); the × hides the list until the line changes; a tap opens
+    /// the task's session and the sheet goes. The composer never moves.
+    func testTasksLikeTheOneTypedShowAndATapOpensIt() throws {
+        let app = launch(experiment: true)
+        openNewTask(app)
+        let whereRow = element(app, "newTask.where")
+        XCTAssertTrue(whereRow.waitForExistence(timeout: 15), "the sheet did not open")
+        let composer = element(app, "chat.composer")
+        composer.tap()
+        composer.typeText("cr")
+        XCTAssertTrue(waitForValue(composer, "cr"))
+        let list = element(app, "newTask.matches")
+        XCTAssertFalse(list.exists, "two characters searched")
+        let start = composerFrame(app)
+
+        composer.typeText("ash")
+        XCTAssertTrue(waitForValue(composer, "crash"))
+        let open = element(app, "newTask.match.t-crash")
+        XCTAssertTrue(open.waitForExistence(timeout: 15), "the open crash task is not listed")
+        XCTAssertTrue(open.label.hasPrefix("Fix the shared album crash"), open.label)
+        // The search answers: the finished fixes the phone's list does not carry join under it.
+        let found = element(app, "newTask.match.t-upload-crash")
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "the search's finished crash fix never came")
+        XCTAssertTrue(found.label.hasSuffix("Done"), found.label)
+        XCTAssertTrue(open.frame.minY < found.frame.minY, "the literal hit moved under the search's")
+        XCTAssertFalse(element(app, "newTask.match.t-widget-crash").exists, "a fourth finished fix shows inline")
+        XCTAssertTrue(list.frame.maxY <= start.minY + 1, "the list is not over the composer (\(list.frame), \(start))")
+        // In the places' slot: no mode tile under it (with the keyboard up the page is too short
+        // for both, and the tiles step out of sight whole), and the first row whole inside it.
+        for id in ["newTask.tile.task", "newTask.tile.chat"] {
+            let tile = element(app, id)
+            if tile.exists { XCTAssertFalse(tile.frame.intersects(list.frame), "the list covers \(id)") }
+        }
+        XCTAssertTrue(list.frame.contains(open.frame), "the first row is cut (\(open.frame) in \(list.frame))")
+        assertSameFrame(start, composerFrame(app), "with the list up")
+
+        // The × hides it until the first line changes.
+        element(app, "newTask.matches.close").tap()
+        XCTAssertTrue(waitOffScreen(list, timeout: 10), "the × did not hide the list")
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(waitForValue(composer, "cras"))
+        XCTAssertTrue(open.waitForExistence(timeout: 15), "the list did not come back for a changed line")
+        // Back to the hidden line: hidden no more, the × held only until the line changed.
+        composer.typeText("h")
+        XCTAssertTrue(waitForValue(composer, "crash"))
+        // The list is up already for "cras": give a wrongly kept × the moment it needs to hide it.
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(open.exists, "the list hid again for a line he had changed since")
+
+        // With the keyboard still up the card holds what fits whole and says how many more wait
+        // below; its "N more" brings the next one into sight, and that one opens: the finished
+        // fix has no session, so its task's page takes the sheet's place.
+        let more = element(app, "newTask.matches.more")
+        XCTAssertTrue(more.waitForExistence(timeout: 15), "nothing says more matches wait below the card")
+        XCTAssertTrue(more.label.contains("more"), more.label)
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "the search's finished crash fix is gone")
+        more.tap()
+        XCTAssertTrue(waitToMatch(found, "hittable == true"), "the second match never came into reach")
+        waitStill(found)
+        XCTAssertTrue(list.frame.contains(found.frame), "the second match is cut (\(found.frame) in \(list.frame))")
+        found.tap()
+        XCTAssertTrue(waitOffScreen(whereRow, timeout: 30), "the sheet stayed up after opening a task")
+        let title = app.buttons["task.title"]
+        XCTAssertTrue(waitToMatch(title, "label CONTAINS[c] 'weak signal'", timeout: 30), "the second match's task did not open")
+    }
+
     /// Start task from a project: the server makes the workspace first, the sheet says so, and
     /// the new session opens once it is there.
     func testAStartFromAProjectPreparesTheWorkspaceThenOpensTheSession() throws {

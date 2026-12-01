@@ -23,11 +23,23 @@ struct ProjectFirstPage: View {
     let onBrowse: () -> Void
     /// A Try chip: the words it puts in the composer.
     let onTry: (String) -> Void
+    /// Tasks like the one being typed take the places' slot (`NewTaskMatchesSlot`) while this is
+    /// on (Start task, nothing being created, a presenter that opens tasks); a tap opens one.
+    var matchesOn = false
+    var store: TasksStore? = nil
+    var onOpenTask: (WalnutTask) -> Void = { _ in }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Recent or Most used, kept (`ViewMemory`'s key) and shared with the Where sheet's folders.
     @AppStorage(ProjectFirst.PlaceOrder.memoryKey, store: AppPrefs.defaults)
     private var placeOrder: ProjectFirst.PlaceOrder = .recent
+    /// What the matches card shows ("" = none): a change keeps the card in view.
+    @State private var matchesKey = ""
+
+    /// The page's own room around the slot: its padding, the tiles and the gap under them.
+    private static let aboveSlot: CGFloat = 12 * 2 + ProjectFirstModeTiles.height + 16
+    /// The page's foot, which a short page (the keyboard up) scrolls to while the matches show.
+    private static let footID = "newTask.page.foot"
 
     /// Quick chat's two starters and the words each puts in the composer.
     static let tries: [(chip: ProjectFirstChips.Chip, words: String)] = [
@@ -40,42 +52,75 @@ struct ProjectFirstPage: View {
         // on the composer it belongs with (Quick chat's two chips over "Ask Walnut", the places
         // over Where), so no tall gap opens between them on a short list or a tall phone.
         GeometryReader { page in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let createError, dynamicTypeSize.isAccessibilitySize {
-                            NewSessionErrorNote(text: createError, onDismiss: onDismissError)
-                        }
-                        ProjectFirstModeTiles(mode: draft.mode) { draft.mode = $0 }
-                    }
-                    Spacer(minLength: 16)
-                    VStack(alignment: .leading, spacing: 16) {
-                        if draft.mode == .task {
-                            places
-                        } else {
-                            ProjectFirstChips(caption: "Try", chips: Self.tries.map(\.chip)) { chip in
-                                if let words = Self.tries.first(where: { $0.chip.id == chip.id })?.words { onTry(words) }
+            let slot = matchesRoom(page.size.height)
+            let matchesTakePage = slot.fills && !matchesKey.isEmpty
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if let createError, dynamicTypeSize.isAccessibilitySize {
+                                NewSessionErrorNote(text: createError, onDismiss: onDismissError)
+                            }
+                            // A page too short for the tiles and one match (the keyboard up): the
+                            // matches take it and the tiles step out of sight whole, never half
+                            // under the title bar; they come back with the keyboard down.
+                            if !matchesTakePage {
+                                ProjectFirstModeTiles(mode: draft.mode) { draft.mode = $0 }
                             }
                         }
-                        if let loadFailed {
-                            HStack(spacing: 8) {
-                                Label(loadFailed, systemImage: "icloud.slash")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                Button("Retry", action: onRetryLoad)
-                                    .font(.footnote)
-                                    .accessibilityIdentifier("newSessionChat.retry")
+                        Spacer(minLength: matchesTakePage ? 0 : 16)
+                        VStack(alignment: .leading, spacing: 16) {
+                            NewTaskMatchesSlot(on: matchesOn, store: store, room: slot.room, fillsRoom: slot.fills,
+                                               onOpen: onOpenTask, shownKey: $matchesKey) {
+                                if draft.mode == .task {
+                                    places
+                                } else {
+                                    ProjectFirstChips(caption: "Try", chips: Self.tries.map(\.chip)) { chip in
+                                        if let words = Self.tries.first(where: { $0.chip.id == chip.id })?.words { onTry(words) }
+                                    }
+                                }
+                            }
+                            if let loadFailed {
+                                HStack(spacing: 8) {
+                                    Label(loadFailed, systemImage: "icloud.slash")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                    Button("Retry", action: onRetryLoad)
+                                        .font(.footnote)
+                                        .accessibilityIdentifier("newSessionChat.retry")
+                                }
                             }
                         }
+                        .id(Self.footID)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: page.size.height, alignment: .top)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(minHeight: page.size.height, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                // The matches fit whole rows in the room under the tiles; a card a little taller
+                // than that room (a large text size) stays whole above the composer.
+                .onChange(of: matchesKey) { _, key in keepFootInView(key, proxy) }
+                .onChange(of: page.size.height) { keepFootInView(matchesKey, proxy) }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
+    }
+
+    /// The matches card's room: what is left under the tiles, or, when that cannot hold the card's
+    /// header and one row, the page less its padding, which the card then fills while the tiles
+    /// and the gap under them step aside.
+    private func matchesRoom(_ pageHeight: CGFloat) -> (room: CGFloat, fills: Bool) {
+        let failedLine: CGFloat = loadFailed == nil ? 0 : 52
+        let under = pageHeight - Self.aboveSlot - failedLine
+        if under >= NewTaskMatchesSlot<EmptyView>.chrome + Theme.Control.height { return (under, false) }
+        return (pageHeight - 12 * 2 - failedLine, true)
+    }
+
+    private func keepFootInView(_ key: String, _ proxy: ScrollViewProxy) {
+        guard !key.isEmpty else { return }
+        // After this pass has laid the card out.
+        DispatchQueue.main.async { proxy.scrollTo(Self.footID, anchor: .bottom) }
     }
 
     /// The places used before; someone with none yet gets a few projects to start with.

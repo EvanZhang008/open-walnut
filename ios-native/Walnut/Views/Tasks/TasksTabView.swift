@@ -67,7 +67,9 @@ struct TasksTabView: View {
         // sessionless task from the calendar both open it, and its session lands on
         // the page.
         .onChange(of: router.draftSeed) { _, seed in
-            guard seed != nil else { return }
+            // The sheet went (Cancel, a swipe, a start): a task its matches asked to open no
+            // longer may switch the page or open a sheet when its lookup answers.
+            guard seed != nil else { router.draftEnded(); return }
             restored = true
             router.supersede()
             draftReturnTask?.cancel()
@@ -100,7 +102,9 @@ struct TasksTabView: View {
                     onSavedAsTodo: {
                         draftReturnsToBoard = true
                         router.draftSeed = nil
-                    }
+                    },
+                    onOpenTask: { openFromDraft($0) },
+                    onDropOpen: { router.draftEnded() }
                 ) { session in
                     draftReturnsToBoard = false
                     show(session)
@@ -231,6 +235,18 @@ struct TasksTabView: View {
             } else {
                 path.append(.session(session))
             }
+        }
+    }
+
+    /// A task the new-task sheet found (`NewTaskMatchesSlot`), routed as a board tap is: its
+    /// session on the page and the sheet gone, or, with no session, its page in the sheet's place.
+    /// His words stay in the draft (`ComposerDrafts`) for the next New task. A lookup still out
+    /// when the sheet goes or starts acts on nothing (`TaskSessionRouter.draftEnded`).
+    private func openFromDraft(_ task: WalnutTask) {
+        draftReturnsToBoard = false
+        router.open(task: task, tasks: tasks) { session in
+            show(session)
+            router.draftSeed = nil
         }
     }
 
