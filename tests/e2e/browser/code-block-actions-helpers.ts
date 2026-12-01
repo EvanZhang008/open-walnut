@@ -34,6 +34,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { installResizeLoopProbe, resizeLoopReport } from './resize-observer-culprits';
 
 export const SESSION_ID = 'pw-code-actions';
 const TASK_ID = 'pw-task-code-actions';
@@ -78,7 +79,8 @@ const LONG_CODE = Array.from({ length: 80 }, (_, i) => `export const step${i} = 
 const DIFF_CODE = ['--- a/run.ts', '+++ b/run.ts', '-export const run = (n: number) => n;', '+export const run = (n: number, opts: { retries: number; timeoutMs: number } = { retries: 3, timeoutMs: 600 }) => n;'].join('\n');
 const EARLIER = ['The full list of steps:', '', '```ts', LONG_CODE, '```', '', 'And the change to run:', '', '```diff', DIFF_CODE, '```', '', 'END-OF-LONG.'].join('\n');
 
-const history = [
+type Message = { role: string; text: string; timestamp: string };
+const HISTORY: Message[] = [
   { role: 'assistant', text: EARLIER, timestamp: '2025-12-31T23:59:00.000Z' },
   { role: 'user', text: 'How do I load the config and deploy? Mine does:\n\n```go\nfmt.Println(cfg)\n```', timestamp: '2026-01-01T00:00:00.000Z' },
   { role: 'assistant', text: REPLY, timestamp: '2026-01-01T00:00:01.000Z' },
@@ -93,7 +95,7 @@ async function expectWhyClearOfCode(frame: Locator) {
   expect(why).toBeLessThanOrEqual(line + 0.5);
 }
 
-async function installHarness(page: Page) {
+async function installHarness(page: Page, history: Message[]) {
   await page.addInitScript(() => {
     const w = window as any;
     // Clipboard stand-in: records what Copy wrote; `__clipboardFail` refuses.
@@ -177,9 +179,9 @@ async function installHarness(page: Page) {
   });
 }
 
-export async function openSession(page: Page, opts: { width?: number; height?: number; theme?: 'light' | 'dark' } = {}) {
+export async function openSession(page: Page, opts: { width?: number; height?: number; theme?: 'light' | 'dark'; history?: Message[] } = {}) {
   await page.setViewportSize({ width: opts.width ?? 1280, height: opts.height ?? 900 });
-  await installHarness(page);
+  await installHarness(page, opts.history ?? HISTORY);
   if (opts.theme) {
     await page.addInitScript((t) => { try { localStorage.setItem('open-walnut-theme', t); } catch { /* */ } }, opts.theme);
   }
@@ -584,6 +586,14 @@ export async function expectWrapKeepsPlace(page: Page) {
     before.setEnd(range.startContainer, range.startOffset);
     return before.toString().split('\n').length - 1;
   });
+  // The timeline keeps itself at the bottom while the reply settles: scroll
+  // only once it has stopped moving, or the scroll below is undone.
+  await expect.poll(() => first.evaluate(async (f) => {
+    const scroller = f.closest('.session-history') as HTMLElement;
+    const at = scroller.scrollTop;
+    for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
+    return scroller.scrollTop === at;
+  }), { timeout: 10_000 }).toBe(true);
   const stuck = await first.evaluate(async (f) => {
     const scroller = f.closest('.session-history') as HTMLElement;
     const glass = document.querySelector('.session-panel-header')?.getBoundingClientRect();
@@ -898,4 +908,47 @@ export async function expectDarkThemeReadable(page: Page, engine: string) {
   await openSession(page, { theme: 'dark' });
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('dark');
   await shot(page, 'framed-dark', engine);
+}
+
+const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((done) => {
+  const step = (left: number) => (left <= 0 ? done() : requestAnimationFrame(() => step(left - 1)));
+  step(n);
+}), n);
+
+/**
+ * No code-block observer resizes a box it was told about, or one outside them,
+ * in its own callback (the "ResizeObserver loop" error: 2026-11-30 on Home in
+ * the Mac app, "observers: div.md-code, pre"). Every way a block is measured:
+ * first sight (a reply's blocks, the person's bubble, a long folded block),
+ * a window made wider and narrower, Wrap on and off, and a block streaming in.
+ */
+export async function expectNoResizeLoop(page: Page) {
+  await installResizeLoopProbe(page);
+  // The person's bubble is as wide as what it holds: with only a short block in
+  // it, the header decides its width, and hiding Wrap (the code fits) narrows it.
+  const onlyCode: Message = { role: 'user', text: '```\nok\n```', timestamp: '2026-01-01T00:00:02.000Z' };
+  await openSession(page, { width: 900, history: [...HISTORY.slice(0, 2), onlyCode, HISTORY[2]] });
+  await frames(page, 4);
+  for (const width of [1400, 700, 1100, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    await frames(page, 4);
+  }
+  const wrap = block(page, 1).locator('[data-md-code-action="wrap"]');
+  await wrap.click();
+  await frames(page, 4);
+  await wrap.click();
+  await frames(page, 4);
+  // Long and wider than the column: when its fence closes it stays open (it was
+  // watched) and gets its sticky scrollbar, a box that makes the block taller.
+  const lines = Array.from({ length: 60 }, (_, i) => `run --step ${i} --target marina-${'x'.repeat(120 + i)}`).join('\n');
+  const text = 'Streaming:\n\n```bash\n' + lines + '\n```\n\nSTREAM-END.';
+  for (let i = 0; i < text.length; i += 80) await injectDelta(page, text.slice(i, i + 80));
+  await expect(page.locator('.session-history').getByText('STREAM-END.')).toBeVisible({ timeout: 15_000 });
+  await frames(page, 6);
+  await expect(page.locator('.session-history .md-code').last().locator('.md-code-rail')).toHaveCount(1);
+  const report = await resizeLoopReport(page);
+  console.log('[code-block] resize loop report', JSON.stringify(report));
+  const ours = report.culprits.filter((c) => [...c.told, ...c.changed].some((n) => n.startsWith('pre') || n.includes('md-code')));
+  expect(ours).toEqual([]);
+  expect(report.loops).toBe(0);
 }

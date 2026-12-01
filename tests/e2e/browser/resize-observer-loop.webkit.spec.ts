@@ -137,5 +137,5 @@ test('sending from Home\'s columns and opening Org\'s nodes resizes no box outsi
   await collect('Org reload')
 
   // The cause is asserted, not the browser's error: whether that fires depends on box depths.
-  expect(culprits, 'a ResizeObserver callback resized a box outside the ones it was told about: write it on the next frame, as useHeightVar.ts does').toEqual([])
+  expect(culprits, 'a ResizeObserver callback resized a box outside the ones it was told about, or one of them: write it on the next frame, as useHeightVar.ts does').toEqual([])
 })

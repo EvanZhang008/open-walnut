@@ -6,7 +6,7 @@
 import { devices, test, expect } from '@playwright/test';
 import {
   expectCopyFallbackSelects, expectCopyWorks, expectDarkThemeReadable, expectFramedAndColored,
-  expectHeaderStaysInBlock, expectLongBlockFolds, expectSelectionSkipsHeader, expectStreamingBlock, expectWrapKeepsPlace, expectWrapToggles,
+  expectHeaderStaysInBlock, expectLongBlockFolds, expectNoResizeLoop, expectSelectionSkipsHeader, expectStreamingBlock, expectWrapKeepsPlace, expectWrapToggles,
 } from './code-block-actions-helpers';
 
 // The Chromium project's launch args (--mute-audio) stop WebKit from starting on
@@ -24,3 +24,4 @@ test('Wrap from a header stuck mid-block keeps the line under it', async ({ page
 test('a sticky header never leaves its block', async ({ page }) => { await expectHeaderStaysInBlock(page); });
 test('a long finished block opens folded and unfolds for good', async ({ page }) => { await expectLongBlockFolds(page); });
 test('dark theme', async ({ page }) => { await expectDarkThemeReadable(page, 'webkit'); });
+test('measuring a block never resizes a box inside its own observer callback', async ({ page }) => { await expectNoResizeLoop(page); });

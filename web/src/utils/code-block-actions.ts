@@ -248,8 +248,16 @@ function describeCopy(frame: Element): void {
 }
 
 /** Give each block among `nodes` (and inside them) its own Wrap state, and
- *  have it measured. */
+ *  have it measured.
+ *
+ *  A new block is measured here, as it arrives (the mutation observer runs
+ *  before the page's next layout and paint), so it never shows a Wrap it then
+ *  hides. Never from the size observer's first report: what the measure writes
+ *  can resize the block itself (hiding Wrap narrows the person's bubble when
+ *  the header is its widest part), a size that observer would have to report
+ *  again in the same frame, the "ResizeObserver loop" error (2026-11-30). */
 function adoptBlocks(nodes: Iterable<Node>): void {
+  const fresh: Element[] = [];
   for (const n of nodes) {
     if (!(n instanceof Element)) continue;
     const frames = n.matches('.md-code') ? [n] : n.querySelectorAll(`.md-code[${KEY_ATTR}]`);
@@ -262,11 +270,16 @@ function adoptBlocks(nodes: Iterable<Node>): void {
         if (f.hasAttribute(COLLAPSED_ATTR) !== folded) f.toggleAttribute(COLLAPSED_ATTR, folded);
       }
       describeCopy(f);
-      fitObserver?.observe(f);
       const pre = f.querySelector(':scope > pre');
+      // Added and removed again in the same batch: nothing to measure.
+      // Added and removed again in the same batch: nothing to measure.
+      if (pre && !basePad.has(pre) && f.isConnected) fresh.push(f);
+      fitObserver?.observe(f);
       if (pre) fitObserver?.observe(pre, { box: 'border-box' });
     }
   }
+  // One layout for the whole batch.
+  if (fresh.length > 0) markFits(fresh);
 }
 
 /** The code as shown: no trailing newline, so a pasted shell command waits
@@ -522,7 +535,6 @@ function caretAt(x: number, y: number): Caret | null {
 /** Install the listener; returns its remover. */
 export function installCodeBlockActions(): () => void {
   loadWrapped();
-  // Runs after layout and before paint: a block never shows a Wrap it then hides.
   fitObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver((entries) => {
       for (const e of entries) {
@@ -531,14 +543,11 @@ export function installCodeBlockActions(): () => void {
         } else if (e.target.tagName === 'PRE') {
           const frame = e.target.parentElement;
           if (frame) keepFrameAroundCode(frame, e.target);
-        } else if (!basePad.has(e.target.querySelector('pre') as HTMLElement)) {
-          // First sight, before its first paint: a block never shows a Wrap
-          // it then hides.
-          markFit(e.target);
         } else {
-          // A resize. What markFit writes can move the scrollbar track and so
-          // the block's own height, which this observer would have to report
-          // again in this same frame (the "loop" error): next frame instead.
+          // A resize (a block's first measure is adoptBlocks'). What markFit
+          // writes can move the scrollbar track and so the block's own size,
+          // which this observer would have to report again in this same frame
+          // (the "loop" error): next frame instead. Nothing here writes.
           if (refits.size === 0) requestAnimationFrame(() => {
             const live = [...refits].filter((f) => f.isConnected);
             refits.clear();
@@ -629,7 +638,9 @@ export function installCodeBlockActions(): () => void {
     head.addEventListener('lostpointercapture', up);
   };
   const observer = new MutationObserver((records) => {
-    for (const r of records) if (r.addedNodes.length > 0) adoptBlocks(r.addedNodes);
+    const added: Node[] = [];
+    for (const r of records) for (const n of r.addedNodes) added.push(n);
+    if (added.length > 0) adoptBlocks(added);
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('click', onClick, true);

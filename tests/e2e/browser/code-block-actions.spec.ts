@@ -6,7 +6,7 @@
 import { test } from '@playwright/test';
 import {
   expectCopyFallbackSelects, expectCopyWorks, expectDarkThemeReadable, expectFramedAndColored,
-  expectHeaderStaysInBlock, expectLongBlockFolds, expectSelectionSkipsHeader, expectStreamingBlock, expectWrapKeepsPlace, expectWrapToggles,
+  expectHeaderStaysInBlock, expectLongBlockFolds, expectNoResizeLoop, expectSelectionSkipsHeader, expectStreamingBlock, expectWrapKeepsPlace, expectWrapToggles,
 } from './code-block-actions-helpers';
 
 test('each fence is framed with its language and colored', async ({ page }) => { await expectFramedAndColored(page, 'chromium'); });
@@ -19,3 +19,4 @@ test('Wrap from a header stuck mid-block keeps the line under it', async ({ page
 test('a sticky header never leaves its block', async ({ page }) => { await expectHeaderStaysInBlock(page); });
 test('a long finished block opens folded and unfolds for good', async ({ page }) => { await expectLongBlockFolds(page); });
 test('dark theme', async ({ page }) => { await expectDarkThemeReadable(page, 'chromium'); });
+test('measuring a block never resizes a box inside its own observer callback', async ({ page }) => { await expectNoResizeLoop(page); });
