@@ -109,6 +109,7 @@ const EXECUTE_OP_CALLERS: Record<string, 'callId' | string> = {
   'src/commands/tools.ts': 'callId',
   'src/commands/mcp-client.ts': 'callId',
   'src/mcp/tools.ts': 'callId',
+  'src/ops/restart-ride.ts': 'defines executeOpRidingRestart, which passes its caller\'s options (and call id) on unchanged',
   'src/core/offline-handover.ts': 'callId',
   'src/core/offline-merge/apply-v2.ts': 'callId',
   'src/commands/guide.ts': 'reads the manual (skill_read)',
@@ -129,7 +130,7 @@ describe('every executeOp caller is classified', () => {
     for (const file of SRC) {
       if (file === path.join('src', 'ops', 'executor.ts')) continue
       const text = read(file)
-      const calls = [...text.matchAll(/\bexecuteOp\(/g)]
+      const calls = [...text.matchAll(/\bexecuteOp(?:RidingRestart)?\(/g)]
       if (!calls.length) continue
       found.set(file, calls.length)
       if (EXECUTE_OP_CALLERS[file] !== 'callId') continue

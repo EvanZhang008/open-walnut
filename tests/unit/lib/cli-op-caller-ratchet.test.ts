@@ -1,5 +1,5 @@
 /**
- * Every executeOp call in src/commands names its caller through cliOpCaller.
+ * Every executeOp call in src/commands (executeOpRidingRestart too) names its caller through cliOpCaller.
  *
  * The executor no longer reads WALNUT_SESSION_ID from its own env (an HTTP plugin call must
  * never inherit the server's session), so a CLI call that names no caller reads as an
@@ -36,7 +36,7 @@ function sourceFiles(dir: string): string[] {
 /** The argument text of each `executeOp(...)` call, by paren balance. */
 function executeOpCalls(src: string): string[] {
   const out: string[] = []
-  const re = /\bexecuteOp\s*\(/g
+  const re = /\bexecuteOp(?:RidingRestart)?\s*\(/g
   for (let m = re.exec(src); m; m = re.exec(src)) {
     let depth = 1
     let i = m.index + m[0].length

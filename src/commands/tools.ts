@@ -432,7 +432,9 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // control: an agent that sets WALNUT_CHECK_TOKEN and clears WALNUT_SESSION_ID in its own shell
     // only reads its own call plain, data it could read anyway.
     const answerReader = !process.env.WALNUT_SESSION_ID?.trim() && process.env.WALNUT_CHECK_TOKEN?.trim() ? 'program' as const : undefined
-    let r = await executeOp(name, parsed, { origin: LOCAL_ORIGIN, callId, forAgent, ...(answerReader ? { answerReader } : {}), ...caller })
+    // A read the server's own restart cut short goes again to the next server (ops/restart-ride.ts).
+    const { executeOpRidingRestart } = await import('../ops/restart-ride.js')
+    let r = await executeOpRidingRestart(name, parsed, { origin: LOCAL_ORIGIN, callId, forAgent, ...(answerReader ? { answerReader } : {}), ...caller })
     // A server older than the run id refused it before anything ran: the same call without it.
     if (!r.ok && runId && refusedRunId(name, r.message)) {
       dropRunId(name, parsed)

@@ -16,7 +16,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { getOp, getOpOwner, listOps, opNames, executeOp, resolveApiBase } from '../ops/index.js'
+import { getOp, getOpOwner, listOps, opNames, resolveApiBase } from '../ops/index.js'
+import { executeOpRidingRestart } from '../ops/restart-ride.js'
 import { opInputJsonSchema } from '../ops/registry.js'
 import { callerInputShape } from '../ops/count-cap.js'
 import { groupOfOp, listedForRole, summarizeGroups, type ListingRole } from '../ops/op-groups.js'
@@ -132,7 +133,8 @@ async function runWithCallId(name: string, given: Record<string, unknown>, base:
   const args = { ...given }
   const { callId, bad } = callIdFor(args)
   if (bad) return fail(bad)
-  const r = await executeOp(name, args, { apiBase: base, origin: LOCAL_ORIGIN, callId, callerSid: process.env.WALNUT_SESSION_ID?.trim(), forAgent: 'mcp' })
+  // A read the server's own restart cut short goes again to the next server (ops/restart-ride.ts).
+  const r = await executeOpRidingRestart(name, args, { apiBase: base, origin: LOCAL_ORIGIN, callId, callerSid: process.env.WALNUT_SESSION_ID?.trim(), forAgent: 'mcp' })
   if (r.ok) {
     // A call a server answered tells what the session kept of calls no Walnut answered; never waited
     // on, so the report never holds the answer of this long-lived server (the mount of Main, the VPs

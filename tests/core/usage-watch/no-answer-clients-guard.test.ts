@@ -33,11 +33,11 @@ function filesUnder(dir: string): string[] {
  */
 function clientFiles(): string[] {
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf-8')
-  const http = [...filesUnder('src/commands'), ...filesUnder('src/mcp')].filter((f) => /\bexecuteOp\(/.test(read(f)))
+  const http = [...filesUnder('src/commands'), ...filesUnder('src/mcp')].filter((f) => /\bexecuteOp(?:RidingRestart)?\(/.test(read(f)))
   const gateway = filesUnder('src/providers').filter((f) => /\bclient: '(?:cli|mcp)'/.test(read(f)))
   const anywhere = filesUnder('src').filter((f) => {
     const src = read(f)
-    return /\btoolsCallLine(?:Within)?\(|request\('tools\.call'/.test(src) || (/\bexecuteOp\(/.test(src) && /\bforAgent\b/.test(src))
+    return /\btoolsCallLine(?:Within)?\(|request\('tools\.call'/.test(src) || (/\bexecuteOp(?:RidingRestart)?\(/.test(src) && /\bforAgent\b/.test(src))
   })
   return [...new Set([...http, ...gateway, ...anywhere])].sort()
 }

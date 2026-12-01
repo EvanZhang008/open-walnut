@@ -56,7 +56,9 @@ export async function runMcpClient(argv: string[], options: { apiUrl?: string } 
     toolArgs = args.args
   }
 
-  const { executeOp } = await import('../ops/index.js')
+  await import('../ops/index.js')
+  // A read the server's own restart cut short goes again to the next server (ops/restart-ride.ts).
+  const { executeOpRidingRestart } = await import('../ops/restart-ride.js')
   const { LOCAL_ORIGIN } = await import('../lib/caller-origin.js')
   // Each call's id (src/lib/op-call-id.ts): a lost answer says how to read it, never a bare timeout.
   const { lostCallLines, newCallId } = await import('../lib/op-call-id.js')
@@ -66,7 +68,7 @@ export async function runMcpClient(argv: string[], options: { apiUrl?: string } 
   const caller = cliOpCaller()
   const run = async (name: string, args: Record<string, unknown>) => {
     const callId = newCallId()
-    const r = await executeOp(name, args, {
+    const r = await executeOpRidingRestart(name, args, {
       origin: LOCAL_ORIGIN, ...caller, callId, ...(options.apiUrl ? { apiBase: options.apiUrl } : {}),
     })
     if (!r.ok && r.lost) console.error(lostCallLines(name, args, callId).join('\n'))
