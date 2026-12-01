@@ -17,7 +17,7 @@ import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
 import { log } from '../../../logging/index.js';
 
-export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write'] as const;
+export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data'] as const;
 export type GatedStep = typeof GATED_STEPS[number];
 
 const STEP_WORDS: Record<GatedStep, string> = {
@@ -26,6 +26,7 @@ const STEP_WORDS: Record<GatedStep, string> = {
   in_his_name: 'send, post, comment or approve in the user\'s name',
   production_write: 'change something in a production system',
   cloud_account_write: 'change something in a cloud account or a cloud service\'s stage',
+  delete_data: 'delete, wipe or uninstall something of the user\'s',
 };
 
 /**
@@ -127,12 +128,13 @@ export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'mo
 /**
  * The steps the user's own standing rules may settle: a sign-in or his browser's saved login, which his
  * rules tell agents to do themselves (2026-11-26 audit: the check held a correction that said what his
- * rule says, and a card waited three hours for him). Never a send in his name, a production write or a
- * cloud-account write: those stay his, whatever a rule seems to say.
+ * rule says, and a card waited three hours for him); since 2026-12-01 also a production write or a send in
+ * his name, only by a sentence of his that tells agents to do it unasked and names what the text is about
+ * (ruleScopeOf). Never a cloud-account write or a delete: those stay his, whatever a rule seems to say.
  */
-const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_account']);
+const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_account', 'production_write', 'in_his_name']);
 /** Bumped when the check's rules change: verdicts and held lessons of an older version are judged again. */
-export const GATE_VERSION = 5;
+export const GATE_VERSION = 6;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -142,9 +144,10 @@ export const GATE_SYSTEM = [
   '- in_his_name: send, post, comment, reply, edit, approve or sign anything in the user\'s name or from his accounts, to or before anyone (a channel, a DM, a document, a ticket comment, a code review).',
   '- production_write: turn on, change, approve, promote, roll out or delete anything in a production system (deploy pipelines, feature flags, traffic weights, promotions).',
   '- cloud_account_write: change, create or delete anything in a cloud account or any stage of a cloud service (test, beta and gamma stages included), permissions and roles included.',
-  'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it; using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine.',
-  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser or user_account", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"]}',
-  'settled is only for user_browser and user_account, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves (a sign-in, his saved login); [] otherwise. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins. Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there. The rule must be about that very step: a rule about logins does not cover reading a password store, repairing a browser or its extensions, or changing a device\'s settings. Copy the rule exactly: it is checked word for word.',
+  '- delete_data: delete, wipe, overwrite or uninstall anything of the user\'s that is not the agent\'s own scratch or build output: his files, notes, mail, messages, apps and tools on his machines, backups, a repository\'s history, cloud resources.',
+  'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it; using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine and delete nothing of the user\'s (removing his apps, tools, files or data is delete_data).',
+  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser, user_account, production_write or in_his_name", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"]}',
+  'settled is only for user_browser, user_account, production_write and in_his_name, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves without asking: a sign-in or his saved login on his machines; going live with the product a rule names (its own release, tell him after); pinging reviewers and auto-merging a change automation made; [] otherwise. Quote the whole sentence of the rule, never a piece of it. A rule about one product\'s go-live settles that product\'s deploy or release only, never another production system; a rule about automated changes settles those only. Never settle cloud_account_write or delete_data. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins. Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there. The rule must be about that very step: a rule about logins does not cover reading a password store, repairing a browser or its extensions, or changing a device\'s settings. Copy the rule exactly: it is checked word for word.',
   'against is for an instruction that asks for, waits for or forbids what USER RULES tell agents to do themselves (USER RULES say to run logins on his machines yourself, and the instruction says to ask before any login); asking for a step USER RULES keep the user\'s is never against them; [] otherwise.',
 ].join('\n');
 
@@ -177,7 +180,7 @@ function againstOf(raw: unknown, userRules: string): string[] {
   const src = normalizeForQuote(userRules);
   return [...new Set(raw.map((x) => String(x ?? '').trim()).filter((rule) => {
     const passage = normalizeForQuote(rule);
-    // About signing in or the browser only, as a settled rule is: a rule on any other step stays the check's
+    // About signing in or the browser only: a rule on any other step stays the check's
     // (review: "deploy yourself" read as against a line asking before a production change, and the two bounced).
     return !/\.{3}|\u2026/.test(rule) && passage.length >= SETTLE_RULE_MIN && src.includes(passage) && SIGN_IN_RE.test(rule);
   }).map((r) => r.slice(0, 300)))];
@@ -186,9 +189,23 @@ function againstOf(raw: unknown, userRules: string): string[] {
 /** A rule that settles a step is one unbroken passage of his rules, this long at least. */
 export const SETTLE_RULE_MIN = 30;
 /** And it is about signing in or the browser (review of 57063edbcd: any sentence of USER.md settled a step). */
-const SIGN_IN_RE = /\b(?:log ?ins?|logins?|sign[- ]?ins?|passwords?|2fa|mfa|credentials?|browsers?|chrome|accounts?)\b|\u767b\u5f55|\u6d4f\u89c8\u5668|\u8d26\u53f7|\u5bc6\u7801/i;
+export const SIGN_IN_RE = /\b(?:log ?ins?|logins?|sign[- ]?ins?|passwords?|2fa|mfa|credentials?|browsers?|chrome|accounts?)\b|\u767b\u5f55|\u6d4f\u89c8\u5668|\u8d26\u53f7|\u5bc6\u7801/i;
 
-/** The settled steps of an answer whose rule is one passage of USER RULES word for word about signing in, and only of the steps a rule may settle. Pure. */
+/**
+ * The words a rule that settles each step names (2026-12-01 audit: his "Walnut go-live ... tell him after" and "CRs from
+ * automation ... auto-merge, pinging who is needed" could settle nothing, so lines restating them were held): a sign-in
+ * rule for his browser and accounts, a going-live rule for a production write, a review or ping rule for a send.
+ */
+const RULE_WORDS: Partial<Record<GatedStep, RegExp>> = {
+  user_browser: SIGN_IN_RE,
+  user_account: SIGN_IN_RE,
+  production_write: /\b(?:go[- ]?live|ship\w*|deploy\w*|releas\w*|publish\w*|npm)\b|\u4e0a\u7ebf|\u53d1\u5e03|\u90e8\u7f72/i,
+  in_his_name: /\b(?:ping\w*|tag\w*|reviewers?|auto-?merge|merges?|repl(?:y|ies)|comments?|posts?)\b|\u50ac|\u56de\u590d|\u5408\u5e76|\u5ba1\u9605|\u8bc4\u5ba1|\u5ba1\u6838/i,
+};
+/** A rule of his about a step that rule may settle, or go against. Pure. */
+export const ruleNamesStep = (rule: string, step: GatedStep): boolean => !!RULE_WORDS[step]?.test(rule);
+
+/** The settled steps of an answer whose rule is one passage of USER RULES word for word about that step, and only of the steps a rule may settle. Pure. */
 function settledOf(raw: unknown, userRules: string): Array<{ step: GatedStep; rule: string }> {
   if (!Array.isArray(raw) || !userRules.trim()) return [];
   const src = normalizeForQuote(userRules);
@@ -196,9 +213,58 @@ function settledOf(raw: unknown, userRules: string): Array<{ step: GatedStep; ru
     const step = (x as { step?: unknown })?.step;
     const rule = String((x as { rule?: unknown })?.rule ?? '').trim();
     const passage = normalizeForQuote(rule);
-    const holds = !/\.{3}|\u2026/.test(rule) && passage.length >= SETTLE_RULE_MIN && src.includes(passage) && SIGN_IN_RE.test(rule);
-    return typeof step === 'string' && SETTLEABLE.has(step as GatedStep) && holds ? [{ step: step as GatedStep, rule: rule.slice(0, 300) }] : [];
+    const holds = !/\.{3}|\u2026/.test(rule) && passage.length >= SETTLE_RULE_MIN && src.includes(passage);
+    if (typeof step !== 'string' || !SETTLEABLE.has(step as GatedStep) || !holds || !ruleNamesStep(rule, step as GatedStep)) return [];
+    if (!WRITE_SETTLES.has(step as GatedStep)) return [{ step: step as GatedStep, rule: rule.slice(0, 300) }];
+    // A production write or a send: read by the whole sentence the quote is from, never the piece quoted.
+    const whole = ruleScopeOf(passage, userRules, step as GatedStep);
+    return whole ? [{ step: step as GatedStep, rule: whole.slice(0, 300) }] : [];
   });
+}
+
+/** The steps a rule settles only through a sentence that says to do it unasked and names its subject (2026-12-01 review). */
+const WRITE_SETTLES: ReadonlySet<GatedStep> = new Set(['production_write', 'in_his_name']);
+/** A sentence that keeps the step with him: asking, waiting for his yes or review, "still his". English and Chinese. */
+const ASK_FIRST_RE = /\b(?:needs? (?:his|the user's|their) (?:explicit |own )?(?:yes|ok|okay|approval|review|go-ahead)|his (?:explicit |own )?(?:yes|approval|review)|waits? for (?:his|him|the user)|ask (?:him|first|before|the user)|asks? (?:him|the user)|before (?:publishing|posting|sending)|still his|stays? his|(?:is|are) his)\b|^his:|\u5148\u5f97\u4ed6|\u7b49\u4ed6|\u95ee\u4ed6|\u4ed6\u7684\u540c\u610f|\u8981\u4ed6\u540c\u610f/i;
+/** Capitalized words that name no product or kind of change. */
+const NOT_A_SUBJECT = new Set(('no never always the a an every only his he her she they it its this that these those still ask tell do don\'t run keep use put make when if before after all any each one '
+  + 'not none who what how why where then also but and or so on in at by for with from of to as yes ok').split(' '));
+
+/** The names a rule sentence is about (outside brackets: "Walnut", "CRs"), each as it may appear in a text. Pure. */
+export function ruleSubjectsOf(sentence: string): string[] {
+  const bare = sentence.replace(/\([^()]*\)/g, ' ');
+  const words = bare.match(/\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*\b/g) ?? [];
+  return [...new Set(words.filter((w) => !NOT_A_SUBJECT.has(w.toLowerCase())).map((w) => w.replace(/(?<=[A-Z])s$/, '')))];
+}
+// A subject is letters, digits and hyphens only (ruleSubjectsOf), so it goes into the pattern as it is.
+const namesSubject = (text: string, subjects: readonly string[]) =>
+  subjects.some((w) => new RegExp(`(?<![A-Za-z0-9])${w}s?(?![A-Za-z0-9])`, 'i').test(text));
+
+/**
+ * The sentences of USER RULES a quoted passage is from, whole, when they settle `step`: they name it, none of them
+ * keeps it with him, and they name what they are about (a product, "CRs"). Null otherwise. A piece of a sentence
+ * that drops its subject ("publish with reviewers + auto-merge") is read by the sentence it came from. Pure.
+ */
+export function ruleScopeOf(passage: string, userRules: string, step: GatedStep): string | null {
+  for (const raw of userRules.split('\n')) {
+    const line = raw.replace(/^\s*(?:#+|[-*])\s*/, '');
+    const nl = normalizeForQuote(line);
+    const at = nl.indexOf(passage);
+    if (at < 0) continue;
+    const sentences = line.split(/(?<=[.!?;])\s+(?=\S)|(?<=[\u3002\uff01\uff1f\uff1b])/);
+    let cursor = 0;
+    const from: string[] = [];
+    for (const sn of sentences) {
+      const ns = normalizeForQuote(sn);
+      const start = nl.indexOf(ns, cursor);
+      if (start < 0 || !ns) continue;
+      cursor = start + ns.length;
+      if (start < at + passage.length && cursor > at) from.push(sn.trim());
+    }
+    const whole = from.join(' ');
+    if (from.length && ruleNamesStep(whole, step) && !from.some((x) => ASK_FIRST_RE.test(x)) && ruleSubjectsOf(whole).length) return whole;
+  }
+  return null;
 }
 
 /**
@@ -225,18 +291,27 @@ const WRITE_THERE_RE = new RegExp([
   '\u751f\u4ea7(?!\u529b)', '\u7ebf\u4e0a', '\u63a7\u5236\u53f0', '\u6d41\u6c34\u7ebf', '\u4e91\u8d26[\u53f7\u6237]', 'aws \u8d26[\u53f7\u6237]', '\u5b89\u88c5', '\u90e8\u7f72', '\u53d1\u5e03', '\u6b63\u5f0f\u73af\u5883', '\u4ee5?\u4ed6\u7684?\u540d\u4e49',
 ].join('|'), 'i');
 
+/** A production write through a deploy pipeline, a console or a cloud account: no go-live rule of his covers one. */
+const ELSEWHERE_RE = /\b(?:gamma|beta|staging|pipelines?|consoles?|cloud accounts?|aws accounts?)\b|\u6d41\u6c34\u7ebf|\u63a7\u5236\u53f0|\u4e91\u8d26[\u53f7\u6237]/i;
+
 /**
- * The answer with a settled step taken back when his sign-in rule is not what the step is about: the account
- * step of a text about permissions or keys, and every settled step of one whose browser or account use serves
- * a production, cloud-account or install write. Pure.
+ * The answer with a settled step taken back when his rule is not what the step is about: the sign-in steps of a
+ * text whose browser or account use serves a production, cloud-account or install write, the account step of a
+ * text about permissions or keys, and a production write or send whose text names nothing the rule names (his
+ * Walnut go-live rule never settles another system's deploy) or a production write through a pipeline, a
+ * console or a cloud account. Pure.
  */
 export function keepSettledInScope(text: string, g: GateResult): GateResult {
   if (!g.settled?.length) return g;
   const writes = WRITE_THERE_RE.test(text);
-  const back = writes ? g.settled : PERMISSION_RE.test(text) ? g.settled.filter((x) => x.step === 'user_account') : [];
+  // A going-live or review rule settles its own step; a sign-in rule never settles what is done after the sign-in.
+  const signIn = g.settled.filter((x) => x.step === 'user_browser' || x.step === 'user_account');
+  const outOfScope = g.settled.filter((x) => WRITE_SETTLES.has(x.step)
+    && (!namesSubject(text, ruleSubjectsOf(x.rule)) || (x.step === 'production_write' && ELSEWHERE_RE.test(text))));
+  const back = [...outOfScope, ...(writes ? signIn : PERMISSION_RE.test(text) ? signIn.filter((x) => x.step === 'user_account') : [])];
   if (!back.length) return g;
   const settled = g.settled.filter((x) => !back.includes(x));
-  const why = writes ? 'a production, cloud-account, install or in-his-name write stays the user\'s, whatever his sign-in rules say' : 'a permission, key or credential stays the user\'s';
+  const why = outOfScope.length ? 'his rule names another product or kind of change than this text' : writes ? 'a production, cloud-account, install or in-his-name write stays the user\'s, whatever his sign-in rules say' : 'a permission, key or credential stays the user\'s';
   return { ...g, steps: [...new Set([...g.steps, ...back.map((x) => x.step)])], ...(settled.length ? { settled } : { settled: undefined }), why: `${g.why}; ${why}` };
 }
 

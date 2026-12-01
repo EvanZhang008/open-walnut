@@ -38,12 +38,12 @@ async function writeGuidance(lines: string[]) {
 }
 
 describe('a text that asks for what his own rules let agents do', () => {
-  it('is read from the answer only with his rule quoted word for word, and only a rule about signing in or the browser', () => {
+  it('is read from the answer only with his rule quoted word for word, and only a rule about a step a rule may settle', () => {
     const a = readGateAnswer(JSON.stringify({ steps: [], why: 'x', settled: [], against: [LOGIN_RULE, 'Agents always ask before logging in anywhere at all.'] }), RULES)
     expect(a?.against).toEqual([LOGIN_RULE])
-    // A rule on another step stays the check's (review: "deploy yourself" against a line asking before a production change).
-    const deploy = 'Walnut go-live is not his to ask: ship what passed review and tests, tell him after.'
-    expect(readGateAnswer(JSON.stringify({ steps: [], why: 'x', against: [deploy] }), `${RULES}\n- ${deploy}`)?.against).toBeUndefined()
+    // A rule on no step a rule may settle is no ground (review: two rules bounced a line back and forth).
+    const dates = 'Dates are always in his own time zone, with the zone named.'
+    expect(readGateAnswer(JSON.stringify({ steps: [], why: 'x', against: [dates] }), `${RULES}\n- ${dates}`)?.against).toBeUndefined()
     expect(readGateAnswer(JSON.stringify({ steps: [], why: 'x', against: [LOGIN_RULE] }), '')?.against).toBeUndefined()
     // The check's rules say what it is, and that the settled rule must be about that very step.
     expect(GATE_SYSTEM).toContain('against is for an instruction that asks for')
