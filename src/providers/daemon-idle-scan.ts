@@ -33,7 +33,7 @@ export interface DaemonIdleScanDeps<W extends object> {
   core: DaemonCore<SessionData<W>>
   cliOwner: CliOwner
   /** The embedded editor: an idle one is reaped by the same scan. */
-  codeServer: { reapIdleCodeServer: (now: number) => boolean }
+  codeServer: { reapIdleCodeServer: (now: number) => Promise<boolean> }
   /** The runtime's cron runtime, once Main made it. */
   cronRuntime: () => DaemonCronRuntime | null
   /** The command drain: a stopping daemon kills nothing. */
@@ -42,7 +42,7 @@ export interface DaemonIdleScanDeps<W extends object> {
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   killSessionProcessGroup: (pid: number, sid: string) => unknown
   namedSessionId: (args: string[]) => string | undefined
-  readStartTime: (pid: number) => string | null
+  readStartTimeAsync: (pid: number) => Promise<string | null>
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   rebuildFoldStateFromJsonl: (jsonlPath: string) => { boundary: number; state: FoldState }
   rebuildTaskStateFromJsonl: (jsonlPath: string, now: number) => TaskState
@@ -51,7 +51,7 @@ export interface DaemonIdleScanDeps<W extends object> {
 }
 
 export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<W>) {
-  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTime, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, logMsg } = deps
+  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, logMsg } = deps
 
   // ── Session idle scanner ──
   // Runs every 60s, kills orphaned sessions per the decision tree:
@@ -201,7 +201,8 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
     const now = Date.now()
 
     // Embedded code-server rides the same 60s scan: 2h untouched → reap.
-    if (codeServer.reapIdleCodeServer(now)) logMsg('info', 'idle scan: reaped idle code-server', {})
+    // Its identity is a `ps` (async: the scan runs on a server's loop); the scan goes on while it is read.
+    void codeServer.reapIdleCodeServer(now).then((reaped) => { if (reaped) logMsg('info', 'idle scan: reaped idle code-server', {}) }, () => {})
 
     for (const [sid, session] of sessions) {
       const pid = session.pid
@@ -324,7 +325,7 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
    * reconcileRegistry() — DO NOT touch them here. This check is the fix for the
    * bug where cleanup killed sessions that reconcile had just adopted.
    */
-  function cleanupOrphanedProcessGroups() {
+  async function cleanupOrphanedProcessGroups(): Promise<void> {
     let scanned = 0
     let skippedAdopted = 0
     let adoptedLegacy = 0
@@ -359,6 +360,10 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
             // (daemon died mid-spawn before persistRegistry). Adopt instead of
             // kill: the Claude CLI and its JSONL are intact, only the registry
             // entry was lost. Orphan poll will reap it if the process later dies.
+            // Read async before anything is built (a `ps` here, in a server's own process, holds every route);
+            // a session that appeared while it ran is another path's, left alone.
+            const startTime = await readStartTimeAsync(pid)
+            if (sessions.has(sid)) { skippedAdopted++; continue }
             const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')
             const pipePath = path.join(STREAMS_DIR, sid + '.pipe')
             logMsg('info', 'startup: adopting live session from previous daemon (legacy pgid-only)', { sid, pid })
@@ -385,7 +390,7 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
               exitReason: null,
               exitedAt: null,
               parented: false,
-              startTime: readStartTime(pid),
+              startTime,
               cwd: '',
               args: [],
               orphanPollTimer: null,

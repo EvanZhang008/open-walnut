@@ -74,6 +74,9 @@ function makeEntry(overrides: Partial<RegistryEntry> = {}): RegistryEntry {
   }
 }
 
+/** Lets promise chains (the async start-time reads) settle: one macrotask drains them. */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
 interface Harness {
   deps: DaemonCoreDeps<TestSession>
   sessions: Map<string, TestSession>
@@ -97,7 +100,7 @@ interface Harness {
   timeouts: Array<() => void>
   writes: Array<{ path: string; body: string }>
   setBootId: (id: string | undefined) => void
-  runTimeouts: () => void
+  runTimeouts: () => Promise<void>
 }
 
 function makeHarness(initialBootId?: string): Harness {
@@ -208,7 +211,8 @@ function makeHarness(initialBootId?: string): Harness {
     timeouts,
     writes,
     setBootId: (id) => { bootId = id },
-    runTimeouts: () => { for (const cb of [...timeouts]) cb() },
+    // A fired timer's async identity read settles before the caller looks.
+    runTimeouts: async () => { for (const cb of [...timeouts]) cb(); await settle() },
   }
 }
 
@@ -222,13 +226,13 @@ beforeEach(() => { h = makeHarness(BOOT) })
 // ════════════════════════════════════════════════════════════════════
 
 describe('reconcileRegistry boot fence', () => {
-  it('a record from a previous boot is neither probed, adopted, nor signalled', () => {
+  it('a record from a previous boot is neither probed, adopted, nor signalled', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-old'] = makeEntry({ pid: 5000, bootId: 'boot-previous' })
     h.pidAlive.add(5000)
     h.pidStartTime.set(5000, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     const sess = h.sessions.get('sid-old')!
     expect(sess.state).toBe('dead')
@@ -236,78 +240,78 @@ describe('reconcileRegistry boot fence', () => {
     // Fence runs BEFORE the liveness probe: the pid is never touched at all.
     expect(h.killCalls).toEqual([])
     expect(h.groupCalls).toEqual([])
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
     // Not adopted: no running broadcast, no orphan poll.
     expect(h.broadcasts.filter((b) => b.state === 'running')).toEqual([])
     expect(h.intervals).toHaveLength(0)
   })
 
-  it('a record with no bootId is identity-unknown in service mode (not assumed current)', () => {
+  it('a record with no bootId is identity-unknown in service mode (not assumed current)', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-legacy'] = makeEntry({ pid: 5100 })
     h.pidAlive.add(5100)
     h.pidStartTime.set(5100, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-legacy')!.exitReason).toBe('reconcile-identity-unknown')
     expect(h.killCalls).toEqual([])
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
     expect(h.broadcasts.filter((b) => b.state === 'running')).toEqual([])
   })
 
-  it('same boot but a recycled pid is reaped without any group signal', () => {
+  it('same boot but a recycled pid is reaped without any group signal', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-recycled'] = makeEntry({ pid: 5200, startTime: '900', bootId: BOOT })
     h.pidAlive.add(5200)
     h.pidStartTime.set(5200, '7777')   // kernel handed the pid to somebody else
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-recycled')!.exitReason).toBe('reconcile-pid-recycled')
     // Probed (sig 0) but never signalled.
     expect(h.killCalls).toEqual([{ pid: 5200, sig: 0 }])
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
     expect(h.broadcasts.filter((b) => b.state === 'running')).toEqual([])
   })
 
-  it('same boot but an unreadable start time refuses to adopt the live pid', () => {
+  it('same boot but an unreadable start time refuses to adopt the live pid', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-unknown'] = makeEntry({ pid: 5300, startTime: '900', bootId: BOOT })
     h.pidAlive.add(5300)
     // no pidStartTime entry ⇒ readStartTimeFn returns null
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-unknown')!.exitReason).toBe('reconcile-identity-unknown')
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
     expect(h.intervals).toHaveLength(0)
   })
 
-  it('same boot with a missing recorded start time is also identity-unknown', () => {
+  it('same boot with a missing recorded start time is also identity-unknown', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-nostart'] = makeEntry({ pid: 5400, startTime: null, bootId: BOOT })
     h.pidAlive.add(5400)
     h.pidStartTime.set(5400, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-nostart')!.exitReason).toBe('reconcile-identity-unknown')
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
   })
 
-  it('same boot with a proven identity is adopted and polled', () => {
+  it('same boot with a proven identity is adopted and polled', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-live'] = makeEntry({ pid: 5500, startTime: '900', bootId: BOOT })
     h.pidAlive.add(5500)
     h.pidStartTime.set(5500, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     const sess = h.sessions.get('sid-live')!
     expect(sess.state).toBe('running')
@@ -317,7 +321,7 @@ describe('reconcileRegistry boot fence', () => {
     expect(h.groupCalls).toEqual([])
   })
 
-  it('bootId is read at the run point, not cached when the core is created', () => {
+  it('bootId is read at the run point, not cached when the core is created', async () => {
     const late = makeHarness(undefined)         // probe has not resolved yet
     const core = createDaemonCore(late.deps)
     late.setBootId(BOOT)                        // probe resolves after construction
@@ -325,51 +329,51 @@ describe('reconcileRegistry boot fence', () => {
     late.pidAlive.add(5600)
     late.pidStartTime.set(5600, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(late.sessions.get('sid-late')!.exitReason).toBe('reconcile-previous-boot')
     expect(late.killCalls).toEqual([])
   })
 
-  it('an unclassified kill errno is identity-unknown, never guessed as dead', () => {
+  it('an unclassified kill errno is identity-unknown, never guessed as dead', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-einval'] = makeEntry({ pid: 5800, startTime: '900', bootId: BOOT })
     h.killErrorCode.set(5800, 'EINVAL')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-einval')!.exitReason).toBe('reconcile-identity-unknown')
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
   })
 
-  it('an errno-less kill failure is identity-unknown too', () => {
+  it('an errno-less kill failure is identity-unknown too', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-weird'] = makeEntry({ pid: 5900, startTime: '900', bootId: BOOT })
     h.killErrorCode.set(5900, null)
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-weird')!.exitReason).toBe('reconcile-identity-unknown')
   })
 
-  it('ESRCH is still reported as dead', () => {
+  it('ESRCH is still reported as dead', async () => {
     const core = createDaemonCore(h.deps)
     h.registry['sid-dead'] = makeEntry({ pid: 5950, startTime: '900', bootId: BOOT })
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('sid-dead')!.exitReason).toBe('reconcile-dead')
   })
 
-  it('legacy mode (no bootId) still adopts a live un-fenced record', () => {
+  it('legacy mode (no bootId) still adopts a live un-fenced record', async () => {
     const legacy = makeHarness(undefined)
     const core = createDaemonCore(legacy.deps)
     legacy.registry['sid-legacy-live'] = makeEntry({ pid: 5700, startTime: '900' })
     legacy.pidAlive.add(5700)
     legacy.pidStartTime.set(5700, '900')
 
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(legacy.sessions.get('sid-legacy-live')!.state).toBe('running')
     expect(legacy.broadcasts.filter((b) => b.state === 'running')).toHaveLength(1)
@@ -386,15 +390,16 @@ describe('reapSession group-signal fence', () => {
     h.sessions.set('stopped', makeSession('stopped', { bootId: BOOT }))
     h.pidStartTime.set(4242, '900')
     core.reapSession('stopped', 0, 'stop-confirmed', true)
+    await settle()
     expect(h.sessions.get('stopped')?.state).toBe('dead')
     await core.persistRegistryDurable()
     expect(JSON.parse(h.writes.at(-1)!.body).sessions).toEqual({})
     expect(h.groupCalls).toEqual([])
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([])
   })
 
-  it('signals the group when the identity still matches, both now and 2s later', () => {
+  it('signals the group when the identity still matches, both now and 2s later', async () => {
     const core = createDaemonCore(h.deps)
     const sess = makeSession('sid-clean', { pid: 6000, startTime: '900', bootId: BOOT })
     h.sessions.set('sid-clean', sess)
@@ -402,16 +407,17 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6000, '900')
 
     core.reapSession('sid-clean', 1, 'proc-exit')
+    await settle()
 
     expect(h.groupCalls).toEqual([{ pid: 6000, sig: 'SIGTERM' }])
-    h.runTimeouts()
+    await h.runTimeouts()
     expect(h.groupCalls).toEqual([
       { pid: 6000, sig: 'SIGTERM' },
       { pid: 6000, sig: 'SIGKILL' },
     ])
   })
 
-  it('the delayed SIGKILL is dropped when the sid was replaced meanwhile', () => {
+  it('the delayed SIGKILL is dropped when the sid was replaced meanwhile', async () => {
     const core = createDaemonCore(h.deps)
     const sess = makeSession('sid-replaced', { pid: 6100, startTime: '900', bootId: BOOT })
     h.sessions.set('sid-replaced', sess)
@@ -419,6 +425,7 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6100, '900')
 
     core.reapSession('sid-replaced', 1, 'proc-exit')
+    await settle()
     expect(h.groupCalls).toEqual([{ pid: 6100, sig: 'SIGTERM' }])
 
     // cmdStart respawned under the same sid before the 2s timer fired.
@@ -427,13 +434,13 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6199, '4242')
     h.pidAlive.add(6199)
 
-    h.runTimeouts()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([{ pid: 6100, sig: 'SIGTERM' }])
     expect(replacement.state).toBe('running')
   })
 
-  it('a pid recycled between reap and the delayed kill is not signalled again', () => {
+  it('a pid recycled between reap and the delayed kill is not signalled again', async () => {
     const core = createDaemonCore(h.deps)
     const sess = makeSession('sid-drift', { pid: 6200, startTime: '900', bootId: BOOT })
     h.sessions.set('sid-drift', sess)
@@ -441,10 +448,11 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6200, '900')
 
     core.reapSession('sid-drift', 1, 'proc-exit')
+    await settle()
     expect(h.groupCalls).toEqual([{ pid: 6200, sig: 'SIGTERM' }])
 
     h.pidStartTime.set(6200, '8888')   // pid handed to a stranger
-    h.runTimeouts()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([{ pid: 6200, sig: 'SIGTERM' }])
   })
@@ -454,7 +462,7 @@ describe('reapSession group-signal fence', () => {
     'reconcile-pid-recycled',
     'reconcile-previous-boot',
     'reconcile-identity-unknown',
-  ])('reason %s never signals any group', (reason) => {
+  ])('reason %s never signals any group', async (reason) => {
     const core = createDaemonCore(h.deps)
     const sid = 'sid-' + reason
     h.sessions.set(sid, makeSession(sid, { pid: 6300, startTime: '900', bootId: BOOT }))
@@ -462,35 +470,38 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6300, '900')
 
     core.reapSession(sid, -1, reason)
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([])
   })
 
-  it('service mode refuses to signal a group whose start identity is unprovable', () => {
+  it('service mode refuses to signal a group whose start identity is unprovable', async () => {
     const core = createDaemonCore(h.deps)
     h.sessions.set('sid-noproof', makeSession('sid-noproof', { pid: 6400, startTime: null }))
     h.pidAlive.add(6400)
 
     core.reapSession('sid-noproof', 1, 'proc-exit')
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([])
   })
 
-  it('service mode refuses to signal a session carrying no boot stamp', () => {
+  it('service mode refuses to signal a session carrying no boot stamp', async () => {
     const core = createDaemonCore(h.deps)
     h.sessions.set('sid-noboot', makeSession('sid-noboot', { pid: 6450, startTime: '900' }))
     h.pidAlive.add(6450)
     h.pidStartTime.set(6450, '900')   // identity provable, boot not
 
     core.reapSession('sid-noboot', 1, 'proc-exit')
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([])
   })
 
-  it('never signals a pid that is not a safe integer', () => {
+  it('never signals a pid that is not a safe integer', async () => {
     const core = createDaemonCore(h.deps)
     const bogus = Number.MAX_SAFE_INTEGER + 2
     h.sessions.set('sid-bogus', makeSession('sid-bogus', {
@@ -499,12 +510,13 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(bogus, '900')
 
     core.reapSession('sid-bogus', 1, 'proc-exit')
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([])
   })
 
-  it('service mode refuses to signal a session stamped with a different boot', () => {
+  it('service mode refuses to signal a session stamped with a different boot', async () => {
     const core = createDaemonCore(h.deps)
     h.sessions.set('sid-otherboot', makeSession('sid-otherboot', {
       pid: 6500, startTime: '900', bootId: 'boot-previous',
@@ -513,12 +525,13 @@ describe('reapSession group-signal fence', () => {
     h.pidStartTime.set(6500, '900')
 
     core.reapSession('sid-otherboot', 1, 'proc-exit')
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.groupCalls).toEqual([])
   })
 
-  it('legacy mode still cleans up, but never signals pid <= 1', () => {
+  it('legacy mode still cleans up, but never signals pid <= 1', async () => {
     const legacy = makeHarness(undefined)
     const core = createDaemonCore(legacy.deps)
     legacy.sessions.set('sid-init', makeSession('sid-init', { pid: 1, startTime: '900' }))
@@ -527,8 +540,10 @@ describe('reapSession group-signal fence', () => {
     legacy.pidStartTime.set(6600, '900')
 
     core.reapSession('sid-init', 1, 'proc-exit')
+    await settle()
     core.reapSession('sid-ok', 1, 'proc-exit')
-    legacy.runTimeouts()
+    await settle()
+    await legacy.runTimeouts()
 
     expect(legacy.groupCalls.some((c) => c.pid === 1)).toBe(false)
     expect(legacy.groupCalls.filter((c) => c.pid === 6600)).toEqual([
@@ -537,17 +552,18 @@ describe('reapSession group-signal fence', () => {
     ])
   })
 
-  it('legacy mode drops the delayed kill once the sid was replaced', () => {
+  it('legacy mode drops the delayed kill once the sid was replaced', async () => {
     const legacy = makeHarness(undefined)
     const core = createDaemonCore(legacy.deps)
     legacy.sessions.set('sid-legacy-replaced', makeSession('sid-legacy-replaced', { pid: 6700 }))
     legacy.pidAlive.add(6700)
 
     core.reapSession('sid-legacy-replaced', 1, 'proc-exit')
+    await settle()
     expect(legacy.groupCalls).toEqual([{ pid: 6700, sig: 'SIGTERM' }])
 
     legacy.sessions.set('sid-legacy-replaced', makeSession('sid-legacy-replaced', { pid: 6777 }))
-    legacy.runTimeouts()
+    await legacy.runTimeouts()
 
     expect(legacy.groupCalls).toEqual([{ pid: 6700, sig: 'SIGTERM' }])
   })
@@ -563,7 +579,7 @@ describe('reapSession side effects on an unowned pid', () => {
     'reconcile-pid-recycled',
     'reconcile-previous-boot',
     'reconcile-identity-unknown',
-  ])('%s touches neither the pipe nor the cwd durable crons', (reason) => {
+  ])('%s touches neither the pipe nor the cwd durable crons', async (reason) => {
     const core = createDaemonCore(h.deps)
     const sid = 'sid-side-' + reason
     const sess = makeSession(sid, { pid: 8000, startTime: '900', bootId: BOOT })
@@ -572,7 +588,8 @@ describe('reapSession side effects on an unowned pid', () => {
     h.pidStartTime.set(8000, '900')
 
     core.reapSession(sid, -1, reason)
-    h.runTimeouts()
+    await settle()
+    await h.runTimeouts()
 
     expect(h.unlinked).toEqual([])
     expect(h.hookCalls).toEqual([])
@@ -585,7 +602,7 @@ describe('reapSession side effects on an unowned pid', () => {
     ])
   })
 
-  it('an owned death still unlinks the pipe and evaluates the reap hook', () => {
+  it('an owned death still unlinks the pipe and evaluates the reap hook', async () => {
     const core = createDaemonCore(h.deps)
     const sess = makeSession('sid-owned', { pid: 8100, startTime: '900', bootId: BOOT })
     h.sessions.set('sid-owned', sess)
@@ -593,6 +610,7 @@ describe('reapSession side effects on an unowned pid', () => {
     h.pidStartTime.set(8100, '900')
 
     core.reapSession('sid-owned', 1, 'proc-exit')
+    await settle()
 
     expect(h.unlinked).toEqual([sess.pipePath])
     expect(h.hookCalls).toEqual([{ point: 'session.reap', cwd: '/fake/cwd' }])
@@ -978,7 +996,7 @@ function buildProcessStop() {
     sessions, SERVICE_MODE: true, daemonBootId: () => BOOT,
     cronRuntime: () => ({ get: () => saved }),
     process: { kill: liveness },
-    readStartTime: startTime,
+    readStartTimeAsync: async (pid: number) => startTime(pid),
     killProcessGroup: groupSignal,
     isProcessGroupAlive: groupAlive,
     reapSession: reaped, persistRegistry: persist, persistRegistryDurable: async () => { persist() },
@@ -1122,10 +1140,22 @@ describe('stop waits for confirmed process death', () => {
   it('does not escalate against a replacement process', async () => {
     daemon.sessions.set(GATE_SID, { pid: 4242, bootId: BOOT, startTime: '900' })
     const stopping = daemon.stop()
+    // The identity was read and the interrupt sent; the record is replaced while the stop waits.
+    await vi.advanceTimersByTimeAsync(0)
     daemon.sessions.set(GATE_SID, { pid: 4242, bootId: BOOT, startTime: '901' })
     await vi.runAllTimersAsync()
     await stopping
     expect(daemon.replies[0]).toMatchObject({ ok: false, error: expect.stringContaining('identity changed') })
     expect(daemon.groupSignal.mock.calls).toEqual([[4242, 'SIGINT']])
+  })
+
+  it('signals nothing when the record is replaced while its identity is being read', async () => {
+    daemon.sessions.set(GATE_SID, { pid: 4242, bootId: BOOT, startTime: '900' })
+    const stopping = daemon.stop()
+    daemon.sessions.set(GATE_SID, { pid: 4242, bootId: BOOT, startTime: '901' })
+    await vi.runAllTimersAsync()
+    await stopping
+    expect(daemon.replies[0]).toMatchObject({ ok: false, error: expect.stringContaining('identity is unknown') })
+    expect(daemon.groupSignal).not.toHaveBeenCalled()
   })
 })

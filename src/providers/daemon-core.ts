@@ -14,7 +14,7 @@
  * deps.
  */
 
-import { execFileSync as nodeExecFileSync, execSync as nodeExecSync } from 'node:child_process'
+import { execSync as nodeExecSync } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { dirname, join as pathJoin } from 'node:path'
 import { userLineContent } from './user-line-images-core.js'
@@ -160,16 +160,14 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   clock: () => number
   /** `process.kill(pid, sig)` — throws on ESRCH/EPERM. sig===0 is a liveness probe. */
   killFn: (pid: number, sig: number | string) => void
-  /** Kernel start time of a pid (see defaultReadStartTime). SYNCHRONOUS, and on
-   *  macOS it spawns `ps`, so it belongs to one-shot identity checks (reap, stop,
-   *  adopt), never to a loop over sessions. */
-  readStartTimeFn: (pid: number) => string | null
-  /** Start times of many pids in ONE read, for the boot reconcile. Returns only
-   *  the pids it found. Absent ⇒ one readStartTimeFn call per registry entry. */
-  readStartTimesFn?: (pids: number[]) => Map<number, string>
-  /** Non-blocking start-time read for the orphan poll's recycling check.
-   *  Absent ⇒ readStartTimeFn (still throttled by orphanStartTimeCheckMs). */
+  /** Kernel start time of a pid, the daemon's one non-blocking reader (createAsyncStartTimeReader):
+   *  the orphan poll, the reap's group signal and the boot reconcile all ask it, and requests that
+   *  arrive together share one `ps` on macOS. A runtime inside the server's process must never
+   *  start a synchronous `ps` (2026-12-01: 2 to 4 s event-loop stalls under load), so the
+   *  synchronous defaultReadStartTime is not a dep of the runtime. Absent ⇒ readStartTimeFn. */
   readStartTimeAsyncFn?: (pid: number) => Promise<string | null>
+  /** A synchronous reader, for a caller that has no async one (tests, a tool). The runtime passes none. */
+  readStartTimeFn?: (pid: number) => string | null
   /** How often a live orphan's start time is re-read. Default 30s. */
   orphanStartTimeCheckMs?: number
   /** Send signal to an entire process group (pgid===pid for detached spawns). */
@@ -381,7 +379,7 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
   holdRegistryForExit: () => Promise<void>
   /** How many registry writes ran (async, sync) and how many changes asked for one. */
   registryWriteStats: () => { async: number; sync: number; requests: number }
-  readStartTime: (pid: number) => string | null
+  readStartTimeAsync: (pid: number) => Promise<string | null>
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   startOrphanPoll: (sid: string) => void
   /** The boot reconcile: async, gives the loop back every reconcileSliceMs, liveness before each fold. */
@@ -734,7 +732,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   const orphanPollIntervalMs = deps.orphanPollIntervalMs ?? 1000
   const orphanStartTimeCheckMs = deps.orphanStartTimeCheckMs ?? 30_000
   const readStartTimeAsync = deps.readStartTimeAsyncFn
-    ?? ((pid: number) => Promise.resolve(readStartTimeFn(pid)))
+    ?? ((pid: number) => Promise.resolve(readStartTimeFn ? readStartTimeFn(pid) : null))
   const fifoWriteDeadlineMs = deps.fifoWriteDeadlineMs ?? 20_000
   const fifoBootWriteDeadlineMs = deps.fifoBootWriteDeadlineMs ?? FIFO_BOOT_WRITE_DEADLINE_MS
   const fifoBootHoldMaxMs = deps.fifoBootHoldMaxMs ?? FIFO_BOOT_HOLD_MAX_MS
@@ -982,7 +980,9 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     const groupPid = session.pid ?? 0
     const groupStartTime = session.startTime
     const groupBootId = session.bootId
-    const maySignalGroup = (): boolean => {
+    // Identity is read async (a `ps` on macOS held the server's loop for seconds under load, 2026-12-01):
+    // the sync checks run at once, the start time after, and the signal follows the proof.
+    const maySignalGroup = async (): Promise<boolean> => {
       if (unownedReap || groupExited || session.budgetGracefulStop) return false
       if (!Number.isSafeInteger(groupPid) || groupPid <= 1) return false
       if (sessions.get(sid) !== session) return false
@@ -991,22 +991,23 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
         // Supervised mode: both the boot and the start identity must be proven; if either is missing, send no signal.
         if (!groupBootId || groupBootId !== currentBoot) return false
         if (!groupStartTime) return false
-        return readStartTimeFn(groupPid) === groupStartTime
+        return (await readStartTimeAsync(groupPid)) === groupStartTime
       }
       if (groupStartTime) {
-        const current = readStartTimeFn(groupPid)
+        const current = await readStartTimeAsync(groupPid)
         if (current && current !== groupStartTime) return false
       }
       return true
     }
-    if (maySignalGroup()) {
+    void maySignalGroup().then((ok) => {
+      if (!ok) return
       try { killProcessGroupFn(groupPid, 'SIGTERM') } catch {}
       setTimeoutFn(() => {
-        if (maySignalGroup()) {
-          try { killProcessGroupFn(groupPid, 'SIGKILL') } catch {}
-        }
+        void maySignalGroup().then((again) => {
+          if (again) { try { killProcessGroupFn(groupPid, 'SIGKILL') } catch {} }
+        }, () => {})
       }, 2000)
-    }
+    }, (err) => logger('warn', 'reap: group identity read failed; no group signal', { sid, error: (err as Error).message }))
 
     // Drain tail of stderr for diagnostics before broadcast.
     let stderrTail: string | undefined
@@ -1151,19 +1152,20 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   }
   async function reconcilePass(): Promise<void> {
     const registry = readRegistry()
-    // Every adoptable entry's start time in ONE read (one `ps` on macOS) instead
-    // of one blocking spawn per entry: a deploy restart adopts every live CLI,
-    // and per-entry reads kept a busy machine's daemon deaf for ~15s at boot.
-    let prefetched: Map<number, string> | null = null
-    if (deps.readStartTimesFn) {
-      const pids = Object.entries(registry)
-        .filter(([sid, e]) => !sessions.has(sid) && !!e.startTime && Number.isSafeInteger(e.pid) && e.pid > 1)
-        .map(([, e]) => e.pid)
-      if (pids.length > 0) {
-        try { prefetched = deps.readStartTimesFn(pids) } catch { prefetched = null }
-      }
+    // Every adoptable entry's start time in ONE read (the async reader batches the asks of one
+    // window into one `ps` on macOS) instead of one blocking spawn per entry: a deploy restart
+    // adopts every live CLI, and per-entry reads kept a busy machine's daemon deaf for ~15s at boot.
+    // null: asked, and the pid is gone or ps did not answer.
+    const known = new Map<number, string | null>()
+    const prefetch = async (pids: number[]): Promise<void> => {
+      const wanted = [...new Set(pids)].filter((pid) => !known.has(pid))
+      const reads = await Promise.all(wanted.map((pid) => readStartTimeAsync(pid).catch(() => null)))
+      wanted.forEach((pid, i) => known.set(pid, reads[i] ?? null))
     }
-    const startTimeOf = (pid: number): string | null => prefetched?.get(pid) ?? readStartTimeFn(pid)
+    await prefetch(Object.entries(registry)
+      .filter(([sid, e]) => !sessions.has(sid) && !!e.startTime && Number.isSafeInteger(e.pid) && e.pid > 1)
+      .map(([, e]) => e.pid))
+    const startTimeOf = (pid: number): string | null => known.get(pid) ?? null
     const sliceMs = deps.reconcileSliceMs ?? 8
     let sliceStart = clock()
     for (const [sid, entry] of Object.entries(registry)) {
@@ -1179,6 +1181,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       // the existing orphanPollTimer and re-broadcast adopted=true.
       if (sessions.has(sid)) continue
 
+      // An entry the first read skipped (its session left the map since) is read now, never with a blocking call.
+      if (entry.startTime && !known.has(pid)) await prefetch([pid])
       const verdict = reconcileVerdict(entry, { bootId: deps.bootId, kill: killFn, startTimeOf })
 
       // Materialize session record so reapSession has something to act on.
@@ -1880,7 +1884,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     persistRegistrySync: (opts?: { strict?: boolean; unlessClean?: boolean }) => registryWriter.writeSync(opts),
     holdRegistryForExit,
     registryWriteStats: () => registryWriter.stats(),
-    readStartTime: readStartTimeFn,
+    readStartTimeAsync,
     reapSession,
     startOrphanPoll,
     reconcileRegistry,
@@ -2874,6 +2878,10 @@ export function turnRetryGiveUpText(reason: string, errorText: string | null): s
  * under memory pressure), else `ps -o lstart=` under LANG=C, as written (registry entries recorded
  * by older daemons compare against this exact text, so it never changes recipe). null: gone, or ps
  * did not answer.
+ * SYNCHRONOUS: a program of its own that has no event loop to keep (the service's start and
+ * uninstall steps) may use it; the stop, exit, reap and idle-scan paths of a runtime inside a
+ * server's process read start times with createAsyncStartTimeReader instead
+ * (tests/providers/daemon-no-sync-process-read.test.ts).
  */
 export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, use: ChildProcessUse<'execSync'> = {}): string | null {
   // A Linux host answers from /proc alone: no entry there is a pid that is gone.
@@ -2961,45 +2969,6 @@ export function parsePsStartTimes(stdout: string): Map<number, string> {
     if (m) out.set(Number(m[1]), m[2]!)
   }
   return out
-}
-
-const validPids = (pids: number[]): number[] =>
-  [...new Set(pids.filter((p) => Number.isSafeInteger(p) && p > 1))]
-
-/**
- * Batched, synchronous start-time read: libproc per pid on macOS (no child process), and one `ps`
- * for the pids it could not read (or all of them where libproc is unavailable).
- */
-export function defaultReadStartTimes(fs: typeof import('node:fs'), pids: number[], use: ChildProcessUse<'execFileSync'> = {}): Map<number, string> {
-  const out = new Map<number, string>()
-  const wanted = validPids(pids)
-  if (wanted.length === 0) return out
-  if (readProcStartTime(fs, wanted[0]!) !== undefined) {
-    for (const pid of wanted) {
-      const t = readProcStartTime(fs, pid)
-      if (t) out.set(pid, t)
-    }
-    return out
-  }
-  const rest: number[] = []
-  for (const pid of wanted) {
-    const t = libprocStartTime(pid, use.env)
-    if (t === undefined) rest.push(pid)
-    else if (t) out.set(pid, t)
-  }
-  if (rest.length === 0) return out
-  try {
-    const execFileSync = use.execFileSync ?? nodeExecFileSync
-    for (const [pid, t] of parsePsStartTimes(execFileSync('ps', PS_START_TIME_ARGS(rest), {
-      encoding: 'utf-8', timeout: 5000, env: { ...(use.env ?? process.env), LANG: 'C' }, stdio: ['ignore', 'pipe', 'ignore'],
-    }))) out.set(pid, t)
-    return out
-  } catch (err) {
-    // ps exits 1 when any pid is gone but still prints the live ones.
-    const stdout = (err as { stdout?: unknown }).stdout
-    if (typeof stdout === 'string') for (const [pid, t] of parsePsStartTimes(stdout)) out.set(pid, t)
-    return out
-  }
 }
 
 /** What boundedExecFile settles with. A timeout reads like execFile's own: `killed`, no exit code. */

@@ -35,8 +35,6 @@ export interface DaemonSessionOwnerDeps<W extends object> {
   DAEMON_INSTANCE_ID: string
   /** The runtime's execFile (its children get the runtime's env and umask). */
   execFile: ChildProcessFns['execFile']
-  /** This process's start time, as the registry records one (daemon-core readStartTime). */
-  readStartTime: (pid: number) => string | null
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   sessions: Map<string, SessionData<W>>
   /** The spawn journal's ids, read once and again after forgetJournaledSids. */
@@ -58,7 +56,7 @@ export interface DaemonSessionOwnerDeps<W extends object> {
 }
 
 export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOwnerDeps<W>) {
-  const { daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL, DAEMON_INSTANCE_ID, execFile, readStartTime, killProcessGroup, sessions, journaledIds, forgetJournaledSids, journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope, offlineHost, setTimeout, logMsg } = deps
+  const { daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL, DAEMON_INSTANCE_ID, execFile, killProcessGroup, sessions, journaledIds, forgetJournaledSids, journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope, offlineHost, setTimeout, logMsg } = deps
 
   // ── Resume records (host-resume-core.ts) ──
   // The last spawn command of each session, kept so this host can start a stopped
@@ -94,12 +92,17 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
     env: daemonEnv,
     execFileFn: (file, args, options, callback) => execFile(file, args, options, (error, stdout) => callback(error, String(stdout ?? ''))),
   })
+  // This process's own start time, as the registry records one: read off the loop right away (a `ps` on
+  // macOS), and carried by the records this daemon writes once it is in. A record written before it
+  // arrives holds none, which a reader takes as "alive is enough" (cli-owner-core.ts sameProcess).
+  const self: { pid: number; startTime: string | null; instance: string } = { pid: process.pid, startTime: null, instance: DAEMON_INSTANCE_ID }
+  void cliOwnerStartTime(process.pid).then((startTime) => { self.startTime = startTime }, () => {})
   const cliOwner = createCliOwner({
     fs, path,
     dir: path.join(path.dirname(SPAWN_JOURNAL), 'cli-owners'),
     configDir: daemonEnv.CLAUDE_CONFIG_DIR || path.join(daemonEnv.HOME || HOME_DIR, '.claude'),
     platform: process.platform,
-    self: { pid: process.pid, startTime: readStartTime(process.pid), instance: DAEMON_INSTANCE_ID },
+    self,
     now: () => Date.now(),
     log: (level, msg, data) => logMsg(level, msg, data),
     isAlive: (pid) => {

@@ -38,9 +38,10 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   servedStopRefusal: (sid: string, home: string) => { reason: string; detail?: string } | null
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
-  readStartTime: (pid: number) => string | null
-  /** A live process's command line, or null when it cannot be read. */
-  commandLineOf: (pid: number) => string | null
+  /** The process's start time (daemon-core createAsyncStartTimeReader): ASYNC, a `ps` on macOS must never hold the loop. */
+  readStartTimeAsync: (pid: number) => Promise<string | null>
+  /** A live process's command line, or null when it cannot be read. ASYNC for the same reason. */
+  commandLineOf: (pid: number) => Promise<string | null>
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   persistRegistry: () => void
   persistRegistryDurable: () => Promise<void>
@@ -62,7 +63,7 @@ interface StopAnswerTo {
 }
 
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
-  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTime, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
+  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
 
   // The answers of a stop the daemon asked itself (stopInHandedOverHome), by its stand-in socket; every other goes out.
   const ownAnswers = new WeakMap<object, StopAnswerTo>()
@@ -295,12 +296,14 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * was refused: 2026-10-28, one CLI, a refusal every 30 s for over a day. The
    * stop's own check then compares a second reading against this one.
    */
-  function recordMissingStartTime(sid: string, session: SessionData<W>): boolean {
+  async function recordMissingStartTime(sid: string, session: SessionData<W>): Promise<boolean> {
     const pid = session.pid
     if (session.startTime || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) return false
     if (SERVICE_MODE && session.bootId !== daemonBootId()) return false
-    const startTime = readStartTime(pid)
-    const argv = startTime ? commandLineOf(pid) : null
+    const startTime = await readStartTimeAsync(pid)
+    const argv = startTime ? await commandLineOf(pid) : null
+    // Both reads waited: the record may have ended or been replaced meanwhile.
+    if (sessions.get(sid) !== session || session.startTime) return false
     if (!startTime || !argv || !argvNamesSession(argv, sid, session.args)) {
       logMsg('warn', 'process identity: no start time recorded, and the process does not prove it runs this session', {
         sid, pid, startTimeRead: !!startTime, commandLineRead: argv !== null && argv !== '',
@@ -319,16 +322,18 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * time, and its command line (readable, not empty) names neither the session nor its argv files.
    * Anything unread is not proof.
    */
-  function pidNowRunsAnotherProgram(sid: string, session: SessionData<W>, recordedStartTime: string | null | undefined): boolean {
+  async function pidNowRunsAnotherProgram(sid: string, session: SessionData<W>, recordedStartTime: string | null | undefined): Promise<boolean> {
     const pid = session.pid
     // Only a record whose death this daemon already saw: a live-looking record is never declared gone.
     if (session.state !== 'dead') return false
     if (!recordedStartTime || typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) return false
     if (sessions.get(sid) !== session || (SERVICE_MODE && session.bootId !== daemonBootId())) return false
-    const now = readStartTime(pid)
+    const now = await readStartTimeAsync(pid)
     if (!now || now === recordedStartTime) return false
-    const argv = commandLineOf(pid)
+    const argv = await commandLineOf(pid)
     if (argv === null || argv === '') return false
+    // The reads waited: the verdict holds only while this record is still the daemon's own and dead.
+    if (sessions.get(sid) !== session || session.state !== 'dead') return false
     // Loose on purpose: a live CLI runs its argv as files (cli-argv-files-core.ts), so any mention
     // of the session or of one of its argv files means it may still be ours.
     if (argv.includes(sid)) return false
@@ -344,7 +349,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   }
 
   /** `extra`: fields every answer of this stop carries (a leader switch stop's kind and supervision). */
-  function stopSessionProcess(ws: W, id: number, sid: string, extra: Record<string, unknown> = {}) {
+  async function stopSessionProcess(ws: W, id: number, sid: string, extra: Record<string, unknown> = {}) {
     const session = sessions.get(sid)
     if (!session || !session.pid) {
       const saved = cronRuntime()?.get(sid)?.process
@@ -367,21 +372,40 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     if (SERVICE_MODE && session.bootId && session.bootId !== daemonBootId()) {
       return sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'previous_boot' })
     }
-    try { process.kill(pid, 0) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return sendError(ws, id, 'stop: process liveness is unknown; refusing to signal', extra)
-      if (isProcessGroupAlive(pid)) return sendError(ws, id, 'stop: process group still exists without its original leader; stop confirmation is pending', extra)
-      reapSession(sid, 0, 'stop-confirmed', true)
-      return persistRegistryDurable().then(
-        () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'already_exited' }),
-        (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
-      )
+    // The process is gone (ESRCH): answered as already exited, once; null: it is there (or its liveness cannot be told, refused).
+    const goneAnswer = (): Promise<void> | void | null => {
+      try { process.kill(pid, 0) } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return sendError(ws, id, 'stop: process liveness is unknown; refusing to signal', extra)
+        if (isProcessGroupAlive(pid)) return sendError(ws, id, 'stop: process group still exists without its original leader; stop confirmation is pending', extra)
+        reapSession(sid, 0, 'stop-confirmed', true)
+        return persistRegistryDurable().then(
+          () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'already_exited' }),
+          (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
+        )
+      }
+      return null
     }
-    if (!session.startTime) recordMissingStartTime(sid, session)
+    const gone = goneAnswer()
+    if (gone !== null) return gone
+    if (!session.startTime) await recordMissingStartTime(sid, session)
     const originalStartTime = session.startTime
-    const sameProcess = () => sessions.get(sid) === session && pid > 1
-      && (!SERVICE_MODE || session.bootId === daemonBootId())
-      && !!originalStartTime && readStartTime(pid) === originalStartTime
-    if (!sameProcess() && pidNowRunsAnotherProgram(sid, session, originalStartTime)) {
+    // The start time is read async (a `ps` on macOS takes seconds under load and ran on the server's
+    // loop here, 2026-12-01): the record is checked again after the read, so one replaced or
+    // reaped while it ran never counts as the same process.
+    const sameProcess = async (): Promise<boolean> => {
+      if (sessions.get(sid) !== session || pid <= 1 || (SERVICE_MODE && session.bootId !== daemonBootId()) || !originalStartTime) return false
+      const now = await readStartTimeAsync(pid)
+      return now === originalStartTime && sessions.get(sid) === session
+    }
+    // One read decides both questions below (it was two `ps` calls when the check ran on the loop).
+    const identified = await sameProcess()
+    // The CLI may have exited while the start time was being read (the read then answers nothing): that is
+    // an exit, not an identity nobody can prove.
+    if (!identified && sessions.get(sid) === session) {
+      const goneNow = goneAnswer()
+      if (goneNow !== null) return goneNow
+    }
+    if (!identified && await pidNowRunsAnotherProgram(sid, session, originalStartTime)) {
       // The recorded CLI is gone and its pid belongs to another program now (2026-11-05: a CLI
       // stopped at 06:03 kept its record, the pid was reused, and a send to the session failed with
       // "process identity is unknown" until the new program ended). Nothing is signalled.
@@ -393,7 +417,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
       )
     }
-    if (!sameProcess()) {
+    if (!identified) {
       logMsg('warn', 'cmdStop: process identity is unknown; refusing to signal', {
         sid, pid, wsId: wsId(ws), recordedStartTime: originalStartTime ?? null,
       })
@@ -429,7 +453,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         return
       }
       let checks = 0
-      const checkExit = () => {
+      // The check awaits a start time: a throw there still answers the stop, never hangs it.
+      const failCheck = (error: unknown): void => reply(`stop: ${String(error)}`)
+      const checkExit = async (): Promise<void> => {
         // The CLI itself may have exited on the SIGINT (and been reaped) while its children are still
         // leaving its group (2026-11-12: a Demo reset's stop answered "identity changed" 200 ms after the
         // CLI ended). With the leader gone and the group alive, no process can hold this pid (a group's
@@ -438,7 +464,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         // Identity is read BEFORE the group: on macOS readStartTime is a `ps` call, and the last member
         // leaving during it made a group read before it say alive and the one inside leaderGoneWithGroup
         // say empty, so a finished stop answered "identity changed" (2026-11-13, a flaky twins e2e).
-        const ours = sameProcess() || leaderGoneWithGroup(pid)
+        const ours = await sameProcess() || leaderGoneWithGroup(pid)
         if (!isProcessGroupAlive(pid)) {
           if (sessions.get(sid) === session) {
             reapSession(sid, 0, 'stop-confirmed', true)
@@ -453,9 +479,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
           try { killProcessGroup(pid, 'SIGTERM') } catch (error) { return reply(`stop: ${String(error)}`) }
         }
         if (checks >= 35) return reply('stop: process did not exit after SIGTERM; automatic recovery remains disabled')
-        setTimeout(checkExit, 200)
+        setTimeout(() => { checkExit().catch(failCheck) }, 200)
       }
-      setTimeout(checkExit, 200)
+      setTimeout(() => { checkExit().catch(failCheck) }, 200)
     })
   }
 

@@ -6,7 +6,8 @@
  * per spawn under load, the daemon's event loop was blocked nearly all the
  * time: hello took 10s+, the server gave up on it, and every local session's
  * history fell back to a cached or empty view. The poll now uses the batched
- * async reader below; boot reconcile uses the batched sync one.
+ * async reader below, and so does the boot reconcile (2026-12-01: the last synchronous
+ * reads were taken off the server's event loop; see daemon-no-sync-process-read.test.ts).
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
@@ -22,7 +23,6 @@ import {
   parsePsStartTimes,
   createAsyncStartTimeReader,
   defaultReadStartTime,
-  defaultReadStartTimes,
 } from '../../src/providers/daemon-core.js'
 import { _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
 
@@ -100,10 +100,9 @@ describe('createAsyncStartTimeReader', () => {
 })
 
 describe('real readers agree with the single-pid reader (identity strings must match)', () => {
-  it('batched sync and async reads equal defaultReadStartTime for this process', async () => {
+  it('the async read equals defaultReadStartTime for this process', async () => {
     const single = defaultReadStartTime(fs, process.pid)
     expect(single).toBeTruthy()
-    expect(defaultReadStartTimes(fs, [process.pid]).get(process.pid)).toBe(single)
     const read = createAsyncStartTimeReader({
       fs,
       execFileFn: (file, args, options, cb) => execFile(file, args, options, (e, stdout) => cb(e, String(stdout ?? ''))),
@@ -124,7 +123,6 @@ describe('a host without ps (a slim container image)', () => {
     vi.mocked(execSync).mockClear()
     expect(defaultReadStartTime(linuxFs, 424242)).toBeNull()
     expect(execSync).not.toHaveBeenCalled()
-    expect(defaultReadStartTimes(linuxFs, [424242, 424243]).size).toBe(0)
   })
 
   it('elsewhere ps answers, and its stderr never reaches the daemon\'s', () => {

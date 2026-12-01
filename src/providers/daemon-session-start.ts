@@ -76,7 +76,6 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   budgetRefusal: (reason: 'budget_paused' | 'budget_checking') => Error & { code: string }
   cancelledStartPath: (sid: string) => string
   isJournalSid: (sid: unknown) => sid is string
-  readStartTime: (pid: number) => string | null
   readStartTimeAsync: (pid: number) => Promise<string | null>
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
@@ -120,7 +119,7 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
-  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTime, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
   async function cmdStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const sid = cmd.sid as string
@@ -616,6 +615,10 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     const pid = proc.pid
     proc.unref()
     try { fs.writeFileSync(pgidPath, String(pid)) } catch {}
+    // The process's start time (its identity), asked now and awaited below, after the record and the
+    // exit handler exist: a synchronous `ps` here held the server's loop for seconds under load
+    // (2026-12-01), and an await before the exit handler would lose an exit that lands meanwhile.
+    const startTimeRead = readStartTimeAsync(pid).catch(() => null)
 
     logStateTransition(sid, 'none', 'running', resume ? 'spawn-resume' : 'spawn-fresh', 'cmdStart', { pid })
     logMsg('info', 'session started', { sid, pid, resume: !!resume })
@@ -640,7 +643,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       exitReason: null,
       exitedAt: null,
       parented: true,
-      startTime: readStartTime(pid),
+      startTime: null,
       bootId: daemonBootId(),
       cwd,
       args,
@@ -653,7 +656,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       spawnInfo,
     }
 
-    ownerClaim?.commit(pid, sessionData.startTime)
+    ownerClaim?.commit(pid, null)
     ownerCommitted = true
 
     proc.on('exit', runtimeTimers.contain('session exit handler', (code: number | null) => {
@@ -681,6 +684,13 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     try { turnSnapshots.onTurnStart(sid, cwd) } catch { /* never the spawn's problem */ }
     cronMetadata.configure(sid, cronProcess(sessionData), cronMetadataConfig())
     cronMetadata.state(sid, cronProcess(sessionData), false, !resume)
+    // Its start time lands before the write-ahead below, so the registry and the owner record
+    // carry the identity as they did. A record that was replaced or ended meanwhile keeps its own.
+    const startTime = await startTimeRead
+    if (startTime && sessions.get(sid) === sessionData && sessionData.pid === pid && !sessionData.startTime) {
+      sessionData.startTime = startTime
+      ownerClaim?.commit(pid, startTime)
+    }
     // Write-ahead: flush registry before returning ok to caller so a crash-after-
     // spawn doesn't orphan the CLI without daemon knowledge. Awaited: the write
     // runs off the thread, the answer waits for it.

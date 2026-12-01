@@ -49,10 +49,11 @@ const EXEMPT_PATHS = [
 const BASELINE: Record<string, number> = {
   'src/integrations/git-sync.ts': 3,
   'src/utils/process.ts': 1,
-  'src/providers/daemon-core.ts': 2,
-  // macOS only (Linux reads /proc): a pid's command line, and a stand-in's command line at an
-  // update's handback. None runs on a clock.
-  'src/providers/daemon-standalone.ts': 2,
+  // defaultReadStartTime's `ps` (macOS), the fallback behind libproc: asked only by the supervisors' own
+  // identity reads and the service's programs, never by the stop, exit, reap, start or idle-scan paths of
+  // the daemon in the server's process (2026-12-01: its sync `ps` held the loop 1.6 to 4.3 s per stop under
+  // load); held by tests/providers/daemon-no-sync-process-read.test.ts.
+  'src/providers/daemon-core.ts': 1,
   // macOS only (Linux reads /proc): `ps` for the process groups still running (the exit ladder).
   'src/providers/daemon-process-groups.ts': 1,
   'src/providers/host-runtime-core.ts': 2,

@@ -190,7 +190,7 @@ describe('idle reaping', () => {
     await plantFakeCodeServer('4.98.2')
     const core = await loadCore()
     await core.ensureCodeServer()
-    expect(core.reapIdleCodeServer(Date.now())).toBe(false)
+    expect(await core.reapIdleCodeServer(Date.now())).toBe(false)
   })
 
   it('reaps when past the idle window and removes instance.json', async () => {
@@ -198,7 +198,7 @@ describe('idle reaping', () => {
     const core = await loadCore()
     const res = await core.ensureCodeServer()
     const future = Date.now() + core.VSCODE_IDLE_KILL_MS + 60_000
-    expect(core.reapIdleCodeServer(future)).toBe(true)
+    expect(await core.reapIdleCodeServer(future)).toBe(true)
     await vi.waitFor(async () => {
       await expect(httpGet(res.port!, '/healthz')).rejects.toThrow()
     }, { timeout: 8_000, interval: 50 })
@@ -215,7 +215,7 @@ describe('idle reaping', () => {
     const future = Date.now() + core.VSCODE_IDLE_KILL_MS + 60_000
     await fs.writeFile(hb, '')
     await fs.utimes(hb, new Date(future - 1000), new Date(future - 1000))
-    expect(core.reapIdleCodeServer(future)).toBe(false)
+    expect(await core.reapIdleCodeServer(future)).toBe(false)
   })
 })
 
@@ -262,7 +262,7 @@ describe('a record that no longer names its code-server', () => {
   it('an old record (no start time) naming a VS Code Remote server is not ours: alive, record dropped', async () => {
     const core = await loadCore()
     await plantStrangerRecord(['/h/.vscode-server/bin/abc/server-main.js', '--start-server'])
-    expect(core.reapIdleCodeServer(pastIdle(core))).toBe(false)
+    expect(await core.reapIdleCodeServer(pastIdle(core))).toBe(false)
     await new Promise((r) => setTimeout(r, 300))
     expect(strangerAlive()).toBe(true)
     expect(fss.existsSync(instancePath())).toBe(false)
@@ -271,7 +271,7 @@ describe('a record that no longer names its code-server', () => {
   it('a recorded start time that differs means another process, even one that looks exactly like ours', async () => {
     const core = await loadCore()
     await plantStrangerRecord(lookAlike(), { startTime: 'Thu Jan  1 00:00:00 2026' })
-    expect(core.reapIdleCodeServer(pastIdle(core))).toBe(false)
+    expect(await core.reapIdleCodeServer(pastIdle(core))).toBe(false)
     await new Promise((r) => setTimeout(r, 300))
     expect(strangerAlive()).toBe(true)
   })
@@ -288,7 +288,7 @@ describe('a record that no longer names its code-server', () => {
     }
     // spawnedIn here, so stopCodeServer gets as far as asking ps.
     await plantStrangerRecord(lookAlike(), { spawnedIn: process.env.WALNUT_DAEMON_DIR })
-    expect(core!.reapIdleCodeServer(pastIdle(core!))).toBe(false)
+    expect(await core!.reapIdleCodeServer(pastIdle(core!))).toBe(false)
     core!.stopCodeServer()
     await new Promise((r) => setTimeout(r, 300))
     expect(strangerAlive()).toBe(true)
@@ -310,7 +310,7 @@ describe('a record that no longer names its code-server', () => {
     await plantStrangerRecord(lookAlike())
     stranger!.kill('SIGKILL')
     await new Promise((r) => stranger!.once('exit', r))
-    expect(core.reapIdleCodeServer(Date.now())).toBe(false)
+    expect(await core.reapIdleCodeServer(Date.now())).toBe(false)
     expect(fss.existsSync(instancePath())).toBe(false)
   })
 

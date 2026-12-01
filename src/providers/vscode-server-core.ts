@@ -299,7 +299,7 @@ export function createCodeServer(use: CodeServerUse = {}) {
   // UTC: the server writes the record and the daemon checks it, and their TZ may differ.
   const PS_ENV = { ...baseEnv(), LANG: 'C', LC_ALL: 'C', TZ: 'UTC' }
 
-  /** Daemon-side reapers only (idle scan, isolated-dir exit): never on the web server's loop. */
+  /** The isolated-dir exit's stop only (stopCodeServer: the process is leaving, no loop to keep); the idle scan, which runs on a server's loop, uses procIdentity. */
   function procIdentitySync(pid: number): { startTime: string; command: string } | null {
     try {
       return parseProcIdentity(execFileSyncFn('ps', psArgs(pid), { encoding: 'utf-8', timeout: PS_TIMEOUT_MS, env: PS_ENV }))
@@ -514,7 +514,7 @@ export function createCodeServer(use: CodeServerUse = {}) {
    * so an OPEN editor is never reaped, no matter how long since we spawned it.
    * Returns true if reaped.
    */
-  function reapIdleCodeServer(now: number = Date.now()): boolean {
+  async function reapIdleCodeServer(now: number = Date.now()): Promise<boolean> {
     let rec: InstanceRecord | null = null
     try {
       rec = JSON.parse(fs.readFileSync(instanceFile(), 'utf-8')) as InstanceRecord
@@ -529,7 +529,7 @@ export function createCodeServer(use: CodeServerUse = {}) {
       lastAlive = Math.max(lastAlive, fs.statSync(heartbeatFile()).mtimeMs)
     } catch { /* no heartbeat yet — judge from start time */ }
     if (now - lastAlive < VSCODE_IDLE_KILL_MS) return false
-    const id = procIdentitySync(rec.pid)
+    const id = await procIdentity(rec.pid)
     if (!id) return false  // ps could not answer: ask again next scan, never guess
     const ours = isRecordedInstance(rec, id)
     if (ours) killInstance(rec.pid)

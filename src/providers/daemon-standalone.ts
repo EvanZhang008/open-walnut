@@ -31,7 +31,6 @@ import type { ServerWebSocket } from 'bun'
 import {
   createDaemonCore,
   defaultReadStartTime,
-  defaultReadStartTimes,
   readProcStartTime,
   createAsyncStartTimeReader,
   boundedExecFile,
@@ -1462,8 +1461,6 @@ const core = createDaemonCore<SessionData>({
   fs,
   clock: () => Date.now(),
   killFn: (pid, sig) => { process.kill(pid, sig as NodeJS.Signals) },
-  readStartTimeFn: (pid) => defaultReadStartTime(fs, pid, childUse),
-  readStartTimesFn: (pids) => defaultReadStartTimes(fs, pids, childUse),
   readStartTimeAsyncFn: (pid) => readStartTimeAsync(pid),
   killProcessGroupFn: killProcessGroup,
   streamsDir: STREAMS_DIR,
@@ -1608,7 +1605,10 @@ const persistRegistry = core.persistRegistry
 const persistRegistryDurable = core.persistRegistryDurable
 // One synchronous write now: the exit cleanup and a server's shutdown bail (saveNow).
 const persistRegistryNow = core.persistRegistrySync
-const readStartTime = core.readStartTime
+// The supervisors' own sync identity reads (host servers, plugin jobs, the journal lock): libproc on macOS
+// and /proc on Linux answer with no child; only a pid libproc cannot read (no bun:ffi, an odd TZ or locale) asks `ps`.
+// The stop, exit, reap, session start and idle-scan paths never use it: they read through readStartTimeAsync.
+const readStartTime = (pid: number): string | null => defaultReadStartTime(fs, pid, childUse)
 const broadcastSessionState = core.broadcastSessionState
 const reapSession = core.reapSession
 const startOrphanPoll = core.startOrphanPoll
@@ -2244,7 +2244,7 @@ async function waitForHandoverReceipt(ws: ServerWebSocket<WsData>): Promise<void
 
 // ── Resume records, argv files, one CLI per session id, a session's Walnut (daemon-session-owner.ts) ──
 const sessionOwner = createDaemonSessionOwner({ daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL,
-  DAEMON_INSTANCE_ID, execFile, readStartTime, killProcessGroup, sessions, journaledIds, forgetJournaledSids,
+  DAEMON_INSTANCE_ID, execFile, killProcessGroup, sessions, journaledIds, forgetJournaledSids,
   journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope,
   // Made further down (the offline host), so asked on use.
   offlineHost: { ownerOf: (sid) => offlineHost.ownerOf(sid) }, setTimeout, logMsg })
@@ -5998,7 +5998,7 @@ const { cmdAcpStart, cmdAcpOp, cmdAcpStop, cmdAcpSubscribe, cancelledStartPath, 
 const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT: () => SECRETS_ROOT,
   secretsSessionEnv: () => secretsSessionEnv(), SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers,
   clearInterval, sessionStopVersions, sessionStartGate, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, demoQuiesce, cliArgvFiles, cliOwner,
-  hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTime,
+  hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid,
   readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal,
   namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
   cronMetadataConfig: () => cronMetadataConfig, cronProcess, hostCallTokens, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf,
@@ -6058,7 +6058,7 @@ const { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppe
 // What is defined further down in the body is asked on use.
 const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING_MS: () => SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS: () => SESSION_IDLE_KILL_MS,
   sessions, cliArgvFiles, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
-  walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTime, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
+  walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },
   deriveSessionProtection: (session, sid, now) => deriveSessionProtection(session, sid, now),
   hasRecentSchedulerFiring: (sid, withinMs) => hasRecentSchedulerFiring(sid, withinMs),
@@ -6480,7 +6480,7 @@ function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, 
 
 // ── The session idle scanner, the keep-alive verdict, the cron evidence, the boot adoption (daemon-idle-scan.ts) ──
 const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime: () => cronRuntime, daemonCommands,
-  isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTime, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
+  isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
   startOrphanPoll, logMsg })
 const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS, SESSION_IDLE_SCAN_MS, hasRecentSchedulerFiring, deriveSessionProtection,
   scanIdleSessions, recordAdoptedOwners, cleanupOrphanedProcessGroups } = idleScan
@@ -6713,16 +6713,22 @@ function ownPidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-/** `pid`'s command line (Linux /proc, ps elsewhere), '' when it is gone, null when nothing could tell. */
-function commandLineOf(pid: number): string | null {
+/**
+ * `pid`'s command line (Linux /proc, ps elsewhere), '' when it is gone, null when nothing could tell.
+ * Async and bounded: the stop path of a server's in-process daemon asks it, and a `ps` held for
+ * seconds by a loaded machine must not hold that server's loop (2026-12-01).
+ */
+async function commandLineOf(pid: number): Promise<string | null> {
   if (fs.existsSync('/proc/self/cmdline')) {
     try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf-8').split('\0').filter(Boolean).join(' ') } catch { return '' }
   }
-  try {
-    return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf-8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  } catch (error) {
-    return (error as { status?: number }).status === 1 ? '' : null
-  }
+  const ps = await boundedExecFile(
+    (f, a, options, callback) => execFile(f, a, options, (error, stdout) => callback(error, String(stdout ?? ''))),
+    'ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf-8' as const, timeout: 3000 },
+  )
+  // ps exits 1 when the pid is gone; any other failure (a timeout, no ps) tells nothing.
+  if (ps.error) return (ps.error as { code?: unknown }).code === 1 ? '' : null
+  return ps.stdout.trim()
 }
 
 /**
@@ -6733,7 +6739,7 @@ function commandLineOf(pid: number): string | null {
 async function isThisDirsDaemon(pid: number): Promise<boolean> {
   const owner = await readDaemonInstanceOwner({ runtimeDir: DAEMON_DIR, uid: os.userInfo().uid, deadlineMs: 2000 })
   if (owner) return owner.pid === pid
-  const line = commandLineOf(pid)
+  const line = await commandLineOf(pid)
   if (!line) return false
   // Every file the Mac may have started here (daemon-start-cmd.ts DAEMON_BINARY_NAMES), built
   // from its parts: a literal name is what the cross-platform ratchet refuses in this file.
@@ -6837,18 +6843,24 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // A daemon.standin left by a stand-in that was killed (a SIGKILL, a power loss) may name a pid
   // another daemon of this dir has now: a stand-in runs the service's own program, `--service`
   // in its command line (2026-11-04 review). Where the command line cannot be read, the file decides.
-  const standInHolds = (pid: number): boolean => {
+  const standInHolds = async (pid: number): Promise<boolean> => {
     try { if (Number(fs.readFileSync(path.join(DAEMON_DIR, 'daemon.standin'), 'utf8').trim()) !== pid) return false } catch { return false }
     let args = ''
     try {
-      args = fs.existsSync(`/proc/${pid}/cmdline`) ? fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')
-        : execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })
+      if (fs.existsSync(`/proc/${pid}/cmdline`)) args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')
+      else {
+        const ps = await boundedExecFile(
+          (f, a, options, callback) => execFile(f, a, options, (error, stdout) => callback(error, String(stdout ?? ''))),
+          'ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' as const, timeout: 2000 },
+        )
+        if (!ps.error) args = ps.stdout
+      }
     } catch { /* cannot tell */ }
     return !args.trim() || args.split(/\s+/).includes('--service')
   }
-  if (SERVICE_MODE && lock.kind === 'existing' && standInHolds(lock.owner.pid)) {
+  if (SERVICE_MODE && lock.kind === 'existing' && await standInHolds(lock.owner.pid)) {
     logMsg('info', 'a stand-in daemon serves this dir; waiting for its handback', { pid: lock.owner.pid })
-    while (lock.kind === 'existing' && standInHolds(lock.owner.pid)) {
+    while (lock.kind === 'existing' && await standInHolds(lock.owner.pid)) {
       await new Promise((resolve) => setTimeout(resolve, 1000))
       lock = await acquire()
     }
@@ -6954,7 +6966,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // Clean up orphaned process groups from a previous daemon crash. reconcile()
   // already handled everything in sessions.json; this picks up .pgid files
   // that were never registered (e.g. half-spawned sessions from E13 window).
-  cleanupOrphanedProcessGroups()
+  await cleanupOrphanedProcessGroups()
   for (const [sid] of sessions) ensureWatcher(sid)
   void recordAdoptedOwners()
   void acpAdopted.then(() => handedOverSweep.sweep())

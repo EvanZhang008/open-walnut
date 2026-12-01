@@ -446,7 +446,9 @@ describe('one CLI per session id (cli-owner-v1)', () => {
     expect(claim).toBeGreaterThan(0)
     expect(claim).toBeLessThan(body.indexOf("logMsg('warn', 'cmdStart: replacing existing session'"))
     expect(claim).toBeLessThan(body.indexOf('appendSpawnJournal('))
-    expect(body.indexOf('commit(pid, sessionData.startTime)')).toBeGreaterThan(body.indexOf('const sessionData'))
+    // Committed at the spawn (no start time yet), and again with the start time once it is read off the loop.
+    expect(body.indexOf('commit(pid, null)')).toBeGreaterThan(body.indexOf('const sessionData'))
+    expect(body.indexOf('commit(pid, startTime)')).toBeGreaterThan(body.indexOf('commit(pid, null)'))
     expect(body).toMatch(/if \(!ownerCommitted( && ownerClaim\) await ownerClaim\.release\(\)|\) await ownerClaim\?\.release\(\))/)
     // The replaced process is waited out before the new one starts.
     expect(body.indexOf('waitForStoppedProcess(stoppedPid)')).toBeLessThan(Math.max(body.indexOf('mkfifo'), body.indexOf('prepareSpawnFiles(')))

@@ -121,10 +121,14 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
   it('daemon: re-read an orphan start time every 30s, asynchronously, and batch the boot reconcile', () => {
     expect(coreSrc).toMatch(/orphanStartTimeCheckMs\s*\?\?\s*30_000/)
     expect(coreSrc).toMatch(/readStartTimeAsync\(pid\)/)
-    expect(coreSrc).toMatch(/deps\.readStartTimesFn\(pids\)/)
-    // The 1s tick itself never calls the synchronous reader any more.
+    // The boot reconcile asks every adoptable pid at once through the same async reader (one `ps`).
+    const reconcile = coreSrc.slice(coreSrc.indexOf('async function reconcilePass'))
+    expect(reconcile).toMatch(/Promise\.all\(wanted\.map\(\(pid\) => readStartTimeAsync\(pid\)/)
+    // Neither the 1s tick, the reconcile nor the reap's group signal calls a synchronous reader.
     const corePoll = coreSrc.slice(coreSrc.indexOf('function startOrphanPoll'), coreSrc.indexOf('function reconcileRegistry'))
     expect(corePoll).not.toMatch(/readStartTimeFn\(pid\)/)
+    expect(reconcile.slice(0, reconcile.indexOf('\n  }\n'))).not.toMatch(/readStartTimeFn\(/)
+    expect(coreSrc.slice(coreSrc.indexOf('const maySignalGroup'), coreSrc.indexOf('// Drain tail of stderr'))).not.toMatch(/readStartTimeFn\(/)
   })
 
   // P3c — fold checkpoints (2026-09-28: a boot folded a 1.76 GB stream from byte

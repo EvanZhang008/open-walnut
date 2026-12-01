@@ -276,7 +276,7 @@ setTimeout(() => process.exit(0), 60000)
       const fenced = { fenced: false }
       const sessions = new Map<string, Record<string, unknown>>([['memory-row', { state: 'dead', pid: leaderPid, exitCode: 0 }]])
       const replies: Array<{ id: number; ok: boolean; data: Record<string, unknown> }> = []
-      const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'persistRegistryDurable', 'pidNowRunsAnotherProgram', 'readStartTime', 'wsId'])
+      const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'persistRegistryDurable', 'pidNowRunsAnotherProgram', 'readStartTimeAsync', 'wsId'])
       const env: Record<string, unknown> = {
         fs, path, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
         followerReads: { ownRows: (_h: unknown, rows: unknown) => rows }, followerHomeOf: () => '',
@@ -290,7 +290,7 @@ setTimeout(() => process.exit(0), 60000)
       const text = ['isProcessGroupAlive', 'cmdList', 'stopSessionProcess'].map((n) => extract(daemonText, n)).join('\n')
       const daemon = compileExtracted<{
         cmdList: (ws: unknown, id: number) => void
-        stopSessionProcess: (ws: unknown, id: number, sid: string) => void
+        stopSessionProcess: (ws: unknown, id: number, sid: string) => Promise<void>
       }>(text + '\nreturn { cmdList, stopSessionProcess };', env)
       const list = (id: number) => {
         daemon.cmdList({}, id)
@@ -302,7 +302,7 @@ setTimeout(() => process.exit(0), 60000)
       expect(list(1)).toEqual({ 'pgid-row': false, 'memory-row': false })
       fenced.fenced = true
       expect(list(2)).toEqual({ 'pgid-row': true, 'memory-row': true })
-      daemon.stopSessionProcess({}, 3, 'memory-row')
+      await daemon.stopSessionProcess({}, 3, 'memory-row')
       expect(replies.find((r) => r.id === 3)).toMatchObject({ ok: false, data: { error: expect.stringMatching(/process group still exists/) } })
       expect(alive(childPid)).toBe(true)
 

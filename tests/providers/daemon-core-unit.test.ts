@@ -310,8 +310,11 @@ describe('line.fate read-only query', () => {
 //  reapSession — single death funnel
 // ════════════════════════════════════════════════════════════════════════
 
+/** Lets the reap's async identity read settle before the signal is looked for (one macrotask drains the promise chain). */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
 describe('reapSession', () => {
-  it('sets state=dead + fires broadcast + watcher exit + unlinks FIFO', () => {
+  it('sets state=dead + fires broadcast + watcher exit + unlinks FIFO', async () => {
     const core = createDaemonCore(h.deps)
     const sid = 'reap-basic'
     const sess = makeSession(sid, { pid: 111 })
@@ -322,6 +325,7 @@ describe('reapSession', () => {
     expect(fs.existsSync(sess.pipePath)).toBe(true)
 
     core.reapSession(sid, 42, 'test')
+    await settle()
 
     expect(sess.state).toBe('dead')
     expect(sess.exitCode).toBe(42)
@@ -368,19 +372,21 @@ describe('reapSession', () => {
     expect(h.broadcasts).toHaveLength(0)
   })
 
-  it('SIGKILL backup fires after 2s even if SIGTERM does not kill', () => {
+  it('SIGKILL backup fires after 2s even if SIGTERM does not kill', async () => {
     const core = createDaemonCore(h.deps)
     const sid = 'reap-sigkill'
     h.sessions.set(sid, makeSession(sid, { pid: 444 }))
     h.pidAlive.add(444)
 
     core.reapSession(sid, 0, 'x')
-    // SIGTERM immediately
+    await settle()
+    // SIGTERM once the identity is read
     expect(h.killHistory.some(k => k.pid === -444 && k.sig === 'SIGTERM')).toBe(true)
     // SIGKILL not yet
     expect(h.killHistory.some(k => k.pid === -444 && k.sig === 'SIGKILL')).toBe(false)
 
     h.tick(2001)
+    await settle()
 
     expect(h.killHistory.some(k => k.pid === -444 && k.sig === 'SIGKILL')).toBe(true)
   })
@@ -445,7 +451,7 @@ describe('reconcileRegistry', () => {
     )
   }
 
-  it('adopts a live session (kill(pid,0) succeeds, start_time matches)', () => {
+  it('adopts a live session (kill(pid,0) succeeds, start_time matches)', async () => {
     const entry: RegistryEntry = {
       pid: 1000, startTime: '100',
       pipePath: '/tmp/x.pipe', jsonlPath: '/tmp/x.jsonl', pgidPath: '/tmp/x.pgid',
@@ -456,7 +462,7 @@ describe('reconcileRegistry', () => {
     h.pidStartTime.set(1000, '100')
 
     const core = createDaemonCore(h.deps)
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.has('live')).toBe(true)
     expect(h.sessions.get('live')!.state).toBe('running')
@@ -465,7 +471,7 @@ describe('reconcileRegistry', () => {
     }))
   })
 
-  it('reaps a dead pid (ESRCH) as reconcile-dead', () => {
+  it('reaps a dead pid (ESRCH) as reconcile-dead', async () => {
     const entry: RegistryEntry = {
       pid: 1001, startTime: '100',
       pipePath: '/tmp/d.pipe', jsonlPath: '/tmp/d.jsonl', pgidPath: '/tmp/d.pgid',
@@ -475,7 +481,7 @@ describe('reconcileRegistry', () => {
     // pid 1001 not in pidAlive → kill throws ESRCH
 
     const core = createDaemonCore(h.deps)
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('gone')!.state).toBe('dead')
     expect(h.sessions.get('gone')!.exitReason).toContain('reconcile-dead')
@@ -484,7 +490,7 @@ describe('reconcileRegistry', () => {
     }))
   })
 
-  it('detects pid recycling (different start_time) and reaps', () => {
+  it('detects pid recycling (different start_time) and reaps', async () => {
     const entry: RegistryEntry = {
       pid: 1002, startTime: '100', // original
       pipePath: '/tmp/r.pipe', jsonlPath: '/tmp/r.jsonl', pgidPath: '/tmp/r.pgid',
@@ -495,13 +501,13 @@ describe('reconcileRegistry', () => {
     h.pidStartTime.set(1002, '999') // different — kernel handed pid to someone else
 
     const core = createDaemonCore(h.deps)
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     expect(h.sessions.get('recycled')!.state).toBe('dead')
     expect(h.sessions.get('recycled')!.exitReason).toBe('reconcile-pid-recycled')
   })
 
-  it('reads every adoptable start time in ONE batched call, falling back per pid only for a miss', () => {
+  it('reads every adoptable start time through the async reader in ONE window, never a sync read', async () => {
     const entries: Record<string, RegistryEntry> = {}
     for (let i = 0; i < 15; i++) {
       entries[`live-${i}`] = {
@@ -512,29 +518,25 @@ describe('reconcileRegistry', () => {
       h.pidAlive.add(1100 + i)
       h.pidStartTime.set(1100 + i, 'T')
     }
-    // The batch misses one pid (it answered for 14): that one is read directly.
+    // One pid's start time changed: the kernel handed its pid to another process.
     h.pidStartTime.set(1114, 'RECYCLED')
     seedRegistry(entries)
-    const batchCalls: number[][] = []
-    let singleReads = 0
+    const asked: number[] = []
+    let syncReads = 0
     const core = createDaemonCore({
       ...h.deps,
-      readStartTimeFn: (pid) => { singleReads++; return h.pidStartTime.get(pid) ?? null },
-      readStartTimesFn: (pids) => {
-        batchCalls.push([...pids])
-        return new Map(pids.filter((p) => p !== 1114).map((p) => [p, 'T']))
-      },
+      readStartTimeFn: (pid) => { syncReads++; return h.pidStartTime.get(pid) ?? null },
+      readStartTimeAsyncFn: async (pid) => { asked.push(pid); return h.pidStartTime.get(pid) ?? null },
     })
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
-    expect(batchCalls).toHaveLength(1)
-    expect(batchCalls[0]!.sort()).toEqual(Array.from({ length: 15 }, (_, i) => 1100 + i))
-    expect(singleReads).toBe(1)
+    expect([...asked].sort()).toEqual(Array.from({ length: 15 }, (_, i) => 1100 + i))
+    expect(syncReads).toBe(0)
     expect(h.sessions.get('live-0')!.state).toBe('running')
     expect(h.sessions.get('live-14')!.exitReason).toBe('reconcile-pid-recycled')
   })
 
-  it('is re-entrant — does not overwrite existing session', () => {
+  it('is re-entrant — does not overwrite existing session', async () => {
     const entry: RegistryEntry = {
       pid: 1003, startTime: '100',
       pipePath: '/tmp/e.pipe', jsonlPath: '/tmp/e.jsonl', pgidPath: '/tmp/e.pgid',
@@ -548,7 +550,7 @@ describe('reconcileRegistry', () => {
     h.sessions.set('existing', preExisting)
 
     const core = createDaemonCore(h.deps)
-    core.reconcileRegistry()
+    await core.reconcileRegistry()
 
     // Existing session must be preserved, NOT replaced with the registry entry
     expect(h.sessions.get('existing')).toBe(preExisting)

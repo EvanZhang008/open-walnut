@@ -120,17 +120,19 @@ describe('L1.1 daemon-reaper: idempotent cleanup + broadcast', () => {
   })
 
   // R7 — SIGTERM immediately, SIGKILL after 2s
-  it('kills process group SIGTERM immediately then SIGKILL 2s later', () => {
+  it('kills process group SIGTERM once its identity is read, then SIGKILL 2s later', async () => {
     const core = createDaemonCore(ctx.deps)
     const session = makeTestSession({ pid: 1006 })
     ctx.sessions.set('sid7', session)
 
     core.reapSession('sid7', 1, 'kill-sequence')
+    // The identity read is async (a `ps` on macOS must not hold the loop): the signal follows it.
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(ctx.spies.killProcessGroupFn).toHaveBeenCalledTimes(1)
     expect(ctx.spies.killProcessGroupFn).toHaveBeenNthCalledWith(1, 1006, 'SIGTERM')
 
-    vi.advanceTimersByTime(2000)
+    await vi.advanceTimersByTimeAsync(2000)
 
     expect(ctx.spies.killProcessGroupFn).toHaveBeenCalledTimes(2)
     expect(ctx.spies.killProcessGroupFn).toHaveBeenNthCalledWith(2, 1006, 'SIGKILL')

@@ -8,9 +8,9 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import fs from 'node:fs'
-import { execFileSync as realExecFileSync, execSync as realExecSync } from 'node:child_process'
+import { execSync as realExecSync } from 'node:child_process'
 import { formatLstart, libprocStartTime, _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
-import { defaultReadStartTime, defaultReadStartTimes, createAsyncStartTimeReader } from '../../src/providers/daemon-core.js'
+import { defaultReadStartTime, createAsyncStartTimeReader } from '../../src/providers/daemon-core.js'
 import { probeCronProcess } from '../../src/providers/daemon-cron-host.js'
 
 /** fs stand-in for a host without /proc (macOS). */
@@ -144,15 +144,6 @@ describe('the daemon readers spawn no child process where libproc answers (the 2
     expect(execSync).not.toHaveBeenCalled()
   })
 
-  it('defaultReadStartTimes reads without execFileSync, and leaves a gone pid out', () => {
-    const execFileSync = vi.fn(realExecFileSync)
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }) })
-    let got: Map<number, string>
-    try { got = defaultReadStartTimes(noProcFs, [5001, 5002, 777777], { execFileSync }) } finally { kill.mockRestore() }
-    expect([...got]).toEqual([[5001, 'Wed May  6 18:59:15 2026'], [5002, 'Sun Nov  1 09:00:00 2026']])
-    expect(execFileSync).not.toHaveBeenCalled()
-  })
-
   it('the async reader answers at once without execFile', async () => {
     const execFileFn = vi.fn()
     const read = createAsyncStartTimeReader({ fs: noProcFs, execFileFn })
@@ -181,28 +172,6 @@ describe('the fallback: without libproc the readers ask ps as before', () => {
     expect((execSync.mock.calls[0]![1] as { env: NodeJS.ProcessEnv }).env.LANG).toBe('C')
   })
 
-  it('defaultReadStartTimes sends only the pids libproc could not read to one ps', () => {
-    setTz('UTC')
-    // libproc answers 4001 only; 4002 is alive but unreadable (EPERM) and goes to ps.
-    _setLibprocRawForTesting((pid) => (pid === 4001 ? { pid, sec: epoch('2026-05-06T18:59:15Z') } : null))
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('perm'), { code: 'EPERM' }) })
-    const execFileSync = vi.fn(() => '4002 Mon Sep 28 10:00:01 2026\n')
-    let got: Map<number, string>
-    try { got = defaultReadStartTimes(noProcFs, [4001, 4002], { execFileSync: execFileSync as never }) } finally { kill.mockRestore() }
-    expect(execFileSync).toHaveBeenCalledTimes(1)
-    expect((execFileSync.mock.calls[0] as unknown[])[1]).toEqual(['-o', 'pid=', '-o', 'lstart=', '-p', '4002'])
-    expect([...got]).toEqual([[4001, 'Wed May  6 18:59:15 2026'], [4002, 'Mon Sep 28 10:00:01 2026']])
-  })
-
-  it('ps exiting 1 for a gone pid still keeps what libproc read', () => {
-    setTz('UTC')
-    _setLibprocRawForTesting((pid) => (pid === 4001 ? { pid, sec: epoch('2026-05-06T18:59:15Z') } : null))
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('perm'), { code: 'EPERM' }) })
-    const execFileSync = vi.fn(() => { throw Object.assign(new Error('exit 1'), { stdout: '4002 Mon Sep 28 10:00:01 2026\n' }) })
-    let got: Map<number, string>
-    try { got = defaultReadStartTimes(noProcFs, [4001, 4002, 4003], { execFileSync: execFileSync as never }) } finally { kill.mockRestore() }
-    expect([...got]).toEqual([[4001, 'Wed May  6 18:59:15 2026'], [4002, 'Mon Sep 28 10:00:01 2026']])
-  })
 })
 
 // Where a Mac runs this file: libproc itself against ps itself, for live pids.
@@ -227,7 +196,7 @@ describe('ratchet: a synchronous ps start-time read sits behind libproc', () => 
 
   it('each synchronous ps read in daemon-core asks libprocStartTime first', () => {
     const src = fs.readFileSync(root + 'daemon-core.ts', 'utf-8')
-    for (const name of ['defaultReadStartTime', 'defaultReadStartTimes']) {
+    for (const name of ['defaultReadStartTime']) {
       const from = src.indexOf(`export function ${name}(`)
       const body = src.slice(from, src.indexOf('\n}\n', from))
       const ps = body.search(/execSync\(|execFileSync\(/)

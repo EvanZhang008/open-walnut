@@ -5,6 +5,7 @@
  * test covers the behavior when one does). The daemon is one program: nothing here
  * compares two copies.
  */
+import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -409,12 +410,17 @@ describe('session cost day split (session-cost-day-v1)', () => {
   // A host without procps answers `ps` with "ps: not found" on stderr, and a
   // daemon that let it through wrote that line into its log on every check.
   it('every ps the daemon runs keeps its stderr out of the daemon\'s own (the daemon and its core)', () => {
-    for (const file of ['src/providers/daemon-standalone.ts', 'src/providers/daemon-core.ts']) {
-      const src = readFile(path.join(ROOT, file))
-      const calls = [...src.matchAll(/execFileSync\('ps',[\s\S]*?\)\)?[;\n]/g)].map((m) => m[0])
-      expect(calls.length, file).toBeGreaterThan(0)
-      for (const call of calls) expect(call, `${file}: ${call.slice(0, 120)}`).toContain("stdio: ['ignore', 'pipe', 'ignore']")
-    }
+    // The daemon runs none synchronously any more (daemon-no-sync-process-read.test.ts); the one sync reader
+    // that is left, in its core, still ignores stderr, and the async ps calls capture it (execFile pipes it).
+    const core = readFile(path.join(ROOT, 'src/providers/daemon-core.ts'))
+    const calls = [...core.matchAll(/execSync\(`ps [\s\S]*?\}\) as string/g)].map((m) => m[0])
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) expect(call).toContain("stdio: ['ignore', 'pipe', 'ignore']")
+    // The runtime's own text (standalone and its modules): its one synchronous ps (the exit ladder's) too.
+    const runtime = daemonRuntimeText()
+    const sync = [...runtime.matchAll(/execFileSync\('ps',[\s\S]*?\)\)?[;\n]/g)].map((m) => m[0])
+    expect(sync.length).toBeGreaterThan(0)
+    for (const call of sync) expect(call, call.slice(0, 120)).toContain("stdio: ['ignore', 'pipe', 'ignore']")
   })
 })
 

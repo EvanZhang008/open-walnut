@@ -42,7 +42,7 @@ function buildDaemon(mtimeMs: number) {
     sessions,
     SERVICE_MODE: true,
     daemonCommands: { closed: false },
-    codeServer: { reapIdleCodeServer: () => false },
+    codeServer: { reapIdleCodeServer: async () => false },
     isProcessGroupAlive: () => false,
     killProcessGroup: () => { throw new Error('killProcessGroup must not run here') },
     process: { kill: (pid: number, sig: number) => { if (pid !== PID || sig !== 0) throw new Error('unexpected signal') } },

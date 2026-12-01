@@ -114,10 +114,9 @@ const ALLOWED: Record<string, Entry> = {
   },
   [`${P}daemon-core.ts`]: {
     reason: 'ps for a pid\'s start time (macOS)',
-    injection: 'defaultReadStartTime(fs, pid, childUse), defaultReadStartTimes(fs, pids, childUse), createAsyncStartTimeReader({ env: daemonEnv })',
+    injection: 'defaultReadStartTime(fs, pid, childUse) for the supervisors only, createAsyncStartTimeReader({ env: daemonEnv }) for the stop, exit, reap and idle-scan paths (daemon-no-sync-process-read.test.ts)',
     checks: [
       { file: S, call: 'defaultReadStartTime', has: /,\s*childUse\s*$/ },
-      { file: S, call: 'defaultReadStartTimes', has: /,\s*childUse\s*$/ },
       { file: S, call: 'createAsyncStartTimeReader', has: /env: daemonEnv/ },
       { file: `${P}daemon-session-owner.ts`, call: 'createAsyncStartTimeReader', has: /env: daemonEnv/ },
     ],
