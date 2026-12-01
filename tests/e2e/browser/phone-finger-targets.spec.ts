@@ -10,6 +10,11 @@
  * Apps page links to), so a new page is checked the day it appears. Each page is read on its first
  * screen and on every screen down its main scroller, and a target whose centre a neighbour's 44 px
  * reaches over (it would take the tap) fails too.
+ *
+ * One test per page, from the same list (2026-11-30: one test walking all 16 pages took 145 s on a
+ * dev host and ran out of its 240 s on every CI run, where runners are about twice as slow), and
+ * each read waits on the page itself (its data in, its fonts loaded, its targets still over two
+ * frames), never a fixed pause.
  */
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -40,6 +45,9 @@ function routedPages(): string[] {
   return [...new Set([...apps, ...own])]
 }
 
+/** What the walk reads: every page the router draws, and the Settings panes the audit found. */
+const PAGES = [...routedPages(), '/settings#usage', '/settings#hooks']
+
 async function boot(page: Page, url: string): Promise<void> {
   await page.goto(url)
   // The bar holds Menu on a page and Back in a pane (a Settings pane): either way it is up.
@@ -47,12 +55,35 @@ async function boot(page: Page, url: string): Promise<void> {
   // The page's data, then one frame for its layout.
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {})
   await expect(page.locator('body')).not.toContainText(/Loading( \w+)?…/, { timeout: 15_000 }).catch(() => {})
-  await page.waitForTimeout(400)
+  await settled(page)
 }
 
 /** The shared targets, and what takes a tap without being one of them: a segment (a label over a
  *  hidden radio, which the shared list skips as invisible), a switch, a summary. */
 const TARGETS = `${TARGET_SELECTOR}, [role=radio], [role=switch], label.wn-seg-item, summary`
+
+/** The page drawn as it stands: its fonts loaded, and every target where it was two frames before
+ *  (a scroll's rows drawn, the layout's last pass done). A page still moving after 3 s is read as
+ *  it is, as the walk read every page after its fixed pause before. */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async (sel) => {
+    await document.fonts.ready
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    const shape = () => [...document.querySelectorAll(sel)].map((el) => {
+      const r = el.getBoundingClientRect()
+      return `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}`
+    }).join(';')
+    const end = performance.now() + 3_000
+    let was = shape()
+    for (;;) {
+      await frame()
+      await frame()
+      const now = shape()
+      if (now === was || performance.now() > end) return
+      was = now
+    }
+  }, TARGETS)
+}
 
 /** The small targets of the page, its first screen and each screen down its tallest scroller. A
  *  target scrolled up to the top bar is read on the screen before (the bar takes its probes). */
@@ -85,23 +116,34 @@ async function scanPage(page: Page): Promise<string[]> {
       return main.scrollTop > before
     })
     if (!moved) break
-    await page.waitForTimeout(250)
+    await settled(page)
     add(await findSmallTargets(page, 'body', TARGETS, { covered: true }), screen)
   }
   return [...out]
 }
 
-test('every page the router draws gives every control a 44 px target on a phone', async ({ page }) => {
-  test.setTimeout(240_000)
+test.beforeEach(async ({ page }) => {
   await isolateUiPrefs(page)
   await page.addInitScript(() => {
     try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ }
   })
-  const pages = routedPages()
+})
+
+test('the walk reads every page the audit found from the router', () => {
   // The source still names the pages the audit found (a rename here would make the walk empty).
   for (const p of ['/', '/notes', '/calendar', '/routines', '/apps', '/settings', '/org', '/agents', '/commands', '/memory']) {
-    expect(pages, `the walk reads ${p} from the source`).toContain(p)
+    expect(PAGES, `the walk reads ${p} from the source`).toContain(p)
   }
+})
+
+for (const url of PAGES) {
+  test(`${url} gives every control a 44 px target on a phone`, async ({ page }) => {
+    await boot(page, url)
+    expect(await scanPage(page)).toEqual([])
+  })
+}
+
+test('the phone bar holds its keys, and every plugin page the Apps page links to gives every control a 44 px target', async ({ page }) => {
   // The plugin pages: every app page the Apps page links to.
   await boot(page, '/apps')
   const pluginPages = await page.evaluate(() => [...new Set([...document.querySelectorAll('a[href^="/apps/"]')]
@@ -117,7 +159,7 @@ test('every page the router draws gives every control a 44 px target on a phone'
   })
   expect(outside, 'keys that leave the phone bar').toEqual([])
   const found: Record<string, string[]> = {}
-  for (const url of [...pages, ...pluginPages, '/settings#usage', '/settings#hooks']) {
+  for (const url of pluginPages) {
     await test.step(url, async () => {
       await boot(page, url)
       const small = await scanPage(page)
