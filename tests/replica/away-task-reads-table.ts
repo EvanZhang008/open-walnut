@@ -48,6 +48,7 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/v1/tasks/:id/brief': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/threads': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/threads/:thread': { answer: 'leader', why: MADE_HERE },
+  'GET /api/v1/tasks/:id/threads/duplicates': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/transfer-options': { answer: 'leader', why: MADE_HERE },
   // ── Task lists and aggregates ──
   'GET /api/tasks/enriched': { answer: 'host', why: `the console's enriched list: ${ROW}; the Mac's route adds no session enrichment here either` },

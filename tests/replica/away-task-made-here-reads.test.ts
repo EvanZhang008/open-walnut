@@ -47,6 +47,7 @@ beforeAll(async () => {
   app.use('/api/v1', (await import('../../src/web/routes/task-watch-v1.js')).taskWatchV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/brief-v1.js')).briefV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/org-threads-v1.js')).orgThreadsV1Router)
+  app.use('/api/v1', (await import('../../src/web/routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/transfer-v1.js')).transferV1Router)
   app.use('/api', notFoundHandler)
   app.use(errorHandler)
