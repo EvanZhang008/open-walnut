@@ -926,12 +926,14 @@ function handOnBrief(queue: QueuedMessage[], from: QueuedMessage, fromAt: number
  * already read his reply whole (org/thread-reply.ts repliesSeenByOwner). Only a row that still holds
  * the words it was read with.
  */
-export async function rewriteFrozenRows(sessionId: string, rows: ReadonlyArray<{ id: string; from: string; to: string }>): Promise<void> {
+export async function rewriteFrozenRows(sessionId: string, rows: ReadonlyArray<{ id: string; from: string; to: string }>, opts?: { onlyWaiting?: boolean }): Promise<void> {
   if (!rows.length) return;
   await mutateStore((s) => {
     let changed = false;
     for (const r of rows) {
       const msg = s.queues[sessionId]?.find((m) => m.id === r.id);
+      // `onlyWaiting`: a row still waiting to go, judged under the lock: never one in its CLI's hands or already written.
+      if (opts?.onlyWaiting && (!msg || (msg.status !== 'pending' && msg.status !== 'parked') || msg.lineUuid || msg.lineTries || msg.lineInDoubt)) continue;
       if (msg && msg.message === r.from) { msg.message = r.to; changed = true; }
     }
     return changed;

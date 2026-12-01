@@ -1560,8 +1560,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
-  if ((threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') && cur.messages.some(replyUnread)) {
-    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it first with thread_get {"id":"${id}"} (it also comes as his message after this turn).`);
+  const unread = (threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
+  if (unread) {
+    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes as his message after this turn).`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
   const next: OrgThread = { ...cur, updatedAt: at, by };

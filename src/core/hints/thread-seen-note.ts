@@ -5,24 +5,27 @@
  * the revised email" mid-turn, sent it and closed the thread would get the same words again as a
  * fresh request and act twice.
  *
- * Not a registry hint: no trigger decides it, one read does, and it rides only that one row,
- * written into it in the queue (or, when another host holds the row, riding the task's next
- * message). About 230 bytes, once per reply read early; nothing on any other message.
+ * Not a registry hint: no trigger decides it, one read does, and it is written into that one queue
+ * row while it still waits there. One block per reply read early, keyed by its message id (a row
+ * may carry replies of several threads): about 260 bytes each; nothing on any other message.
  */
-import { hintKindsIn, renderHintBlock } from './hint-format.js';
+import { hintBlocksIn, renderHintBlock } from './hint-format.js';
 
 export const THREAD_SEEN_HINT = 'thread-seen';
 
-export interface SeenReply { threadId: string; seenAt: string }
+export interface SeenReply { threadId: string; messageId: string; seenAt: string }
 
-/** The note's words for the replies a row carries that were read early. */
-export function threadSeenText(seen: readonly SeenReply[]): string {
-  const where = seen.map((s) => `${s.threadId} at ${s.seenAt.slice(0, 16).replace('T', ' ')} UTC`).join(', ');
-  return `You already read these words whole in thread_get (${where}), during an earlier turn. Do only what they ask that is not done yet, and say so in one line.`;
+/** The note's words for one reply read early. */
+export function threadSeenText(s: SeenReply): string {
+  return `You already read his message ${s.messageId} in thread ${s.threadId} whole in thread_get at ${s.seenAt.slice(0, 16).replace('T', ' ')} UTC, during an earlier turn. Do only what it asks that is not done yet, and say so in one line.`;
 }
 
-/** The row's text with the note after it; a row that already has one is left as it is. */
+const label = (messageId: string) => `Walnut (${THREAD_SEEN_HINT} ${messageId}):`;
+
+/** The row's text with one note after it for each reply in `seen` it does not note yet. */
 export function withThreadSeenNote(raw: string, seen: readonly SeenReply[]): string {
-  if (!seen.length || hintKindsIn(raw).includes(THREAD_SEEN_HINT)) return raw;
-  return `${raw}\n\n${renderHintBlock(THREAD_SEEN_HINT, threadSeenText(seen))}`;
+  const has = hintBlocksIn(raw).join('\n');
+  const add = seen.filter((s) => !has.includes(label(s.messageId)));
+  if (!add.length) return raw;
+  return `${raw}\n\n${add.map((s) => renderHintBlock(THREAD_SEEN_HINT, threadSeenText(s), s.messageId)).join('\n')}`;
 }

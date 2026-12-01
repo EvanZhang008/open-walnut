@@ -58,15 +58,23 @@ describe('a reply seen in thread_get reads as read, and still goes', () => {
 
 describe('the note on a row read early', () => {
   const row = 'Send the revised email\n\n<system-reminder>\nWalnut (threads): already filed under thread th-000000000001.\n</system-reminder>'
-  const seen = [{ threadId: 'th-000000000001', seenAt: AT }]
+  const one = { threadId: 'th-000000000001', messageId: 'tm-000000000001', seenAt: AT }
+  const two = { threadId: 'th-000000000002', messageId: 'tm-000000000002', seenAt: AT }
 
-  it('goes after his words as a Walnut hint block, once, and costs a few hundred bytes', () => {
-    const once = withThreadSeenNote(row, seen)
+  it('goes after his words as one Walnut hint block per reply, each once, a few hundred bytes each', () => {
+    const once = withThreadSeenNote(row, [one])
     expect(once.startsWith(row)).toBe(true)
     expect(hintKindsIn(once)).toEqual(['threads', THREAD_SEEN_HINT])
-    expect(once).toContain('th-000000000001 at 2026-12-01 10:00 UTC')
-    expect(withThreadSeenNote(once, seen)).toBe(once)
+    expect(once).toContain('Walnut (thread-seen tm-000000000001): You already read his message tm-000000000001 in thread th-000000000001 whole in thread_get at 2026-12-01 10:00 UTC')
+    expect(withThreadSeenNote(once, [one])).toBe(once)
     expect(Buffer.byteLength(once) - Buffer.byteLength(row)).toBeLessThan(300)
     expect(withThreadSeenNote(row, [])).toBe(row)
+  })
+
+  it('a row carrying replies of several threads notes each one read, the second read too', () => {
+    const both = withThreadSeenNote(withThreadSeenNote(row, [one]), [one, two])
+    expect(hintKindsIn(both)).toEqual(['threads', THREAD_SEEN_HINT, THREAD_SEEN_HINT])
+    expect(both).toContain('(thread-seen tm-000000000002)')
+    expect(both.match(/thread-seen tm-000000000001\)/g)).toHaveLength(1)
   })
 })

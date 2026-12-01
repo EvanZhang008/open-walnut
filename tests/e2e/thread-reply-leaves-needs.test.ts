@@ -326,47 +326,48 @@ describe('a reply on its way is sent once, across a restart too', () => {
     const refused = await update()
     expect(refused.status).toBe(409)
     expect(JSON.stringify(refused.json)).toContain('reply_pending')
-    expect(JSON.stringify(refused.json)).toContain(`thread_get {\\"id\\":\\"${thread}\\"}`)
+    expect(JSON.stringify(refused.json)).toContain(`thread_get {\\"id\\":\\"${thread}\\",\\"message\\":\\"${message}\\"}`)
     // The owner's thread_list shows a line of each thread: nothing changes.
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
     expect((await deliveryOf(message))?.seen).toBeUndefined()
     expect((await update()).status).toBe(409)
-    // Its thread_get shows his words whole: seen, so the update goes; the row still waits to go, and
-    // says it was read, so the task does not act on it twice (2026-12-01 review).
+    // Its thread_get: the route's answer holds every message uncut, so his reply is seen and the
+    // update goes; the row still waits to go, and says it was read, so the task does not act on it
+    // twice (2026-12-01 review).
     await threadGetAs(trays.sid, { id: thread })
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm, seen: expect.any(String) })
     const row = await findQueuedMessage(qm)
     expect(row?.message.startsWith('In the barn')).toBe(true)
-    expect(row?.message).toContain('Walnut (thread-seen): You already read these words whole in thread_get')
+    expect(row?.message).toContain(`Walnut (thread-seen ${message}): You already read his message ${message} in thread ${thread} whole in thread_get`)
     expect((await update()).status).toBe(200)
     expect(await findQueuedMessage(qm)).not.toBeNull()
     // Read again: the note is not written twice.
     await threadGetAs(trays.sid, { id: thread })
-    expect((await findQueuedMessage(qm))?.message.match(/Walnut \(thread-seen\)/g)).toHaveLength(1)
+    expect((await findQueuedMessage(qm))?.message.match(/Walnut \(thread-seen /g)).toHaveLength(1)
     // A read by anyone else (the user, another task) marks nothing.
     const other = await claimed('Mark the trays with chalk or tape?', 'Chalk', `qm-reply-${randomUUID()}`)
-    expect((await api('POST', `/tasks/${trays.taskId}/threads/${other.thread}/seen`, { messages: [other.message] })).json).toMatchObject({ seen: 0 })
-    expect((await api('POST', `/tasks/${trays.taskId}/threads/${other.thread}/seen`, { messages: [other.message] }, plan.sid)).json).toMatchObject({ seen: 0 })
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`)).status).toBe(200)
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`, undefined, plan.sid)).status).toBe(200)
     expect(await deliveryOf(other.message)).toMatchObject({ state: 'claimed' })
     expect((await deliveryOf(other.message))?.seen).toBeUndefined()
     await deleteMessage(trays.sid, qm)
   })
 
-  // 2026-12-01 review: a thread_get whose answer cut his words, or showed another message, never
-  // counts as reading them.
-  it('a thread_get that did not show his words whole marks nothing', async () => {
+  // 2026-12-01 review: thread_get's one-message form marks only the message it names, and its
+  // answer-only part marks none of his words; a long reply read that way counts (it shows it whole).
+  it('a one-message thread_get marks only his message it shows', async () => {
     const qm = `qm-reply-${randomUUID()}`
-    const words = `Stack them three high in the barn, ${'with the oldest trays at the bottom of each stack and the labels facing out, '.repeat(3)}please.`
+    const words = `Stack them three high in the barn, ${'with the oldest trays at the bottom of each stack and the labels facing out, '.repeat(9)}please.`
     const { thread, message } = await claimed('How high do the trays stack?', words, qm)
-    await threadGetAs(trays.sid, { id: thread, body_max: 100 })
-    expect((await deliveryOf(message))?.seen).toBeUndefined()
     const firstId = (await readThreads(trays.taskId)).threads.find((t) => t.id === thread)!.messages.find((m) => m.id !== message)?.id
     if (firstId) {
       await threadGetAs(trays.sid, { id: thread, message: firstId })
       expect((await deliveryOf(message))?.seen).toBeUndefined()
     }
-    await threadGetAs(trays.sid, { id: thread, message, part: 'text' })
+    await threadGetAs(trays.sid, { id: thread, message, part: 'answer' })
+    expect((await deliveryOf(message))?.seen).toBeUndefined()
+    await threadGetAs(trays.sid, { id: thread, message })
     expect((await deliveryOf(message))?.seen).toEqual(expect.any(String))
     await deleteMessage(trays.sid, qm)
   })
@@ -404,8 +405,8 @@ describe('a reply on its way is sent once, across a restart too', () => {
     await threadGetAs(trays.sid, { id: t.id })
     expect(await deliveryOf(r.json.message.id)).toMatchObject({ state: 'claimed', queued: qm, seen: expect.any(String) })
     expect(hostDiscard.calls).toEqual([])
-    // The row is the host's: the note that it was read rides the task's next message instead.
-    expect(ridingLine(trays.sid, `thread-seen:${r.json.message.id}`)).toContain('You already read these words whole')
+    // The row is the host's: it goes without a note, and nothing rides a later message about it.
+    expect(ridingLine(trays.sid, `thread-seen:${r.json.message.id}`)).toBeUndefined()
   })
 
   it('a claimed reply whose row is still in the owner\'s queue stays claimed: it goes when that row goes, once', async () => {

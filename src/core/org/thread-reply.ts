@@ -237,8 +237,7 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
  * withdrew its row; the session never saw "re-cut the video ending", a status line rewrote that
  * thread's summary as if it had answered him, and the miss surfaced 9.5 hours later. Reading his
  * words twice costs a line; never reading them costs his request (tests/core/org/person-row-takeback-guard.test.ts).
- * So the row says it was read (hints/thread-seen-note.ts): written into it while it waits here, or
- * riding the task's next message when the host that runs the session holds it.
+ * So the row says it was read (hints/thread-seen-note.ts), when it still waits in this server's queue.
  */
 export async function repliesSeenByOwner(owner: string, threadId: string, messageIds: readonly string[]): Promise<number> {
   const store = await import('./threads-store.js');
@@ -248,13 +247,13 @@ export async function repliesSeenByOwner(owner: string, threadId: string, messag
   const at = new Date().toISOString();
   const seen = await store.updateReplyDeliveries(owner, (t, m) => (unseen(t, m) ? { ...m.delivery!, seen: at } : undefined));
   log.task.info('org thread replies seen by their owner in its thread; each still goes as his message', { owner, messages: seen.map((r) => r.message.id), rows: seen.map((r) => r.message.delivery?.queued).filter(Boolean) });
-  await noteSeenOnRows(owner, seen).catch((err: unknown) => log.task.warn('org thread replies: seen note not written', { owner, error: err instanceof Error ? err.message : String(err) }));
+  await noteSeenOnRows(seen).catch((err: unknown) => log.task.warn('org thread replies: seen note not written', { owner, error: err instanceof Error ? err.message : String(err) }));
   return seen.length;
 }
 
 /** Each row carrying a reply just seen says so: in its text while it waits here, else riding the next message. */
-async function noteSeenOnRows(owner: string, seen: ReadonlyArray<{ thread: OrgThread; message: ThreadMessage }>): Promise<void> {
-  const { withThreadSeenNote, threadSeenText } = await import('../hints/thread-seen-note.js');
+async function noteSeenOnRows(seen: ReadonlyArray<{ thread: OrgThread; message: ThreadMessage }>): Promise<void> {
+  const { withThreadSeenNote } = await import('../hints/thread-seen-note.js');
   const byRow = new Map<string, Array<{ threadId: string; seenAt: string; messageId: string }>>();
   for (const s of seen) {
     const qm = s.message.delivery?.queued;
@@ -262,15 +261,13 @@ async function noteSeenOnRows(owner: string, seen: ReadonlyArray<{ thread: OrgTh
   }
   if (!byRow.size) return;
   const { findQueuedMessage, rewriteFrozenRows } = await import('../session-message-queue.js');
-  const sid = (await sessionOf(owner).catch(() => null))?.claudeSessionId;
   for (const [qm, items] of byRow) {
+    // Only a row still waiting in this server's queue gets the note (the queue checks it under its
+    // lock: never one in its CLI's hands or already written). A row the host that runs the session
+    // holds, or one in transit or the spool, goes without it: a note riding some later message would
+    // reach the task after the reply, so none is sent, and the task reads the reply as it is.
     const row = await findQueuedMessage(qm);
-    // In its CLI's hands already: the turn that read it took the row too.
-    if (row?.status === 'processing') continue;
-    if (row) { await rewriteFrozenRows(row.sessionId, [{ id: qm, from: row.message, to: withThreadSeenNote(row.message, items) }]); continue; }
-    if (!sid) continue;
-    const { rideLine } = await import('../sessions/status-riding.js');
-    for (const it of items) rideLine(sid, `thread-seen:${it.messageId}`, `- His reply in thread ${it.threadId} goes to you as his message: ${threadSeenText([it])}`);
+    if (row) await rewriteFrozenRows(row.sessionId, [{ id: qm, from: row.message, to: withThreadSeenNote(row.message, items) }], { onlyWaiting: true });
   }
 }
 
