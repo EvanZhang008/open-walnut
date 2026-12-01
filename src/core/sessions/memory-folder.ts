@@ -90,6 +90,16 @@ export function overflowFileText(o: PromptOverflow): string {
 export const WALNUT_FILE_KEEP_MS = 7 * 24 * 3_600_000
 
 /**
+ * An older version of a block this write names again (same block and scope, another text hash) is
+ * removed once it is this old. The name carries a hash of the moved text, and the skills index
+ * holds this process's runtime paths, so every restart is a new name: without this a folder held a
+ * week of them (about 50 a day per name). A running session whose pointer names a removed version
+ * is answered with the current file of the block (readMemoryFile). The grace keeps two writers
+ * that race with different texts from removing each other's file at once.
+ */
+export const SUPERSEDED_FILE_GRACE_MS = 5 * 60_000
+
+/**
  * Write what one half of a prompt moved, and remove that half's Walnut files no pointer has named
  * for WALNUT_FILE_KEEP_MS. Best effort per file: never throws (the prompt's pointer still says what moved).
  */
@@ -114,16 +124,20 @@ export async function writeOverflows(taskId: string | null | undefined, part: Pr
     }
   }
   const names = await fsp.readdir(dir).catch(() => [] as string[])
+  const written = new Set(overflows.map((o) => keyOf(walnutFileKey(o.file))))
   for (const name of names) {
     const id = walnutFolderBlock(name)
     if (!id || keep.has(name) || promptBlock(id).part !== part) continue
     try {
       const st = await fsp.stat(path.join(dir, name))
-      if (Date.now() - st.mtimeMs < WALNUT_FILE_KEEP_MS) continue
+      const superseded = written.has(keyOf(walnutFileKey(name)))
+      if (Date.now() - st.mtimeMs < (superseded ? SUPERSEDED_FILE_GRACE_MS : WALNUT_FILE_KEEP_MS)) continue
       await fsp.rm(path.join(dir, name), { force: true })
     } catch { /* the next start tries again */ }
   }
 }
+
+const keyOf = (k: { block: string; scope: string } | null): string => (k ? `${k.block}\0${k.scope}` : '')
 
 export interface MemoryFileInfo { name: string; bytes: number; at: string; walnut: boolean; shared: boolean }
 

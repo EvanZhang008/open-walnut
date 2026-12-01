@@ -14,7 +14,7 @@ import {
   POINTER_OPENING, PROMPT_BLOCKS, PromptComposer, capBlock, charLength, promptBlock, pointerLine,
 } from '../../../src/core/sessions/prompt-blocks.js'
 import {
-  MemoryFolderError, WALNUT_FILE_KEEP_MS, listMemoryFiles, memoryFolderOf, ownNotesIndexLine, readMemoryFile,
+  MemoryFolderError, SUPERSEDED_FILE_GRACE_MS, WALNUT_FILE_KEEP_MS, listMemoryFiles, memoryFolderOf, ownNotesIndexLine, readMemoryFile,
   removeMemoryFolder, writeOverflows, writeOwnNote, type MemoryFileInfo,
 } from '../../../src/core/sessions/memory-folder.js'
 import { composeInstructions, defaultInstructions } from '../../../src/core/sessions/session-context.js'
@@ -115,6 +115,37 @@ describe('memory folder', () => {
     await writeOverflows('t1b', 'context', [overflow('fleet', 'Machines.')])
     await writeOverflows('t1b', 'context', [])
     expect((await listMemoryFiles('t1b')).map((f) => f.name)).toEqual(['fleet.md'])
+  })
+
+  it('N restarts that change a block\'s text leave one file per block and scope, and an old pointer reads the current one', async () => {
+    const names = ['general', 'mentor']
+    const versions = Array.from({ length: 6 }, (_, i) => i)
+    const first: Record<string, string> = {}
+    for (const v of versions) {
+      const os = names.map((scope) => capBlock('skills-index', `${para(800, `skill run ${v}`)}\n\n`, scope).overflow!)
+      await writeOverflows(null, 'persona', os)
+      for (const o of os) first[o.file] = o.file
+      // The run that wrote it is long enough ago for the next one to replace it.
+      for (const o of os) await age(null, o.file, SUPERSEDED_FILE_GRACE_MS + 60_000)
+    }
+    const last = names.map((scope) => capBlock('skills-index', `${para(800, 'skill run 5')}\n\n`, scope).overflow!)
+    await writeOverflows(null, 'persona', last)
+    const left = (await listMemoryFiles(null)).map((f) => f.name).sort()
+    expect(Object.keys(first).length).toBe(names.length * versions.length)
+    expect(left).toEqual(last.map((o) => o.file).sort())
+    // A session started on version 0 still reads the block, as its current file.
+    const stale = Object.keys(first).find((f) => f.startsWith('skills-index--general.'))!
+    expect(await readMemoryFile('t7', stale)).toMatchObject({ replaces: stale, name: last[0]!.file })
+  })
+
+  it('a version written moments ago is kept, as is another scope\'s file and a block this write does not name', async () => {
+    const a = capBlock('skills-index', `${para(800, 'a text')}\n\n`, 'general').overflow!
+    const b = capBlock('skills-index', `${para(800, 'b text')}\n\n`, 'general').overflow!
+    const other = capBlock('skills-index', `${para(800, 'a text')}\n\n`, 'mentor').overflow!
+    await writeOverflows(null, 'persona', [a, other])
+    await age(null, other.file, SUPERSEDED_FILE_GRACE_MS + 60_000)
+    await writeOverflows(null, 'persona', [b])
+    expect((await listMemoryFiles(null)).map((f) => f.name).sort()).toEqual([a.file, b.file, other.file].sort())
   })
 
   it('a task reads the shared folder when its own has no such file', async () => {
