@@ -56,7 +56,7 @@ test('picked note, task and file are pills in the draft composer, one unit each,
   const dir = await shots()
   const fixtureRoot = await discoverFixtureRoot()
   await loadHome(page)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const input = draftComposer(page)
   const draft = page.locator('.draft-session-panel').first()
   await input.click()

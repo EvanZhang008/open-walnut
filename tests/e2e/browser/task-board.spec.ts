@@ -146,7 +146,7 @@ test('the Board tab: a lead only, live components, threads, re-render, marks and
   await openHome(page)
 
   // ── The leader: a task with a live mock-CLI session; its worker by API ──
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const { taskId: leader, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Board leader ready')
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel.getByText('Board leader ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })

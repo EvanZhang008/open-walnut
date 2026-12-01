@@ -102,7 +102,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
 
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Trip planner ready')
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel.getByText('Trip planner ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })

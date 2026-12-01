@@ -24,7 +24,7 @@ const PALETTE = '.draft-session-panel .mention-palette'
 async function openComposer(page: Page): Promise<Locator> {
   const fixtureRoot = await discoverFixtureRoot()
   await loadHome(page)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const input = draftComposer(page)
   await input.click()
   return input

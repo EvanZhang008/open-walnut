@@ -208,7 +208,7 @@ test('a session column header: dot or ring, circle, Trigger, Worker, Leader and 
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await openHome(page)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Alignment turn finished')
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel.getByText('Alignment turn finished', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
@@ -254,7 +254,7 @@ test('a title that wraps: the status icon and the kebab line up with its first l
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await openHome(page)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Wrapped title turn finished')
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel.getByText('Wrapped title turn finished', { exact: true }).first()).toBeVisible({ timeout: 30_000 })

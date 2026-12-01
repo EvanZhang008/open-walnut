@@ -90,7 +90,7 @@ test('a leader turns Threads on from its menu, files his asks there, and turns t
   await openHome(page)
 
   // ── A leader with a live mock-CLI session, and a worker under it ──
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const { taskId: leader, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Garden leader ready')
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel.getByText('Garden leader ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })

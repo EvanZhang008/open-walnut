@@ -37,6 +37,12 @@
  *    browser-access-tunnel signed in beside it made its page ask for a third. Every file that
  *    serves its page's links does it with sign-in-state.ts's serveBrowserCodes, which puts it
  *    in the sign-in group too.
+ * 6. A draft started on a fixture folder runs the engine the last start there used (the
+ *    folder's launch memory, frequent-dirs lastLaunch), not Claude (2026-12-01): after
+ *    notification-center-redesign's Codex start on projects/walnut, the narrow header spec's
+ *    start answered with no session id, as an ACP start always does, and its panel was looked
+ *    for as data-session-id="undefined" (CI, both twins, every attempt). Every file that reads
+ *    the session id a draft start answers with names the draft's engine.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -96,6 +102,19 @@ describe('browser specs keep out of each other\'s data', () => {
     // isolateUiPrefs, or the file's own route of the prefs (a string or a RegExp literal).
     const missing = opens.filter((f) => !/isolateUiPrefs\(|\/api\/ui-prefs|\\\/api\\\/ui-prefs/.test(read(f)))
     expect(missing, 'call isolateUiPrefs(page) before the page opens Home').toEqual([])
+  })
+
+  it('a draft start whose session id a file reads names its engine', () => {
+    // A draft opened with openDraftOnCwd and no engine launches the folder's last engine.
+    const DRAFT_CALL = /openDraftOnCwd\((?:[^()]|\([^()]*\))*\)/g
+    const READS_ID = /\.json\(\)[^\n]*sessionId/
+    // It reads the folder's remembered pick on purpose.
+    const ON_PURPOSE = new Set(['engine-fallback.spec.ts'])
+    const readers = sources.filter((f) => read(f).includes('/api/sessions/quick-start') && READS_ID.test(read(f)))
+    expect(readers.length).toBeGreaterThan(5)
+    const unnamed = readers.filter((f) => !ON_PURPOSE.has(f)
+      && [...read(f).matchAll(DRAFT_CALL)].some(([call]) => !/\bengine\b/.test(call)))
+    expect(unnamed, "open the draft with openDraftOnCwd(page, cwd, { engine: 'Claude' }) (or the engine it means)").toEqual([])
   })
 
   it('a file that drives the tunnel, signs a browser in or serves the phone links does it through sign-in-state', () => {

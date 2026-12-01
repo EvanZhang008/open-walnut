@@ -46,6 +46,13 @@ async function openHome(page: Page): Promise<void> {
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 90_000 })
 }
 
+/**
+ * Start the draft and read the session it names. The draft is opened on Claude
+ * (`openDraftOnCwd(..., { engine: 'Claude' })`): the fixture's folder keeps the engine
+ * the last start there used, and after a Codex start (notification-center-redesign)
+ * the answer named no session, as an ACP start's never does, so the panel was looked
+ * for as `data-session-id="undefined"` (CI, 2026-12-01).
+ */
 async function quickStart(page: Page, composer: Locator, prompt: string): Promise<{ taskId: string; sessionId: string }> {
   const response = page.waitForResponse((r) =>
     r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
@@ -295,7 +302,7 @@ export function headerNarrowTests(): void {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await openHome(page)
-    await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+    await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
     const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Narrow header turn finished')
     const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
     await expect(panel.getByText('Narrow header turn finished', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
@@ -447,7 +454,7 @@ export function headerNarrowTests(): void {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await openHome(page)
-    await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`)
+    await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
     const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Narrow header second turn finished')
     const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
     await expect(panel.getByText('Narrow header second turn finished', { exact: true }).first()).toBeVisible({ timeout: 30_000 })

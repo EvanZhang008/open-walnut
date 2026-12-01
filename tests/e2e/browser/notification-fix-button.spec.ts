@@ -307,7 +307,7 @@ test('a real error card hands off to a real repair session filed under Walnut', 
   if (!walnutDir) throw new Error('Playwright working-directory fixture is missing')
 
   await loadHome(page)
-  await openDraftOnCwd(page, walnutDir.cwd)
+  await openDraftOnCwd(page, walnutDir.cwd, { engine: 'Claude' })
   const launched = page.waitForResponse((r) =>
     r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
   const composer = draftComposer(page)
