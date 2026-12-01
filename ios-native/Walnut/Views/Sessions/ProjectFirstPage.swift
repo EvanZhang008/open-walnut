@@ -36,35 +36,46 @@ struct ProjectFirstPage: View {
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let createError, dynamicTypeSize.isAccessibilitySize {
-                    NewSessionErrorNote(text: createError, onDismiss: onDismissError)
-                }
-                ProjectFirstModeTiles(mode: draft.mode) { draft.mode = $0 }
-                if draft.mode == .task {
-                    places
-                } else {
-                    ProjectFirstChips(caption: "Try", chips: Self.tries.map(\.chip)) { chip in
-                        if let words = Self.tries.first(where: { $0.chip.id == chip.id })?.words { onTry(words) }
+        // The tiles stay on top; what is under them sits at the page's foot, right over the block
+        // on the composer it belongs with (Quick chat's two chips over "Ask Walnut", the places
+        // over Where), so no tall gap opens between them on a short list or a tall phone.
+        GeometryReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let createError, dynamicTypeSize.isAccessibilitySize {
+                            NewSessionErrorNote(text: createError, onDismiss: onDismissError)
+                        }
+                        ProjectFirstModeTiles(mode: draft.mode) { draft.mode = $0 }
+                    }
+                    Spacer(minLength: 16)
+                    VStack(alignment: .leading, spacing: 16) {
+                        if draft.mode == .task {
+                            places
+                        } else {
+                            ProjectFirstChips(caption: "Try", chips: Self.tries.map(\.chip)) { chip in
+                                if let words = Self.tries.first(where: { $0.chip.id == chip.id })?.words { onTry(words) }
+                            }
+                        }
+                        if let loadFailed {
+                            HStack(spacing: 8) {
+                                Label(loadFailed, systemImage: "icloud.slash")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                Button("Retry", action: onRetryLoad)
+                                    .font(.footnote)
+                                    .accessibilityIdentifier("newSessionChat.retry")
+                            }
+                        }
                     }
                 }
-                if let loadFailed {
-                    HStack(spacing: 8) {
-                        Label(loadFailed, systemImage: "icloud.slash")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                        Button("Retry", action: onRetryLoad)
-                            .font(.footnote)
-                            .accessibilityIdentifier("newSessionChat.retry")
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(minHeight: page.size.height, alignment: .top)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// The places used before; someone with none yet gets a few projects to start with.
