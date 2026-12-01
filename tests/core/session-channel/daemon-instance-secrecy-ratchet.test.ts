@@ -27,7 +27,7 @@ const KEPT: Record<string, { count: number; why: string }> = {
   'web/ws/bridge-registry.ts': { count: 3, why: 'the bridge connection record in memory (its type field and the hello read into it); never listed or sent' },
   'core/hosts/fleet.ts': { count: 2, why: 'the link view field, read only as the memo key of the once-a-day host.facts probe' },
   'core/host-server/manager-types.ts': { count: 2, why: 'the link view field and its doc line' },
-  'core/host-server/manager.ts': { count: 1, why: 'the memo key of the spawn template already pushed to that daemon process' },
+  'core/host-server/manager.ts': { count: 2, why: 'the memo key of the spawn template already pushed to that daemon process, and whether the hello named a process at all (onThisMachine trusts its "another process" only then)' },
   'core/peers/gateway-answer.ts': { count: 7, why: 'the calling daemon\'s own id on its relayed call, a dedup key only; the answer goes back to that same daemon without it' },
 }
 

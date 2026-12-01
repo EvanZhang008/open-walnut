@@ -588,7 +588,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     const sameId = await namesThisMachine(host)
     if (reaches === false && sameId && !sameIdOtherDaemon.has(host.hostKey)) {
       sameIdOtherDaemon.add(host.hostKey)
-      log.session.warn('host server: a host names this machine\'s id but its daemon is another process; it is read as another machine', { host: host.hostKey, machineId: host.helloMachineId, daemon: host.daemonInstanceId })
+      log.session.warn('host server: a host names this machine\'s id but its daemon is another process; it is read as another machine', { host: host.hostKey, machineId: host.helloMachineId })
     }
     return reaches === false ? false : sameId
   }
