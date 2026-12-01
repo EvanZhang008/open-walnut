@@ -8,7 +8,9 @@
  *
  * Every navigation is a click (the app is entered through a link).
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { presetTierViewModes } from './draft-surface-helpers'
+import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 
 test.setTimeout(120_000)
 
@@ -55,28 +57,105 @@ test('a press on a tab opens it though the bar reflows before the release', asyn
   await expect(devices).toHaveAttribute('aria-selected', 'true')
 })
 
-test('a press that slips off a small control onto its clickable row acts once', async ({ page, baseURL }) => {
-  // The review of the change above (2026-11-29): the browser's click for a press that went down on
-  // the project header's 13px fold chevron and came up beside it goes to the header row, which
-  // folds too; a kept press that also clicked the chevron folded and unfolded in one press.
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.setContent(`<a href="${new URL('/', baseURL).href}">Open Walnut</a>`)
-  await page.getByRole('link', { name: 'Open Walnut' }).click()
-  const chevron = page.locator('.todo-panel .collapse-chevron').first()
-  await expect(chevron).toBeVisible({ timeout: 60_000 })
+/**
+ * A press down just inside a fold chevron's right edge and up 5px to the right: off it, on its
+ * header row, and within a press's slop (SLOP_PX, 6), so the chevron keeps the press. It folds once.
+ */
+async function slipOffChevron(page: Page, chevron: Locator) {
   const before = await chevron.getAttribute('aria-expanded')
+  const after = before === 'true' ? 'false' : 'true'
   const box = (await chevron.boundingBox())!
-  // Down just inside the chevron's right edge, up 5px to the right: off it, on its header row, and
-  // within a press's slop (SLOP_PX, 6), so the chevron keeps the press.
   const y = box.y + box.height / 2
   await page.mouse.move(box.x + box.width - 2, y)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width + 3, y)
   expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.collapse-chevron'), [box.x + box.width + 3, y]), 'the release is off the chevron').toBe(false)
   await page.mouse.up()
-  await expect(chevron).toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
+  await expect(chevron).toHaveAttribute('aria-expanded', after)
   await page.waitForTimeout(500)
-  await expect(chevron, 'one press folds once, never back').toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
+  await expect(chevron, 'one press folds once, never back').toHaveAttribute('aria-expanded', after)
+}
+
+/**
+ * Home with the All view grouped by project, and none of the list prefs other specs left on the
+ * shared fixture server (they pick which chevron comes first and whether a tier draws labels).
+ */
+async function openHome(page: Page, baseURL: string | undefined, tierModes: Record<string, 'project'> = {}) {
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  await presetTierViewModes(page, tierModes)
+  await page.addInitScript(() => {
+    try { localStorage.setItem('walnut-todo-groupBy', 'project') } catch { /* storage off */ }
+  })
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await page.setContent(`<a href="${new URL('/', baseURL).href}">Open Walnut</a>`)
+  await page.getByRole('link', { name: 'Open Walnut' }).click()
+}
+
+test('a press that slips off a small control onto its clickable row acts once', async ({ page, baseURL }) => {
+  // The review of the change above (2026-11-29): the browser's click for a press that went down on
+  // the project header's 13px fold chevron and came up beside it goes to the header row, which
+  // folds too; a kept press that also clicked the chevron folded and unfolded in one press.
+  // The main list's project header (its drag is dnd-kit's, armed past 5px).
+  await openHome(page, baseURL)
+  const chevron = page.locator('.todo-panel .todo-group-project-header .collapse-chevron').first()
+  await expect(chevron).toBeVisible({ timeout: 60_000 })
+  await slipOffChevron(page, chevron)
+})
+
+test.describe('a pinned tier', () => {
+  const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
+  const made = { tasks: [] as string[], tier: '', projects: [] as string[] }
+
+  test.afterEach(async () => {
+    // Unpin before deleting, then the tier, then the projects the tasks made.
+    for (const id of made.tasks) {
+      await fetch(`${API}/api/focus/tasks/${id}`, { method: 'DELETE' }).catch(() => undefined)
+      await fetch(`${API}/api/tasks/${id}`, { method: 'DELETE' }).catch(() => undefined)
+    }
+    if (made.tier) await fetch(`${API}/api/focus/tiers/${made.tier}`, { method: 'DELETE' }).catch(() => undefined)
+    for (const name of made.projects) await fetch(`${API}/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined)
+    made.tasks = []
+    made.tier = ''
+    made.projects = []
+  })
+
+  test('a press that slips off a project label\'s chevron onto the label folds it once and drags nothing', async ({ page, baseURL }) => {
+    // 2026-12-01, CI: the case above read whichever chevron came first, and on the fixture server
+    // other specs share, that was a pinned tier's project label. The label is a native drag handle
+    // for project reorder; the chevron turned its drag off while the pointer was on it and back on
+    // as the pointer left, so the slip started a project drag, the browser sent no click, and
+    // nothing folded (it failed there in most runs and passed alone).
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    // A tier nobody else pins into, holding two projects: the fewest that draw project labels.
+    const tierRes = await fetch(`${API}/api/focus/tiers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: `Slip ${stamp}` }) })
+    expect(tierRes.ok).toBe(true)
+    made.tier = ((await tierRes.json()) as { tier: { id: string } }).tier.id
+    const projects = [`SlipAlpha${stamp}`, `SlipBeta${stamp}`]
+    made.projects.push(...projects)
+    for (const project of projects) {
+      const res = await fetch(`${API}/api/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: `Slip ${project}`, source: 'local', pinned: false, project }) })
+      expect(res.ok).toBe(true)
+      const id = ((await res.json()) as { task: { id: string } }).task.id
+      made.tasks.push(id)
+      expect((await fetch(`${API}/api/focus/tasks/${id}`, { method: 'POST' })).ok).toBe(true)
+      expect((await fetch(`${API}/api/focus/tasks/${id}/tier`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: made.tier }) })).ok).toBe(true)
+    }
+    await openHome(page, baseURL, { [made.tier]: 'project' })
+    const label = page.locator(`.todo-panel [data-drop-zone="${made.tier}-drop-zone"] .tier-project-label[data-project="${projects[0]}"]`)
+    const chevron = label.locator('.collapse-chevron')
+    await expect(chevron).toBeVisible({ timeout: 60_000 })
+    await chevron.scrollIntoViewIfNeeded()
+    expect(await label.evaluate((el) => (el as HTMLElement).draggable), 'the label is a drag handle').toBe(true)
+    await page.evaluate(() => {
+      const w = window as unknown as { slipDrags: number }
+      w.slipDrags = 0
+      document.addEventListener('dragstart', () => { w.slipDrags += 1 }, true)
+    })
+    await slipOffChevron(page, chevron)
+    expect(await page.evaluate(() => (window as unknown as { slipDrags: number }).slipDrags), 'the slip started no project drag').toBe(0)
+    expect(await label.evaluate((el) => (el as HTMLElement).draggable), 'the label drags again once the press ended').toBe(true)
+  })
 })
 
 test('a press on a tab opens it though the pane swaps and draws the bar again before the release', async ({ page, baseURL }) => {

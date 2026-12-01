@@ -32,6 +32,39 @@ import { useProjectContextMenu } from './ProjectContextMenu';
 import { projectDisplayName } from '../../utils/project-display';
 import { DisclosureButton } from '@/components/controls';
 
+/**
+ * A control on the label (the chevron, the "···") turns the label's native drag off while the
+ * pointer is on it: Chromium's drag detection on the draggable ANCESTOR eats the click once a press
+ * slips past its threshold (measured; React's `draggable={false}` on the child does not stop it,
+ * toggling the DOM property does). The drag stays off until a press that began on the control ends,
+ * wherever the pointer is by then: turned back on as the pointer left, a press that slipped off the
+ * 13px chevron onto the row became a project drag, the browser sent no click, and nothing folded
+ * (2026-12-01, tab-press-reflow.spec.ts in CI, where earlier specs had left a tier holding two
+ * projects). Toggled on the DOM node directly: no re-render mid-press, and a later render
+ * re-applies React's value harmlessly.
+ */
+export function rowDragOffOnControl(inert: boolean): Pick<HTMLAttributes<HTMLElement>, 'onPointerEnter' | 'onPointerLeave'> {
+  return {
+    onPointerEnter: (e) => { const row = e.currentTarget.parentElement; if (row) row.draggable = false; },
+    onPointerLeave: (e) => {
+      const row = e.currentTarget.parentElement;
+      if (!row) return;
+      // `!inert`: the row is a drag handle only while no card drag is live; a bare `true` would
+      // re-arm it mid-drag.
+      if ((e.buttons & 1) === 0) { row.draggable = !inert; return; }
+      const end = () => {
+        document.removeEventListener('pointerup', end, true);
+        document.removeEventListener('pointercancel', end, true);
+        window.removeEventListener('blur', end);
+        row.draggable = !inert;
+      };
+      document.addEventListener('pointerup', end, true);
+      document.addEventListener('pointercancel', end, true);
+      window.addEventListener('blur', end);
+    },
+  };
+}
+
 export interface TierProjectLabelRowProps {
   /** '' = Inbox (a legal drag participant and a legal fold target; it just has
    *  no registry row, so the menu's rename/delete/detail rows drop out). */
@@ -122,14 +155,8 @@ export function TierProjectLabelRow({
           className="collapse-chevron"
           expanded={!collapsed}
           onClick={(e) => { e.stopPropagation(); if (!inert) onToggleCollapse(project); }}
-          // Same disarm trick the "+" uses, and needed for the same measured
-          // reason: a 14px target lets the pointer slip past Chromium's native
-          // drag threshold between press and release, and the ancestor's drag
-          // then EATS the click. React's `draggable={false}` on this button does
-          // not stop drag detection on the draggable ANCESTOR; toggling the DOM
-          // property does.
-          onPointerEnter={(e) => { const label = e.currentTarget.parentElement; if (label) label.draggable = false; }}
-          onPointerLeave={(e) => { const label = e.currentTarget.parentElement; if (label) label.draggable = !inert; }}
+          // A slip off this 13px glyph onto the row must not start the row's drag.
+          {...rowDragOffOnControl(inert)}
           title={collapsed ? 'Expand project' : 'Collapse project'}
           aria-label={collapsed ? 'Expand project' : 'Collapse project'}
         />
@@ -154,18 +181,8 @@ export function TierProjectLabelRow({
           // The row folds on click: the actions area must never reach it (the
           // buttons stop their own clicks, this covers the padding around them).
           onClick={(e) => e.stopPropagation()}
-          // Disarm the label's OWN draggability while the pointer is over the
-          // "+": `draggable=false` here doesn't stop Chromium's native drag
-          // detection on the draggable ANCESTOR, which silently eats the click
-          // once the pointer slips ≥3px between press and release (measured; a
-          // 16×12 target on a trackpad slips often). Toggled on the DOM node
-          // directly — no re-render happens mid-hover, and a re-render outside
-          // one re-applies React's value harmlessly.
-          onPointerEnter={(e) => { const label = e.currentTarget.parentElement; if (label) label.draggable = false; }}
-          // `!inert`, matching the chevron's own re-arm above: the row is only a
-          // drag handle while no card drag is live, and restoring a bare `true`
-          // would re-arm it mid-drag.
-          onPointerLeave={(e) => { const label = e.currentTarget.parentElement; if (label) label.draggable = !inert; }}
+          // The same for the "···" (a 16x12 target on a trackpad slips often).
+          {...rowDragOffOnControl(inert)}
         >
           <button type="button" className="navigation-more" aria-label={`${projectDisplayName(project)} menu`} aria-haspopup="menu"
             onPointerDown={event => event.stopPropagation()}
