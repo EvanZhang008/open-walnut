@@ -259,12 +259,12 @@ describe('the leader away', () => {
     expect(leaves).toHaveLength(1)
   })
 
-  it('a leader with no permit that can count it refuses with its words, and nothing leaves', async () => {
+  it('a leader with nothing that can count it (a copy of the data) refuses with its words, and nothing leaves', async () => {
     install()
     removeRoutes()
     removeRoutes = installBackendLeaderSends({ permit: async () => null })
     const send = vi.fn(async () => 1)
-    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/once the leader switch is set up.*Nothing was sent\./)
+    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/a test copy of your data.*Nothing was sent\./)
     expect(send).not.toHaveBeenCalled()
   })
 

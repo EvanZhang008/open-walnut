@@ -24,6 +24,11 @@ step for the plugin (for Mail: open Mail there and choose Add account).
 A built-in plugin (Calendar, Mail) needs no install: it comes with Walnut. A machine whose Walnut is
 too old to run a plugin says so on the row: update Walnut there first.
 
-See also [Plugin development](plugin-development.md) for the sources Get more accepts, and
-[the leader switch](leader-switch.md#setting-it-up) for what a plugin that sends to your accounts
-needs before it may run on another machine.
+A plugin that sends to your accounts (Mail) may run on another machine only while Walnut can count
+each of its sends once, so a retry or a handover never sends twice. A Walnut with no leader switch
+counts them itself in a small file of its own data (`cache/solo-send-ledger.json`): nothing needs
+setting up. One that was begun and never saw its end (a restart in between) is never sent again, and
+Walnut Health says to check it by hand. With [the leader switch](leader-switch.md#setting-it-up) set
+up, its write permission counts them, and it takes over what that file holds.
+
+See also [Plugin development](plugin-development.md) for the sources Get more accepts.

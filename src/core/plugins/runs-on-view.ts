@@ -175,8 +175,6 @@ export interface RunsOnView {
   details: string | null
   /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
   menuNote: string | null
-  /** A link under the menu's note: where the steps are written (only where there is something to set up). */
-  menuLink?: { label: string; href: string }
   facts: RunsOnFacts
   /** For the plugin's own rows that need the machine (Calendar's Accounts), when it cannot work yet. */
   needs: string | null
@@ -522,7 +520,6 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     ...(installLink ? { helpLink: installLink } : {}),
     details: detailsOf(),
     menuNote,
-    ...(gateGreys && gateWords!.link ? { menuLink: gateWords!.link } : {}),
     facts,
     needs: needsLine,
   }

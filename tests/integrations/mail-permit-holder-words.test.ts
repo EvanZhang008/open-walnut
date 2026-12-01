@@ -32,8 +32,8 @@ describe('who holds the write permission, in the words of a queued mail send', (
     const waiting = sentWithoutLetter({ sendId: 's1', state: 'approved' })
     expect(waiting).toContain('Waiting for Walnut to reach the machines that confirm it can send, then try again.')
     expect(waiting).toContain('it goes out once the leader can count it')
-    rememberSendGate('not-set-up')
-    expect(sentWithoutLetter({ sendId: 's1', state: 'approved' })).toContain('once the leader switch is set up')
+    rememberSendGate('isolated')
+    expect(sentWithoutLetter({ sendId: 's1', state: 'approved' })).toContain('a test copy of your data')
     // The leader counts again: the cause is gone and the words are the plain ones.
     rememberSendGate(null)
     expect(sentWithoutLetter({ sendId: 's1', state: 'approved' })).toContain("Walnut's leader does not hold the write permission right now")

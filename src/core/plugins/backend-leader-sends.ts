@@ -8,16 +8,17 @@
  *   send/status {pluginId, opId}                where the op stands now (read only): what a replica
  *                                               that lost a begin's answer asks before it sends again
  *
- * The send is counted by the permit runtime exactly as a mail send is (runtime.ts beginSend): the op
- * id is registered with a majority of the witnesses, marked sending, and its outcome kept in the
- * permit record and in the data (cache/leader-op-outcomes.json), so an id is sent once across a
- * retry, a handover and a restart of either machine. The op id is namespaced by plugin
+ * The send is counted by the leader's counter (leader/switch/boot.ts currentSendCounter): the permit runtime when the leader switch
+ * is set up (runtime.ts beginSend), else the solo send ledger of a leader with none (leader/switch/local-sends.ts), both with the
+ * same meaning: the op id is marked sending before the send, and its outcome kept, so an id is sent once across a retry, a handover
+ * and a restart of either machine (under the permit the id is also registered with a majority of the witnesses, and its outcome kept
+ * in the permit record and in the data, cache/leader-op-outcomes.json). The op id is namespaced by plugin
  * (`plugin-backend:<pluginId>:<opId>`), so a plugin can count nothing under another's name. The
  * door already checked that the caller is the host this plugin is held on now.
  *
- * With no permit that can count it (the switchable leader off, a trial, no witnesses reached) a
- * begin is refused with words that say so: a send from another machine cannot be counted once, so
- * nothing was sent. Only account-reach kinds (doors.ts DOOR_REACH) are counted here.
+ * With nothing that can count it (a trial, no witnesses reached under a permit, a server on a copy of the person's data) a begin is
+ * refused with words that say so: a send from another machine cannot be counted once, so nothing was sent. Only account-reach
+ * kinds (doors.ts DOOR_REACH) are counted here.
  *
  * A 'not-sent' report for an op still being sent is taken only for one this route began (the replica
  * settling a begin whose answer it lost, replica/leader-sends.ts): an op the leader is sending itself
@@ -25,8 +26,8 @@
  * replica's word.
  */
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
-import { DOOR_REACH, isPermitRefusal, knownOpState, leaderPermitActive, outwardDoorsOpen, permitCountsSends, type OutwardDoorKind } from '../leader/switch/doors.js'
-import type { OpStatus } from '../leader/permit/ops.js'
+import { DOOR_REACH, isPermitRefusal, knownOpState, leaderPermitActive, permitCountsSends, type OutwardDoorKind } from '../leader/switch/doors.js'
+import type { SendCounter } from '../leader/switch/local-sends.js'
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
 import { clause } from '../../utils/format.js'
 import { placedSendsCounted } from './placed-sends.js'
@@ -34,18 +35,14 @@ import { sendGateWords, type SendGateWhy } from './send-gate-words.js'
 
 /** The part of the permit the routes use (leader/switch/runtime.ts PermitRuntime). */
 export interface SendPermit {
-  runtime: {
-    beginSend(kind: OutwardDoorKind, opId: string): Promise<void>
-    reportSend(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void
-    sendStatus(opId: string): OpStatus
-  }
+  runtime: SendCounter
   trial: boolean
   /** Whether the permit's doors are open now (a send would pass): absent reads as open. The real one asks doors.ts outwardDoorsOpen, the gate every send passes. */
   open?(): boolean
 }
 
 export interface BackendLeaderSendsDeps {
-  /** The running permit of this server, or null (leader/switch/boot.ts currentLeaderPermit). */
+  /** What counts this server's sends now, or null (leader/switch/boot.ts currentSendCounter). */
   permit?(): Promise<SendPermit | null>
 }
 
@@ -57,28 +54,31 @@ function refuse(status: number, message: string, extra: Record<string, unknown> 
 }
 
 let permitOverride: (() => Promise<SendPermit | null>) | null = null
-/** Tests: the permit this leader holds (null: the real one, leader/switch/boot.ts currentLeaderPermit). */
+/** Tests: the permit this leader holds (null: the real one, leader/switch/boot.ts currentSendCounter). */
 export function _setLeaderSendPermitForTest(fn: (() => Promise<SendPermit | null>) | null): void {
   permitOverride = fn
 }
 
 async function defaultPermit(): Promise<SendPermit | null> {
   if (permitOverride) return permitOverride()
-  const current = (await import('../leader/switch/boot.js')).currentLeaderPermit()
-  return current ? { ...current, open: () => outwardDoorsOpen() } : null
+  return (await import('../leader/switch/boot.js')).currentSendCounter()
 }
+
+/** Why nothing counts here: a restore drill's trial server holds a checker with no sender; any other (a copy of the person's data) is isolated. */
+const noCounterWhy = (): SendGateWhy => (leaderPermitActive() && !permitCountsSends() ? 'trial' : 'isolated')
 
 /**
  * Whether a send from another machine can be counted once now, and if not, which way the gate is shut. The gate is the one
  * a send passes (the permit's checker and sender, and its doors open: leader/switch/runtime.ts), asked here with the same
- * routes' own permit, so a placement and a send never disagree:
- *   no permit        the leader switch is not set up (a checker with no sender is the restore drill's trial server: 'trial');
+ * routes' own counter, so a placement and a send never disagree:
+ *   no counter       the restore drill's trial server (a checker with no sender): 'trial'; a server on a copy of the data: 'isolated';
  *   a trial permit   a move's trial: 'trial';
  *   doors shut       the permit exists but is not held now (witnesses not reached, a handover, a lease running low): 'waiting'.
+ * A leader with no leader switch always has a counter (the solo send ledger, local-sends.ts) and its doors are never shut.
  */
 export async function leaderSendGate(deps: BackendLeaderSendsDeps = {}): Promise<{ open: true } | { open: false; why: SendGateWhy }> {
   const permit = await (deps.permit ?? defaultPermit)()
-  if (!permit) return { open: false, why: leaderPermitActive() && !permitCountsSends() ? 'trial' : 'not-set-up' }
+  if (!permit) return { open: false, why: noCounterWhy() }
   if (permit.trial) return { open: false, why: 'trial' }
   if (permit.open && !permit.open()) return { open: false, why: 'waiting' }
   return { open: true }
@@ -142,7 +142,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const problem = pluginSendIdProblem(body.opId)
     if (problem) return refuse(400, `This plugin send cannot be reported: ${clause(problem)}.`)
     const permit = await permitNow()
-    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : 'not-set-up', pluginId), { refused: 'no-permit', gate: permit ? 'trial' : 'not-set-up' })
+    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : noCounterWhy(), pluginId), { refused: 'no-permit', gate: permit ? 'trial' : noCounterWhy() })
     const opId = pluginSendOpId(pluginId, body.opId as string)
     if (outcome === 'not-sent' && !fromReplica.has(opId) && permit.runtime.sendStatus(opId) === 'sending') {
       return refuse(409, 'This send is being made by the leader itself under the same id: the other machine cannot end it, and does not send it.', { known: 'sending', refused: 'known' })
@@ -156,7 +156,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const problem = pluginSendIdProblem(body.opId)
     if (problem) return refuse(400, `This plugin send cannot be looked up: ${clause(problem)}.`)
     const permit = await permitNow()
-    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : 'not-set-up', pluginId), { refused: 'no-permit', gate: permit ? 'trial' : 'not-set-up' })
+    if (!permit || permit.trial) return refuse(503, gateRefusal(permit ? 'trial' : noCounterWhy(), pluginId), { refused: 'no-permit', gate: permit ? 'trial' : noCounterWhy() })
     return { status: 200, json: { ok: true, state: permit.runtime.sendStatus(pluginSendOpId(pluginId, body.opId as string)) } }
   }, { settles: true })
 

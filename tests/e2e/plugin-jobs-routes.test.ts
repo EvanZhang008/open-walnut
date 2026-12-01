@@ -218,14 +218,14 @@ describe('plugin jobs routes', () => {
       _setLeaderSendPermitForTest(async () => null)
       const none = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
       expect(none.status).toBe(400)
-      expect(none.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box yet. Mail can run on another machine once the leader switch is set up: it is what lets Walnut count each send once, so nothing is sent twice.' })
+      expect(none.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box yet. This Walnut is a test copy of your data and never changes your real accounts, so it cannot count a send from another machine.' })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on')
-      // The row greys the machine with the short line, and its note says what to do and links the guide.
+      // The row greys the machine with the short line, and its note says why (no guide link: nothing is left to set up).
       const view = await api('GET', '/api/plugin-runtime/mail/runs-on')
       expect(view.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining("Walnut can't prevent duplicate sends") })
-      expect(view.data.menuNote).toContain('once the leader switch is set up')
-      expect(view.data.menuLink.href).toContain('docs/reference/leader-switch.md#setting-it-up')
-      // Set up, but the permission is not held now: another sentence.
+      expect(view.data.menuNote).toContain('a test copy of your data')
+      expect(view.data.menuLink).toBeUndefined()
+      // The leader switch is set up, but the permission is not held now: another sentence.
       _setLeaderSendPermitForTest(async () => ({ ...COUNTING, open: () => false }))
       const waiting = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
       expect(waiting.data.error).toBe('Mail cannot run on Dev box yet. Waiting for Walnut to reach the machines that confirm it can send, then try again.')

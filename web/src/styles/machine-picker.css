@@ -60,7 +60,6 @@
 }
 
 /* The link a note may end with: the family's link look, one line with the note. */
-.machine-menu-note-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 
 /* A receipt's detail, opened from its notice: its own line under the receipt. */
 .plugin-runs-on-said-more { display: block; margin-top: 4px; color: var(--fg-muted); }

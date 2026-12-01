@@ -376,7 +376,7 @@ const DRAFT_REMINDER =
 export function sentWithoutLetter(send: { sendId: string; state: string }): string {
   if (send.state === 'approved') {
     const why = replicaSendPathInstalled() ? lastSendGateWhy() : null
-    const cause = why === 'not-set-up' || why === 'waiting' || why === 'trial'
+    const cause = why === 'waiting' || why === 'trial' || why === 'isolated'
       ? sendGateWords(why, 'Mail').words
       : ''
     return `Approvals are off, and the mail is queued (send ${send.sendId}): ${permitHolderWords()} does not hold the write permission`

@@ -474,11 +474,11 @@ describe('the Runs on row', () => {
   // pinned on a machine keeps running there, and its sends wait for the gate (N5); Automatic that runs here never says "choose another machine".
   describe('a send gate that is shut', () => {
     const mail = { ...imap, id: 'mail', name: 'Mail' }
-    const shut = (why: 'not-set-up' | 'waiting' | 'trial', over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: mail, sendGate: why, placedOn: null, automaticOn: null, formerLeader: null, ...over }))
+    const shut = (why: 'waiting' | 'trial' | 'isolated', over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: mail, sendGate: why, placedOn: null, automaticOn: null, formerLeader: null, ...over }))
     const SHORT = "Unavailable: Walnut can't prevent duplicate sends from a second machine right now."
 
     it('greys every other machine with one short line, and Automatic stays here', () => {
-      for (const why of ['not-set-up', 'waiting', 'trial'] as const) {
+      for (const why of ['waiting', 'trial', 'isolated'] as const) {
         const v = shut(why)
         expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: `macOS: ${SHORT}` })
         expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: `Windows: ${SHORT}` })
@@ -486,11 +486,11 @@ describe('the Runs on row', () => {
       }
     })
 
-    it('the menu says what to do, by reason, and links the guide only where there is something to set up', () => {
-      expect(shut('not-set-up').menuNote).toBe('Mail can run on another machine once the leader switch is set up: it is what lets Walnut count each send once, so nothing is sent twice.')
-      expect(shut('not-set-up').menuLink).toEqual({ label: 'How to set up the leader switch', href: expect.stringContaining('docs/reference/leader-switch.md#setting-it-up') })
+    it('the menu says what to do, by reason, and never links a guide', () => {
+      expect(shut('isolated').menuNote).toBe('This Walnut is a test copy of your data and never changes your real accounts, so it cannot count a send from another machine.')
+      expect(shut('isolated')).not.toHaveProperty('menuLink')
       expect(shut('waiting').menuNote).toBe('Waiting for Walnut to reach the machines that confirm it can send, then try again.')
-      expect(shut('waiting').menuLink).toBeUndefined()
+      expect(shut('waiting')).not.toHaveProperty('menuLink')
       expect(shut('trial').menuNote).toBe('Finish moving Walnut, then try again.')
     })
 

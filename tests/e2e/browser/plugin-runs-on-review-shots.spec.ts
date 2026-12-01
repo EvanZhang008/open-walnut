@@ -348,10 +348,10 @@ test('10 before choosing a machine for Mail, its menu line says what stops there
 })
 
 // Review round 4 (M1): the gate a send really passes decides what the menu offers, and the words say what to do.
-for (const [why, say, link] of [
-  ['not-set-up', 'IMAP Mail can run on another machine once the leader switch is set up', true],
-  ['waiting', 'Waiting for Walnut to reach the machines that confirm it can send, then try again.', false],
-  ['trial', 'Finish moving Walnut, then try again.', false],
+for (const [why, say] of [
+  ['isolated', 'This Walnut is a test copy of your data and never changes your real accounts'],
+  ['waiting', 'Waiting for Walnut to reach the machines that confirm it can send, then try again.'],
+  ['trial', 'Finish moving Walnut, then try again.'],
 ] as const) {
   test(`8 the send gate is shut (${why}): the machines are greyed with one short line and the note says what to do`, async ({ page }) => {
     await experiment(page, true)
@@ -367,9 +367,7 @@ for (const [why, say, link] of [
       await expect(option).toHaveAttribute('aria-disabled', 'true')
       await expect(option).toContainText("Walnut can't prevent duplicate sends")
       await expect(menu).toContainText(say)
-      const anchor = menu.getByRole('link', { name: 'How to set up the leader switch' })
-      await expect(anchor).toHaveCount(link ? 1 : 0)
-      if (link) await expect(anchor).toHaveAttribute('href', /leader-switch\.md#setting-it-up$/)
+      await expect(menu.getByRole('link')).toHaveCount(0)
       await menu.screenshot({ path: path.join(SHOTS, `8-menu-gate-${why}-${suffix}.png`) })
       await page.keyboard.press('Escape')
       await expect(menu).toHaveCount(0)

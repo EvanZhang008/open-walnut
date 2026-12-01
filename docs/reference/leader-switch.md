@@ -1933,6 +1933,15 @@ earlier holder registered and never reported is never sent again: the mail row s
 key of one logical send (unsubscribe clicks, calendar creates, pushes, plugin writes, task
 sync) check the permission only: a once-ever id would refuse a legitimate retry for good.
 
+A plugin placed on another machine (experiment `plugin_backend_on_host`) has its sends counted by the same rules
+through `send/begin`, `send/report` and `send/status` (`backend-leader-sends.ts`). A leader with no switch counts them in the
+solo send ledger (`local-sends.ts`, `cache/solo-send-ledger.json`, leader data): the op is written `sending` durably before the
+send is made, `sent` is final, and one id is begun once. After a restart an op still `sending` is `unknown`: never sent
+again, and a Walnut Health item asks the person to check it. Nothing is written for a Walnut that places no plugin
+elsewhere, and the leader's own doors are unchanged. When the switch is set up, the permit runtime's start reads the file: sent
+and not-sent go into `cache/leader-op-outcomes.json`, an op with no outcome becomes an unknown op of the permit's book
+(listed by `walnut leader status`), and the file stays.
+
 Each door call is written to `local/leader-switch/may-act.jsonl` (rotated at 4 MB) with the
 permission's changes, which is how the rehearsal proves that the two machines never act at the
 same time (`scripts/leader-switch/one-leader.ts`). It reads them two ways. By record, with no clock: each line

@@ -144,7 +144,6 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
               ariaLabel="Runs on"
               options={view.options}
               note={view.menuNote}
-              noteLink={view.menuLink ?? null}
               disabled={view.button.disabled}
               busy={busy === 'pick'}
               describedBy={helpId}

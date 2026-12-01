@@ -1,0 +1,109 @@
+/**
+ * A leader with no leader switch counts a placed plugin's sends itself (leader/switch/local-sends.ts): the routes of
+ * plugins/backend-leader-sends.ts, driven through the backend door's own answer function, with the counter boot.ts
+ * mounts for a home with no permit (currentSendCounter), over real files in a temp home. No fake permit.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { answerBackendLeader } from '../../../src/core/plugins/backend-leader-door.js'
+import { installBackendLeaderSends, leaderSendGate, placementSendGate } from '../../../src/core/plugins/backend-leader-sends.js'
+import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
+import { _forgetSoloSendLedgersForTest, currentSendCounter } from '../../../src/core/leader/switch/boot.js'
+import { closeAccountDoors, setOutwardDoorChecker } from '../../../src/core/leader/switch/doors.js'
+import { soloLedgerFile } from '../../../src/core/leader/switch/local-sends.js'
+import { BACKEND_LEADER_PREFIX } from '../../../src/lib/plugin-backend-names.js'
+
+const HOST = { hostKey: 'host-a', machineId: 'machine-a' }
+let home = ''
+let remove: () => void
+
+const ask = (route: string, body: Record<string, unknown>) => answerBackendLeader(HOST, 'POST', `${BACKEND_LEADER_PREFIX}${route}`, async () => body)
+const begin = (opId: string) => ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId })
+const state = async (opId: string) => ((await ask('send/status', { pluginId: 'mail', opId })).json as { state: string }).state
+const install = () => installBackendLeaderSends({ permit: () => currentSendCounter(home) })
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'solo-sends-routes-'))
+  _forgetSoloSendLedgersForTest()
+  setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'mail' ? 'host-a' : null) })
+  remove = install()
+})
+afterEach(() => {
+  remove()
+  setPluginBackendAnswers(null)
+  closeAccountDoors(null)
+  setOutwardDoorChecker(null)
+  _forgetSoloSendLedgersForTest()
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+describe('a solo leader (no leader switch) counts a placed plugin\'s sends', () => {
+  it('the placement gate is open, and with no file yet: asking writes nothing', async () => {
+    expect(await leaderSendGate({ permit: () => currentSendCounter(home) })).toEqual({ open: true })
+    expect(await placementSendGate(['mail'], { permit: () => currentSendCounter(home) })).toBeNull()
+    expect(fs.existsSync(path.join(home, 'cache'))).toBe(false)
+  })
+
+  it('a send from the host is counted once; a retry after a lost answer reads where the op stands and does not send again', async () => {
+    expect((await begin('k1')).status).toBe(200)
+    expect(await state('k1')).toBe('sending')
+    const again = await begin('k1')
+    expect(again.status).toBe(409)
+    expect(again.json).toMatchObject({ known: 'sending', refused: 'known' })
+    expect((await ask('send/report', { pluginId: 'mail', opId: 'k1', outcome: 'sent' })).status).toBe(200)
+    expect(await state('k1')).toBe('sent')
+    expect((await begin('k1')).json).toMatchObject({ known: 'sent' })
+    // Another plugin's op of the same send id is another op.
+    setPluginBackendAnswers({ elsewhere: () => null, heldOn: () => 'host-a' })
+    expect((await ask('send/begin', { pluginId: 'beta', kind: 'plugin-fetch', opId: 'k1' })).status).toBe(200)
+  })
+
+  it('a crash between the begin and the send: after a restart the op is unknown, never begun again', async () => {
+    expect((await begin('k2')).status).toBe(200)
+    const counter = await currentSendCounter(home)
+    await (counter!.runtime as unknown as { settled(): Promise<void> }).settled()
+    // The server restarts: nothing of this process is kept; the file is.
+    _forgetSoloSendLedgersForTest()
+    expect(await state('k2')).toBe('unknown')
+    const again = await begin('k2')
+    expect(again.status).toBe(409)
+    expect(again.json).toMatchObject({ known: 'unknown', refused: 'known' })
+  })
+
+  it('the file lives in the data home\'s cache/, the leader data the standby copy carries', async () => {
+    await begin('k3')
+    expect(fs.existsSync(soloLedgerFile(home))).toBe(true)
+    expect(path.relative(home, soloLedgerFile(home))).toBe(path.join('cache', 'solo-send-ledger.json'))
+  })
+})
+
+describe('nothing counts where nothing may', () => {
+  it('a server on a copy of the data (account doors closed) has no counter: the gate says isolated and nothing is written', async () => {
+    closeAccountDoors('a copy of the data')
+    expect(await currentSendCounter(home)).toBeNull()
+    const gate = await leaderSendGate({ permit: () => currentSendCounter(home) })
+    expect(gate).toEqual({ open: false, why: 'isolated' })
+    const a = await begin('k4')
+    expect(a.status).toBe(503)
+    expect(a.json).toMatchObject({ refused: 'no-permit', gate: 'isolated' })
+    expect(fs.existsSync(path.join(home, 'cache'))).toBe(false)
+  })
+
+  it('a restore drill\'s trial server (a checker with no sender) has no counter: trial', async () => {
+    setOutwardDoorChecker(() => {}, () => false)
+    expect(await currentSendCounter(home)).toBeNull()
+    expect(await leaderSendGate({ permit: () => currentSendCounter(home) })).toEqual({ open: false, why: 'trial' })
+  })
+})
+
+describe('the experiment off: nothing changes for a leader that never placed a plugin', () => {
+  it('the begin route is not served, and no file or folder is made', async () => {
+    remove()
+    remove = installBackendLeaderSends({ permit: () => currentSendCounter(home) }, { settlesOnly: true })
+    expect((await begin('k5')).status).toBe(404)
+    expect(await state('k5')).toBe('free')
+    expect(fs.existsSync(path.join(home, 'cache'))).toBe(false)
+  })
+})

@@ -1,7 +1,7 @@
 /**
  * The leader's routes for a placed plugin's outward sends (plugins/backend-leader-sends.ts):
  * send/begin counts a send once under a plugin-namespaced op id, send/report records how it ended,
- * and with no permit that can count it nothing is counted and the words say nothing was sent.
+ * and with nothing that can count it (a copy of the data, a trial) nothing is counted and the words say nothing was sent.
  * Driven through the backend door's own answer function (answerBackendLeader), with a fake permit
  * runtime that keeps what a real one keeps: an op id begun is known afterwards.
  */
@@ -73,11 +73,11 @@ describe('send/begin', () => {
     expect(f.begun).toEqual(['plugin-backend:acme:k1', 'plugin-backend:beta:k1'])
   })
 
-  it('says a send from that machine cannot be counted once when there is no permit, and counts nothing', async () => {
+  it('says a send from that machine cannot be counted once when nothing can count it (a copy of the data), and counts nothing', async () => {
     f.permit = null
     const a = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'k1' })
     expect(a.status).toBe(503)
-    expect((a.json as { message: string }).message).toMatch(/once the leader switch is set up.*nothing is sent twice\. Nothing was sent\.$/)
+    expect((a.json as { message: string }).message).toMatch(/a test copy of your data.*cannot count a send from another machine\. Nothing was sent\.$/)
     expect(f.begun).toEqual([])
   })
 
@@ -156,8 +156,8 @@ describe('leaderCountsSends: the placement asks the question the send routes ans
 
 // Review round 4, M1: the placement asks the gate a send really passes, and says which way it is shut.
 describe('leaderSendGate: why a send from another machine cannot be counted now', () => {
-  it('no permit at all: leader switch is not set up', async () => {
-    expect(await leaderSendGate({ permit: async () => null })).toEqual({ open: false, why: 'not-set-up' })
+  it('nothing that can count (a server on a copy of the data): isolated, never "set up the leader switch"', async () => {
+    expect(await leaderSendGate({ permit: async () => null })).toEqual({ open: false, why: 'isolated' })
   })
 
   it('a trial: the move is not finished', async () => {
@@ -181,7 +181,7 @@ describe('leaderSendGate: why a send from another machine cannot be counted now'
     remove(); remove = installBackendLeaderSends({ permit: async () => null })
     const none = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-2' })
     expect(none.status).toBe(503)
-    expect(none.json).toMatchObject({ refused: 'no-permit', gate: 'not-set-up' })
+    expect(none.json).toMatchObject({ refused: 'no-permit', gate: 'isolated' })
     remove(); remove = installBackendLeaderSends({ permit: async () => ({ ...f.permit!, open: () => false }) })
     const shut = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-3' })
     expect(shut.status).toBe(503)
