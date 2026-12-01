@@ -58,6 +58,8 @@ export interface LineRefusal {
   /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why, and (store_refused) the store's words. */
   why?: LineUnwrittenReason;
   store?: { code: string; text: string };
+  /** kept_result: how many characters the new words may take above the whole result. */
+  room?: number;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -91,15 +93,18 @@ export const refusal = {
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
-  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
+  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
 };
 
 
 /** What a state line whose new words wrote nothing is told, by why: what stands, and what to do instead. */
-export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }): string {
+export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }, room?: number): string {
   const head = `${thread}: the words of this card line were not written`;
   switch (why) {
-    case 'kept_result': return `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Write it as answered with the whole current result: thread_update {"id":"${thread}","state":"answered","reply":"<your new words, then the whole result he has not read>"}.`;
+    // The numbers make it followable: a whole over the card's size is clipped, cutting the result's tail.
+    case 'kept_result': return room !== undefined && room < 1
+      ? `${head}: the result he has not read fills its card by itself. Shorten nothing; write your new words as a new answered summary only once he has read the result.`
+      : `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Give its line again with words of at most ${room ?? 'a few hundred'} characters: Walnut keeps the result under them itself, whole and unshortened.`;
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
     case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
@@ -131,7 +136,7 @@ export const lostResultText = (thread: string): string =>
  */
 export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal[] {
   if (!lineWordsCurrentNow()) return [];
-  return outcomes.flatMap((o) => (o.news && o.why !== 'written' && LINE_TOLD.has(o.why) ? [refusal.unwritten(o.id, o.why, o.store)] : []));
+  return outcomes.flatMap((o) => (o.news && o.why !== 'written' && LINE_TOLD.has(o.why) ? [refusal.unwritten(o.id, o.why, o.store, o.room)] : []));
 }
 
 /** The words told for a refusal: the Stop check's own text for it. */
@@ -149,7 +154,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'waits': return L.waits(t);
     case 'yielded': return yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
-    case 'unwritten': return unwrittenText(t, r.why, r.store);
+    case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
   }
 }
 

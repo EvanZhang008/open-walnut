@@ -84,7 +84,18 @@ describe('with the switch on', () => {
     const { f, id } = unread(long)
     const words = 'Potting the basil now; the planter came this morning and the soil is in.'
     expect(withEarlierWhole(words, long, THREAD_REPLY_MAX)).toBeNull()
-    expect(lineOutcome(of(f, id), line(of(f, id), 'working', words))).toEqual({ patch: null, why: 'kept_result' })
+    // The room the words may take, so the session can follow the telling (review r1, item 4).
+    const room = THREAD_REPLY_MAX - long.length - HEAD.length - 3
+    expect(lineOutcome(of(f, id), line(of(f, id), 'working', words))).toEqual({ patch: null, why: 'kept_result', room })
+    expect(withEarlierWhole(words.slice(0, room), long, THREAD_REPLY_MAX)).not.toBeNull()
+    expect(withEarlierWhole(`${words.slice(0, room)}x`, long, THREAD_REPLY_MAX)).toBeNull()
+  })
+
+  it('a result that fills the card alone leaves the words no room: kept_result, room 0', () => {
+    setLineWordsCurrent(true)
+    const full = `${'The rail planter holds basil, thyme and chives in a row. '.repeat(35)}End.`.slice(0, THREAD_REPLY_MAX)
+    const { f, id } = unread(full)
+    expect(lineOutcome(of(f, id), line(of(f, id), 'working', 'Potting the basil now.'))).toEqual({ patch: null, why: 'kept_result', room: 0 })
   })
 
   it('words that already hold the result are written alone, with no mark', () => {
@@ -153,7 +164,7 @@ describe('with the switch on', () => {
     expect(of(f, id).reply).toContain(R1)
     expect(withEarlierWhole('Potting the basil now; the planter came this morning.', long, THREAD_REPLY_MAX)).not.toBeNull()
     expect(lineOutcome(of(f, id), line(of(f, id), 'working', 'Potting the basil now; the planter came this morning.')))
-      .toEqual({ patch: null, why: 'kept_result' })
+      .toEqual({ patch: null, why: 'kept_result', room: THREAD_REPLY_MAX - `${long}\n\n${R1}`.length - HEAD.length - 3 })
   })
 })
 

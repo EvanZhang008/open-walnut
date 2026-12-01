@@ -26,7 +26,7 @@ import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settledByWalnut, settleNow } from '../org/thread-settle.js';
 import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
 import { doneReadKind } from '../org/done-has-result.js';
-import { earlierInline, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
+import { earlierInline, earlierWholeRoom, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
 import { heldResult, lineWordsCurrentNow } from '../org/thread-words-over.js';
 import { keepsCardWords, withoutRestated } from './status-thread-card.js';
 
@@ -73,12 +73,12 @@ export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']);
 
 /** One line's outcome: its thread, why, whether it carried words the card does not say yet, and (store_refused) the store's reason. */
-export interface LineOutcome { id: string; why: LineReason; news: boolean; store?: { code: string; text: string } }
+export interface LineOutcome { id: string; why: LineReason; news: boolean; store?: { code: string; text: string }; room?: number }
 /** A line that wrote nothing, as the log rows name it (ids and reason names only: `store` the store's code). */
 export interface LineUnwritten { thread: string; why: LineUnwrittenReason; store?: string }
 
 /** The plan of one line: a write, or none and why. */
-export type LinePlan = { patch: ThreadPatch; why: 'written' } | { patch: null; why: LineUnwrittenReason };
+export type LinePlan = { patch: ThreadPatch; why: 'written' } | { patch: null; why: LineUnwrittenReason; room?: number };
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -232,7 +232,8 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): LineP
 function aboveResult(t: OrgThread, words: string): LinePlan {
   const result = heldResult(t) ?? earlierInline(t.reply ?? '');
   const reply = withEarlierWhole(words, result, THREAD_REPLY_MAX);
-  if (reply === null) return none('kept_result');
+  // How many characters the words may take, for the telling (review r1: "write it whole" alone clipped the result).
+  if (reply === null) return { patch: null, why: 'kept_result', room: earlierWholeRoom(words, result, THREAD_REPLY_MAX) };
   if (same(t, 'answered', reply)) return none('same');
   const noted = reply !== withoutEarlier(words);
   const patch: ThreadPatch = { state: 'answered', reply, ...(noted ? { words_over: result } : {}) };
@@ -305,7 +306,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   for (const id of seen) writes.push({ id, patch: { known: 'all' } });
   for (const line of lines) {
     const found = file.threads.find((x) => x.id === line.id);
-    const note = (why: LineReason) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress) });
+    const note = (why: LineReason, room?: number) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress), ...(room !== undefined ? { room } : {}) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
     const t = found;
@@ -315,7 +316,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const plan: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
     if (!plan.patch) {
       if (ackHoldsResult(t)) held.push(t.id);
-      note(plan.why);
+      note(plan.why, plan.room);
       continue;
     }
     const patch = plan.patch;

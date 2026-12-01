@@ -165,10 +165,18 @@ export function withEarlierWhole(summary: string, earlier: string | undefined, m
   const main = withoutEarlier(summary);
   const before = withoutEarlier(earlier ?? '');
   if (!before || flat(main).includes(flat(before))) return main.length <= max ? main : null;
-  const head = /[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en;
-  const out = `${main}\n\n${head} ${before}`;
+  const out = `${main}\n\n${headFor(main, before)} ${before}`;
   return out.length <= max ? out : null;
 }
+
+/** How many characters `summary` may take above `earlier` kept whole (withEarlierWhole), 0 when none. Pure. */
+export function earlierWholeRoom(summary: string, earlier: string, max: number): number {
+  const main = withoutEarlier(summary);
+  const before = withoutEarlier(earlier);
+  return Math.max(0, max - before.length - headFor(main, before).length - 3);
+}
+
+const headFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en);
 
 /**
  * The summary a card stands for, as the rules that keep it read it: on a card a status line's words

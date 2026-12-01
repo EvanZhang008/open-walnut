@@ -217,7 +217,14 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
   afterEach(() => { clearRiding(); resetLineAsks(); resetToldRefusals() })
 
   it('each told reason says what to do instead', async () => {
-    expect(await refusalText(refusal.unwritten(T, 'kept_result'))).toContain(`thread_update {"id":"${T}","state":"answered"`)
+    // kept_result says how many characters the words may take, and that the result stays whole (review r1, item 4).
+    const kept = await refusalText(refusal.unwritten(T, 'kept_result', undefined, 312))
+    expect(kept).toContain('at most 312 characters')
+    expect(kept).toMatch(/whole and unshortened/)
+    expect(kept).not.toMatch(/thread_update/)
+    const full = await refusalText(refusal.unwritten(T, 'kept_result', undefined, 0))
+    expect(full).toMatch(/shorten nothing/i)
+    expect(full).toContain('once he has read the result')
     expect(await refusalText(refusal.unwritten(T, 'acked'))).toContain('A done line closes it')
     expect(await refusalText(refusal.unwritten(T, 'words_dropped'))).toContain('summary itself')
     expect(await refusalText(refusal.unwritten(T, 'waits_on_him'))).toContain('only with a needs line')
