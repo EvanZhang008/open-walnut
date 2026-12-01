@@ -54,24 +54,10 @@ export function sentencesOf(text: string): string[] {
 }
 
 /**
- * Text a card quotes, which is never the asker's own question: a fenced block, a blockquote line, a
- * quoted message (a quote of QUOTE_MIN characters or more; a shorter one is a name: the "Export" button).
- * Bounded: the input is at most SCAN_MAX.
- */
-const QUOTE_MIN = 20;
-const QUOTED = new RegExp([
-  '```[\\s\\S]{0,4000}?```', '^[ \\t]*>.*$',
-  `"[^"\\n]{${QUOTE_MIN},600}"`, `\\u201c[^\\u201d\\n]{${QUOTE_MIN},600}\\u201d`, `\\u300c[^\\u300d\\n]{${QUOTE_MIN},600}\\u300d`, `\\u300e[^\\u300f\\n]{${QUOTE_MIN},600}\\u300f`,
-].join('|'), 'gm');
-/** The text with what it quotes taken off (QUOTED). Pure. */
-export function unquoted(text: string): string {
-  return text.slice(0, SCAN_MAX).replace(QUOTED, ' ');
-}
-
-/**
  * The question a card asks, as the place and looks rules read it (2026-12-01: a full card was refused
  * for looks because "above" stood in the message it quoted and "button" in another paragraph): its
- * title and its ask; a card with no ask, its title and the first sentence under it. Never the body. Pure.
+ * title and its ask; a card with no ask, its title and the first sentence under it. Never the body:
+ * a message the card quotes belongs there, and the question's own words are read as written. Pure.
  */
 export function questionOfCard(shown: CardShown): string {
   const heads = shown.headlines.filter((h) => h.trim());

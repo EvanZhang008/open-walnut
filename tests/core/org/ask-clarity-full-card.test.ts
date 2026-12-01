@@ -3,7 +3,7 @@
  * (background, who the people are, the message it would send, what each button does) was refused as
  * "about where something goes on screen", because "above" stood in the message it quoted and the word
  * for "button" in another paragraph. The place and looks rules read the QUESTION only (its title and
- * ask; a card with no ask, its title and first sentence), one sentence at a time, never what it quotes
+ * ask; a card with no ask, its title and first sentence), whole and as written, never the body under it
  * (src/core/org/ask-clarity.ts, ask-card-context.ts questionOfCard). The table runs long self-contained
  * cards (invented; CJK as escapes) through every door that runs these word checks; the guard below
  * enumerates the doors from the source and fails when a new one is not in the table.
@@ -15,7 +15,6 @@ import { askClarityRefusal, askUserQuestionRefusal, boardChoiceRefusal, question
 import { emptyThreads, openThread, threadCardShown, updateThread } from '../../../src/core/org/threads-model.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { reportOfChange } from '../../../src/core/sessions/report-set.js'
-import { unquoted } from '../../../src/core/org/ask-card-context.js'
 
 export interface FullCard { name: string; title: string; ask?: string; body: string; options: Array<{ label: string; detail: string; recommended?: boolean }> }
 
@@ -123,36 +122,54 @@ describe('a long self-contained card goes through every door', () => {
   }
 })
 
-describe('the place and looks rules read the question, one sentence at a time, never what it quotes', () => {
+describe('the place and looks rules read the question whole and as written, never the body', () => {
   it('a question about where something goes on screen is still refused, at every thread door', () => {
-    const bare: FullCard = { name: 'export button', title: 'Export button for the bakery orders', ask: 'Where should the export button go on the orders page?', body: 'Background: the owner wants to export the week\'s orders to a spreadsheet every Friday; today she copies 80 rows by hand.', options: [{ label: 'Put the export under the order list', detail: 'One click exports the week' }, { label: 'Keep exporting by hand', detail: 'Nothing changes' }] }
+    const bare: FullCard = { name: 'export button', title: 'Export button for the bakery orders', ask: 'Where should the export button go on the orders page?', body: 'Background: the owner wants to export the week\'s orders to a spreadsheet every Friday; today she copies 80 rows by hand.', options: [{ label: 'Put the export under the list', detail: 'One tap after she scrolls the week', recommended: true }, { label: 'Keep it out for now', detail: 'She keeps copying rows by hand' }] }
     for (const door of ['thread_create', 'thread_update_hand', 'turn_end_ask', 'decision_letter']) expect(DOORS[door]!(bare), door).toMatch(/carries no picture/)
     // The same with a picture attached goes on to the review rule.
     expect(DOORS.turn_end_ask!({ ...bare, body: `${bare.body} Mockup: /home/user/shots/export.png small: only the label text changed` })).toBeNull()
   })
 
-  it('a place word counts with a screen noun only within one sentence of the question', () => {
+  it('the subject in the title and the place word in the ask are one question', () => {
+    // Review 2026-12-01: read one sentence at a time, a question split over the title and the ask got through.
+    const split: FullCard = { name: 'split', title: 'Export button for the bakery orders', ask: 'Where should it go?', body: 'Background: the owner wants to export the week\'s orders to a spreadsheet every Friday; today she copies 80 rows by hand.', options: [{ label: 'Under the list', detail: 'One tap after she scrolls the week', recommended: true }, { label: 'Leave it out', detail: 'She keeps copying rows by hand' }] }
+    for (const door of ['thread_create', 'thread_update_hand', 'decision_letter']) expect(DOORS[door]!(split), door).toMatch(/carries no picture/)
+    expect(askClarityRefusal('The export button is new. Where should it go?')).toMatch(/carries no picture/)
     expect(askClarityRefusal('Move the export button to the toolbar?')).toMatch(/carries no picture/)
-    expect(askClarityRefusal('Ship the export fix today? It moved the button.')).toBeNull()
-    // Chinese: "Put the button on the left or the right?" stays refused; "position" and "button" in two sentences pass.
+    // Chinese: "Put the button on the left or the right?"
     expect(askClarityRefusal('\u6309\u94ae\u653e\u5728\u5de6\u8fb9\u8fd8\u662f\u53f3\u8fb9\uff1f')).toMatch(/carries no picture/)
-    expect(askClarityRefusal('\u53d1\u5e03\u8fd9\u6b21\u7684\u4fee\u590d\u5417\uff1f\u5b83\u6539\u4e86\u4f4d\u7f6e\u3002\u6309\u94ae\u7684\u6587\u5b57\u6ca1\u53d8\u3002')).toBeNull()
+    // No place word, no refusal: "moved" is not a question about where.
+    expect(askClarityRefusal('Ship the export fix today? It moved the button.')).toBeNull()
   })
 
-  it('what the question quotes is not its question: a fenced block, a blockquote, a quoted message', () => {
-    expect(askClarityRefusal('Send her reply "can you move the order button below the cake list" to the team?')).toBeNull()
-    expect(askClarityRefusal('Send her reply to the team?\n> can you move the order button below the cake list')).toBeNull()
-    expect(askClarityRefusal('Send her reply to the team?\n```\nPut it here, ok?\n```')).toBeNull()
-    expect(askClarityRefusal('Send her reply \u300c\u628a\u63d0\u9192\u6309\u94ae\u653e\u8fd9\u91cc\u5c31\u884c\uff0c\u6253\u5f00\u5e94\u7528\u7b2c\u4e00\u773c\u5c31\u80fd\u770b\u5230\u3002\u300d to the club?')).toBeNull()
-    // A short quote is a name, not a message: the "Export" button still sits in the question.
-    expect(askClarityRefusal('Move the "Export" button to the toolbar?')).toMatch(/carries no picture/)
-    expect(unquoted('a "short" one')).toBe('a "short" one')
+  it('a quote in the question is part of what is asked: quoting never gets a looks question through', () => {
+    // Review 2026-12-01, each let through when quotes were taken off the question.
+    expect(askClarityRefusal('Should the "Export" button go above the "Share" tab?')).toMatch(/carries no picture/)
+    expect(askClarityRefusal('"Where should the export button go on the orders page?"')).toMatch(/carries no picture/)
+    expect(askClarityRefusal('She asked "should the export button move above the cake list or stay?" What do you say?')).toMatch(/carries no picture/)
+    expect(askClarityRefusal('> Where should the export button go on the orders page?')).toMatch(/carries no picture/)
+    expect(askClarityRefusal('Flyers\n```\nMove the export button above the list?\n```')).toMatch(/carries no picture/)
+    // The refusal says where a quoted message belongs.
+    expect(askClarityRefusal('Send her reply "can you move the order button below the cake list" to the team?')).toMatch(/under the question/)
+  })
+
+  it('the same words in the body never count: a quoted message, a blockquote, a fenced block, another paragraph', () => {
+    const base = { title: 'Reply to the bakery owner', ask: 'Send this reply to the bakery owner as written?', options: [{ label: 'Send it as written', detail: 'I post it on her ticket and read it back', recommended: true }, { label: 'Hold it, I will edit', detail: 'Nothing is sent until you say so' }] }
+    const bodies = [
+      'Background: she wrote in after the rush with 40 orders in an hour. Her message: "can you move the order button below the cake list so people pick first". I recommend sending the reply.',
+      'Background: she wrote in after the rush with 40 orders in an hour.\n> can you move the order button below the cake list\nI recommend sending the reply as written.',
+      'Background: she wrote in after the rush with 40 orders in an hour. The reply:\n```\nWe will put the button above the menu next week.\n```\nI recommend sending it.',
+      'Background: she wrote in after the rush with 40 orders in an hour. The reply names where the fix goes.\n\nThe second paragraph is about the button she taps, and its position in the app.',
+    ]
+    for (const body of bodies) for (const door of Object.keys(DOORS)) expect(DOORS[door]!({ name: 'body', ...base, body }) ?? '', `${door}: ${body.slice(60, 100)}`).not.toMatch(LOOKS_OR_PLACE)
   })
 
   it('a pointing word in the body counts only in the sentence right under the question', () => {
     // The 2026-11-21 card: its question under the title was "Put it in this spot, ok?".
     expect(askClarityRefusal('Wi-Fi browser sign-in entry under All devices, ok?', 'Put it in this spot, ok?')).toMatch(/only you can see/)
     expect(askClarityRefusal('Ship the Wi-Fi sign-in entry under All devices?', 'It replaces the old Settings row for 3 weeks of feedback. Her note said: put it here, ok?')).toBeNull()
+    // The sentence under the question only quotes the words: they are someone else's.
+    expect(askClarityRefusal('Send her note to the team as written?', 'Her note: "put it here, ok?" and nothing more, sent on Tuesday after the 40 orders came in.')).toBeNull()
   })
 
   it('a thread card\'s question is its title and ask; with no ask, its title and first sentence', () => {
