@@ -111,6 +111,7 @@ final class PresentationLoweringGuardTests: XCTestCase {
         "Walnut/Views/Sessions/AgentMemorySheet.swift": (.holds, "instructions changed from what was read"),
         "Walnut/Views/Sessions/Changes/DiffReviewViews.swift": (.holds, "a line comment typed and not added, or one being sent; added comments live in the session's DiffReview"),
         "Walnut/Views/Sessions/NewSessionSheet.swift": (.holds, "a first message, or a folder, host or mode changed from what it offered"),
+        "Walnut/Views/Sessions/ProjectFirstPlaceList.swift": (.savedOnChange, "the Recent or Most used switch, kept in AppStorage as it changes and shared with the Where sheet"),
         "Walnut/Views/Sessions/PermissionRequestCard.swift": (.draft("PermissionAnswerDrafts"), "a note, the picks, other text and pictures, per request"),
         "Walnut/Views/Sessions/SessionComposerSheets.swift": (.holds, "a fork's words; a note changed from the saved one"),
         "Walnut/Views/Sessions/SessionExtrasSheets.swift": (.holds, "a side question being written"),
