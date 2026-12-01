@@ -82,7 +82,10 @@ function writeTimer(state: CronServiceState) {
 }
 
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
+  // setTimeout too: the store's real write timer (persistRoutineCheck, ROUTINE_WRITE_DELAY_MS) must
+  // never end on its own. A run slowed past 30 s of real time (a loaded test host) let it flush
+  // in the middle of a burst, one write more than the test clock allows: writeTimer drives it.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   vi.setSystemTime(now.value)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
@@ -166,7 +169,8 @@ describe('a quiet check cycle rewrites cron-state.json at most once per ROUTINE_
  * or two minutes after a restart. They change only the check record, so they share the routine write.
  */
 describe('a boot\'s replayed checks share the routine write', () => {
-  it('200 triggers reporting in after a restart write the sidecar a handful of times, the final state on disk', async () => {
+  // About 5 s alone; the budget leaves room for a loaded host (each check reads and writes real files).
+  it('200 triggers reporting in after a restart write the sidecar a handful of times, the final state on disk', { timeout: 120_000 }, async () => {
     // Before the restart: every trigger's check recorded, and written by the stop.
     const old = makeState()
     const ids = await addTriggers(old, 200)
