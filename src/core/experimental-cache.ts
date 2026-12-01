@@ -35,13 +35,20 @@ export interface ExperimentCache {
   now(): boolean;
   on(): Promise<boolean>;
   set(value: boolean): void;
+  /** The value was set from a real reading of the config in this process (set), not the boot default. */
+  known(): boolean;
+  /** Back to the boot state: unknown, off (tests). */
+  forget(): void;
 }
 
 export function experimentCache(id: ExperimentalFeatureId): ExperimentCache {
   let value = false;
+  let read = false;
   return {
     now: () => value,
-    set: (v) => { value = v; },
+    set: (v) => { value = v; read = true; },
+    known: () => read,
+    forget: () => { value = false; read = false; },
     on: async () => {
       const read = readConfig ?? loadConfigManager;
       try {

@@ -8,12 +8,15 @@
  * garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { foldable, foldsKept, foldSuperseded, holdsEarlier } from '../../../src/core/org/thread-decision-fold.js'
+import { mergeThreads, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { foldable, foldsKept, foldSuperseded, holdsEarlier, withFoldsKept } from '../../../src/core/org/thread-decision-fold.js'
+import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
+import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
+import { joinCandidates } from '../../../src/core/org/thread-for-now.js'
 import { joinsDue } from '../../../src/core/org/thread-join-due.js'
 import { closeWhy } from '../../../src/core/org/thread-ended.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
-import { setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
+import { decisionOneCardKnown, forgetDecisionOneCard, setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 
 const NODE = 'node-garden-fold'
 const BY = `task:${NODE}` as const
@@ -44,13 +47,14 @@ function newCard(over: Partial<OrgThread> = {}): OrgThread {
 const fileOf = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
 const of = (file: ThreadsFile, id: string) => file.threads.find((t) => t.id === id)!
 const now = () => new Date().toISOString()
+const change = (file: ThreadsFile, id: string, over: Partial<OrgThread>) => ({ ...file, threads: file.threads.map((t) => (t.id === id ? { ...t, ...over } : t)) })
 /** A moment after the fold: his words come in a later write. */
 const later = () => new Date(Date.now() + 1000).toISOString()
 /** The fold as the store's open makes it. */
 const folded = (old = oldCard(), next = newCard()) => foldSuperseded(fileOf(old, next), NEW, [OLD], BY, now())
 
 beforeEach(() => { setDecisionOneCard(true); setJoinLater(true) })
-afterEach(() => { setDecisionOneCard(false); setJoinLater(false) })
+afterEach(() => { forgetDecisionOneCard(); setJoinLater(false) })
 
 describe('which superseded card folds under a new decision', () => {
   it('the answered card he wrote on: its answer under the new question, it leaves his sight, the join remembered', () => {
@@ -79,11 +83,29 @@ describe('which superseded card folds under a new decision', () => {
     expect(of(r.file, NEW).reply).toContain(SINCE)
   })
 
-  it('threads_join_later off: it still leaves his sight, only the join is not remembered', () => {
+  it('threads_join_later off: nothing folds, two cards as today (the old card would stay hidden for good after he decides)', () => {
     setJoinLater(false)
-    const old = of(folded().file, OLD)
-    expect(old).toMatchObject({ state: 'pending', foldedUnder: { into: NEW } })
-    expect(old.joinAfter).toBeUndefined()
+    const r = folded()
+    expect(r.folded).toBeNull()
+    expect(of(r.file, OLD).state).toBe('answered')
+  })
+
+  it('the switch not read from a real config in this process: nothing folds, and a write moves no fold', () => {
+    forgetDecisionOneCard()
+    expect(decisionOneCardKnown()).toBe(false)
+    expect(folded().folded).toBeNull()
+    // A file folded earlier (by a run that read the switch): the store's write passes it through as it is.
+    setDecisionOneCard(true)
+    const file = folded().file
+    forgetDecisionOneCard()
+    const mutate = (cur: ThreadsFile) => ({ file: cur, out: 1 })
+    expect(withFoldsKept(mutate, { ended: [] }, null)).toBe(mutate)
+    // Read as off: it comes back.
+    setDecisionOneCard(false)
+    expect(decisionOneCardKnown()).toBe(true)
+    const out = { ended: [] as Array<{ reason?: string }> }
+    expect(of(withFoldsKept(mutate, out, false)(file).file, OLD).state).toBe('answered')
+    expect(out.ended.map((e) => e.reason)).toEqual(['switch_off'])
   })
 
   it('a card still waiting on him, pending, or closed keeps today\'s way: nothing folds', () => {
@@ -191,13 +213,17 @@ describe('every later write keeps the fold honest', () => {
     })
   }
 
-  it('the switch turned off: every folded card still pending comes back answered, its join left as it is', () => {
+  it('the switch turned off: every folded card still pending comes back answered, without the join the fold wrote', () => {
     const file = start()
-    const join = of(file, OLD).joinAfter
     const r = foldsKept(file, now(), false)!
     expect(r.ended).toEqual([{ from: OLD, into: NEW, how: 'back', reason: 'switch_off' }])
-    expect(of(r.file, OLD)).toMatchObject({ state: 'answered', reply: SINCE, joinAfter: join })
+    expect(of(r.file, OLD)).toMatchObject({ state: 'answered', reply: SINCE })
     expect(of(r.file, OLD).foldedUnder).toBeUndefined()
+    expect(of(r.file, OLD).joinAfter).toBeUndefined()
+    // A join remembered for another reason (into another card) stays.
+    const other = { into: 'th-0f0f0f0f0f0f', at: ago(1), by: BY }
+    const kept = foldsKept({ ...file, threads: file.threads.map((t) => (t.id === OLD ? { ...t, joinAfter: other } : t)) }, now(), false)!
+    expect(of(kept.file, OLD).joinAfter).toEqual(other)
     expect(of(r.file, NEW)).toEqual(of(file, NEW))
     expect(shownToHim(of(r.file, OLD))).toBe(true)
     // Nothing marked: one scan, nothing written.
@@ -220,7 +246,6 @@ describe('each give-up rule of the remembered join, on a folded card', () => {
     const after = due?.file ?? file
     return { due, file: foldsKept(after, now())?.file ?? after }
   }
-  const change = (file: ThreadsFile, id: string, over: Partial<OrgThread>) => ({ ...file, threads: file.threads.map((t) => (t.id === id ? { ...t, ...over } : t)) })
 
   it('his answer: the join is made, one card holds every message, the old id reads as the kept card', () => {
     const file = change(folded().file, NEW, { state: 'working', options: undefined, messages: [{ id: 'tm-1b1b1b1b1b1b', at: later(), text: `Answer to "${SPOT}": Balcony rail`, via: 'follow-up' }] })
@@ -280,5 +305,50 @@ describe('each give-up rule of the remembered join, on a folded card', () => {
     expect(r.due?.dropped.map((d) => d.reason)).toEqual(['refused'])
     expect(of(r.file, OLD)).toMatchObject({ state: 'pending' })
     expect(of(r.file, OLD).foldedUnder).toBeUndefined()
+  })
+})
+
+describe('a folded card takes part in no merge but its own join', () => {
+  const THIRD = 'th-0d1d1d1d1d1d'
+  /** Another card of the node's, out of his sight, about the same pots. */
+  const third = (over: Partial<OrgThread> = {}): OrgThread => ({
+    id: THIRD, title: 'Basil pots balcony rail', titled: true, state: 'working', messages: [{ id: 'tm-2a2a2a2a2a2a', at: ago(30), text: 'Which pots fit the balcony rail?', via: 'chat' }],
+    createdAt: ago(30), updatedAt: ago(30), by: BY, ...over,
+  } as OrgThread)
+  const withThird = () => ({ ...folded().file, threads: [...folded().file.threads, third()] })
+
+  it('the folded card into a third card, and a third card into it, are refused in words naming the decision card', () => {
+    const file = withThird()
+    for (const by of [BY, 'agent' as const, 'human' as const]) {
+      expect(() => mergeThreads(file, OLD, THIRD, by, now())).toThrow(new RegExp(`out of his sight under the decision ${NEW}: it joins only that card`))
+      expect(() => mergeThreads(file, THIRD, OLD, by, now())).toThrow(new RegExp(`${OLD} is out of his sight under the decision ${NEW}`))
+    }
+  })
+
+  it('its own join into its decision card goes, followed through a later merge of that card', () => {
+    const file = change(folded().file, NEW, { state: 'working', options: undefined })
+    expect(mergeThreads(file, OLD, NEW, BY, now()).thread.was).toEqual([OLD])
+    // The decision card merged into another since: the join follows it there.
+    const LATER = 'th-0e1e1e1e1e1e'
+    const moved = { ...file, threads: [...file.threads.map((t) => (t.id === NEW ? { ...t, closed: { how: 'dropped' as const, at: now(), by: BY }, mergedInto: { id: LATER, title: 'Basil spot', at: now(), by: BY }, messages: [] } : t)), newCard({ id: LATER, state: 'working', options: undefined, was: [NEW] })] }
+    expect(threadIdNow(moved, NEW)).toBe(LATER)
+    expect(() => mergeThreads(moved, OLD, LATER, BY, now())).not.toThrow()
+  })
+
+  it('once it is back in his sight (no mark), it merges as any card', () => {
+    const back = foldsKept(withThird(), now(), false)!.file
+    expect(() => mergeThreads(back, THIRD, OLD, BY, now())).not.toThrow()
+  })
+
+  it('the thread check leaves it out: no pair to tell, no auto-merge, no join candidate', () => {
+    const file = withThird()
+    expect(cardRefusal(of(file, OLD), Date.now())).toBe('folded')
+    const tree = (threads: OrgThread[]) => [{ task: { id: NODE, title: 'Balcony basil' }, threads }]
+    const pairs = (threads: OrgThread[]) => repeatCandidates(NODE, tree(threads), Date.now()).filter((c) => [c.a.thread.id, c.b.thread.id].includes(OLD))
+    // The control: the same card with no mark pairs with the third card.
+    const { foldedUnder: _f, joinAfter: _j, ...plain } = of(file, OLD)
+    expect(pairs([{ ...plain, title: 'Basil pots balcony' } as OrgThread, third()]).length).toBeGreaterThan(0)
+    expect(pairs([{ ...of(file, OLD), title: 'Basil pots balcony' }, third()])).toEqual([])
+    expect(joinCandidates(file.threads, third()).map((t) => t.id)).not.toContain(OLD)
   })
 })

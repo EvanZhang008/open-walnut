@@ -56,7 +56,7 @@ const judgeMs = (): number => { const n = Number(process.env.WALNUT_FOR_NOW_JUDG
  */
 export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>, now: number = Date.now()): OrgThread[] {
   return threads
-    .filter((x) => x.id !== t.id && (!x.closed || settledToday(x, now)) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
+    .filter((x) => x.id !== t.id && (!x.closed || settledToday(x, now)) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x) && !x.foldedUnder)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

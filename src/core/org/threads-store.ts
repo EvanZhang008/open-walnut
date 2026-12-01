@@ -36,7 +36,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock } from './card-whole.js';
-import { decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
+import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { refusedJoinOf } from './thread-join-later.js';
 import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
@@ -212,8 +212,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // threads_decision_one_card: a card folded under a new decision comes back into his sight once
   // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above, on
   // every write whatever the switch says: off, every fold comes back (one scan when none is marked).
+  // Not read from a real config yet in this process (the boot default): nothing moves.
   const folds: { ended: FoldEnd[] } = { ended: [] };
-  mutate = withFoldsKept(mutate, folds, decisionOneCardNow());
+  mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.

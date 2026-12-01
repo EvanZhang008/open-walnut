@@ -23,7 +23,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { threadIdNow, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
-import { setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
+import { forgetDecisionOneCard, setDecisionOneCard, setJoinLater } from '../../../src/core/org/thread-one-matter.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
@@ -143,6 +143,21 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a n
     expect((await one(old)).foldedUnder).toBeUndefined()
   })
 
+  it('the switch never read in this process (a restart before the status sync): a write leaves the fold as it is; read as off, it comes back', async () => {
+    const old = await asked()
+    const opened = await ENTRIES[0][1](old)
+    const stored = await one(old)
+    forgetDecisionOneCard()
+    await store.markNeedsBuzzed(NODE, opened, new Date().toISOString())
+    expect(await one(old)).toEqual(stored)
+    expect(await inView()).toEqual([opened])
+    setDecisionOneCard(false)
+    await store.markNeedsBuzzed(NODE, opened, new Date().toISOString())
+    expect(await one(old)).toMatchObject({ state: 'answered', reply: SINCE })
+    expect((await one(old)).foldedUnder).toBeUndefined()
+    expect((await inView()).sort()).toEqual([old, opened].sort())
+  })
+
   it('switch turned off: the next write of the node brings the folded card back answered, the decision card unchanged', async () => {
     const old = await asked()
     const opened = await ENTRIES[0][1](old)
@@ -155,7 +170,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a n
     const back = await one(old)
     expect(back).toMatchObject({ state: 'answered', reply: SINCE })
     expect(back.foldedUnder).toBeUndefined()
-    expect(back.joinAfter).toEqual(join)
+    // The join the fold wrote goes with it: off, today's code would never join them.
+    expect(join?.into).toBe(opened)
+    expect(back.joinAfter).toBeUndefined()
     expect(await inView()).toEqual(expect.arrayContaining([old, opened]))
     expect(await one(opened)).toEqual(decision)
     // Off, a new decision folds nothing: two cards, as today.

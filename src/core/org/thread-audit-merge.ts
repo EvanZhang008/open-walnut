@@ -53,6 +53,8 @@ export async function autoMergeOn(): Promise<boolean> {
  */
 export function cardRefusal(t: OrgThread, now: number): DupReason | null {
   if (!isOpen(t)) return 'not_open';
+  // Folded under a new decision (threads_decision_one_card): it joins only that card, by itself.
+  if (t.foldedUnder) return 'folded';
   if (t.splitOut) return 'split_out';
   if (t.state === 'needs') return 'needs';
   if (snoozedNow(t, now)) return 'snoozed';

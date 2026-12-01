@@ -71,7 +71,7 @@ import { oneIdNow } from './thread-one-id.js';
 import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
-import { normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
+import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -1733,6 +1733,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (!isOpen(into)) throw new ThreadError('thread_closed', 409, `Thread ${intoId} is closed; a new ask about it stays its own thread (it follows ${intoId}).`);
   // A thread the user closed stays closed: merging it would open it again unasked.
   if (!isOpen(from)) throw new ThreadError('thread_closed', 409, `Thread ${fromId} is closed; reopen it first if it belongs under ${intoId}.`);
+  // threads_decision_one_card: a folded card joins only its decision card (thread-fold-mark.ts), for every caller.
+  const folded = foldedMergeRefusal(from, into, (id) => threadIdNow(file, id));
+  if (folded) throw new ThreadError('bad_input', 409, folded);
   // threads_each_question: a thread his question opened stays its own while it waits for its answer
   // (thread-question.ts). `questionMoves` false: a split's one message that did not open its thread
   // (splitMessageInto). `userWords`: he asked to combine them, in a message of his on this node.

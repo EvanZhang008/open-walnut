@@ -12,9 +12,11 @@
  *   - the answer he has not reacted to goes under the new question on the new card
  *     (thread-one-matter.ts withEarlier);
  *   - the old card goes pending (out of his sight), keeping his messages and their answers, never
- *     merged onto the decision that waits on him (thread-one-matter.ts joinRefusal); with
- *     threads_join_later on it carries the join into the decision (`joinAfter`), made by the first
- *     write after which the decision no longer waits (thread-join-due.ts joinsDue).
+ *     merged onto the decision that waits on him (thread-one-matter.ts joinRefusal); it carries the
+ *     join into the decision (`joinAfter`), made by the first write after which the decision no
+ *     longer waits (thread-join-due.ts joinsDue). Only with threads_join_later on: without it
+ *     nothing folds. A folded card takes part in no other merge (thread-fold-mark.ts
+ *     foldedMergeRefusal, in threads-model.ts mergeThreads).
  * Only a card that holds nothing else of his folds: the node's own, answered and in his sight, its
  * answer the one thing he has not seen (no word of his unanswered, no watch, letter, Board choice or
  * task's ask on it, and every answer under it covered by its summary), and only when the new card
@@ -35,7 +37,7 @@ import { mergedAway } from './thread-merged-record.js';
 import { exchangesOf, shownToHim, supersededBySummary } from './thread-view.js';
 import { heldWhy } from './thread-ended.js';
 import { writerTask } from './thread-supersede.js';
-import { decisionOneCardNow, joinLaterNow, withEarlier, withoutEarlier } from './thread-one-matter.js';
+import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow, withEarlier, withoutEarlier } from './thread-one-matter.js';
 
 /** One card folded under a new decision. */
 export interface Folded { from: string; into: string }
@@ -81,7 +83,9 @@ export function foldable(t: OrgThread, node: string, by: ThreadWriter, nowMs: nu
  */
 export function foldSuperseded(file: ThreadsFile, openedId: string, supersedes: readonly string[] | undefined, by: ThreadWriter, at: string): { file: ThreadsFile; folded: Folded | null } {
   const none = { file, folded: null };
-  if (!decisionOneCardNow() || !supersedes?.length) return none;
+  // Only with threads_join_later on too: without the join the old card would stay out of his sight
+  // for good after he decides (his messages there never reach the kept card). Off: two cards, as today.
+  if (!decisionOneCardKnown() || !decisionOneCardNow() || !joinLaterNow() || !supersedes?.length) return none;
   const opened = file.threads.find((t) => t.id === openedId);
   const main = (opened?.reply ?? '').trim();
   if (!opened || opened.closed || opened.state !== 'needs' || !main || withoutEarlier(main) !== main) return none;
@@ -95,7 +99,7 @@ export function foldSuperseded(file: ThreadsFile, openedId: string, supersedes: 
     const reply = withEarlier(main, earlier, THREAD_REPLY_MAX);
     // The new card must show it, or the fold would hide what he has not seen: two cards, as before.
     if (!holdsEarlier(reply, earlier)) continue;
-    const old: OrgThread = { ...t, state: 'pending', updatedAt: at, by, foldedUnder: { into: openedId, at }, ...(joinLaterNow() ? { joinAfter: { into: openedId, at, by } } : {}) };
+    const old: OrgThread = { ...t, state: 'pending', updatedAt: at, by, foldedUnder: { into: openedId, at }, joinAfter: { into: openedId, at, by } };
     const kept: OrgThread = { ...opened, reply };
     return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? old : x.id === openedId ? kept : x)) }, folded: { from: id, into: openedId } };
   }
@@ -114,10 +118,10 @@ function backWhy(file: ThreadsFile, t: OrgThread, intoId: string): FoldBackWhy |
 /**
  * The folds of `file` checked after a write (the store's every write, whatever the switch says):
  * each folded card stays out of sight, loses its mark (he wrote on the decision card since; it left
- * the fold's state) or comes back into his sight as answered. `on` false (the switch turned off):
- * every folded card still pending comes back (`switch_off`), its remembered join left as it is, so
- * off is two cards again and no answer is stranded out of his sight. Null when no card carries a
- * mark (one scan). Pure.
+ * the fold's state) or comes back into his sight as answered. `on` false (the switch read off):
+ * every folded card still pending comes back (`switch_off`), without the join the fold remembered
+ * into its decision card (a join remembered for another reason stays), so off is today's two cards
+ * and no answer is stranded out of his sight. Null when no card carries a mark (one scan). Pure.
  */
 export function foldsKept(file: ThreadsFile, at: string, on = true): { file: ThreadsFile; ended: FoldEnd[] } | null {
   if (!file.threads.some((t) => t.foldedUnder)) return null;
@@ -132,7 +136,13 @@ export function foldsKept(file: ThreadsFile, at: string, on = true): { file: Thr
       return how === 'back' ? { ...rest, state: 'answered', updatedAt: at } : rest;
     };
     if (!here(t) || t.state !== 'pending') return end('ended');
-    if (!on) return end('back', 'switch_off');
+    if (!on) {
+      ended.push({ from: t.id, into: intoId, how: 'back', reason: 'switch_off' });
+      // The join the fold wrote (into its decision card), never one remembered for another reason.
+      const { joinAfter, ...plain } = rest;
+      const fold = !!joinAfter && threadIdNow(file, joinAfter.into) === intoId;
+      return { ...(fold ? plain : rest), state: 'answered', updatedAt: at } as OrgThread;
+    }
     // His answer or Follow up on the decision card: he read the card that showed it.
     const into = file.threads.find((x) => x.id === intoId);
     if (into && intoId !== t.id && into.messages.some((m) => m.at > mark.at)) return end('seen');
@@ -142,8 +152,14 @@ export function foldsKept(file: ThreadsFile, at: string, on = true): { file: Thr
   return ended.length ? { file: { ...file, threads }, ended } : null;
 }
 
-/** `mutate` as the store's every write runs it: the folds checked on its result, in the same write (foldsKept, `on` the switch). Each run says what ended in `out`, reset first. Pure. */
-export function withFoldsKept<R>(mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, out: { ended: FoldEnd[] }, on: boolean): (cur: ThreadsFile) => { file: ThreadsFile; out: R } {
+/**
+ * `mutate` as the store's every write runs it: the folds checked on its result, in the same write
+ * (foldsKept, `on` the switch). `on` null: the switch not read from a real config yet in this
+ * process, so nothing moves (marks stay as they are). Each run says what ended in `out`, reset
+ * first. Pure.
+ */
+export function withFoldsKept<R>(mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, out: { ended: FoldEnd[] }, on: boolean | null): (cur: ThreadsFile) => { file: ThreadsFile; out: R } {
+  if (on === null) return mutate;
   return (cur) => {
     out.ended = [];
     const res = mutate(cur);

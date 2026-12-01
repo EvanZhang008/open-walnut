@@ -211,6 +211,8 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
     if (stuck(a, b) || stuck(b, a)) return;
     // ask_threads: the thread of the task's own question, while it asks, is no repeat of anything.
     if (askQuestionStands(a.thread) || askQuestionStands(b.thread)) return;
+    // A card folded under a new decision joins only that card, by itself: no pair to tell, pass after pass.
+    if (a.thread.foldedUnder || b.thread.foldedUnder) return;
     // A card on a task the node's merge does not reach: no call merges the two.
     if (reach && b.taskId !== taskId && !reach.has(b.taskId)) return;
     // A pair the merge refuses both ways is no repeat: telling it would name a call that fails (mergeTakes).

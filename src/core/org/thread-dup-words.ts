@@ -25,7 +25,7 @@ export type DupVerdict = typeof DUP_VERDICTS[number];
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -90,6 +90,7 @@ export const DUP_WORDS: {
     split_out: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back',
     seen_into_unseen: 'a card you see would go under one that is out of your sight',
     kept_apart: 'the agent opened it apart on purpose, saying why',
+    folded: 'one card waits out of your sight to join the decision its answer is shown on',
   },
   nodeReasons: {
     judged_different: 'the judge read two separate matters',
@@ -107,6 +108,7 @@ export const DUP_WORDS: {
     split_out: 'a card was split off as its own matter, so Walnut never puts it back; merge it yourself only if the split was a mistake',
     seen_into_unseen: 'a card the user sees would go under one out of his sight; merge it yourself and write the kept card\'s summary so its result stays in front of him',
     kept_apart: 'you opened it apart on purpose, with your reason; merge it only if that reason no longer holds',
+    folded: 'one card is folded under a new decision and joins only that card, by itself once he decides; leave it',
   },
 };
 
