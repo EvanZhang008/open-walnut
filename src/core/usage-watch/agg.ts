@@ -65,7 +65,8 @@ export interface Agg {
   /**
    * The largest answer held to its client's cap: charsMax without the answers an op gives whole by
    * its own rule (a picture answered inline, a hook's readback), which a watch never judges against
-   * a limit (record.ts OpCall.uncapped). Older rows have none: their charsMax stands for it.
+   * a limit (record.ts OpCall.uncapped). Older rows have none: their charsMax stands for it, so
+   * emptyAgg leaves it out (a stored row is read over emptyAgg, store.ts parseAgg).
    */
   heldMax?: number
   msSum: number
@@ -90,7 +91,7 @@ export const BIG_CHARS = 10_000
 const RATIO = Math.log(1.25)
 
 export function emptyAgg(): Agg {
-  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, heldMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0 }
+  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0 }
 }
 
 export function bucketOf(chars: number): number {

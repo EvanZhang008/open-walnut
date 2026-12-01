@@ -13,7 +13,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { closeUsageWatchStore, readHours, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
+import { addHours, closeUsageWatchStore, readHours, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
+import { emptyAgg } from '../../../src/core/usage-watch/agg.js'
 import { _resetUsageRecorderForTesting, flushUsage, recordOpCall } from '../../../src/core/usage-watch/record.js'
 import { judgeTarget } from '../../../src/core/usage-watch/watches.js'
 import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src/core/peers/capability-router.js'
@@ -98,6 +99,9 @@ describe('the gateway names the answers no agent read shaped', () => {
     recordOpCall({ op: 'whole_answers_hook', client: 'mcp', cls: 'ok', size: 30_000, overLimit: true, ms: 5 })
     flushUsage()
     expect(judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000).notes).toContain('largest answer 30,000 over 20,000')
+    // A row written before heldMax was kept is judged by its charsMax, read back from the store.
+    addHours([{ hour: 3_600_000, kind: 'op', name: 'whole_answers_old', agg: { ...emptyAgg(), calls: 1, charsMax: 50_000 } }])
+    expect(judgeTarget('op:whole_answers_old', {}, 0, Date.now() + 60_000).largest).toBe(50_000)
   })
 
   it('every reader of an op\'s whole_for rule goes through answersWhole', () => {
