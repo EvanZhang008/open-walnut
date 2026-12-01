@@ -115,12 +115,16 @@ describe('a surviving ACP worker across a daemon kill', () => {
     const fifo = path.join(d.streams, 'sid-s1.acp-in')
     await until(() => (fs.statSync(fifo).mode & 0o777) === 0o200)
     expect(fs.statSync(fifo).mode & 0o777).toBe(0o200)
+    // The daemon advertises open turns once it reads the turn's start from the journal, a moment
+    // after the worker wrote it there: read below only what it wrote for this turn.
+    const busyFile = path.join(d.daemon, 'acp-busy.json')
+    await until(() => fs.existsSync(busyFile))
     await a.kill()
     expect(groupAlive(pid.pid)).toBe(true)
     // The next daemon's startup makes every pipe there write-only (ensureOwnerOnlyStorage): it adopts anyway.
     fs.chmodSync(fifo, 0o200)
     // An update that waits on busy ACP turns never waits for this one.
-    const busy = JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-busy.json'), 'utf8')) as { busySids: string[] }
+    const busy = JSON.parse(fs.readFileSync(busyFile, 'utf8')) as { busySids: string[] }
     expect(busy.busySids).toEqual([])
 
     const logs: Array<{ msg: string; data?: Record<string, unknown> }> = []
