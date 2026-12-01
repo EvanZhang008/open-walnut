@@ -1046,9 +1046,9 @@ describe('ci.yml', () => {
   it('the slow and e2e tiers block, with retries for runner flakes', () => {
     expect(runs('test-heavy')).toContain('bun run test:slow -- --maxWorkers=1 --retry=2')
     expect(doc.jobs['test-heavy']!.steps.some((s) => s['continue-on-error'])).toBe(false)
-    // e2e: six shards, each judged against the committed baseline, never tolerated.
-    expect(doc.jobs['test-e2e']!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6])
-    expect(runs('test-e2e')).toContain('bun scripts/test-baseline.mjs check --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/6')
+    // e2e: twelve shards (six left the slowest at 39 minutes of a 40-minute limit, run 46493648033), each judged against the committed baseline, never tolerated.
+    expect(doc.jobs['test-e2e']!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    expect(runs('test-e2e')).toContain('bun scripts/test-baseline.mjs check --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/12')
     expect(doc.jobs['test-e2e']!.steps.some((s) => s['continue-on-error'])).toBe(false)
     const e2e = doc.jobs['test-e2e']!.steps.find((s) => s.run?.includes('test-baseline.mjs')) as { env?: Record<string, string> }
     expect(e2e.env).toMatchObject({

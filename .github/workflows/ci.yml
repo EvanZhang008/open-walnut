@@ -249,11 +249,18 @@ jobs:
   # 134 files that start real servers, daemons, git and mock CLIs, judged against
   # the committed e2e baseline (tests/setup/known-failures-e2e.json): a failure
   # absent from it fails the job, and so does a run that crashed or ran too few
-  # files (no report = no verdict). Six shards: one serial run took 45 minutes, and
-  # four shards still left one leg at 21 minutes (2026-11-08).
+  # files (no report = no verdict). Twelve shards: one serial run took 45 minutes, and
+  # four shards still left one leg at 21 minutes (2026-11-08). Six shards left the
+  # slowest legs at 36 to 40 minutes of the 40-minute job limit (e2e 5/6: 36.4 to 39.7
+  # minutes in six runs; run 46493648033 was cancelled at the limit when the retry of
+  # one red test came after a 39-minute file pass), so no leg had room for a retry.
+  # vitest cuts a shard by file count, not by time, so the legs differ by 2x (20 to 40
+  # minutes at six shards); twelve cut the slowest to about 20 minutes (about 25 if the
+  # file hashes fall badly), leaving at least 40% of the limit for a retry round.
+  # Do not raise timeout-minutes: add shards.
   # Each leg uploads its own failures so a new baseline can be read off a run.
   test-e2e:
-    name: Test (e2e ${{ matrix.shard }}/6)
+    name: Test (e2e ${{ matrix.shard }}/12)
     runs-on: ubuntu-24.04
     needs: build
     timeout-minutes: 40
@@ -262,7 +269,7 @@ jobs:
       max-parallel: ${{ github.event_name != 'pull_request' && 2 || 32 }}
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -296,7 +303,7 @@ jobs:
           GIT_AUTHOR_EMAIL: open-walnut@localhost
           GIT_COMMITTER_NAME: Open Walnut CI
           GIT_COMMITTER_EMAIL: open-walnut@localhost
-        run: bun scripts/test-baseline.mjs check --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/6
+        run: bun scripts/test-baseline.mjs check --maxWorkers=1 --retry=2 --shard=${{ matrix.shard }}/12
       - name: Upload this leg's failures
         if: always()
         uses: actions/upload-artifact@v4
