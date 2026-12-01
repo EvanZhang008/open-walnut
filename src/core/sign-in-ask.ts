@@ -51,7 +51,9 @@ export interface SignInStateFile {
 
 /** Asking for a sign-in: do it again, renew it. */
 const ASK_MEANING: RegExp[] = [
-  /\b(?:sign|log)(?:ged)?[\s-]?(?:in|on)\s+(?:again|once more)\b/i,
+  // "Sign in again", and with the machine between: "sign in on devbox again" (2026-11-30). Only
+  // "on/to/into <machine>" goes between, so prose ("the login page broke again") is no ask.
+  /\b(?:sign|log)(?:ged)?[\s-]?(?:in|on)\b(?:\s+(?:on|to|into)\s+(?:the\s+)?[\w.-]+(?:\s+(?:box|host|server|machine|desktop))?)?\s+(?:again|once more)\b/i,
   /\bre-?(?:login|log[\s-]?in|sign[\s-]?in|authenticate|auth)\b/i,
   /\b(?:renew|refresh|redo)\b[^.\n]{0,40}\b(?:login|log-?in|sign-?in|credentials?|cookie|session|certificate|cert|token)s?\b/i,
   // Chinese: "sign in again", "renew the login / credential".

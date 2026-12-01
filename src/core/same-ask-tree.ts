@@ -485,7 +485,10 @@ export async function refuseSameAsk(
       throw new SameAskError(answeredAskMessage(answer, what), { taskId, title: self?.title ?? taskId, ask: answer.ask, where: 'status', relation: 'ancestor' });
     }
   }
-  if (!decision?.credentialAsk || (decision.credentialAsk.host === '__local__' && decision.credentialAsk.kind !== 'login-cookie')) await refuseSignInAsk(taskId, text, what, everything);
+  // A sign-in of one machine is asked once, in any outlet and any words (sign-in-places.ts).
+  await refuseSignInAsk(taskId, text, what, everything, {
+    words: [...parts, decision?.more ?? '', meaningWords ?? ''].join('\n'), ...(decision?.credentialAsk ? { scope: decision.credentialAsk } : {}),
+  });
   // Another team works on this matter and said something on it lately: read that first. Only for a
   // new ask: the one this task already shows, written again, was checked when it was new.
   const report = restatesStanding(self, text, decision) ? undefined : reports[0];
@@ -553,50 +556,66 @@ export function matterReportMessage(r: MatterReport, what: AskOutlet): string {
 }
 
 /**
- * A sign-in ask (sign-in-ask.ts) is put on the user once: never while a sign-in letter is open or a
- * checker says sign-in works, and never beside another task's sign-in ask, whatever its team.
+ * A sign-in ask (sign-in-ask.ts) is put on the user once per machine: never while another place asks
+ * to sign the same machine in (sign-in-places.ts: a letter, a task's Needs you, a card waiting on him
+ * on any Threads), whatever its team or its command; and, for this Mac or an ask naming no machine,
+ * never while the sign-in state says a letter already asks or a checker says sign-in works (that
+ * state speaks of this Mac's sign-in: 2026-11-30, it named the Mac's certificate letter as the place
+ * for clouddev's). `words`: the rest of the ask (a card's question and summary, a letter's body), so
+ * an ask is found where it is written, not only in a title. `scope`: the machine a letter names
+ * itself; such a letter folds into an open letter about that machine (credential-ask.ts), so a
+ * letter is never its place.
  */
-async function refuseSignInAsk(taskId: string, text: string, what: AskOutlet, everything: readonly Task[]): Promise<void> {
-  const { isSignInAsk, loginCommandWords, readSignInState, signInRefusal } = await import('./sign-in-ask.js');
+async function refuseSignInAsk(
+  taskId: string, text: string, what: AskOutlet, everything: readonly Task[],
+  opts: { words?: string; scope?: import('./human-inbox/credential-ask.js').CredentialAsk } = {},
+): Promise<void> {
+  const { isSignInAsk, loginCommandWords, readSignInState, signInLineOf, signInRefusal } = await import('./sign-in-ask.js');
   const { getConfig } = await import('./config-manager.js');
   const words = loginCommandWords((await getConfig().catch(() => ({}) as { ssh_login_hint?: string })).ssh_login_hint);
-  if (!isSignInAsk(text, words)) return;
-  const why = signInRefusal(await readSignInState(), taskId);
-  const dummy = { taskId, title: '', ask: text, where: 'status' as const, relation: 'elsewhere' as const };
-  if (why) {
-    log.task.info('same-ask: sign-in ask refused, the sign-in state is known', { taskId, what });
-    throw new SameAskError(why, dummy);
+  const asked = isSignInAsk(text, words) ? text : signInLineOf(null, opts.words ?? '', words);
+  if (!asked) return;
+  const { credentialAskContext, credentialAskOf } = await import('./human-inbox/credential-ask.js');
+  const scope = opts.scope ?? await credentialAskContext()
+    .then((ctx) => credentialAskOf({ subject: '', markdown: [text, opts.words ?? ''].join('\n') }, ctx)).catch(() => undefined);
+  if (!scope || (scope.host === '__local__' && scope.kind !== 'login-cookie')) {
+    const why = signInRefusal(await readSignInState(), taskId);
+    if (why) {
+      log.task.info('same-ask: sign-in ask refused, the sign-in state is known', { taskId, what });
+      throw new SameAskError(why, { taskId, title: '', ask: asked, where: 'status', relation: 'elsewhere' });
+    }
   }
+  const { findSignInPlace, readSignInPlaces, signInPlaceMessage } = await import('./sign-in-places.js');
   const self = everything.find((t) => t.id === taskId) ?? { id: taskId };
-  const { resolveCredentialAsk } = await import('./human-inbox/credential-ask.js');
-  let other: Task | undefined;
-  for (const candidate of everything) {
-    if (candidate.id === taskId || !sameTaskArea(self, candidate) || candidate.phase === 'COMPLETE' || candidate.status === 'done'
-      || candidate.user_status?.state !== 'needs' || candidate.user_status.source !== 'session' || !isSignInAsk(candidate.user_status.ask, words)) continue;
-    const scope = await resolveCredentialAsk({ subject: '', markdown: candidate.user_status.ask });
-    if (scope && (scope.host !== '__local__' || scope.kind === 'login-cookie')) continue;
-    other = candidate;
-    break;
-  }
-  if (!other) return;
-  const hit: TreeAsk = { taskId: other.id, title: other.title, ask: other.user_status!.ask!, where: 'status', relation: 'elsewhere' };
-  log.task.info('same-ask: sign-in ask refused, another task asks it', { taskId, sameAsTaskId: other.id, what });
-  throw new SameAskError(sameAskMessage(hit, what), hit);
+  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  // Another area's work (a personal task, a work task) is another person's sign-in: same-area only.
+  const places = (await readSignInPlaces(everything)).filter((p) => !p.taskId || !byId.has(p.taskId) || sameTaskArea(self, byId.get(p.taskId)!));
+  const host = scope?.host ?? null;
+  // Only a letter sent with its machine (letter-ops: the store folds it by machine) skips that
+  // machine's letters; a reply in a letter's thread (store.ts agentReply) folds into nothing.
+  const hit = findSignInPlace(host, places, { taskId, outlet: what, foldsIntoLetters: what === 'letter' && !!opts.scope });
+  if (!hit) return;
+  log.task.info('same-ask: sign-in ask refused, another place asks it', { taskId, what, host, place: hit.kind, sameAsTaskId: hit.taskId, letterId: hit.letterId, threadId: hit.threadId });
+  throw new SameAskError(signInPlaceMessage(hit, host, outletVerb(what)), {
+    taskId: hit.taskId ?? taskId, title: hit.title, ask: hit.words, relation: 'elsewhere',
+    ...(hit.kind === 'letter' ? { where: 'letter' as const, letterId: hit.letterId } : hit.kind === 'thread' ? { where: 'thread' as const, threadId: hit.threadId, threadTitle: hit.title } : { where: 'status' as const }),
+  });
 }
 
 /**
  * A letter or a thread turn of any kind (a report, a completion, a reply) that asks the user to
  * sign in, anywhere in its words (signInLineOf), goes the same way as a sign-in ask: refused while
- * another letter already asks it, or while sign-in works. 2026-11-15: while one task's open letter
- * asked the user to sign in, a second task's weekly report said "re-measuring needs <the login
- * command> first"; only a decision letter's subject was checked, so the user was asked twice.
+ * another place already asks to sign that machine in, or while sign-in works. 2026-11-15: while one
+ * task's open letter asked the user to sign in, a second task's weekly report said "re-measuring
+ * needs <the login command> first"; only a decision letter's subject was checked, so the user was
+ * asked twice. A letter naming its machine (credential_ask) still folds into an open letter about it
+ * in the store; here it meets the Needs you and the cards (2026-11-30: it met only letters).
  */
 export async function refuseSignInLetter(
   taskId: string | undefined, subject: string | undefined, body: string | undefined,
   input?: { same_ask_reason?: unknown; sameAskReason?: unknown; credentialAsk?: import('./human-inbox/credential-ask.js').CredentialAsk } | null,
 ): Promise<void> {
-  // Typed asks use the credential-scoped store lock, not the old machine-wide sign-in guess.
-  if (!taskId || (input?.credentialAsk && (input.credentialAsk.host !== '__local__' || input.credentialAsk.kind === 'login-cookie'))) return;
+  if (!taskId) return;
   try {
     const { signInLineOf, loginCommandWords } = await import('./sign-in-ask.js');
     const { getConfig } = await import('./config-manager.js');
@@ -606,7 +625,7 @@ export async function refuseSignInLetter(
     if (sameAskReasonOf(input)) { log.task.info('same-ask: sign-in asked again on purpose', { taskId }); return; }
     let everything: Task[] = [];
     try { everything = await (await import('./task-manager.js')).listTasks(); } catch { /* the letter check alone */ }
-    await refuseSignInAsk(taskId, line, 'letter', everything);
+    await refuseSignInAsk(taskId, line, 'letter', everything, { words: [subject ?? '', body ?? ''].join('\n'), ...(input?.credentialAsk ? { scope: input.credentialAsk } : {}) });
   } catch (err) {
     // Only the refusal stops the letter; a check that cannot run lets it through.
     if (err instanceof SameAskError) throw err;
