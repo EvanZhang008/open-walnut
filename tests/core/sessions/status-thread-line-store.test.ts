@@ -1,9 +1,14 @@
 /**
- * A line write the store does not make is accounted too (src/core/sessions/status-thread-line.ts
- * withStoreRefusals, threads-store.ts writeOwnThreads; status-threads.ts applyThreadLines). The
- * planner says `written`, and the store may still refuse it: here a line with news on a thread Walnut
- * closed by itself plans a reopen, which a status line's write never makes. Its outcome is
- * `store_refused` with the store's reason, it is listed as unwritten, and (switch on) it is told.
+ * A line write the store does not make is accounted too, and a line with news opens again a thread
+ * Walnut closed by itself (src/core/sessions/status-thread-line.ts withStoreRefusals,
+ * threads-store.ts writeOwnThreads reopensSettled; status-threads.ts applyThreadLines).
+ *
+ * The planner plans a reopen for a line with news on a card Walnut closed itself as settled, as
+ * updateThread does for a node's thread_update; the store's line write dropped every reopen, so the
+ * card never moved and the session, told to give its line again, would loop. With
+ * threads_line_words_current on, that reopen goes through: an answered line puts the card back in
+ * his sight, a working or waiting line opens it hidden, its words on it. Every other reopen (a card
+ * he closed himself) is never made. Off: dropped as before, `store_refused` in the outcomes only.
  * Through the real store, with invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,19 +21,25 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
-import { setLineWordsCurrent, unwrittenOf, type LineOutcome } from '../../../src/core/sessions/status-thread-line.js'
-import { refusalText, unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
+import { shownToHim } from '../../../src/core/org/thread-view.js'
+import { setLineWordsCurrent, unwrittenOf, type LineOutcome, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
+import { refusal, refusalText, unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const TASK = 'garden-line-store-task'
 const HOUR_AGO = new Date(Date.now() - 3600_000).toISOString()
+const HALF_HOUR_AGO = new Date(Date.now() - 1800_000).toISOString()
 const SETTLED = 'th-a1b2c3e1'
-const BUSY = 'th-a1b2c3e2'
+const HIS = 'th-a1b2c3e3'
+const RESULT = 'Basil and thyme are on the rail.'
 
-function thread(id: string, title: string, extra: Partial<OrgThread>): OrgThread {
+/** His question, answered and read in the chat, then closed by Walnut (settled), or by him. */
+function closed(id: string, title: string, close: OrgThread['closed']): OrgThread {
   return {
-    id, title, titled: true, state: 'working', messages: [], createdAt: HOUR_AGO, updatedAt: HOUR_AGO,
-    opener: { text: `${title} started.`, at: HOUR_AGO, from: 'node', by: `task:${TASK}` }, ...extra,
+    id, title, titled: true, state: 'answered', reply: RESULT, replyAt: HOUR_AGO, reply_by: `task:${TASK}`,
+    messages: [{ id: `tm-${id.slice(3)}`, at: HOUR_AGO, text: 'which herbs for the rail?', via: 'chat', answer: { text: 'Basil and thyme.', at: HOUR_AGO } }],
+    known: { through: `tm-${id.slice(3)}`, by: 'human', at: HALF_HOUR_AGO },
+    createdAt: HOUR_AGO, updatedAt: HALF_HOUR_AGO, closed: close,
   } as OrgThread
 }
 
@@ -37,41 +48,77 @@ beforeEach(async () => {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
   const file: ThreadsFile = { version: 1, taskId: TASK, threads: [
-    thread(SETTLED, 'Balcony herbs', { state: 'answered', reply: 'Basil and thyme are on the rail.', replyAt: HOUR_AGO, closed: { how: 'acked', at: HOUR_AGO, by: 'agent', settled: 'chat' } }),
-    thread(BUSY, 'Rail planter', { state: 'working' }),
+    closed(SETTLED, 'Balcony herbs', { how: 'acked', at: HALF_HOUR_AGO, by: 'agent', settled: 'chat' }),
+    closed(HIS, 'Rail planter', { how: 'acked', at: HALF_HOUR_AGO, by: 'human' }),
   ] }
   await fs.writeFile(path.join(dir, `${TASK}.json`), JSON.stringify(file))
 })
 afterEach(() => setLineWordsCurrent(false))
 
-describe('a planned line write the store does not make', () => {
-  it('is store_refused with the store\'s reason, listed as unwritten, and told with the switch on', async () => {
+const lineOf = (id: string, state: StatusThreadLine['state'], progress: string): StatusThreadLine => ({ id, title: 'x', state, progress })
+async function apply(...lines: StatusThreadLine[]): Promise<{ changed: string[]; outcomes: LineOutcome[] }> {
+  const out: { outcomes?: LineOutcome[] } = {}
+  const changed = await applyThreadLines(TASK, { threads: lines }, undefined, 'reply card lines', undefined, undefined, out)
+  return { changed, outcomes: out.outcomes ?? [] }
+}
+const get = async (id: string) => (await readThreads(TASK)).threads.find((t) => t.id === id)!
+
+describe('with the switch on, a line with news opens again a card Walnut closed itself', () => {
+  it('an answered line: open, answered, its words on the card, back in his sight; written', async () => {
     setLineWordsCurrent(true)
-    const out: { outcomes?: LineOutcome[] } = {}
-    const report = { threads: [
-      { id: SETTLED, title: 'Balcony herbs', state: 'working' as const, progress: 'Potting the mint in the shade now.' },
-      { id: BUSY, title: 'Rail planter', state: 'working' as const, progress: 'Screwing the planter to the rail.' },
-    ] }
-    const changed = await applyThreadLines(TASK, report, undefined, 'reply card lines', undefined, undefined, out)
-    expect(changed).toEqual([BUSY])
-    expect(out.outcomes).toEqual([
-      { id: SETTLED, why: 'store_refused', news: true, store: { code: 'hands_to_user', text: expect.any(String) } },
-      { id: BUSY, why: 'written', news: true },
-    ])
-    // The thread is as it was.
-    const settled = (await readThreads(TASK)).threads.find((t) => t.id === SETTLED)!
-    expect(settled).toMatchObject({ reply: 'Basil and thyme are on the rail.', closed: { settled: 'chat' } })
-    // Ids and reason names on the log rows; the store's words in what the session is told.
-    expect(unwrittenOf(out.outcomes!)).toEqual([{ thread: SETTLED, why: 'store_refused', store: 'hands_to_user' }])
-    const told = unwrittenRefusals(out.outcomes!)
-    expect(told.map((r) => [r.thread, r.why])).toEqual([[SETTLED, 'store_refused']])
-    expect(await refusalText(told[0])).toContain('neither reopens a closed thread')
+    const words = 'Mint went in the shade box too.'
+    const r = await apply(lineOf(SETTLED, 'answered', words))
+    expect(r.changed).toEqual([SETTLED])
+    expect(r.outcomes).toEqual([{ id: SETTLED, why: 'written', news: true }])
+    const t = await get(SETTLED)
+    expect(t.closed).toBeUndefined()
+    expect(t).toMatchObject({ state: 'answered', reply: words })
+    // What he read stays read: his known mark is kept; only the new words are news.
+    expect(t.known).toMatchObject({ by: 'human', at: HALF_HOUR_AGO })
+    expect(shownToHim(t)).toBe(true)
   })
 
-  it('with the switch off it is counted, not told', async () => {
-    const out: { outcomes?: LineOutcome[] } = {}
-    await applyThreadLines(TASK, { threads: [{ id: SETTLED, title: 'Balcony herbs', state: 'answered', progress: 'Mint went in the shade too.' }] }, undefined, 'reply card lines', undefined, undefined, out)
-    expect(out.outcomes?.map((o) => o.why)).toEqual(['store_refused'])
-    expect(unwrittenRefusals(out.outcomes!)).toEqual([])
+  it('a waiting line: open, hidden (pending), its words on the card', async () => {
+    setLineWordsCurrent(true)
+    const words = 'Waiting on the shade box, due on Friday.'
+    const r = await apply(lineOf(SETTLED, 'waiting', words))
+    expect(r.outcomes.map((o) => o.why)).toEqual(['written'])
+    const t = await get(SETTLED)
+    expect(t.closed).toBeUndefined()
+    expect(t).toMatchObject({ state: 'pending', reply: words })
+    expect(t.lineState).toBeTruthy()
+    expect(shownToHim(t)).toBe(false)
+  })
+
+  it('a card he closed himself stays closed, and the line is accounted', async () => {
+    setLineWordsCurrent(true)
+    const r = await apply(lineOf(HIS, 'answered', 'The planter is screwed to the rail.'))
+    expect(r.changed).toEqual([])
+    expect(r.outcomes).toEqual([{ id: HIS, why: 'closed', news: true }])
+    expect((await get(HIS)).closed).toMatchObject({ by: 'human', how: 'acked' })
+  })
+})
+
+describe('with the switch off', () => {
+  it('nothing is written: store_refused with the store\'s reason, listed as unwritten, not told', async () => {
+    const r = await apply(lineOf(SETTLED, 'answered', 'Mint went in the shade box too.'))
+    expect(r.changed).toEqual([])
+    expect(r.outcomes).toEqual([{ id: SETTLED, why: 'store_refused', news: true, store: { code: 'hands_to_user', text: expect.any(String) } }])
+    expect((await get(SETTLED))).toMatchObject({ reply: RESULT, closed: { settled: 'chat' } })
+    expect(unwrittenOf(r.outcomes)).toEqual([{ thread: SETTLED, why: 'store_refused', store: 'hands_to_user' }])
+    expect(unwrittenRefusals(r.outcomes)).toEqual([])
+  })
+})
+
+describe('what a store refusal is told', () => {
+  it('a reopen or a needs the store never makes says what stands, never to give the line again', async () => {
+    const text = await refusalText(refusal.unwritten(SETTLED, 'store_refused', { code: 'hands_to_user', text: 'x' }))
+    expect(text).toContain('its card stands as it was')
+    expect(text).toContain(`thread_update {"id":"${SETTLED}","reopen":true}`)
+    expect(text).not.toMatch(/line again/)
+    // Any other refusal of the store: its own words, then the fix.
+    const other = await refusalText(refusal.unwritten(SETTLED, 'store_refused', { code: 'reply_pending', text: 'His reply has not reached you yet.' }))
+    expect(other).toContain('(His reply has not reached you yet)')
+    expect(other).toContain('give its line again with that fixed')
   })
 })

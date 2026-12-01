@@ -57,7 +57,7 @@ export interface LineRefusal {
   done?: DoneKind;
   /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why, and (store_refused) the store's words. */
   why?: LineUnwrittenReason;
-  store?: string;
+  store?: { code: string; text: string };
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -91,19 +91,22 @@ export const refusal = {
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
-  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store: store.text } : {}) }),
+  unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
 };
 
 
 /** What a state line whose new words wrote nothing is told, by why: what stands, and what to do instead. */
-export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: string): string {
+export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }): string {
   const head = `${thread}: the words of this card line were not written`;
   switch (why) {
     case 'kept_result': return `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Write it as answered with the whole current result: thread_update {"id":"${thread}","state":"answered","reply":"<your new words, then the whole result he has not read>"}.`;
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
     case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
-    case 'store_refused': return `${head}: Walnut refused the write${store ? ` (${oneLine(store).replace(/[.\s]+$/, '')})` : ''}. Its card says what it said before; give its line again with that fixed, or say it with thread_update {"id":"${thread}",...}.`;
+    // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
+    case 'store_refused': return store?.code === 'hands_to_user'
+      ? `${head}: a card line neither opens a closed thread again nor hands one to him, so its card stands as it was. A closed thread opens again by his own words on it, or by thread_update {"id":"${thread}","reopen":true} where Walnut allows it; a decision for him is a needs line.`
+      : `${head}: Walnut refused the write${store ? ` (${oneLine(store.text).replace(/[.\s]+$/, '')})` : ''}. Its card says what it said before; give its line again with that fixed, or say it with thread_update {"id":"${thread}",...}.`;
     default: return `${head}${why ? ` (${why})` : ''}.`;
   }
 }

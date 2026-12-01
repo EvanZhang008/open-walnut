@@ -40,6 +40,8 @@ import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread
 import { refusedJoinOf } from './thread-join-later.js';
 import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
+import { lineWordsCurrentNow } from './thread-words-over.js';
+import { settledByWalnut } from './thread-settle.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -883,6 +885,10 @@ export async function writeOwnThreads(
 ): Promise<string[]> {
   const at = new Date().toISOString();
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
+  // threads_line_words_current: a line with news opens again a thread Walnut closed by itself, as a
+  // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
+  // Any other reopen, and any needs, is still never made here.
+  const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && settledByWalnut(t));
   let joined: OneReplyMerge[] = [];
   let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {
@@ -911,7 +917,7 @@ export async function writeOwnThreads(
       let made = false;
       for (const p of [w.patch, w.fallback]) {
         if (!p) continue;
-        if (handsToUser(p)) { why ??= { code: 'hands_to_user', text: OWN_HANDS_TO_USER }; continue; }
+        if (handsToUser(p) && !reopensSettled(file, w.id, p)) { why ??= { code: 'hands_to_user', text: OWN_HANDS_TO_USER }; continue; }
         // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
         try { file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file; done.push(w.id); made = true; break; } catch (err) {
           if (!(err instanceof ThreadError)) throw err;

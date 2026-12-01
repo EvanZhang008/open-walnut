@@ -9,7 +9,9 @@
  *     words above the earlier result;
  *   - a second line replaces only the words, the same result under them;
  *   - he acknowledges the card; a line with new words there writes nothing, and the session is told
- *     on his next message.
+ *     on his next message;
+ *   - a card Walnut closed by itself (settled) opens again for an answered line with new words: his
+ *     view shows it again, with those words.
  *
  * What's real: server, routes, task and threads stores, the send path, the turn end, the card lines.
  * Mocked: constants, the daemon file reader, the CLI.
@@ -21,7 +23,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-line-words', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { shownToHim } from '../../src/core/org/thread-view.js'
 import { unwrittenText } from '../../src/core/org/reply-card-told.js'
@@ -88,5 +90,20 @@ describe('a status line\'s newer words on a card he has not read', () => {
     await say('And the mint, where does it go?')
     const next = await cliTakes()
     expect(next[0].message).toContain(unwrittenText(basil, 'acked'))
+
+    // A card Walnut closed by itself as settled (he read its answer in the chat and went on).
+    const SETTLED = 'th-5e7100c1'
+    const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, {
+      id: SETTLED, title: 'Shade box', titled: true, state: 'answered', reply: 'The shade box goes on the north rail.', replyAt: ago(60), reply_by: `task:${flow.taskId}`,
+      messages: [{ id: 'tm-5e7100c1', at: ago(61), text: 'where does the shade box go?', via: 'chat', sid: SID, answer: { text: 'On the north rail.', at: ago(60), sid: SID } }],
+      known: { through: 'tm-5e7100c1', by: 'human', at: ago(30) }, createdAt: ago(61), updatedAt: ago(30),
+      closed: { how: 'acked', at: ago(30), by: 'agent', settled: 'chat' },
+    } as OrgThread] }, out: null }))
+    expect((await inHisView()).map((t) => t.id)).not.toContain(SETTLED)
+    const MINT = 'The mint went into the shade box; it is watered.'
+    await questionAfter(await noticeTurnEnds(NOTICE, `Mint is in.\n\n${line(SETTLED, 'answered', MINT)}`))
+    expect(of(await threads(), SETTLED)?.closed).toBeUndefined()
+    expect((await inHisView()).find((t) => t.id === SETTLED)).toMatchObject({ state: 'answered', reply: MINT })
   }, 120_000)
 })

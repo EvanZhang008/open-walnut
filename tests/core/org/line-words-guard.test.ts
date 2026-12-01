@@ -21,6 +21,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-word
 
 import { emptyThreads, fileMessage, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { OwnThreadWrite, OwnWriteRefused } from '../../../src/core/org/threads-store.js'
+import { settledByWalnut } from '../../../src/core/org/thread-settle.js'
+import { lineWordsCurrentNow } from '../../../src/core/org/thread-words-over.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { refusal, refusalText, resetToldRefusals, tellRefusals, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
@@ -89,7 +91,7 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   'own pending': (f, id) => put(f, id, (t) => { const { lineState: _l, ...rest } = t; return { ...rest, state: 'pending' } }),
   'waits on him': (f, id) => put(f, id, (t) => ({ ...t, state: 'needs', needsAt: at(4) })),
   closed: (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: NODE } })),
-  // Read as open by a line with news, which plans a reopen the store's line write never makes: store_refused.
+  // Read as open by a line with news, which plans a reopen; the store makes it with the switch on (writeOwnThreads reopensSettled).
   'closed by Walnut as settled': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'acked', at: at(4), by: 'agent', settled: 'chat' } })),
   'he wrote since': (f, id) => fileMessage(f, { text: 'and the mint?', via: 'follow-up', at: at(6), threadId: id }).file,
 }
@@ -106,7 +108,8 @@ function apply(file: ThreadsFile, writes: readonly OwnThreadWrite[]): { file: Th
     let made = false
     for (const p of [w.patch, w.fallback]) {
       if (!p) continue
-      if (p.state === 'needs' || p.reopen) { why ??= { code: 'hands_to_user', text: 'reopen' }; continue }
+      const settled = lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === w.id && settledByWalnut(t))
+      if ((p.state === 'needs' || p.reopen) && !settled) { why ??= { code: 'hands_to_user', text: 'reopen' }; continue }
       try { file = updateThread(file, w.id, p, NODE, at(7), undefined, { line: true }).file; made = true; break } catch (err) { if (!(err instanceof ThreadError)) throw err; why = { code: err.code, text: err.message } }
     }
     if (!made && why) refused.push({ id: w.id, patch: w.patch, ...why })
@@ -121,7 +124,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
   const seen = new Set<string>()
   const cases = Object.entries(STATES).flatMap(([state, toState]) => Object.entries(FACTS).flatMap(([fact, toFact]) => LINE_STATES.map((line) => ({ state, fact, line, toState, toFact }))))
 
-  it.each(cases)('$state, $fact, a $line line', ({ toState, toFact, line }) => {
+  it.each(cases)('$state, $fact, a $line line', ({ state, fact, toState, toFact, line }) => {
     setLineWordsCurrent(true)
     const b = base()
     const f = toFact(toState(b.f, b.id), b.id)
@@ -143,6 +146,8 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     const outcomes = withStoreRefusals(plan.outcomes, made.refused)
     const o = outcomes[0]
     seen.add(o.why)
+    // A card Walnut closed itself opens again for a line with news: its words end on it.
+    if (fact === 'closed by Walnut as settled' && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
     if (o.why === 'written') {
       const t = made.file.threads.find((x) => x.id === b.id)!
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
@@ -158,7 +163,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   // kept_result (a result too long to keep whole) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
   it('the matrix reaches every kind of end: written, told by the plan, told by cardLines, quiet', () => {
-    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'store_refused', 'written']))
+    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'written']))
   })
 
   it('with the switch off, the new tellings are not made (the reasons are still counted)', () => {
@@ -194,7 +199,8 @@ describe('(c) the planner always says what became of a line', () => {
     // The store's loop says every write it leaves out, the skipped reopen or needs and the refused one alike.
     const store = fs.readFileSync('src/core/org/threads-store.ts', 'utf8')
     const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
-    expect(own).toMatch(/if \(handsToUser\(p\)\) \{ why \?\?= \{ code: 'hands_to_user'/)
+    expect(own).toMatch(/if \(handsToUser\(p\) && !reopensSettled\(file, w\.id, p\)\) \{ why \?\?= \{ code: 'hands_to_user'/)
+    expect(own).toMatch(/const reopensSettled = [^\n]*lineWordsCurrentNow\(\) && !!p\.reopen && p\.state !== 'needs' && file\.threads\.some\(\(t\) => t\.id === id && settledByWalnut\(t\)\)/)
     expect(own).toMatch(/why = \{ code: err\.code, text: err\.message \}/)
     expect(own).toMatch(/if \(!made && why\) refused\.push\(/)
     // And applyThreadLines turns them into the lines' outcomes.
