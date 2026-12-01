@@ -10,7 +10,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { buildHostSlice } from '../../src/core/host-slice.js';
 import { markNextProcessing, markProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js';
 import { refreshUserProfile } from '../../src/core/sessions/user-profile-context.js';
-import { NOTICE_GAP_MS, instructionNoticeForHost, noteInstructionNoticeToldByHost } from '../../src/core/sessions/instruction-notice.js';
+import { NOTICE_GAP_MS, _dueComputedForTesting, instructionNoticeForHost, noteInstructionNoticeToldByHost } from '../../src/core/sessions/instruction-notice.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { TEAM_CHARTER } from '../../src/core/team-charter.js';
 import { buildSessionContext } from '../../src/core/sessions/session-context.js';
@@ -89,6 +89,25 @@ describe('server supplies changed instructions to old host-local sessions', () =
       await updateSessionRecord(sid, { appliedAppendSystemPrompt: await current(task.id) });
     }
     for (const row of (await buildHostSlice('__local__')).sessions) expect(row).not.toHaveProperty('taskRoutingPolicy');
+  });
+  it('a push over more active sessions than the old cache caps works out no diff again (2026-11-30)', async () => {
+    // 190 sessions active within a day on the Mac, each with its own prompt: with the parses capped at
+    // 200 and the hashes at 128, every push parsed every prompt again and the notice diff never hit.
+    const { task } = await addTask({ title: 'Worker', project: 'Mobile' });
+    const base = await withoutRelay(task.id);
+    const now = Date.now();
+    const records = Array.from({ length: 260 }, (_, i) => ({
+      claudeSessionId: `sess-${i}`, appliedAppendSystemPrompt: `${base}\nA note only session ${i} was spawned with.\n`,
+      process_status: 'running' as const, lastActiveAt: new Date(now).toISOString(), engine: undefined,
+      lastCompactUuid: undefined, lastCompactAt: undefined, taskRoutingNoted: undefined,
+    }));
+    const push = () => records.map((r) => instructionNoticeForHost(r, task, now));
+    const first = push();
+    expect(first.every((n) => n?.policy.includes(RELAY))).toBe(true);
+    const computed = _dueComputedForTesting();
+    const second = push();
+    expect(_dueComputedForTesting()).toBe(computed);
+    expect(second.map((n) => n?.due)).toEqual(first.map((n) => n?.due));
   });
 });
 

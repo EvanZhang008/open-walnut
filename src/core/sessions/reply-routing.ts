@@ -72,7 +72,7 @@ export function bestFirst(a: SessionRecord, b: SessionRecord): number {
  * depth. Built from ONE registry read (a parent→children index), so a long fork
  * chain costs no extra queries. `visited` also makes a corrupt cycle finite.
  */
-function forkDescendants(all: SessionRecord[], rootSid: string): SessionRecord[] {
+function forkDescendants(all: readonly SessionRecord[], rootSid: string): SessionRecord[] {
   const children = new Map<string, SessionRecord[]>();
   for (const s of all) {
     const parent = s.forkedFromSessionId;
@@ -109,7 +109,7 @@ export async function resolveReplyDestination(
   opts?: { exclude?: Iterable<string> },
 ): Promise<ReplyDestination | null> {
   const excluded = new Set(opts?.exclude ?? []);
-  const { getSessionByClaudeId, getSessionsForTask, listSessions, isListableSession } =
+  const { getSessionByClaudeId, getSessionsForTask, sessionStoreView, isListableSession } =
     await import('../session-tracker.js');
   const deliverable = (s: SessionRecord) => addressable(s, isListableSession);
 
@@ -152,12 +152,14 @@ export async function resolveReplyDestination(
     }
   }
 
-  // ③ A live fork of the asker — the process that inherited the conversation.
+  // ③ A live fork of the asker — the process that inherited the conversation. Read off the store's
+  // own rows in one synchronous pass, and only the fork it returns is copied (2026-11-30: a copy of
+  // every row here was all of the session store's copies on the Mac, about 250k rows in ten minutes).
   try {
-    const descendants = forkDescendants(await listSessions(), fromSessionId)
+    const descendants = forkDescendants(await sessionStoreView(), fromSessionId)
       .filter((s) => deliverable(s) && isLive(s) && !excluded.has(s.claudeSessionId));
     const fork = descendants.sort(bestFirst)[0];
-    if (fork) return { session: fork, reason: 'live-fork' };
+    if (fork) return { session: { ...fork }, reason: 'live-fork' };
   } catch (err) {
     log.session.warn('reply routing: fork lineage lookup failed', {
       fromSessionId, error: err instanceof Error ? err.message : String(err),

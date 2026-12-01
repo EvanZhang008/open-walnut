@@ -48,10 +48,23 @@ export function queueOrder(a: Queued, b: Queued): number {
     || a.id.localeCompare(b.id);
 }
 
+/**
+ * The queued tasks in the order the queue takes them (copies), and every task by id (the store's
+ * own rows: never edit one). Read off the store's rows, not a copy of all of them: the pass runs
+ * every START_QUEUE_INTERVAL_MS, and a copy of every task there was most of the board's copies on
+ * the Mac (2026-11-30: about 540k task rows in ten minutes).
+ */
+async function queuedLine(notBefore?: number): Promise<{ line: Task[]; byId: ReadonlyMap<string, Task> }> {
+  const [{ taskStoreSnapshot }, { tasksByIdOf }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js')]);
+  const all = await taskStoreSnapshot();
+  const line = all.filter((t) => t.start_queue && (notBefore === undefined || Date.parse(t.start_queue.at) >= notBefore))
+    .map((t) => ({ ...t })).sort(queueOrder);
+  return { line, byId: tasksByIdOf(all) };
+}
+
 export async function queuedStartResult(task: Task, detail?: HostsFullDetail): Promise<SessionStartResult> {
-  const { listTasks } = await import('../task-manager.js');
   const entry = task.start_queue!;
-  const line = (await listTasks()).filter((t) => t.start_queue).sort(queueOrder);
+  const { line } = await queuedLine();
   return { taskId: task.id, title: task.title, started: false, queued: {
     position: Math.max(1, line.findIndex((t) => t.id === task.id) + 1),
     host: entry.host ?? '__local__', reason: entry.reason ?? 'waiting for a free slot',
@@ -280,10 +293,7 @@ export function drainStartQueue(opts: { notBefore?: number } = {}): Promise<Drai
 
 async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   const out: DrainResult = { started: [], dropped: [], held: [], failed: [] };
-  const { listTasks } = await import('../task-manager.js');
-  const all = await listTasks();
-  const byId = new Map(all.map((t) => [t.id, t] as const));
-  const line = all.filter((t) => t.start_queue && (opts.notBefore === undefined || Date.parse(t.start_queue.at) >= opts.notBefore)).sort(queueOrder);
+  const { line, byId } = await queuedLine(opts.notBefore);
   if (!line.length) return out;
   const { getSessionsForTask, getSessionByClaudeId } = await import('../session-tracker.js');
   const { startSessionForTask, SessionExistsError, QueuedStartGoneError } = await import('./task-start.js');

@@ -29,6 +29,8 @@ vi.mock('../../src/core/session-tracker.js', () => ({
   // uses), which reads the task's other sessions and the asker's fork lineage.
   getSessionsForTask: (...args: unknown[]) => getSessionsForTask(...args),
   listSessions: (...args: unknown[]) => listSessions(...args),
+  // The fork rung reads the store's own rows (reply-routing.ts); the same list here.
+  sessionStoreView: (...args: unknown[]) => listSessions(...args),
   isListableSession: (s: { lane?: string; type?: string }) =>
     !s.lane && s.type !== 'triage' && s.type !== 'hook' && s.type !== 'cron',
 }));

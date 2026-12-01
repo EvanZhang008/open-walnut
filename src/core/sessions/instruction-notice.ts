@@ -31,7 +31,7 @@ import { isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { WALNUT_PROMPT_MARK, defaultInstructions, type InstructionTask } from './session-context.js';
 import { currentUserProfile } from './user-profile-context.js';
 import { refreshPromptInputs } from './prompt-inputs.js';
-import { dueChanges, hash, parseInstructions, renderDue, sameRule, viewsAfter, answeredGone, mergeBlockViews, type BlockView, type Due, type Parsed } from './instruction-diff.js';
+import { dueChanges, hash, lineHashesOf, parseInstructions, renderDue, sameRule, viewsAfter, answeredGone, mergeBlockViews, type BlockView, type Due, type Parsed } from './instruction-diff.js';
 import {
   NOTICE_OPENING, bumpNoticeTold, clearNoticeDelivering, leadsWithNotice, noticeDelivering, noticeInFlight,
   noticeToldGeneration,
@@ -145,6 +145,9 @@ type HeldAndDue = { views: Record<string, BlockView>; texts: string[]; found: Du
  */
 const dueMemo = new WeakMap<Parsed, WeakMap<Parsed, Map<string, HeldAndDue>>>();
 const DUE_MEMO_PER_PAIR = 8;
+/** Diffs worked out (memo misses), for tests: a build of an unchanged slice computes none. */
+let dueComputed = 0;
+export function _dueComputedForTesting(): number { return dueComputed; }
 function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignoreTold: boolean | undefined, cut: readonly string[] | undefined): HeldAndDue {
   const key = JSON.stringify([record.taskRoutingNoted ?? null, record.taskRoutingNotedByLeader ?? null, record.lastCompactUuid ?? null, record.lastCompactAt ?? null, !!ignoreTold, cut ?? null]);
   let byPrompt = dueMemo.get(current);
@@ -153,6 +156,7 @@ function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignor
   if (!byKey) byPrompt.set(prompt, byKey = new Map());
   const hit = byKey.get(key);
   if (hit) return hit;
+  dueComputed += 1;
   const { told, views, texts } = heldBeyondPrompt(record, current, prompt, ignoreTold);
   const found = dueChanges(current, prompt, told, views, cut?.length ? { 'user-profile': new Set(cut) } : {}, texts);
   const out = { views, texts, found };
@@ -177,8 +181,8 @@ function gapClock(record: NoticeRecord, current: Parsed, prompt: Parsed): string
   if (!noted?.toldAt || noted.promptHash === hash(record.appliedAppendSystemPrompt ?? '')) return undefined;
   // What it was told that the instructions still say (a wording reworded or a rule dropped since is
   // in no rebuilt prompt), and the block versions it was told that are still current.
-  const live = new Set([...current.all].map(hash));
-  const holds = new Set([...prompt.all].map(hash));
+  const live = lineHashesOf(current);
+  const holds = lineHashesOf(prompt);
   const lines = (noted.lines ?? []).filter((h) => live.has(h)).every((h) => holds.has(h));
   const blocks = Object.entries(noted.blocks ?? {}).every(([id, view]) => current.blocks.get(id)?.version !== view.version
     || prompt.blocks.get(id)?.version === view.version);
@@ -198,7 +202,7 @@ function dueFor(record: NoticeRecord, task: InstructionTask, ignoreTold?: boolea
   // (session-channel/fact-log.ts): unknown, like one never stored, and never read as rules dropped
   // past the cut (2026-11-24: "Taken out: \"A compa\"", and the rest of the rules told again and again).
   if (record.judge === 'host' && prompt.length === FACT_INLINE_CAP) return null;
-  const current = parseInstructions(defaultInstructions(task));
+  const current = parseInstructions(defaultInstructions(task), true);
   const parsedPrompt = parseInstructions(prompt);
   // Lines of USER.md past its budget are still the user's rules: never told as removed.
   const cut = currentUserProfile().cut;
@@ -228,6 +232,17 @@ const TEXTS_MAX_CHARS = 30_000;
  * cap is a told line the record cannot name, and the next rewording of a long line goes whole.
  */
 function textsAfter(texts: readonly string[], due: Due): { texts: string[]; dropped: string[] } {
+  // A memo hit of heldAndDue hands back the same due and texts: notedOf and replacedOf both ask, at every slice build.
+  let byTexts = textsAfterMemo.get(due);
+  if (!byTexts) textsAfterMemo.set(due, byTexts = new WeakMap());
+  const hit = byTexts.get(texts);
+  if (hit) return hit;
+  const out = textsAfterOf(texts, due);
+  byTexts.set(texts, out);
+  return out;
+}
+const textsAfterMemo = new WeakMap<Due, WeakMap<readonly string[], { texts: string[]; dropped: string[] }>>();
+function textsAfterOf(texts: readonly string[], due: Due): { texts: string[]; dropped: string[] } {
   const fresh = due.plain.map((c) => c.line);
   const was = new Set(due.plain.map((c) => c.was).filter((w): w is string => !!w));
   const dropped = texts.filter((t) => !fresh.includes(t) && (was.has(t) || fresh.some((l) => sameRule(t, l))));

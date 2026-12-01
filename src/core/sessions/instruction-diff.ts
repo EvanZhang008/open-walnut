@@ -24,30 +24,10 @@
  * 6 KB line, went whole to every session four times in one night, each for one sentence).
  */
 
-import { createHash } from 'node:crypto';
+import { parsedText, textHash } from './instruction-text-cache.js';
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
-
-/**
- * The hashes of the long texts last asked about (spawn prompts, the current instructions): the
- * host slice asks for every active session's prompt hash six times or so per build, and builds
- * run every few seconds for every connected host. sha256 of a 15 KB prompt is about 60 us, of a
- * 60 KB one about 220 us, and a Map hit on a string is well under a microsecond (2026-11-25: in
- * a production-sized home, sha256 was 39% of buildHostSlice's loop CPU). Short texts (lines) are
- * hashed as they come.
- */
-const LONG_TEXT_CHARS = 2_048;
-const LONG_HASHES_MAX = 128;
-const longHashes = new Map<string, string>();
-export function hash(text: string): string {
-  if (text.length < LONG_TEXT_CHARS) return sha(text);
-  const hit = longHashes.get(text);
-  if (hit !== undefined) return hit;
-  const h = sha(text);
-  if (longHashes.size >= LONG_HASHES_MAX) longHashes.delete(longHashes.keys().next().value as string);
-  longHashes.set(text, h);
-  return h;
-}
+/** A short, stable hash of a text (a long one's is remembered while in use: instruction-text-cache.ts). */
+export const hash = textHash;
 
 /**
  * How a block's head ends: the version, named once. Its lines carry no tag of their own
@@ -156,19 +136,16 @@ export interface Parsed {
   legacyTags?: true;
 }
 
-const parseCache = new Map<string, Parsed>();
-const PARSE_CACHE_MAX = 200;
+/**
+ * Lines and versioned blocks of a prompt. Remembered per text while in use (instruction-text-cache.ts):
+ * the host slice asks for every session at every push, and the notice diff is keyed by the parse.
+ */
+/** `hot`: the default instructions, read at every build; a full cache makes room for them. */
+export function parseInstructions(text: string, hot = false): Parsed {
+  return parsedText(text, parseText, hot);
+}
 
-/** Lines and versioned blocks of a prompt. Remembered per text: the host slice asks for every session at every push. */
-export function parseInstructions(text: string): Parsed {
-  const key = hash(text);
-  const cached = parseCache.get(key);
-  if (cached) {
-    // Least recently used goes first: the host slice reads every live prompt at every push.
-    parseCache.delete(key);
-    parseCache.set(key, cached);
-    return cached;
-  }
+function parseText(text: string): Parsed {
   const all = new Set<string>();
   const plain: Changed[] = [];
   const blocks = new Map<string, Block>();
@@ -204,10 +181,7 @@ export function parseInstructions(text: string): Parsed {
     if (line.startsWith('#')) { heading = line; continue; }
     plain.push({ line, heading });
   }
-  const parsed: Parsed = { all, plain, blocks, ...(legacyTags ? { legacyTags: true as const } : {}) };
-  if (parseCache.size >= PARSE_CACHE_MAX) parseCache.delete(parseCache.keys().next().value as string);
-  parseCache.set(key, parsed);
-  return parsed;
+  return { all, plain, blocks, ...(legacyTags ? { legacyTags: true as const } : {}) };
 }
 
 /**
@@ -532,6 +506,14 @@ function knownHashes(current: Parsed, prompt: Parsed, heldTexts: readonly string
   return heldTexts.length ? new Set([...base, ...heldTexts.map(hash)]) : base;
 }
 const knownCache = new WeakMap<Parsed, WeakMap<Parsed, Set<string>>>();
+
+/** The hashes of every line of a parse, once per parse (it lives as long as instruction-text-cache.ts keeps it). */
+export function lineHashesOf(parsed: Parsed): ReadonlySet<string> {
+  let out = lineHashMemo.get(parsed);
+  if (!out) lineHashMemo.set(parsed, out = new Set([...parsed.all].map(hash)));
+  return out;
+}
+const lineHashMemo = new WeakMap<Parsed, Set<string>>();
 
 /**
  * Current lines its prompt has that the session was told otherwise: a rule changed after the spawn,

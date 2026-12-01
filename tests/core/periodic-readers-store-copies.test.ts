@@ -26,6 +26,8 @@ import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { orgTaskView } from '../../src/core/org/org-store.js'
 import { workCardNow } from '../../src/core/push/work-card.js'
 import { TEST_RUN_OWNER } from '../../src/core/test-run.js'
+import { drainStartQueue } from '../../src/core/sessions/start-queue.js'
+import { resolveReplyDestination } from '../../src/core/sessions/reply-routing.js'
 
 beforeEach(async () => {
   closeDb(); closeSessionDb(); _resetSessionTrackerForTesting(); _resetForTesting()
@@ -71,6 +73,29 @@ describe('the passes that run every few seconds', () => {
     expect(copies()).toEqual(before)
   })
 
+  it('the start queue pass and the reply ladder\'s fork rung read the stores without a copy (2026-11-30)', async () => {
+    // On the Mac the queue pass (every 15 s) copied every task and the fork rung every session:
+    // about 540k task rows and 250k session rows in ten minutes, all garbage.
+    await seed()
+    for (let i = 0; i < 30; i++) {
+      await createSessionRecord(`sess-other-${i}`, '', '', '/Users/test/acme', { title: `Other ${i}`, initialProcessStatus: 'idle' })
+    }
+    await createSessionRecord('sess-gone-asker', '', '', '/Users/test/acme', { title: 'Gone asker', initialProcessStatus: 'stopped' })
+    await createSessionRecord('sess-live-fork', '', '', '/Users/test/acme', { title: 'Live fork', initialProcessStatus: 'idle', forkedFromSessionId: 'sess-gone-asker' })
+    await drainStartQueue()
+    const before = copies()
+    expect(await drainStartQueue()).toMatchObject({ started: [], failed: [] })
+    const dest = await resolveReplyDestination('sess-gone-asker')
+    expect(copies().tasks).toBe(before.tasks)
+    // The asker's own row and the fork it returns, never all 33.
+    expect(copies().sessions - before.sessions).toBeLessThanOrEqual(2)
+    expect(dest?.session.claudeSessionId).toBe('sess-live-fork')
+    expect(dest?.reason).toBe('live-fork')
+    // What it hands out is a copy: the store's row is untouched by an edit of it.
+    dest!.session.title = 'edited'
+    expect((await sessionStoreView()).find((s) => s.claudeSessionId === 'sess-live-fork')?.title).toBe('Live fork')
+  })
+
   it('the org view is one list until the board changes, and never holds a test run\'s task', async () => {
     const { taskId } = await seed()
     const { task: probe } = await addTask({ title: 'Acme probe', project: 'Acme', plugin_only: TEST_RUN_OWNER })
@@ -99,6 +124,8 @@ const LEFT: Record<string, number> = {
   'src/core/user-status-sync.ts': 0,
   'src/core/search/wiring.ts': 0,
   'src/core/org/team-asks.ts': 0,
+  'src/core/sessions/start-queue.ts': 0,
+  'src/core/sessions/reply-routing.ts': 0,
   // A hand-off on a send and an org move: on demand, never periodic.
   'src/core/org/thread-follow.ts': 2,
   'src/core/org/thread-ack.ts': 1,

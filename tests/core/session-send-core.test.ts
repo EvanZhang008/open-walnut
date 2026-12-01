@@ -30,6 +30,8 @@ const getSessionByClaudeId = vi.fn();
 const getSessionsForTask = vi.fn();
 vi.mock('../../src/core/session-tracker.js', () => ({
   listSessions: (...args: unknown[]) => listSessions(...args),
+  // The fork rung reads the store's own rows (reply-routing.ts); the same list here.
+  sessionStoreView: (...args: unknown[]) => listSessions(...args),
   getSessionByClaudeId: (...args: unknown[]) => getSessionByClaudeId(...args),
   getSessionsForTask: (...args: unknown[]) => getSessionsForTask(...args),
   isEnvironmentSession: (s: { type?: string }) => s.type === 'triage' || s.type === 'hook' || s.type === 'cron',

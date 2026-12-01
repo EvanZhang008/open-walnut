@@ -59,7 +59,7 @@ export function promptDebtBytes(record: Pick<SessionRecord, 'appliedAppendSystem
   if (!prompt?.includes(WALNUT_PROMPT_MARK)) return 0;
   // USER.md lines past its budget are still in force: not a difference (as instruction-notice.ts dueFor).
   const cut = currentUserProfile().cut;
-  const due = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(prompt), new Set(), {}, cut?.length ? { 'user-profile': new Set(cut) } : {});
+  const due = dueChanges(parseInstructions(defaultInstructions(task), true), parseInstructions(prompt), new Set(), {}, cut?.length ? { 'user-profile': new Set(cut) } : {});
   return due ? Buffer.byteLength(renderDue(due), 'utf8') : 0;
 }
 

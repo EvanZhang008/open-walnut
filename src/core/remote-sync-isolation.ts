@@ -110,21 +110,48 @@ export function dataCopyReason(home: string = WALNUT_HOME): string | null {
  * Is `inputPath` inside the OS temp dir (or /tmp)? Symlink-aware: on macOS
  * os.tmpdir() is /var/folders/… while /tmp → /private/tmp, so a literal prefix
  * test alone misses half the real paths.
+ *
+ * Answered once per path for the process: where the temp dirs and the data dir
+ * resolve to does not change while it runs, and the answer took three
+ * realpathSync calls on the event loop at each ask (the topics mail bridge asks
+ * every minute; 2026-11-30, a memory burst profile of the live server held the
+ * loop in them for about 0.7 s).
  */
-function isUnderTempDir(inputPath: string): boolean {
+const underTempDir = new Map<string, boolean>()
+export function isUnderTempDir(inputPath: string): boolean {
+  const known = underTempDir.get(inputPath)
+  if (known !== undefined) return known
+  const { answer, resolved } = resolvesUnderTempDir(inputPath)
+  // A path that does not exist yet is asked again: once made, it may resolve elsewhere.
+  if (resolved) underTempDir.set(inputPath, answer)
+  return answer
+}
+
+/** Realpath calls isUnderTempDir made (tests: a second ask makes none). */
+let realpathCalls = 0
+export function _realpathCallsForTesting(): number { return realpathCalls }
+
+function resolvesUnderTempDir(inputPath: string): { answer: boolean; resolved: boolean } {
   const roots = new Set<string>()
+  const real = (p: string): string | null => {
+    realpathCalls += 1
+    try { return fs.realpathSync(p) } catch { return null }
+  }
   const add = (p: string) => {
     roots.add(path.resolve(p))
-    try { roots.add(fs.realpathSync(p)) } catch { /* best-effort */ }
+    const r = real(p)
+    if (r) roots.add(r)
   }
   add(os.tmpdir())
   add('/tmp')
   const candidates = new Set<string>([path.resolve(inputPath)])
-  try { candidates.add(fs.realpathSync(inputPath)) } catch { /* path may not exist yet */ }
+  // The path may not exist yet.
+  const r = real(inputPath)
+  if (r) candidates.add(r)
   for (const candidate of candidates) {
     for (const root of roots) {
-      if (candidate === root || candidate.startsWith(root + path.sep)) return true
+      if (candidate === root || candidate.startsWith(root + path.sep)) return { answer: true, resolved: !!r }
     }
   }
-  return false
+  return { answer: false, resolved: !!r }
 }

@@ -38,7 +38,7 @@ vi.mock('../../src/core/config-manager.js', () => ({
 }));
 
 import { WALNUT_HOME } from '../../src/constants.js';
-import { remoteSyncIsolationReason } from '../../src/core/remote-sync-isolation.js';
+import { _realpathCallsForTesting, isUnderTempDir, remoteSyncIsolationReason } from '../../src/core/remote-sync-isolation.js';
 import { registry } from '../../src/core/integration-registry.js';
 import { loadPlugins, disposeLoadedPlugins } from '../../src/core/integration-loader.js';
 import { addTask, _resetForTesting } from '../../src/core/task-manager.js';
@@ -107,6 +107,20 @@ describe('the predicate', () => {
   it('is silenced by the explicit opt-in', () => {
     process.env.WALNUT_ALLOW_REMOTE_SYNC_IN_TEST = '1';
     expect(remoteSyncIsolationReason()).toBeNull();
+  });
+
+  it('resolves the data dir against the temp dirs once, not on every ask (2026-11-30: 0.7 s of realpathSync on the loop)', () => {
+    expect(isUnderTempDir(WALNUT_HOME)).toBe(true);
+    const calls = _realpathCallsForTesting();
+    for (let i = 0; i < 5; i++) expect(isUnderTempDir(WALNUT_HOME)).toBe(true);
+    expect(_realpathCallsForTesting()).toBe(calls);
+    // A path that does not exist yet is asked again: once made it may resolve elsewhere.
+    const missing = path.join(WALNUT_HOME, 'not-made-yet');
+    expect(isUnderTempDir(missing)).toBe(true);
+    const before = _realpathCallsForTesting();
+    isUnderTempDir(missing);
+    expect(_realpathCallsForTesting()).toBeGreaterThan(before);
+    expect(isUnderTempDir('/definitely/not/a/temp/dir')).toBe(false);
   });
 });
 
