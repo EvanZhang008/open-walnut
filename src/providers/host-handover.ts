@@ -343,14 +343,37 @@ async function parkStartLines(sid: string, err: Error): Promise<void> {
 }
 
 /** The leader's own delivery of a session (the runner's processNext), for a session taken back from its host. */
-let leaderDelivery: ((sid: string) => void) | null = null
-export function setLeaderDelivery(fn: ((sid: string) => void) | null): void {
+let leaderDelivery: ((sid: string) => Promise<void>) | null = null
+export function setLeaderDelivery(fn: ((sid: string) => Promise<void>) | null): void {
   leaderDelivery = fn
+}
+
+/**
+ * Every leader delivery still running. Never awaited by its caller (a take-back answers at once),
+ * so it outlives the take-back: a test's teardown awaits it (_settleLeaderDeliveriesForTesting)
+ * before its store goes. One that ran on dialled this machine's daemon after its test, whose connect
+ * then opened the next test's stores (2026-12-01, host-resume.test.ts).
+ */
+const delivering = new Set<Promise<void>>()
+function deliverHere(sid: string): void {
+  const work = leaderDelivery?.(sid)
+  if (!work) return
+  delivering.add(work)
+  void work.finally(() => delivering.delete(work)).catch(() => {})
+}
+
+/** Resolves once no leader delivery runs (one started meanwhile is waited for too); throws past `timeoutMs`. */
+export async function _settleLeaderDeliveriesForTesting(timeoutMs = 5_000): Promise<void> {
+  const until = Date.now() + timeoutMs
+  while (delivering.size > 0) {
+    if (Date.now() > until) throw new Error(`host-handover: ${delivering.size} leader delivery(ies) still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...delivering]), new Promise((r) => setTimeout(r, 50))])
+  }
 }
 
 /** Deliver `sid`'s waiting rows here now (a session a leader switch held, released: home-session-runtime.ts). */
 export function deliverSessionHere(sid: string): void {
-  leaderDelivery?.(sid)
+  deliverHere(sid)
 }
 
 /**
@@ -362,7 +385,7 @@ export async function takeSessionBack(sid: string, host: string): Promise<void> 
   await takeStartBack(sid, host, true)
   const { forgetRemoteJudgedSession } = await import('./remote-judged-session.js')
   forgetRemoteJudgedSession(sid)
-  leaderDelivery?.(sid)
+  deliverHere(sid)
 }
 
 /**

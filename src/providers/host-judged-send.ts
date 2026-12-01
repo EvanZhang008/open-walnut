@@ -40,7 +40,7 @@ import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
 import { hostHoldsNone } from '../core/session-channel/host-api.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
-import { askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
+import { _settleLeaderDeliveriesForTesting, askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
 import { _settleHandBackForTesting, _stopHandBackRetriesForTesting } from '../core/sessions/handed-holds-back.js'
 
@@ -470,6 +470,8 @@ export async function _settleHostJudgedSendForTesting(timeoutMs = 5_000): Promis
   }
   // A take-back's ask for the held lines a host keeps (host-handover.ts takeStartBack) writes the store too.
   await _settleHandBackForTesting(Math.max(0, until - Date.now()))
+  // And the leader's own delivery of the session it took back (host-handover.ts takeSessionBack).
+  await _settleLeaderDeliveriesForTesting(Math.max(0, until - Date.now()))
 }
 
 export function _resetHostJudgedSendForTesting(): void {

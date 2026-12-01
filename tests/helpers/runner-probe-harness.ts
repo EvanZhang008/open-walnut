@@ -17,6 +17,7 @@ import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-cod
 import { getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
 
 export const SID = '30000000-0000-4000-8000-0000000000a1'
 
@@ -124,6 +125,9 @@ export async function probeSetup(): Promise<void> {
 
 /** afterEach: drop everything the test left. */
 export async function probeTeardown(): Promise<void> {
+  // A person's queued line saves its Recent touch in the background (recent-task-touch.ts): it
+  // reads the session store and writes ui-prefs.json, so it ends before the store goes.
+  await _settleRecentTouchesForTesting()
   bus.clear()
   resetLineConsumption()
   resetCache()

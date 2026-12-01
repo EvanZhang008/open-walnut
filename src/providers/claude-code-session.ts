@@ -13022,8 +13022,9 @@ export class SessionRunner {
     // A session taken back from a host that no longer holds it is delivered by this runner (host-handover.ts).
     // A delivery Walnut makes by itself here (a session taken back, a switch's held rows): asked of the
     // Mac hold first, as SESSION_SEND's are (sessions/mac-resume-hold.ts 'leader-delivery').
+    // Returned, never left floating: host-handover.ts tracks it (_settleLeaderDeliveriesForTesting).
     setLeaderDelivery((sid) => {
-      void (async () => {
+      return (async () => {
         if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sid, 'leader-delivery').catch(() => false)) return
         await this.processNext(sid)
       })().catch((err) => log.session.warn('processNext failed for a session taken back from its host', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
