@@ -14,6 +14,7 @@ import type { ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
+import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { TopThread, useTopCursor, useTopThreads } from '@/components/org/TopThread';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
@@ -68,19 +69,28 @@ function StripLine({ task, items, onShow }: { task: Task; items: readonly Action
   );
 }
 
-/** The strip of a task with no Threads on top: its items, none he snoozed until its time (the clock brings it back). */
+/**
+ * The strip of a task with no Threads on top: its items, none he snoozed until its time (the clock
+ * brings it back). Its ask a thread holds (experiment ask_threads) is that thread's card, once, and
+ * the items leave it out; until the thread is read, the item draws as before.
+ */
 function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   const now = useNow(30_000);
   const [hidden, setHidden] = useTopHidden();
+  const held = useHeldAskThread(task);
   const awake = (task.user_status?.actions ?? []).filter((it) => awakeAt(it, now));
   if (!awake.length) return null;
+  const rest = held ? awake.filter((it) => it.id !== held.item) : awake;
   // The same room as the top of a chat with Threads (top-thread.css .session-top): at most a third of
   // the body, its card scrolling inside it, never half the window.
   return (
     <div className="session-top is-strip-only" data-testid="session-top">
       {hidden
         ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
-        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now)} onHide={() => setHidden(true)} />}
+        : (<>
+          {held && <ThreadAskCard task={task} onClose={() => setHidden(true)} />}
+          {rest.length > 0 && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
+        </>)}
     </div>
   );
 }

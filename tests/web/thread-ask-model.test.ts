@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { threadShown, waitingThreads } from '../../web/src/components/org/thread-ask-model'
+import { heldThreadOf, threadShown, waitingThreads } from '../../web/src/components/org/thread-ask-model'
+import { askCardThreadOf, heldAskThreadOf, type UserStatus } from '../../src/core/user-status'
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -36,5 +37,47 @@ describe('the thread a task\'s Needs you card shows', () => {
     const below = thread('th-below', { owner: { task_id: 'task-hedge', title: 'Trim the hedge' } } as Partial<OrgThread>)
     expect(threadShown([thread('th-a', { state: 'answered' }), snoozed, below], { id: 'th-a' }, NOW)).toBeUndefined()
     expect(threadShown(null, { id: 'th-a' }, NOW)).toBeUndefined()
+  })
+})
+
+/**
+ * Experiment ask_threads: a task's ask item names the thread that holds it (threadId); the row draws
+ * that thread's card only once it is read and still holds the item, and the item's own card otherwise
+ * (never nothing, never both).
+ */
+describe('the thread holding a task\'s ask item', () => {
+  const ask = { kind: 'ask' as const, id: 'ask-roses', summary: 'Prune the roses now or in March?', threadId: 'th-roses' }
+  const status = (over: Partial<UserStatus> = {}): UserStatus => ({ state: 'needs', source: 'session', ask: ask.summary, actions: [ask], ...over } as UserStatus)
+  const heldThread = (over: Partial<OrgThread> = {}) => thread('th-roses', { heldAsk: { id: 'ask-roses', ask: ask.summary, was: 'pending' }, ...over } as Partial<OrgThread>)
+
+  it('the status names it on the item: the thread, its item, its words', () => {
+    expect(heldAskThreadOf(status())).toEqual({ id: 'th-roses', title: ask.summary, ask: ask.summary, more: 0, item: 'ask-roses' })
+    expect(askCardThreadOf(status())?.id).toBe('th-roses')
+  })
+
+  it('no thread named, a snoozed item, another kind, or a status not needs: none, the item draws as before', () => {
+    expect(heldAskThreadOf(status({ actions: [{ ...ask, threadId: undefined }] }))).toBeNull()
+    expect(heldAskThreadOf(status({ actions: [{ ...ask, snoozedUntil: new Date(NOW + 3_600_000).toISOString() }] }))).toBeNull()
+    expect(heldAskThreadOf(status({ actions: [{ ...ask, kind: 'letter' }] }))).toBeNull()
+    expect(heldAskThreadOf(status({ state: 'working' }))).toBeNull()
+    expect(heldAskThreadOf(null)).toBeNull()
+  })
+
+  it('its own thread\'s Needs you comes first', () => {
+    const own = status({ source: 'thread', threads: { id: 'th-own', title: 'Water the beds', needs: 1 } } as Partial<UserStatus>)
+    expect(askCardThreadOf(own)?.id).toBe('th-own')
+  })
+
+  it('the card draws once the list is read and the thread still holds the item', () => {
+    const ref = { id: 'th-roses', item: 'ask-roses' }
+    expect(heldThreadOf([heldThread()], ref, NOW)?.id).toBe('th-roses')
+    // Not read yet, gone, closed, snoozed, a task below's, or holding another ask: none, the row falls back.
+    expect(heldThreadOf(null, ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([thread('th-other')], ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([heldThread({ closed: { by: 'agent', at: ago(1) } } as Partial<OrgThread>)], ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([heldThread({ snoozed: { until: new Date(NOW + 3_600_000).toISOString(), at: ago(1) } })], ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([heldThread({ owner: { task_id: 'task-hedge', title: 'Trim the hedge' } } as Partial<OrgThread>)], ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([heldThread({ heldAsk: { id: 'ask-tulips', ask: 'Tulips?', was: 'pending' } } as Partial<OrgThread>)], ref, NOW)).toBeUndefined()
+    expect(heldThreadOf([thread('th-roses')], ref, NOW)).toBeUndefined()
   })
 })

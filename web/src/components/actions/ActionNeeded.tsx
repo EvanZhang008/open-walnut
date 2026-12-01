@@ -132,12 +132,14 @@ const settled: AnswerSettle = () => {};
 /** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
  *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
  *  answer goes (the block's own pages); alone it waits for the status to drop it. */
-export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, answered, pager, onClose, closeLabel, closeTestId }: {
+export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, answered, pager, tools, onClose, closeLabel, closeTestId }: {
   task: Task; item: ActionItem; onAnswer?: (id: string, said?: string) => AnswerSettle; failure?: AnswerFailure;
   /** Answered from here: its words stay, its answer is the line that says what was said. */
   answered?: AnsweredAsk;
   /** The block's "‹ 1/3 ›", beside Snooze. */
   pager?: ReactNode;
+  /** The list's own tools, left of the pager and Snooze (the lead's Tasks page: Quote). */
+  tools?: ReactNode;
   /** The card's × (AskCardFrame): it folds the card to one line where it is, never answers it. */
   onClose?: () => void;
   closeLabel?: string;
@@ -213,7 +215,7 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
         {note ? <div className="org-answer-error" role="alert" data-testid="action-snooze-note">{note}</div> : null}
       </>}
       answer={answer}
-      tools={snooze || pager ? <>{pager}{snooze}</> : undefined}
+      tools={snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined}
       {...(onClose ? { onClose, closeLabel, closeTestId } : {})}
     />
   );

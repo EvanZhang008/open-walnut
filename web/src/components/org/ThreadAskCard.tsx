@@ -22,10 +22,16 @@
  *
  * A surface with room for only one line says the status's ask (needsLineOf; guard:
  * tests/web/thread-ask-surfaces-guard.test.ts).
+ *
+ * Experiment ask_threads: a task's own ask a thread holds (heldAskThreadOf: the item names its
+ * thread) is that thread's card too, drawn by the same ThreadItem, whose held AskCard answers
+ * through the item itself (its buttons, box and Snooze). It draws only once that thread is read and
+ * still holds the item (heldThreadOf); until then the row draws the item's own card
+ * (useHeldAskThread says which), never nothing and never both.
  */
 import { useMemo, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import { askThreadOf } from '@open-walnut/user-status';
+import { askThreadOf, heldAskThreadOf, type HeldAskThread } from '@open-walnut/user-status';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
@@ -43,12 +49,24 @@ import { answeredHoldOf, predictAnswered } from './org-answered';
 import { useNamedTasks } from './useNamedTasks';
 import { useOrgThreads } from './useOrgThreads';
 import { useOpenThread } from './open-thread';
-import { threadShown, waitingThreads } from './thread-ask-model';
+import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
 
 /** The fold line's and the ×'s words, as the list's other rows say them. */
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
 
-export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask' }: {
+/**
+ * The thread holding the task's ask item, once it is read and still holds it (heldThreadOf); null
+ * otherwise, and the row draws the item's own card. Every surface that draws the item asks this
+ * first (tests/web/thread-ask-surfaces-guard.test.ts).
+ */
+export function useHeldAskThread(task: Task | null | undefined): HeldAskThread | null {
+  const ref = heldAskThreadOf(task?.user_status);
+  const threads = useOrgThreads(ref ? task!.id : undefined, !!ref);
+  const now = useMinuteNow(!!ref);
+  return ref && heldThreadOf(threads.threads, ref, now) ? ref : null;
+}
+
+export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose }: {
   task: Task;
   /** The task, named as the list names its other rows (a link that opens it); none under its own row. */
   head?: ReactNode;
@@ -56,8 +74,14 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   onAnswer?: (taskId: string) => AnswerSettle;
   /** Where its fold is kept: the list's own place, so the row folds as its neighbours do. */
   foldPlace?: string;
+  /** The list's own tools on a held ask's card, left of its Snooze (the lead's Tasks page: Quote). */
+  tools?: ReactNode;
+  /** Its × where the room around it folds instead (the strip above a chat); else the list's fold. */
+  onClose?: () => void;
 }) {
-  const ref = askThreadOf(task.user_status);
+  const own = askThreadOf(task.user_status);
+  const held = own ? null : heldAskThreadOf(task.user_status);
+  const ref = own ?? held;
   const threads = useOrgThreads(ref ? task.id : undefined, !!ref);
   const now = useMinuteNow(!!ref);
   const sessionId = ref ? resolveTaskSessionId(task) : null;
@@ -65,11 +89,12 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const store = useTaskStoreActions();
   const openThread = useOpenThread();
   const all = threads.threads;
-  const t = ref ? threadShown(all, ref, now) : undefined;
+  const t = held ? heldThreadOf(all, held, now) : ref ? threadShown(all, ref, now) : undefined;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const tasks = useNamedTasks(t?.tasks);
   const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
-  if (!ref) return null;
+  // A held ask draws only as its thread: not read, or gone, the row draws the item (useHeldAskThread).
+  if (!ref || (held && !t)) return null;
   const data = { 'data-task-id': task.id, 'data-thread-id': t?.id ?? ref.id } as const;
   const words = t ? t.ask?.trim() || t.title : ref.ask;
   if (fold.folded) {
@@ -78,9 +103,10 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
         words={<span className={FOLD_WORDS}>{orgDisplayTitle(task)}<span aria-hidden="true">{' · '}</span><AgentText compact inline {...taskTextSource(task, 'needs')} text={words} shortLinks /></span>} />
     );
   }
-  const close = <NoticeClose onClose={fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className="thread-ask-card-close" />;
+  const close = <NoticeClose onClose={onClose ?? fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className="thread-ask-card-close" />;
   // Not read yet, unreadable, or none of its threads waits now: one line of the thread's words.
   if (!t) {
+    // Only its own thread's Needs you (askThreadOf) comes here: a held ask returned above.
     return (
       <div className="thread-ask-card is-line has-close" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
         {close}
@@ -101,14 +127,15 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     return ok;
   } : null;
   // Others of its threads waiting: the list of them, the task's Threads (not this card again).
-  const more = all ? waitingThreads(all, now).length - 1 : ref.more;
+  const more = all ? waitingThreads(all, now).filter((w) => w.id !== t.id).length : ref.more;
   return (
     <div className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
       {close}
       {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
       <ul className="org-thread-list">
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false} />
+          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
+          {...(held ? { askSlot: { onAnswer: () => answered(task.id), ...(tools ? { tools } : {}) } } : {})} />
       </ul>
       {more > 0 && (
         <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more"

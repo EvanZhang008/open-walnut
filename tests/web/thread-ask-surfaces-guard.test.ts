@@ -13,6 +13,10 @@
  *     records it matches, is listed with why).
  *  3. A task row mounts its asks through RowAsks only, and the node's Needs you row turns to the
  *     thread card before it draws the plain ask card.
+ *  4. Experiment ask_threads: a task's ask item a thread holds (user-status.ts heldAskThreadOf) is
+ *     that thread's card on every surface that mounts the task's items, and that item is left out of
+ *     its Action needed block there; each file that mounts the item cards (ActionNeeded, AskCard,
+ *     ThreadAskCard) says how, so a new one fails until it does.
  * The model's own tests: tests/core/thread-ask-status.test.ts.
  */
 import fs from 'node:fs'
@@ -75,11 +79,34 @@ const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/hooks/status-prediction.ts': { kind: 'none', why: 'the store\'s predicted status, drawn by the surfaces above' },
 }
 
-/** The mount of the thread's card in a card surface, guarded by askThreadOf on the same statement. */
-const GUARDED_MOUNT: Record<string, RegExp> = {
-  'web/src/components/org/OrgTaskRail.tsx': /if \(task && askThreadOf\(task\.user_status\)\) return <ThreadAskCard\b/,
-  'web/src/components/actions/RowAsks.tsx': /\{askThreadOf\(task\.user_status\) \? <ThreadAskCard\b/,
-  'web/src/components/org/ThreadAskCard.tsx': /const ref = askThreadOf\(task\.user_status\);[\s\S]*if \(!ref\) return null;[\s\S]*<ThreadItem\b/,
+/** The mount of the thread's card in a card surface, guarded by askThreadOf (or the held thread, ask_threads) on the same statement. */
+const GUARDED_MOUNT: Record<string, RegExp[]> = {
+  'web/src/components/org/OrgTaskRail.tsx': [
+    /if \(task && askThreadOf\(task\.user_status\)\) return <ThreadAskCard\b/,
+    // The held ask's card keeps the list's Quote, left of its Snooze.
+    /const heldThread = useHeldAskThread\(task\);[\s\S]*if \(task && held\) return <ThreadAskCard\b[^>]*tools=\{quote\}/,
+  ],
+  'web/src/components/actions/RowAsks.tsx': [
+    /const held = useHeldAskThread\(task\);/,
+    /\{askThreadOf\(task\.user_status\) \|\| held \? <ThreadAskCard\b/,
+    /<ActionNeeded task=\{task\} \{\.\.\.\(held \? \{ accepts: \(i: \{ id: string \}\) => i\.id !== held\.item \}/,
+  ],
+  'web/src/components/org/ThreadAskCard.tsx': [
+    /const own = askThreadOf\(task\.user_status\);\s*const held = own \? null : heldAskThreadOf\(task\.user_status\);[\s\S]*if \(!ref \|\| \(held && !t\)\) return null;[\s\S]*<ThreadItem\b/,
+  ],
+}
+
+/**
+ * Every file that mounts a task's item cards, and how its ask a thread holds is drawn there
+ * (ask_threads): the held thread's card with the item left out, or why it is not.
+ */
+const HELD_MOUNTS: Record<string, { why: string; re?: RegExp }> = {
+  'web/src/components/actions/RowAsks.tsx': { why: 'under every task row: the held thread\'s card, the item left out', re: /useHeldAskThread\(task\)/ },
+  'web/src/components/org/OrgTaskRail.tsx': { why: 'a node\'s Needs you list: the held thread\'s card with Quote', re: /useHeldAskThread\(task\)/ },
+  'web/src/components/actions/SessionActionStrip.tsx': { why: 'the strip above a holder only\'s chat: the held thread\'s card, the item left out (a keeper\'s top lists the thread itself: stripItems)', re: /const held = useHeldAskThread\(task\);[\s\S]*\{held && <ThreadAskCard\b[\s\S]*it\.id !== held\?\.item/ },
+  'web/src/components/org/OrgThreads.tsx': { why: 'the thread card itself: its held AskCard is the item, under threads_one_card or ask_threads', re: /const held = holds && !closed && !asked \? t\.heldAsk : undefined;/ },
+  'web/src/components/actions/ActionNeeded.tsx': { why: 'the item cards themselves, mounted by the files above' },
+  'web/src/components/tasks/SearchAskLine.tsx': { why: 'a search hit folded to one line; opened, its items as a search result (the answer still files on the thread: thread-capture.ts)' },
 }
 
 describe('every surface that draws a task\'s Needs you draws its thread\'s as the thread', () => {
@@ -102,7 +129,13 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
 
   it.each(Object.entries(SURFACES).filter(([, s]) => s.kind === 'card').map(([f]) => f))('%s mounts the thread\'s card only behind askThreadOf', (file) => {
     expect(GUARDED_MOUNT[file], `${file}: name its guarded mount in GUARDED_MOUNT`).toBeDefined()
-    expect(text(file)).toMatch(GUARDED_MOUNT[file]!)
+    for (const re of GUARDED_MOUNT[file]!) expect(text(file)).toMatch(re)
+  })
+
+  it('every file that mounts a task\'s item cards draws its held ask as the thread (ask_threads)', () => {
+    const mounts = web.filter((f) => /<ActionNeeded\b|<AskCard\b|<ThreadAskCard\b/.test(f.text)).map((f) => f.file).sort()
+    expect(mounts, 'a new file mounting the item cards: say in HELD_MOUNTS how a held ask draws there').toEqual(Object.keys(HELD_MOUNTS).sort())
+    for (const [f, m] of Object.entries(HELD_MOUNTS)) if (m.re) expect(text(f), `${f}: ${m.why}`).toMatch(m.re)
   })
 
   it('the chat\'s top draws a task\'s threads through TopThread', () => {

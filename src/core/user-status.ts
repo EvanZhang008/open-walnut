@@ -1320,6 +1320,27 @@ export function askThreadOf(s: Pick<UserStatus, 'state' | 'source' | 'ask' | 'th
   return { id: th.id, title: th.title ?? '', ask: clean(s?.ask) || th.title || '', more: Math.max(0, th.needs - 1) };
 }
 
+/** The thread holding a task's own ask item (heldAskThreadOf): `item` is that item's id. */
+export interface HeldAskThread extends AskThread { item: string }
+
+/**
+ * The thread that holds a task's own ask (experiment ask_threads: the status names it on the ask
+ * item, user-status-sync.ts withAskThreads), when one does and the item is not snoozed: every surface
+ * that draws the task's asks draws that thread's card for the item (its held AskCard answers through
+ * the item itself), and the item's own card is not drawn again beside it. Null otherwise: the item
+ * draws as before. Pure.
+ */
+export function heldAskThreadOf(s: Pick<UserStatus, 'state' | 'actions'> | null | undefined): HeldAskThread | null {
+  const it = s?.state === 'needs' ? s.actions?.find((i) => i.kind === 'ask' && !!i.threadId && !i.snoozedUntil) : undefined;
+  if (!it?.threadId) return null;
+  return { id: it.threadId, title: it.summary, ask: it.summary, more: 0, item: it.id };
+}
+
+/** The thread a task's Needs you card draws: its own thread's ask, else the thread holding its ask item. Pure. */
+export function askCardThreadOf(s: Pick<UserStatus, 'state' | 'source' | 'ask' | 'threads' | 'actions'> | null | undefined): AskThread | HeldAskThread | null {
+  return askThreadOf(s) ?? heldAskThreadOf(s);
+}
+
 function asOrgNode(s: UserStatus): UserStatus {
   if (s.state !== 'needs') return s;
   const { ask, source, askForm: _form, checkedAt: _c, checkedBy: _b, unverified: _u, watchedAt: _wa, choice, askBy: _ab, askSessionId: _as, ...rest } = s;

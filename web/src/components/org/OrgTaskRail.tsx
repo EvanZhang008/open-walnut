@@ -57,7 +57,7 @@ import * as ICONS from '@/components/common/Icons';
 import { askThreadOf, snoozeTakesOff } from '@open-walnut/user-status';
 import { askSummary } from './org-ask-form';
 import { isAsk, type ChannelRow, type OrgAlertView } from './org-channels-model';
-import { ThreadAskCard } from './ThreadAskCard';
+import { ThreadAskCard, useHeldAskThread } from './ThreadAskCard';
 import { taskPath } from '@/utils/task-path';
 import type { Approval } from '@/api/approvals';
 import { ApprovalRows } from '@/components/approvals/ApprovalRow';
@@ -227,8 +227,22 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
   // Its × folds it to one line in this list, kept per task until it asks something new (AskFold.tsx):
   // it never answers or snoozes it.
   const fold = useAskFold('org-alert', a.taskId, askKey);
+  // Its ask a thread holds (experiment ask_threads): this row is that item's, and the thread's card draws it.
+  const heldThread = useHeldAskThread(task);
+  const held = !!heldThread && a.kind === 'needs' && a.source === 'session' && (!a.itemId || a.itemId === heldThread.item);
+  const quote = (
+    <button
+      type="button"
+      className="btn btn-sm btn-ghost org-ask-tool"
+      data-testid="org-alert-quote"
+      disabled={!canQuote}
+      aria-label={canQuote ? 'Quote it in this chat, to talk it over here' : 'Start a chat here first'}
+      onClick={() => onQuote(a)}
+    >Quote</button>
+  );
   // Its own thread's ask is that thread: its card (ThreadAskCard), whose state line has the dot.
   if (task && askThreadOf(task.user_status)) return <ThreadAskCard task={task} head={named} onAnswer={answers.start} foldPlace="org-alert" />;
+  if (task && held) return <ThreadAskCard task={task} head={named} onAnswer={answers.start} foldPlace="org-alert" tools={quote} />;
   if (fold.folded) {
     return (
       <AskFoldLine testId="org-alert-folded" showTestId="org-alert-show" onShow={fold.show} lead={isAsk(a) ? 'Waits on you' : 'To look at'} className="org-alert-folded"
@@ -248,14 +262,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
       status={failure?.of === 'snooze' ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null}
       answer={<OrgInlineAnswer alert={a} task={task} summary={summary} onAnswer={answers.start} {...(failure && failure.of !== 'snooze' ? { failure } : {})} />}
       tools={<>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost org-ask-tool"
-          data-testid="org-alert-quote"
-          disabled={!canQuote}
-          aria-label={canQuote ? 'Quote it in this chat, to talk it over here' : 'Start a chat here first'}
-          onClick={() => onQuote(a)}
-        >Quote</button>
+        {quote}
         {task && <OrgWatchToggle task={task} className="btn btn-sm btn-ghost org-ask-tool" />}
         {/* Done and asking nothing: close it from the card (2026-11-03, the user: "see if can closed"). */}
         {a.category === 'close' && (

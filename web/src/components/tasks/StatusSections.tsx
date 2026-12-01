@@ -66,7 +66,7 @@ import { FoldBackButton, FoldSummaryLine, FoldTree, type WorkerFoldCtl } from '.
 import { stateSectionKey } from './worker-fold';
 import '@/styles/status-sections.css';
 import { RowAsks, rowHasAsks } from '@/components/actions/RowAsks';
-import { askThreadOf, ownLineIsItem } from '@open-walnut/user-status';
+import { askCardThreadOf, ownLineIsItem } from '@open-walnut/user-status';
 import { projectGroupKey } from '@/utils/project-display';
 import { FilterOverrideReasons, type FilterOverrideReasonsProps } from './TodoFilterEmpty';
 
@@ -305,9 +305,9 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   ) : null;
   // What it asks, line by line with its answers (RowAsks): its Needs you line would say the same.
   const asks = rowHasAsks(task, isDone);
-  // Its Needs you line is one of those items, or its own thread's card: the block says it. A failure
-  // or a person's own mark is no item, so its line stays.
-  const shownReason = asks && need && (ownLineIsItem(task.user_status) || !!askThreadOf(task.user_status)) ? null : reason;
+  // Its Needs you line is one of those items, or its own thread's card, or the thread holding its ask
+  // (ask_threads): the block says it. A failure or a person's own mark is no item, so its line stays.
+  const shownReason = asks && need && (ownLineIsItem(task.user_status) || !!askCardThreadOf(task.user_status)) ? null : reason;
   const alsoWorking = !isDone && task.user_status?.working ? <span className="status-card-also-working" data-testid="status-card-also-working">Working</span> : null;
   const inlineReason = twoLine || (wake && !need && reasonText !== 'Snoozed') ? null : shownReason;
   const agoEl = ago ? (
