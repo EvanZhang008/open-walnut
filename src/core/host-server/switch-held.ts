@@ -10,13 +10,18 @@
  * leader's record of that host (keepSwitchService, the manager's state file), and the manager sends that program as it
  * is (manager.ts switchHeld): the same command, arguments, environment, port, dirs and fallback, so the daemon keeps
  * the process and takes only the settings. The switch's own words in the settings ride along (SWITCH_WORDS): its
- * service has no config copy yet when the manager first configures it. It stays until this server's own build is due
- * there (a newer build waits for its quiet window as any held build does, update-hold.ts) or Retry; then the manager's
- * own program goes out, as any update does.
+ * service has no config copy yet when the manager first configures it.
+ *
+ * It is the OLD leader's program (its checkout, its build), so it is held only while it runs there and only until this
+ * server's first quiet window (switchHold): one that stops, restarts, falls back or goes quiet, the window's end, Retry,
+ * and a spec the manager would send differently all send the manager's own program, as any update does, so the host
+ * heals by itself (review of 2026-12-01: held for good, a dead one waited for Retry).
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import type { HostRecord, WorkingProgram } from './manager-types.js'
+import { updateHold, type UpdateHold, type UpdateHoldInput } from './update-hold.js'
+import { witnessDoorOf } from './replica-run.js'
 
 /** The words of the switch's settings its service follows with no config copy (replica/leader-switch-settings.ts). */
 export const SWITCH_WORDS = ['leaderRelay', 'dialLeaderDoor'] as const
@@ -25,6 +30,8 @@ export const SWITCH_WORDS = ['leaderRelay', 'dialLeaderDoor'] as const
 export interface SwitchServiceRun extends WorkingProgram {
   port: number
   settings: Record<string, unknown>
+  /** The row of the new leader's config its manager acts through for that machine (leader/switch/old-machine-rows.ts). */
+  rowKey?: string
 }
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
@@ -36,7 +43,7 @@ export function validSwitchServiceRun(v: unknown): v is SwitchServiceRun {
   return !!r && typeof r === 'object' && typeof r.id === 'string' && !!r.id && typeof r.command === 'string' && !!r.command && strings(r.args) && env(r.env)
     && typeof r.cwd === 'string' && typeof r.log === 'string' && Number.isInteger(r.port) && r.port! > 0 && r.port! <= 65_535
     && (r.fallback === undefined || (!!r.fallback && strings(r.fallback.args) && env(r.fallback.env)))
-    && !!r.settings && typeof r.settings === 'object'
+    && !!r.settings && typeof r.settings === 'object' && (r.rowKey === undefined || (typeof r.rowKey === 'string' && !!r.rowKey))
 }
 
 /** The switch's own words of `settings` (SWITCH_WORDS), the rest dropped: the manager says its own. */
@@ -52,8 +59,9 @@ function switchWords(settings: Record<string, unknown>): Record<string, unknown>
 export function keepSwitchService(stateFile: string, rowKey: string, switchId: string, run: SwitchServiceRun): void {
   let all: Record<string, HostRecord> = {}
   try { all = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, HostRecord> } catch { /* none yet */ }
-  const { port, settings, ...program } = run
-  all[rowKey] = { publicPort: port, working: program, fromSwitch: { switchId, settings: switchWords(settings) } }
+  const { port, settings, rowKey: _row, ...program } = run
+  const door = witnessDoorOf(program.env)
+  all[rowKey] = { publicPort: port, working: program, fromSwitch: { switchId, settings: switchWords(settings) }, ...(door ? { witnessDoor: door } : {}) }
   fs.mkdirSync(path.dirname(stateFile), { recursive: true })
   const tmp = `${stateFile}.${process.pid}.tmp`
   fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 })
@@ -64,4 +72,31 @@ export function keepSwitchService(stateFile: string, rowKey: string, switchId: s
 export function switchWordsFor(rec: HostRecord | undefined, p: Pick<WorkingProgram, 'id' | 'command'>): Record<string, unknown> {
   if (!rec?.fromSwitch || !rec.working || rec.working.id !== p.id || rec.working.command !== p.command) return {}
   return rec.fromSwitch.settings
+}
+
+/** What the manager reads of the switch's program on that host, from its daemon's status (manager.ts switchHeld). */
+export interface SwitchProgramLook {
+  /** It reports: fresh, from the process the daemon runs now, the switch's own build when the report names one. */
+  reports: boolean
+  /** Its daemon keeps it off while that machine still leads this Walnut (host-server-core.ts `held`). */
+  held: boolean
+  /** Its daemon starts or runs it and it has not reported (yet), nor fell back to the plain host server. */
+  settingUp: boolean
+}
+
+/** Why a switch's program is not held: it does not run there, or the manager would send it otherwise. */
+export type SwitchHold = UpdateHold | { hold: false; why: 'not-running' | 'sent-differently' }
+
+/**
+ * Whether the manager sends the switch's program as it runs, and until when. Only while it runs there: it reports, or
+ * its daemon keeps it off while that machine still leads, or it is still setting up at the first look (`firstLook`:
+ * once, so one that never answers is replaced at the next). Only while the manager would send it as it is
+ * (`sentAsIs`: a placed plugin backend or copies turned off change its env, and its daemon would restart it anyway).
+ * Then as long as update-hold.ts holds any working program: until this server's first quiet window, at most its cap.
+ */
+export function switchHold(i: { look: SwitchProgramLook; firstLook: boolean; sentAsIs: boolean } & Omit<UpdateHoldInput, 'workingReports'>): SwitchHold {
+  if (i.retry) return { hold: false, why: 'retry' }
+  if (!(i.look.reports || i.look.held || (i.look.settingUp && i.firstLook))) return { hold: false, why: 'not-running' }
+  if (!i.sentAsIs) return { hold: false, why: 'sent-differently' }
+  return updateHold({ ...i, workingReports: true })
 }

@@ -270,8 +270,8 @@ export function getHostServerManager(): HostServerManager | null {
       }
     },
     label: async (hostKey) => {
-      const { getConfig } = await import('../config-manager.js')
-      return (await getConfig()).hosts?.[hostKey]?.label?.trim() || hostKey
+      const [{ getConfig }, { rowLabel }] = await Promise.all([import('../config-manager.js'), import('../hosts/daemon-twins.js')])
+      return rowLabel(((await getConfig()).hosts ?? {}) as never, hostKey)
     },
     walnutId: async () => (await import('../device-auth.js')).getInstanceId(),
     home: WALNUT_HOME,

@@ -97,7 +97,10 @@ export const hostFollowSteps: HandoverHostSteps = {
   },
   async configureOldMachineHostService(o) {
     const port = await hostServicePort(o.home, o.switchId ? { switchId: o.switchId } : {})
-    const r = await (await import('./host-follow.js')).configureOldMachineHostService({ ...o, port })
+    // The row the new leader's manager acts through for this machine, and its label there (old-machine-rows.ts): the
+    // service carries what that manager's own spec would, and its record goes under that row.
+    const { rowKey, label } = await (await import('./old-machine-rows.js')).oldMachineKeeperNow(o.hostKey)
+    const r = await (await import('./host-follow.js')).configureOldMachineHostService({ ...o, port, rowKey, label })
     // The program it runs goes to the new leader in the ticket, which takes it over as it runs (switch-held.ts).
     return r.ok ? { ok: true, ...(r.service ? { service: r.service } : {}) } : { ok: false, why: r.why }
   },

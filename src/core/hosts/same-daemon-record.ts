@@ -208,6 +208,21 @@ export async function sameMachineAliases(config: Pick<Config, 'hosts'>): Promise
   return out;
 }
 
+/**
+ * The aliases of `config`'s rows whose last hello gave machine id `id`, each still connecting where it did then: one
+ * machine's rows by its own word (a leader switch reads its own machine's rows so, leader/switch/old-machine-rows.ts).
+ */
+export async function aliasesOfMachine(config: Pick<Config, 'hosts'>, id: string): Promise<string[]> {
+  if (!isMachineId(id)) return [];
+  const rows = (config.hosts ?? {}) as Record<string, HostRow>;
+  const out: string[] = [];
+  for (const alias of Object.keys(rows).filter((a) => a !== '__local__')) {
+    const m = await readHostProfile(alias).then((p) => p.machine, () => undefined);
+    if (m?.id === id && typeof m.link === 'string' && await linkIdentityOf(alias, rows[alias]) === m.link) out.push(alias);
+  }
+  return out.sort();
+}
+
 /** Tests: forget the machine ids this server wrote. */
 export function _resetMachineIdRecordForTest(): void {
   machineWritten.clear();

@@ -72,6 +72,25 @@ export function withCapability(env: Record<string, string>, cap: string): Record
   return { ...env, WALNUT_CAPABILITIES: [...names].sort().join(',') }
 }
 
+/**
+ * A replica's env with its machine's witness door kept (capability witness-door, capabilities/witness-door.ts): the
+ * host service a leader switch leaves on the old machine serves that machine's console on the port its standby held,
+ * and with it the witness door that port served, over the same witness root (machine-id.ts witnessRoot, beside
+ * WALNUT_MACHINE_ID_FILE when that machine's server set it). Set by the switch (leader/switch/host-follow.ts) and kept
+ * by the new leader's manager in its own program for that host (manager.ts, the record's `witnessDoor`). No door: the
+ * env as it is.
+ */
+export function withMachineWitnessDoor(env: Record<string, string>, o: { door: boolean; idFile?: string }): Record<string, string> {
+  if (!o.door) return env
+  return { ...withCapability(env, 'witness-door'), ...(o.idFile ? { WALNUT_MACHINE_ID_FILE: o.idFile } : {}) }
+}
+
+/** The witness door a replica's env opens (withMachineWitnessDoor), as its record keeps it; null: none. */
+export function witnessDoorOf(env: Record<string, string>): { idFile?: string } | null {
+  if (!(env.WALNUT_CAPABILITIES ?? '').split(/[\s,]+/).includes('witness-door')) return null
+  return env.WALNUT_MACHINE_ID_FILE ? { idFile: env.WALNUT_MACHINE_ID_FILE } : {}
+}
+
 /** Whether this program is the replica, the only one that runs a plugin's backend (the plain host server and the fallback load none). */
 export function runsPluginBackends(p: { args: readonly string[] }): boolean {
   return p.args.includes('--replica')

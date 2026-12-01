@@ -7,7 +7,7 @@
  * Before this (2026-11-30) the new leader's manager sent its own program at its first connect, and the daemon
  * stopped the switch's service and started another: the relay socket gone a moment, the sessions' door link cut.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,7 +59,7 @@ describe('the host service a switch left on the old machine', () => {
       keepSwitchService(stateFile, 'machine-a', 'sw-1', service)
       b.settings = TURNED_ON
       const m = createHostServerManager(b.deps({
-        home: leaderHome, walnutId: async () => W, stateFile,
+        home: leaderHome, walnutId: async () => W, stateFile, servingSince: Date.now(),
         // This server's own build is the one the old leader ran (one release on both machines).
         hostFile: { ...b.files(), buildId: async () => ({ id: service.id, version: '0', commit: null }) },
       }))
@@ -76,7 +76,7 @@ describe('the host service a switch left on the old machine', () => {
       expect(h.calls).not.toContain('launch')
       // Its record keeps it as the switch left it.
       expect((JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, HostRecord>)['machine-a']).toMatchObject({ publicPort: 41_777, fromSwitch: { switchId: 'sw-1' } })
-      // A reconnect sends it again the same way.
+      // A reconnect within its first quiet window sends it again the same way.
       await m.connected(h)
       expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
       m.stop()
@@ -138,6 +138,219 @@ describe('the host service a switch left on the old machine', () => {
       expect(rec.working?.id).toBe('0.6.7-abc1234')
       // The switch's words went with its program.
       expect(h.specs.at(-1)!.settings).not.toHaveProperty('leaderRelay')
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+/**
+ * The hold ends (review of 2026-12-01): the switch's program is the OLD leader's own (its checkout, its build), so the
+ * new leader keeps it only while it runs there and only until its first quiet window; then, or as soon as it stops
+ * answering, its own build goes out and the host heals by itself, with no Retry.
+ */
+describe('the host service a switch left is held only while it runs, and only until the first quiet window', () => {
+  /** A manager on the new leader's home with the switch's record kept, its clock in the test's hands. */
+  async function holding(dir: string, over: { now?: () => number; quietMs?: number; firstReportMs?: number; pollMs?: number } = {}) {
+    const leaderHome = path.join(dir, 'b-home')
+    const left = await switchLeft(dir, leaderHome)
+    const stateFile = path.join(leaderHome, 'host-servers.json')
+    keepSwitchService(stateFile, 'machine-a', 'sw-1', left.service)
+    b.settings = TURNED_ON
+    const now = over.now ?? Date.now
+    const m = createHostServerManager(b.deps({
+      home: leaderHome, walnutId: async () => W, stateFile, now, servingSince: now(), updateQuietMs: over.quietMs ?? 3_600_000,
+      // One release on both machines (the usual case): before 2026-12-01 nothing but Retry ended this hold.
+      hostFile: { ...b.files(), buildId: async () => ({ id: left.service.id, version: '0', commit: null }) },
+      ...(over.firstReportMs ? { firstReportMs: over.firstReportMs } : {}), ...(over.pollMs ? { pollMs: over.pollMs } : {}),
+    }))
+    const h = b.host('machine-a')
+    h.caps.add('replica-host-v1')
+    const record = () => (JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, HostRecord>)['machine-a']!
+    return { ...left, m, h, record }
+  }
+
+  it('a program that stopped (its daemon restarts it): the manager\'s own build goes out at once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const { m, h, record } = await holding(dir)
+      h.daemonState = 'retrying'
+      await m.connected(h)
+      expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut')
+      expect(h.uploads.length).toBeGreaterThan(0)
+      expect(m.view('machine-a').phase).toBe('running')
+      expect(record().fromSwitch).toBeUndefined()
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('one still setting up gets its first report window once; one that never answers is replaced at the next look', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const { m, h, sent, record } = await holding(dir, { firstReportMs: 30 })
+      h.daemonState = 'starting'
+      // The switch's program never reports; this server's own build does.
+      h.answers = (command) => command !== '/opt/walnut-a/walnut'
+      await m.connected(h)
+      expect(h.specs).toHaveLength(1)
+      expect(runOf(h.specs[0]!)).toEqual(runOf(sent))
+      expect(m.view('machine-a').phase).toBe('error')
+      await m.reconcile('machine-a')
+      expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut')
+      expect(m.view('machine-a').phase).toBe('running')
+      expect(record().fromSwitch).toBeUndefined()
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('one that stops answering while held: the poll sends the manager\'s own build', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const { m, h, sent } = await holding(dir, { pollMs: 20 })
+      h.daemonState = 'running'
+      await m.connected(h)
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+      h.daemonState = 'retrying'
+      await vi.waitFor(() => expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut'))
+      await vi.waitFor(() => expect(m.view('machine-a').phase).toBe('running'))
+      expect(m.view('machine-a').phase).toBe('running')
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('the hold ends at this server\'s first quiet window: then its own build goes out', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      let t = Date.now()
+      const { m, h, sent, record } = await holding(dir, { now: () => t, quietMs: 60_000, pollMs: 20 })
+      h.daemonState = 'running'
+      await m.connected(h)
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+      t += 30_000
+      await m.reconcile('machine-a')
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+      t += 31_000
+      await vi.waitFor(() => expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut'))
+      await vi.waitFor(() => expect(record().fromSwitch).toBeUndefined())
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('the switch sends what the manager would: the old machine\'s own walnut calls answered (its daemon\'s gateway) and the row\'s label', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const sent: Array<Record<string, any>> = []
+      const home = path.join(dir, 'a-home')
+      fs.mkdirSync(home, { recursive: true })
+      const r = await configureOldMachineHostService({
+        daemon: { hasCapability: (n) => n === OTHER_HOME_CAPABILITY || n === 'follower-gateway-v1', send: async (cmd, p) => { if (cmd === 'server.configure') sent.push(p.spec as Record<string, any>); return { ok: true, status: { state: 'running' } } } },
+        home, leaderHome: path.join(dir, 'b-home'), walnutId: W, hostKey: 'machine-a', port: 41_778, switchId: 'sw-2', label: 'Laptop A',
+        dirs: { dataDir: path.join(dir, 'svc', 'data'), logFile: path.join(dir, 'svc', 'logs', 'server.log'), runDir: path.join(dir, 'svc', 'run') },
+        program: { command: '/opt/walnut-a/walnut', prefix: [] },
+      })
+      expect(r.ok).toBe(true)
+      // What the manager's own spec says for that daemon and row (manager.ts: gateway from the daemon's capability, label from the row).
+      b.settings = TURNED_ON
+      const m = createHostServerManager(b.deps({ label: async () => 'Laptop A' }))
+      const h = b.host('machine-a')
+      h.caps.add('replica-host-v1')
+      h.caps.add('follower-gateway-v1')
+      await m.connected(h)
+      const own = h.specs.at(-1)!
+      for (const k of ['WALNUT_CAPABILITIES', 'WALNUT_HOST_LABEL']) expect(sent[0]!.env[k], k).toBe(own.env[k])
+      expect(sent[0]!.env.WALNUT_CAPABILITIES).toContain('host-local-calls')
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('the takeover across rows, witness doors and placed plugins', () => {
+  it('a record the switch kept under another alias of the daemon is held by the row the daemon goes by', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const leaderHome = path.join(dir, 'b-home')
+      const { sent, service } = await switchLeft(dir, leaderHome)
+      const stateFile = path.join(leaderHome, 'host-servers.json')
+      keepSwitchService(stateFile, 'a-net', 'sw-1', service)
+      b.settings = TURNED_ON
+      const m = createHostServerManager(b.deps({
+        home: leaderHome, walnutId: async () => W, stateFile, servingSince: Date.now(),
+        hostFile: { ...b.files(), buildId: async () => ({ id: service.id, version: '0', commit: null }) },
+      }))
+      const h = b.host('machine-a')
+      h.caps.add('replica-host-v1')
+      h.daemonState = 'running'
+      Object.assign(h, { daemonKeeper: async () => 'machine-a', daemonNames: async () => ({ keeper: 'machine-a', aliases: ['a-net', 'machine-a'] }) })
+      await m.connected(h)
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+      expect(h.uploads).toEqual([])
+      const all = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, HostRecord>
+      expect(all['machine-a']).toMatchObject({ fromSwitch: { switchId: 'sw-1' } })
+      expect(all['a-net']).toBeUndefined()
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('the old machine\'s witness door stays in the manager\'s own program once the hold ends; a host without one gets none', async () => {
+    const saved = { caps: process.env.WALNUT_CAPABILITIES, id: process.env.WALNUT_MACHINE_ID_FILE }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      process.env.WALNUT_CAPABILITIES = 'witness-door'
+      process.env.WALNUT_MACHINE_ID_FILE = path.join(dir, 'a-state', 'machine-id')
+      const leaderHome = path.join(dir, 'b-home')
+      const { sent, service } = await switchLeft(dir, leaderHome)
+      expect(sent.env.WALNUT_CAPABILITIES).toContain('witness-door')
+      const stateFile = path.join(leaderHome, 'host-servers.json')
+      keepSwitchService(stateFile, 'machine-a', 'sw-1', service)
+      b.settings = TURNED_ON
+      // Retry ends the hold at once: this server's own program goes out.
+      const m = createHostServerManager(b.deps({ home: leaderHome, walnutId: async () => W, stateFile, servingSince: Date.now() }))
+      const h = b.host('machine-a')
+      h.caps.add('replica-host-v1')
+      h.daemonState = 'running'
+      await m.connected(h)
+      await m.reconcile('machine-a', { retry: true })
+      const own = h.specs.at(-1)!
+      expect(own.command).not.toBe('/opt/walnut-a/walnut')
+      expect(own.env.WALNUT_CAPABILITIES.split(',')).toContain('witness-door')
+      expect(own.env.WALNUT_MACHINE_ID_FILE).toBe(path.join(dir, 'a-state', 'machine-id'))
+      expect(own.fallback?.env.WALNUT_CAPABILITIES ?? '').not.toContain('witness-door')
+      m.stop()
+      // Another host, never the old machine of a switch: no witness door.
+      const m2 = createHostServerManager(b.deps())
+      const other = b.host('devbox')
+      other.caps.add('replica-host-v1')
+      await m2.connected(other)
+      expect(other.specs.at(-1)!.env.WALNUT_CAPABILITIES ?? '').not.toContain('witness-door')
+      m2.stop()
+    } finally {
+      for (const [k, v] of [['WALNUT_CAPABILITIES', saved.caps], ['WALNUT_MACHINE_ID_FILE', saved.id]] as const) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a host with a plugin backend placed on it is not held: the backend changes the program, so the manager sends its own at once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      const leaderHome = path.join(dir, 'b-home')
+      const { service } = await switchLeft(dir, leaderHome)
+      const stateFile = path.join(leaderHome, 'host-servers.json')
+      keepSwitchService(stateFile, 'machine-a', 'sw-1', service)
+      b.settings = { ...TURNED_ON, pluginBackends: ['mail'] }
+      const m = createHostServerManager(b.deps({
+        home: leaderHome, walnutId: async () => W, stateFile, servingSince: Date.now(),
+        hostFile: { ...b.files(), buildId: async () => ({ id: service.id, version: '0', commit: null }) },
+      }))
+      const h = b.host('machine-a')
+      h.caps.add('replica-host-v1')
+      h.daemonState = 'running'
+      await m.connected(h)
+      const own = h.specs.at(-1)!
+      expect(own.command).not.toBe('/opt/walnut-a/walnut')
+      expect(own.env.WALNUT_CAPABILITIES.split(',')).toContain('plugin-backends')
+      expect(own.settings).toMatchObject({ pluginBackends: ['mail'] })
       m.stop()
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })

@@ -51,6 +51,8 @@ export interface HostServerHost {
    * daemonNames): the daemon runs ONE host server per Walnut, so only that name manages it.
    */
   daemonKeeper?(): Promise<string>
+  /** Every alias that reaches this link's daemon, and the one it goes by (daemon-connection.ts daemonNames). */
+  daemonNames?(): Promise<{ keeper: string; aliases: string[] }>
   /** The daemon process this link reached (its hello instanceId): what it was sent before, it still holds. */
   readonly daemonInstanceId?: string | null
   /**
@@ -215,6 +217,11 @@ export interface HostRecord {
    * is, with the switch's own words in its settings, until this server's own build goes out there.
    */
   fromSwitch?: { switchId: string; settings: Record<string, unknown> }
+  /**
+   * The host keeps its machine's witness door in this Walnut's service there (replica-run.ts withMachineWitnessDoor):
+   * the service a leader switch left there opened it, and every program this server sends there keeps it.
+   */
+  witnessDoor?: { idFile?: string }
 }
 
 /** A host's copy target: `ready` when its server answers, `restarted` when another process answers than last time. */

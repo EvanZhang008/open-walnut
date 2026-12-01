@@ -67,14 +67,14 @@ import {
 } from './install.js'
 import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, heldNotice, updateHold } from './update-hold.js'
 import { requestOver } from './request-over.js'
-import { hostProgramRun, hostServerEnvOf, runsPluginBackends, withPluginBackends } from './replica-run.js'
+import { hostProgramRun, hostServerEnvOf, runsPluginBackends, withMachineWitnessDoor, withPluginBackends } from './replica-run.js'
 import { FOLLOWER_FLOORS, judgeFollowerRoom, roomProbeScript, type FollowerGateReason } from './eligibility.js'
 import { createTryLater, inWords, type TryLaterKind } from './try-later.js'
 import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-core.js'
 import { pluginsKeepingTasks } from '../plugins/plugin-task-visibility.js'
 import { servesThisWalnut, type FollowerFact } from '../../providers/one-service-mode.js'
 import { copylessGate, copylessUnfit, copylessWanted, noteCopyless, programIsCopyless, withCopies } from './copyless.js'
-import { switchWordsFor } from './switch-held.js'
+import { switchHold, switchWordsFor, type SwitchProgramLook } from './switch-held.js'
 
 export type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps,
@@ -603,17 +603,71 @@ export function createHostServerManager(deps: ManagerDeps) {
     else notEligible(hostKey, 'this-computer', message)
   }
 
+  /** Hosts this server looked at a switch's program on once (its first look may find it still setting up, switchHold). */
+  const switchFirstLooks = new Set<string>()
+  /** Hosts that hold a switch's program now: the poll checks it still runs. */
+  const switchHolding = new Set<string>()
+
+  /** How the switch's program `working` runs there, by its daemon's `status` (switch-held.ts SwitchProgramLook). */
+  function switchLook(status: HostServerStatus | undefined, working: WorkingProgram): SwitchProgramLook {
+    const said = reportedId(status)
+    const fallback = status?.program === 'fallback'
+    return {
+      reports: !!status && !fallback && reportFresh(status) && (said === null || said === working.id),
+      held: status?.held === 'leads',
+      settingUp: !!status && !fallback && (status.state === 'starting' || status.state === 'running'),
+    }
+  }
+
   /**
-   * The host service a leader switch left there (its record, switch-held.ts), sent as it runs, so its daemon restarts
-   * nothing: while it is this server's own build, or this server has none to send (none for its system, a test's app
-   * dir). Another build of this server waits for its quiet window as any held build does (heldBuild, next); Retry
-   * installs it at once.
+   * This row's record, or the switch's record kept under another alias of the same daemon (the old leader read another
+   * row as the one its daemon goes by, old-machine-rows.ts): moved under this row, the one that acts for that daemon.
    */
-  async function switchHeld(host: HostServerHost, replica: boolean, retry: boolean): Promise<{ rec: HostRecord; working: WorkingProgram } | null> {
-    const rec = readState()[host.hostKey]
-    if (retry || !rec?.fromSwitch || !rec.working || !Number.isInteger(rec.publicPort) || isReplica(rec.working) !== replica) return null
+  async function switchRecordOf(host: HostServerHost): Promise<HostRecord | undefined> {
+    const all = readState()
+    if (all[host.hostKey]?.fromSwitch || !host.daemonNames) return all[host.hostKey]
+    const names = await host.daemonNames().catch(() => null)
+    const other = names?.aliases.find((a) => a !== host.hostKey && all[a]?.fromSwitch)
+    if (!other) return all[host.hostKey]
+    log.session.info('host server: the service a leader switch left there was kept under another name of its daemon', { host: host.hostKey, kept: other })
+    all[host.hostKey] = all[other]!
+    delete all[other]
+    writeState(all)
+    return all[host.hostKey]
+  }
+
+  /**
+   * The host service a leader switch left there (its record, switch-held.ts), sent as it runs so its daemon restarts
+   * nothing, while it runs there and until this server's first quiet window (switchHold); `sentAsIs`: the manager would
+   * send that program as it is. Else null: this server's own program goes out (heldBuild, then the install).
+   */
+  async function switchHeld(host: HostServerHost, replica: boolean, retry: boolean, sentAsIs: (p: WorkingProgram) => boolean): Promise<{ rec: HostRecord; working: WorkingProgram } | null> {
+    const hostKey = host.hostKey
+    switchHolding.delete(hostKey)
+    const rec = await switchRecordOf(host)
+    const working = rec?.working
+    if (!rec?.fromSwitch || !working || !Number.isInteger(rec.publicPort)) return null
+    const status = retry ? undefined : (await host.send('server.status', { home: deps.home }, 10_000).catch(() => null))?.status as HostServerStatus | undefined
+    const look = switchLook(status, working)
+    const tooOld = look.reports ? await deps.copiesNeedNewer?.(hostKey).catch(() => null) ?? null : null
+    // This server's first look at it may find it still setting up; any later one finds it running, or replaces it.
+    const firstLook = !switchFirstLooks.has(hostKey)
+    switchFirstLooks.add(hostKey)
+    const d = switchHold({
+      look, firstLook, sentAsIs: sentAsIs(working),
+      now: deps.now(), servingSince, behindSince: rec.behindSince, quietMs, maxBehindMs, retry, programChanged: isReplica(working) !== replica, tooOld,
+    })
+    if (!d.hold) {
+      log.session.info('host server: the service a leader switch left there goes, this server\'s own program replaces it', { host: hostKey, running: working.id, why: d.why })
+      return null
+    }
+    if (rec.behindSince === undefined) updateRecord(hostKey, (r) => { r.behindSince = d.behindSince })
+    heldUntil.set(hostKey, d.until)
+    switchHolding.add(hostKey)
     const mine = deps.appDir ? null : await deps.hostFile.buildId().then((b) => b.id, () => null)
-    return mine === null || mine === rec.working.id ? { rec, working: rec.working } : null
+    if (mine && mine !== working.id) notices.set(hostKey, heldNotice(working.id, mine, quietMs, d.latest))
+    else notices.delete(hostKey)
+    return { rec, working }
   }
 
   async function reconcileOnce(hostKey: string, retry = false, soft = false): Promise<void> {
@@ -780,7 +834,9 @@ export function createHostServerManager(deps: ManagerDeps) {
       // A host's one Walnut service is this Walnut's follower itself (one-service-mode.ts): no app of
       // its own is installed there; the spec is still sent (the service starts from it, and a daemon
       // put back starts the follower from it), and its status is read over the same server.status.
-      const held = (replica ? serviceHolds(host) : null) ?? await switchHeld(host, replica, retry) ?? await heldBuild(host, replica, retry)
+      // The switch's program as this server would send it: a placed plugin backend or copies turned off change its env.
+      const sentAsIs = (p: WorkingProgram) => JSON.stringify(withPluginBackends(withCopies(p, copyless), [...backends, ...ownBackends]).env) === JSON.stringify(p.env)
+      const held = (replica ? serviceHolds(host) : null) ?? await switchHeld(host, replica, retry, sentAsIs) ?? await heldBuild(host, replica, retry)
       if (held) {
         const heldRuns = withCopies(held.working, copyless)
         set(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: held.rec.publicPort, copyless: copyless || undefined })
@@ -804,9 +860,10 @@ export function createHostServerManager(deps: ManagerDeps) {
         dataDir: install.dataDir, runDir: install.runDir, port: rec.publicPort, leaderHome: deps.home,
         walnutId: await deps.walnutId(), label: await deps.label(hostKey),
       })
-      const run: Omit<WorkingProgram, 'id' | 'command' | 'cwd' | 'log'> = hostProgramRun({
-        prefix, env: hostServerEnv, replica, hostKey, gateway: host.hasCapability(FOLLOWER_GATEWAY_CAPABILITY), copyless,
-      })
+      const plain = hostProgramRun({ prefix, env: hostServerEnv, replica, hostKey, gateway: host.hasCapability(FOLLOWER_GATEWAY_CAPABILITY), copyless })
+      // The old machine of a leader switch keeps its witness door in this server's own program too (its record).
+      const run: Omit<WorkingProgram, 'id' | 'command' | 'cwd' | 'log'> = replica && rec.witnessDoor
+        ? { ...plain, env: withMachineWitnessDoor(plain.env, { door: true, idFile: rec.witnessDoor.idFile }) } : plain
       if (settings!.program !== 'host-server' && !replica) {
         log.session.info('host server: the host would run the replica, its daemon cannot run it yet', { host: hostKey })
       }
@@ -1032,7 +1089,15 @@ export function createHostServerManager(deps: ManagerDeps) {
     if (!host?.connected || running.has(hostKey)) return
     const was = view(hostKey).phase
     try {
-      await refreshStatus(host)
+      const status = await refreshStatus(host)
+      // A switch's program held here that stopped answering: this server's own program goes out now (switch-held.ts).
+      const working = switchHolding.has(hostKey) ? readState()[hostKey]?.working : undefined
+      if (working && !((l) => l.reports || l.held)(switchLook(status, working))) {
+        switchHolding.delete(hostKey)
+        heldUntil.delete(hostKey)
+        await reconcile(hostKey)
+        return
+      }
     } catch (err) {
       set(hostKey, { phase: 'error', message: err instanceof Error ? err.message : String(err) })
     }

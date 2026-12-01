@@ -86,6 +86,12 @@ export function daemonKeeperAlias(aliases: readonly string[], rows: TwinRows, ne
   return preferredAlias(aliases, rows, net)
 }
 
+/** The name a person knows row `key` by: its label, else its key (Settings > Remote Hosts, the host-server manager). */
+export function rowLabel(rows: TwinRows, key: string): string {
+  const label = Object.hasOwn(rows, key) ? rows[key]?.label : undefined
+  return typeof label === 'string' && label.trim() ? label.trim() : key
+}
+
 /** A row that can carry the machine now: enabled, and a host-network row only while the host network is on (`net` given). */
 function usable(row: TwinRow, net: NetSwitch | undefined): boolean {
   if (row?.enabled === false) return false

@@ -233,9 +233,10 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
     ? moveMachineFacts(o.home, o.switchId, { oldMachine: o.reverseStandbyHost, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(o.oldNetEndpoint ? { oldEndpoint: o.oldNetEndpoint } : {}) })
     : undefined
   // The old machine's host service, as the old leader set it up there: this home's manager takes it over as it runs,
-  // under the row this config holds for that machine (switch-held.ts). Machine data: written here, never copied.
+  // under the row it acts through for that machine, as the old leader read it (old-machine-rows.ts), else the row this
+  // config keeps for it (switch-held.ts). Machine data: written here, never copied.
   if (machineFacts && validSwitchServiceRun(o.oldMachineService)) {
-    keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), machineFacts.oldHost, o.switchId, o.oldMachineService)
+    keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), o.oldMachineService.rowKey ?? machineFacts.oldHost, o.switchId, o.oldMachineService)
   }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
   return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }

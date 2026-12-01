@@ -179,14 +179,17 @@ export interface OldMachineHostServiceInput {
   walnutId: string
   /** The new leader's name for this machine (the replica's WALNUT_HOST_KEY). */
   hostKey: string
+  /** The row of the new leader's config its manager acts through for this machine (old-machine-rows.ts); default hostKey. */
+  rowKey?: string
   /** The loopback port the service listens on (never this server's own port). */
   port: number
+  /** The row's label the new leader's manager gives it (manager deps.label: the row's label, else its key); default this machine's name. */
   label?: string
   /** The service's dirs (default: the ones the host-server manager would pick on this machine, oldMachineHostDirs). */
   dirs?: WalnutHostDirs
   /** The program and its leading args (default: this CLI, as the switch starts its servers). */
   program?: { command: string; prefix: string[] }
-  /** The daemon hands the service this host's own `walnut` calls (follower-gateway-v1). */
+  /** The daemon hands the service this host's own `walnut` calls (follower-gateway-v1); default: as its daemon says. */
   gateway?: boolean
   switchId?: string
   /** The new leader's doors, as prepareOldMachineAsHost wrote them into this machine's credential. */
@@ -229,16 +232,16 @@ export async function oldMachineHostDirs(walnutId: string): Promise<WalnutHostDi
 
 /** The spec `server.configure` takes: the ordinary host replica (replica-run.ts), as the host-server manager sends it. */
 export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): Promise<Record<string, unknown> & { cwd: string; log: string }> {
-  const [{ hostProgramRun, hostServerEnvOf }, { serverCommand }, { pluginsKeepingTasks }, { hasCapability }, { withMachineWitnessDoor }] = await Promise.all([
+  const [{ hostProgramRun, hostServerEnvOf, withMachineWitnessDoor }, { serverCommand }, { pluginsKeepingTasks }, { hasCapability }] = await Promise.all([
     import('../../host-server/replica-run.js'), import('../../trial-start/process.js'),
-    import('../../plugins/plugin-task-visibility.js'), import('../../capabilities.js'), import('./old-machine-service.js'),
+    import('../../plugins/plugin-task-visibility.js'), import('../../capabilities.js'),
   ])
   const dirs = o.dirs ?? await oldMachineHostDirs(o.walnutId)
   const [command, ...prefix] = o.program ? [o.program.command, ...o.program.prefix] : serverCommand([])
   const leaderHome = followedHome(o)
   const env = hostServerEnvOf({ dataDir: dirs.dataDir, runDir: dirs.runDir, port: o.port, leaderHome, walnutId: o.walnutId, label: o.label ?? (os.hostname().split('.')[0] || 'host') })
   const run = hostProgramRun({ prefix, env, replica: true, hostKey: o.hostKey, gateway: o.gateway === true })
-  // This machine's witness door goes on in it once the console takes this server's port (old-machine-service.ts).
+  // This machine's witness door goes on in it once the console takes this server's port (replica-run.ts).
   const runEnv = withMachineWitnessDoor(run.env, { door: hasCapability('witness-door'), idFile: process.env.WALNUT_MACHINE_ID_FILE })
   return { v: 1, home: leaderHome, walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: runEnv, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
     // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own words
@@ -265,7 +268,11 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
     const daemon = await ownDaemon(o.daemon)
     // A daemon that cannot say what it takes (no hasCapability) is taken for an older one.
     const older = !!o.leaderHome && !(typeof daemon.hasCapability === 'function' && daemon.hasCapability(OTHER_HOME_CAPABILITY))
-    const spec = await oldMachineHostServiceSpec({ ...o, ...(older ? { leaderHome: undefined } : {}), dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
+    // This machine's own `walnut` calls go to the service while the leader is away when its daemon can hand them over,
+    // as the new leader's manager sends it (manager.ts: the same capability), so taking it over changes nothing.
+    const { FOLLOWER_GATEWAY_CAPABILITY } = await import('../../../providers/follower-gateway-core.js')
+    const gateway = o.gateway ?? (typeof daemon.hasCapability === 'function' && daemon.hasCapability(FOLLOWER_GATEWAY_CAPABILITY))
+    const spec = await oldMachineHostServiceSpec({ ...o, gateway, ...(older ? { leaderHome: undefined } : {}), dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
     const specHome = String(spec.home)
     for (const d of [spec.cwd, path.dirname(spec.log), String((spec.env as Record<string, string>).WALNUT_DAEMON_DIR)]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const file = hostServiceRecordFile(o.home)
@@ -274,17 +281,17 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
     const reply = await daemon.send('server.configure', { home: specHome, spec }, 15_000)
     if (reply.ok !== true) return { ok: false, why: `this machine's daemon refused the host service: ${String(reply.error ?? 'refused')}` }
     // What the new leader's manager takes over as it runs (host-server/switch-held.ts): only a spec kept under its home.
-    return { ok: true, status: reply.status, specHome, ...(older ? {} : { service: await serviceRunOf(spec, o.port) }) }
+    return { ok: true, status: reply.status, specHome, ...(older ? {} : { service: await serviceRunOf(spec, o.port, o.rowKey ?? o.hostKey) }) }
   } catch (err) { return { ok: false, why: why(err) } }
 }
 
 /** The program of `spec` as the new leader's manager keeps it (switch-held.ts), named by this server's own build. */
-async function serviceRunOf(spec: Record<string, unknown>, port: number): Promise<SwitchServiceRun> {
+async function serviceRunOf(spec: Record<string, unknown>, port: number, rowKey: string): Promise<SwitchServiceRun> {
   const [{ buildIdOf }, { getBuildInfo }] = await Promise.all([import('../../companion-build/wire.js'), import('../../../lib/build-info.js')])
   const fallback = spec.fallback as SwitchServiceRun['fallback'] | undefined
   return {
     id: buildIdOf(getBuildInfo()), command: String(spec.command), args: spec.args as string[], env: spec.env as Record<string, string>,
-    ...(fallback ? { fallback } : {}), cwd: String(spec.cwd), log: String(spec.log), port, settings: spec.settings as Record<string, unknown>,
+    ...(fallback ? { fallback } : {}), cwd: String(spec.cwd), log: String(spec.log), port, settings: spec.settings as Record<string, unknown>, rowKey,
   }
 }
 
