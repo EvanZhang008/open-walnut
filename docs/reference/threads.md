@@ -1220,8 +1220,10 @@ as they are, since a newer time only makes them stricter: his reaction must come
 write to read the card (`readAfter`, `hasThreadNews`), when the result is on it; a node's known mark
 covers the answers under his messages, never the summary (`knownThrough`); the Acknowledge rules
 (`ackHoldsResult`, `lineWordsSinceAck`) never meet such a card (an acknowledged one takes no line
-write); the overdue clock runs only on threads in the node's hands, never an answered one; the audit
-reads its words. A mark from before `resultAt` has no time, and reads as never seen.
+write); the overdue clock (`threadOverdue`) runs on threads in the node's hands or waiting on him, and
+on an answered card only while a joined message of his waits unanswered, a clock any line write moved
+before too; the status question's reminder shows the card's age by the line's time (it says when the
+node last spoke for it); the audit reads its words. A mark from before `resultAt` has no time, and reads as never seen.
 
 What his views make of the new write: the card stays answered and `hasThreadNews` stays true, since
 its summary is newer than any reaction of his and no Acknowledge covers it (a card he acknowledged
