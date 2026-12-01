@@ -83,7 +83,6 @@ describe('the leader switch is set up after a solo leader counted sends', () => 
     forgetLocalWitnesses()
     setUpLocalWitnesses(settings.witnesses)
     const again = await start()
-    await new Promise((r) => setTimeout(r, 50))
     expect(again.sendStatus(UNKNOWN)).toBe('unknown')
     expect(knownOpState(await again.beginSend('plugin-fetch', UNKNOWN).catch((e: unknown) => e))).toBe('unknown')
     const file = JSON.parse(fs.readFileSync(soloLedgerFile(home), 'utf8')) as { ops: Array<{ id: string; state: string }> }
