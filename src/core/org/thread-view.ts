@@ -64,7 +64,7 @@ export interface ViewMessage {
   /** When a merge brought it under a summary written before it came (threads-model.ts ThreadMessage.arrivedAt). */
   arrivedAt?: string;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery). */
-  delivery?: { state: string };
+  delivery?: { state: string; seen?: string };
 }
 
 /** What the view reads of a thread. */
@@ -682,9 +682,9 @@ export interface ThreadCounts {
   below?: number;
 }
 
-/** His reply on it has not reached the task that owns it yet (threads-model.ts deliveryOpen). */
+/** His reply on it has not reached the task that owns it yet, nor been read there whole (threads-model.ts replyUnread). */
 export function replyOnItsWay(t: ViewThread): boolean {
-  return t.messages.some((m) => m.delivery?.state === 'pending' || m.delivery?.state === 'claimed');
+  return t.messages.some((m) => (m.delivery?.state === 'pending' || m.delivery?.state === 'claimed') && !m.delivery?.seen);
 }
 
 /**

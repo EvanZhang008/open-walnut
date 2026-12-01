@@ -24,7 +24,7 @@ import type { SessionRecord, Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
 import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { deliveryOpen, movedAway, type OrgThread } from './threads-model.js';
+import { movedAway, replyUnread, type OrgThread } from './threads-model.js';
 import { listedAbove, sharedAnswers } from './thread-view.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
@@ -113,7 +113,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
   const byViewer = new Map<string, PoppedThread[]>();
   for (const owner of owners) {
     const file = await store.readThreads(owner.id);
-    if (!file.threads.some((t) => !t.closed && (t.state === 'needs' || t.messages.some(deliveryOpen)))) continue;
+    if (!file.threads.some((t) => !t.closed && (t.state === 'needs' || t.messages.some(replyUnread)))) continue;
     const read = await store.withTaskAsks(owner.id, file.threads, c.all as Task[], { carry: false });
     const shared = sharedAnswers(read);
     const listed = read.filter((t) => listedAbove(t, shared, now));

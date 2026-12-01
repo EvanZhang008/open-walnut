@@ -10,7 +10,7 @@ import {
   THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageOf, pageWords, receiptBase,
   threadRead, threadReceipt, threadRow, type Page, type ThreadLike,
 } from './org-answer-shapes.js'
-import { CONTENT_MAX_CHARS } from './answer.js'
+import { CONTENT_MAX_CHARS, type AnswerFit } from './answer.js'
 import type { OpCall } from './core.js'
 import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
@@ -221,6 +221,31 @@ defineOp({
   tags: { readonly: true, remote: 'allow' },
 })
 
+/**
+ * His replies on their way that the caller's thread_get answer shows whole (his words in it, not cut),
+ * told to the server so the owner's read of them counts (POST .../seen, core/org/thread-reply.ts
+ * repliesSeenByOwner): the answer is built here exactly as the executor builds it for this caller
+ * (agentAnswer, pure). A call of `message` on another one, a small `limit` or a cut body marks
+ * nothing of his words it did not show. Never fails the read.
+ */
+async function markShownReplies(taskId: string, thread: ThreadView, result: unknown, args: Record<string, unknown>, call: OpCall, fit: AnswerFit): Promise<void> {
+  type Msg = { id?: unknown; text?: unknown; delivery?: { state?: string; seen?: string } }
+  const messages = ((thread as { messages?: Msg[] }).messages ?? [])
+  const open = messages.filter((m) => (m.delivery?.state === 'pending' || m.delivery?.state === 'claimed') && !m.delivery.seen && typeof m.id === 'string')
+  if (!open.length) return
+  try {
+    const { getOp } = await import('./registry.js')
+    const { agentAnswer } = await import('./answer.js')
+    const op = getOp('thread_get')
+    if (!op) return
+    const shaped = objOf(agentAnswer(op, args, result, false, fit.surface))
+    const view = objOf(shaped.thread)
+    const shown = (Array.isArray(view.messages_shown) ? view.messages_shown : []) as Msg[]
+    const whole = open.filter((m) => shown.some((v) => v.id === m.id && typeof v.text === 'string' && v.text === m.text)).map((m) => String(m.id))
+    if (whole.length) await call('POST', `/tasks/${encodeURIComponent(taskId)}/threads/${encodeURIComponent(thread.id)}/seen`, { messages: whole })
+  } catch { /* a read whose mark failed is still a read: his row goes as his message anyway */ }
+}
+
 /** Thread_get's answer to an agent: the thread's head and its newest messages, cut (threadRead). */
 function threadGetAnswer(result: unknown, args: Record<string, unknown>, cap: number): unknown {
   const r = objOf(result)
@@ -283,7 +308,7 @@ defineOp({
     part: z.enum(['text', 'answer']).optional().describe('With message: only his words, or only the answer'),
     task: TASK_ARG,
   },
-  handler: async (args, call) => {
+  handler: async (args, call, caller) => {
     const id = await ownTask(args, call)
     const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
     const t = body.thread
@@ -293,12 +318,15 @@ defineOp({
     }
     // His messages after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
     const open = messagesAwaitingReply({ ...t, messages })
-    return withOutcome(
+    const result = withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).
       `${body.merged_from?.words ? `${body.merged_from.words}; that thread is read here. ` : ''}Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.`,
       'No further action is required.',
     )
+    // His replies on their way whose words this answer holds whole are his to act on now: marked seen.
+    if (caller?.kind === 'agent' && caller.answer) await markShownReplies(id, t, result, args, call, caller.answer)
+    return result
   },
   // Up to the ceiling so one whole message fits; a read of the newest messages fits itself to a page of the content cap.
   answer: { kind: 'content', max: THREAD_GET_MAX, whole: 'thread_get {"id":"<id>","message":"<tm-id>"}', shape: ({ result, args, max }) => threadGetAnswer(result, args, max) },

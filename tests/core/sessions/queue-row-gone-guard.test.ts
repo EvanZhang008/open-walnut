@@ -26,6 +26,7 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf-8')
 
 type Treats = 'asks-host' | 'same-id' | 'no-resend'
 const SITES: Record<string, { treats: Treats; how: string }> = {
+  'src/core/org/thread-reply.ts noteSeenOnRows': { treats: 'no-resend', how: 'not here: the note that the reply was read rides the next message instead; nothing is sent again' },
   'src/core/org/thread-reply.ts sweepOnce': { treats: 'asks-host', how: 'not here: placed by the delivery ledger (placeUnplaced); waits while the ledger says it waits on the host; a resend takes back every row on the host first' },
   'src/core/org/thread-reply-rows.ts takeBackRow': { treats: 'asks-host', how: 'not here: taken back on the host that runs the session (withdrawOnHost)' },
   'src/core/sessions/send-now.ts sendQueuedNow': { treats: 'asks-host', how: 'not here: the host sends its own row (sendNowOnHost), never a copy here' },

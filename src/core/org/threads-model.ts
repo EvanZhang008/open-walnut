@@ -205,6 +205,16 @@ export function deliveryOpen(m: Pick<ThreadMessage, 'delivery'>): boolean {
   return m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
 }
 
+/**
+ * His reply the owner has not read yet: on its way and not `seen` in a thread_get that showed his
+ * words whole. What a reader of "he waits on the task" asks (the reply_pending gate, a thread's
+ * close by quiet, its card's "Sent, not read yet"); the delivery itself still asks deliveryOpen, as
+ * a seen reply still goes as his message.
+ */
+export function replyUnread(m: Pick<ThreadMessage, 'delivery'>): boolean {
+  return deliveryOpen(m) && !m.delivery?.seen;
+}
+
 export interface ThreadAnswer {
   /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */
   text: string;
@@ -1550,7 +1560,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
-  if ((threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') && cur.messages.some((m) => deliveryOpen(m) && !m.delivery?.seen)) {
+  if ((threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') && cur.messages.some(replyUnread)) {
     throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it first with thread_get {"id":"${id}"} (it also comes as his message after this turn).`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);

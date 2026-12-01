@@ -107,7 +107,7 @@ export const carries = (d: ThreadDelivery | undefined, qm: string): boolean => r
 /** The reply back to pending, to be claimed again: the rows it went under stay named (`earlierRows`). */
 export function backToPending(d: ThreadDelivery, at: string): ThreadDelivery {
   const earlier = rowsOf(d).slice(-EARLIER_ROWS_MAX);
-  return { state: 'pending', at, ...(d.via ? { via: d.via } : {}), ...(d.by ? { by: d.by } : {}), ...(earlier.length ? { earlierRows: earlier } : {}) };
+  return { state: 'pending', at, ...(d.via ? { via: d.via } : {}), ...(d.by ? { by: d.by } : {}), ...(d.seen ? { seen: d.seen } : {}), ...(earlier.length ? { earlierRows: earlier } : {}) };
 }
 
 /** The ledger's days a claim made at `sinceIso` can span (today included), within its keep. Pure. */

@@ -115,10 +115,13 @@ describe('a queued line leaves its queue unsent only for a reason that keeps a p
     expect(seen).not.toMatch(/state: 'delivered'|recordDelivery/)
     // Only the rows NEWER than the one that went are taken back: his words went under that one.
     expect(bodyOf(reply, 'async function settleByRow(')).toContain('rows.slice(rows.indexOf(qm) + 1)')
-    // A list read marks nothing (it shows a line of each thread); one thread read whole marks it seen.
+    // No read route marks anything: only the replies a thread_get answer showed whole are named, by the
+    // op that built that answer (POST .../seen).
     const route = read('src/web/routes/org-threads-v1.ts')
-    const list = route.slice(route.indexOf("orgThreadsV1Router.get('/tasks/:id/threads',"), route.indexOf("orgThreadsV1Router.get('/tasks/:id/threads/:thread',"))
-    expect(list).not.toMatch(/ownerSees\(|repliesSeenByOwner\(/)
-    expect(route.slice(route.indexOf("orgThreadsV1Router.get('/tasks/:id/threads/:thread',"))).toMatch(/await ownerSees\(req, task\.id, id\)/)
+    const reads = route.split(/(?=orgThreadsV1Router\.(?:get|post|patch|put|delete)\()/).filter((r) => r.startsWith('orgThreadsV1Router.get('))
+    expect(reads.length).toBeGreaterThan(1)
+    for (const r of reads) expect(r).not.toMatch(/repliesSeenByOwner\(/)
+    expect(route).toMatch(/orgThreadsV1Router\.post\('\/tasks\/:id\/threads\/:thread\/seen'[\s\S]*?repliesSeenByOwner\(task\.id, id, messages\)/)
+    expect(read('src/ops/org-threads.ts')).toMatch(/await markShownReplies\(id, t, result, args, call, caller\.answer\)/)
   })
 })

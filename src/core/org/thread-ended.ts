@@ -21,7 +21,7 @@
  * they hold something for him or are the node's move. Pure, but for closeEndedThreads.
  */
 import type { Task } from '../types.js';
-import { deliveryOpen, isPlainReaction, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { changedForHimAt, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
@@ -81,7 +81,7 @@ export function heldWhy(t: OrgThread, now: number = Date.now(), except?: keyof t
   if (!skip.has('watch') && (watchedNow(t) || snoozedNow(t, now))) return 'watch';
   if (!skip.has('acknowledged') && inAcknowledged(t)) return 'acknowledged';
   for (const kind of Object.keys(HOLDS) as Array<keyof typeof HOLDS>) if (!skip.has(kind) && HOLDS[kind](t)) return kind;
-  if (!skip.has('delivery') && t.messages.some(deliveryOpen)) return 'delivery';
+  if (!skip.has('delivery') && t.messages.some(replyUnread)) return 'delivery';
   return !skip.has('word') && hisWordOpen(t) ? 'word' : null;
 }
 

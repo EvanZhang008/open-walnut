@@ -921,9 +921,10 @@ function handOnBrief(queue: QueuedMessage[], from: QueuedMessage, fromAt: number
 }
 
 /**
- * Frozen rows' words as they go out after a stale instruction notice left them (sessions/stale-notice.ts),
- * so the queue holds what the CLI is given: a delivery records nothing of a notice it never sent, and
- * no other row waits behind one in flight. Only a row that still holds the words it was frozen with.
+ * Rows' words rewritten by Walnut, never by the person: a stale instruction notice dropped as they go
+ * out (sessions/stale-notice.ts), so the queue holds what the CLI is given, or a note that the task
+ * already read his reply whole (org/thread-reply.ts repliesSeenByOwner). Only a row that still holds
+ * the words it was read with.
  */
 export async function rewriteFrozenRows(sessionId: string, rows: ReadonlyArray<{ id: string; from: string; to: string }>): Promise<void> {
   if (!rows.length) return;

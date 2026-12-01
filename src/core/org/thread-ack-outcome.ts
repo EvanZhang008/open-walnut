@@ -20,7 +20,7 @@
  * a guess. A task COMPLETE, or one whose status says its result is in
  * (read, done) or that waits only for his review (NEED_ACTION), holds nothing. Pure.
  */
-import { deliveryOpen, type OrgThread } from './threads-model.js';
+import { replyUnread, type OrgThread } from './threads-model.js';
 import { liveLetter } from './letter-thread-model.js';
 import { deliverableLine } from '../task-deliverable.js';
 import { storedUserState, type UserStatus } from '../user-status.js';
@@ -117,7 +117,7 @@ export function ackOutcome(t: OrgThread, tasks: ReadonlyMap<string, AckTask>): A
       ...(stands === 'waiting' && us?.until ? { until: us.until } : {}),
     });
   }
-  const replies = t.messages.some(deliveryOpen);
+  const replies = t.messages.some(replyUnread);
   const letter = liveLetter(t);
   const working = held.some((x) => x.stands === 'working');
   if (!working && !held.length && !replies && !letter) return { outcome: 'closed', waits: null };

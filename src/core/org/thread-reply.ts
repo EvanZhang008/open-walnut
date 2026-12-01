@@ -10,11 +10,12 @@
  *
  *   pending ──wake──▶ claimed (in the owner's queue, after its running turn) ──read──▶ delivered
  *      │                                                                     └─▶ the leaders' line, once
- *      └─ the thread closed before it went ──▶ dropped
+ *      └─ an agent's reply whose thread closed before it went ──▶ dropped
  *
  * One wake per owner: a burst of replies to one task's cards gathers for GATHER_MS and goes as one
- * message. At the wake the owner's threads are read again under the lock, so a reply whose
- * thread settled meanwhile is dropped, not sent. With no session (or the task closed) the replies
+ * message. At the wake the owner's threads are read again under the lock: an agent's reply whose
+ * thread settled meanwhile is dropped; his own still goes (2026-12-01 review: a task that closed
+ * the thread after a read must never lose words he wrote). With no session (or the task closed) the replies
  * stay pending and go when a session of the task starts (SESSION_STARTED) or at the sweep.
  */
 import crypto from 'node:crypto';
@@ -120,7 +121,9 @@ async function deliverPending(owner: string): Promise<void> {
   let human: boolean | undefined;
   const claimed = await store.updateReplyDeliveries(owner, (t, m) => {
     if (m.delivery!.state !== 'pending') return undefined;
-    if (t.closed) return { ...m.delivery!, state: 'dropped', at };
+    // His own reply goes even when the thread closed meanwhile (the task or he settled it before it
+    // went): his words reach the task, which reads them against the closed thread. An agent's goes no more.
+    if (t.closed && !humanOf(m)) return { ...m.delivery!, state: 'dropped', at };
     human ??= humanOf(m);
     if (humanOf(m) !== human) return undefined;
     return { ...m.delivery!, state: 'claimed', at, queued: qm };
@@ -222,10 +225,11 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
 }
 
 /**
- * The task that owns this thread read it whole (thread_get): his replies on it still on its way are
- * marked `seen`, so its thread_update is no longer refused with reply_pending (2026-11-20: a reply
- * held behind a stuck queue row stayed "on its way" after the task had read it, and every
- * thread_update was refused while its stop hook asked for that very update).
+ * The task that owns this thread read his replies `messageIds` whole (its thread_get answer held
+ * their words, ops/org-threads.ts): those still on their way are marked `seen`, so its
+ * thread_update is no longer refused with reply_pending (2026-11-20: a reply held behind a stuck
+ * queue row stayed "on its way" after the task had read it, and every thread_update was refused
+ * while its stop hook asked for that very update), and no reader counts them unread (replyUnread).
  *
  * A read never takes his words out of the queue: the row still goes as his own message after the
  * running turn, and stays the thread's unread mark (reply-card.ts queuedThreads) until it does.
@@ -233,15 +237,41 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
  * withdrew its row; the session never saw "re-cut the video ending", a status line rewrote that
  * thread's summary as if it had answered him, and the miss surfaced 9.5 hours later. Reading his
  * words twice costs a line; never reading them costs his request (tests/core/org/person-row-takeback-guard.test.ts).
+ * So the row says it was read (hints/thread-seen-note.ts): written into it while it waits here, or
+ * riding the task's next message when the host that runs the session holds it.
  */
-export async function repliesSeenByOwner(owner: string, threadIds: readonly string[]): Promise<number> {
+export async function repliesSeenByOwner(owner: string, threadId: string, messageIds: readonly string[]): Promise<number> {
   const store = await import('./threads-store.js');
-  const ids = new Set(threadIds);
-  if (!(await store.readThreads(owner)).threads.some((t) => ids.has(t.id) && t.messages.some((m) => deliveryOpen(m) && !m.delivery?.seen))) return 0;
+  const ids = new Set(messageIds);
+  const unseen = (t: OrgThread, m: ThreadMessage) => t.id === threadId && ids.has(m.id) && deliveryOpen(m) && !m.delivery?.seen;
+  if (!(await store.readThreads(owner)).threads.some((t) => t.messages.some((m) => unseen(t, m)))) return 0;
   const at = new Date().toISOString();
-  const seen = await store.updateReplyDeliveries(owner, (t, m) => (ids.has(t.id) && deliveryOpen(m) && !m.delivery?.seen ? { ...m.delivery!, seen: at } : undefined));
+  const seen = await store.updateReplyDeliveries(owner, (t, m) => (unseen(t, m) ? { ...m.delivery!, seen: at } : undefined));
   log.task.info('org thread replies seen by their owner in its thread; each still goes as his message', { owner, messages: seen.map((r) => r.message.id), rows: seen.map((r) => r.message.delivery?.queued).filter(Boolean) });
+  await noteSeenOnRows(owner, seen).catch((err: unknown) => log.task.warn('org thread replies: seen note not written', { owner, error: err instanceof Error ? err.message : String(err) }));
   return seen.length;
+}
+
+/** Each row carrying a reply just seen says so: in its text while it waits here, else riding the next message. */
+async function noteSeenOnRows(owner: string, seen: ReadonlyArray<{ thread: OrgThread; message: ThreadMessage }>): Promise<void> {
+  const { withThreadSeenNote, threadSeenText } = await import('../hints/thread-seen-note.js');
+  const byRow = new Map<string, Array<{ threadId: string; seenAt: string; messageId: string }>>();
+  for (const s of seen) {
+    const qm = s.message.delivery?.queued;
+    if (qm) byRow.set(qm, [...(byRow.get(qm) ?? []), { threadId: s.thread.id, seenAt: s.message.delivery!.seen!, messageId: s.message.id }]);
+  }
+  if (!byRow.size) return;
+  const { findQueuedMessage, rewriteFrozenRows } = await import('../session-message-queue.js');
+  const sid = (await sessionOf(owner).catch(() => null))?.claudeSessionId;
+  for (const [qm, items] of byRow) {
+    const row = await findQueuedMessage(qm);
+    // In its CLI's hands already: the turn that read it took the row too.
+    if (row?.status === 'processing') continue;
+    if (row) { await rewriteFrozenRows(row.sessionId, [{ id: qm, from: row.message, to: withThreadSeenNote(row.message, items) }]); continue; }
+    if (!sid) continue;
+    const { rideLine } = await import('../sessions/status-riding.js');
+    for (const it of items) rideLine(sid, `thread-seen:${it.messageId}`, `- His reply in thread ${it.threadId} goes to you as his message: ${threadSeenText([it])}`);
+  }
 }
 
 /** Replies settled whose row the host could not be asked to take back: asked again. */
