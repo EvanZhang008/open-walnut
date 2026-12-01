@@ -44,16 +44,22 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 describe('joined letters: every letter writer is decided', () => {
   it('every file writing through the store is listed with how it reads a joined letter', () => {
-    const found = sources('src').filter((f) => /(?<![\w.])sendLetter(Once)?\s*\(|\bstore\.sendLetter(Once)?\s*\(/.test(read(f)));
+    // Any spelling of a call: a named import, `store.sendLetterOnce(`, `(await import(...)).sendLetter(`.
+    const found = sources('src').filter((f) => /(?<!\w)sendLetter(Once)?\s*\(/.test(read(f).replace(/function\s+sendLetter(Once)?\s*\(/g, '')) || f === 'src/core/human-inbox/store.ts');
     expect(found.filter((f) => !(f in WRITERS)),
       'A new letter writer: pass the store\'s `joined` on to its caller, or add it to WRITERS with why a joined letter is no misreading there').toEqual([]);
     expect(found).toContain('src/core/plugins/plugin-letters.ts');
   });
 
   it('a writer listed as reading joined does pass it on', () => {
+    // Read in code, not a comment: the store's `joined` taken out of its answer.
     for (const [f, how] of Object.entries(WRITERS)) {
-      if (how === 'reads joined') expect(read(f), `${f} is listed as reading joined`).toMatch(/\bjoined\b/);
+      if (how === 'reads joined') expect(read(f).replace(/\/\/.*$/gm, ''), `${f} is listed as reading joined`).toMatch(/\bout\.joined\b|\{[^}]*\bjoined\b[^}]*\}\s*=\s*await\s+sendLetterOnce/);
     }
+    // Every caller of the guarded send passes its answer through sentAnswer, or reads `joined` itself.
+    const guarded = sources('src').filter((f) => f !== 'src/core/human-inbox/letter-ops.ts' && /\bsendLetterAsCaller(Once)?\s*\(/.test(read(f)));
+    expect(guarded.length).toBeGreaterThan(0);
+    for (const f of guarded) expect(read(f), `${f} sends a caller's letter: answer with sentAnswer, or read out.joined`).toMatch(/\bsentAnswer\s*\(|\bout\.joined\b/);
     // The send's answer and the op's words both say it (letter-ops.ts sentAnswer, ops/human-inbox.ts).
     expect(read('src/core/human-inbox/letter-ops.ts')).toMatch(/outcome: 'joined'/);
     expect(read('src/ops/human-inbox.ts')).toMatch(/joinedLetter/);

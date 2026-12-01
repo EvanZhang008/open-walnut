@@ -28,11 +28,13 @@ describe('joined-letter', () => {
 
   it('another sender\'s letter is said to be none of the caller\'s', () => {
     const j = joinedLetterOf({ id: 'lt-x', sender: task('owner') }, task('later'), false);
-    expect(j).toEqual({ id: 'lt-x', why: 'same_sign_in', yours: false, sentBy: 'task owner "Task owner"', sentByTaskId: 'owner', turnAdded: false });
+    expect(j).toEqual({ id: 'lt-x', why: 'same_sign_in', yours: false, sentBy: 'task owner "Task owner"', sentByTaskId: 'owner', turnAdded: false, answerHere: false });
     const words = joinedInstruction(j);
     expect(words).toContain('none of yours');
     expect(words).toContain('do not treat lt-x as one you sent');
-    expect(words).toContain('nothing was added');
+    expect(words).toContain('nothing new was added');
+    // Never a promise it cannot keep: a quiet send or no device notifies nobody.
+    expect(words).not.toMatch(/notified/);
     expect(words).toContain('ask task owner');
     expect(words).not.toMatch(/continue the thread/);
   });
@@ -41,5 +43,13 @@ describe('joined-letter', () => {
     const words = joinedInstruction(joinedLetterOf({ id: 'lt-y', sender: task('a') }, task('a'), true));
     expect(words).toContain('your own letter lt-y');
     expect(words).toContain('added to it as a new turn');
+    expect(words).toContain('arrives in this session');
+  });
+
+  it('a letter from an earlier session of the same task is the task\'s, but its answer goes to that session', () => {
+    const j = joinedLetterOf({ id: 'lt-z', sender: task('a', 's1') }, task('a', 's2'), false);
+    expect(j).toMatchObject({ yours: true, answerHere: false });
+    expect(joinedInstruction(j)).toContain('goes to that session, not to this one');
+    expect(joinedInstruction(j)).not.toContain('arrives in this session');
   });
 });

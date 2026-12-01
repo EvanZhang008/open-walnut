@@ -56,6 +56,7 @@ function joinedOf(body: unknown): JoinedLetter | undefined {
   return {
     id: j.id, why: 'same_sign_in', yours: j.yours === true, sentBy: String(j.sentBy ?? 'another sender'),
     ...(typeof j.sentByTaskId === 'string' ? { sentByTaskId: j.sentByTaskId } : {}), turnAdded: j.turnAdded === true,
+    answerHere: j.answerHere === true,
   }
 }
 

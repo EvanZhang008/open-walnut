@@ -145,6 +145,9 @@ export function createPluginLetters(o: PluginLettersOptions) {
         sender: { sessionId: 'external', host: 'local', pluginId, pluginName: o.pluginName },
       })
       // A sign-in ask may join an open letter, maybe another sender's (human-inbox/joined-letter.ts).
+      // `letterId` stays that letter's for plugins written before `joined`: such a plugin's onAnswered
+      // never fires for another sender's letter, so it is said here as well.
+      if (joined && !joined.yours) o.logger.warn(`letter joined ${joined.id}, an open sign-in letter sent by ${joined.sentBy}: not this plugin's letter, its answer goes to that sender`)
       return { letterId: letter.id, outcome: 'letter', ...(joined ? { joined: { letterId: joined.id, yours: joined.yours, sentBy: joined.sentBy, turnAdded: joined.turnAdded } } : {}) }
     },
     async reply(letterId: string, input: { markdown?: string; html?: string; text?: string; items?: import('../../../packages/plugin-api/src/inbox-items.js').InboxLetterItem[] }): Promise<void> {

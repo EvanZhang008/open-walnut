@@ -71,6 +71,8 @@ export async function applyLetter(ctx: V2Context, record: V2Record): Promise<voi
   log.notif.info('offline handover: a letter written while away is in the inbox', {
     host: ctx.hostKey, seq: record.seq, opId: record.opId, letterId: out.letter.id, givenId: letterId,
     sessionId: sid, duplicate: out.duplicate,
+    // Joined an open sign-in letter, maybe another sender's (human-inbox/joined-letter.ts).
+    ...(out.joined ? { joinedYours: out.joined.yours, turnAdded: out.joined.turnAdded } : {}),
   });
   if (out.duplicate) ctx.result.skipped++; else ctx.result.replayed++;
 }

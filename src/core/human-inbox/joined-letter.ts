@@ -26,6 +26,12 @@ export interface JoinedLetter {
   sentByTaskId?: string;
   /** These words were added to it as a new turn; false: it already asks this, nothing was added. */
   turnAdded: boolean;
+  /**
+   * The user's answer reaches this caller's session: the letter's sender session is the caller's
+   * (deliverLetterToOrigin answers `letter.sender.sessionId` only). A task's letter from an earlier
+   * session of the same task is `yours` without it.
+   */
+  answerHere: boolean;
 }
 
 /** Proven the same sender: the same task or session, or the same plugin. A caller with no identity never is. */
@@ -49,17 +55,19 @@ export function joinedLetterOf(kept: Pick<LetterRecord, 'id' | 'sender'>, caller
   return {
     id: kept.id, why: 'same_sign_in', yours: sameSender(kept.sender, caller), sentBy: senderWords(kept.sender),
     ...(kept.sender.taskId ? { sentByTaskId: kept.sender.taskId } : {}), turnAdded,
+    answerHere: !!caller.sessionId && caller.sessionId !== 'external' && kept.sender.sessionId === caller.sessionId,
   };
 }
 
 /** What the caller of human_inbox_send reads when its letter joined another. */
 export function joinedInstruction(j: JoinedLetter): string {
   const added = j.turnAdded
-    ? 'Your words were added to it as a new turn and the user was notified. '
-    : 'It already asks this, so nothing was added and the user was not notified again. ';
+    ? 'Your words were added to it as a new turn, and it is unread for the user again. '
+    : 'It already asks this, so nothing new was added to it. ';
   if (j.yours) {
     return `No new letter: this machine's sign-in is asked in one letter, and that is your own letter ${j.id}. ${added}`
-      + 'If the user answers, the answer arrives in this session.';
+      + (j.answerHere ? 'If the user answers, the answer arrives in this session.'
+        : 'An earlier session of your task sent it, and the user\'s answer goes to that session, not to this one.');
   }
   return `No new letter, and none of yours: this machine's sign-in is already asked in letter ${j.id}, sent by ${j.sentBy}, `
     + `so your ask joined it. ${added}`

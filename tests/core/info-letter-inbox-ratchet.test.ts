@@ -151,7 +151,7 @@ describe('(b) every letter send site is decided for the info rule', () => {
 
   it('a plugin letter with no actions and no userAsked never reaches the store', () => {
     const plugin = code(fs.readFileSync(path.join(ROOT, 'src/core/plugins/plugin-letters.ts'), 'utf8'))
-    expect(plugin).toMatch(/!input\.actions\?\.length && input\.userAsked !== true[\s\S]*?sendInfoNotice\([\s\S]*?return[\s\S]*?sendLetter\(/)
+    expect(plugin).toMatch(/!input\.actions\?\.length && input\.userAsked !== true[\s\S]*?sendInfoNotice\([\s\S]*?return[\s\S]*?sendLetter(Once)?\(/)
   })
 })
 
