@@ -63,7 +63,7 @@ const NOT_SESSION: Record<string, string> = {
     mcp.call mcp.list mcp.result mcp.tools ports.list ports.stop vscode.ensure vscode.status
     taskdir.ensure taskdir.list taskdir.prune taskdir.pruneBuilds taskdir.pruneCaches taskdir.remove taskdir.sizes
     transfer.apply transfer.clear transfer.fetch transfer.pack transfer.reach transfer.realpath transfer.recent transfer.scan
-    host.load host.endpoint workspace.create workspace.detect workspace.job workspace.remove workspace.repos
+    host.load host.endpoint workspace.create workspace.detect workspace.job workspace.pruneBuilds workspace.remove workspace.repos
     workspace.runScript workspace.scriptsFile workspace.status usage.budget.get usage.budget.list usage.codexOutside
     usage.costState usage.scan usage.sessionCost turns.diff turns.guard turns.list turns.restore
     jobs.http jobs.logs jobs.status triggers.ack triggers.claim triggers.run triggers.state.seed triggers.state.snapshot

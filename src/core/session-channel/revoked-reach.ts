@@ -162,7 +162,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
     host.preflight host.vitals host.load host.endpoint hello ping list net.status net.identity net.probe
     hub.status server.status bridge.status vscode.status mcp.list mcp.result turns.list turns.diff
     transfer.pack transfer.reach transfer.realpath transfer.scan transfer.clear transfer.recent
-    workspace.detect workspace.job workspace.status workspace.repos workspace.remove
+    workspace.detect workspace.job workspace.status workspace.repos workspace.remove workspace.pruneBuilds
     workspace.scriptsFile replica.status triggers.state.snapshot jobs.status jobs.logs jobs.http
     sessions.describeExternal sessions.discoverExternal acpHostEngines acpModelCatalog
     invalidateModelCatalog secrets.list secrets.remove offline.drain offline.ack offline.blob
