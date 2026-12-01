@@ -1698,7 +1698,9 @@ async function homeSessions(x: Ctx): Promise<void> {
   x.times[`${label}: the turn the switch stop interrupted, on ${O.id}`] = resentB ? 'its line went out once more and ended' : 'its line did not go out again (a restart note rides the next message)'
   await sleep(3_000)
   const ranB = (await echoesWith(w, O, turn.sid, `released ${again.gate}`)).length
-  const ranA = (await echoesWith(w, L, turn.sid, `released ${again.gate}`)).length
+  // On the old machine by its own disk (the CLI's transcript under its HOME): its address answers as the new leader's
+  // console once that stands, with the new leader's answers.
+  const ranA = await transcriptHas(L, turn.sid, `released ${again.gate}`) ? 1 : 0
   c.add(`${label}: the turn the switch stop interrupted ran at most once after it, on ${O.id} only`, ranB <= 1 && ranA === 0, `${ranB} time(s) on ${O.id}, ${ranA} on ${L.id}`)
   for (const [sid, taskId, name, said] of [[idle.sid, tIdle, 'idle', 'ROUND home idle on A'], [turn.sid, tTurn, 'turn', 'ROUND home after rollback turn'], [cmd.sid, tCmd, 'cmd', 'please hold until']] as const) {
     const row = await waitFor(`the ${name} session on ${O.id}`, async () => {
