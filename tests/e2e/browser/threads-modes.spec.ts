@@ -167,6 +167,15 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const headBox = await panel.locator('.session-panel-header').first().boundingBox()
   expect((await cardOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1)
   await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
+  // Its folds open and close as in the Threads view (a new thread waits in In progress, opened for it).
+  const fold = view.getByTestId('org-threads-hidden')
+  if (await fold.count()) {
+    const was = (await fold.getAttribute('aria-expanded')) ?? 'false'
+    await fold.click()
+    await expect(fold).not.toHaveAttribute('aria-expanded', was)
+    await fold.click()
+    await expect(fold).toHaveAttribute('aria-expanded', was)
+  }
 
   // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" answers it ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,

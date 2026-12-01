@@ -19,6 +19,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
+import { useExperimental } from '@/hooks/useExperimental';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { askThreadFocus } from '@/components/org/thread-focus';
@@ -73,6 +74,10 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
 }) {
   const { tasks } = useTasksContext();
   const { send } = useSessionSend(sessionId);
+  // The same view as his Threads under On: a leader's is its Org rail tab, grouped by state once the
+  // Brief is off (OrgTaskRail byState), any other task's the pane beside its chat (SessionThreadsPane).
+  const briefOff = useExperimental('brief_off');
+  const byState = !!task.org_role && briefOff;
   const now = useMinuteNow(true);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -195,7 +200,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   }
   return (
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} />
+      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} />
     </div>
   );
 }
