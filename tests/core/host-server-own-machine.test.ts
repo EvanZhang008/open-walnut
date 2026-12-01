@@ -5,7 +5,7 @@
  * such a row: after a switch back, the config holds the row the other leader kept for this machine as its host,
  * often with the person's switch on (2026-11-30, the leader switch's old machine).
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createHostServerManager } from '../../src/core/host-server/manager.js'
 import { defaultFollowerBench, ON_BY_DEFAULT, TURNED_ON } from '../helpers/host-server-default-bench.js'
 import type { FakeHost } from '../helpers/host-server-fake-host.js'
@@ -94,6 +94,24 @@ describe('a host row on this server\'s own machine', () => {
       else expect(m.view('machine-a').phase, what).toBe('running')
       m.stop()
     }
+  })
+
+  it('a row read as this computer by its id alone is judged again once this computer\'s own daemon links', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps({ ownMachineId: async () => 'mid-a' }))
+    const h = hostOn('mid-a')
+    // Not known yet (this computer's own daemon not linked, as at a boot): the id decides.
+    let reaches: boolean | null = null
+    Object.assign(h, { daemonInstanceId: 'inst-2', reachesThisComputer: async () => reaches })
+    await m.connected(h)
+    expect(m.view('machine-a')).toMatchObject({ phase: 'not-eligible', gate: { reason: 'this-computer' } })
+    // Linked now, and it says that daemon is another process (a container that shares this HOME).
+    reaches = false
+    const local = hostOn('mid-a', '__local__')
+    await m.connected(local)
+    await vi.waitFor(() => expect(m.view('machine-a').phase).toBe('running'))
+    expect(h.specs.length).toBe(1)
+    m.stop()
   })
 
   it('a switch never carries the old id seed (local/machine-id is this machine\'s, never copied by a standby)', async () => {

@@ -574,6 +574,8 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   const sameIdOtherDaemon = new Set<string>()
+  /** Rows read as this computer by their machine id alone (the daemon's word not known yet): looked at again once __local__ links. */
+  const thisComputerById = new Set<string>()
   /**
    * The row is this computer: its daemon is this server's own (`__local__`, or reachesThisComputer: the daemon's word,
    * one process). Only when that cannot be told (this computer's own daemon not linked yet, a link or a daemon that names
@@ -590,6 +592,8 @@ export function createHostServerManager(deps: ManagerDeps) {
       sameIdOtherDaemon.add(host.hostKey)
       log.session.warn('host server: a host names this machine\'s id but its daemon is another process; it is read as another machine', { host: host.hostKey, machineId: host.helloMachineId })
     }
+    if (reaches === null && sameId) thisComputerById.add(host.hostKey)
+    else thisComputerById.delete(host.hostKey)
     return reaches === false ? false : sameId
   }
 
@@ -1227,6 +1231,10 @@ export function createHostServerManager(deps: ManagerDeps) {
       const kept = resumeView.get(host.hostKey)
       resumeView.delete(host.hostKey)
       if (kept && running.has(host.hostKey)) set(host.hostKey, kept)
+      // This computer's own daemon linked: the rows read as this computer by their id alone are judged by its word now.
+      if (host.hostKey === '__local__') {
+        for (const key of [...thisComputerById]) { thisComputerById.delete(key); void reconcile(key).catch(() => {}) }
+      }
       return reconcile(host.hostKey)
     },
     disconnected(hostKey: string): void {

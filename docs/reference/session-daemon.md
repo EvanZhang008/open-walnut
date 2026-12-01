@@ -186,7 +186,8 @@ tries again by itself, later and later, and goes to Walnut Health.
   such a row: after a switch back, the row the other leader kept for this machine as its host), and its switch
   turned off takes down only a follower of this Walnut there, never this machine's own one service. This computer
   is the daemon's own word first (`__local__`, or the same daemon process); only when that cannot be told (this
-  computer's own daemon not linked yet, a daemon that names no process) does the hello's machine id decide. A daemon
+  computer's own daemon not linked yet, a daemon that names no process) does the hello's machine id decide, and a
+  row so judged is judged again once this computer's own daemon links (`manager.ts connected`). A daemon
   that says it is another process is another machine even when it names this machine's id (a container sharing this
   HOME, a disk image that carried `~/.local/state`): logged once (`manager.ts onThisMachine`).
 - **Nothing happens on a host that is not connected**: its follower starts on the connect the host gets
