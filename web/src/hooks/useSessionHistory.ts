@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useCommittedRef } from './useCommittedRef';
-import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_TAIL_LIMIT } from '@/api/sessions';
+import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_LOADING_JOIN_BUDGET_MS, HISTORY_LOADING_JOIN_GAP_MS, HISTORY_TAIL_LIMIT } from '@/api/sessions';
 import { perf } from '@/utils/perf-logger';
 import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurrentRecorder, sessionOpenStageRecorder } from '@/utils/session-open-latency';
 import { takeSessionOpenHistory } from '@/api/session-open-prime';
@@ -26,12 +26,10 @@ const IDB_FIRST_SCREEN_GRACE_MS = 150;
 /** IndexedDB that has not answered by then is given up on: the network decides. */
 const IDB_GIVE_UP_MS = 3_000;
 
-/** Still-loading answers joined in a row before the answer counts as stale (each is bounded at ~60s server-side). */
-const MAX_LOADING_JOINS = 12;
 
 /**
  * A full fetch that rides out "still loading". The server answers a read that
- * is still arriving at its 60s bound with `loading` and keeps reading; asking
+ * is still arriving at its request ceiling (a few seconds) with `loading` and keeps reading; asking
  * again at once joins that read, so the content arrives the moment it is in
  * (2026-10-02: the first answer at 60s blanked the view with "No conversation
  * history found" under a "live connection unavailable" banner, and the 10s
@@ -43,10 +41,15 @@ async function fetchJoiningLoad(
   onLoading: (from: string, partial: SessionHistoryResult) => void,
   isCancelled: () => boolean,
 ): Promise<SessionHistoryResult> {
-  for (let joins = 0; ; joins++) {
-    const result = await fetchSessionHistory(sessionId, opts);
-    if (!result.loading || isCancelled() || joins >= MAX_LOADING_JOINS) return result;
+  const startedAt = Date.now();
+  for (;;) {
+    const askedAt = Date.now();
+    const result = await fetchSessionHistory(sessionId, { ...opts, joinLoading: false });
+    if (!result.loading || isCancelled() || Date.now() - startedAt >= HISTORY_LOADING_JOIN_BUDGET_MS) return result;
     onLoading(result.loading.from, result);
+    const gap = HISTORY_LOADING_JOIN_GAP_MS - (Date.now() - askedAt);
+    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
+    if (isCancelled()) return result;
   }
 }
 

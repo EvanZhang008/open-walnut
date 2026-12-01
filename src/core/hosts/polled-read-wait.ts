@@ -10,3 +10,17 @@
  * holds every polled host read to it.
  */
 export const POLLED_HOST_READ_MS = 4_500
+
+/**
+ * A request's own ceiling on its host reads (remote-read-bound.ts `answerByMs`), counted from when the
+ * request arrived: what is left of POLLED_HOST_READ_MS. Past it the read answers "still loading" and goes
+ * on; the page keeps what it shows and asks again, joining the read (a shared one keeps its result).
+ *
+ * 2026-12-01: GET /api/sessions/:id/history held its requests 5 to 20 s on clouddev reads right after the
+ * link came back, the Mac woke or restarted, or the host's daemon restarted (15 slow reads in a day, 10 in
+ * the hour of 17:42Z), while the same reads took 0.3 s once warm: its reads were bounded by progress
+ * alone, which lets a read that keeps arriving hold its request for a minute.
+ */
+export function requestReadWait(requestAt: number): { answerByMs: number } {
+  return { answerByMs: Math.max(0, requestAt + POLLED_HOST_READ_MS - Date.now()) }
+}

@@ -243,6 +243,31 @@ test('a failed page keeps the button and a retry pages normally', async ({ page,
   await page.unroute(HISTORY);
 });
 
+// 2026-12-01: an older page on a slow host held its request 5 to 12 s. The server now answers a page still
+// arriving with `loading` by its request ceiling (loadingOk=1) and the page asks again, joining the read.
+test('an older page still arriving: the click asks again until the page is in, with no error', async ({ page, baseURL }) => {
+  const panel = await openWhale(page, baseURL!);
+  const btn = await loadEarlierBtn(panel);
+  const asks: string[] = [];
+  await page.route(HISTORY, async (route) => {
+    const url = route.request().url();
+    if (!url.includes('before=')) return route.fallback();
+    asks.push(url);
+    if (asks.length <= 2) {
+      await new Promise((r) => setTimeout(r, 300));
+      return route.fulfill({ json: { messages: [], reachedStart: false, loading: { from: 'Dev box' } } });
+    }
+    await route.fallback();
+  });
+  const firstBefore = Number((await markers(panel))[0].split(':')[1]);
+  await btn.click();
+  await expect.poll(async () => Number((await markers(panel))[0].split(':')[1]), { timeout: 30_000 }).toBeLessThan(firstBefore);
+  expect(asks.length).toBe(3);
+  expect(asks.every((u) => new URL(u).searchParams.get('loadingOk') === '1')).toBe(true);
+  await expect(btn).toBeEnabled();
+  await page.unroute(HISTORY);
+});
+
 test('a transcript that cannot be paged says so instead of showing a dead button', async ({ page, baseURL }) => {
   const panel = await openWhale(page, baseURL!);
   const btn = await loadEarlierBtn(panel);

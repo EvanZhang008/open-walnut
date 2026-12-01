@@ -149,6 +149,18 @@ export interface BoundDeps {
   /** Connected and streaming: when the request answers anyway (the read goes on). */
   streamCapMs: number
   progressBytes: number
+  /**
+   * The request's own ceiling, for a read a page polls or waits on: this long after the request
+   * arrived it answers HostStillLoadingError, whatever the read is doing, and the read goes on (a
+   * shared read keeps its result for the next request, which joins it). Unset: the bounds above
+   * alone, which let a read that keeps arriving hold its request for up to a minute.
+   */
+  answerByMs: number
+  /** When answerByMs ends for this request (set once, by acrossHandover). */
+  answerByAt: number
+  /** Called the moment this request gives up on a read that goes on (before any await), so a shared
+   *  read that settles meanwhile still keeps its result for the next request. */
+  onCut: () => void
 }
 
 type Pool = typeof import('../../providers/daemon-connection.js')
@@ -313,7 +325,7 @@ export async function boundHostRead<T>(
   read: () => Promise<T>,
   deps: Partial<BoundDeps> = {},
 ): Promise<T> {
-  return acrossHandover(host, deps, () => boundHostReadIn(host, read, withTestBounds(deps), new ReadProgress(currentReadProgress())))
+  return acrossHandover(host, deps, (answerByAt) => boundHostReadIn(host, read, { ...withTestBounds(deps), answerByAt }, new ReadProgress(currentReadProgress())))
 }
 
 /**
@@ -322,22 +334,27 @@ export async function boundHostRead<T>(
  * once more when the swap took the link from under it. A swap that does not
  * finish within HOST_READ_HANDOVER_CAP_MS answers as before.
  */
-async function acrossHandover<T>(host: string | null | undefined, deps: Partial<BoundDeps>, run: () => Promise<T>): Promise<T> {
-  if (!isRemoteHost(host) || isSelfHost(host)) return run()
+async function acrossHandover<T>(host: string | null | undefined, deps: Partial<BoundDeps>, run: (answerByAt: number) => Promise<T>): Promise<T> {
+  if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity)
   const wait = deps.waitHandover ?? defaultWaitHandover
-  const cap = HOST_READ_HANDOVER_CAP_MS
   const startedAt = Date.now()
+  // The request's own ceiling counts from its arrival, the swap's wait included.
+  const answerByAt = deps.answerByMs !== undefined ? startedAt + deps.answerByMs : Infinity
+  const cap = Math.min(HOST_READ_HANDOVER_CAP_MS, answerByAt - startedAt)
   await wait(host, cap)
   try {
-    return await run()
+    return await run(answerByAt)
   } catch (err) {
     if (!(err instanceof HostReconnectingError) || err instanceof HostStillLoadingError) throw err
-    const left = cap - (Date.now() - startedAt)
+    const left = Math.min(cap - (Date.now() - startedAt), answerByAt - Date.now())
     if (left <= 0 || !(await wait(host, left))) throw err
     log.web.info('host read waited out a daemon swap and runs again', { host, waitedMs: Date.now() - startedAt })
-    return run()
+    return run(answerByAt)
   }
 }
+
+/** What is left of a request's own ceiling (Infinity: none). */
+const ceilingLeft = (deps: Partial<BoundDeps>): number => Math.max(0, (deps.answerByAt ?? Infinity) - Date.now())
 
 type Bounds = Pick<BoundDeps, 'capMs' | 'quietMs' | 'probeMs' | 'idleMs' | 'streamCapMs'>
 let testBounds: Partial<Bounds> | null = null
@@ -375,7 +392,7 @@ async function boundHostReadIn<T>(
   work.then(() => progress.close(), () => progress.close())
   try {
     if (before === 'connected') return await connectedRead(host, work, deps, label, wouldWait, progress, askAtOnce)
-    const first = await within(work, deps.capMs ?? HOST_READ_DIAL_CAP_MS)
+    const first = await within(work, Math.min(deps.capMs ?? HOST_READ_DIAL_CAP_MS, ceilingLeft(deps)))
     if (first.done) return first.value
     abandon(work)
     log.web.info('host read answered degraded: the host is still connecting', { host })
@@ -416,13 +433,26 @@ async function connectedRead<T>(
     lastProgressAt = Date.now()
     return true
   }
-  /** One probe, raced with the read. Silent: the degraded answer, said as what the pool did. */
+  /** The request's own ceiling passed: it answers "still loading", and the read goes on. */
+  const ceilingPassed = async (): Promise<HostStillLoadingError> => {
+    deps.onCut?.()
+    abandon(work)
+    const name = await label()
+    log.web.info('host read answered at its request ceiling: still arriving, the read goes on', { host, answerByMs: deps.answerByMs })
+    return new HostStillLoadingError(host, name)
+  }
+  /** One probe, raced with the read (and the request's ceiling). Silent: the degraded answer, said as what the pool did. */
   const askTheLink = async (): Promise<{ value: T } | null> => {
+    let ceilingTimer: ReturnType<typeof setTimeout> | undefined
+    // setTimeout fires at once past 2^31-1 ms: a ceiling that far off is none.
+    const left = ceilingLeft(deps) > 2 ** 31 - 1 ? Infinity : ceilingLeft(deps)
     const verdict = await Promise.race([
       work.then((value) => ({ value })),
       probe(host, deps.probeMs ?? HOST_LIVENESS_PROBE_MS).catch(() => true).then((alive) => ({ alive })),
-    ])
+      ...(Number.isFinite(left) ? [new Promise<{ late: true }>((resolve) => { ceilingTimer = setTimeout(() => resolve({ late: true }), left) })] : []),
+    ]).finally(() => clearTimeout(ceilingTimer))
     if ('value' in verdict) return verdict
+    if ('late' in verdict) throw await ceilingPassed()
     if (!verdict.alive) {
       abandon(work)
       // The cloud box's silent link is closed and re-dialled: that IS
@@ -443,8 +473,9 @@ async function connectedRead<T>(
     if (answered) return answered.value
   }
   for (;;) {
-    const step = await within(work, windowMs)
+    const step = await within(work, Math.min(windowMs, ceilingLeft(deps)))
     if (step.done) return step.value
+    if (ceilingLeft(deps) === 0) throw await ceilingPassed()
     if (!progressed()) {
       const answered = await askTheLink()
       if (answered) return answered.value
@@ -457,6 +488,7 @@ async function connectedRead<T>(
       throw new HostReconnectingError(host, name, `${name} did not answer in time`)
     }
     if (now - startedAt >= streamCapMs) {
+      deps.onCut?.()
       abandon(work)
       const name = await label()
       log.web.info('host read answered degraded: still arriving, the read goes on', { host, streamCapMs })
@@ -553,7 +585,7 @@ export function boundSharedHostRead<T>(
   deps: Partial<BoundDeps> = {},
 ): Promise<T> {
   if (!isRemoteHost(host) || isSelfHost(host)) return read()
-  return acrossHandover(host, deps, () => sharedHostRead(host, key, read, deps))
+  return acrossHandover(host, deps, (answerByAt) => sharedHostRead(host, key, read, { ...deps, answerByAt }))
 }
 
 function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, deps: Partial<BoundDeps>): Promise<T> {
@@ -569,7 +601,8 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     entry.start()
     return entry.work as Promise<T>
   }
-  return boundHostReadIn(host, join, withTestBounds(deps), entry.progress).then((value) => {
+  const onCut = (): void => { if (entry.started) entry.cut = true }
+  return boundHostReadIn(host, join, { ...withTestBounds(deps), onCut }, entry.progress).then((value) => {
     // A request got the result itself: nothing is left to hand over.
     entry.cut = false
     cutResults.delete(fullKey)

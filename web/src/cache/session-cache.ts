@@ -598,6 +598,8 @@ function registerGlobalListeners(): void {
             log.warn('session-cache', `bg delta inconsistent for ${sid.substring(0, 8)} — rebuilding (${plan.reason})`);
             fetchSessionHistory(sid, { tail: HISTORY_TAIL_LIMIT })
               .then((full) => {
+                // Still down (a stale answer, the kept copy or nothing): keep what the cache holds.
+                if (full.stale) return;
                 // A windowed tail must not drop the older pages the cache already holds.
                 const now = historyCache.get(sid) ?? cached;
                 const folded = foldFullPayload(now.messages, full, { acrossGap: true, gaps: now.gaps });

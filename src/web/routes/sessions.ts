@@ -915,6 +915,7 @@ import {
 import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
+import { requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 
@@ -982,17 +983,20 @@ async function reachDeltaAnchor(
   sessionId: string,
   record: SessionRecord,
   anchorMsgId: string,
+  ceiling: { answerByMs: number } | Record<string, never>,
 ): Promise<SessionHistoryMessage[] | null> {
   const started = Date.now()
   try {
     const { readHistoryReachingAnchor } = await import('../../core/history-anchor-reach.js')
-    const reached = await boundHostRead(record.host, () => readHistoryReachingAnchor(sessionId, record.cwd, record.host, anchorMsgId))
+    // Shared: a delta asked again for the same anchor joins this reach instead of starting over.
+    const reached = await boundSharedHostRead(record.host, `anchor-reach\u0000${sessionId}\u0000${anchorMsgId}`,
+      () => readHistoryReachingAnchor(sessionId, record.cwd, record.host, anchorMsgId), ceiling)
     log.web.info('history delta reached past the tail window for its anchor', {
       sessionId, anchorMsgId, found: !!reached, bytes: reached?.bytes, messages: reached?.messages.length, ms: Date.now() - started,
     })
     return reached?.messages ?? null
   } catch (err) {
-    log.web.warn('history delta anchor reach failed; rebuilding', {
+    log.web[hostReadFailureLevel(err)]('history delta anchor reach failed; rebuilding', {
       sessionId, anchorMsgId, error: err instanceof Error ? err.message : String(err),
     })
     return null
@@ -1500,6 +1504,11 @@ sessionsRouter.get('/:sessionId/permission-decisions', async (req: Request, res:
 // Local sessions: reads canonical JSONL (~1ms, same result as full path).
 // Remote sessions: returns empty (no local files exist for remote sessions).
 sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, next: NextFunction) => {
+  // A client that joins a read still arriving (`loadingOk=1`) has this route's bound host reads answer
+  // by POLLED_HOST_READ_MS after this (requestReadWait): it shows what it holds and asks again. An
+  // older bundle keeps the waits it handles.
+  const requestAt = Date.now()
+  const ceiling = (): { answerByMs: number } | Record<string, never> => req.query.loadingOk === '1' ? requestReadWait(requestAt) : {}
   try {
     const sessionId = req.params.sessionId as string
     const source = req.query.source as string | undefined
@@ -1722,11 +1731,15 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
         // The held first row's id: the page ends at its place in the file, not at its stamp.
         const beforeId = typeof req.query.beforeId === 'string' && req.query.beforeId ? req.query.beforeId : undefined
-        const page = await boundHostRead(record.host, () => readSessionHistoryBefore(
+        const readPage = () => readSessionHistoryBefore(
           sessionId, record.cwd, record.host, beforeRaw,
           turnCount > 0 ? { minMessages: 0, minText: turnCount, isText: isMainTurn, beforeId }
             : { minMessages: HISTORY_PAGE_MIN_MESSAGES, minText: HISTORY_PAGE_MIN_TEXT, isText: isProseRow, beforeId },
-        ))
+        )
+        // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again;
+        // the same page asked twice (a scroll and a click) is one read.
+        const pageKey = `history-before\u0000${sessionId}\u0000${beforeRaw}\u0000${beforeId ?? ''}\u0000${turnCount}`
+        const page = await boundSharedHostRead(record.host, pageKey, readPage, ceiling())
         if (!page) {
           res.json({ messages: [], reachedStart: false, unavailable: 'unreadable' })
           return
@@ -1754,6 +1767,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const { settledRows } = await import('../../core/history-parse.js')
         res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
       } catch (err) {
+        if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
+          res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
+          return
+        }
         if (err instanceof HostReconnectingError) { sendControlError(res, err); return }
         const msg = err instanceof Error ? err.message : String(err)
         log.web.warn('session history older page failed', { sessionId, host: record.host, before: beforeRaw, error: msg })
@@ -1839,8 +1856,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const history = fromRemote
         ? await fromRemote.L.withRemoteLoading(readKey, fromRemote.remote, readHistory)
         : req.query.since === undefined
-          ? await boundSharedHostRead(record?.host, readKey, readHistory)
-          : await boundHostRead(record?.host, readHistory)
+          ? await boundSharedHostRead(record?.host, readKey, readHistory, ceiling())
+          : await boundHostRead(record?.host, readHistory, ceiling())
       messages = history.messages
       historySourceAvailable = history.sourceAvailable
       historyWindowed = history.windowed
@@ -2114,7 +2131,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // sits past the parent prefix, and the rows after it are the same either way.
         if (resolved.kind === 'rebuild' && resolved.reason === 'anchor-missing' && historyWindowed
             && anchorMsgId && record) {
-          const reached = await reachDeltaAnchor(sessionId, record, anchorMsgId)
+          const reached = await reachDeltaAnchor(sessionId, record, anchorMsgId, ceiling())
           if (reached) {
             const again = resolveDeltaStart(reached, anchorReq, { windowed: true })
             if (again.kind === 'delta') {

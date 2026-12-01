@@ -1,0 +1,159 @@
+/**
+ * GET /api/sessions/:id/history on a remote session whose host answers but is slow (connected, alive,
+ * still working): each request answers by its ceiling (requestReadWait) and the read goes on; asking
+ * again gets the read's result once it is in, with no second read. 2026-12-01: these requests waited
+ * 5 to 20 s on clouddev just after its link came back.
+ *
+ *   full read     200 with the kept copy (or nothing) marked `stale` + `loading`; the next ask gets the rows
+ *   delta         503 `loading`: the client says loading and joins the full read
+ *   older page    200 `loading`, and the next ask gets the page
+ *
+ * Only for a client that joins `loading` (loadingOk=1, every bundle from 2026-12-01): an older one keeps its wait.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants())
+
+/** The ceiling, short here: what is left of 600 ms since the request arrived. */
+const CEILING_MS = 600
+vi.mock('../../../src/core/hosts/polled-read-wait.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/hosts/polled-read-wait.js')>()),
+  requestReadWait: (at: number) => ({ answerByMs: Math.max(0, at + CEILING_MS - Date.now()) }),
+}))
+
+// A connected host that answers pings: only the read itself is slow.
+vi.mock('../../../src/providers/daemon-connection.js', () => ({
+  daemonConnectWouldWait: () => 'connected',
+  probeDaemonLiveness: async () => true,
+  daemonHeardBytes: () => -1,
+  daemonLinkSilent: () => false,
+  daemonRoundTripMs: () => 0,
+  waitDaemonHandover: async () => false,
+}))
+
+const later = <T>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms))
+let readMs = 1_500
+let reads = 0
+let pageReads = 0
+const cacheBySid = new Map<string, unknown[]>()
+vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>()
+  return {
+    ...actual,
+    readSessionHistory: async () => { reads++; return later(readMs, [{ role: 'assistant', text: `fresh #${reads}` }]) },
+    getCachedSessionHistory: (sessionId: string) => cacheBySid.get(sessionId),
+  }
+})
+vi.mock('../../../src/core/session-history-pages.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/session-history-pages.js')>()),
+  readSessionHistoryBefore: async () => { pageReads++; return later(readMs, { messages: [{ role: 'assistant', text: `older #${pageReads}`, timestamp: '2026-12-01T10:00:00.000Z' }], reachedStart: false }) },
+}))
+
+import express from 'express'
+import request from 'supertest'
+import { sessionsRouter } from '../../../src/web/routes/sessions.js'
+import { errorHandler } from '../../../src/web/middleware/error-handler.js'
+import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
+
+function createApp() {
+  const app = express()
+  app.use(express.json())
+  app.use('/api/sessions', sessionsRouter)
+  app.use(errorHandler)
+  return app
+}
+
+async function timed(path: string): Promise<{ status: number; body: Record<string, unknown>; ms: number }> {
+  const t0 = Date.now()
+  const res = await request(createApp()).get(path)
+  return { status: res.status, body: res.body, ms: Date.now() - t0 }
+}
+
+beforeEach(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  resetSharedHostReadsForTest()
+  cacheBySid.clear()
+  readMs = 1_500
+  reads = 0
+  pageReads = 0
+  await createSessionRecord('sid-slow', 'task-slow', 'proj')
+  await updateSessionRecord('sid-slow', { host: 'clouddev' } as never)
+})
+
+afterEach(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+})
+
+describe('the history route answers a slow host by its request ceiling', () => {
+  it('a full read: the kept copy marked loading at the ceiling, then the fresh rows from the same read', async () => {
+    cacheBySid.set('sid-slow', [{ role: 'assistant', text: 'kept' }])
+    const first = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
+    expect((first.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['kept'])
+    expect(first.ms).toBeLessThan(CEILING_MS + 700)
+    await later(readMs, null)
+    const next = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(next.status).toBe(200)
+    expect(next.body.stale).toBeUndefined()
+    expect((next.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('fresh #1')
+    expect(reads).toBe(1)
+  })
+
+  it('a full read with nothing kept: an empty loading answer, never a wait', async () => {
+    const first = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ messages: [], stale: true, loading: { from: expect.any(String) } })
+    expect(first.ms).toBeLessThan(CEILING_MS + 700)
+  })
+
+  it('a delta: 503 loading at the ceiling, so the client joins the full read', async () => {
+    const res = await timed('/api/sessions/sid-slow/history?tail=400&since=3&staleOk=1&loadingOk=1')
+    expect(res.status).toBe(503)
+    expect(res.body).toMatchObject({ code: 'host_reconnecting', loading: { from: expect.any(String) } })
+    expect(res.ms).toBeLessThan(CEILING_MS + 700)
+  })
+
+  it('an older page asked with loadingOk: loading at the ceiling, then the page from the same read', async () => {
+    const q = '/api/sessions/sid-slow/history?before=2026-12-01T11%3A00%3A00.000Z&beforeId=m1&turns=20&loadingOk=1'
+    const first = await timed(q)
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ messages: [], reachedStart: false, loading: { from: expect.any(String) } })
+    expect(first.ms).toBeLessThan(CEILING_MS + 700)
+    await later(readMs, null)
+    const next = await timed(q)
+    expect(next.status).toBe(200)
+    expect(next.body.loading).toBeUndefined()
+    expect((next.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['older #1'])
+    expect(pageReads).toBe(1)
+  })
+
+  it('a full read from a bundle without loadingOk keeps the wait it handles', async () => {
+    readMs = 900
+    const res = await timed('/api/sessions/sid-slow/history?tail=400&turns=10')
+    expect(res.status).toBe(200)
+    expect(res.body.stale).toBeUndefined()
+    expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('fresh #1')
+    expect(res.ms).toBeGreaterThanOrEqual(850)
+  })
+
+  it('an older page from a bundle without loadingOk keeps the wait it handles', async () => {
+    readMs = 900
+    const res = await timed('/api/sessions/sid-slow/history?before=2026-12-01T11%3A00%3A00.000Z&turns=20')
+    expect(res.status).toBe(200)
+    expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['older #1'])
+    expect(res.ms).toBeGreaterThanOrEqual(850)
+  })
+
+  it('a read that answers within the ceiling is answered as before', async () => {
+    readMs = 50
+    const res = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(res.status).toBe(200)
+    expect(res.body.stale).toBeUndefined()
+    expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('fresh #1')
+  })
+})

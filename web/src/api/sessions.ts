@@ -323,7 +323,33 @@ export async function fetchSessionHistory(
     /** The person is waiting on this read (the first screen of the chat they opened): it takes
      *  the connection kept for such a read (api/client.ts INTERACTIVE_RESERVED). */
     interactive?: boolean;
+    /** False: hand back a still-loading answer (`loading`) as it is; the caller joins it itself
+     *  (useSessionHistory's fetchJoiningLoad, which shows the loading line meanwhile). */
+    joinLoading?: boolean;
   },
+): Promise<SessionHistoryResult> {
+  // A full read still arriving answers `loading` within a few seconds (the server's request
+  // ceiling, `loadingOk=1`) and goes on there: asking again joins it, so every caller gets the rows.
+  if (opts?.joinLoading === false || opts?.since !== undefined || opts?.source) return fetchSessionHistoryOnce(sessionId, opts);
+  const startedAt = Date.now();
+  for (;;) {
+    const askedAt = Date.now();
+    const result = await fetchSessionHistoryOnce(sessionId, opts);
+    if (!result.loading || opts?.signal?.aborted || Date.now() - startedAt >= HISTORY_LOADING_JOIN_BUDGET_MS) return result;
+    const gap = HISTORY_LOADING_JOIN_GAP_MS - (Date.now() - askedAt);
+    if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
+  }
+}
+
+/** How long still-loading answers are joined before the last one is handed back (stale). The server
+ *  answers each ask within a few seconds (a minute before 2026-12-01), so the bound is time, not a count. */
+export const HISTORY_LOADING_JOIN_BUDGET_MS = 10 * 60_000;
+/** A still-loading answer that came back faster than this waits out the rest before asking again. */
+export const HISTORY_LOADING_JOIN_GAP_MS = 1_000;
+
+async function fetchSessionHistoryOnce(
+  sessionId: string,
+  opts?: Parameters<typeof fetchSessionHistory>[1],
 ): Promise<SessionHistoryResult> {
   const params: Record<string, string> = {};
   if (opts?.source) {
@@ -348,6 +374,9 @@ export async function fetchSessionHistory(
     params.anchorTail = String(opts.anchorTail ?? 0);
   }
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
+  // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
+  // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
+  if (!opts?.source) params.loadingOk = '1';
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;
@@ -448,6 +477,9 @@ export interface SessionHistoryPage {
   forkBoundaryIndex?: number;
 }
 
+/** How long one older page may take, joins of a page still arriving included. */
+const OLDER_PAGE_TIMEOUT_MS = 90_000;
+
 /** One page of history older than `before` (ISO timestamp of the oldest row held),
  *  for a transcript past the full read's byte ceiling. User-initiated, so a slow
  *  remote read is allowed its time; the server bounds it to a few 4 MB windows.
@@ -459,10 +491,24 @@ export async function fetchSessionHistoryBefore(
   beforeId?: string,
   signal?: AbortSignal,
 ): Promise<SessionHistoryPage> {
-  const res = await apiGet<SessionHistoryPage>(
-    `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20' }, { signal, timeoutMs: 90_000 },
-  );
-  return { messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex };
+  // `loadingOk`: a page still arriving from its host answers `loading` within a few seconds and the
+  // read goes on there; asking again joins it, until the page's own 90 s are up.
+  const startedAt = Date.now();
+  for (;;) {
+    const askedAt = Date.now();
+    const res = await apiGet<SessionHistoryPage & { loading?: { from?: unknown } }>(
+      `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1' },
+      { signal, timeoutMs: Math.max(5_000, OLDER_PAGE_TIMEOUT_MS - (Date.now() - startedAt)) },
+    );
+    if (res.loading) {
+      // Still arriving when the page's time is up: a failed page (the reader may ask again), never an empty one.
+      if (signal?.aborted || Date.now() - startedAt >= OLDER_PAGE_TIMEOUT_MS) throw new Error('The older turns are still loading. Try again.');
+      const gap = 1_000 - (Date.now() - askedAt);
+      if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
+      continue;
+    }
+    return { messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex };
+  }
 }
 
 /** One row of the whole transcript holding a find query (GET /:id/find). */
