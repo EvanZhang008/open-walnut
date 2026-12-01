@@ -49,6 +49,7 @@ import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, los
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 import { callStarted, recoverAcrossSleep } from './lost-call-follow.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
+import { answerForShell } from '../lib/tool-answer-fit.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
 import {
   MCP_CLI_HELP, formatMcpServers, formatMcpToolHelp, formatMcpTools, isNotReadOnlyRefusal, parseMcpCliArgs,
@@ -1233,7 +1234,8 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     await writeStdout(formatOpHelp(opRow) + '\n')
   } else {
     // tools.call — the op result verbatim, pretty JSON (the same text the hub measures).
-    await writeStdout(cliAnswerText(resp.result))
+    // A picture is a file's path here, never text an agent cannot view (tool-answer-fit.ts).
+    await writeStdout(cliAnswerText(answerForShell(resp.result, { op: parsed.kind === 'tools.call' ? parsed.name : 'skill_read' })))
   }
   return 0
 }

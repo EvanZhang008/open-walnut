@@ -1,10 +1,18 @@
 import { z } from 'zod';
 import { defineOp } from './registry.js';
-import { ANSWER_CEILING_CHARS } from './answer.js';
+import { ANSWER_CEILING_CHARS, ANSWER_SURFACES, printedSize, type AnswerSurface } from './answer.js';
 import { withOutcome } from './outcome.js';
 import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js';
 import { noBrowserLine, noBrowserNext, type GoneBrowser } from '../core/browser-control/gone-words.js';
 import { framePageAnswer, framePageFields } from '../core/browser-control/page-frame.js';
+
+/** A whole picture answer's labels for an agent on `surface`: as many as leave half its harness's room for the rest. */
+function labelsThatFit(labels: unknown[], surface: AnswerSurface): { labels: unknown[]; labels_more?: number } {
+  const budget = Math.floor(ANSWER_SURFACES[surface].max / 2)
+  let n = labels.length
+  for (; n > 0 && printedSize(labels.slice(0, n), surface) > budget; n = Math.floor(n * 0.8)) { /* fewer until they fit */ }
+  return n === labels.length ? { labels } : { labels: labels.slice(0, n), labels_more: labels.length - n }
+}
 
 /**
  * The person's own browser, through the Walnut browser extension (routes/browser-v1.ts). One op
@@ -117,7 +125,7 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
     case 'form_values': return { outcome: `${body.count ?? 0} field(s)${tab}.`, next: 'fill_form {fields: [{ref or label, value}]} to fill several at once.' }
     case 'fill_form': return { outcome: `Filled ${(body.filled as unknown[] | undefined)?.length ?? 0} field(s)${tab}.`, next: 'form_values or snapshot to check, then send the form only if the person asked for that step.' }
     case 'screenshot': {
-      const labels = Array.isArray(body.labels) ? ` with ${body.labels.length} numbered element(s) (labels: number, ref, role, name)` : ''
+      const labels = Array.isArray(body.labels) ? ` with ${body.labels.length} numbered element(s) (labels: number, ref, role, name)${typeof body.labels_more === 'number' ? `, ${body.labels_more} more numbered but not listed here` : ''}` : ''
       return {
         outcome: body.image ? `Screenshot taken${labels}${body.cut ? ` (${String(body.note ?? 'cut')})` : ''}.` : `Screenshot taken${labels}${tab}; the image is not in this result.`,
         next: labels ? 'click_label {label} clicks a numbered element (or use its ref). In a shell, `walnut browser screenshot --annotate <file>` saves the picture.' : 'In a shell, `walnut browser screenshot <file>` saves it as a file to Read.',
@@ -274,7 +282,7 @@ defineOp({
     item: z.string().max(200).optional().describe('fill_login, fill_code: the login (its id, name or username) when the site has several'),
     purpose: z.string().max(200).optional().describe('fill_login, fill_code: why, in a few words the user reads on the approval'),
     expression: z.string().max(100_000).optional().describe('evaluate: JavaScript to run in the page (its value comes back as JSON)'),
-    inline: z.boolean().optional().describe('screenshot / zoom: put the image (a data URL) in the result; the shell command uses this'),
+    inline: z.boolean().optional().describe('screenshot / zoom: put the image in the result. A program gets it as a data URL; an agent gets it as an image (MCP) or as the path of a saved file (shell command)'),
     wait_ms: z.number().int().min(0).max(25_000).optional().describe('needs_ok: hold this long for the person\'s answer'),
     device: z.string().max(80).optional().describe('Which browser, when more than one is connected (browser_status names them)'),
     selector: z.string().max(500).optional().describe('text: the text of the first element it matches; upload: a CSS selector of the file field, for one a page hides (snapshot does not list it)'),
@@ -294,11 +302,17 @@ defineOp({
   bind: { method: 'POST', path: '/browser/act' },
   timeoutMs: 75_000,
   // Its answer is what the page showed (a snapshot, its text, a response body): content, up to the ceiling.
-  // An inline screenshot is an image the CLI saves to a file: cut, it is a broken file.
-  answer: { kind: 'content', max: ANSWER_CEILING_CHARS, whole_for: (args) => args.inline === true },
+  // An inline screenshot is an image the CLI saves to a file: cut, it is a broken file. Only a picture is
+  // answered whole: any other action with `inline` set is capped like every read. An agent never reads the
+  // data URL as text (tool-answer-fit.ts): its client swaps it for an image block or a saved file's path.
+  answer: { kind: 'content', max: ANSWER_CEILING_CHARS, whole_for: (args) => args.inline === true && (args.action === 'screenshot' || args.action === 'zoom') },
   mapResult: ({ body, args, answer, surface }) => {
     const b = { ...((body ?? {}) as Record<string, unknown>) }
     if ((args.action === 'screenshot' || args.action === 'zoom') && !args.inline) delete b.image
+    // A picture answered inline is answered whole (no cap cuts it), so its page-derived list is held here:
+    // an annotated screenshot names up to 150 elements, more than a shell's 10 KB keeps.
+    const to = surface ?? answer?.surface
+    if (to && args.inline === true && Array.isArray(b.labels)) Object.assign(b, labelsThatFit(b.labels, to))
     const { outcome, next } = outcomeOf(args, b)
     // What the page showed (and the outcome line that quotes it) reaches every caller framed (page-frame.ts):
     // one envelope for an agent, on any surface (MCP, `walnut tools call`), so the answer cap shortens the

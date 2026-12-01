@@ -23,7 +23,7 @@ import { groupOfOp, listedForRole, summarizeGroups, type ListingRole } from '../
 import { inGroup } from '../ops/op-help.js'
 import { LOCAL_ORIGIN } from '../lib/caller-origin.js'
 import { callIdFor, lostCallLines } from '../lib/op-call-id.js'
-import { fitToolAnswer } from '../lib/tool-answer-fit.js'
+import { toolAnswerContent } from '../lib/tool-answer-fit.js'
 import { noteSessionAnswered, noteSessionFailure } from '../providers/session-no-answer.js'
 
 export { resolveApiBase }
@@ -37,10 +37,10 @@ export { resolveApiBase }
 export const READ_TOOL_NAMES: readonly string[] = opNames({ readonly: true })
 export const WRITE_TOOL_NAMES: readonly string[] = opNames({ readonly: false })
 
-/** JSON text content — the one result shape every tool returns on success. */
+/** JSON text content (a picture the op answers with shows as an image block) — the one result shape every tool returns on success. */
 function ok(payload: unknown, op = 'tool'): CallToolResult {
   // Never more than an agent's tool result takes, whatever the op (tool-answer-fit.ts).
-  return { content: [{ type: 'text', text: fitToolAnswer(payload, { op }) }] }
+  return { content: toolAnswerContent(payload, { op }) }
 }
 
 /** MCP tool error (isError) carrying a human-readable message. */

@@ -74,7 +74,10 @@ describe('a tool answer never exceeds one tool result', () => {
       const direct = [...src.matchAll(/type: 'text', text: ([^}]+)\}/g)].map((m) => m[1].trim())
         .filter((t) => /result|payload/.test(t) && !t.startsWith('fitToolAnswer('))
       expect(direct, file).toEqual([])
-      expect(src, file).toContain('fitToolAnswer(')
+      // toolAnswerContent is the one helper that builds an answer's blocks; it runs fitToolAnswer on the text.
+      expect(src, file).toContain('toolAnswerContent(')
     }
+    const helper = fs.readFileSync(path.join(root, 'src/lib/tool-answer-fit.ts'), 'utf-8')
+    expect(helper).toMatch(/export function toolAnswerContent[\s\S]*fitToolAnswer\(taken\.result/)
   })
 })

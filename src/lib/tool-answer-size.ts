@@ -1,14 +1,15 @@
 /**
  * How big a Walnut tool's answer is where the agent reads it, measured the way each client
  * prints it: the MCP stdio server sends compact JSON (walnut-mcp-stdio.ts, fitToolAnswer), the
- * `walnut` CLI prints pretty JSON and a newline (wn-cli.ts, cliAnswerText). The server measures
+ * `walnut` CLI prints pretty JSON and a newline (wn-cli.ts, cliAnswerText); both print a picture the
+ * answer holds as a file's path, so it is measured so. The server measures
  * a gateway call's answer with the same text the client will print, so the number is the one
  * the agent's harness gets. The limits are where Claude Code stops passing an answer on and
  * saves it to a file instead (read off session records, 2026-11-21): about 25,000 characters
  * for an MCP tool, about 10 KB for a Bash command's output.
  */
 
-import { TOOL_ANSWER_MAX_CHARS } from './tool-answer-fit.js'
+import { TOOL_ANSWER_MAX_CHARS, answerWithImageNote } from './tool-answer-fit.js'
 
 /**
  * The client a program names when it reads an op's answer as data and prints only what it makes
@@ -43,7 +44,9 @@ const PRETTY_MEASURE_MAX = 200_000
  * cap never reaches the agent whole: the MCP server saves it to a file and sends a short note
  * (`spilled`), which no harness cuts.
  */
-export function answerSize(result: unknown, client: ToolClient): { size: number; overLimit: boolean; spilled?: true } {
+export function answerSize(answer: unknown, client: ToolClient): { size: number; overLimit: boolean; spilled?: true } {
+  // An agent client never prints a picture as text: it reads a file's path (tool-answer-fit.ts).
+  const result = client === 'mcp' || client === 'cli' ? answerWithImageNote(answer) : answer
   const compact = JSON.stringify(result) ?? 'null'
   if (client === 'mcp') {
     if (compact.length > TOOL_ANSWER_MAX_CHARS) return { size: compact.length, overLimit: false, spilled: true }

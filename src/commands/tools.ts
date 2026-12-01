@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 import type { GlobalOptions } from '../core/types.js'
+import { answerForShell } from '../lib/tool-answer-fit.js'
 import { noteSessionAnswered, noteSessionFailure } from '../providers/session-no-answer.js'
 import {
   fieldType,
@@ -369,7 +370,7 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
         // The record takes the daemon's way too: a session's call never goes over HTTP.
         await recordCardedCallViaDaemon(name, parsed, argForm, argPath, resp)
         if (resp.ok) {
-          console.log(JSON.stringify(resp.result, null, 2))
+          console.log(JSON.stringify(answerForShell(resp.result, { op: name }), null, 2))
           await noteSessionAnswered()
           return
         }
@@ -476,7 +477,8 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       fail('empty_response', `${name} returned an empty response body (no JSON) — the server answered 200 with nothing`, 1)
       return
     }
-    console.log(JSON.stringify(r.result, null, 2))
+    // An agent never reads a picture as text: it is a file's path here (tool-answer-fit.ts); a person's or a script's read keeps the data URL.
+    console.log(JSON.stringify(forAgent ? answerForShell(r.result, { op: name }) : r.result, null, 2))
     await record(true, r.result)
     // A call a server answered tells what the session kept of calls no Walnut answered.
     await noteSessionAnswered()

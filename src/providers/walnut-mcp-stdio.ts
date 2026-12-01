@@ -28,7 +28,7 @@ import type { GatewayError, GatewayOp, GatewayResponse } from './gateway-core.js
 import { GATEWAY_WAIT_NOTICE_MS, MCP_CALL_WAIT_MS, waitNoticeText } from './gateway-request.js'
 import { GATEWAY_INLINE_ARGS_MAX_BYTES } from './tool-args-source.js'
 import { walnutMcpInstructions } from '../mcp/instructions.js'
-import { fitToolAnswer } from '../lib/tool-answer-fit.js'
+import { toolAnswerContent } from '../lib/tool-answer-fit.js'
 import { awayLines, callerRunId, dropRunId, lostRunLines, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
@@ -515,7 +515,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
       if (resp.ok) {
         // Only after an answer of a server: one this host's daemon gave while its Walnut is away would take no report.
         if (hubAnswered(resp)) tellNoAnswers()
-        return { content: [{ type: 'text', text: fitToolAnswer(resp.result, { op: name, dir: deps.answerDir }) }] }
+        return { content: toolAnswerContent(resp.result, { op: name, dir: deps.answerDir }) }
       }
       if (resp.error.code === 'hub_timeout' && !rerun) {
         // The call may have run: what it did is the answer, a success included.
@@ -523,7 +523,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         // Ended unanswered while this machine slept under it: the same call again, under its id.
         const again = followed?.kind === 'done' ? followed.resp
           : await resendAcrossSleep(followed, startedAt, () => signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal))
-        if (again?.ok) return { content: [{ type: 'text', text: fitToolAnswer(again.result, { op: name, dir: deps.answerDir }) }] }
+        if (again?.ok) return { content: toolAnswerContent(again.result, { op: name, dir: deps.answerDir }) }
         if (again && !again.ok && followed?.kind === 'done') return toolError(again.error.message)
         if (again) resp = again
       }
