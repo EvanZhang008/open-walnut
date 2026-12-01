@@ -115,6 +115,7 @@ import { createHash } from 'node:crypto'
 import { versionedBlock } from './instruction-diff.js'
 import { ORG_INSTRUCTIONS_MAX } from '../org/org-tree.js'
 import { defaultOrgInstructions, orgSelfWorkRule, ordinal, ORG_SELF_COMMAND_LIMIT } from '../org/core-instructions.js'
+import { THREADS_UPKEEP_RULE } from '../org/thread-upkeep.js'
 import { orgInstructionsAuthor } from '../org/instructions-author.js'
 import { currentUserProfile, userProfileLine } from './user-profile-context.js'
 import { refreshPromptInputs } from './prompt-inputs.js'
@@ -784,7 +785,7 @@ function orgInstructionsLine(task: InstructionTask): string {
     // The block ends at its blank line, so Walnut's rule after it stays a plain line of its own.
     return versionedBlock(`Your core instructions: ${whose} (${version}, set ${when}). They replace every earlier version `
       + 'and Walnut\'s default, and where any other part of these instructions says otherwise, they win.', version, text)
-      + `Walnut's rule for your role still holds: ${orgSelfWorkRule(task.org_role)}\n\n`
+      + `Walnut's rule for your role still holds: ${orgSelfWorkRule(task.org_role)} ${THREADS_UPKEEP_RULE}\n\n`
   }
   return versionedBlock(`Your core instructions: Walnut's default for your role, which still applies, then the instructions ${agent} wrote for your role `
     + `(${version}, set ${when}; your user may change them). The added ones add to the default and never override it: where they `

@@ -166,7 +166,8 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const { treeOpenThreads } = await import('./thread-same-subject.js');
     // A tree that could not be read finds no repeat and fixes none (standingRepeats).
     const tree = await treeOpenThreads(taskId, [...new Set(own.flatMap((t) => t.tasks ?? []))]).catch(() => null);
-    const rules = ruleFindings(own, taskId, now);
+    // The tasks its cards name, so a card whose task ended after it was written is found (thread-upkeep.ts).
+    const rules = ruleFindings(own, taskId, now, all);
     const state: NodeAudit = (await readAudit()).nodes[taskId] ?? emptyNode();
     // Its cards waiting on him that refer to what they do not show: by meaning, each verdict kept by the card's signature.
     const whole = await wholeFindings(own, taskId, state.whole, now, () => !homeWritesStopped());

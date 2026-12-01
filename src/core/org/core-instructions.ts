@@ -14,6 +14,7 @@
  * GET /api/v1/org/settings (`defaultInstructions`).
  */
 import { DELEGATE_WORDS_HAND_ON } from '../delegate-words.js';
+import { THREADS_UPKEEP_RULE } from './thread-upkeep.js';
 
 export type CoreInstructionRole = 'main' | 'lead';
 
@@ -125,6 +126,7 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
     SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team. ${USER_KINDS_RULE}`,
     ANSWERS_ASK_RULE,
+    THREADS_UPKEEP_RULE,
   ].join('\n'),
   lead: [
     orgSelfWorkRule('lead'),
@@ -133,6 +135,7 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
     SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team, however weighty it feels; being unsure is no reason to pass it up. ${USER_KINDS_RULE}`,
     ANSWERS_ASK_RULE,
+    THREADS_UPKEEP_RULE,
   ].join('\n'),
 };
 

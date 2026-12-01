@@ -9,13 +9,17 @@
  *             never see it is his.
  *   offcard   a card waiting on him that refers to content not written on it (the questions, the
  *             list, a page with no path): judged by meaning (thread-audit-whole.ts, card-whole.ts).
- *   stale     new or working with nothing written for a day, or in needs for three days.
+ *   stale     new or working with nothing written for a day, or in needs for three days; or, in any
+ *             state but needs, a task it names ended (complete, or its agent done) after the card
+ *             was last written, so its summary may no longer be true (2026-12-01, the user: leaders
+ *             keep their threads "still accurate and up to date"; thread-upkeep.ts).
  *   thin      a summary he cannot read alone: none on an answered card, one that only points
  *             elsewhere (summaryPointsElsewhere), or a few words.
  * 2026-11-25, the user: "by default it should rely on the agent. But we have an extra agent that
  * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
  */
 import crypto from 'node:crypto';
+import type { Task } from '../types.js';
 import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, threadCardShown, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
@@ -35,6 +39,12 @@ const HOUR = 3_600_000;
 /** New or working with nothing written this long; needs this long. */
 export const STALE_WORKING_MS = 24 * HOUR;
 export const STALE_NEEDS_MS = 72 * HOUR;
+/** A task a card names counts as ended past the card this long after it ended: the node's own turn end usually writes it first. */
+export const ENDED_PAST_GRACE_MS = HOUR / 2;
+/** The task phases that end its work for the card that names it. */
+const ENDED_PHASES: ReadonlySet<string> = new Set(['COMPLETE', 'AGENT_COMPLETE']);
+/** What staleFinding reads of a task a card names. */
+export type NamedTask = Pick<Task, 'id' | 'title' | 'phase'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>;
 /** A summary shorter than this (a CJK character counts two) says too little to read alone. */
 export const THIN_MIN = 30;
 /** Pairs judged in one call, findings in one note, and how long one finding is not told again. */
@@ -78,13 +88,37 @@ export function readLength(text: string): number {
 /** A card the node does not word itself: the task's own ask, another task's ask, a letter, a Board choice. */
 export const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwner || t.letter || t.choice);
 
-/** New or working with nothing written for a day, or in needs for three days; never snoozed. */
-export function staleFinding(t: OrgThread, taskId: string, now: number): AuditFinding | null {
+/**
+ * The task the card names (never the node itself) whose work ended last, after the card was last
+ * written and at least ENDED_PAST_GRACE_MS ago; null when none did. Pure.
+ */
+export function endedPastCard(t: OrgThread, taskId: string, tasks: ReadonlyMap<string, NamedTask>, now: number): { task: NamedTask; at: number } | null {
+  const written = Date.parse(t.updatedAt);
+  let best: { task: NamedTask; at: number } | null = null;
+  for (const id of t.tasks ?? []) {
+    const task = id === taskId ? undefined : tasks.get(id);
+    if (!task || !ENDED_PHASES.has(task.phase)) continue;
+    const at = Date.parse(task.phase_changed_at ?? task.completed_at ?? '');
+    if (!(at > written) || now - at < ENDED_PAST_GRACE_MS) continue;
+    if (!best || at > best.at) best = { task, at };
+  }
+  return best;
+}
+
+/**
+ * New or working with nothing written for a day, or in needs for three days; or, in any other
+ * state, a task it names ended after the card was last written (endedPastCard). Never snoozed.
+ */
+export function staleFinding(t: OrgThread, taskId: string, now: number, tasks: ReadonlyMap<string, NamedTask> = new Map()): AuditFinding | null {
   if (!isOpen(t) || snoozedNow(t, now) || t.reportAsk) return null;
   const quiet = now - Date.parse(t.updatedAt);
   const limit = t.state === 'needs' ? STALE_NEEDS_MS : t.state === 'new' || t.state === 'working' ? STALE_WORKING_MS : NaN;
-  if (!(quiet >= limit)) return null;
-  return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `${t.state}, nothing written since ${agoWords(quiet)}` };
+  if (quiet >= limit) return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `${t.state}, nothing written since ${agoWords(quiet)}` };
+  // A decision waiting on him stays his to answer: its task ending does not settle it.
+  const ended = t.state === 'needs' ? null : endedPastCard(t, taskId, tasks, now);
+  if (!ended) return null;
+  // Short enough for the note's WHY_MAX with a full task id.
+  return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `task ${ended.task.id} ended since its last write` };
 }
 
 /** A summary he cannot read alone, on a card that shows him a result or an ask (answered, needs). */
@@ -109,9 +143,10 @@ export function unaskedFinding(t: OrgThread, taskId: string): AuditFinding | nul
 }
 
 /** Every rule finding on the node's own threads, kinds in AUDIT_KINDS order. */
-export function ruleFindings(threads: readonly OrgThread[], taskId: string, now: number): AuditFinding[] {
+export function ruleFindings(threads: readonly OrgThread[], taskId: string, now: number, tasks: readonly NamedTask[] = []): AuditFinding[] {
   const out: AuditFinding[] = [];
-  for (const rule of [(t: OrgThread) => unaskedFinding(t, taskId), (t: OrgThread) => staleFinding(t, taskId, now), (t: OrgThread) => thinFinding(t, taskId)]) {
+  const named = new Map(tasks.map((x) => [x.id, x] as const));
+  for (const rule of [(t: OrgThread) => unaskedFinding(t, taskId), (t: OrgThread) => staleFinding(t, taskId, now, named), (t: OrgThread) => thinFinding(t, taskId)]) {
     for (const t of threads) { const f = rule(t); if (f) out.push(f); }
   }
   return out;
