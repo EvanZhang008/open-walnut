@@ -1,7 +1,8 @@
 /**
  * The scenario `old-machine-service` (remote-rehearsal.ts; docs/reference/leader-switch.md, "The new leader keeps that
  * service on" and "takes that service over as it runs"): the machine that leads keeps its Walnut service under the new
- * leader, never stopped and started.
+ * leader, not stopped and started at the switch. As a daemon's child (this scenario) it restarts once at the end of the
+ * new leader's first quiet window, a fixed time (about 30 minutes after the switch), past what this scenario watches.
  *
  *   1. its own row turned off in the config the new leader would hold (`server.enabled: false`): the switch's preflight
  *      refuses with the sentence that names the machine, what would break and the switch to turn on

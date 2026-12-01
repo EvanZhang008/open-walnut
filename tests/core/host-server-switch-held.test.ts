@@ -3,8 +3,9 @@
  * manager.ts switchHeld): the old leader's own configure (host-follow.ts configureOldMachineHostService) gives the
  * program it set up, the promotion keeps it as this home's record of that host (keepSwitchService), and the manager
  * sends that same program: the same command, arguments, environment, dirs, port and fallback, so the daemon takes
- * only the new settings and restarts nothing (host-server-core.test.ts: "new settings are taken without a restart").
- * Before this (2026-11-30) the new leader's manager sent its own program at its first connect, and the daemon
+ * only the new settings and does not restart it at the switch (host-server-core.test.ts: "new settings are taken
+ * without a restart"). A daemon's child restarts once at the end of the new leader's first quiet window, a fixed time
+ * (about 30 minutes after the switch); a host's one Walnut service does not (serviceHolds). Before this (2026-11-30) the new leader's manager sent its own program at its first connect, and the daemon
  * stopped the switch's service and started another: the relay socket gone a moment, the sessions' door link cut.
  */
 import { describe, it, expect, vi } from 'vitest'
@@ -183,10 +184,12 @@ describe('the host service a switch left is held only while it runs, and only un
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
-  it('one still setting up gets its first report window once; one that never answers is replaced at the next look', async () => {
+  it('one still setting up gets its first report window; one that never answers is replaced once two looks 30 s apart find it so', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
     try {
-      const { m, h, sent, record } = await holding(dir, { firstReportMs: 30 })
+      // The clock runs (the first report window waits on it), and jumps where the test says.
+      let skew = 0
+      const { m, h, sent, record } = await holding(dir, { firstReportMs: 30, now: () => Date.now() + skew })
       h.daemonState = 'starting'
       // The switch's program never reports; this server's own build does.
       h.answers = (command) => command !== '/opt/walnut-a/walnut'
@@ -194,6 +197,11 @@ describe('the host service a switch left is held only while it runs, and only un
       expect(h.specs).toHaveLength(1)
       expect(runOf(h.specs[0]!)).toEqual(runOf(sent))
       expect(m.view('machine-a').phase).toBe('error')
+      // A look right after it: one more miss inside 30 s is no verdict (a slow link, a service catching up).
+      skew += 5_000
+      await m.reconcile('machine-a')
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+      skew += 30_000
       await m.reconcile('machine-a')
       expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut')
       expect(m.view('machine-a').phase).toBe('running')
@@ -213,6 +221,58 @@ describe('the host service a switch left is held only while it runs, and only un
       await vi.waitFor(() => expect(h.specs.at(-1)!.command).not.toBe('/opt/walnut-a/walnut'))
       await vi.waitFor(() => expect(m.view('machine-a').phase).toBe('running'))
       expect(m.view('machine-a').phase).toBe('running')
+      m.stop()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('a status read that fails or finds the report stale is no verdict: only two polls at least 30 s apart replace it', async () => {
+    for (const miss of ['read fails', 'report stale'] as const) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+      try {
+        let t = Date.now()
+        const { m, h, sent } = await holding(dir, { now: () => t, pollMs: 20, firstReportMs: 30 })
+        h.daemonState = 'running'
+        await m.connected(h)
+        expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+        // The status read times out (a busy link), or the report it finds is older than the report's 20 s.
+        const send = h.send.bind(h)
+        if (miss === 'read fails') h.send = async (cmd, params, ms) => { if (cmd === 'server.status') throw new Error('timed out'); return send(cmd, params, ms) }
+        else h.statusExtra = { reportAgeMs: 60_000 }
+        await new Promise((r) => setTimeout(r, 300))
+        expect(runOf(h.specs.at(-1)!), miss).toEqual(runOf(sent))
+        t += 31_000
+        await vi.waitFor(() => expect(h.specs.at(-1)!.command, miss).not.toBe('/opt/walnut-a/walnut'))
+        m.stop()
+      } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    }
+  })
+
+  it('an old leader on a build with its dirty mark is the build its report names (version and commit)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+    try {
+      let t = Date.now()
+      const leaderHome = path.join(dir, 'b-home')
+      const left = await switchLeft(dir, leaderHome)
+      const stateFile = path.join(leaderHome, 'host-servers.json')
+      const dirty = '0.6.7-abc1234-dc0ffee'
+      keepSwitchService(stateFile, 'machine-a', 'sw-1', { ...left.service, id: dirty })
+      b.settings = TURNED_ON
+      const m = createHostServerManager(b.deps({
+        home: leaderHome, walnutId: async () => W, stateFile, now: () => t, servingSince: t, updateQuietMs: 3_600_000,
+        hostFile: { ...b.files(), buildId: async () => ({ id: dirty, version: '0.6.7', commit: 'abc1234' }) },
+      }))
+      const h = b.host('machine-a')
+      h.caps.add('replica-host-v1')
+      h.daemonState = 'running'
+      // buildIdOf names a dirty checkout `<version>-<commit>-d<6 hex>`; its report says only the version and the commit.
+      h.reportBuild = { version: '0.6.7', commit: 'abc1234' }
+      await m.connected(h)
+      t += 40_000
+      await m.reconcile('machine-a')
+      t += 40_000
+      await m.reconcile('machine-a')
+      expect(runOf(h.specs.at(-1)!)).toEqual(runOf(left.sent))
+      expect(h.uploads).toEqual([])
       m.stop()
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })

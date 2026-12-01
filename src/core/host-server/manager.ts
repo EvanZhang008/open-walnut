@@ -74,7 +74,7 @@ import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-co
 import { pluginsKeepingTasks } from '../plugins/plugin-task-visibility.js'
 import { servesThisWalnut, type FollowerFact } from '../../providers/one-service-mode.js'
 import { copylessGate, copylessUnfit, copylessWanted, noteCopyless, programIsCopyless, withCopies } from './copyless.js'
-import { switchHold, switchWordsFor, type SwitchProgramLook } from './switch-held.js'
+import { reportNamesBuild, switchHold, switchLookUnsure, switchRuns, switchWordsFor, type SwitchProgramLook } from './switch-held.js'
 
 export type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps,
@@ -603,8 +603,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     else notEligible(hostKey, 'this-computer', message)
   }
 
-  /** Hosts this server looked at a switch's program on once (its first look may find it still setting up, switchHold). */
-  const switchFirstLooks = new Set<string>()
+  /** Per host, when a look at a switch's program first could not tell it runs, in a row (switch-held.ts switchLookUnsure). */
+  const switchUnsureSince = new Map<string, number>()
   /** Hosts that hold a switch's program now: the poll checks it still runs. */
   const switchHolding = new Set<string>()
 
@@ -613,10 +613,19 @@ export function createHostServerManager(deps: ManagerDeps) {
     const said = reportedId(status)
     const fallback = status?.program === 'fallback'
     return {
-      reports: !!status && !fallback && reportFresh(status) && (said === null || said === working.id),
+      reports: !!status && !fallback && reportFresh(status) && (said === null || reportNamesBuild(said, working.id)),
       held: status?.held === 'leads',
       settingUp: !!status && !fallback && (status.state === 'starting' || status.state === 'running'),
+      readFailed: !status,
     }
+  }
+
+  /** When looks at `hostKey`'s switch program began to be unsure, this one counted (null: this is the first, or it is sure). */
+  function unsureSince(hostKey: string, look: SwitchProgramLook): number | null {
+    if (!switchLookUnsure(look)) { switchUnsureSince.delete(hostKey); return null }
+    const since = switchUnsureSince.get(hostKey)
+    if (since === undefined) switchUnsureSince.set(hostKey, deps.now())
+    return since ?? null
   }
 
   /**
@@ -637,9 +646,11 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   /**
-   * The host service a leader switch left there (its record, switch-held.ts), sent as it runs so its daemon restarts
-   * nothing, while it runs there and until this server's first quiet window (switchHold); `sentAsIs`: the manager would
-   * send that program as it is. Else null: this server's own program goes out (heldBuild, then the install).
+   * The host service a leader switch left there (its record, switch-held.ts), sent as it runs so its daemon does not
+   * restart it at the switch, while it runs there and until this server's first quiet window (switchHold): a fixed time
+   * from this server's start, so a daemon's child restarts once then, about 30 minutes after the switch (a host's one
+   * Walnut service is kept by serviceHolds and does not). `sentAsIs`: the manager would send that program as it is.
+   * Else null: this server's own program goes out (heldBuild, then the install).
    */
   async function switchHeld(host: HostServerHost, replica: boolean, retry: boolean, sentAsIs: (p: WorkingProgram) => boolean): Promise<{ rec: HostRecord; working: WorkingProgram } | null> {
     const hostKey = host.hostKey
@@ -650,14 +661,12 @@ export function createHostServerManager(deps: ManagerDeps) {
     const status = retry ? undefined : (await host.send('server.status', { home: deps.home }, 10_000).catch(() => null))?.status as HostServerStatus | undefined
     const look = switchLook(status, working)
     const tooOld = look.reports ? await deps.copiesNeedNewer?.(hostKey).catch(() => null) ?? null : null
-    // This server's first look at it may find it still setting up; any later one finds it running, or replaces it.
-    const firstLook = !switchFirstLooks.has(hostKey)
-    switchFirstLooks.add(hostKey)
     const d = switchHold({
-      look, firstLook, sentAsIs: sentAsIs(working),
+      look, unsureSince: unsureSince(hostKey, look), sentAsIs: sentAsIs(working),
       now: deps.now(), servingSince, behindSince: rec.behindSince, quietMs, maxBehindMs, retry, programChanged: isReplica(working) !== replica, tooOld,
     })
     if (!d.hold) {
+      switchUnsureSince.delete(hostKey)
       log.session.info('host server: the service a leader switch left there goes, this server\'s own program replaces it', { host: hostKey, running: working.id, why: d.why })
       return null
     }
@@ -1090,9 +1099,11 @@ export function createHostServerManager(deps: ManagerDeps) {
     const was = view(hostKey).phase
     try {
       const status = await refreshStatus(host)
-      // A switch's program held here that stopped answering: this server's own program goes out now (switch-held.ts).
+      // A switch's program held here that stopped, or could not be told running over two polls 30 s apart: this
+      // server's own program goes out now (switch-held.ts). One failed or stale read is no verdict.
       const working = switchHolding.has(hostKey) ? readState()[hostKey]?.working : undefined
-      if (working && !((l) => l.reports || l.held)(switchLook(status, working))) {
+      const look = working ? switchLook(status, working) : null
+      if (look && !switchRuns(look, unsureSince(hostKey, look), deps.now())) {
         switchHolding.delete(hostKey)
         heldUntil.delete(hostKey)
         await reconcile(hostKey)
@@ -1221,6 +1232,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     disconnected(hostKey: string): void {
       stopPoll(hostKey)
       dropLink(hostKey)
+      // Looks over a link that dropped say nothing of the next one: its first unsure look starts a fresh 30 s.
+      switchUnsureSince.delete(hostKey)
       // Not awaited, so its failure is caught here: uncaught, it was an unhandled rejection (2026-10-28 CI).
       void deps.releaseTunnelPort(`host-server:${hostKey}`).catch((err: unknown) => {
         log.session.warn('host server: the tunnel port was not released on disconnect', { host: hostKey, error: err instanceof Error ? err.message : String(err) })

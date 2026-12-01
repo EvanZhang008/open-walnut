@@ -1457,16 +1457,22 @@ link and keeps on disk with the spec (a daemon restart says them again):
   (`leaderRelay`, `dialLeaderDoor`) in its settings (`manager.ts switchHeld`; a record under another alias of the same
   daemon moves to the row that acts): the daemon keeps the process and takes only the settings. It is the OLD
   leader's program, so it is held only while it runs there (it reports, or its daemon keeps it off while that machine
-  still leads, or, at the first look only, it is still setting up; the poll looks again) and only until this
-  server's first quiet window (`switch-held.ts switchHold`, `update-hold.ts`, with its cap). Then, or as soon as it
-  stops, restarts, falls back or goes quiet, or on Retry, the manager's own program goes out, as any update does, so
-  the host heals by itself. A host with a plugin backend placed there is not held: the backend's capability changes
-  the program's env, so its daemon would restart it either way, and the manager sends its own at once. An older
-  ticket with no `oldMachineService`: as before (the manager's own program, one restart). On a machine whose one
-  Walnut service it is (it runs the sessions and dials the new leader's door) the record is what the manager keeps
-  there (`serviceHolds`), so the whole service never restarts either. Before this hold had an end (2026-12-01 review)
-  a dead switch program waited for Retry. Tests: `tests/core/host-server-switch-held.test.ts`; rehearsal: `--remote`
-  scenario `old-machine-service`.
+  still leads) and only until this server's first quiet window (`switch-held.ts switchHold`, `update-hold.ts`, with
+  its cap). A look that cannot tell (the status read timed out, the report is older than 20 s, it is still setting up)
+  is no verdict: only two such looks at least 30 s apart are (`switchRuns`, `SWITCH_MISS_MS`; the poll comes every
+  30 s). A report names its build as `<version>-<commit>`, so a build id with a dirty checkout's `-d<6 hex>` after
+  that is the same build (`reportNamesBuild`). Then, or as soon as its daemon says it stopped, restarts or fell back,
+  or on Retry, the manager's own program goes out, as any update does, so the host heals by itself. **So on a host
+  that runs the service as its daemon's child, the switch itself restarts nothing, and the service restarts once
+  about 30 minutes later**: the quiet window is a fixed time from the new leader's start (30 minutes by default), not
+  a wait for the host to go idle, and at its end the manager's own build replaces the old leader's. A host with a
+  plugin backend placed there is not held: the backend's capability changes the program's env, so its daemon would
+  restart it either way, and the manager sends its own at once. An older ticket with no `oldMachineService`: as
+  before (the manager's own program, one restart at the switch). On a machine whose one Walnut service it is (it runs
+  the sessions and dials the new leader's door) the record is what the manager keeps there (`serviceHolds`), with no
+  window: that service is not restarted, at the switch or 30 minutes later. Before this hold had an end (2026-12-01
+  review) a dead switch program waited for Retry. Tests: `tests/core/host-server-switch-held.test.ts`; rehearsal:
+  `--remote` scenario `old-machine-service`.
 - **That service keeps the machine's witness door.** Once the console stands, the service holds the port the old
   leader and then its standby served, and with it the witness door that port served (a witness whose `url` is that
   machine's Walnut port). So when the old leader's server opens the door (`witness-door` in `WALNUT_CAPABILITIES`), the
