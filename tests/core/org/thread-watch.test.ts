@@ -198,8 +198,8 @@ describe('thread write fields', () => {
   const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
   const model = read('src/core/org/threads-model.ts')
   const block = /export interface ThreadPatch \{([\s\S]*?)\n\}/.exec(model)![1]
-  // `line_done` is the status line's own (updateThread writes it only with `line`), never a route's or an op's.
-  const LINE_ONLY = new Set(['line_done'])
+  // `line_done` and `words_over` are the status line's own (updateThread writes them only with `line`), never a route's or an op's.
+  const LINE_ONLY = new Set(['line_done', 'words_over'])
   const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))
   it('lists the fields', () => {
     expect(fields).toEqual(expect.arrayContaining(['watch', 'watch_at', 'snooze', 'close', 'reopen', 'known']))
