@@ -11,7 +11,17 @@ import type { Response } from 'express'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
 
 const HOST_UNREACHABLE = Symbol('walnut.hostUnreachableAnswer')
-type Marked = Response & { [HOST_UNREACHABLE]?: true }
+const SERVER_STOP = Symbol('walnut.serverStopAnswer')
+type Marked = Response & { [HOST_UNREACHABLE]?: true; [SERVER_STOP]?: true }
+
+/**
+ * The 503 code of work this server's own stop cut short (core/server-stopping.ts ServerStoppingError,
+ * host-exec-target.ts hostAwayError while stopping, transfers, engine switches). The stop is logged
+ * once (`SERVER EXIT`), so such an answer logs at info, never a warn line each: 2026-12-01 each deploy
+ * cut the nine clouddev job reads in flight, nine warn lines a deploy, and with the Mac's sleeps
+ * rang the log-spike alarm (tests/core/hosts/repeat-answers.test.ts).
+ */
+export const SERVER_STOP_CODE = 'server_restarting'
 
 /**
  * Every 503 code that says the machine the answer lives on is not reachable now: this host's own
@@ -29,12 +39,13 @@ export const HOST_AWAY_CODES: ReadonlySet<string> = new Set([
   'leader_only', 'needs_leader', 'vault_not_here', 'not_here',
 ])
 
-function saysHostAway(body: unknown): boolean {
-  if (!body || typeof body !== 'object') return false
+/** The error code of a body, in either shape a route answers: `{ code }` or `{ error: { code } }`. */
+function codeOf(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined
   const b = body as { code?: unknown; error?: unknown }
-  if (typeof b.code === 'string' && HOST_AWAY_CODES.has(b.code)) return true
+  if (typeof b.code === 'string') return b.code
   const inner = !!b.error && typeof b.error === 'object' ? (b.error as { code?: unknown }).code : undefined
-  return typeof inner === 'string' && HOST_AWAY_CODES.has(inner)
+  return typeof inner === 'string' ? inner : undefined
 }
 
 /** Watch this response's JSON body for a host-unreachable 503 (the request logger calls it once per request). */
@@ -43,7 +54,9 @@ export function watchHostUnreachableAnswer(res: Response): void {
   if (typeof res.json !== 'function') return
   const json = res.json.bind(res)
   res.json = ((body?: unknown) => {
-    if (res.statusCode === 503 && saysHostAway(body)) (res as Marked)[HOST_UNREACHABLE] = true
+    const code = res.statusCode === 503 ? codeOf(body) : undefined
+    if (code && HOST_AWAY_CODES.has(code)) (res as Marked)[HOST_UNREACHABLE] = true
+    if (code === SERVER_STOP_CODE) (res as Marked)[SERVER_STOP] = true
     return json(body)
   }) as Response['json']
 }
@@ -51,4 +64,9 @@ export function watchHostUnreachableAnswer(res: Response): void {
 /** True when this response was a 503 saying its host is not reachable now. */
 export function isHostUnreachableAnswer(res: Response): boolean {
   return res.statusCode === 503 && (res as Marked)[HOST_UNREACHABLE] === true
+}
+
+/** True when this response was a 503 saying this server's own stop cut the work short. */
+export function isServerStopAnswer(res: Response): boolean {
+  return res.statusCode === 503 && (res as Marked)[SERVER_STOP] === true
 }

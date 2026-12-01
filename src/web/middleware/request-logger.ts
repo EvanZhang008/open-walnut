@@ -45,7 +45,7 @@ import { isLongPoll } from '../../core/usage-watch/normalize.js'
 import { recordRequestUse } from '../../core/usage-watch/request-record.js'
 import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
-import { isHostUnreachableAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
+import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -318,6 +318,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // a failure of the route by this field (a count of `→ 5xx` lines took a day of them for 190
     // server errors of one polled plugin route, 2026-11-28).
     if (isHostUnreachableAnswer(res)) meta.hostAway = true
+    if (isServerStopAnswer(res)) meta.serverStop = true
     // Real use (core/usage-watch): a request from a browser, the phone (direct or through the cloud
     // relay), a plugin or another client, under the route template Express matched. An op's own call
     // to the API (ops/executor.ts OP_CALL_HEADER) is counted under its tool instead; a test run's
@@ -390,7 +391,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // only receives error level).
       // A 4xx the route marked as the same answer again (a poll of a gone job) is info: one warn per cause.
       // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
-      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res))) log.web.warn(line, meta)
+      // A 503 for work this server's own stop cut short is info: the stop is logged once (`SERVER EXIT`).
+      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !isServerStopAnswer(res)) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a

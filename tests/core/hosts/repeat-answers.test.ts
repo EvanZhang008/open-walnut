@@ -17,7 +17,7 @@ import { EventEmitter } from 'node:events'
 import { noteFinalAnswer, resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
 import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
-import { HOST_AWAY_CODES } from '../../../src/web/middleware/host-unreachable-answer.js'
+import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
 import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
@@ -222,6 +222,32 @@ describe('request log: a host that is away, polled through the outage', () => {
       expect(away('hx-x', { code, sid: `sid-${code}` }), code).toEqual({ warn: 1, info: 0 })
       expect(away('hx-y', { code, sid: `sid-${code}` }), code).toEqual({ warn: 0, info: 1 })
     }
+  })
+
+  it('a call this server\'s own stop cut short is info from the first: the stop is logged once (2026-12-01: nine warn lines a deploy)', () => {
+    expect(away('hx-1', { code: SERVER_STOP_CODE })).toEqual({ warn: 0, info: 1 })
+    expect(away('hx-2', { code: SERVER_STOP_CODE, host: 'olddev', sid: 'sid-b' })).toEqual({ warn: 0, info: 1 })
+  })
+
+  it('every answer of a stop-cut call in src carries that code with a 503 (the class)', () => {
+    // Each constructor that names the stop's code passes 503 next to it, so the request log sees the 503 it quiets.
+    const hits: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (e.name.endsWith('.ts')) {
+          const text = fs.readFileSync(p, 'utf8')
+          for (const m of text.matchAll(/^(?!\s*(?:\/\/|\*)).*'server_restarting'.*$/gm)) hits.push(`${path.relative(ROOT, p)}|${m[0].trim()}`)
+        }
+      }
+    }
+    walk(path.join(ROOT, 'src'))
+    const makers = hits.filter((h) => /Error\(/.test(h))
+    expect(makers.length).toBeGreaterThanOrEqual(3)
+    for (const h of makers) expect(h, h).toMatch(/\b503\s*,\s*'server_restarting'/)
+    expect(read('src/core/server-stopping.ts')).toMatch(/readonly code = 'server_restarting'\s*\n\s*readonly status = 503/)
+    expect(SERVER_STOP_CODE).toBe('server_restarting')
   })
 
   it('a route whose host call answers marks that its host answered', () => {

@@ -46,6 +46,7 @@ export function serverStopNote(): string {
 
 /** Thrown by work this server's stop cut short; `code` is the answer's error code. */
 export class ServerStoppingError extends Error {
+  // The request log reads this code (web/middleware/host-unreachable-answer.ts SERVER_STOP_CODE).
   readonly code = 'server_restarting'
   readonly status = 503
   constructor(message?: string) {
