@@ -210,9 +210,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const later: JoinsLater = { due: null, refused: null };
   if (joinLaterNow()) mutate = withJoinsLater(mutate, later);
   // threads_decision_one_card: a card folded under a new decision comes back into his sight once
-  // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above.
+  // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above, on
+  // every write whatever the switch says: off, every fold comes back (one scan when none is marked).
   const folds: { ended: FoldEnd[] } = { ended: [] };
-  if (decisionOneCardNow()) mutate = withFoldsKept(mutate, folds);
+  mutate = withFoldsKept(mutate, folds, decisionOneCardNow());
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.

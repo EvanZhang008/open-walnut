@@ -25,7 +25,6 @@ import { deliveryOpen, isPlainReaction, type OrgThread, type ThreadsFile } from 
 import { changedForHimAt, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
-import { decisionOneCardNow } from './thread-one-matter.js';
 
 /** A task's work counts as ended this long after it completed. */
 export const ENDED_MS = 3 * 24 * 3600_000;
@@ -146,8 +145,9 @@ const TITLE_NAMED_MIN = 8;
 
 /** Why `t` closes now (replaced first, then ended), or null. Pure. */
 export function closeWhy(t: OrgThread, file: ThreadsFile, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
-  // Folded under a decision that still waits (threads_decision_one_card): it waits to join it, or to come back.
-  if (t.foldedUnder && decisionOneCardNow()) return null;
+  // Folded under a decision (threads_decision_one_card): it waits to join it or to come back, whatever
+  // the switch says (off, the write that runs this sweep brings it back after it: never closed first).
+  if (t.foldedUnder) return null;
   return replacedBy(t, file, now) ? 'replaced' : endedWhy(t, file.taskId, tasks, now, threadsOf);
 }
 

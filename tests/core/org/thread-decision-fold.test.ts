@@ -143,7 +143,7 @@ describe('which superseded card folds under a new decision', () => {
     expect(holdsEarlier(SUMMARY, '')).toBe(false)
   })
 
-  it('the sweep never closes a folded card while the switch is on', () => {
+  it('the sweep never closes a folded card, the switch on or off (off, the write brings it back first)', () => {
     const old = of(folded().file, OLD)
     const tasks = new Map()
     const file = fileOf(old, newCard())
@@ -151,7 +151,10 @@ describe('which superseded card folds under a new decision', () => {
     const late = Date.now() + 30 * 24 * 3600_000
     expect(closeWhy(old, file, tasks, late)).toBeNull()
     setDecisionOneCard(false)
-    expect(closeWhy(old, file, tasks, late)).toBe('quiet')
+    expect(closeWhy(old, file, tasks, late)).toBeNull()
+    // The same card with no mark: the sweep's own rule, as before.
+    const { foldedUnder: _f, joinAfter: _j, ...plain } = old
+    expect(closeWhy(plain as OrgThread, file, tasks, late)).toBe('quiet')
   })
 })
 
@@ -187,6 +190,19 @@ describe('every later write keeps the fold honest', () => {
       expect(shownToHim(old)).toBe(true)
     })
   }
+
+  it('the switch turned off: every folded card still pending comes back answered, its join left as it is', () => {
+    const file = start()
+    const join = of(file, OLD).joinAfter
+    const r = foldsKept(file, now(), false)!
+    expect(r.ended).toEqual([{ from: OLD, into: NEW, how: 'back', reason: 'switch_off' }])
+    expect(of(r.file, OLD)).toMatchObject({ state: 'answered', reply: SINCE, joinAfter: join })
+    expect(of(r.file, OLD).foldedUnder).toBeUndefined()
+    expect(of(r.file, NEW)).toEqual(of(file, NEW))
+    expect(shownToHim(of(r.file, OLD))).toBe(true)
+    // Nothing marked: one scan, nothing written.
+    expect(foldsKept(fileOf(oldCard(), newCard()), now(), false)).toBeNull()
+  })
 
   it('the folded card out of the fold\'s state (his Follow up on it, a close): the mark goes, nothing else', () => {
     const file = start()

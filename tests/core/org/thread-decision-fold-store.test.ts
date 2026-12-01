@@ -4,8 +4,8 @@
  * decision="new" (reply-card-decision.ts applyNeedsCard) and the op's thread_create naming the
  * answered card in `supersedes`. On both ways threads are kept: one card in his view, the answer
  * under the new question, the old card pending and joined once he decides; a refused decision folds
- * nothing and leaves his message unanswered; switch off on a file written while it was on reads and
- * writes as today. Invented garden data.
+ * nothing and leaves his message unanswered; turned off, the next write brings every folded card
+ * back. Invented garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -41,10 +41,19 @@ const one = async (id: string) => (await threads()).find((t) => t.id === id)!
 const inView = async () => (await threads()).filter((t) => shownToHim(t)).map((t) => t.id)
 const openIds = async () => (await threads()).filter((t) => !t.closed).map((t) => t.id)
 
+/** Until the clock reads later than `iso`. */
+const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(iso)), { interval: 1 })
+
 /** The node's card asked him the pot decision; he wrote in it since. */
 async function asked(): Promise<string> {
   const old = await store.openNodeThread(NODE, { title: 'Basil pots', text: POT, reply: 'Both pots were priced this week: the big one costs less.', from: 'node', state: 'needs', ask: POT, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], ...KIND }, BY())
-  await store.fileThreadMessage(NODE, { text: HIS, via: 'follow-up', threadId: old.id, at: new Date().toISOString() })
+  // Each step in a later millisecond than the one before, as in real use: a word of his in the ask's
+  // own millisecond is not "since" it (thread-return.ts wroteSinceNeeds), and an answer in his word's
+  // millisecond is not news after it (thread-view.ts hasThreadNews).
+  await clockPast(old.needsAt!)
+  const at = new Date().toISOString()
+  await store.fileThreadMessage(NODE, { text: HIS, via: 'follow-up', threadId: old.id, at })
+  await clockPast(at)
   expect((await one(old.id)).state).not.toBe('needs')
   return old.id
 }
@@ -134,24 +143,24 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a n
     expect((await one(old)).foldedUnder).toBeUndefined()
   })
 
-  it('switch off on a file written while it was on: the fold stays as stored and nothing brings it back; on again, the next write does', async () => {
+  it('switch turned off: the next write of the node brings the folded card back answered, the decision card unchanged', async () => {
     const old = await asked()
     const opened = await ENTRIES[0][1](old)
-    const stored = await one(old)
+    const decision = await one(opened)
+    const join = (await one(old)).joinAfter
     setDecisionOneCard(false)
-    // The decision card set aside by Walnut's own write: today's code knows no fold.
-    const aside = (cur: { threads: OrgThread[] }) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === opened ? { ...t, state: 'pending' as const, options: undefined } : t)) } as never, out: undefined })
-    await store.writeThreadsFor(NODE, aside)
-    const after = await one(old)
-    expect(after.foldedUnder).toEqual(stored.foldedUnder)
-    expect(after.state).toBe('pending')
-    // A new decision opened with the switch off folds nothing: two cards, as today.
-    const third = await store.openNodeThread(NODE, { title: 'Basil soil', text: 'Potting mix or garden soil?', reply: SUMMARY, from: 'node', state: 'needs', ask: 'Potting mix or garden soil?', options: [{ label: 'Potting mix', recommended: true }, { label: 'Garden soil' }], ...KIND, supersedes: [opened] }, BY())
+    // Any write of that node: the phone buzz mark of another card.
+    const other = await store.openNodeThread(NODE, { title: 'Basil soil', text: 'Measured the soil.', reply: 'The potting mix drains well.', from: 'node', state: 'answered' }, BY())
+    await store.markNeedsBuzzed(NODE, other.id, new Date().toISOString())
+    const back = await one(old)
+    expect(back).toMatchObject({ state: 'answered', reply: SINCE })
+    expect(back.foldedUnder).toBeUndefined()
+    expect(back.joinAfter).toEqual(join)
+    expect(await inView()).toEqual(expect.arrayContaining([old, opened]))
+    expect(await one(opened)).toEqual(decision)
+    // Off, a new decision folds nothing: two cards, as today.
+    const third = await store.openNodeThread(NODE, { title: 'Basil feed', text: 'Liquid feed or slow pellets?', reply: SUMMARY, from: 'node', state: 'needs', ask: 'Liquid feed or slow pellets?', options: [{ label: 'Liquid feed', recommended: true }, { label: 'Slow pellets' }], ...KIND, supersedes: [other.id], separate_reason: 'the feed is its own decision, apart from the spot' }, BY())
     expect((await one(third.id)).reply).toBe(SUMMARY)
-    expect((await one(old)).foldedUnder).toEqual(stored.foldedUnder)
-    setDecisionOneCard(true)
-    await store.markNeedsBuzzed(NODE, opened, new Date().toISOString())
-    expect(await one(old)).toMatchObject({ state: 'answered' })
-    expect(await inView()).toContain(old)
+    expect((await one(other.id)).foldedUnder).toBeUndefined()
   })
 })

@@ -21,7 +21,7 @@
  * shows that answer whole once written.
  *
  * Every write of the node's threads then keeps the fold honest (foldsKept, run by threads-store.ts
- * mutateThreads): while the decision waits on him and its card still shows the answer, nothing
+ * mutateThreads whatever the switch says; off, every folded card still pending comes back): while the decision waits on him and its card still shows the answer, nothing
  * moves; once he wrote on it (his answer, his Follow up) he has read the card, and the mark goes;
  * when the decision card closes, is gone, leaves needs without a word of his, or no longer shows the
  * answer (the node rewrote or replaced it), the old card comes back into his sight as it was
@@ -42,7 +42,7 @@ export interface Folded { from: string; into: string }
 
 /** How a fold ended: `back` in his sight (with why), `seen` (he wrote on the decision card), `ended` (the card left the fold's state). */
 export interface FoldEnd { from: string; into: string; how: 'back' | 'seen' | 'ended'; reason?: FoldBackWhy }
-export type FoldBackWhy = 'target_gone' | 'target_closed' | 'target_left_needs' | 'answer_gone';
+export type FoldBackWhy = 'target_gone' | 'target_closed' | 'target_left_needs' | 'answer_gone' | 'switch_off';
 
 const here = (t: OrgThread): boolean => !t.closed && !movedAway(t) && !mergedAway(t);
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -112,12 +112,14 @@ function backWhy(file: ThreadsFile, t: OrgThread, intoId: string): FoldBackWhy |
 }
 
 /**
- * The folds of `file` checked after a write (the store's every write, with the switch on): each
- * folded card stays out of sight, loses its mark (he wrote on the decision card since; it left the
- * fold's state) or comes back into his sight as answered. Null when no card carries a mark (one
- * scan). Pure.
+ * The folds of `file` checked after a write (the store's every write, whatever the switch says):
+ * each folded card stays out of sight, loses its mark (he wrote on the decision card since; it left
+ * the fold's state) or comes back into his sight as answered. `on` false (the switch turned off):
+ * every folded card still pending comes back (`switch_off`), its remembered join left as it is, so
+ * off is two cards again and no answer is stranded out of his sight. Null when no card carries a
+ * mark (one scan). Pure.
  */
-export function foldsKept(file: ThreadsFile, at: string): { file: ThreadsFile; ended: FoldEnd[] } | null {
+export function foldsKept(file: ThreadsFile, at: string, on = true): { file: ThreadsFile; ended: FoldEnd[] } | null {
   if (!file.threads.some((t) => t.foldedUnder)) return null;
   const ended: FoldEnd[] = [];
   const threads = file.threads.map((t) => {
@@ -130,6 +132,7 @@ export function foldsKept(file: ThreadsFile, at: string): { file: ThreadsFile; e
       return how === 'back' ? { ...rest, state: 'answered', updatedAt: at } : rest;
     };
     if (!here(t) || t.state !== 'pending') return end('ended');
+    if (!on) return end('back', 'switch_off');
     // His answer or Follow up on the decision card: he read the card that showed it.
     const into = file.threads.find((x) => x.id === intoId);
     if (into && intoId !== t.id && into.messages.some((m) => m.at > mark.at)) return end('seen');
@@ -139,12 +142,12 @@ export function foldsKept(file: ThreadsFile, at: string): { file: ThreadsFile; e
   return ended.length ? { file: { ...file, threads }, ended } : null;
 }
 
-/** `mutate` as the store's write runs it with the switch on: the folds checked on its result, in the same write (foldsKept). Each run says what ended in `out`, reset first. Pure. */
-export function withFoldsKept<R>(mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, out: { ended: FoldEnd[] }): (cur: ThreadsFile) => { file: ThreadsFile; out: R } {
+/** `mutate` as the store's every write runs it: the folds checked on its result, in the same write (foldsKept, `on` the switch). Each run says what ended in `out`, reset first. Pure. */
+export function withFoldsKept<R>(mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, out: { ended: FoldEnd[] }, on: boolean): (cur: ThreadsFile) => { file: ThreadsFile; out: R } {
   return (cur) => {
     out.ended = [];
     const res = mutate(cur);
-    const kept = foldsKept(res.file, new Date().toISOString());
+    const kept = foldsKept(res.file, new Date().toISOString(), on);
     if (!kept) return res;
     out.ended = kept.ended;
     return { file: kept.file, out: res.out };
