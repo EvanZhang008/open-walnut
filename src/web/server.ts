@@ -4148,13 +4148,21 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       })
     }
 
-    // -- STT prewarm (opt-in): load dictation models now, not on first use --
+    // -- STT prewarm (opt-in): load dictation models when the person is here, not on first use --
     void (async () => {
       const { getConfig } = await import('../core/config-manager.js')
-      const config = await getConfig()
-      if (!config.stt?.prewarm_on_start) return
+      if (!(await getConfig()).stt?.prewarm_on_start) return
       const { prewarmSttEngines } = await import('../core/stt/index.js')
-      await prewarmSttEngines(config)
+      const { prewarmAtBoot } = await import('../core/stt/boot-prewarm.js')
+      const { userActivityAnywhere } = await import('../core/org/user-away.js')
+      const { sessionStoreView } = await import('../core/session-tracker.js')
+      await prewarmAtBoot({
+        lastSeenAt: async () => (await userActivityAnywhere(await sessionStoreView())).lastSeenAt,
+        prewarm: async () => {
+          const config = await getConfig()
+          if (config.stt?.prewarm_on_start) await prewarmSttEngines(config)
+        },
+      })
     })().catch((err) => {
       log.web.warn('STT prewarm failed', { error: err instanceof Error ? err.message : String(err) })
     })

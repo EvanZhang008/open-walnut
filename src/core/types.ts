@@ -2478,9 +2478,10 @@ export interface Config {
     cleanup_port?: number;
     /** Load the STT models at server startup instead of on the first dictation.
      *  Daemon engines (mlx, whisper-server) pay their 5-15s model load once per
-     *  boot; prewarming moves that off the user's first utterance. Costs the
-     *  models' RAM even if dictation is never used that boot (idle TTL still
-     *  frees them). Default: false. */
+     *  boot; prewarming moves that off the user's first utterance. A boot while
+     *  the person is away (no activity for the away age) loads them at their
+     *  first activity instead (core/stt/boot-prewarm.ts). Costs the models' RAM
+     *  even if dictation is never used (idle TTL still frees them). Default: false. */
     prewarm_on_start?: boolean;
   };
   /**
