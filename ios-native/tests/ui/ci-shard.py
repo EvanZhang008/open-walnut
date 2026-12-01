@@ -12,8 +12,9 @@ it runs, so a new test class lands on some shard with no list to edit:
   - a class heavier than one shard's even share is dealt by its tests instead (each its own
     -only-testing:WalnutUITests/<Class>/<test>), so no class outgrows a shard's step
     (2026-11-25, run 45516750632: RoutinesUITests alone took 29 minutes on CI);
-  - dealt heaviest first to the lightest shard (ties: by name, then the lowest shard), so the
-    split is the same on every machine.
+  - dealt heaviest first to the lightest shard (ties: by name, then the lowest shard), then
+    evened out by moves and swaps off the heaviest shard (balance), so the split is the same on
+    every machine.
 
 Usage (python3, stdlib only, the runner's or any Mac's):
   ci-shard.py <shard> <shards> [-skip-testing:WalnutUITests/<Class> ...]
@@ -180,10 +181,47 @@ def plan(shards, skip_args, ui_dir=UI_DIR, times_path=TIMES):
         leg = min(legs, key=lambda l: (l["seconds"], l["shard"]))
         leg["seconds"] += w
         leg["classes"].append(c)
+    balance(legs, dict((c, w) for w, c in weighed))
     for leg in legs:
         leg["classes"].sort()
         leg["seconds"] = round(leg["seconds"], 1)
     return {"shards": shards, "skipped": sorted(skip), "legs": legs}
+
+
+def balance(legs, weights):
+    """Evens out the dealt split: while moving one unit off the heaviest shard, or swapping one of
+    its units with a lighter one of another shard, makes the heaviest lighter, do the best such
+    step (ties: by name, then the lowest shard), so the split stays the same on every machine.
+    Heaviest-first dealing alone left 2.1 minutes between the heaviest and the lightest of eight
+    shards with 1.5 minutes of room in all (2026-12-01: its heaviest ran past its step)."""
+    for _ in range(1000):
+        top = max(legs, key=lambda l: (l["seconds"], -l["shard"]))
+        best = None
+        for other in legs:
+            if other is top:
+                continue
+            for a in sorted(top["classes"]):
+                wa = weights[a]
+                # Move a, or swap it for a lighter b; the step must leave both under the old top.
+                for b in [None] + sorted(other["classes"]):
+                    wb = 0.0 if b is None else weights[b]
+                    if wb >= wa:
+                        continue
+                    peak = max(top["seconds"] - wa + wb, other["seconds"] + wa - wb)
+                    if peak < top["seconds"] - 1e-9:
+                        key = (peak, a, b or "", other["shard"])
+                        if best is None or key < best[0]:
+                            best = (key, other, a, b, wa, wb)
+        if best is None:
+            return
+        _, other, a, b, wa, wb = best
+        top["classes"].remove(a)
+        other["classes"].append(a)
+        top["seconds"] += wb - wa
+        other["seconds"] += wa - wb
+        if b is not None:
+            other["classes"].remove(b)
+            top["classes"].append(b)
 
 
 CASE = re.compile(r"Test Case '-\[%s\.(\w+) (\w+)\]' (?:passed|failed|skipped) \(([\d.]+) seconds\)" % TARGET)

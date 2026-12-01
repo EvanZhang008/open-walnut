@@ -13,8 +13,8 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { hostRow, openHostDetails } from './host-problems-fixture-helpers'
-// The fixture server names its own machine as the app does (2f0091c005): This Mac on macOS, else This computer.
-import { LOCAL_NAME } from './project-first-start-helpers'
+// A host's Details name it by its own reading of its platform (machine-words.ts).
+import { HOST_MACHINE as LOCAL_NAME } from './machine-words'
 
 test.setTimeout(120_000)
 

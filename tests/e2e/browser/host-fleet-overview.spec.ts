@@ -27,6 +27,7 @@ import { fleetStat, pick, row } from './remote-hosts-every-button-helpers'
 import { expectRing } from './remote-hosts-every-button-steps'
 import { cssColorToRgba } from './css-color'
 import { dropFakes } from './route-teardown'
+import { HOST_MACHINE } from './machine-words'
 
 test.setTimeout(120_000)
 test.use({ viewport: { width: 1280, height: 900 } })
@@ -1030,9 +1031,8 @@ test('opening a host\'s Details reads it again, What Walnut knows inside them; c
 })
 
 test('the fixture server answers its own fleet: this computer first', async ({ page }) => {
-  // The fixture server names its own machine as the app does: This Mac on macOS, else This computer,
-  // by the platform it is pinned to (test-server.ts WALNUT_LEADER_PLATFORM, a Mac unless set).
-  const here = (process.env.WALNUT_LEADER_PLATFORM?.trim() || 'darwin') === 'darwin' ? 'This Mac' : 'This computer'
+  // Its row and card name it by the host's own reading of its platform (machine-words.ts).
+  const here = HOST_MACHINE
   await openRemoteHosts(page)
   // A fresh fixture has no cache: the page reads each host once, and This Mac's row lands when its read ends.
   await expect(row(page, '__local__')).toBeVisible({ timeout: 30_000 })

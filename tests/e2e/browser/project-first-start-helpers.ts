@@ -10,12 +10,8 @@ import { draftComposer } from './draft-helpers'
 
 export const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const SHOTS = process.env.PW_SCREENSHOT_DIR ?? path.join(process.env.WALNUT_TASK_DIR ?? '/tmp', 'shots', 'project-first-start')
-/**
- * The server's own machine as the draft names it: "This Mac" on a Mac, "This computer" on any other.
- * The browser test server pins its platform (test-server.ts WALNUT_LEADER_PLATFORM, a Mac unless set),
- * so the words follow that pin, never the platform the test itself runs on.
- */
-export const LOCAL_NAME = (process.env.WALNUT_LEADER_PLATFORM?.trim() || 'darwin') === 'darwin' ? 'This Mac' : 'This computer'
+/** The server's own machine as the draft names it (machine-words.ts: the server's pinned platform). */
+export { SERVER_MACHINE as LOCAL_NAME } from './machine-words'
 
 export interface Ws { state: string; provider: string; root?: string; inputs?: Record<string, unknown>; repos?: Array<{ name?: string }> }
 
