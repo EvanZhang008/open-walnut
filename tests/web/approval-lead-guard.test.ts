@@ -8,8 +8,8 @@
  * panel's Ask card, its Tasks view and a task's Action needed card still led with the request's
  * raw line, the summary nowhere. The places are found from the source: on the web, every
  * `<ApprovalButtons>` (the one way a page answers: decideApproval is called nowhere else), each
- * checked where it stands, the JSX around it and the function that draws it. A new one that leads
- * with anything else fails here.
+ * checked where it stands, the JSX around it and the function that draws it; on the phone, every
+ * view that answers through the ApprovalCenter. A new one that leads with anything else fails here.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -113,5 +113,15 @@ describe('every place with Approve leads with the summary', () => {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const raw = places.filter((p) => new RegExp(`\\{\\s*${esc(p.who)}\\.what\\s*\\}`).test(p.box)).map((p) => `${p.file}:${p.line}`);
     expect(raw, 'an Approve with the request\'s raw line drawn beside it').toEqual([]);
+  });
+
+  it('on the phone: each view that answers says the lead and the lines under it', () => {
+    const answering = files('ios-native/Walnut/Views', /\.swift$/).filter((f) => /\bcenter\.answer\(|ApprovalCenter\.shared\.answer\(/.test(read(f)));
+    // The approval sheet and a thread's card.
+    expect(answering.length).toBeGreaterThanOrEqual(2);
+    const without = answering.filter((f) => { const s = read(f); return !/\.lead\b/.test(s) || !/\bunderLead\b|\blead\.why\b/.test(s); });
+    expect(without, 'a phone view with Approve that does not lead with the summary').toEqual([]);
+    // A task's Action needed line opens the sheet (Review): it says the sheet's lead too.
+    expect(read('ios-native/Walnut/Views/Tasks/ActionNeededView.swift')).toMatch(/ActionNeededModel\.lineWords\(item, approval:/);
   });
 });

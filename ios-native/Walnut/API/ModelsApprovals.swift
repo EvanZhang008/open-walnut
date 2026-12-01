@@ -70,6 +70,18 @@ struct Approval: Codable, Identifiable, Equatable, Hashable {
         return (what, false, (why?.isEmpty ?? true) ? nil : why)
     }
 
+    /// The lines under the lead, whole, wherever Approve sits beside them (a thread's card, a task's
+    /// Action needed line): the asker's why, or under Walnut's summary the request's own line, then the
+    /// request in words. Twin of the web's leadLines + approvalAskWords (approval-context.tsx).
+    var underLead: [String] {
+        let lead = self.lead
+        let trim = { (s: String?) in s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        let request = lead.byWalnut && !trim(what).isEmpty && trim(what) != trim(lead.text) ? what : nil
+        // The words once, never again when they say what a line above says.
+        let said = words.flatMap { w in [lead.text, request ?? ""].contains { trim($0) == trim(w) } ? nil : w }
+        return [lead.why, request, said].compactMap { $0 }.filter { !trim($0).isEmpty }
+    }
+
     /// Walnut writes a summary for it, not yet arrived: the sheet reads it again shortly.
     var awaitsSummary: Bool { isPending && context?.whyFrom != "asker" && (context?.summary ?? "").isEmpty }
 

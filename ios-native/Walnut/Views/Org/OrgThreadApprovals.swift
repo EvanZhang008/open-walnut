@@ -107,6 +107,16 @@ struct OrgThreadApprovals: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the whole request")
             .accessibilityIdentifier("org.thread.approval.open")
+            // Under it, whole, as the sheet and the web's card have them: the asker's why, or the
+            // request's own line under Walnut's summary, and the request in words (2026-11-14, the
+            // user: "summayr一直都显示不需要点detail").
+            ForEach(Array(a.underLead.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("org.thread.approval.under")
+            }
             Text(a.requesterLine)
                 .font(.caption)
                 .foregroundStyle(.secondary)

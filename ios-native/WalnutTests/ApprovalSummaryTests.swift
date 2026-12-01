@@ -75,6 +75,33 @@ final class ApprovalSummaryTests: XCTestCase {
         XCTAssertNil(a.repoLine)
     }
 
+    /// What a thread's card and a task's Action needed line show under the lead, beside Approve
+    /// (2026-11-14, the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的").
+    func testUnderTheLeadEveryPlaceWithApproveReadsTheWhyOrTheRequestNeverTheTechnicalDetail() throws {
+        let summed = try decode(#"{"whyFrom":"session","summary":"Pushes the two report commits so the team reads them."}"#)
+        XCTAssertEqual(summed.underLead, ["Push commit da21d9c to origin mainline in meta-fresh"], "under Walnut's summary, the line that is approved")
+        let asked = try decode(#"{"why":"The launch post links to them.","whyFrom":"asker"}"#)
+        XCTAssertEqual(asked.underLead, ["The launch post links to them."])
+        XCTAssertEqual(try decode(nil).underLead, [], "before the summary is written: the request's line leads, nothing under it")
+        let env = try decodeSingleUse()
+        XCTAssertEqual(env.underLead, ["Push commit 7701649 to origin mainline in meta-fresh"])
+        XCTAssertFalse(env.underLead.joined().contains("walnut-single-use-v1"), "the envelope stays in the sheet's Details")
+    }
+
+    func testATasksActionNeededLineLeadsWithTheSummaryOnceTheCenterHoldsIt() throws {
+        let item = WalnutActionItem(kind: "approval", id: "apr-sum1", summary: "Push commit da21d9c to origin mainline in meta-fresh")
+        let before = ActionNeededModel.lineWords(item, approval: nil)
+        XCTAssertEqual(before.summary, item.summary)
+        XCTAssertNil(before.detail)
+        let a = try decode(#"{"whyFrom":"session","summary":"Pushes the two report commits so the team reads them."}"#)
+        let after = ActionNeededModel.lineWords(item, approval: a)
+        XCTAssertEqual(after.summary, "Pushes the two report commits so the team reads them.")
+        XCTAssertEqual(after.detail, "Push commit da21d9c to origin mainline in meta-fresh")
+        var other = item
+        other.kind = "letter"
+        XCTAssertEqual(ActionNeededModel.lineWords(other, approval: a).summary, item.summary, "only an approval reads the center's copy")
+    }
+
     func testAnOlderServersDetailStaysTechnical() throws {
         let a = try decode(nil)
         XCTAssertNil(a.words)

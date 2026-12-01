@@ -102,6 +102,15 @@ enum ActionNeededModel {
         }
     }
 
+    /// An approval's line says what its sheet leads with (Approval.lead) and the lines under it, from
+    /// the one ApprovalCenter, so the summary Walnut writes shows here once it lands; any other item,
+    /// or an approval the center has not read yet, says its own words.
+    static func lineWords(_ item: WalnutActionItem, approval: Approval?) -> (summary: String, detail: String?) {
+        guard item.kind == "approval", let a = approval, a.id == item.id else { return (item.summary, item.detail) }
+        let under = a.underLead
+        return (a.lead.text, under.isEmpty ? nil : under.joined(separator: "\n"))
+    }
+
     /// The message a session gets for words that answer `summary` (server askAnswerText).
     static func answerMessage(summary: String, words: String) -> String {
         "Answer to \"\(summary)\": \(words)"
@@ -236,6 +245,9 @@ struct ActionNeededView: View {
     /// What the open asks were when the X folded the card (`foldSignature`): it stays one line while
     /// they are the same, and opens by itself for a new ask. The asks stay open and the task's.
     @State private var foldedAt: String?
+    /// The approvals of these asks as the center last held them: an answered one keeps the words it
+    /// showed after the center lets it go.
+    @State private var seenApprovals: [String: Approval] = [:]
 
     /// The marks that still hold: the same id asked again with new words is a new, open ask.
     private var marks: [String: ActionNeededModel.Answered] { ActionNeededModel.liveMarks(items, answered: answered) }
@@ -270,6 +282,27 @@ struct ActionNeededView: View {
                 .accessibilityLabel(pages.count > 1 ? ActionNeededModel.placeText(index, of: pages.count) : "Action needed")
                 .accessibilityIdentifier("board.row.actions.\(task.id)")
             }
+            // An approval whose summary Walnut is still writing reads the center again a few times, as
+            // its sheet does, so the summary takes the request's line's place here once written.
+            .task(id: awaitingSummary) {
+                guard awaitingSummary else { return }
+                for _ in 0..<4 {
+                    try? await Task.sleep(for: .seconds(2))
+                    if Task.isCancelled { return }
+                    await ApprovalCenter.shared.refresh()
+                }
+            }
+            .onChange(of: ApprovalCenter.shared.pending, initial: true) { _, now in
+                for a in now where items.contains(where: { $0.id == a.id }) { seenApprovals[a.id] = a }
+            }
+        }
+    }
+
+    /// An approval among these asks whose summary Walnut has not written yet (Approval.awaitsSummary),
+    /// or one the center has not read yet.
+    private var awaitingSummary: Bool {
+        items.contains { item in
+            item.kind == "approval" && (ApprovalCenter.shared.pending.first { $0.id == item.id }?.awaitsSummary ?? true)
         }
     }
 
@@ -318,6 +351,7 @@ struct ActionNeededView: View {
     private func line(_ item: WalnutActionItem, index: Int, count: Int) -> some View {
         let later = until(item)
         let done = marks[item.id]
+        let shown = ActionNeededModel.lineWords(item, approval: ApprovalCenter.shared.pending.first { $0.id == item.id } ?? seenApprovals[item.id])
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 // "Needs you": the card's one colour. Grey while put aside, a ring once answered.
@@ -334,14 +368,14 @@ struct ActionNeededView: View {
                     // The agent's own words: markdown and file links as everywhere else (LetterAgentTextTests).
                     // Whole, never cut (2026-11-24, the user, on a title cut to one line: "it should show this whole").
                     // Its own height in the list's cell, or the cell measures it one line high.
-                    Text(MarkdownParser.inline(item.summary))
+                    Text(MarkdownParser.inline(shown.summary))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(later == nil && done == nil ? .primary : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .handlingFilePathLinks(task: task, field: .needs)
                         .accessibilityIdentifier("action.summary.\(item.id)")
                     // Its why, as on the web's card: about four lines, then Expand opens it whole here.
-                    if let detail = item.detail, !detail.isEmpty, done == nil {
+                    if let detail = shown.detail, !detail.isEmpty, done == nil {
                         let fold = OrgThreadModel.preview(detail, budget: ActionNeededModel.detailBudget)
                         let whole = wholeDetail.contains(item.id)
                         Text(MarkdownParser.inline(whole || fold == nil ? detail : fold!))
