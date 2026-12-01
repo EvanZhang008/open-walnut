@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ActionItem } from '@open-walnut/user-status';
-import { anyOpen, liveMarks, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
+import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
 
 const WEB = join(__dirname, '../../web/src/components/actions');
 const read = (f: string) => readFileSync(join(WEB, f), 'utf8');
@@ -73,6 +73,45 @@ describe('ask pages', () => {
   it('with every page answered there is nothing to show', () => {
     expect(anyOpen([a, b], { a: answered(a, 0, ['b']) })).toBe(true);
     expect(anyOpen([a, b], { a: answered(a, 0, ['b']), b: answered(b, 1, ['a']) })).toBe(false);
+  });
+});
+
+// 2026-12-01, a walk on a copy of real data: an ask answered on the thread card that held it came
+// back under the task's row as an open card, because only the task's own block wrote the mark.
+describe('an ask answered on its thread card is answered in the task\'s block too', () => {
+  const ask = { id: 'ask-seed01', kind: 'ask', summary: 'Sow the beans this week?', detail: 'The soil is warm.', threadId: 'th-aaaa0001' } as ActionItem;
+  const other = item('letter-1', 'letter');
+  const open = (task: string, items: ActionItem[]) => { const marks = liveMarks(items, answeredMarksOf(task)); return anyOpen(pagesOf(items, marks), marks); };
+
+  it('the mark holds when the status then shows the same ask without its thread, and nothing is open', () => {
+    markAskAnswered('task-bean1', ask, [ask], 'This week');
+    const { threadId: _gone, ...plain } = ask as ActionItem & { threadId?: string };
+    expect(answeredMarksOf('task-bean1')['ask-seed01']).toMatchObject({ said: 'This week', index: 0, peers: [] });
+    expect(open('task-bean1', [plain as ActionItem])).toBe(false);
+  });
+
+  it('another ask of the task stays open, and the same ask reworded is a new one', () => {
+    markAskAnswered('task-bean2', ask, [ask, other]);
+    expect(open('task-bean2', [ask, other])).toBe(true);
+    expect(pagesOf([ask, other], liveMarks([ask, other], answeredMarksOf('task-bean2'))).map((p) => p.id)).toEqual(['ask-seed01', 'letter-1']);
+    expect(open('task-bean2', [{ ...ask, summary: 'Sow the beans next week instead?' }])).toBe(true);
+  });
+
+  it('a send that failed takes the mark off again, and only its own', () => {
+    const undo = markAskAnswered('task-bean3', ask, [ask]);
+    expect(open('task-bean3', [ask])).toBe(false);
+    undo();
+    expect(open('task-bean3', [ask])).toBe(true);
+    const first = markAskAnswered('task-bean3', ask, [ask]);
+    markAskAnswered('task-bean3', ask, [ask], 'Next week');
+    first();
+    expect(answeredMarksOf('task-bean3')['ask-seed01']?.said).toBe('Next week');
+  });
+
+  it('the thread card answers a held ask through that mark', () => {
+    const card = readFileSync(join(WEB, '../org/ThreadAskCard.tsx'), 'utf8');
+    expect(card).toMatch(/askSlot: \{ onAnswer: answeredHeld\b/);
+    expect(card).toMatch(/const answeredHeld = [\s\S]{0,400}markAskAnswered\(task\.id, item, items, said\)[\s\S]{0,200}if \(failure\) unmark\(\)/);
   });
 });
 

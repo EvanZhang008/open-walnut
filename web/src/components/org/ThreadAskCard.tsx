@@ -36,6 +36,7 @@ import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
+import { markAskAnswered } from '@/components/actions/ask-pages';
 import { AgentText } from '@/components/common/AgentText';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
@@ -120,6 +121,16 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     const undo = store ? predictAnswered(store.predictStatus, id, answeredHoldOf(task)) : () => {};
     return (failure) => { if (failure) undo(); };
   });
+  // A held ask answered on its thread's card is marked answered in the task's own block too
+  // (ask-pages.ts markAskAnswered): the thread stops holding it with his words, and the row would
+  // draw the item again, open, until the task's turn moves its status.
+  const answeredHeld = (id: string, said?: string): AnswerSettle => {
+    const items = task.user_status?.actions ?? [];
+    const item = items.find((i) => i.id === id);
+    const unmark = item ? markAskAnswered(task.id, item, items, said) : () => {};
+    const settle = answered(task.id);
+    return (failure) => { if (failure) unmark(); settle(failure); };
+  };
   const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[]): Promise<boolean> => {
     const settle = answered(task.id);
     const ok = await send(sessionId, text, images, { threadId }).catch(() => false);
@@ -135,7 +146,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
       <ul className="org-thread-list">
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
-          {...(held ? { askSlot: { onAnswer: () => answered(task.id), ...(tools ? { tools } : {}) } } : {})} />
+          {...(held ? { askSlot: { onAnswer: answeredHeld, ...(tools ? { tools } : {}) } } : {})} />
       </ul>
       {more > 0 && (
         <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more"

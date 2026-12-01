@@ -91,6 +91,32 @@ function keep(taskId: string, next: Kept): void {
   for (const l of [...heard]) l();
 }
 
+/** What is marked answered for a task now (its block reads it; tests too). */
+export const answeredMarksOf = (taskId: string): Readonly<Record<string, AnsweredAsk>> => (kept.get(taskId) ?? NONE).answered;
+
+/**
+ * An ask answered from a place that is not the task's own block: the thread card that holds it
+ * (org/ThreadAskCard.tsx). The same mark the block writes, so when the row draws the ask again (the
+ * thread stops holding it once he wrote there, and the status keeps the ask until the task's turn
+ * moves it) the block reads it answered, never as an open question with its buttons back
+ * (2026-12-01, a walk on a copy of real data: the session's host was away, and the question he had
+ * just answered on the thread card came back under the row as a plain card). Returns the undo for a
+ * send that failed.
+ */
+export function markAskAnswered(taskId: string, item: ActionItem, all: readonly ActionItem[], said?: string): () => void {
+  const cur = kept.get(taskId) ?? NONE;
+  const ids = all.map((i) => i.id);
+  const index = Math.max(ids.indexOf(item.id), 0);
+  const mark: AnsweredAsk = { item, index, peers: ids.filter((id) => id !== item.id), ...(said?.trim() ? { said: said.trim() } : {}) };
+  keep(taskId, { at: { id: item.id, index }, answered: { ...cur.answered, [item.id]: mark } });
+  return () => {
+    const now = kept.get(taskId);
+    if (!now || now.answered[item.id] !== mark) return;
+    const { [item.id]: _gone, ...rest } = now.answered;
+    keep(taskId, { ...now, answered: rest });
+  };
+}
+
 export interface AskPages {
   pages: ActionItem[];
   index: number;
