@@ -377,7 +377,7 @@ describe('flag off', () => {
 })
 
 describe('Mail runs on another machine (review round 2, N9)', () => {
-  it('a topic with a mailbox says once that its people get no mail meanwhile, never nothing', async () => {
+  it('a topic with a mailbox says once that its mail waits, with one statement of it, never nothing', async () => {
     const s = setup()
     const bridge = createTopicMailBridge({
       core: s.core, transport: () => null, state: createTopicMailState(env.stateFile),
@@ -389,7 +389,9 @@ describe('Mail runs on another machine (review round 2, N9)', () => {
     await bridge.pass()
     await bridge.pass()
     expect(s.mail.sent).toHaveLength(0)
-    expect(s.lines).toEqual(['Mail runs on Dev box now, so topic mail waits until it runs here again: Ada get no mail meanwhile.'])
+    expect(s.lines).toEqual(['Mail runs on Dev box now, so topic mail waits until it runs here again.'])
+    // One true statement: it waits. Never also "get no mail" beside it.
+    expect(s.lines.join(' ')).not.toMatch(/get no mail/)
   })
 
   it('the words name the machine Mail is on, and say nothing when no machine holds it', async () => {

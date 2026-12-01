@@ -27,7 +27,7 @@ import {
   onTopicMailArrivals, topicMailPlacedWhy, topicMailTransport,
   type TopicMailIncoming, type TopicMailSendOutcome, type TopicMailTransport,
 } from './topic-mail-port.js'
-import { pluginBackendHeldOn } from '../plugins/backend-elsewhere.js'
+import { pluginBackendHeldOn, pluginBackendHostLabel } from '../plugins/backend-elsewhere.js'
 import { doorsClosed, isPermitRefusal } from '../leader/switch/doors.js'
 import { createTopicMailState, lineKey, memberKey, pruneState, type TopicMailState } from './topic-mail-state.js'
 import { claimTopicMail, postClaimedMails, releaseTopicMailClaims, type TopicMailClaim } from './topic-mail-inbound.js'
@@ -341,7 +341,7 @@ export function createTopicMailBridge(deps: TopicMailBridgeDeps): TopicMailBridg
       if (!t) {
         // Mail is off or still starting: the next pass tries again. Placed on another machine, it says so once.
         const placed = deps.placedWhy?.() ?? null
-        if (placed) await once('mail-placed', topic.id, `${placed}: ${persons.map((one) => one.name).join(', ')} get no mail meanwhile.`)
+        if (placed) await once('mail-placed', topic.id, `${placed}.`)
         continue
       }
       accounts ??= await t.accounts().catch(() => [])
@@ -494,7 +494,7 @@ export async function startTopicMailBridge(): Promise<TopicMailBridge> {
       }, { touch: false }),
     },
     transport: topicMailTransport,
-    placedWhy: () => topicMailPlacedWhy(pluginBackendHeldOn),
+    placedWhy: () => topicMailPlacedWhy(pluginBackendHeldOn, pluginBackendHostLabel),
     state: createTopicMailState(path.join(WALNUT_HOME, 'topic-mail', 'state.json')),
     isOn: async () => !isFollower() && (await store.topicsEnabled()),
     heldReason: () => topicMailHeldReason(throwawayServerReason),

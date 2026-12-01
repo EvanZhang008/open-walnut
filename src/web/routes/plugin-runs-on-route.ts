@@ -53,7 +53,7 @@ const SYSTEMS = ['macos', 'linux', 'windows'] as const
 
 /** What the view is built from, for one plugin; null for a plugin this server did not find. */
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
-  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
+  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn, pluginBackendTooOldOn }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
     import('../../core/plugins/backend-places.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
@@ -86,6 +86,8 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
     ...(strict ? { strict: true, homeKeepers: keepers } : {}),
     ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
+    ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
+    ...await mailCalendarApartInput(pluginId, former),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,
     liveThere: !!placedOn && where.runsOn === placedOn,
@@ -95,6 +97,17 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     // Whether this server runs it now (its lifecycle); the view says whether that does its work here.
     runsHereNow: record.state === 'active',
   }
+}
+
+/**
+ * Calendar reads an IMAP account's calendar through the mail plugin's sign-in on the same server, so while the two run on
+ * different machines those calendars cannot be read (the placement is allowed: the row says so).
+ */
+async function mailCalendarApartInput(pluginId: string, former: string | null): Promise<Pick<RunsOnInput, 'mailCalendarApart'>> {
+  if (pluginId !== 'calendar' && pluginId !== 'mail-imap') return {}
+  const runner = await import('../../core/plugins/backend-places.js')
+  const [a, b] = await Promise.all([runner.whereBackendRuns('calendar', { formerLeader: former }), runner.whereBackendRuns('mail-imap', { formerLeader: former })])
+  return (a.placedOn ?? '__local__') !== (b.placedOn ?? '__local__') ? { mailCalendarApart: true } : {}
 }
 
 /** The gate a send from another machine passes, when it is shut for a plugin that sends to accounts (the view greys the other machines for it). */

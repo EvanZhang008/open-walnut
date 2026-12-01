@@ -67,6 +67,13 @@ export function createHandoverGate(d: HandoverGateDeps) {
   /** The machine has been silent for the lease and the margin: whatever it ran there has stopped itself. */
   const leaseOver = (host: string): boolean => { const at = silentSince.get(host); return at !== undefined && d.now() - at >= leaseMs }
 
+  /** The machine reports but sends no applied list a while after it was named the plugin: its Walnut is too old to run it with its own sign-in. */
+  function tooOld(id: string, host: string, view: BackendHostView | undefined): boolean {
+    const at = namedAt.get(`${host}\0${id}`)
+    const applied = (view as { server?: { pluginBackendsApplied?: unknown } | null } | undefined)?.server?.pluginBackendsApplied
+    return reported(view, d.now()) && !Array.isArray(applied) && at !== undefined && d.now() - at > BACKEND_REPORT_FRESH_MS
+  }
+
   return {
     /** A host's spec now names `named` (it named `before`). */
     named(host: string, named: ReadonlySet<string>, _before: ReadonlySet<string>): void {
@@ -164,6 +171,11 @@ export function createHandoverGate(d: HandoverGateDeps) {
       const silent = step.stage === 'confirming' && [...(told.get(id) ?? [])].some((host) => host !== step.target && silentSince.has(host))
       return { stage: step.stage, waitingOn: step.waitingOn, silent }
     },
+    /** Whether `id` is named to `host` (its target) whose Walnut is too old to run it: it stays stopped here and starts nowhere. */
+    tooOldOn: (id: string, view: (host: string) => BackendHostView | undefined): string | null => {
+      const step = handover.get(id)
+      return step?.may && step.target && tooOld(id, step.target, view(step.target)) ? step.target : null
+    },
     /** The plugin is picked again: it is tried on its machine once more. */
     retry: (id: string): void => { fellBack.delete(id) },
     stepOf: (id: string): HandoverState | undefined => handover.get(id),
@@ -178,9 +190,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
      */
     waitWords(id: string, host: string, view: BackendHostView | undefined): string {
       const label = d.labelOf?.(host) ?? host
-      const at = namedAt.get(`${host}\0${id}`)
-      const applied = (view as { server?: { pluginBackendsApplied?: unknown } | null } | undefined)?.server?.pluginBackendsApplied
-      if (reported(view, d.now()) && !Array.isArray(applied) && at !== undefined && d.now() - at > BACKEND_REPORT_FRESH_MS) {
+      if (tooOld(id, host, view)) {
         return `Placed on ${label}, but Walnut there is too old to run a plugin with its own sign-in: update Walnut on ${label}. It is not run here meanwhile (nothing counts what it sends).`
       }
       return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). If ${label} does not answer, it runs here after at most ${LEASE_WORDS}.`

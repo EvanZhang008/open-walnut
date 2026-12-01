@@ -69,6 +69,10 @@ export interface LeaderBackendRunner {
   fellBack(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
   /** Where a blocked handover of `pluginId` stands, or null. */
   handoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
+  /** The machine `pluginId` is named to whose Walnut is too old to run it with its own sign-in (it stays stopped), or null. */
+  tooOldOn(pluginId: string): string | null
+  /** The name a machine goes by in words (its label, else its key). */
+  labelOf(hostKey: string): string
   /** The plugin is picked again: it is tried on its machine once more. */
   retry(pluginId: string): void
 }
@@ -218,6 +222,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     pending: gateState.pending,
     fellBack: gateState.fellBack,
     handoverStage: gateState.stageOf,
+    tooOldOn: (id) => gateState.tooOldOn(id, deps.view),
+    labelOf: (hostKey) => deps.labelOf?.(hostKey) ?? hostKey,
     retry: (id) => { gateState.retry(id); void look() },
     look,
   }

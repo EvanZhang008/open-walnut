@@ -441,11 +441,11 @@ describe('review 2026-11-30: what an installed plugin is sent, where it may go, 
     const home = leaderRunsBackend('acme-relay', 'oldmac', { phase: 'running', program: 'replica', lastReportAt: Date.now(), server: { pluginBackends: { 'acme-relay': { state: 'live' } } } } as BackendHostView)
     expect(home.why).toContain('the machine that led before the switch')
     // The short line says where it stands only; the sign-in step is in Details, and only once it runs there.
-    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, signIn: 'Add accounts in Mail > Add account: they are kept on Dev box only' }).more).not.toContain('Add accounts')
-    const running = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, signIn: 'Add accounts in Mail > Add account: they are kept on Dev box only' })
+    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, signIn: 'In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on Dev box' }).more).not.toContain('open Mail and choose Add account')
+    const running = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, signIn: 'In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on Dev box' })
     expect(running.words).toBe('Saved. Mail runs on Dev box.')
     expect(running.more).toContain('Mail uses Dev box\'s own sign-in: nothing is copied there.')
-    expect(running.more).toContain('Add accounts in Mail > Add account: they are kept on Dev box only.')
+    expect(running.more).toContain('In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on Dev box.')
     expect(JSON.stringify(running)).not.toMatch(/Sign in on|starts empty/)
   })
 
@@ -457,9 +457,9 @@ describe('review 2026-11-30: what an installed plugin is sent, where it may go, 
   })
 
   it('what the leader stops reading is in Details for Mail, and the handover sentence only for a plugin whose sends nothing counts', () => {
-    const mail = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, limits: 'While Mail runs on Dev box, Inbox Triage and topic mail do not read its mail' })
-    expect(mail.more).toContain('While Mail runs on Dev box, Inbox Triage and topic mail do not read its mail.')
-    expect(mail.words).not.toContain('Inbox Triage')
+    const mail = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, limits: 'Mail accounts, drafts, rules and unsubscribe records stay on the machine that runs it, and a machine it moves to starts empty' })
+    expect(mail.more).toContain('Mail accounts, drafts, rules and unsubscribe records stay on the machine that runs it, and a machine it moves to starts empty.')
+    expect(mail.words).not.toContain('unsubscribe')
     expect(mail.more).not.toContain('before it starts on')
     const acme = placementReceipt('Acme Relay', 'Dev box', { now: 'running', runsHere: false, own: true, strict: true })
     expect(acme.more).toContain('Acme Relay stops where it runs now before it starts on Dev box, so it never runs on two machines at once. Set any password or key it needs on Dev box: none is sent there.')

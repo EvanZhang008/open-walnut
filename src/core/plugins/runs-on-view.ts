@@ -20,7 +20,7 @@ import { missingRequires } from './plugin-requires.js'
 import type { PlacedNow } from './backend-placement.js'
 import { sendGateMenuWords, sendGateWords, type SendGateWhy } from './send-gate-words.js'
 import { LEASE_WORDS, handoverWords } from './backend-handover.js'
-import { ownSignInStep, placedLimits } from './own-sign-in.js'
+import { ownSignInStep, placedLimits, placedMenuWords } from './own-sign-in.js'
 
 export const RUNS_ON_LOCAL = '__local__'
 
@@ -64,6 +64,10 @@ export interface RunsOnInput {
    * machine keeps running there (its sends wait for the gate, N5), so that machine stays as it is.
    */
   sendGate?: SendGateWhy
+  /** Calendar and IMAP Mail run on different machines, so a calendar of an IMAP account cannot be read meanwhile (both rows say so; the placement is allowed). */
+  mailCalendarApart?: boolean
+  /** Its Walnut on the machine it is named to is too old to run it with its own sign-in: it stays stopped (backend-handover-gate.ts). */
+  tooOld?: boolean
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
   codeMissing?: readonly string[]
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
@@ -85,6 +89,9 @@ export interface RunsOnInput {
   /** This server runs the plugin now (its lifecycle is active here). */
   runsHereNow?: boolean
 }
+
+/** Said on both rows while Calendar and IMAP Mail run on different machines. */
+export const MAIL_CALENDAR_APART = 'Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.'
 
 export type RunsOnState = 'automatic' | 'chosen' | 'misfit' | 'choose' | 'none'
 
@@ -349,11 +356,20 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   if (input.strict && placedElsewhere && !input.liveThere && !fellBack && (state === 'chosen' || state === 'automatic')) {
     const there = labelOf(placedElsewhere)
     const names = input.handover?.waitingOn.join(', ') ?? ''
+    if (input.tooOld) {
+      // It never starts there, and nothing runs it here meanwhile: said as what is, never as "Starting".
+      help = `Stopped: Walnut on ${there} is too old to run it. Update Walnut there, or choose another machine.`
+      tone = 'warning'
+    } else
     help = input.handover?.stage === 'stopping-here' ? `Stopping here first. It starts on ${there} next: nothing to do.`
       : input.handover?.stage === 'confirming'
         ? `Waiting for ${names} to confirm it stopped. It starts on ${there} next: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
         : input.reportStands ? `Starting on ${there}.` : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
-    tone = null
+    if (!input.tooOld) tone = null
+  }
+  // Calendar reads an IMAP account's calendar through the mail plugin's sign-in on the same server: apart, it cannot.
+  if (input.mailCalendarApart && placesBackend && (plugin.id === 'calendar' || plugin.id === 'mail-imap')) {
+    help = `${help} ${MAIL_CALENDAR_APART}`
   }
 
   // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
@@ -422,7 +438,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const gap = placesBackend && input.strict ? `. Stops where it runs now, then starts on ${h.label}` : ''
       detail = picked
         ? `${h.key !== placedElsewhere || input.liveThere ? 'In use: ' : ''}${os ? `${os}. ` : ''}Stays here if Walnut moves`
-        : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves${gap}`
+        : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves${gap}${placesBackend ? placedMenuWords(plugin.id) : ''}`
     }
     options.push({ key: h.key, name: h.label, detail, enabled, picked, dot: enabled ? (h.connected ? 'on' : 'off') : null })
   }

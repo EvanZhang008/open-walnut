@@ -22,18 +22,25 @@ export function ownSignInStep(pluginId: string, host: { label: string; os: strin
   switch (pluginId) {
     // Its events are the calendar accounts of that Mac itself (EventKit); a mail account's calendar rides the mail sign-in.
     case 'calendar':
-      return host.os === 'macos' ? { where: 'accounts', words: 'To add an account, open System Settings there and turn on Calendars for it' } : null
+      return host.os === 'macos' ? { where: 'accounts', words: `On ${host.label}, open System Settings > Internet Accounts, select or add your account, then turn on Calendars` } : null
     // The accounts are added in the Mail app; the plugin's routes are forwarded to the machine that runs it, so the password lands there.
     case 'mail':
     case 'mail-imap':
-      return { where: 'row', words: `Add accounts in Mail > Add account: they are kept on ${host.label} only` }
+      return { where: 'row', words: `In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on ${host.label}` }
     default:
       return null
   }
 }
 
-/** What the leader's own pages stop reading while `pluginId` runs on `host`, in one sentence, or null for a plugin that stops nothing. */
-export function placedLimits(pluginId: string, host: string): string | null {
-  if (pluginId === 'mail' || pluginId === 'mail-imap') return `While Mail runs on ${host}, Inbox Triage and topic mail do not read its mail`
+const isMail = (pluginId: string): boolean => pluginId === 'mail' || pluginId === 'mail-imap'
+
+/** What stays on the machine that runs Mail, in one sentence (Details), or null for a plugin that keeps nothing of the kind. */
+export function placedLimits(pluginId: string, _host: string): string | null {
+  if (isMail(pluginId)) return 'Mail accounts, drafts, rules and unsubscribe records stay on the machine that runs it, and a machine it moves to starts empty'
   return null
+}
+
+/** What picking a machine stops, said in the menu line of that machine before the person chooses it (starts with a full stop and a space), or ''. */
+export function placedMenuWords(pluginId: string): string {
+  return isMail(pluginId) ? ". Topics can't send or receive email through Mail while it runs there" : ''
 }

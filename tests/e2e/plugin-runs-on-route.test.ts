@@ -80,10 +80,22 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
       expect(v.options[0]?.detail).toBe('Uses Home Mac once it answers, because this computer lacks macOS')
       expect(v.placedElsewhere).toBe(true)
       expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true })
-      expect(v.help.text).toBe('Home Mac is not answering.')
+      expect(v.help.text).toBe('Home Mac is not answering. Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.')
       expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: false, there: 'away' })
       expect(v.menuNote).toBe('This computer is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.')
     }
+  })
+
+  it('Calendar placed on another machine than IMAP Mail: both rows say IMAP-account calendars cannot be read; together they say nothing (review round 4, M3)', async () => {
+    const sentence = 'Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.'
+    await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
+    expect((await view('calendar')).help.text).toContain(sentence)
+    expect((await view('mail-imap')).help.text).toContain(sentence)
+    // Both on Home Mac: nothing apart. The pick is allowed either way.
+    await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n  mail-imap:\n    run_on: home-mac\n' })
+    expect((await view('calendar')).help.text).not.toContain(sentence)
+    expect((await view('mail-imap')).help.text).not.toContain(sentence)
+    await writeConfig({ on: true })
   })
 
   it('every row the menu offers is one the server takes, and every greyed row one it refuses', async () => {
@@ -157,7 +169,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
       expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
     } else {
       expect(v.away?.words).toBe('Home Mac is not answering.')
-      expect(v.help.text).toBe('Home Mac is not answering.')
+      expect(v.help.text).toBe('Home Mac is not answering. Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.')
     }
   })
 

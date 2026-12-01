@@ -22,6 +22,10 @@ export interface PluginBackendAnswers {
   fellBack?(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
   /** Where a blocked handover of `pluginId` stands (backend-handover-gate.ts stageOf), or null. */
   handoverStage?(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
+  /** The machine `pluginId` is named to whose Walnut is too old to run it (it stays stopped), or null. */
+  tooOldOn?(pluginId: string): string | null
+  /** How words name a machine (its label, else its key). */
+  labelOf?(hostKey: string): string
 }
 
 let answers: PluginBackendAnswers | null = null
@@ -72,6 +76,16 @@ export function pluginBackendNamedOn(pluginId: string, hostKey: string): boolean
 /** The machine `pluginId` is picked on that cannot run it (its code is not there, it did not load, it did not answer for the lease), so it runs here; or null. */
 export function pluginBackendFellBack(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null {
   return ask((a) => a.fellBack?.(pluginId) ?? null)
+}
+
+/** The machine `pluginId` is named to whose Walnut is too old to run it with its own sign-in, or null. */
+export function pluginBackendTooOldOn(pluginId: string): string | null {
+  return ask((a) => a.tooOldOn?.(pluginId) ?? null)
+}
+
+/** The name words use for a machine (its label), else its key: the runner knows the labels. */
+export function pluginBackendHostLabel(hostKey: string): string {
+  return ask((a) => a.labelOf?.(hostKey) ?? null) ?? hostKey
 }
 
 /** Where `pluginId`'s handover stands while it waits (stopping here first, or for machines to confirm their stop), or null. */

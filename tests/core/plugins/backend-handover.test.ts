@@ -138,8 +138,12 @@ describe('an installed plugin\'s handover never overlaps', () => {
     await w.runner.look(); await w.runner.look()
     expect(w.leaderRuns.has('p')).toBe(false)
     expect(w.runner.elsewhere('p')).toMatch(/^Placed on Home Mac: it waits for that machine to start it/)
+    // Not too old yet: it may still start.
+    expect(w.runner.tooOldOn('p')).toBeNull()
     w.tick(120_000)
     await w.runner.look()
+    // The row reads this fact: it never says "Starting on" for a machine that never will (review round 4, Sol 2).
+    expect(w.runner.tooOldOn('p')).toBe('h')
     expect(w.runner.elsewhere('p')).toMatch(/Walnut there is too old to run a plugin with its own sign-in: update Walnut on Home Mac/)
     expect(w.leaderRuns.has('p')).toBe(false)
     expect(w.overlaps).toEqual([])

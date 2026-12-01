@@ -80,8 +80,8 @@ describe('the Runs on row', () => {
 
   it('1d: a plugin that needs nothing can be placed on any machine, the one that led before or not (the design page\'s IMAP Mail)', () => {
     const v = runsOnView(input({ plugin: imap, placedOn: null, automaticOn: null }))
-    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps IMAP Mail here if Walnut moves', dot: 'on' })
-    expect(option(v, 'home-pc')).toMatchObject({ enabled: true, detail: 'Windows. Keeps IMAP Mail here if Walnut moves', dot: 'on' })
+    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: "macOS. Keeps IMAP Mail here if Walnut moves. Topics can't send or receive email through Mail while it runs there", dot: 'on' })
+    expect(option(v, 'home-pc')).toMatchObject({ enabled: true, detail: "Windows. Keeps IMAP Mail here if Walnut moves. Topics can't send or receive email through Mail while it runs there", dot: 'on' })
   })
 
   it('1d: a plugin that cannot sign in on a machine of its own is offered the machine that led before only', () => {
@@ -121,7 +121,7 @@ describe('the Runs on row', () => {
     const v = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
     expect(v.state).toBe('chosen')
     expect(v.help.text).toBe('Runs on Home Mac, as you chose, and stays there if Walnut moves. Uses Home Mac\'s own sign-in.')
-    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'To add an account, open System Settings there and turn on Calendars for it' })
+    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'On Home Mac, open System Settings > Internet Accounts, select or add your account, then turn on Calendars' })
     expect(v.signIn!.more).toBe('Calendar uses Home Mac\'s own sign-in: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in.')
     // The two areas never say the same sentence.
     expect(v.help.text).not.toContain(v.signIn!.words)
@@ -337,11 +337,11 @@ describe('the Runs on row', () => {
       expect(own({ liveThere: false }).signIn).toBeUndefined()
       expect(own({ liveThere: false }).help.text).not.toContain('sign-in')
       const mac = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
-      expect(mac.signIn!.words).toBe('To add an account, open System Settings there and turn on Calendars for it')
+      expect(mac.signIn!.words).toBe('On Home Mac, open System Settings > Internet Accounts, select or add your account, then turn on Calendars')
       // IMAP Mail: the Mail app, said once on the row (its page has no such area).
       const mail = runsOnView(input({ plugin: imap, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
       expect(mail.signIn).toBeUndefined()
-      expect(mail.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Add accounts in Mail > Add account: they are kept on home-pc only.')
+      expect(mail.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on home-pc.')
       // An installed plugin: unknown, so only whose sign-in.
       const acme = runsOnView(input({ plugin: { ...imap, id: 'acme-relay', name: 'Acme Relay' }, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
       expect(acme.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Uses home-pc\'s own sign-in.')
@@ -354,10 +354,44 @@ describe('the Runs on row', () => {
       }
     })
 
-    it('Mail on a machine says what the leader\'s pages stop reading in Details, not on the row', () => {
+    it('Mail on a machine says in Details what stays on it (accounts, drafts, rules, unsubscribe records), never Inbox Triage, and not on the row', () => {
       const v = runsOnView(input({ plugin: { ...imap, id: 'mail', name: 'Mail' }, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
-      expect(v.details).toContain('While Mail runs on home-pc, Inbox Triage and topic mail do not read its mail.')
-      expect(v.help.text).not.toContain('Inbox Triage')
+      expect(v.details).toContain('Mail accounts, drafts, rules and unsubscribe records stay on the machine that runs it, and a machine it moves to starts empty.')
+      expect(v.details).not.toContain('Inbox Triage')
+      expect(v.help.text).not.toContain('unsubscribe')
+    })
+
+    it('before choosing, the menu line of a machine says what Mail stops there: topics cannot send or receive email', () => {
+      for (const id of ['mail', 'mail-imap']) {
+        const v = runsOnView(input({ plugin: { ...imap, id, name: 'Mail' }, formerLeader: null, chosen: null, placedOn: null, automaticOn: null, runsHereNow: true }))
+        expect(option(v, 'home-mac').detail).toContain("Topics can't send or receive email through Mail while it runs there")
+      }
+      // Another plugin says nothing of it.
+      expect(option(runsOnView(input({ plugin: { ...imap, id: 'acme-relay', name: 'Acme Relay' }, formerLeader: null, chosen: null, placedOn: null, automaticOn: null })), 'home-mac').detail).not.toContain('Topics')
+    })
+
+    it('Calendar and IMAP Mail on different machines: both rows say IMAP-account calendars cannot be read meanwhile, and the pick is still allowed', () => {
+      const apart = { mailCalendarApart: true }
+      const sentence = 'Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.'
+      const cal = runsOnView(input({ ...apart, formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
+      const mail = runsOnView(input({ ...apart, plugin: imap, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
+      expect(cal.help.text).toContain(sentence)
+      expect(mail.help.text).toContain(sentence)
+      expect(option(mail, 'home-pc').enabled).toBe(true)
+      // Together (the fact is absent), neither says it.
+      expect(runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true })).help.text).not.toContain('IMAP accounts')
+      // A plugin that is neither says nothing of it.
+      expect(runsOnView(input({ ...apart, plugin: { ...imap, id: 'ms-todo', name: 'To Do' } })).help.text).not.toContain('IMAP accounts')
+    })
+
+    it('a machine whose Walnut is too old to run it: the row says it stopped and what to do, never that it is starting', () => {
+      const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
+      const acmeInput = { plugin: acme, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: false, reportStands: true, runsHereNow: false, tooOld: true } as const
+      const v = runsOnView(input({ ...acmeInput }))
+      expect(v.help).toEqual({ text: 'Stopped: Walnut on home-pc is too old to run it. Update Walnut there, or choose another machine.', tone: 'warning' })
+      expect(JSON.stringify(v)).not.toContain('Starting on')
+      // Without the fact it is the starting words as before.
+      expect(runsOnView(input({ ...acmeInput, tooOld: false })).help.text).toBe('Starting on home-pc.')
     })
 
     it('an installed plugin is refused on every machine that kept a handed-over home, not only the newest', () => {
@@ -451,7 +485,7 @@ describe('the Runs on row', () => {
     it('decided: a plugin already pinned and running on that machine keeps running, is not greyed, and the row says nothing new', () => {
       const v = shut('waiting', { chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true, formerLeader: null })
       expect(v.state).toBe('chosen')
-      expect(v.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Add accounts in Mail > Add account: they are kept on home-pc only.')
+      expect(v.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. In Walnut, open Mail and choose Add account. Walnut saves the sign-in only on home-pc.')
       expect(option(v, 'home-pc')).toMatchObject({ enabled: true, picked: true })
       // Another machine is a new choice: refused.
       expect(option(v, 'home-mac').enabled).toBe(false)
