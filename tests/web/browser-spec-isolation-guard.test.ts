@@ -18,6 +18,13 @@
  *    the drawing and Latest update specs timed out on the "+" button and the narrow header
  *    spec measured a squeezed "wide" column. Every file that opens a side bar (Agenda,
  *    Scratchpad, Routines) keeps it to its own page with isolateUiPrefs.
+ *    The same leak came back through the files that set Home's row in localStorage, which
+ *    the ui-prefs sync mirrors to the server just the same (2026-11-30 to 12-01, 4 of 8 CI
+ *    runs): home-column-floors opened the Scratchpad, Quick question and a wider task panel
+ *    that way, and selection-menu-one-layer, which sizes its window to its column, found its
+ *    column pushed past the window's edge (the Comment box off screen, Tree Mode's left half
+ *    under the task panel). Any write of Home's row counts: a side bar, Quick question open,
+ *    the task panel's width (set or dragged), the columns and the taskbar.
  * 4. Two specs moved the server's one tunnel under each other's phones (2026-11-18):
  *    phone-settings turned the tunnel on again (a new address) and off while
  *    browser-access-tunnel's phones were open through it, so its removed-phone test reloaded
@@ -73,14 +80,21 @@ describe('browser specs keep out of each other\'s data', () => {
     expect(missing, 'call keepCornerToBoard(context) in the spec\'s beforeEach').toEqual([])
   })
 
-  it('a file that opens a Home side bar keeps it out of the shared UI prefs', () => {
+  it('a file that changes Home\'s row keeps it out of the shared UI prefs', () => {
     // todo-panel-helpers defines both openScratchpad and isolateUiPrefs. A spec on a server of
     // its own (the Apps page's useAppsFixture, a throwaway copy per file) shares no prefs at all.
     const ownServer = /useAppsFixture\(|new MailFixtureServer\(/
-    const opens = sources.filter((f) => f !== 'todo-panel-helpers.ts' && !ownServer.test(read(f))
-      && /openScratchpad\(|sidebar-toggle-(scratchpad|calendar|routines)/.test(read(f)))
-    expect(opens.length).toBeGreaterThan(10)
-    const missing = opens.filter((f) => !/isolateUiPrefs\(|\/api\/ui-prefs/.test(read(f)))
+    // A side bar opened by its key or by storage, Quick question opened ('false' and '0' are the
+    // fixture's own closed state), the task panel's width set or dragged, the columns, the taskbar.
+    const changesRow = new RegExp([
+      /openScratchpad\(|sidebar-toggle-(scratchpad|calendar|routines)|todo-resize-handle/.source,
+      /localStorage\.setItem\(\s*['"`](open-walnut-home-(scratchpad|calendar|routines)-visible|open-walnut-todo-width|open-walnut-layout:home-(columns|taskbar))/.source,
+      /localStorage\.setItem\(\s*['"`]open-walnut-home-chat-visible['"`],(?!\s*['"`](false|0)['"`])/.source,
+    ].join('|'))
+    const opens = sources.filter((f) => f !== 'todo-panel-helpers.ts' && !ownServer.test(read(f)) && changesRow.test(read(f)))
+    expect(opens.length).toBeGreaterThan(20)
+    // isolateUiPrefs, or the file's own route of the prefs (a string or a RegExp literal).
+    const missing = opens.filter((f) => !/isolateUiPrefs\(|\/api\/ui-prefs|\\\/api\\\/ui-prefs/.test(read(f)))
     expect(missing, 'call isolateUiPrefs(page) before the page opens Home').toEqual([])
   })
 

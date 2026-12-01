@@ -10,6 +10,7 @@
  * Chromium; the math is engine-free (tests/web/use-resizable-panel-basis.test.ts).
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -20,6 +21,8 @@ test.use({ viewport: { width: 1512, height: 920 } })
 /** Load Home with Quick question open or closed (the session divider only shows beside it) and
  *  every width at its default. */
 async function boot(page: Page, baseURL: string, chatOpen: boolean) {
+  // The widths it drags stay on this page: the shared fixture's UI prefs carry them to every later spec.
+  await isolateUiPrefs(page)
   await page.addInitScript((open) => {
     try {
       localStorage.setItem('open-walnut-home-chat-visible', String(open))

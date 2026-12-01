@@ -11,6 +11,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { openManualRoutineForm, openRoutineComposer } from './routines-page-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const API = 'http://localhost:3457'
 
@@ -166,6 +167,8 @@ test('on a phone the top bar names the page, with the home chat left open', asyn
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   await ctx.addInitScript(() => localStorage.setItem('open-walnut-home-chat-visible', 'true'))
   const page = await ctx.newPage()
+  // Quick question open stays on this page: the shared fixture's UI prefs carry it to every later spec.
+  await isolateUiPrefs(page)
   try {
     await page.goto('/')
     await expect(page.locator('.phone-topbar')).toHaveAttribute('data-layer', 'chat', { timeout: 15_000 })

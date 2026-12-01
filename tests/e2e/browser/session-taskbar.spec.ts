@@ -11,9 +11,12 @@ import { setPanelMode } from './draft-helpers'
 import { holdPanelCountLock } from './panel-count-lock'
 import { closeSessionKebab, openSessionKebab, sessionLocateButton, sessionWatchButton } from './session-kebab-helpers'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 // One test sets the fixture's panel count (a full strip pushes a column out).
 holdPanelCountLock('test')
+// The columns and the taskbar it sets stay on this page: the shared fixture's UI prefs carry them to every later spec.
+test.beforeEach(async ({ page }) => { await isolateUiPrefs(page) })
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'

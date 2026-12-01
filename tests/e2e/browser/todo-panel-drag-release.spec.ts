@@ -18,12 +18,16 @@
  * but every one of them must end a drag with a clean body.
  */
 import { test, expect } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const HANDLES = [
   { sel: '.todo-tier-resize-handle', dx: 0, dy: 90, cursor: 'row-resize', label: 'tier (useResizableHeight)' },
   { sel: '.todo-pinned-splitter', dx: 0, dy: -70, cursor: 'row-resize', label: 'pinned splitter (useVerticalSplitter)' },
   { sel: '.todo-resize-handle', dx: 80, dy: 0, cursor: 'col-resize', label: 'todo width (useResizablePanel)' },
 ] as const
+
+// The widths and heights it drags stay on this page: the shared fixture's UI prefs carry them to every later spec.
+test.beforeEach(async ({ page }) => { await isolateUiPrefs(page) })
 
 test('every TodoPanel drag handle arms on press and fully releases on mouseup', async ({ page }) => {
   const errors: string[] = []

@@ -8,6 +8,7 @@
  */
 import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { loadHome } from './draft-helpers';
+import { isolateUiPrefs } from './todo-panel-helpers';
 
 export const SCREENSHOT_DIR = process.env.DRAFT_SHOT_DIR ?? '/tmp/agent-search-open-session';
 export const TARGET_TASK_ID = 'pw-task-001';
@@ -77,6 +78,8 @@ export async function stubEmptyInstantSearch(page: Page): Promise<void> {
 
 export async function openHome(page: Page, opts: { aiOn?: boolean; todoWidthPct?: number } = {}): Promise<void> {
   const { aiOn = true, todoWidthPct } = opts;
+  // The width it sets stays on this page: the shared fixture's UI prefs carry it to every later spec.
+  await isolateUiPrefs(page);
   await page.addInitScript(({ on, width }) => {
     localStorage.setItem('open-walnut-agent-search', on ? '1' : '0');
     if (width !== undefined) localStorage.setItem('open-walnut-todo-width', String(width));

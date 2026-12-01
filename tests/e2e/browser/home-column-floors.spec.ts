@@ -9,6 +9,7 @@
  * header tool runs past its column's edge. Chromium; the numbers are in tests/web/column-sizing.test.ts.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -19,6 +20,9 @@ test.use({ viewport: { width: 1280, height: 800 } })
 
 /** Home with Quick question and the Scratchpad open, the task panel at a third of the window. */
 async function boot(page: Page, baseURL: string) {
+  // The row it opens stays on this page: the shared fixture's UI prefs would carry the
+  // Scratchpad, Quick question and the wider task panel to every later spec.
+  await isolateUiPrefs(page)
   await page.addInitScript(() => {
     try {
       localStorage.setItem('open-walnut-home-chat-visible', 'true')
