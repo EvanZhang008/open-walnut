@@ -14,6 +14,10 @@ import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Config } from '../../types.js'
 import { STT_ENGINE_SENDS } from '../sends-by-engine.js'
+import { decodeToPcm } from '../audio-convert.js'
+import { hearLikeDictation, heardInPieces } from '../hear-like-dictation.js'
+import { SAMPLE_RATE } from '../wav-segment.js'
+import { log } from '../../../logging/index.js'
 import { elevenLabsModel, elevenLabsStatus, runElevenLabs } from './elevenlabs.js'
 import { callTextModel, cleanupModel, judgeModel } from './model-call.js'
 import { fixPrompt, judgePrompt, termContext } from './prompts.js'
@@ -106,8 +110,19 @@ const inUse = defineEngine({
     if (!input.audio || !input.format) throw new Error('no audio for this take')
     const { transcribeAudio } = await stt()
     const t0 = Date.now()
+    const language = config.stt?.language
+    // A long take is heard in the pieces dictation heard it in, not in one pass it never gets.
+    // A take known to be short is heard whole without decoding it first, and so is one that
+    // does not decode here (the engine path converts it itself, and says what is wrong).
+    const pcm = input.durationSec !== undefined && !heardInPieces(Math.ceil(input.durationSec * SAMPLE_RATE)) ? null
+      : await decodeToPcm(Buffer.from(input.audio, 'base64'), input.format).catch((err: unknown) => {
+        log.stt.warn(`voice accuracy: a take did not decode here (${err instanceof Error ? err.message : String(err)}); heard whole`)
+        return null
+      })
     // A comparison hearing: dictation's live language memory is left alone.
-    const result = await transcribeAudio(config, { audio: input.audio, format: input.format, language: config.stt?.language, signal }, { comparison: true })
+    const result = pcm && heardInPieces(pcm.length)
+      ? await hearLikeDictation(pcm, (wav) => transcribeAudio(config, { audio: wav.toString('base64'), format: 'wav', language, signal }, { comparison: true }), signal)
+      : await transcribeAudio(config, { audio: input.audio, format: input.format, language, signal }, { comparison: true })
     return { text: result.text, ms: Date.now() - t0, model: [result.engine, result.model].filter(Boolean).join(' ') || undefined }
   },
 })
