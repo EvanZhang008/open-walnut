@@ -325,13 +325,16 @@
    family's definition, not screen by screen (2026-11-27 audit at 390 wide: the Org page's keys, the
    Agents and Commands cards' menu keys and the Time page's keys took a 22 to 26 px tap). A key that
    draws its own ::before keeps it (an ask card's option row, whose ::before is its detail line, a
-   row taller than 44 px); tests/web/phone-finger-targets.test.ts fails on a new one. ── */
+   row taller than 44 px); tests/web/phone-finger-targets.test.ts fails on a new one. A link key
+   (.btn-link: Forgot master password?, Add field, a card's Show more) is a key like the rest, with
+   its words drawn as before; only .btn-link-inline, a link inside a sentence, takes its 44 px a
+   different way, below (2026-12-01: the Passwords lock screen's link was 147x20 on a phone). ── */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* Zero specificity: a key its view places (absolute, sticky) keeps its place; it is still a box
      the ::before can stand in. */
-  :where(.app-shell-navigation, .is-phone-layer) :where(.btn:not(.btn-link)) { position: relative; }
-  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link, .btn-icon) { min-width: 44px; }
-  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link, [data-detail])::before {
+  :where(.app-shell-navigation, .is-phone-layer) :where(.btn:not(.btn-link-inline)) { position: relative; }
+  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link-inline, .btn-icon) { min-width: 44px; }
+  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link-inline, [data-detail])::before {
     content: '';
     position: absolute;
     left: 0;

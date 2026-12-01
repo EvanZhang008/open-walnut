@@ -71,7 +71,7 @@ export function AskedIn({ a }: { a: NonNullable<OrgThread['askedIn']> }) {
   return (
     <p className="org-thread-follows org-thread-asked-in" data-testid="org-thread-asked-in" data-task-id={a.task} data-answered={a.answered ? 'true' : undefined} data-via={a.via} title={a.ask}>
       {lead}{lead ? ' ' : ''}
-      <button type="button" className="btn btn-link" data-testid="org-thread-asked-in-task" onClick={() => openTask(a.task)}>{a.title}</button>
+      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-thread-asked-in-task" onClick={() => openTask(a.task)}>{a.title}</button>
       {rest}
     </p>
   );

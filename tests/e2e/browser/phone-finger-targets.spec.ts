@@ -21,6 +21,11 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { PHONE, TARGET_SELECTOR, findSmallTargets, type SmallTarget } from './phone-helpers'
+import { ensureVaultSetUp } from './vault-session-helper'
+import { holdVaultLock } from './vault-lock'
+
+// The locked-vault test below needs the fixture's vault set up and not ended by another file's Lock.
+holdVaultLock('shared', 'test')
 
 const read = (rel: string) => fs.readFileSync(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8')
 
@@ -142,6 +147,23 @@ for (const url of PAGES) {
     expect(await scanPage(page)).toEqual([])
   })
 }
+
+// A page the walk reads with its data in is not the page a person sees first: the Passwords page
+// opens on the master-password screen until the vault is unlocked, and its text actions (Forgot
+// master password?) are .btn-link keys. 2026-12-01: CI read that screen (its fixture vault was
+// locked) and found a 147x20 key the dev host never drew, because its fixture vault was open.
+// So this test sets the vault up and opens the page with no vault session, as a new window does.
+test('/passwords locked gives every control of the master-password screen and its recovery step a 44 px target on a phone', async ({ page }) => {
+  await page.goto('/')
+  await ensureVaultSetUp(page.request, new URL(page.url()).origin)
+  await boot(page, '/passwords')
+  await expect(page.getByTestId('pw-unlock')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Forgot master password?' })).toBeVisible()
+  expect(await scanPage(page), 'the master-password screen').toEqual([])
+  await page.getByRole('button', { name: 'Forgot master password?' }).click()
+  await settled(page)
+  expect(await scanPage(page), 'the recovery step').toEqual([])
+})
 
 test('the phone bar holds its keys, and every plugin page the Apps page links to gives every control a 44 px target', async ({ page }) => {
   // The plugin pages: every app page the Apps page links to.

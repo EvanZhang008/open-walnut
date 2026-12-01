@@ -76,14 +76,24 @@ function withoutHas(sel: string): string {
 describe('each shared control has its phone finger rule at its definition', () => {
   it('a key: 44 px wide for real (an icon key: its ::before), and a ::before 44 px tall', () => {
     const list = phoneDecls('styles/buttons.css');
-    const before = /\.btn:not\(\.btn-link[^)]*\)::before$/;
-    expect(px44(find(list, /\.btn:not\(\.btn-link, \.btn-icon\)$/, 'min-width')?.value), 'min-width 44px').toBe(true);
+    const before = /\.btn:not\(\.btn-link-inline[^)]*\)::before$/;
+    expect(px44(find(list, /\.btn:not\(\.btn-link-inline, \.btn-icon\)$/, 'min-width')?.value), 'min-width 44px').toBe(true);
     // An icon key keeps its square; its target is 44 px wide instead.
     expect(find(list, /\.btn-icon:not\(\[data-detail\]\)::before$/, 'width')?.value).toBe('max(100%, 44px)');
     expect(find(list, before, 'height')?.value).toBe('max(100%, 44px)');
     expect(find(list, before, 'content')?.value).toBe("''");
     expect(find(list, before, 'position')?.value).toBe('absolute');
-    expect(find(list, /:where\(\.btn:not\(\.btn-link\)\)$/, 'position')?.value).toBe('relative');
+    expect(find(list, /:where\(\.btn:not\(\.btn-link-inline\)\)$/, 'position')?.value).toBe('relative');
+  });
+
+  it('a link key (.btn-link) takes a finger like every key: only .btn-link-inline, a link inside a sentence, is left out', () => {
+    // 2026-12-01: the phone rule said `.btn:not(.btn-link)`, so every standalone link key (Forgot
+    // master password?, 147x20 on the Passwords lock screen) kept its words' height. A phone rule of
+    // the key family that leaves `.btn-link` out again fails here.
+    const rules = phoneDecls('styles/buttons.css').flatMap((d) => d.selectors);
+    const leftOut = rules.filter((s) => /:not\([^)]*\.btn-link(?![\w-])/.test(s));
+    expect(leftOut, 'a phone key rule that leaves .btn-link out').toEqual([]);
+    expect(rules.some((s) => /\.btn:not\(\.btn-link-inline, \[data-detail\]\)::before$/.test(s)), 'the touch outset reaches a link key').toBe(true);
   });
 
   it('a tab, a segment, a disclosure line, a switch and a chip', () => {
