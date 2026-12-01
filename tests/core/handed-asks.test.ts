@@ -88,6 +88,8 @@ describe('every place a status ask is written meets the handed asks', () => {
     const tree = src('core/same-ask-tree.ts')
     const fn = tree.slice(tree.indexOf('export async function refuseSameAsk'), tree.indexOf('function restatesStanding'))
     expect(fn).toMatch(/\n {2}if \(what !== 'choice'\) await \(await import\('\.\/handed-asks\.js'\)\)\.refuseHandedAsk\(/)
+    // A wait on it is a wait outside the user, answered or not: its kind is one (report-phase.ts reportNeedsEvidence).
+    expect(src('core/handed-asks.ts')).toMatch(/waiting_kind: 'task',/)
     // A request keeps what it asked beyond its one-line preview.
     expect(src('core/session-requests.ts')).toMatch(/askText: input\.text/)
   })

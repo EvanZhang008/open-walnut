@@ -16,7 +16,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { createSessionRequest } from '../../src/core/session-requests.js'
+import { createSessionRequest, settleReplied } from '../../src/core/session-requests.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { handedAsksOf, handedAskQuestion } from '../../src/core/handed-asks.js'
 
@@ -69,9 +69,13 @@ describe('a task that handed its VP a thing to tell the user', () => {
     expect(q).toContain('Tap approve once')
   })
 
-  it('its turn-end needs naming that request is stored as a wait on the VP, not on his Needs you', async () => {
+  it('its turn-end needs naming that request is stored as a wait on the VP, not on his Needs you, after the VP answered', async () => {
     const a = await worker('Shared password import two', 'Vault')
     const rq = await createSessionRequest({ fromSessionId: a.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: a.id })
+    // The VP answered at once ("told him in my chat"), as on 2026-12-01: no request is open any more.
+    await settleReplied(rq.id)
+    // A task at work, as the real one was when its turn ended.
+    await updateTaskRaw(a.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
     const now = Date.now()
     const stored = await applyStatusAnswer(a.id, a.sid, { state: 'needs', ask: 'Lock the iPhone and tap approve once on the card', at: new Date(now).toISOString(), same_as_request: rq.id }, now)
     expect(stored).toBe(true)
@@ -86,6 +90,8 @@ describe('a task that handed its VP a thing to tell the user', () => {
       shown = (await getTask(a.id))!.user_status
     }
     expect(shown?.state, JSON.stringify(shown)).toBe('waiting')
+    // Not handed back to the user for waiting on nothing (report-phase.ts): the handed request is the wait.
+    expect((await getTask(a.id))!.phase).toBe('WAITING')
   })
 
   it('a status set in other words of the same thing is refused naming the request; its reason sends it', async () => {
