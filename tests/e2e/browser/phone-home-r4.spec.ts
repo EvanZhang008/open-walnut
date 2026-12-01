@@ -145,7 +145,7 @@ test('R3-02: a task written while the first list loads paints nothing early; the
     expect(res.moved, 'a painted control moved under the thumb').toEqual([])
     expect(res.first['.phone-needs-you']).toBeLessThanOrEqual(res.first['.todo-pinned-wrapper'] ?? Infinity)
   } finally {
-    if (created) await request.delete(`/api/tasks/${created}`)
+    if (created) await request.delete(`/api/tasks/${created}?force=true`)
   }
 })
 
