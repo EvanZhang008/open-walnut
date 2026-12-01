@@ -168,7 +168,7 @@ function wordsAboutThisAsk(about: string, subject: string): boolean {
 }
 
 /** The cited-words half of the check, for userKindVerdict. Null when it passes. */
-function citedWordsRefusal(why: string, input: UserKindInput): string | null {
+function citedWordsRefusal(why: string, input: UserKindInput, askWords?: string): string | null {
   // Only a caller that knows the ask's text checks it (the turn-end line has no room for the words).
   if (input.subject === undefined || !citesUserWords(why)) return null;
   const words = str(input.userKindWords ?? input.user_kind_words);
@@ -178,7 +178,7 @@ function citedWordsRefusal(why: string, input: UserKindInput): string | null {
       + '(their words, verbatim) and user_kind_about (the task, CR, ticket or post those words were about), so Walnut can '
       + 'check they were about this ask. Words of theirs cover only what they were about.';
   }
-  if (wordsAboutThisAsk(about, str(input.subject))) return null;
+  if (wordsAboutThisAsk(about, askWords ?? str(input.subject))) return null;
   return `Not sent to the user: the words you cite were about ${about}, and the question itself does not name it, so it reads as `
     + 'about something else. Those words cover only what they were about; never make them a rule for anything else. Decide this '
     + 'yourself, and a step that follows from what they already agreed to is yours: do it, then tell them in one line. If the '
@@ -205,8 +205,12 @@ export interface UserKindInput {
   shown?: CardShown;
 }
 
-/** `user_kind` + `user_kind_why`, either spelling of the keys, judged. Pure. */
-export function userKindVerdict(input: UserKindInput): UserKindVerdict {
+/**
+ * `user_kind` + `user_kind_why`, either spelling of the keys, judged. `askWords`: where the ids of
+ * cited words are looked for when the ask's own words are more than its question (a thread: its
+ * title, ask and this write's summary); never from the caller's JSON. Pure.
+ */
+export function userKindVerdict(input: UserKindInput, opts: { askWords?: string } = {}): UserKindVerdict {
   const kind = str(input.userKind ?? input.user_kind);
   const why = str(input.userKindWhy ?? input.user_kind_why);
   const known = (USER_KINDS as readonly string[]).includes(kind);
@@ -220,7 +224,7 @@ export function userKindVerdict(input: UserKindInput): UserKindVerdict {
         + 'Only if this step goes beyond what they agreed to, name what is new in it in user_kind_why.',
     };
   }
-  const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input) : null;
+  const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input, opts.askWords) : null;
   if (cited) return { ok: false, message: cited };
   // An explicit call's question must read on its own (ask-clarity.ts).
   const unclear = known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined

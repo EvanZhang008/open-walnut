@@ -53,7 +53,7 @@
  * store (threads-store.ts) runs them under the file lock.
  */
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
-import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
+import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
 import { cardCheckNow, cardSummaryOf, earlierResultOf, forNowMark, joinRefusal, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
@@ -1226,9 +1226,14 @@ export function threadCardShown(card: { title: string; ask?: string; summary?: s
   return { headlines: [card.title, card.ask].filter(isStr), body: [under, ...choiceShapes(card.options).map((c) => c.detail ?? '')] };
 }
 
-function checkHandedToUser(by: ThreadWriter, input: UserKindInput & { options?: unknown }, subject: string, detail: string, shown: CardShown): void {
+/**
+ * The question is the card's question (questionOfCard: its title and ask), never the body under it:
+ * the body goes as `detail` (2026-12-01, a full card refused over words in its body). `askWords`: the
+ * ask's own words, where the ids of cited words are looked for.
+ */
+function checkHandedToUser(by: ThreadWriter, input: UserKindInput & { options?: unknown }, askWords: string, detail: string, shown: CardShown): void {
   if (by === 'human') return;
-  const v = userKindVerdict({ ...input, subject, detail: isStr(detail) ? detail : '', labels: choiceLabels(input.options), choices: choiceShapes(input.options), shown });
+  const v = userKindVerdict({ ...input, subject: questionOfCard(shown), detail: isStr(detail) ? detail : '', labels: choiceLabels(input.options), choices: choiceShapes(input.options), shown }, { askWords });
   if (!v.ok) throw new ThreadError('user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
 }
 
@@ -1549,18 +1554,19 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       if (card) throw new ThreadError('user_kind', 409, card);
     }
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
-    checkHandedToUser(by, { ...patch, options: patch.options ?? cur.options, ...(cur.opener ? {} : { own_words: [patch.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }) }, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), [cur.reply, cur.opener?.text].filter(isStr).join('\n'),
+    checkHandedToUser(by, { ...patch, options: patch.options ?? cur.options, ...(cur.opener ? {} : { own_words: [patch.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }) }, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), [patch.reply, cur.reply, cur.opener?.text].filter(isStr).join('\n'),
       threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options }));
   } else if (by !== 'human' && patchRewordsAsk(cur, patch)) {
     // Leaving needs or closing is never held to it. A question already waiting on him, reworded: it
     // must still read on its own (ask-clarity.ts), judged as the card he reads after this write (its
     // stored summary and choices included), so a card stored before the bare-card check is rewritten
     // whole or left as it is. Walnut's own writes on such a card all leave needs.
-    const unclear = askClarityRefusal([patch.title ?? cur.title, patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n'), cur.opener?.text ?? '',
+    // The question is the card's question; its summary and opener are the body under it (questionOfCard).
+    const shown = threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: patch.reply ?? cur.reply, opener: cur.opener?.text, options: patch.options ?? cur.options });
+    const unclear = askClarityRefusal(questionOfCard(shown), [patch.reply ?? cur.reply, cur.opener?.text].filter(isStr).join('\n'),
       choiceLabels(patch.options ?? cur.options),
       isStr(patch.design_review) ? patch.design_review : showsDesign([cur.title, cur.ask, cur.reply].filter(isStr).join('\n')) ? 'small: reviewed when it was handed over' : '',
-      { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options), standalone: true,
-        shown: threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: patch.reply ?? cur.reply, opener: cur.opener?.text, options: patch.options ?? cur.options }) });
+      { ...(cur.opener ? {} : { ownWords: [patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }), choices: choiceShapes(patch.options), standalone: true, shown });
     if (unclear) throw new ThreadError('user_kind', 409, unclear.replace(/^Not sent to the user:/, 'Not handed to the user:'));
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
@@ -2085,7 +2091,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
     if (card) throw new ThreadError('user_kind', 409, card);
   }
   if (!quiet && waitsOnUser(input.state ?? 'needs')) {
-    checkHandedToUser(by, input, [input.title, input.text].filter(isStr).join('\n'), isStr(input.reply) ? input.reply : '',
+    checkHandedToUser(by, input, [input.title, input.text].filter(isStr).join('\n'), [input.reply, input.text].filter(isStr).join('\n'),
       threadCardShown({ title: input.title, ask: isStr(input.ask) ? input.ask : undefined, summary: isStr(input.reply) ? input.reply : undefined, opener: input.text, options }));
   }
   if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with state needs: he picks one while it waits on him.');

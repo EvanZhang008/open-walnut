@@ -211,10 +211,12 @@ describe('class guard: every door that hands agent words to the user as an ask r
     const handed = [...model.matchAll(/(?<!function )checkHandedToUser\(/g)]
     expect(handed.length).toBeGreaterThanOrEqual(2)
     for (const m of handed) expect(argsOf(m), 'checkHandedToUser without the card as he reads it').toMatch(/threadCardShown\(/)
-    // The one direct call: a thread already waiting on him, reworded.
+    // The one direct call: a thread already waiting on him, reworded. Its question is the card's question, never its body (questionOfCard).
     const direct = [...model.matchAll(/(?<!import \{ )\baskClarityRefusal\(/g)]
     expect(direct).toHaveLength(1)
-    expect(argsOf(direct[0])).toMatch(/shown: threadCardShown\(/)
+    expect(argsOf(direct[0])).toMatch(/^questionOfCard\(shown\),[\s\S]*\bshown \}\)?$/)
+    expect(model.slice(model.lastIndexOf('\n', direct[0].index! - 1) - 400, direct[0].index!)).toMatch(/const shown = threadCardShown\(/)
+    expect(model).toMatch(/function checkHandedToUser\([^)]*\)[^{]*\{[^}]*subject: questionOfCard\(shown\)/)
     // The checks behind every other door read the card through the one function.
     const clarity = all.find((a) => a.f === 'core/org/ask-clarity.ts')!.s
     expect(clarity).toMatch(/showsOnlyItsQuestion\(opts\.shown\)/)

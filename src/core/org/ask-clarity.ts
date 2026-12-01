@@ -21,12 +21,18 @@
  *   - what he reads under it says nothing beyond the question itself (showsOnlyItsQuestion);
  *   - a choice is named by a letter or number that nothing on the card explains (unexplainedOption);
  *   - it has him pick between lettered designs of something on screen with no design page (letteredLacks).
- * The charter's ask-once bullet says the same in words (answered-there.ts). Pure.
+ * The charter's ask-once bullet says the same in words (answered-there.ts).
+ *
+ * 2026-12-01: a full card (its background, who the people are, the message it would send, what each
+ * button does) was refused as a looks question because "above" stood in the message it quoted and the
+ * word for "button" in another paragraph. So the place and looks rules read the QUESTION only (its
+ * title and ask; a card with no ask, its title and first sentence), one sentence at a time, never what
+ * it quotes: the fuller a card, the likelier it was refused. Pure.
  */
 
-import { firstSentence, letteredLacks, NO_BACKGROUND, PATH_OR_LINK, SCAN_MAX, shownBy, showsOnlyItsQuestion, unexplainedOption, weight, type CardShown } from './ask-card-context.js';
+import { firstSentence, letteredLacks, NO_BACKGROUND, PATH_OR_LINK, SCAN_MAX, sentencesOf, shownBy, showsOnlyItsQuestion, unexplainedOption, unquoted, weight, type CardShown } from './ask-card-context.js';
 
-export { backgroundBeyond, firstSentence, showsOnlyItsQuestion, unexplainedOption, type CardShown } from './ask-card-context.js';
+export { backgroundBeyond, firstSentence, questionOfCard, showsOnlyItsQuestion, unexplainedOption, type CardShown } from './ask-card-context.js';
 
 /** Words that point at a place only the asker can see (narrow: "this position" can be a job offer). */
 const DEICTIC = /\b(?:(?:put|place|move) (?:it |them )?(?:here|there)|(?:right|over) here|here,? (?:ok|okay|fine|good)\?|(?:this|that) spot|this one here)\b|\u653e(?:\u5728)?(?:\u8fd9\u91cc|\u8fd9\u513f|\u90a3\u91cc|\u90a3\u513f|\u8fd9\u8fb9|\u90a3\u8fb9)|(?:\u8fd9|\u90a3)\u4e2a\u4f4d\u7f6e/i;
@@ -39,6 +45,18 @@ const DEICTIC = /\b(?:(?:put|place|move) (?:it |them )?(?:here|there)|(?:right|o
 const LOOK = /\b(?:mock-?up|colou?r scheme)\b|\u8bbe\u8ba1\u7a3f|\u914d\u8272|\u957f\u4ec0\u4e48\u6837/i;
 const PLACE = /\b(?:where|position|placement|place|put|move|above|below)\b|\u4f4d\u7f6e|\u653e(?:\u5728|\u54ea|\u5230)|\u632a\u5230|\u79fb\u5230|\u4e0a\u9762\u8fd8\u662f\u4e0b\u9762|\u5de6\u8fb9\u8fd8\u662f\u53f3\u8fb9/i;
 const SCREEN = /\b(?:button|tab|icon|sidebar|toolbar|title ?bar|sign-in entry|(?:settings|home|start|lock|login|sign-in) (?:screen|page|menu)|(?:context|dropdown|drop-down|app) menu)s?\b|\u6309\u94ae|\u5165\u53e3|\u6807\u7b7e\u9875|\u83dc\u5355|\u5361\u7247|\u56fe\u6807|\u9762\u677f|\u4fa7\u680f|\u5de5\u5177\u680f|\u6807\u9898\u680f|\u754c\u9762|\u9875\u9762/i;
+
+/** A sentence that asks how something on screen looks, or where it goes on screen. */
+const asksLooks = (sentence: string): boolean => LOOK.test(sentence) || (PLACE.test(sentence) && SCREEN.test(sentence));
+
+/**
+ * The question's own sentences, with what it quotes taken off (2026-12-01: a card was refused for
+ * looks over "above" in the message it quoted and "button" in another paragraph): a place word counts
+ * with a screen noun only within one sentence, and a quoted message is never the asker's question.
+ */
+function questionSentences(question: string): string[] {
+  return sentencesOf(unquoted(question));
+}
 
 /**
  * A picture to look at, which is also what a design is: an image, video or HTML page by absolute path,
@@ -169,8 +187,9 @@ export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], o
 }
 
 /**
- * Why the question does not read on its own, or null. `question`: its title and question (where the
- * pointing words are judged); `detail`: the rest the user reads beside it (where a picture may be).
+ * Why the question does not read on its own, or null. `question`: its title and question only, never
+ * the body under it (a thread card: questionOfCard; the place and looks rules read only this);
+ * `detail`: the rest the user reads beside it (where a picture may be).
  */
 export function askClarityRefusal(question: string, detail = '', labels: readonly string[] = [], review = '', opts: { reviewInText?: boolean; ownWords?: string; choices?: readonly ChoiceShape[]; standalone?: boolean; shown?: CardShown } = {}): string | null {
   const q = question.slice(0, SCAN_MAX);
@@ -182,13 +201,16 @@ export function askClarityRefusal(question: string, detail = '', labels: readonl
   const bare = bareOpeningRefusal(opts.ownWords ?? q);
   if (bare) return bare;
   if (PLAN_PAGE.test(all) && !PATH_OR_LINK.test(all)) return PLAN_PAGE_REFUSAL;
-  const pointing = [all, ...labels].find((t) => DEICTIC.test(t));
+  // The place and looks rules read the question only, sentence by sentence, never what it quotes (questionSentences);
+  // a pointing word also in the sentence right under it, which he reads with it ("Put it in this spot, ok?" under its title).
+  const asked = questionSentences(q);
+  const pointing = [...asked, ...questionSentences(firstSentence(unquoted(detail))), ...labels].find((t) => DEICTIC.test(t));
   if (pointing && !hasPicture) {
     return `Not sent to the user: the question points at a place only you can see ("${DEICTIC.exec(pointing)![0]}"). `
       + 'The user has not seen this task: say what the thing is and where exactly it goes in words they can follow without it, '
       + 'and attach a screenshot or the design page (an absolute path).';
   }
-  if ((LOOK.test(q) || (PLACE.test(q) && SCREEN.test(q))) && !hasPicture) {
+  if (asked.some(asksLooks) && !hasPicture) {
     return 'Not sent to the user: the question is about where something goes on screen or how it looks, and carries no picture. '
       + 'Attach a screenshot or the design page (an absolute path), and say what the feature is in one line.';
   }
@@ -314,7 +336,7 @@ export function askUserQuestionRefusal(toolInput: unknown): string | null {
 
 export function boardChoiceRefusal(title: string, labels: readonly string[]): string | null {
   const t = title.slice(0, SCAN_MAX);
-  const pointing = [t, ...labels].find((x) => DEICTIC.test(x));
+  const pointing = [...questionSentences(t), ...labels].find((x) => DEICTIC.test(x));
   if (pointing) {
     return `Not added: the choice points at a place only you can see ("${DEICTIC.exec(pointing)![0]}"). It also reaches the user as a thread `
       + 'card on its own, away from the Board: say in its title what the thing is and where it goes.';

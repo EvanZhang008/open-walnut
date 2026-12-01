@@ -49,8 +49,34 @@ export const PATH_OR_LINK = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Its sentences: split at a sentence's end and at a line's end; a dot inside a number, a path or a name splits nothing. */
-function sentencesOf(text: string): string[] {
+export function sentencesOf(text: string): string[] {
   return text.slice(0, SCAN_MAX).split(/(?<=[\u3002\uff01\uff1f!?\uff1b;])|\n+|(?<=\.)\s+/u).map((x) => x.trim()).filter(Boolean);
+}
+
+/**
+ * Text a card quotes, which is never the asker's own question: a fenced block, a blockquote line, a
+ * quoted message (a quote of QUOTE_MIN characters or more; a shorter one is a name: the "Export" button).
+ * Bounded: the input is at most SCAN_MAX.
+ */
+const QUOTE_MIN = 20;
+const QUOTED = new RegExp([
+  '```[\\s\\S]{0,4000}?```', '^[ \\t]*>.*$',
+  `"[^"\\n]{${QUOTE_MIN},600}"`, `\\u201c[^\\u201d\\n]{${QUOTE_MIN},600}\\u201d`, `\\u300c[^\\u300d\\n]{${QUOTE_MIN},600}\\u300d`, `\\u300e[^\\u300f\\n]{${QUOTE_MIN},600}\\u300f`,
+].join('|'), 'gm');
+/** The text with what it quotes taken off (QUOTED). Pure. */
+export function unquoted(text: string): string {
+  return text.slice(0, SCAN_MAX).replace(QUOTED, ' ');
+}
+
+/**
+ * The question a card asks, as the place and looks rules read it (2026-12-01: a full card was refused
+ * for looks because "above" stood in the message it quoted and "button" in another paragraph): its
+ * title and its ask; a card with no ask, its title and the first sentence under it. Never the body. Pure.
+ */
+export function questionOfCard(shown: CardShown): string {
+  const heads = shown.headlines.filter((h) => h.trim());
+  if (heads.length > 1) return heads.join('\n');
+  return [...heads, firstSentence(shown.body[0] ?? '')].filter((x) => x.trim()).join('\n');
 }
 
 /** The share of `a`'s character pairs that `b` holds too: a sentence said again in other words keeps most of them. */
