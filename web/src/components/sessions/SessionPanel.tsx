@@ -242,7 +242,7 @@ import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
-import { noteOnlySend, onlyOpenThread, onlySendTarget } from './threads-only-sends';
+import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadCounts } from '@open-walnut/thread-groups';
@@ -2715,27 +2715,22 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const ownCommentPage = useCallback(() => (treeModeRef.current ? threadsForInsert.current.stack.api.currentKey : null), []);
   const handleComposerSend = useMemo(() => withComments(handleSend, ownCommentPage), [withComments, handleSend, ownCommentPage]);
   const handleInterruptSend = useMemo(() => withComments(handleInterruptSendRaw, ownCommentPage), [withComments, handleInterruptSendRaw, ownCommentPage]);
-  // Threads only: the box files by subject as the chat's does, but a short remark while one card alone
-  // waits on his decision answers that card (threads-only-sends.ts); the bubble flies either way.
-  const noteOnly = useLeanCallback((message: string, threadId: string | null) => {
+  // Threads only: the box files by subject exactly as the chat's does, and the bubble flies to wherever
+  // Walnut filed it. It never names a thread: a decision card is answered only by its own controls
+  // (2026-11-20, the user: plain typing is never an answer to a thread; tests/web/thread-send-explicit-guard.test.ts).
+  const noteOnly = useLeanCallback((message: string) => {
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
       sessionId, text: message, at: Date.now(), known: new Set((taskThreads.threads ?? []).map((t) => t.id)),
-      from: box ? { left: box.left, top: box.top, width: box.width } : null, ...(threadId ? { threadId } : {}),
+      from: box ? { left: box.left, top: box.top, width: box.width } : null,
     });
   }, [sessionId, taskThreads.threads]);
   const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
-    // Only a plain message goes to the card: quotes or comments waiting, or another engine picked for
-    // the next message, take the box's own send (withComments, the engine switch).
-    const plain = !ownPendingComments.length && !engineSwitch.pick && !threads.composerTarget;
-    const target = plain ? onlySendTarget(message, onlyOpenThread(sessionId)) : null;
-    noteOnly(message, target);
-    if (!target) return handleComposerSend(message, images, origin);
-    if (deniedPromptId) markDeniedByMessage(deniedPromptId);
-    return send(sessionId, message, images, { threadId: target, ...(origin ? { draftOrigin: origin } : {}) });
-  }, [sessionId, noteOnly, send, handleComposerSend, ownPendingComments.length, engineSwitch.pick, deniedPromptId, threads.composerTarget]);
+    noteOnly(message);
+    return handleComposerSend(message, images, origin);
+  }, [noteOnly, handleComposerSend]);
   const interruptFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
-    noteOnly(message, null);
+    noteOnly(message);
     return handleInterruptSend(message, images, origin);
   }, [noteOnly, handleInterruptSend]);
   // A page left of the panel's own: the same rules into ITS question.

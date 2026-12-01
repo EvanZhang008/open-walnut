@@ -1,14 +1,14 @@
 /**
  * The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the
  * user: "off ... on hybrid ... thread only mode"): the web reads Threads only by the server's own
- * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only sends a
- * short remark to the one decision card waiting on him and files the rest by subject (threads-only-sends.ts).
+ * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only files every
+ * message by subject, naming no thread (threads-only-sends.ts; tests/web/thread-send-explicit-guard.test.ts).
  */
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
-import { filedUnder, isShortRemark, onlySendTarget, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
+import { filedUnder, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
 
 describe('threads mode', () => {
   it('the web and the server agree on Threads only, for every switch and experiment value', () => {
@@ -39,22 +39,6 @@ describe('threads mode', () => {
 })
 
 describe('the bottom box of Threads only', () => {
-  it('a short remark answers the one card only while it waits on his decision', () => {
-    expect(isShortRemark('ok thanks')).toBe(true)
-    expect(isShortRemark('好的，就这么办')).toBe(true)
-    expect(isShortRemark('ok?')).toBe(false)
-    // Chinese has no spaces: a new ask of a few characters is no remark (review 2026-11-30).
-    expect(isShortRemark('\u628a\u90e8\u7f72\u811a\u672c\u6539\u6210\u5148\u8dd1\u6d4b\u8bd5')).toBe(false)
-    expect(isShortRemark('Deploy the fix now')).toBe(false)
-    expect(isShortRemark('/compact')).toBe(false)
-    expect(isShortRemark('OK, thanks!')).toBe(true)
-    expect(isShortRemark('Book a rental car with a child seat for the whole week')).toBe(false)
-    expect(onlySendTarget('ok', { id: 'th-a', needs: true })).toBe('th-a')
-    expect(onlySendTarget('ok', { id: 'th-a', needs: false })).toBeNull()
-    expect(onlySendTarget('Is the hotel refundable?', { id: 'th-a', needs: true })).toBeNull()
-    expect(onlySendTarget('ok', null)).toBeNull()
-  })
-
   it('finds the thread a send was filed under by its words, not an older same message', () => {
     const at = Date.parse('2026-11-30T10:00:00Z')
     const send: OnlySend = { id: 1, sessionId: 's', text: 'Is the hotel  refundable?', at, from: null, known: new Set() }
@@ -62,6 +46,5 @@ describe('the bottom box of Threads only', () => {
     const now = { id: 'th-now', messages: [{ text: 'Is the hotel refundable?', at: '2026-11-30T10:00:01Z' }] }
     expect(filedUnder(send, [old])).toBeNull()
     expect(filedUnder(send, [old, now])?.id).toBe('th-now')
-    expect(filedUnder({ ...send, threadId: 'th-old' }, [old, now])?.id).toBe('th-old')
   })
 })

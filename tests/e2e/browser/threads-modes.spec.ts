@@ -12,7 +12,8 @@
  *      no second pane; the box says "Filed by subject"; a message sent there flies into the card of
  *      its new thread, brought into view.
  *   4. The task writes it up as a decision: the card reads Needs you with the summary; a short "ok"
- *      in the bottom box answers that card, the one waiting on him.
+ *      in the bottom box is a plain message, filed by subject, naming no thread: only the card's own
+ *      controls answer it (2026-11-20, the user: plain typing is never an answer to a thread).
  *   5. The ⋮ menu's Show chat opens the chat beside it, Hide chat closes it.
  *   6. Narrow: the same one column of cards, nothing cut.
  *   7. Off: the chat comes back, the task stores off and Threads only cleared.
@@ -64,7 +65,7 @@ async function api<T>(method: string, path: string, body?: unknown, headers: Rec
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
-interface ThreadRow { id: string; title: string; state: string; messages: Array<{ text: string }> }
+interface ThreadRow { id: string; title: string; state: string; messages: Array<{ text: string; via?: string }> }
 const threadsOf = async (taskId: string): Promise<ThreadRow[]> => (await api<{ threads: ThreadRow[] }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads
 const taskOf = async (taskId: string) => (await api<{ task: { threads_on?: boolean; threads_only?: boolean } }>('GET', `/api/tasks/${taskId}`)).task
 
@@ -102,6 +103,9 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
+  // Every frame the page sends over its sockets, as text (step 4 reads its "ok" send).
+  const sent: string[] = []
+  page.on('websocket', (ws) => ws.on('framesent', (f) => { if (typeof f.payload === 'string') sent.push(f.payload) }))
   await isolateUiPrefs(page)
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
@@ -177,7 +181,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
     await expect(fold).toHaveAttribute('aria-expanded', was)
   }
 
-  // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" answers it ──
+  // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" in the box stays plain ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
     { title: 'Rental car', reply: 'Two cars with a child seat are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'He picks the car he pays for' },
     { 'x-walnut-caller-sid': sessionId })
@@ -191,8 +195,11 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-4-decision.png` })
   await composer.fill('ok')
   await composer.press('Enter')
-  await expect.poll(async () => (await threadsOf(taskId)).find((t) => t.id === thread.id)?.messages.map((m) => m.text), { timeout: 20_000 }).toContain('ok')
-  expect(await threadsOf(taskId)).toHaveLength(1)
+  const okRow = async () => (await threadsOf(taskId)).flatMap((t) => t.messages).find((m) => m.text === 'ok')
+  await expect.poll(async () => (await okRow())?.via, { timeout: 20_000 }).toBe('chat')
+  const okSends = sent.filter((f) => f.includes('session:send') && f.includes('"message":"ok"'))
+  expect(okSends.length, 'the "ok" went over the socket').toBeGreaterThan(0)
+  for (const f of okSends) expect(f, 'the box named no thread').not.toContain('"threadId"')
 
   // ── 5. Show chat beside it, then hide it ──
   const showRow = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')

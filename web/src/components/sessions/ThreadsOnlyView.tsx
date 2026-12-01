@@ -14,7 +14,6 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
-import { snoozedNow } from '@open-walnut/thread-view';
 import type { ImageAttachment } from '@/api/chat';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -24,7 +23,7 @@ import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { askThreadFocus } from '@/components/org/thread-focus';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
-import { dropOnlySend, filedUnder, setOnlyOpenThread, useOnlySends } from './threads-only-sends';
+import { dropOnlySend, filedUnder, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
 import '@/styles/threads-only.css';
@@ -93,14 +92,6 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   useEffect(() => { onNarrow(narrow); }, [narrow, onNarrow]);
 
   const all = threads.threads;
-  // A short "ok" in the box answers a decision card only when it is the one card waiting on him:
-  // with two, nothing says which he means, so the box files it by subject (threads-only-sends.ts).
-  const needs = (all ?? []).filter((t) => !t.closed && t.state === 'needs' && !snoozedNow(t, now));
-  const lone = needs.length === 1 && !(chatShown && narrow) ? needs[0].id : null;
-  useEffect(() => {
-    setOnlyOpenThread(sessionId, lone ? { id: lone, needs: true } : null);
-    return () => setOnlyOpenThread(sessionId, null);
-  }, [sessionId, lone]);
 
   // A sent message is a bubble over the box until Walnut files it.
   const sends = useOnlySends();
