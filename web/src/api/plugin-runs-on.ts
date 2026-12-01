@@ -38,6 +38,7 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
   const signIn = obj(r.signIn);
   const retry = obj(r.retry);
   const menuLink = obj(r.menuLink);
+  const helpLink = obj(r.helpLink);
   // The three facts every view reads alike (picked, runs where, can do its work); an older server
   // that sends none reads as nothing known.
   const facts = obj(r.facts);
@@ -60,7 +61,8 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
       host: str(hold.host)!, label: str(hold.label) ?? str(hold.host)!, words: str(hold.words) ?? '', action: str(hold.action), actionTitle: str(hold.actionTitle) ?? '',
     } : null,
     ...(signIn && str(signIn.host) ? { signIn: { host: str(signIn.host)!, label: str(signIn.label) ?? str(signIn.host)!, words: str(signIn.words) ?? '', more: str(signIn.more) ?? '' } } : {}),
-    ...(retry && str(retry.host) && str(retry.action) ? { retry: { host: str(retry.host)!, label: str(retry.label) ?? str(retry.host)!, action: str(retry.action)!, title: str(retry.title) ?? '' } } : {}),
+    ...(retry && str(retry.host) && str(retry.action) ? { retry: { host: str(retry.host)!, label: str(retry.label) ?? str(retry.host)!, action: str(retry.action)!, title: str(retry.title) ?? '', ...(str(retry.offline) ? { offline: str(retry.offline)! } : {}) } } : {}),
+    ...(helpLink && str(helpLink.text) && /^https:\/\//.test(str(helpLink.href) ?? '') ? { helpLink: { text: str(helpLink.text)!, href: str(helpLink.href)! } } : {}),
     details: str(r.details),
     menuNote: str(r.menuNote),
     ...(menuLink && str(menuLink.label) && /^https:\/\//.test(str(menuLink.href) ?? '') ? { menuLink: { label: str(menuLink.label)!, href: str(menuLink.href)! } } : {}),

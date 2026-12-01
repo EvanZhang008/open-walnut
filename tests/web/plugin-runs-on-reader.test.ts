@@ -29,6 +29,18 @@ const answer = {
   needs: null,
 }
 
+describe('readRunsOnView: the help link and the offline retry (review round 4)', () => {
+  it('reads the link inside the help sentence only as a web link with words, and the offline words of the retry key', () => {
+    const link = { text: 'Install it there', href: 'https://example.invalid/guide#install' }
+    expect(readRunsOnView({ ...answer, helpLink: link })!.helpLink).toEqual(link)
+    expect(readRunsOnView(answer)!.helpLink).toBeUndefined()
+    expect(readRunsOnView({ ...answer, helpLink: { text: 'x', href: 'javascript:alert(1)' } })!.helpLink).toBeUndefined()
+    const retry = { host: 'home-pc', label: 'home-pc', action: 'Try home-pc again', title: 'Tries home-pc once more.', offline: "home-pc is offline. Try again when it's back." }
+    expect(readRunsOnView({ ...answer, retry })!.retry).toEqual(retry)
+    expect(readRunsOnView({ ...answer, retry: { ...retry, offline: undefined } })!.retry!.offline).toBeUndefined()
+  })
+})
+
 describe('readRunsOnView: the menu link (review round 4)', () => {
   it('reads the link under the menu note, only a web link with a label', () => {
     expect(readRunsOnView({ ...answer, menuLink: { label: 'How to set up the leader switch', href: 'https://example.invalid/guide#setting-it-up' } })!.menuLink).toEqual({ label: 'How to set up the leader switch', href: 'https://example.invalid/guide#setting-it-up' })

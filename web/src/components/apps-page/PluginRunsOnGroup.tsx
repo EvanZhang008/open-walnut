@@ -13,7 +13,7 @@
  * says so, and offers Try again.
  * A plugin with jobs adds where its jobs stand when that is not "running" (the jobs view's line).
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { SettingsGroup, SettingsNotice, SettingsRow } from '@/components/settings/SettingsSection';
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton';
 import { MachinePicker } from '@/components/hosts/MachinePicker';
@@ -84,12 +84,12 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
         label="Runs on"
         help={(
           <>
-            <span id={helpId} data-testid={`plugin-runs-on-help-${pluginId}`}>{help}</span>
+            <span id={helpId} data-testid={`plugin-runs-on-help-${pluginId}`}>{linkedHelp(help, view?.helpLink)}</span>
             {rowMore && (
               <>
                 {' '}
                 {/* The shared inline link key: 44 px to touch on a phone (styles/buttons.css), the row's own words stay short. */}
-                <SettingsButton variant="text" className="btn-link-inline" aria-expanded={rowDetails} data-testid={`plugin-runs-on-more-${pluginId}`} onClick={() => setRowDetails((d) => !d)}>
+                <SettingsButton variant="text" className="btn-link-inline plugin-runs-on-more-key" aria-expanded={rowDetails} data-testid={`plugin-runs-on-more-${pluginId}`} onClick={() => setRowDetails((d) => !d)}>
                   {rowDetails ? 'Hide details' : 'Details'}
                 </SettingsButton>
                 {rowDetails && <span className="plugin-runs-on-said-more" data-testid={`plugin-runs-on-details-${pluginId}`}>{rowMore}</span>}
@@ -128,7 +128,7 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
             {view.retry && (
               <SettingsButton
                 data-testid={`plugin-runs-on-try-again-${pluginId}`}
-                data-hover-tip={view.retry.title}
+                data-hover-tip={view.retry.offline ?? view.retry.title}
                 data-hover-tip-side="below"
                 busy={busy === 'retry'}
                 busyLabel="Working..."
@@ -171,5 +171,18 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
         </SettingsNotice>
       )}
     </SettingsGroup>
+  );
+}
+
+/** The help sentence, with the words of its link (the server names them) as a link that opens in a new tab. */
+function linkedHelp(help: string, link: { text: string; href: string } | undefined): ReactNode {
+  const at = link ? help.indexOf(link.text) : -1;
+  if (!link || at < 0) return help;
+  return (
+    <>
+      {help.slice(0, at)}
+      <a className="plugin-runs-on-help-link" href={link.href} target="_blank" rel="noreferrer" data-testid="plugin-runs-on-help-link">{link.text}</a>
+      {help.slice(at + link.text.length)}
+    </>
   );
 }

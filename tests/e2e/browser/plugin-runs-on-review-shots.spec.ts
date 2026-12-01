@@ -53,6 +53,13 @@ const STATES = {
   fellBackCode: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', kind: 'code', why: 'Its code is not on home-pc' } }),
   /** 3: picked on home-pc, whose replica could not load it. */
   fellBackLoad: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, fellBack: { host: 'home-pc', kind: 'load', why: 'home-pc could not load it: the manifest is not valid', detail: 'the manifest is not valid' } }),
+  /** 3: picked on home-pc, whose replica could not load it, and which is offline now: the key says when to try. */
+  fellBackLoadOffline: () => viewOf({ hosts: [cloudBox, homeMac, { ...homePc, connected: false }], chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', kind: 'load', why: 'home-pc could not load it: the manifest is not valid', detail: 'the manifest is not valid' } }),
+  /** 4: a try again was taken: the row says so until a state is confirmed. */
+  tryingStopping: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, tryingAgain: true, handover: { stage: 'stopping-here', waitingOn: [], silent: false } }),
+  tryingStarting: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, tryingAgain: true }),
+  /** 4: the machine's Walnut is too old to run it: it stays stopped. */
+  tooOld: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, tooOld: true }),
   /** 3: picked on home-pc, which stopped answering for the lease. */
   fellBackLease: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', kind: 'silent', why: 'home-pc did not answer for 2 minutes' } }),
   /** 4: picked on home-pc; it stops here first, then waits for the machine it ran on to confirm, then starts there. */
@@ -64,6 +71,9 @@ const STATES = {
   imapOwn: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, liveThere: true, runsHereNow: false }),
   /** 5: Calendar on a machine that never led. */
   calendarOwn: () => viewOf({ plugin: calendar, strict: false, hosts: [cloudBox, homeMac, homePc], chosen: 'home-mac', formerLeader: null, placedOn: 'home-mac', placedOwn: true, reportStands: true, liveThere: true, runsHereNow: false }),
+  /** 9: Calendar on Home Mac and IMAP Mail here: IMAP-account calendars cannot be read meanwhile. */
+  calendarApart: () => viewOf({ plugin: calendar, strict: false, hosts: [cloudBox, homeMac, homePc], chosen: 'home-mac', formerLeader: 'home-mac', placedOn: 'home-mac', reportStands: true, liveThere: true, runsHereNow: false, mailCalendarApart: true }),
+  imapApart: () => viewOf({ strict: false, hosts: [cloudBox, homeMac, homePc], chosen: null, placedOn: null, runsHereNow: true, mailCalendarApart: true }),
   /** 6: a built-in plugin, three machines: one picked, one that fits, one greyed for a missing need. */
   threeMachines: () => viewOf({ plugin: calendar, strict: false, hosts: [cloudBox, homeMac, studioMac, homePc], chosen: 'home-mac', placedOn: 'home-mac', reportStands: true, liveThere: true, runsHereNow: false }),
 } satisfies Record<string, () => RunsOnView>
@@ -167,6 +177,18 @@ test('3 it could not be run there, so it runs here: the row says what it does no
   await expect(page.getByTestId('plugin-runs-on-more-mail-imap')).toHaveCount(0)
   await expect(page.getByTestId('plugin-runs-on-try-again-mail-imap')).toHaveCount(0)
   await shots(page, () => group, '3-runs-here-code-missing')
+  // "Install it there" is a link to the steps for installing a plugin in Walnut on that machine.
+  const install = page.getByTestId('plugin-runs-on-help-link')
+  await expect(install).toHaveText('Install it there')
+  await expect(install).toHaveAttribute('href', /plugin-on-another-machine\.md#install-it-on-that-machine$/)
+  fake.view = STATES.fellBackLoadOffline()
+  fake.onPut = () => ({ status: 400, error: "home-pc is offline. Try again when it's back." })
+  await openImap(page)
+  await expect(help).toHaveText('Runs here on cloud-box: home-pc could not load it.')
+  await page.getByTestId('plugin-runs-on-try-again-mail-imap').click()
+  await expect(group).toContainText("home-pc is offline. Try again when it's back.")
+  await shots(page, () => group, '3-try-again-offline')
+  fake.onPut = () => ({ backend: again.words, backendMore: again.more })
   fake.view = STATES.fellBackLoad()
   await openImap(page)
   await expect(help).toHaveText('Runs here on cloud-box: home-pc could not load it.')
@@ -180,7 +202,8 @@ test('3 it could not be run there, so it runs here: the row says what it does no
   await shots(page, () => group, '3-runs-here-lease', false)
   // The receipt of the key, from the fallback state itself: the same pick again, said as a retry.
   await page.getByTestId('plugin-runs-on-try-again-mail-imap').click()
-  await expect.poll(() => fake.puts).toEqual(['home-pc'])
+  // (the first was the offline try above)
+  await expect.poll(() => fake.puts).toEqual(['home-pc', 'home-pc'])
   await expect(page.getByTestId('plugin-runs-on-said-mail-imap')).toHaveText(again.words)
   await expect(page.getByTestId('plugin-runs-on-said-mail-imap')).toContainText('Trying home-pc again.')
   await page.mouse.move(0, 0)
@@ -207,6 +230,18 @@ test('4 the row says which stage the handover is at, and that nothing is asked o
   await openImap(page)
   await expect(help).toHaveText('Starting on home-pc.')
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-starting')
+  fake.view = STATES.tryingStopping()
+  await openImap(page)
+  await expect(help).toHaveText('Trying home-pc again. Stopping here first. It starts on home-pc next: nothing to do.')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-trying-again')
+  fake.view = STATES.tryingStarting()
+  await openImap(page)
+  await expect(help).toHaveText('Trying home-pc again. Starting on home-pc.')
+  fake.view = STATES.tooOld()
+  await openImap(page)
+  await expect(help).toHaveText('Stopped: Walnut on home-pc is too old to run it. Update Walnut there, or choose another machine.')
+  await expect(help).not.toContainText('Starting')
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-too-old')
 })
 
 test('5 on a machine that never led, the row says whose sign-in, and the Accounts area or the Mail app line says the step, once', async ({ page }) => {
@@ -228,7 +263,17 @@ test('5 on a machine that never led, the row says whose sign-in, and the Account
   // A built-in plugin never says it stops on one machine before it starts on the other.
   await expect(help).not.toContainText('before it starts')
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '5-imap-row-mail-app')
-  await shots(page, () => page.getByTestId('plugin-detail'), '5-imap-page')
+  await shots(page, () => page.getByTestId('plugin-detail'), '5-imap-page', false)
+  // The phone page down to the Version section, not cut off: the viewport is as tall as the page.
+  await size(page, { width: 390, height: 3200 })
+  const detail = page.getByTestId('plugin-detail')
+  const version = page.getByTestId('plugin-version-mail-imap')
+  await version.scrollIntoViewIfNeeded()
+  await expect(version).toBeVisible()
+  const [d, v] = [(await detail.boundingBox())!, (await version.boundingBox())!]
+  expect(v.y + v.height, 'the Version section is inside the shot').toBeLessThanOrEqual(d.y + d.height + 0.5)
+  await detail.screenshot({ path: path.join(SHOTS, '5-imap-page-phone-full-390.png') })
+  await size(page, DESKTOP)
 })
 
 test('5b on a phone the Details key is the shared 44 px touch key', async ({ page }) => {
@@ -240,6 +285,10 @@ test('5b on a phone the Details key is the shared 44 px touch key', async ({ pag
   await more.scrollIntoViewIfNeeded()
   const box = (await more.boundingBox())!
   expect(box.height).toBeGreaterThanOrEqual(44)
+  expect(box.width).toBeGreaterThanOrEqual(44)
+  // It stands after the sentence, on its own line, on a phone.
+  const sentence = (await page.getByTestId('plugin-runs-on-help-mail-imap').boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(sentence.y + sentence.height - 1)
   await more.click()
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '5b-details-open-phone', true)
 })
@@ -261,6 +310,39 @@ test('6 the menu of a built-in plugin with three machines: one picked, one that 
     await menu.screenshot({ path: path.join(SHOTS, `6-menu-three-machines-${suffix}.png`) })
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
+  }
+  await size(page, DESKTOP)
+})
+
+test('9 Calendar and IMAP Mail on different machines: both rows say IMAP-account calendars cannot be read meanwhile', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'calendar', STATES.calendarApart())
+  await fakeRunsOn(page, 'mail-imap', STATES.imapApart())
+  const sentence = 'Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.'
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText(sentence)
+  await shots(page, () => page.getByTestId('plugin-machine-calendar'), '9-calendar-row-apart')
+  await page.getByTestId('plugin-detail-back').click()
+  await openPluginDetail(page, 'mail')
+  await page.getByTestId('plugin-part-open-mail-imap').click()
+  await expect(page.getByTestId('plugin-runs-on-help-mail-imap')).toContainText(sentence)
+  await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '9-imap-row-apart')
+})
+
+test('10 before choosing a machine for Mail, its menu line says what stops there', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'mail-imap', viewOf({ strict: false }))
+  await openImap(page)
+  const key = page.getByTestId('plugin-runs-on-key-mail-imap')
+  const menu = page.getByTestId('plugin-runs-on-key-mail-imap-menu')
+  for (const [suffix, to] of [['1512', DESKTOP], ['390', PHONE]] as const) {
+    await size(page, to)
+    await key.scrollIntoViewIfNeeded()
+    await key.click()
+    await expect(page.getByTestId('plugin-runs-on-key-mail-imap-option-home-pc')).toContainText("Topics can't send or receive email through Mail while it runs there")
+    await menu.screenshot({ path: path.join(SHOTS, `10-menu-mail-topics-${suffix}.png`) })
+    await page.keyboard.press('Escape')
   }
   await size(page, DESKTOP)
 })

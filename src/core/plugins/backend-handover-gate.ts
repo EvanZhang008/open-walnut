@@ -57,6 +57,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
    * (another machine, or `retry`), its code appears there, or this server restarts.
    */
   const fellBack = new Map<string, { host: string; why: string; code: boolean; kind: FellBackKind; detail?: string }>()
+  /** The plugins whose pick was tried again (`retry`) and have no confirmed state since: it runs there, or it fell back again. */
+  const trying = new Map<string, string>()
   /** Since when a machine has had no standing report of its replica (the leader's clock). */
   const silentSince = new Map<string, number>()
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
@@ -109,6 +111,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
       for (const id of new Set([...raw.keys(), ...told.keys()])) {
         if (!d.strict(id)) continue
         let target = raw.get(id) ?? null
+        if (!target) trying.delete(id)
         if (target) watch(target)
         // Picked on a machine that cannot run it: the pick stays, and it runs here meanwhile.
         const fell = fellBack.get(id)
@@ -119,13 +122,16 @@ export function createHandoverGate(d: HandoverGateDeps) {
           const entry = (view?.server?.pluginBackends as Record<string, PluginBackendReport | undefined> | undefined)?.[id]
           const label = d.labelOf?.(target) ?? target
           const named = d.specNamed(target).split(',').includes(id)
+          if (reported(view, d.now()) && entry?.state === 'live') trying.delete(id)
           if (reported(view, d.now()) && named && entry?.state === 'not-loaded' && entry.blocked) {
             const code = codeHeldOn(view, id, d.now()) === false || /code is not installed/.test(entry.why ?? '')
             const why = code ? codeMissingWords(label) : `${label} could not load it${entry.why ? `: ${entry.why.replace(/\.$/, '')}` : ''}`
+            trying.delete(id)
             fellBack.set(id, { host: target, why, code, kind: code ? 'code' : 'load', ...(!code && entry.why ? { detail: entry.why.replace(/\.$/, '') } : {}) })
             d.log?.('info', 'plugin backend: a machine cannot run the plugin, it runs here instead', { pluginId: id, host: target, why })
           } else if (leaseOver(target)) {
             const why = `${label} did not answer for ${LEASE_WORDS}`
+            trying.delete(id)
             fellBack.set(id, { host: target, why, code: false, kind: 'silent' })
             d.log?.('info', 'plugin backend: a machine did not answer for the lease, the plugin runs here instead', { pluginId: id, host: target })
           }
@@ -177,7 +183,9 @@ export function createHandoverGate(d: HandoverGateDeps) {
       return step?.may && step.target && tooOld(id, step.target, view(step.target)) ? step.target : null
     },
     /** The plugin is picked again: it is tried on its machine once more. */
-    retry: (id: string): void => { fellBack.delete(id) },
+    retry: (id: string): void => { const fell = fellBack.get(id); if (fell && fellBack.delete(id)) trying.set(id, fell.host) },
+    /** The machine `id` is being tried on again after a retry, with nothing confirmed since; null otherwise. */
+    tryingOn: (id: string): string | null => trying.get(id) ?? null,
     stepOf: (id: string): HandoverState | undefined => handover.get(id),
     ids: (): string[] => [...handover.keys()],
     /** Whether `hostKey`'s spec may name `pluginId` now. */

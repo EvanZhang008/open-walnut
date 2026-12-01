@@ -118,6 +118,13 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
     const gate = await (await import('../../core/plugins/backend-leader-sends.js')).placementSendGate(group.includes(pluginId) ? group : [pluginId, ...group])
     if (gate) return { ok: false, why: (await import('../../core/plugins/send-gate-words.js')).sendGateRefusal(gate, name, label?.trim() || check.host) }
   }
+  // A try again of a pick that fell back, while that machine is not connected, cannot work: say when to try (the row's key says the same).
+  if (check.where !== 'leader' && pinned) {
+    const [{ pluginBackendFellBack }, { runsOnHosts }] = await Promise.all([import('../../core/plugins/backend-elsewhere.js'), import('./plugin-runs-on-route.js')])
+    if (pluginBackendFellBack(pluginId)?.host === check.host && (await runsOnHosts()).find((h) => h.key === check.host)?.connected === false) {
+      return { ok: false, why: `${label?.trim() || check.host} is offline. Try again when it's back.` }
+    }
+  }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   // The whole group moves back with it, so a plugin of the group that wrote a credential there holds the move too.
   if (check.where === 'leader') {

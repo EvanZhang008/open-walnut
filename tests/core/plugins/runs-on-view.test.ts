@@ -315,6 +315,30 @@ describe('the Runs on row', () => {
       expect(v.details).toContain('Walnut waits 2 minutes for a machine that does not answer, then runs Acme Relay here. Try again once Home Mac is back.')
     })
 
+    it('Install it there is a link to the steps for installing a plugin in Walnut on that machine, only where the code is missing', () => {
+      expect(fell('code').helpLink).toEqual({ text: 'Install it there', href: 'https://github.com/EvanZhang008/open-walnut/blob/main/docs/reference/plugin-on-another-machine.md#install-it-on-that-machine' })
+      expect(fell('load').helpLink).toBeUndefined()
+      expect(fell('code').help.text).toContain('Install it there')
+    })
+
+    it('the retry key of a machine that is offline says so and what to do, and is not a promise that it works', () => {
+      const offline = [cloudBox, { ...homeMac, connected: false }, homePc]
+      for (const kind of ['load', 'silent'] as const) {
+        expect(fell(kind, { hosts: offline }).retry).toMatchObject({ host: 'home-mac', action: 'Try Home Mac again', offline: "Home Mac is offline. Try again when it's back." })
+        expect(fell(kind).retry!.offline).toBeUndefined()
+      }
+    })
+
+    it('after a retry was taken the row says it is trying that machine again, until a state is confirmed', () => {
+      const trying = runsOnView(base({ chosen: 'home-mac', placedOn: 'home-mac', placedOwn: false, liveThere: false, reportStands: true, runsHereNow: false, tryingAgain: true, handover: { stage: 'stopping-here', waitingOn: [], silent: false } }))
+      expect(trying.help.text).toBe('Trying Home Mac again. Stopping here first. It starts on Home Mac next: nothing to do.')
+      expect(trying.help.tone).toBeNull()
+      const waiting = runsOnView(base({ chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: false, tryingAgain: true }))
+      expect(waiting.help.text).toBe('Trying Home Mac again. Starting on Home Mac.')
+      // Once it runs there (confirmed), the row says where it runs and nothing of trying.
+      expect(runsOnView(base({ chosen: 'home-mac', placedOn: 'home-mac', liveThere: true, reportStands: true, runsHereNow: false, tryingAgain: true })).help.text).not.toContain('Trying')
+    })
+
     it('no fallback row ever says "Pick it again", and the old "Set to run on ... but it runs here" wording is gone', () => {
       for (const kind of ['code', 'load', 'silent'] as const) {
         const text = JSON.stringify(fell(kind))

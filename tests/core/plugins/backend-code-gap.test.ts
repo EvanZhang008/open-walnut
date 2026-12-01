@@ -70,7 +70,11 @@ describe('after the pick: a machine that cannot run the plugin hands it back', (
     expect(w.leaderRuns.has('p')).toBe(true)
     w.runner.retry('p')
     expect(w.runner.fellBack('p')).toBeNull()
+    // The row says it is trying that machine again, until something is confirmed (review round 4, Sol 4).
+    expect(w.runner.tryingOn('p')).toBe('h')
     for (let i = 0; i < 4; i++) { await w.runner.look(); w.tick() }
+    // It fell back again: that is a confirmed state, so nothing is "being tried" any more.
+    expect(w.runner.tryingOn('p')).toBeNull()
     expect(w.order.slice(-4)).toEqual(['leader stops p', 'h starts p', 'h stops p', 'leader starts p'])
     expect(w.overlaps).toEqual([])
   })
@@ -137,6 +141,8 @@ describe('a machine the leader cannot reach (the lease)', () => {
     for (let i = 0; i < 4; i++) { await w.runner.look(); w.tick() }
     expect(w.leaderRuns.has('p')).toBe(false)
     expect(w.applied.get('h')!.has('p')).toBe(true)
+    // It runs there: confirmed, so it is no longer "being tried".
+    expect(w.runner.tryingOn('p')).toBeNull()
     expect(w.overlaps).toEqual([])
   })
 

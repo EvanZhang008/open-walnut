@@ -71,6 +71,8 @@ export interface LeaderBackendRunner {
   handoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
   /** The machine `pluginId` is named to whose Walnut is too old to run it with its own sign-in (it stays stopped), or null. */
   tooOldOn(pluginId: string): string | null
+  /** The machine `pluginId` is being tried on again after a retry, nothing confirmed since; or null. */
+  tryingOn(pluginId: string): string | null
   /** The name a machine goes by in words (its label, else its key). */
   labelOf(hostKey: string): string
   /** The plugin is picked again: it is tried on its machine once more. */
@@ -223,6 +225,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     fellBack: gateState.fellBack,
     handoverStage: gateState.stageOf,
     tooOldOn: (id) => gateState.tooOldOn(id, deps.view),
+    tryingOn: gateState.tryingOn,
     labelOf: (hostKey) => deps.labelOf?.(hostKey) ?? hostKey,
     retry: (id) => { gateState.retry(id); void look() },
     look,

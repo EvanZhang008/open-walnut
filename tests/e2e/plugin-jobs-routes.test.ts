@@ -247,6 +247,24 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Review round 4 (Sol 4): a try again of a machine that is offline says so and changes nothing.
+  it('a retry of a pick that fell back, while that machine is offline, is refused with when to try again', async () => {
+    const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}plugin_jobs:\n  mail:\n    run_on: devbox\n`)
+    const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
+    try {
+      // Nothing fell back: the same pick again is taken as before.
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+      setPluginBackendAnswers({ elsewhere: () => null, heldOn: () => null, fellBack: (id) => (id === 'mail' ? { host: 'devbox', why: 'Dev box did not answer for 2 minutes', kind: 'silent' } : null) })
+      const refused = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(refused.status).toBe(400)
+      expect(refused.data.error).toBe("Dev box is offline. Try again when it's back.")
+    } finally {
+      setPluginBackendAnswers(null)
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
+    }
+  });
+
   // Review (11-30, finding 16): the pick route asks for the code gap before anything is written, proved on the route itself.
   it('a pick of a machine whose replica does not hold the plugin\'s code is refused and writes nothing', async () => {
     const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'

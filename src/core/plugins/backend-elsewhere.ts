@@ -24,6 +24,8 @@ export interface PluginBackendAnswers {
   handoverStage?(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
   /** The machine `pluginId` is named to whose Walnut is too old to run it (it stays stopped), or null. */
   tooOldOn?(pluginId: string): string | null
+  /** The machine `pluginId` is being tried on again after a retry, nothing confirmed since; or null. */
+  tryingOn?(pluginId: string): string | null
   /** How words name a machine (its label, else its key). */
   labelOf?(hostKey: string): string
 }
@@ -81,6 +83,11 @@ export function pluginBackendFellBack(pluginId: string): { host: string; why: st
 /** The machine `pluginId` is named to whose Walnut is too old to run it with its own sign-in, or null. */
 export function pluginBackendTooOldOn(pluginId: string): string | null {
   return ask((a) => a.tooOldOn?.(pluginId) ?? null)
+}
+
+/** The machine `pluginId` is being tried on again after a retry with nothing confirmed since, or null. */
+export function pluginBackendTryingOn(pluginId: string): string | null {
+  return ask((a) => a.tryingOn?.(pluginId) ?? null)
 }
 
 /** The name words use for a machine (its label), else its key: the runner knows the labels. */

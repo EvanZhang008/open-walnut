@@ -66,6 +66,8 @@ export interface RunsOnInput {
   sendGate?: SendGateWhy
   /** Calendar and IMAP Mail run on different machines, so a calendar of an IMAP account cannot be read meanwhile (both rows say so; the placement is allowed). */
   mailCalendarApart?: boolean
+  /** A try again was accepted and nothing is confirmed since: the machine is being tried once more (backend-handover-gate.ts). */
+  tryingAgain?: boolean
   /** Its Walnut on the machine it is named to is too old to run it with its own sign-in: it stays stopped (backend-handover-gate.ts). */
   tooOld?: boolean
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
@@ -92,6 +94,9 @@ export interface RunsOnInput {
 
 /** Said on both rows while Calendar and IMAP Mail run on different machines. */
 export const MAIL_CALENDAR_APART = 'Calendar and IMAP Mail run on different machines, so calendars of IMAP accounts cannot be read meanwhile.'
+
+/** Where the steps to install a plugin in Walnut on another machine are written. */
+export const INSTALL_ON_MACHINE_DOC_URL = 'https://github.com/EvanZhang008/open-walnut/blob/main/docs/reference/plugin-on-another-machine.md#install-it-on-that-machine'
 
 export type RunsOnState = 'automatic' | 'chosen' | 'misfit' | 'choose' | 'none'
 
@@ -162,7 +167,10 @@ export interface RunsOnView {
    */
   signIn?: { host: string; label: string; words: string; more: string }
   /** The one key a fallback to this machine offers: try that machine once more (the pick's own write, again). Absent where trying again cannot work. */
-  retry?: { host: string; label: string; action: string; title: string }
+  /** `offline`: that machine is not connected, so a try cannot work now (words say when to try again). */
+  retry?: { host: string; label: string; action: string; title: string; offline?: string }
+  /** A link inside the help sentence: the words of `text` in `help.text` open `href`. */
+  helpLink?: { text: string; href: string }
   /** What the row opens on request: the specific reason, how the handover goes, what sign-in there means, what stops meanwhile. */
   details: string | null
   /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
@@ -340,8 +348,13 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const kindOf = (f: NonNullable<typeof fellBack>): 'code' | 'load' | 'silent' => f.kind ?? (/code is not/.test(f.why) ? 'code' : /did not answer/.test(f.why) ? 'silent' : 'load')
   const fellLabel = fellBack ? labelOf(fellBack.host) : ''
   const retry = fellBack && kindOf(fellBack) !== 'code' && (state === 'chosen' || state === 'automatic')
-    ? { host: fellBack.host, label: fellLabel, action: `Try ${fellLabel} again`, title: `Tries ${fellLabel} once more: ${name} stops here first, then starts there.` }
+    ? {
+      host: fellBack.host, label: fellLabel, action: `Try ${fellLabel} again`, title: `Tries ${fellLabel} once more: ${name} stops here first, then starts there.`,
+      // Not connected: a try cannot work now, and says when to try (the route refuses it with the same words).
+      ...(byKey.get(fellBack.host)?.connected === false ? { offline: `${fellLabel} is offline. Try again when it's back.` } : {}),
+    }
     : null
+  const installLink = fellBack && kindOf(fellBack) === 'code' && (state === 'chosen' || state === 'automatic') ? { text: 'Install it there', href: INSTALL_ON_MACHINE_DOC_URL } : null
   if (fellBack && (state === 'chosen' || state === 'automatic')) {
     // A plugin whose sends nothing counts is not run here until that machine confirms it stopped there: say which.
     const runs = input.runsHereNow ? `Runs here on ${localLabel}` : `Will run here on ${localLabel} once ${fellLabel} confirms it stopped`
@@ -366,6 +379,10 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
         ? `Waiting for ${names} to confirm it stopped. It starts on ${there} next: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
         : input.reportStands ? `Starting on ${there}.` : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
     if (!input.tooOld) tone = null
+  }
+  // A try again was taken: said until a state is confirmed (the machine runs it, or it falls back again).
+  if (input.tryingAgain && placesBackend && placedElsewhere && !input.liveThere && !fellBack && !input.tooOld && (state === 'chosen' || state === 'automatic')) {
+    help = `Trying ${labelOf(placedElsewhere)} again. ${help}`
   }
   // Calendar reads an IMAP account's calendar through the mail plugin's sign-in on the same server: apart, it cannot.
   if (input.mailCalendarApart && placesBackend && (plugin.id === 'calendar' || plugin.id === 'mail-imap')) {
@@ -502,6 +519,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     hold,
     ...(signIn ? { signIn } : {}),
     ...(retry ? { retry } : {}),
+    ...(installLink ? { helpLink: installLink } : {}),
     details: detailsOf(),
     menuNote,
     ...(gateGreys && gateWords!.link ? { menuLink: gateWords!.link } : {}),

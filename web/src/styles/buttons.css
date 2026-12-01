@@ -351,5 +351,5 @@
   }
   /* A link inside a sentence is 44 px tall for real (its text centred, nothing drawn around it): its
      line grows on a phone only, and the row never reads as a key. */
-  .btn-link.btn-link-inline { min-height: 44px; vertical-align: middle; }
+  .btn-link.btn-link-inline { min-height: 44px; min-width: 44px; vertical-align: middle; }
 }
