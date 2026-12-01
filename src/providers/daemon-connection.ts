@@ -22,6 +22,7 @@
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
 import { HOOK_FILES_CAPABILITY } from './hook-files.js'
+import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
 
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
@@ -244,7 +245,7 @@ export const LEADER_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'leader.configure', 'leader.claim', 'host.slice', 'triggers.configure', 'triggers.claim', 'hooks.configure', 'bridge.configure',
   'skills.sync', 'server.configure', 'jobs.configure', 'net.configure',
   'replica.put', 'replica.sync', 'replica.drop', 'attachments.put', 'attachments.sync', 'attachments.drop',
-  'secrets.put', 'secrets.remove', 'taskdir.remove',
+  'secrets.put', 'secrets.remove', 'taskdir.remove', 'leader.stopping',
 ])
 
 // ── Types ──
@@ -1788,6 +1789,17 @@ export class DaemonConnection {
   get host(): string { return this.hostKey }
   /** True when the last `hello` advertised the capability (false pre-handshake). A read only. */
   hasCapability(cap: string): boolean { return this._capabilities?.includes(cap) ?? false }
+
+  /**
+   * This leader's server stops (leader-restart-hold.ts): the daemon takes no new call to it, and holds
+   * its sessions' calls that need it for the next run. Sent once, at the stop's entry, before any link
+   * closes, never awaited; a link that pushes no leader state, or a daemon without the
+   * capability, is sent nothing (it answers as before).
+   */
+  noticeLeaderStopping(): void {
+    if (!this._connected || this.pushesNoLeaderState || !this.hasCapability(LEADER_STOP_NOTICE_CAPABILITY)) return
+    this.send(LEADER_STOPPING_COMMAND, {}, 2_000).catch(() => { /* the link closes with the stop anyway */ })
+  }
   /** Every capability the last `hello` advertised (empty before one): what a host's door says its daemon has (door-daemon.ts). */
   capabilityList(): readonly string[] { return [...(this._capabilities ?? [])] }
 
@@ -11687,6 +11699,13 @@ export function keepThroughStop(conn: DaemonConnection): () => void {
   return () => {
     if (!keptThroughStop.delete(conn)) return
     if (!isPooledConnection(conn)) conn.disconnect({ keepSshMaster: true })
+  }
+}
+
+/** This leader's server begins its stop: every daemon linked to it hears so first (noticeLeaderStopping). */
+export function noticeLeaderStoppingToAllHosts(): void {
+  for (const conn of connectionPool.values()) {
+    try { conn.noticeLeaderStopping() } catch { /* best effort: the stop goes on */ }
   }
 }
 

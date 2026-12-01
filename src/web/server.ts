@@ -8277,6 +8277,20 @@ function startPluginSyncPolling(): void {
 }
 
 /**
+ * stopServer's notice to each host's daemon that this server restarts (core/leader/stop-notice.ts),
+ * started and never awaited: stopServer itself waits only through bounded steps
+ * (tests/web/shutdown-steps-ratchet.test.ts).
+ */
+function startRestartNotice(reason: string | undefined): void {
+  void import('../core/leader/stop-notice.js').then((m) => m.noticeHostsOfRestart({
+    follower: isFollower(),
+    reason,
+    plannedReason: async () => (await (await import('../core/planned-restart.js')).peekPlannedRestart(WALNUT_HOME))?.reason,
+    notice: async () => (await import('../providers/daemon-connection.js')).noticeLeaderStoppingToAllHosts(),
+  })).catch(() => {})
+}
+
+/**
  * Gracefully shut down the server.
  */
 export async function stopServer(opts: { dropConnections?: boolean; reason?: string; bailMs?: number } = {}): Promise<void> {
@@ -8299,6 +8313,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   setBootMode('normal')
   // A session that dies from here on died with this computer's shutdown (sessions/shutdown-death.ts).
   markServerStopping()
+  // A planned restart (a deploy, an update): each host's daemon hears it before any link closes, and
+  // holds its sessions' calls that need this server for the next run (core/leader/stop-notice.ts).
+  // Started here, before the first await; a standby that handed its home over leads nothing.
+  if (!handedOverServer) startRestartNotice(opts.reason)
   // A handed-over home's standby started nothing else: it only stops listening, within a bounded step.
   if (handedOverServer) {
     const s = handedOverServer

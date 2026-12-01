@@ -320,6 +320,20 @@ that Walnut's sockets (`mayAnswer`). Ratchets: `tests/providers/gateway-walnut-p
 (every function that sends a relay frame and every caller of the send), E2E with the link dropped
 and stalled again and again beside a second Walnut: `tests/providers/daemon-gateway-walnut-pin-twins-e2e.test.ts`.
 
+**A call that needs the leader waits out the leader's restart** (`src/providers/leader-restart-hold.ts`,
+capability `leader-stop-notice-v1`; 2026-11-30: 14 calls from clouddev sessions in 48 h came back
+`needs_leader` "This needs your Mac", every one at a deploy's restart). A leader's server that stops
+for a planned restart (a deploy or an update: the planned-restart marker, or `self-update`) sends
+`leader.stopping` on each daemon link at the entry of its stop, before any link closes
+(`src/core/leader/stop-notice.ts`); a quit or a shutdown sends nothing. The daemon
+then sends no new call to that run, and a call of that Walnut whose answer on the host means it needs
+the leader (nothing ran: `needs_leader`, or `hub_unreachable` with no server) waits for the leader's
+next run, at most 90 s and within the call's own time, and goes to it once it binds and its handover
+of the journal is over (or at once to the companion, when it leads). A read the copy
+answers, a write the host journals, a client that chose not to wait (`waitMs: 0`) are answered as before.
+A leader that drops without the notice (asleep, network gone, an older server) is answered as before,
+at once. E2E: `tests/providers/leader-restart-hold-twins-e2e.test.ts`.
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

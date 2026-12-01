@@ -169,7 +169,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
     cron.metadata desktop.restart desktop.updateStatus demo.quiesce adoptAppliedSettings
     undoExpectedTeardown write-inbox`), 'cmd:'),
   ...rows(CONFIG, words(`hooks.configure server.configure net.configure net.forward net.invites net.join workspace.configure
-    leader.configure leader.claim leader.spawnTemplate turns.configure usage.budget.configure
+    leader.configure leader.claim leader.spawnTemplate leader.stopping turns.configure usage.budget.configure
     cron.supervision service.handover`), 'cmd:'),
   ...rows(ANSWER, words(`control-result launch-result message-result stt-result gateway-result feature.result`), 'cmd:'),
   ...rows(LOCAL_ONLY, words(`mobile-event fill_login fill_code tabs feature.request`), 'cmd:'),

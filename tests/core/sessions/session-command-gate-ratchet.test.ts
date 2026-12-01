@@ -75,7 +75,7 @@ const NOT_SESSION: Record<string, string> = {
   maintenance: `hello ping list client.role logs.tail host.preflight host.fix host.facts host.vitals host.slice
     service.handover service.update desktop.restart desktop.updateStatus bridge.configure bridge.peer bridge.status
     hooks.configure skills.sync triggers.configure jobs.configure workspace.configure turns.configure usage.budget.configure
-    cron.metadata leader.claim leader.configure leader.spawnTemplate leader.witness replica.drop replica.put replica.status
+    cron.metadata leader.claim leader.configure leader.spawnTemplate leader.stopping leader.witness replica.drop replica.put replica.status
     replica.sync attachments.drop attachments.put attachments.status attachments.sync secrets.list secrets.put secrets.remove
     secrets.sync server.configure server.status net.configure net.forward net.identity net.invites net.join net.probe
     net.status hub.status offline.ack offline.blob offline.drain stream.accept stream.ack stream.close stream.data

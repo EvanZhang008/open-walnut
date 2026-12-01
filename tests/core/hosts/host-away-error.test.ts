@@ -14,6 +14,7 @@ import path from 'node:path'
 import { markServerStopping, resetServerStopping, noteServerStopReason } from '../../../src/core/server-stopping.js'
 import { hostAwayError, HostExecError } from '../../../src/core/hosts/host-exec-target.js'
 import { ask } from '../../../src/core/hosts/host-exec.js'
+import { linkFailureAnswerOf } from '../../../src/core/hosts/link-answer.js'
 
 afterEach(() => resetServerStopping())
 
@@ -69,5 +70,24 @@ describe('every host_offline of src/core/hosts is made by hostAwayError', () => 
   it('the pattern catches a constructor written over several lines', () => {
     const src = "throw new HostExecError(\n  `Walnut lost ${await hostName(host)} (${String(err)})`,\n  503,\n  'host_offline',\n)"
     expect([...src.matchAll(CTOR)].map((m) => m[0].includes("'host_offline'"))).toEqual([true])
+  })
+})
+
+describe('linkFailureAnswerOf during a stop', () => {
+  it('says the host is not connected while the server runs', () => {
+    expect(linkFailureAnswerOf('no-link').message).toMatch(/^The host is not connected right now/)
+    expect(linkFailureAnswerOf('lost', 'POST')).toMatchObject({ status: 504, code: 'host_no_answer' })
+  })
+
+  it('says the server is restarting once it began its stop, with the same status and code', () => {
+    markServerStopping()
+    for (const [kind, method] of [['no-link', 'GET'], ['lost', 'GET'], ['no-answer', 'GET'], ['lost', 'POST']] as const) {
+      const before = (() => { resetServerStopping(); return linkFailureAnswerOf(kind, method) })()
+      markServerStopping()
+      const a = linkFailureAnswerOf(kind, method)
+      expect({ status: a.status, code: a.code }).toEqual({ status: before.status, code: before.code })
+      expect(a.message).toMatch(/Walnut server is restarting/)
+      expect(a.message).not.toMatch(/host is not connected|connection to the host dropped|host did not answer/)
+    }
   })
 })

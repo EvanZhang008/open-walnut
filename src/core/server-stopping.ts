@@ -33,6 +33,11 @@ export function noteServerStopReason(reason: string | undefined): void {
 
 const WORDS: Record<string, string> = { deploy: 'a deploy', 'companion-update': 'an update', 'app-update': 'an update', 'self-update': 'an update' }
 
+/** `reason` names a restart (a deploy, an update), after which this server runs again: never a signal, a quit or a shutdown. */
+export function isRestartReason(reason: string | undefined): boolean {
+  return !!reason && Object.hasOwn(WORDS, reason)
+}
+
 /** The stop in plain words ("a deploy", "an update"), or '' while its reason is not known. */
 export function serverStopWords(): string {
   return (why && WORDS[why]) || ''

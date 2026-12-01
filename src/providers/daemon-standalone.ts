@@ -73,6 +73,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderRestartHoldMs, leaderTakesCalls, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
@@ -1952,6 +1953,8 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     // claim / witness from either side, deliver from the bridge only, each
     // checked in its handler.
     case 'leader.configure': return cmdLeaderConfigure(ws, id as number, cmd)
+    // leader-stop-notice-v1: the leader's server stops (a deploy); its next run takes what needs it.
+    case 'leader.stopping': return cmdLeaderStopping(ws, id as number)
     // A server on this host that follows the leader ('follower-v1') and the
     // server the daemon keeps running for the leader ('host-server-v1'). NOT in
     // BRIDGE_ALLOWED_COMMANDS.
@@ -2357,6 +2360,27 @@ const gatewayClientHomes = new WeakMap<ServerWebSocket<WsData>, string>()
 const gatewayIdentity = createGatewayIdentity()
 /** The op catalogs this host was sent, per Walnut, by hash (held-catalogs-core.ts, tools-list-held-v1). */
 const heldCatalogs = createHeldCatalogs()
+/** How long a call may wait for its leader's next run after that leader said it stops (leader-restart-hold.ts). */
+const LEADER_RESTART_WINDOW_MS = leaderRestartHoldMs(daemonEnv.WALNUT_LEADER_RESTART_HOLD_MS)
+/** The Walnuts whose leader said it stops (leader-restart-hold.ts): their calls that need it wait for its next run. */
+const leaderStopMarks = createLeaderStopMarks({ windowMs: () => LEADER_RESTART_WINDOW_MS, sameWalnut: (a, b) => gatewayIdentity.sameWalnut(a, b) })
+/** Its server said it stops, within the window: no new call goes to it (gatewayCandidates). */
+function serverStopping(ws: ServerWebSocket<WsData>, now = Date.now()): boolean {
+  const at = ws.data?.stoppingAt
+  return at !== undefined && now - at < LEADER_RESTART_WINDOW_MS
+}
+/** A leader of `home`'s Walnut takes calls now: a target, and no handover of this host's journal it is still taking. */
+function leaderTakesNow(home: string | undefined, target: ServerWebSocket<WsData> | null = gatewayTargetFor(home)): boolean {
+  return leaderTakesCalls({ target: !!target, pendingHandover: !!home && offlineHost.pendingHandover(home) })
+}
+/**
+ * `home`'s restart mark ends once a leader of it really takes calls (bound, and its handover of this
+ * host's journal over): until then a call that needs it is still held. Looked at on a bind, a journal
+ * ack and each call.
+ */
+function settleLeaderStopMark(home: string | undefined): void {
+  if (home && leaderStopMarks.size() > 0 && leaderTakesNow(home)) leaderStopMarks.clear(home)
+}
 function bindGatewayClientHome(ws: ServerWebSocket<WsData>, home: string): void {
   const fresh = gatewayClientHomes.get(ws) !== home
   if (fresh) featureRelay.disconnect(featureSocket(ws))
@@ -2364,6 +2388,8 @@ function bindGatewayClientHome(ws: ServerWebSocket<WsData>, home: string): void 
   if (isServerClient(ws)) {
     servedWalnuts.note(home)
     gatewayIdentity.noteRun(ws.data?.serverRun, home)
+    // A leader of this Walnut takes calls again: a later drop with no notice is judged on its own.
+    settleLeaderStopMark(home)
   }
   // This Walnut's primary is here: its calls waiting for one go now.
   if (fresh) setTimeout(wakeGatewayCalls, 0)
@@ -4101,6 +4127,8 @@ function cmdOfflineAck(ws: ServerWebSocket<WsData>, id: number, cmd: Record<stri
   // The server took the trigger changes made here: from now on its set alone
   // decides (a change it refused is undone here too; its push for one it applied follows).
   if (held > 0 && holdsHere() !== held) triggerHoldsChanged()
+  // Its handover over, the new run takes calls: a restart's mark ends (settleLeaderStopMark).
+  settleLeaderStopMark(cmd.home as string)
 }
 
 /** A note body a journal record names (journal-v2): at most 2 MB per reply, from `offset`. Trusted only. */
@@ -4218,6 +4246,8 @@ function gatewayCandidates(withQuiet: boolean): Array<GatewaySocketFacts<ServerW
   for (const client of wsClients) {
     // A quiet client is a dead forward (see pickTrustedClient): never a target.
     if (!isServerClient(client) || (!withQuiet && isQuietTrustedClient(client))) continue
+    // Its server said it stops: its stop would cut a new call short, so the call waits for its next run.
+    if (!withQuiet && serverStopping(client, now)) continue
     const bound = gatewayClientHomes.get(client)
     const run = client.data?.serverRun
     const helloAt = client.data?.helloAt
@@ -4337,15 +4367,36 @@ function sendGatewayRequest(
   callerSid: string,
   payload: Record<string, unknown>,
   respond: (resp: GatewayResponse) => void,
-  plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number } = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
+  plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number } & RestartHoldPlan = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
 ) {
   // `home`: the Walnut the daemon itself knows the call is for (a trigger check's run), else the caller's.
   const home = plan.home || gatewayOwnerHome(callerSid)
+  // Held for its leader's next run (leader-restart-hold.ts): it waits while none takes calls (looked at
+  // quietly, before the routing below logs anything), and goes on once one does or the companion leads,
+  // or as it does today once its hold ran out.
+  if (plan.restartUntil !== undefined && !plan.restartOver) {
+    const backupLeads = !!home && leaderBook.backupLead(home)
+    const step = heldCallStep({ leaderTakes: leaderTakesNow(home), backupLeads, now: Date.now(), until: plan.restartUntil })
+    const waits = step === 'wait' && waitForPrimary(plan.deadline, () => sendGatewayRequest(capability, callerSid, payload, respond, plan), respond, Math.max(1, Math.min(LEADER_RESTART_LOOK_MS, plan.restartUntil - Date.now())))
+    if (waits) return
+    const why = step === 'go' ? (backupLeads ? 'gateway: the companion leads; the held call goes on' : 'gateway: the leader is back; the held call goes to it')
+      : step === 'over' ? 'gateway: the leader did not come back in time; the held call goes as before'
+        : daemonCommands.closed ? 'gateway: the daemon stops; the held call goes as before' : 'gateway: the held call has no time left to wait; it goes as before'
+    logMsg('info', why, { capability, callerSid, op: payload.name })
+    plan = { ...plan, restartOver: true }
+  }
   // Why a server is passed over is logged on a call's first look, not on each look of a wait.
   let target = gatewayTargetFor(home, plan.followerBy === undefined ? { callerSid, op: payload.name } : undefined)
   // A read that fell to this host's service (relayAttemptEnded) passes its silent leader by until it is heard.
   if (target && passesSilentLeader(plan.silentSince, target.data?.lastHeardAt)) target = null
   const deadline = plan.deadline
+  // A leader that takes calls again ends its Walnut's restart mark.
+  if (target) settleLeaderStopMark(home)
+  // Its answer, once, through the hold: one that means "it needs the leader" while the leader restarts waits for its next run.
+  if (!plan.restartWatched) {
+    respond = restartWatch(capability, callerSid, payload, respond, plan, home)
+    plan = { ...plan, restartWatched: true }
+  }
   // A relayed read this host can answer from its copy does not end in a timeout:
   // nothing is applied twice by reading.
   const noOwn = ownAnswersOff(home)
@@ -4519,6 +4570,63 @@ function sendGatewayRequest(
     return
   }
   relayToPrimary(target, home, capability, callerSid, payload, respond, readable, deadline)
+}
+
+/** A call's place in the hold for its leader's next run (leader-restart-hold.ts). */
+type RestartHoldPlan = { restartWatched?: boolean; restartUntil?: number; restartOver?: boolean }
+
+/**
+ * The caller's answer through the hold (leader-restart-hold.ts restartHoldUntil): an answer that means
+ * the call needs the leader (nothing ran), while that leader said it stops and none takes calls, is not
+ * passed on; the call waits for the leader's next run (waitForPrimary: a server's hello or bind wakes
+ * it) and goes again then. Any other answer, or one outside the hold, is the caller's.
+ */
+function restartWatch(
+  capability: string, callerSid: string, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void,
+  plan: GatewayCallPlan & RestartHoldPlan & { home?: string; ownAnswerNoted?: boolean }, home: string | undefined,
+): (resp: GatewayResponse) => void {
+  // One answer per call: a second one (a late duplicate) is dropped, so it never schedules a second retry.
+  let answered = false
+  const watched = (r: GatewayResponse) => {
+    if (answered) return logMsg('warn', 'gateway: a second answer for one call was dropped', { capability, callerSid, op: payload.name })
+    answered = true
+    const now = Date.now()
+    const until = plan.restartOver ? null : restartHoldUntil({
+      answer: r, never: !!plan.never, backupLeads: !!home && leaderBook.backupLead(home), leaderTakes: leaderTakesNow(home),
+      markAt: leaderStopMarks.latest(home, now), now, deadline: plan.deadline, windowMs: LEADER_RESTART_WINDOW_MS, minRelayMs: GATEWAY_MIN_RELAY_MS,
+    })
+    if (until === null || gatewayCallerLeft.get(respond)?.() === true) return respond(r)
+    // Its away answer was counted once already (noteOwnOffline): the run after the hold is not counted again.
+    const held = { ...plan, restartWatched: true, restartUntil: until, ownAnswerNoted: true }
+    if (!waitForPrimary(plan.deadline, () => sendGatewayRequest(capability, callerSid, payload, respond, held), respond, Math.max(1, Math.min(LEADER_RESTART_LOOK_MS, until - now)))) return respond(r)
+    logMsg('info', 'gateway: the leader is restarting; the call waits for its next run', {
+      capability, callerSid, op: payload.name, code: r.ok ? undefined : r.error.code, holdMs: until - now,
+    })
+  }
+  // The caller hanging up ends the held call too (waitForPrimary reads it by this answer).
+  const left = gatewayCallerLeft.get(respond)
+  if (left) gatewayCallerLeft.set(watched, left)
+  return watched
+}
+
+/**
+ * leader-stop-notice-v1 (leader-restart-hold.ts): the server behind `ws` stops (a deploy). Its sockets
+ * (every one of its run) take no new call, and its Walnut's calls that need it wait for its next run.
+ * Only a server socket bound to a Walnut (its leader's) is heard; any other is answered and changes nothing.
+ */
+function cmdLeaderStopping(ws: ServerWebSocket<WsData>, id: number): void {
+  const walnut = isServerClient(ws) ? gatewayClientHomes.get(ws) : undefined
+  if (!walnut) return sendOk(ws, id, { held: false })
+  const now = Date.now()
+  const run = ws.data?.serverRun
+  let sockets = 0
+  for (const client of wsClients) {
+    if (client !== ws && !(run && client.data?.serverRun === run)) continue
+    if (client.data) { client.data.stoppingAt = now; sockets++ }
+  }
+  leaderStopMarks.note(walnut, now)
+  logMsg('info', 'gateway: the leader said it stops; calls that need it wait for its next run', { walnut: walnutScope.label(walnut), run, sockets, windowMs: LEADER_RESTART_WINDOW_MS })
+  sendOk(ws, id, { held: true, windowMs: LEADER_RESTART_WINDOW_MS })
 }
 
 /** Calls waiting for a server of their Walnut (nothing of them was sent yet). */
@@ -6486,6 +6594,13 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
 
 // ── Handle disconnect for a WebSocket client ──
 function handleDisconnect(ws: ServerWebSocket<WsData>) {
+  // A leader that said it stops drops its link: its Walnut's window runs from now (leader-restart-hold.ts).
+  // Only within the window, and while no next run takes the calls: an old link kept through a stop
+  // that closes later, or one that drops after the next run took over, arms no mark.
+  if (serverStopping(ws) && isServerClient(ws)) {
+    const walnut = gatewayClientHomes.get(ws)
+    if (walnut && !leaderTakesNow(walnut)) leaderStopMarks.note(walnut, Date.now())
+  }
   featureRelay.disconnect(featureSocket(ws))
   wsClients.delete(ws)
   acp.removeSubscriber(ws)

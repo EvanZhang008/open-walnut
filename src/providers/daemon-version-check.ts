@@ -605,6 +605,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/trigger-unsent-checks.ts',
   // The places macOS guards (follower reads, host_exec cwds, uploads never touch them on the loop).
   'src/core/hosts/mac-places.ts',
+  // A call that needs the leader waits out its restart (leader-stop-notice-v1).
+  'src/providers/leader-restart-hold.ts',
 ] as const
 
 /**

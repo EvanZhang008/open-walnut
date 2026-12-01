@@ -1,0 +1,246 @@
+/**
+ * A session's call that needs the leader waits out the leader's restart, on a REAL standalone daemon
+ * (daemon-standalone.ts under bun; leader-restart-hold.ts, 'leader-stop-notice-v1').
+ *
+ * 2026-11-30: at each deploy the Mac's server restarts for about 10 s, and a clouddev session's
+ * host_exec, task_update or trigger_create made then came back `needs_leader` ("This needs your Mac,
+ * which is not answering right now") marked final: 14 failed calls in 48 h. Now the stopping server
+ * says so first (`leader.stopping`) and the daemon holds such a call for the next run:
+ *
+ *   1. the leader says it stops: a call made while its link is still open is not sent to it, and a
+ *      call made after the link dropped is not answered here; both go to the next run once it binds,
+ *      and that run's answer is the caller's
+ *   2. a leader that drops WITHOUT saying it stops (the Mac asleep, the network gone): the call is
+ *      answered here at once, as before
+ *   3. no leader comes back within the window: the call ends as it does today, after the window
+ *   4. a host with no follower, and a client that names no wait (an older one): its "no server"
+ *      (`hub_unreachable`, nothing sent) is held the same way after a notice, and is the answer at
+ *      once without one
+ *
+ *   test as the Mac ==trusted WS==> daemon: hello {run}, start (a mock session), host.slice,
+ *     leader.configure, server.configure; answers every gateway request with its run
+ *   test as the host's Walnut server ==follower WS==> follower.hello {answersLocal}; answers what it
+ *     is handed as the real one does with no leader: `needs_leader` marked final
+ *
+ * What's real: the daemon, its gateway socket, a mock session it runs. What's mocked: the Mac's
+ * server (a WebSocket that says hello, pushes a copy and answers relays) and the host's own server.
+ * MACHINE SAFETY: every dir is under a temp `base`; each daemon is stopped by the pid it wrote into its
+ * own dir, the mock sessions by the pids they logged (cleanupFollowerTwins).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { WebSocket } from 'ws'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import type { GatewayResponse } from '../../src/providers/gateway-core.js'
+import {
+  BUN, REPLICA_SPEC_ENV, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession,
+  waitFor, type Daemon,
+} from '../helpers/follower-twin-rig.js'
+
+const HOME = '/fixture/marina-home'
+const WALNUT = 'wmarinahold01'
+const SID = 'aaaaaaaa-9191-4191-8191-919191919191'
+const TASK = 'mhold0-0001'
+/** A call that needs the Mac: a host_exec on the Mac itself. */
+const CALL = { name: 'host_exec', args: { host: '__local__', command: 'true' } }
+/** The test daemon's shorter window (WALNUT_LEADER_RESTART_HOLD_MS). */
+const SHORT_WINDOW_MS = 3_000
+
+let base = ''
+const started: number[] = []
+
+/** One server run on the daemon, bound to HOME as a leader is; `asked` the ops relayed to it. */
+interface Mac { ws: WebSocket; run: string; asked: string[]; close: () => Promise<void> }
+
+async function macOn(d: Daemon, run: string, startSession = false): Promise<Mac> {
+  const ws = await connectWs(d.port)
+  const asked: string[] = []
+  ws.on('message', (data) => {
+    let m: Record<string, any>
+    try { m = JSON.parse(String(data)) } catch { return }
+    if (m.ev !== 'gateway-request') return
+    asked.push(String(m.payload?.name ?? ''))
+    ws.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, result: { run } }))
+  })
+  const beat = setInterval(() => { try { ws.send(JSON.stringify({ id: 0, cmd: 'ping' })) } catch { /* closed */ } }, 500)
+  ws.once('close', () => clearInterval(beat))
+  expect((await cmd(ws, { cmd: 'hello', run, binds: true })).ok).toBe(true)
+  if (startSession) {
+    const s = await startMockSession({ base, name: `${run}-s`, d, mac: ws, sid: SID, home: HOME, task: TASK })
+    expect(s.ok, JSON.stringify(s)).toBe(true)
+  }
+  const slice = { v: 1, home: HOME, hash: `h-${run}`, asOf: Date.now(), host: 'h', sessions: [{ sid: SID, taskId: TASK, title: 'Work' }], tasks: [{ id: TASK, title: 'Work', phase: 'IN_PROGRESS' }], requests: [], boards: [], boardOf: {} }
+  expect((await cmd(ws, { cmd: 'host.slice', slice })).ok).toBe(true)
+  expect((await cmd(ws, { cmd: 'leader.configure', home: HOME, walnutId: WALNUT, backup: false })).ok).toBe(true)
+  const close = () => new Promise<void>((res) => {
+    if (ws.readyState === WebSocket.CLOSED) return res()
+    ws.once('close', () => res())
+    ws.close()
+  })
+  return { ws, run, asked, close }
+}
+
+/**
+ * The daemon with the Mac's first run on it (`run`, its session started) and this host's own Walnut
+ * server linked as the follower, which refuses each call it is handed as the real one does while no
+ * leader answers: `needs_leader`, final ("This needs your Mac").
+ */
+async function hostWithFollower(name: string, run: string, serverPort: number, env?: Record<string, string>): Promise<{ d: Daemon; mac: Mac; followerAsked: string[] }> {
+  const d = await spawnFollowerTwin({ base, name, takeoverMs: 4_000, beatMs: 1_000, started, ...(env ? { env } : {}) })
+  const mac = await macOn(d, run, true)
+  const { follower, hello } = await linkFollower({ base, name, d, mac: mac.ws, home: HOME, walnutId: WALNUT, serverPort, env: { ...REPLICA_SPEC_ENV } })
+  expect(hello.ok, JSON.stringify(hello)).toBe(true)
+  const followerAsked: string[] = []
+  follower.on('message', (data) => {
+    let m: Record<string, any>
+    try { m = JSON.parse(String(data)) } catch { return }
+    if (m.ev !== 'gateway-request') return
+    followerAsked.push(String(m.payload?.name ?? ''))
+    follower.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, errorCode: 'needs_leader', error: 'Walnut API error (needs_leader): This needs your Mac, which is not answering right now.', detail: { final: true, retryAfterMs: 5_000 } }))
+  })
+  return { d, mac, followerAsked }
+}
+
+/** A session's call as the CLI makes it with a long wait (the rig's helper gives up at 60 s; a loaded host needs more). */
+function longCall(d: Daemon, waitMs: number | null = 90_000): Promise<{ ms: number; reply: GatewayResponse }> {
+  const t0 = Date.now()
+  return new Promise((resolve, reject) => {
+    const s = net.connect(d.sock)
+    let buf = ''
+    const t = setTimeout(() => { s.destroy(); reject(new Error('gateway call timeout')) }, (waitMs ?? 60_000) + 20_000)
+    // `null`: a line with no `waitMs`, as an older client writes it.
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid: SID, ...(waitMs === null ? {} : { waitMs }), args: CALL }) + '\n'))
+    s.on('data', (c) => {
+      buf += c.toString('utf8')
+      const nl = buf.indexOf('\n')
+      if (nl !== -1) { clearTimeout(t); s.destroy(); resolve({ ms: Date.now() - t0, reply: JSON.parse(buf.slice(0, nl)) }) }
+    })
+    s.on('error', (e) => { clearTimeout(t); reject(e) })
+  })
+}
+
+/** True once a log line of the daemon in `d.dir` carries `text`. */
+function logHas(d: Daemon, text: string): boolean {
+  return fs.readdirSync(d.dir)
+    .filter((f) => /^daemon-.*\.log$/.test(f) && !f.startsWith('daemon-exit-'))
+    .some((f) => { try { return fs.readFileSync(path.join(d.dir, f), 'utf8').includes(text) } catch { return false } })
+}
+const countIn = (d: Daemon, text: string): number => fs.readdirSync(d.dir)
+  .filter((f) => /^daemon-.*\.log$/.test(f) && !f.startsWith('daemon-exit-'))
+  .reduce((n, f) => { try { return n + fs.readFileSync(path.join(d.dir, f), 'utf8').split(text).length - 1 } catch { return n } }, 0)
+
+const HELD = 'the leader is restarting; the call waits for its next run'
+
+beforeAll(() => {
+  base = fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'lrh-'))
+})
+
+afterAll(async () => {
+  await cleanupFollowerTwins(base, started)
+}, 60_000)
+
+describe.skipIf(!BUN)('a call that needs the leader across its restart, standalone daemon (bun)', () => {
+  let d: Daemon
+  let first: Mac
+  let followerAsked: string[] = []
+
+  beforeAll(async () => {
+    ({ d, mac: first, followerAsked } = await hostWithFollower('hold', 'run-a', 41_251))
+  }, 120_000)
+
+  it('1: the leader says it stops: calls made before and after its drop go to its next run', async () => {
+    expect(await cmd(first.ws, { cmd: 'leader.stopping' })).toMatchObject({ ok: true, held: true })
+    // Its link still open: a new call is not sent to the stopping run (the daemon logged it, nothing relayed).
+    const seen = countIn(d, CALL.name)
+    const before = longCall(d)
+    await waitFor(() => countIn(d, CALL.name) > seen, 30_000, 'the first call seen')
+    await first.close()
+    // The link gone: this host's follower may answer, refuses it ("needs your Mac"), and the daemon holds it.
+    await waitFor(() => countIn(d, HELD) >= 1 && followerAsked.length >= 1, 30_000, 'the first call held after the follower refused it')
+    // No leader connected now: a call made in the restart's gap is refused and held the same way.
+    const after = longCall(d)
+    await waitFor(() => countIn(d, HELD) >= 2 && followerAsked.length >= 2, 30_000, 'the second call held after the follower refused it')
+    const next = await macOn(d, 'run-b')
+    try {
+      const [a, b] = await Promise.all([before, after])
+      expect(a.reply, JSON.stringify(a.reply)).toEqual({ ok: true, result: { run: 'run-b' } })
+      expect(b.reply, JSON.stringify(b.reply)).toEqual({ ok: true, result: { run: 'run-b' } })
+      expect(first.asked).toEqual([])
+      expect(next.asked).toEqual([CALL.name, CALL.name])
+      expect(logHas(d, 'gateway: the leader is back; the held call goes to it')).toBe(true)
+    } finally {
+      await next.close()
+    }
+  }, 180_000)
+
+  it('2: a leader that drops without saying it stops: the follower\'s refusal is the answer at once, as before', async () => {
+    const mac = await macOn(d, 'run-c')
+    await mac.close()
+    const held = countIn(d, HELD)
+    const asked = followerAsked.length
+    const { reply, ms } = await longCall(d)
+    expect(reply.ok, JSON.stringify(reply)).toBe(false)
+    if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
+    // A held call would wait out the window (90 s) or its own time (82 s here).
+    expect(ms).toBeLessThan(30_000)
+    expect(followerAsked.length).toBe(asked + 1)
+    expect(countIn(d, HELD)).toBe(held)
+    expect(mac.asked).toEqual([])
+  }, 120_000)
+})
+
+describe.skipIf(!BUN)('no leader comes back within the window, standalone daemon (bun)', () => {
+  it('3: the held call ends with today\'s answer once the window ran out', async () => {
+    const { d, mac, followerAsked } = await hostWithFollower('short', 'run-x', 41_252, { WALNUT_LEADER_RESTART_HOLD_MS: String(SHORT_WINDOW_MS) })
+    expect(await cmd(mac.ws, { cmd: 'leader.stopping' })).toMatchObject({ ok: true, held: true, windowMs: SHORT_WINDOW_MS })
+    const saidAt = Date.now()
+    await mac.close()
+    const { reply } = await gatewayCall(d, SID, CALL.name, CALL.args, 40_000)
+    expect(reply.ok, JSON.stringify(reply)).toBe(false)
+    if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
+    // Held from the drop until the window ran out, then answered as before.
+    expect(Date.now() - saidAt).toBeGreaterThanOrEqual(SHORT_WINDOW_MS - 500)
+    expect(logHas(d, HELD)).toBe(true)
+    expect(logHas(d, 'gateway: the leader did not come back in time; the held call goes as before')).toBe(true)
+    // Asked once when it came, and once more as today's way when the hold ran out.
+    expect(followerAsked).toEqual([CALL.name, CALL.name])
+    expect(mac.asked).toEqual([])
+  }, 120_000)
+})
+
+describe.skipIf(!BUN)('a host with no follower, an older client\'s call, standalone daemon (bun)', () => {
+  let d: Daemon
+  beforeAll(async () => {
+    // An older client's call has the hub timeout: long enough that a loaded host's next run binds within it.
+    d = await spawnFollowerTwin({ base, name: 'alone', takeoverMs: 4_000, beatMs: 1_000, started, env: { WALNUT_GATEWAY_TIMEOUT_MS: '60000' } })
+  }, 90_000)
+
+  it('4a: without a notice its "no server" is the answer at once, as before', async () => {
+    const mac = await macOn(d, 'run-p', true)
+    await mac.close()
+    const { reply, ms } = await longCall(d, null)
+    expect(reply.ok, JSON.stringify(reply)).toBe(false)
+    if (!reply.ok) expect(reply.error.code).toBe('hub_unreachable')
+    expect(ms).toBeLessThan(8_000)
+    expect(logHas(d, HELD)).toBe(false)
+  }, 60_000)
+
+  it('4b: after the notice it is held and answered by the next run', async () => {
+    const first = await macOn(d, 'run-q')
+    expect(await cmd(first.ws, { cmd: 'leader.stopping' })).toMatchObject({ ok: true, held: true })
+    await first.close()
+    const call = longCall(d, null)
+    await waitFor(() => countIn(d, HELD) >= 1, 30_000, 'the call held')
+    const next = await macOn(d, 'run-r')
+    try {
+      const { reply } = await call
+      expect(reply, JSON.stringify(reply)).toEqual({ ok: true, result: { run: 'run-r' } })
+      expect(first.asked).toEqual([])
+      expect(next.asked).toEqual([CALL.name])
+    } finally {
+      await next.close()
+    }
+  }, 90_000)
+})

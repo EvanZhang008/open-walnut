@@ -136,6 +136,7 @@ export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { 
   'triggers.state.seed': { into: 'triggers.configure' },
   'triggers.claim': { once: 'claims one fire for the asking server' },
   'taskdir.remove': { once: 'removes one task directory' },
+  'leader.stopping': { stays: 'marks that server run as stopping for at most 90 s, in memory only (leader-restart-hold.ts): it holds a call of its Walnut that needs the leader until the next run binds, and a daemon restart forgets it' },
   'taskdir.ensure': { once: 'makes one task directory, which does nothing by itself' },
   'cron.supervision': { stays: 'one session\'s cron supervision (it restarts that CLI on its crons): the move stops no session whose crons run (its look reads a session with crons armed as busy, and a stop of a cron owner is refused), so none it moves has supervision on there' },
 }

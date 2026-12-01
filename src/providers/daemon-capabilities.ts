@@ -1278,6 +1278,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // `{ ok: false, errorKind: 'home_handed_over', code: 'HOME_HANDED_OVER', home, state, to? }`. Optional:
   // an older daemon answers 'invalid reason' to the stop and starts anywhere.
   'leader-switch-home-stop-v1',
+  // 'leader-stop-notice-v1' (leader-restart-hold.ts): `leader.stopping`, sent by a leader's server at
+  // the start of its stop (a deploy) on a socket bound to its Walnut. That server run takes no new call,
+  // and a call of that Walnut whose answer here means it needs the leader waits for the leader's next
+  // run (at most 90 s and within its own time) instead of coming back `needs_leader`. Optional:
+  // without it the server sends nothing, and a daemon that is never told answers as before.
+  'leader-stop-notice-v1',
 ] as const
 
 export type DaemonCapability = typeof REQUIRED_DAEMON_CAPABILITIES[number]
