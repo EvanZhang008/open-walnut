@@ -42,6 +42,7 @@ type Attach = (sid: string, path: string) => Promise<void>
 let attach: Attach | null = null
 let told: ((sid: string) => ToldLine | undefined) | null = null
 let said: ((sid: string) => ToldLine | undefined) | null = null
+let forget: ((sid: string) => Promise<void>) | null = null
 /** The line a runner handles right now (JavaScript runs one at a time: set and cleared around it). */
 let reading: { sid: string; v: number; said: boolean } | null = null
 
@@ -58,6 +59,18 @@ export function setToldLines(fn: ((sid: string) => ToldLine | undefined) | null)
 /** The host's session side installs its fact log's saidLine (null: none runs here). */
 export function setSaidLines(fn: ((sid: string) => ToldLine | undefined) | null): void {
   said = fn
+}
+
+/** The host's session side installs its fact log's forgetLines (null: none runs here). */
+export function setForgetLines(fn: ((sid: string) => Promise<void>) | null): void {
+  forget = fn
+}
+
+/** Forget `sid`'s told and said lines: an attach proved the told line no line of its file (fact-log.ts forgetLines). Never throws. */
+export async function forgetToldLines(sid: string): Promise<void> {
+  try { await forget?.(sid) } catch (err) {
+    log.session.warn('host sessions: a stale told line was not forgotten', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 /** The furthest CLI line of `sid` a durable fact was read from on this host, or undefined (attachToExisting reads it). */
@@ -279,6 +292,8 @@ export interface OwnAttachWiring {
   toldLine(sid: string): ToldLine | undefined
   /** The fact log's furthest line a fact of a session was read from (fact-log.ts saidLine). */
   saidLine?(sid: string): ToldLine | undefined
+  /** Forget a session's told and said lines (fact-log.ts forgetLines). */
+  forgetLines?(sid: string): Promise<void>
   /** Settles once the runner's own startup (its queue read, its recovery) is done: the boot passes wait for it. */
   runnerReady?: Promise<unknown>
   /** Can this host read its own sessions' streams now (its follower link up)? An attach before that has no place to read on from. */
@@ -309,6 +324,7 @@ export async function installOwnAttach(w: OwnAttachWiring): Promise<() => void> 
   const sleeper = napper()
   setToldLines(w.toldLine)
   setSaidLines(w.saidLine ?? null)
+  setForgetLines(w.forgetLines ?? null)
   setJudgeAttach(async (sid, path) => {
     if (w.holds(sid) || !judgedHere(sid) || w.disowned?.().has(sid) || isAcpEngine(await w.engineOf(sid))) return
     if (w.leaderWordPending?.()) {
@@ -355,6 +371,7 @@ export async function installOwnAttach(w: OwnAttachWiring): Promise<() => void> 
     setJudgeAttach(null)
     setToldLines(null)
     setSaidLines(null)
+    setForgetLines(null)
     boot?.stop()
   }
 }

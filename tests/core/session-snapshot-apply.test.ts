@@ -1457,7 +1457,8 @@ describe('applySnapshot — epoch-less record with a provably-stale watermark (i
     expect(after?.consumedOffset).toBe(115_135_073)
     // The live instance's in-memory watermark must reset too — it is what the
     // replay guards read; healing only the record leaves the guards swallowing.
-    expect(liveWatermarkReset).toHaveBeenCalledWith(115_135_073)
+    // With where the new file ends (the snapshot's v): the read positions past it drop too.
+    expect(liveWatermarkReset).toHaveBeenCalledWith(115_135_073, 115_135_073)
   })
 
   it('an epoch-less record whose watermark is BELOW the snapshot v is NOT treated as an epoch change', async () => {

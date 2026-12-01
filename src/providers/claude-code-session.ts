@@ -112,7 +112,7 @@ import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
-import { readAttachEvidence, judgedReplayFloor, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
+import { readAttachEvidence, judgedReplayFloor, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
 import { lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
@@ -958,6 +958,9 @@ export function startProvedNothingStarted(err: unknown, startSent: boolean): boo
   if (err instanceof BudgetPausedError || err instanceof BudgetCheckingError || err instanceof CwdMissingError) return true
   return isFolderGoneReason(err instanceof Error ? err.message : String(err))
 }
+
+/** The runner's read positions in its stream file (ClaudeCodeSession._forgetStreamPositionsPast). */
+interface StreamPositions { readOffset: number; lineStart: number; heldFrom: number | undefined; saidUpTo: number | undefined }
 
 export class ClaudeCodeSession {
   private readonly _ccsId: number = ++__ccsIdCounter
@@ -2776,14 +2779,53 @@ export class ClaudeCodeSession {
    * at v=115M, watermark from the pre-move file said 134M, result + idle both
    * "suppressed as replay", record stuck Running until the next user message).
    */
-  resetConsumedOffsetFromSnapshot(v: number): void {
+  resetConsumedOffsetFromSnapshot(v: number, fileEnd?: number): void {
     if (!Number.isInteger(v) || v < 0 || v >= Number.MAX_SAFE_INTEGER) return
+    // Another file: a read position past where the new one ends was the old one's. (One below it may
+    // already be a line of the new file this instance read: kept.)
+    if (typeof fileEnd === 'number' && Number.isSafeInteger(fileEnd) && fileEnd >= 0) this._forgetStreamPositionsPast(fileEnd, 'snapshot-epoch')
     if (this._consumedOffset <= v) return // not a regression — normal advance handles it
     log.session.warn('consumedOffset epoch reset (in-memory, from snapshot layer)', {
       sessionId: this.claudeSessionId, taskId: this.taskId,
       staleConsumedOffset: this._consumedOffset, resetTo: v,
     })
     this._consumedOffset = v
+  }
+
+  /**
+   * The session's stream file is another incarnation now (a compaction or rotation rewrote it, or it
+   * was made again): a read position of the old file past `size`, the new file's size, names no line
+   * of it. The read positions drop here, together; the
+   * consumed watermark keeps its own rules (the spawn guard, resetConsumedOffsetFromSnapshot).
+   * A position below `size` stays: it may be a line of the new file this instance already read.
+   * Kept, the furthest line read never moved again (`v > _readOffset` is never true for a line of
+   * the smaller file), so every fact the host told carried the old file's end with the new file's
+   * epoch, its told line stuck past the file's end, and the next restart of the host's service read
+   * the session again from its last turn end: the leader heard that turn's tool calls twice
+   * (2026-12-01: a 281 MB stream compacted to 179 MB, 94 duplicate tool calls in a minute).
+   * `unchangedSince`: only a position still as it was then goes (the spawn: a line of the new process
+   * read before the start answered is past the size the start saw, and is the new file's).
+   * A withheld result's start (`_heldFrom`) of the old file becomes -1, never undefined, while its
+   * outcome is still withheld: readOffset then stamps no line and the told line stays below it.
+   * Every read position field joins this list (tests/providers/stream-file-replaced-positions.test.ts).
+   */
+  private _forgetStreamPositionsPast(size: number, why: 'spawn' | 'snapshot-epoch', unchangedSince?: StreamPositions): void {
+    const before = this._streamPositions()
+    const stale = (k: keyof StreamPositions, at: number | undefined): boolean =>
+      at !== undefined && at > size && (!unchangedSince || unchangedSince[k] === before[k])
+    if (stale('readOffset', this._readOffset)) this._readOffset = -1
+    if (stale('lineStart', this._lineStart)) this._lineStart = -1
+    if (stale('heldFrom', this._heldFrom)) this._heldFrom = this._deferredOutcome ? -1 : undefined
+    if (stale('saidUpTo', this._saidWindow?.upTo)) this._saidWindow = undefined
+    if (before.readOffset !== this._readOffset) {
+      log.session.warn('stream file replaced: read positions of the old file dropped', {
+        sessionId: this.claudeSessionId ?? undefined, taskId: this.taskId, why, size, ...before,
+      })
+    }
+  }
+
+  private _streamPositions(): StreamPositions {
+    return { readOffset: this._readOffset, lineStart: this._lineStart, heldFrom: this._heldFrom, saidUpTo: this._saidWindow?.upTo }
   }
 
   /**
@@ -3636,6 +3678,8 @@ export class ClaudeCodeSession {
     // spawn window waits for the transport instead of respawning over it. Settles
     // on both success and failure (a failed spawn must not wedge delivery forever).
     const consumedBeforeSpawn = this._consumedOffset
+    // The read positions as the spawn found them: a line the new process wrote before the start answered moved them, and stays.
+    const positionsBeforeSpawn = this._streamPositions()
     const spawnPromise = startSpawn().catch(async (err: unknown) => {
       // The start after a move to the node's own folder did not happen: the conversation goes
       // back. Only on a failure that proves no CLI started (one thrown before the start went
@@ -3682,6 +3726,8 @@ export class ClaudeCodeSession {
         })
         this._consumedOffset = -1
       }
+      // The read positions of a file this size cannot hold went with that file too.
+      this._forgetStreamPositionsPast(result.fileSize, 'spawn', positionsBeforeSpawn)
 
       // Register in the global session manager registry (for liveness checks, health monitor)
       if (this.claudeSessionId) {
@@ -4219,7 +4265,7 @@ export class ClaudeCodeSession {
     // watermark from here. The replay itself ends a turn that ended in the gap, so the downgrade
     // below leaves it alone.
     const ownJudged = rowOwnedHere(record, thisHostKey()) && !hostStandsDown()
-    const told = ownJudged && record.claudeSessionId ? (await import('../core/session-channel/host-judged-lines.js')).toldLineOf(record.claudeSessionId) : undefined
+    let told = ownJudged && record.claudeSessionId ? (await import('../core/session-channel/host-judged-lines.js')).toldLineOf(record.claudeSessionId) : undefined
     // A fold with no verdict (no turn anchor in its window) still had a file: its size and epoch place the told line.
     let file: { fileSize: number; streamEpoch?: string } | null = null
     if (told && typeof streamEvidence === 'string' && streamEvidence !== EVIDENCE_TIMEOUT) {
@@ -4227,6 +4273,16 @@ export class ClaudeCodeSession {
       // A read of its stream by the row's name: on a host, its own name is its follower link (readHostOf).
       const st = await statStreamFile(record.claudeSessionId, readHostOf(record)).catch(() => null)
       if (st && typeof st !== 'string') file = { fileSize: st.size, ...(st.epoch ? { streamEpoch: st.epoch } : {}) }
+    }
+    // A told line past its own file's end names no line of it (attach-evidence.ts toldPastItsFile):
+    // forgotten, so this attach reads on from the judged turn end and the next facts place it again.
+    if (told && record.claudeSessionId && toldPastItsFile(told, streamEvidence, file, healed)) {
+      log.session.warn('attachToExisting: the told line is past the end of its own file (a read position from before the file was rewritten): forgotten', {
+        sessionId: record.claudeSessionId, told: told.v, toldEpoch: told.epoch ?? null,
+        fileSize: typeof streamEvidence === 'string' ? file?.fileSize ?? null : streamEvidence.fileSize,
+      })
+      await (await import('../core/session-channel/host-judged-lines.js')).forgetToldLines(record.claudeSessionId)
+      told = undefined
     }
     const replay = judgedReplayFloor(ownJudged, session._consumedOffset, streamEvidence, told, file, healed)
     const judgedFloor = replay?.floor ?? null

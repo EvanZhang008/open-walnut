@@ -803,7 +803,8 @@ export async function applySnapshot(
       // record-side epoch arbitration.
       if (epochChanged) {
         const resetTo = typeof updates.consumedOffset === 'number' ? updates.consumedOffset : 0
-        liveSession.resetConsumedOffsetFromSnapshot(resetTo)
+        // The snapshot's v is where the new file ends now: a read position past it was the old file's.
+        liveSession.resetConsumedOffsetFromSnapshot(resetTo, snapshot.v)
       }
     }
   } catch { /* runner not loaded — session is attach-only */ }

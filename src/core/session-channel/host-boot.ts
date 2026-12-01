@@ -331,7 +331,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   up.ownAttach = await (await import('./host-judged-lines.js')).installOwnAttach({
     runner: sessionRunner, holds: runnerHolds, ownRows: () => ownRows(o.hostKey), runnerReady: sessionRunner.initialized,
     engineOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.engine ?? undefined,
-    liveCli: (sid) => runtimeLiveCli(sid), liveSids: () => runtimeLiveSids(), toldLine: (sid) => log.toldLine(sid), saidLine: (sid) => log.saidLine(sid),
+    liveCli: (sid) => runtimeLiveCli(sid), liveSids: () => runtimeLiveSids(), toldLine: (sid) => log.toldLine(sid), saidLine: (sid) => log.saidLine(sid), forgetLines: (sid) => log.forgetLines(sid),
     readsReady: () => selfHostConnection(o.hostKey)?.connected === true,
     // The leader's latest word on every own row first (a whole sessions round heard since this side
     // began: while the leader answers, however long; while it is away, OWN_ATTACH_ROUND_WAIT_MS of

@@ -15,7 +15,8 @@
  * Files in `dir`:
  *   facts-<walnutId>.ndjson      one record per line, append-only; rewritten only by compaction
  *                                (tmp + rename)
- *   facts-<walnutId>.state.json  {v:1, logId, acked, permit, sseq: {sid: last}, told: {sid: line}}
+ *   facts-<walnutId>.state.json  {v:1, logId, acked, permit, sseq: {sid: last}, told: {sid: line},
+ *                                said: {sid: line}, cut: {sid: seq}}
  *
  * Rules this file owns:
  *   - a record is durable (fsynced) before anyone hears of it (`onDurable`), so a leader never
@@ -47,6 +48,10 @@
  *     detail from being said twice (host-emitter.ts). Kept like the told line: folded in after each
  *     batch's fsync (a record whose line stopped short names the line in `src`), rebuilt at open,
  *     saved with the state.
+ *   - `forgetLines(sid)`: a told line its runner's attach proved to be no line of the session's file
+ *     (past its end in the same epoch: a position kept from the file before a compaction) goes with
+ *     the said line, so the next facts place them again. `cut` keeps the seq it went at: a record up
+ *     to it still in the file never folds the stale position back in at open.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -101,7 +106,7 @@ export interface FactLogOptions {
  * epoch in `permit` (the field an older build wrote and reads: its one number was the epoch) and
  * its permit number beside it (absent in an older file: 0).
  */
-interface LogState { v: 1; logId: string; acked: number; permit: number; permitNumber?: number; sseq: Record<string, number>; told?: Record<string, ToldLine>; said?: Record<string, ToldLine> }
+interface LogState { v: 1; logId: string; acked: number; permit: number; permitNumber?: number; sseq: Record<string, number>; told?: Record<string, ToldLine>; said?: Record<string, ToldLine>; cut?: Record<string, number> }
 
 /** A CLI output line a fact came from: its stream file's epoch (when known) and its end offset; `end`: a turn end came from it. */
 export interface ToldLine { epoch?: string; v: number; end?: true }
@@ -137,6 +142,26 @@ function toldOf(raw: unknown): Record<string, ToldLine> {
     if (l && Number.isSafeInteger(l.v) && (l.v as number) >= 0) out[sid] = { ...(typeof l.epoch === 'string' ? { epoch: l.epoch } : {}), v: l.v as number, ...(l.end === true ? { end: true as const } : {}) }
   }
   return out
+}
+
+function cutOf(raw: unknown): { cut?: Record<string, number> } {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, number> = {}
+  for (const [sid, seq] of Object.entries(raw as Record<string, unknown>)) if (Number.isSafeInteger(seq) && (seq as number) > 0) out[sid] = seq as number
+  return Object.keys(out).length ? { cut: out } : {}
+}
+
+/**
+ * A cut no record names any more (below the first seq in the file) says nothing; one past the last
+ * seq taken names records that were lost (a file gone while its state stayed), and the seqs taken
+ * again are new facts: both go. True when one went.
+ */
+function pruneCut(state: LogState, first: number, last: number): boolean {
+  if (!state.cut) return false
+  let pruned = false
+  for (const [sid, seq] of Object.entries(state.cut)) if (seq < first || seq > last) { delete state.cut[sid]; pruned = true }
+  if (!Object.keys(state.cut).length) delete state.cut
+  return pruned
 }
 
 const SAFE_ID = /^[A-Za-z0-9_.-]{1,128}$/
@@ -182,7 +207,7 @@ export class FactLog {
       const raw = JSON.parse(await fsp.readFile(stateFile, 'utf8')) as Partial<LogState>
       if (raw?.v === 1 && typeof raw.logId === 'string') {
         const permitNumber = Number(raw.permitNumber) || 0
-        state = { v: 1, logId: raw.logId, acked: Number(raw.acked) || 0, permit: Number(raw.permit) || 0, ...(permitNumber > 0 ? { permitNumber } : {}), sseq: raw.sseq && typeof raw.sseq === 'object' ? raw.sseq : {}, told: toldOf(raw.told), said: toldOf(raw.said) }
+        state = { v: 1, logId: raw.logId, acked: Number(raw.acked) || 0, permit: Number(raw.permit) || 0, ...(permitNumber > 0 ? { permitNumber } : {}), sseq: raw.sseq && typeof raw.sseq === 'object' ? raw.sseq : {}, told: toldOf(raw.told), said: toldOf(raw.said), ...cutOf(raw.cut) }
       }
     } catch { /* a new log */ }
     const { records, validBytes, totalBytes } = await readRecords(file)
@@ -198,11 +223,13 @@ export class FactLog {
     for (const r of records) {
       head = Math.max(head, r.seq)
       state.sseq[r.sid] = Math.max(state.sseq[r.sid] ?? 0, r.sseq)
+      if (r.seq <= (state.cut?.[r.sid] ?? 0)) continue
       const t = foldTold(told[r.sid], r.line, r.name)
       if (t) told[r.sid] = t
       const d = foldSaid(said[r.sid], r)
       if (d) said[r.sid] = d
     }
+    pruneCut(state, records[0]?.seq ?? head + 1, head)
     const log = new FactLog(o, state, head, records[0]?.seq ?? head + 1, validBytes)
     await log.saveState()
     return log
@@ -238,6 +265,19 @@ export class FactLog {
   saidLine(sid: string): ToldLine | undefined {
     const t = this.state.said?.[sid]
     return t ? { ...t } : undefined
+  }
+
+  /**
+   * Forget `sid`'s told and said lines (see the header): its runner's attach found the told line past
+   * the end of the file it names. Every record taken so far (durable or still buffered) stays out of
+   * them; the next facts place them again. Saved before it answers.
+   */
+  async forgetLines(sid: string): Promise<void> {
+    if (this.closed || !SAFE_ID.test(sid)) return
+    delete this.state.told?.[sid]
+    delete this.state.said?.[sid]
+    ;(this.state.cut ??= {})[sid] = this.nextSeq - 1
+    await this.serial(() => this.saveState())
   }
 
   /** The next sseq this session's next fact takes, without taking it. */
@@ -358,6 +398,7 @@ export class FactLog {
     const said = this.state.said ??= {}
     for (const b of batch) {
       const r = b.full
+      if (r.seq <= (this.state.cut?.[r.sid] ?? 0)) continue
       const t = foldTold(told[r.sid], r.line, r.name)
       if (t) told[r.sid] = t
       const d = foldSaid(said[r.sid], { ...(r.line ? { line: r.line } : {}), ...(b.src !== undefined ? { src: b.src } : {}) })
@@ -388,6 +429,7 @@ export class FactLog {
     const before = this.bytes
     this.bytes = Buffer.byteLength(text)
     this.firstSeq = kept[0]?.seq ?? this.durableHead + 1
+    if (pruneCut(this.state, this.firstSeq, this.nextSeq - 1)) await this.saveState()
     // Not again on size until the file doubles: what compaction could not drop (facts the leader has
     // not read) would be read, parsed and rewritten whole at every flush (2026-11-25: 100 MB a flush).
     this.compactAgainAt = this.bytes * 2

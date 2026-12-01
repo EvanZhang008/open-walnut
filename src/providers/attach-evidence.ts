@@ -148,6 +148,26 @@ export async function readAttachEvidence(
   return { cost, stream, ...(late.cost || late.stream ? { late } : {}) }
 }
 
+/** Does `told` name a position in this file (its epoch, when both know one; else not after the stale-watermark heal)? */
+function toldInFile(told: { epoch?: string } | null | undefined, at: { streamEpoch?: string } | null, healed: boolean): boolean {
+  return !!told && !!at && (told.epoch && at.streamEpoch ? told.epoch === at.streamEpoch : !healed)
+}
+
+/**
+ * A told line of this very file (its epoch) past the file's end: no line of the file is there. A
+ * runner that kept the read position of the file before a compaction stamped its facts with it and
+ * the new file's epoch, and the fact log keeps the furthest line of an epoch, so the told line never
+ * moves again (claude-code-session.ts _forgetStreamPositionsPast): the attach forgets it
+ * (fact-log.ts forgetLines), so the facts after it place it again.
+ */
+export function toldPastItsFile(
+  told: { epoch?: string; v: number } | null | undefined, evidence: StreamEvidence,
+  file?: { fileSize: number; streamEpoch?: string } | null, healed = false,
+): boolean {
+  const at = typeof evidence === 'string' ? file ?? null : evidence
+  return !!told && !!at && !!told.epoch && !!at.streamEpoch && toldInFile(told, at, healed) && Number.isSafeInteger(told.v) && told.v > at.fileSize
+}
+
 /**
  * Where an attach of a session this host judges itself (session-row-owner.ts rowOwnedHere, and the
  * host not standing down for an older leader) reads its stream on from, so what its CLI wrote while
@@ -183,7 +203,7 @@ export function judgedReplayFloor(
 ): { floor: number; from: 'told' | 'judged'; atTurnEnd: boolean } | null {
   if (!ownHostJudged) return null
   const at = typeof evidence === 'string' ? file ?? null : evidence
-  const sameFile = !!told && !!at && (told.epoch && at.streamEpoch ? told.epoch === at.streamEpoch : !healed)
+  const sameFile = toldInFile(told, at, healed)
   if (told && at && sameFile && Number.isSafeInteger(told.v) && told.v >= 0 && told.v <= at.fileSize) return { floor: told.v, from: 'told', atTurnEnd: told.end === true }
   if (typeof evidence === 'string') return null
   if (!Number.isInteger(watermark) || watermark < 0 || watermark >= evidence.fileSize) return null
