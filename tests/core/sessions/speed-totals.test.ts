@@ -3,7 +3,7 @@
  * that one turn counts once however often its final is written, the cap, and the average.
  */
 import { describe, it, expect } from 'vitest';
-import { averageOf, countedThrough, foldTurnSpeed, laterTurn, MAX_SPEED_TOTAL_MODELS } from '../../../src/core/sessions/speed-totals.js';
+import { averageOf, countedThrough, foldTurnSpeed, laterTurn, MAX_SPEED_TOTAL_MODELS, SPEED_TOTALS_RULE } from '../../../src/core/sessions/speed-totals.js';
 
 const turn = (endedAt: number, outputTokens: number, generationMs: number, model = 'claude-opus-5-5', final = true) =>
   ({ final, model, outputTokens, generationMs, endedAt });
@@ -14,8 +14,8 @@ describe('speed totals', () => {
     const two = foldTurnSpeed(one, turn(20, 2_800, 20_000));
     const three = foldTurnSpeed(two, turn(30, 500, 1_000, 'claude-haiku-5-5'));
     expect(three).toEqual({
-      'claude-opus-5-5': { outputTokens: 3_800, generationMs: 30_000, turns: 2, lastAt: 20 },
-      'claude-haiku-5-5': { outputTokens: 500, generationMs: 1_000, turns: 1, lastAt: 30 },
+      'claude-opus-5-5': { outputTokens: 3_800, generationMs: 30_000, turns: 2, lastAt: 20, rule: SPEED_TOTALS_RULE },
+      'claude-haiku-5-5': { outputTokens: 500, generationMs: 1_000, turns: 1, lastAt: 30, rule: SPEED_TOTALS_RULE },
     });
   });
 
@@ -27,7 +27,7 @@ describe('speed totals', () => {
   });
 
   it('counts only turns measured whole: never a partial one, nor one whose message windows outlast the turn', () => {
-    const totals = { m: { outputTokens: 1, generationMs: 1_000, turns: 1, lastAt: 1 } };
+    const totals = { m: { outputTokens: 1, generationMs: 1_000, turns: 1, lastAt: 1, rule: SPEED_TOTALS_RULE } };
     // Real finals from 2026-12-01: a turn Walnut attached to mid-way, and one whose open window
     // spanned 13 idle minutes (8,237 tokens over 788 s inside a 114 s turn).
     expect(foldTurnSpeed(totals, { ...turn(5, 431, 16_927, 'm'), partial: true })).toBe(totals);
@@ -38,6 +38,15 @@ describe('speed totals', () => {
     expect(foldTurnSpeed(totals, { ...turn(5, 2_824, 22_591, 'm'), durationMs: 53_000, partial: false })!.m!.turns).toBe(2);
     // An older final that carries no turn time still counts as before.
     expect(foldTurnSpeed(totals, turn(5, 100, 2_000, 'm'))!.m!.turns).toBe(2);
+  });
+
+  it('starts a model over when its sums were made by an older counting rule, keeping the watermark', () => {
+    // A long session's sums from before rule 2: 1,181,137 tokens over 13,649 s (86.5 tok/s).
+    const old = { m: { outputTokens: 1_181_137, generationMs: 13_649_525, turns: 239, lastAt: 50 } };
+    expect(laterTurn(turn(50, 100, 1_000, 'm'), old)).toBe(false);
+    const next = foldTurnSpeed(old, turn(60, 2_142, 12_973, 'm'));
+    expect(next!.m).toEqual({ outputTokens: 2_142, generationMs: 12_973, turns: 1, lastAt: 60, rule: SPEED_TOTALS_RULE });
+    expect(foldTurnSpeed(next, turn(70, 1_000, 10_000, 'm'))!.m!.turns).toBe(2);
   });
 
   it('never counts the same frozen final twice, nor an older turn a replay finishes again', () => {

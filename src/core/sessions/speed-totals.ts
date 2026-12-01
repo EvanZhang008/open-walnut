@@ -23,6 +23,14 @@ export const MAX_SPEED_TOTAL_MODELS = 8;
 type TurnFacts = Pick<SessionTurnSpeed, 'final' | 'model' | 'outputTokens' | 'generationMs' | 'endedAt'>
   & Partial<Pick<SessionTurnSpeed, 'partial' | 'durationMs' | 'startedAt'>>;
 
+/**
+ * The counting rule the sums follow. Rule 2 (2026-12-01) counts only turns measured whole; sums
+ * made by rule 1 carry its bad turns (one long session read 86 tok/s against the proxy's 123), so
+ * a model's sums from an older rule start over at its next counted turn. The watermark (`lastAt`)
+ * carries over, so no turn counts twice.
+ */
+export const SPEED_TOTALS_RULE = 2;
+
 /** Clock slack between the CLI's turn time and Walnut's message windows. */
 const WALL_SLACK_MS = 1_000;
 
@@ -64,7 +72,8 @@ export function laterTurn(next: TurnFacts, totals: SpeedTotals | null | undefine
 export function foldTurnSpeed(totals: SpeedTotals | undefined, next: TurnFacts): SpeedTotals | undefined {
   if (!countsTowardAverage(next) || !laterTurn(next, totals)) return totals;
   const key = next.model!;
-  const was = totals?.[key];
+  const prior = totals?.[key];
+  const was = prior?.rule === SPEED_TOTALS_RULE ? prior : undefined;
   const out: SpeedTotals = {
     ...(totals ?? {}),
     [key]: {
@@ -72,6 +81,7 @@ export function foldTurnSpeed(totals: SpeedTotals | undefined, next: TurnFacts):
       generationMs: (was?.generationMs ?? 0) + next.generationMs,
       turns: (was?.turns ?? 0) + 1,
       lastAt: next.endedAt!,
+      rule: SPEED_TOTALS_RULE,
     },
   };
   const keys = Object.keys(out);

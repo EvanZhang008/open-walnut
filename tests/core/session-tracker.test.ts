@@ -127,7 +127,7 @@ describe('first turn time', () => {
 
 describe('speed totals', () => {
   const turn = (endedAt: number, outputTokens: number, generationMs: number, model = 'claude-opus-5-5') => ({
-    startedAt: endedAt - 10_000, endedAt, final: true, ttftMs: 900, generationMs, outputTokens, messages: 2, model,
+    startedAt: endedAt - 60_000, endedAt, final: true, ttftMs: 900, generationMs, outputTokens, messages: 2, model,
     inFlight: false, inFlightChars: 0, inFlightMs: 0, inFlightVisibleMs: 0,
   });
 
@@ -142,8 +142,8 @@ describe('speed totals', () => {
     await updateSessionRecord('speed-totals', { lastTurnSpeed: turn(1_300_000, 400, 2_000, 'claude-haiku-5-5') });
     _resetSessionTrackerForTesting();
     expect((await getSessionByClaudeId('speed-totals'))?.speedTotals).toEqual({
-      'claude-opus-5-5': { outputTokens: 4_000, generationMs: 30_000, turns: 2, lastAt: 1_200_000 },
-      'claude-haiku-5-5': { outputTokens: 400, generationMs: 2_000, turns: 1, lastAt: 1_300_000 },
+      'claude-opus-5-5': { outputTokens: 4_000, generationMs: 30_000, turns: 2, lastAt: 1_200_000, rule: 2 },
+      'claude-haiku-5-5': { outputTokens: 400, generationMs: 2_000, turns: 1, lastAt: 1_300_000, rule: 2 },
     });
     // It is a payload key like any other: an older Walnut, which reads the payload whole and
     // writes the record back whole, carries it along without knowing it.
@@ -158,7 +158,7 @@ describe('speed totals', () => {
     await updateSessionRecord('speed-replay', { lastTurnSpeed: turn(1_100_000, 1_000, 10_000, 'gpt-6.2-sol') });
     await updateSessionRecord('speed-replay', { lastTurnSpeed: turn(1_200_000, 1_000, 10_000, 'gpt-6.2-sol') });
     expect((await getSessionByClaudeId('speed-replay'))?.speedTotals).toEqual({
-      'claude-opus-5-5': { outputTokens: 3_000, generationMs: 30_000, turns: 3, lastAt: 1_200_000 },
+      'claude-opus-5-5': { outputTokens: 3_000, generationMs: 30_000, turns: 3, lastAt: 1_200_000, rule: 2 },
     });
   });
 });

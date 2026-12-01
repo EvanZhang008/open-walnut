@@ -3791,6 +3791,9 @@ export interface SessionSpeedTotal {
    *  watermark: only a turn that ended after it counts (sessions/speed-totals.ts), and the oldest
    *  model goes first past the cap. */
   lastAt?: number;
+  /** The counting rule these sums were made by (sessions/speed-totals.ts SPEED_TOTALS_RULE).
+   *  Sums from an older rule are restarted at the next counted turn. */
+  rule?: number;
 }
 
 /**
