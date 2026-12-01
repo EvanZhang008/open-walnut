@@ -62,6 +62,12 @@ export interface Agg {
   spilled: number
   charsSum: number
   charsMax: number
+  /**
+   * The largest answer held to its client's cap: charsMax without the answers an op gives whole by
+   * its own rule (a picture answered inline, a hook's readback), which a watch never judges against
+   * a limit (record.ts OpCall.uncapped). Older rows have none: their charsMax stands for it.
+   */
+  heldMax?: number
   msSum: number
   msMax: number
   /** Requests: reads over 5 s. Pages: unused. */
@@ -84,7 +90,7 @@ export const BIG_CHARS = 10_000
 const RATIO = Math.log(1.25)
 
 export function emptyAgg(): Agg {
-  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0 }
+  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, heldMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0 }
 }
 
 export function bucketOf(chars: number): number {
@@ -96,12 +102,18 @@ export function bucketTop(bucket: number): number {
   return Math.round(Math.exp((bucket + 1) * RATIO) - 1)
 }
 
+/** The largest answer a watch judges (Agg.heldMax; an older row's charsMax). */
+export function heldMax(a: Pick<Agg, 'charsMax' | 'heldMax'>): number {
+  return a.heldMax ?? a.charsMax ?? 0
+}
+
 export function mergeAgg(a: Agg, b: Agg): Agg {
   const out = emptyAgg()
   for (const key of ['calls', 'fails', 'refused', 'badArgs', 'errors', 'timeouts', 'unreachable', 'over10k', 'overLimit', 'cut', 'spilled', 'charsSum', 'msSum', 'slow', 'serverErrors'] as const) {
     out[key] = (a[key] ?? 0) + (b[key] ?? 0)
   }
   out.charsMax = Math.max(a.charsMax ?? 0, b.charsMax ?? 0)
+  out.heldMax = Math.max(heldMax(a), heldMax(b))
   out.msMax = Math.max(a.msMax ?? 0, b.msMax ?? 0)
   for (const [k, v] of [...Object.entries(a.hist ?? {}), ...Object.entries(b.hist ?? {})]) out.hist[k] = (out.hist[k] ?? 0) + v
   for (const [k, v] of [...Object.entries(a.msHist ?? {}), ...Object.entries(b.msHist ?? {})]) out.msHist[k] = (out.msHist[k] ?? 0) + v
@@ -138,7 +150,7 @@ export function msPercentile(agg: Agg, p: number): number | null {
  * A call's outcome into an hour: one call, its class, size and time. No `chars`: the answer was
  * not an agent's read (a program took it, or the caller asked for it whole), so it is in no size number.
  */
-export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number }): void {
+export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number; uncapped?: boolean }): void {
   agg.calls++
   if (c.cls !== 'ok') {
     agg.fails++
@@ -156,6 +168,8 @@ export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?:
   if (c.chars !== undefined) {
     if (c.chars > BIG_CHARS) agg.over10k++
     agg.charsSum += c.chars
+    if (!c.uncapped && c.chars > heldMax(agg)) agg.heldMax = c.chars
+    else agg.heldMax = heldMax(agg)
     if (c.chars > agg.charsMax) agg.charsMax = c.chars
     const b = String(bucketOf(c.chars))
     agg.hist[b] = (agg.hist[b] ?? 0) + 1

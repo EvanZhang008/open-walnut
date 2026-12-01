@@ -9,7 +9,7 @@
  * While it is armed, an alarm on one of its targets goes to its task (route.ts).
  */
 import { randomUUID } from 'node:crypto'
-import { callerSide, emptyAgg, mergeAgg, msPercentile, ownFaults, type Agg, type UsageKind } from './agg.js'
+import { callerSide, emptyAgg, heldMax, mergeAgg, msPercentile, ownFaults, type Agg, type UsageKind } from './agg.js'
 import { readAlive, readHours, readSlept, usageDb } from './store.js'
 import { ASLEEP_CODE, pageKindIsPagesOwn, pageRequestOf } from './normalize.js'
 import { RECORDED_NON_OPS } from './counters.js'
@@ -274,10 +274,12 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   // A route's 4xx answers stay out of both, as before: a route's caller side is its own client's.
   if (caller > 0 && target.startsWith('op:')) out.callerSide = { calls: caller, pct: pct(caller), badArgs: agg.badArgs, refused: agg.refused }
   if (target.startsWith('op:')) {
-    out.largest = agg.charsMax
+    // An answer the op gives whole by its own rule (an inline screenshot) is never over a limit.
+    const largest = heldMax(agg)
+    out.largest = largest
     out.cut = agg.cut
     if (agg.cut > 0) notes.push(`${agg.cut} answer${agg.cut === 1 ? '' : 's'} cut by the agent's harness`)
-    if (agg.charsMax > c.max_answer_chars) notes.push(`largest answer ${agg.charsMax.toLocaleString('en-US')} over ${c.max_answer_chars.toLocaleString('en-US')}`)
+    if (largest > c.max_answer_chars) notes.push(`largest answer ${largest.toLocaleString('en-US')} over ${c.max_answer_chars.toLocaleString('en-US')}`)
   } else {
     const p95 = msPercentile(agg, 95)
     if (p95 !== null) out.p95Ms = p95

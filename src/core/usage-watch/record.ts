@@ -10,7 +10,7 @@
  */
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
-import { addCall, emptyAgg, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
+import { addCall, emptyAgg, heldMax, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
 import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
 import { NO_ANSWER_CODES } from '../../lib/no-answer-report.js'
@@ -151,7 +151,7 @@ export function recordOpCall(call: OpCall): void {
   const c: OpCall = slept > 0 && slept * 2 >= call.ms ? { ...call, cls: 'unreachable', code: ASLEEP_CODE, ms: call.ms - slept } : call
   const agg = bucket('op', c.op, now)
   const overLimit = c.overLimit && !c.whole && !c.uncapped
-  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size }), ms: c.ms })
+  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size }), ...(c.uncapped && c.cls === 'ok' ? { uncapped: true } : {}), ms: c.ms })
   if (overLimit) agg.overLimit++
   if (c.spilled) agg.spilled++
   const labels = { op: labelValue(c.op) }
@@ -265,6 +265,7 @@ export function recordConfirmedCut(op: string, size: number, client: ToolClient,
   const agg = bucket('op', op, now)
   agg.cut++
   if (size > agg.charsMax) agg.charsMax = size
+  agg.heldMax = Math.max(heldMax(agg), size)
   count('usage.op.cut', 1, { op: labelValue(op) })
   event({ at: now, kind: 'op', name: op, problem: 'cut', chars: size, code: `cut_${client}` })
 }

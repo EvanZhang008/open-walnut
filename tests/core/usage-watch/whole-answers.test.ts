@@ -14,7 +14,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { closeUsageWatchStore, readHours, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
-import { _resetUsageRecorderForTesting, flushUsage } from '../../../src/core/usage-watch/record.js'
+import { _resetUsageRecorderForTesting, flushUsage, recordOpCall } from '../../../src/core/usage-watch/record.js'
+import { judgeTarget } from '../../../src/core/usage-watch/watches.js'
 import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src/core/peers/capability-router.js'
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import { EXTERNAL_CALLER_SID } from '../../../src/providers/gateway-core.js'
@@ -88,6 +89,15 @@ describe('the gateway names the answers no agent read shaped', () => {
     expect(plain.ok).toBe(true)
     a = aggOf('whole_answers_hook')
     expect(a).toMatchObject({ calls: 2, overLimit: 0 })
+    // Nor does a watch judge it against its largest-answer limit (2026-12-01: watch uw-38ff3cdd-5fa
+    // failed op:browser on a 219,915-character answer, an inline screenshot the op answers whole).
+    const judged = judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000)
+    expect(judged.largest).toBeLessThan(20_000)
+    expect(judged.notes.filter((n) => /largest answer/.test(n))).toEqual([])
+    // An answer held to the cap that still came out over the limit is named.
+    recordOpCall({ op: 'whole_answers_hook', client: 'mcp', cls: 'ok', size: 30_000, overLimit: true, ms: 5 })
+    flushUsage()
+    expect(judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000).notes).toContain('largest answer 30,000 over 20,000')
   })
 
   it('every reader of an op\'s whole_for rule goes through answersWhole', () => {
