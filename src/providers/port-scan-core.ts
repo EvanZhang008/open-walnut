@@ -119,6 +119,12 @@ export interface ScanResult {
   source: 'ss' | 'lsof' | 'proc' | 'none'
   truncated: boolean
   ms: number
+  /** Answered from the last good look at the host because this one ran long or came back incomplete. */
+  stale?: boolean
+  /** The slowest host command of the look this answer came from, e.g. `lsof 5004ms failed`. */
+  slowest?: string
+  /** A recent look that ran long, told once: its slowest command and its time. */
+  slowLook?: string
 }
 
 export interface PortScanIo {
@@ -509,6 +515,10 @@ export interface Discovery {
   /** The sessions that hold more servers than MAX_SERVERS (the rest of theirs are left out). */
   truncatedSids: Set<string>
   ms: number
+  /** False when a host command failed or timed out (bar ss, which /proc stands in for), or no process or listener could be read. */
+  reliable: boolean
+  /** The slowest host command this look ran, with its time and whether it failed. */
+  slowest: string | null
 }
 
 export type StopResult =
@@ -591,8 +601,8 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
     return run
   }
 
-  async function snapshot(ctx: ScanContext) {
-    const [{ listeners, source }, table] = await Promise.all([readListeners(io), readProcTable(io)])
+  async function snapshot(ctx: ScanContext, use: PortScanIo = io) {
+    const [{ listeners, source }, table] = await Promise.all([readListeners(use), readProcTable(use)])
     const guarded = guardedPids(table, ctx)
     const shielded = agentChildren(table, ctx)
     const env = new Map<number, EnvSession>()
@@ -602,7 +612,7 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
       const parents = pids.map((p) => table.get(p)?.ppid ?? 0).filter((pp) => pp > 1 && !isReaper(table.get(pp)))
       const unread = [...new Set([...pids, ...parents])].filter((p) => !read.has(p))
       for (const p of unread) read.add(p)
-      for (const [p, e] of await readSessionEnv(io, unread)) env.set(p, e)
+      for (const [p, e] of await readSessionEnv(use, unread)) env.set(p, e)
       for (const root of injectionRoots(table, env, pids)) guarded.add(root)
     }
     await learn([...new Set(listeners.map((l) => l.pid))].filter((p) => !guarded.has(p) && !shielded.has(p)))
@@ -616,7 +626,21 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
 
   async function discover(ctx: ScanContext): Promise<Discovery> {
     const t0 = io.now()
-    const snap = await snapshot(ctx)
+    // Each host command timed, so a slow look names the command that held it.
+    let slowest: { name: string; ms: number; ok: boolean } | null = null
+    let failed = false
+    const timed: PortScanIo = {
+      ...io,
+      run: async (cmd, args, timeoutMs) => {
+        const at = io.now()
+        const out = await io.run(cmd, args, timeoutMs)
+        const ms = io.now() - at
+        if (out === null && cmd !== 'ss') failed = true
+        if (!slowest || ms > slowest.ms || (ms === slowest.ms && out === null)) slowest = { name: cmd === 'ps' ? `ps ${args[0]}` : cmd, ms, ok: out !== null }
+        return out
+      },
+    }
+    const snap = await snapshot(ctx, timed)
     // One server per port: its IPv4 and IPv6 sockets, and every worker a pre-fork server
     // (gunicorn, node cluster, uvicorn --reload) shares the socket with, merge into it.
     const byPort = new Map<number, { pids: Set<number>; port: number; addresses: string[]; sid: string; via: Via }>()
@@ -651,7 +675,7 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
       return false
     })
     const pids = [...new Set(picked.map((s) => s.pid))]
-    const [commands] = await Promise.all([readCommands(io, pids), snap.learnGroups(pids)])
+    const [commands] = await Promise.all([readCommands(timed, pids), snap.learnGroups(pids)])
     const sidOf = (p: number) => snap.owner(p)?.sid ?? null
     const found = picked.map((s): FoundServer => {
       const row = snap.table.get(s.pid)
@@ -683,7 +707,15 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
     // sessions must not evict each other's answers.
     const live = new Set(snap.listeners.map((l) => `${l.pid}:${l.port}`))
     for (const key of probes.keys()) if (!live.has(key)) probes.delete(key)
-    return { found, source: snap.source, truncatedSids, ms: io.now() - t0 }
+    const worst = slowest as { name: string; ms: number; ok: boolean } | null
+    return {
+      found,
+      source: snap.source,
+      truncatedSids,
+      ms: io.now() - t0,
+      reliable: !failed && snap.table.size > 0 && snap.source !== 'none',
+      slowest: worst ? `${worst.name} ${worst.ms}ms${worst.ok ? '' : ' failed'}` : null,
+    }
   }
 
   async function finish(d: Discovery, opts: { sids?: string[] } = {}): Promise<ScanResult> {
@@ -695,7 +727,10 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
       return { ...f.server, ...(probed ? { kind: probed.kind, ...(probed.title ? { title: probed.title } : {}) } : { kind: 'unknown' as const }) }
     })
     const truncated = opts.sids ? opts.sids.some((sid) => d.truncatedSids.has(sid)) : d.truncatedSids.size > 0
-    return { servers, source: d.source, truncated, ms: d.ms + io.now() - t0 }
+    return {
+      servers, source: d.source, truncated, ms: d.ms + io.now() - t0,
+      ...(d.slowest ? { slowest: d.slowest } : {}),
+    }
   }
 
   async function scan(ctx: ScanContext, opts: { sids?: string[] } = {}): Promise<ScanResult> {
@@ -884,6 +919,8 @@ export interface DaemonPortsDeps {
   resolveSid: (envSid: string) => string
   daemonPid: number
   io?: PortScanIo
+  /** How long a poll waits for a fresh look before it takes the last good one (tests shorten it). */
+  freshWaitMs?: number
 }
 
 /**
@@ -891,6 +928,12 @@ export interface DaemonPortsDeps {
  * asks for: at most one host scan per window however many panels poll (a fast poll is 4 s).
  */
 export const LIST_CACHE_MS = 3_000
+/** How long a poll waits on a look still running when an earlier good one can answer it. */
+export const FRESH_WAIT_MS = 1_000
+/** The oldest good look a poll may be answered from while a newer one runs long or fails. */
+export const STALE_MAX_MS = 60_000
+/** A look at the host this slow is reported (its slowest command) on the next answer. */
+export const SLOW_LOOK_MS = 2_000
 
 function pidList(v: unknown): number[] {
   return Array.isArray(v) ? v.filter((p): p is number => Number.isSafeInteger(p) && (p as number) > 1).slice(0, 16) : []
@@ -913,33 +956,92 @@ export function createDaemonPorts(deps: DaemonPortsDeps) {
   // or shortly after, takes it and probes only its own sessions' servers. Keyed only by
   // the pids to hide (2026-12-01: twelve open sessions on one Mac each ran a scan of their own,
   // queued behind each other, and reads took 2 to 5 s).
-  const scans = new Map<string, { done: number | null; result: Promise<Discovery> }>()
+  type Look = { done: number | null; epoch: number; result: Promise<Discovery> }
+  const scans = new Map<string, Look>()
+  // The last look that read the whole host, per key. A host command that hangs until its
+  // timeout (ps or lsof on a loaded Mac) must neither hold every poll for 5 or 10 s nor
+  // answer with an empty list: a poll waits FRESH_WAIT_MS for the look under way, then takes
+  // this one (2026-12-01: reads kept taking 5.0 and 10.0 s after the shared scan landed).
+  const good = new Map<string, { d: Discovery; at: number }>()
+  // A slow look's slowest command, told on the next answer for its key: a look that ran
+  // long may finish when no poll waits on it, and the server logs what an answer reports.
+  const slowNote = new Map<string, string>()
+  // Bumped as a Stop begins and as it ends: nothing looked at before or during the kill may
+  // answer a poll after it (it still lists the stopped server).
+  let epoch = 0
+  const freshWaitMs = deps.freshWaitMs ?? FRESH_WAIT_MS
   const ctxOf = (guardPids: number[]): ScanContext => ({
     resolveSid: deps.resolveSid,
     agentPids: deps.agentPids(),
     guardPids,
     daemonPid: deps.daemonPid,
   })
+  const lastGood = (key: string): Discovery | null => {
+    const g = good.get(key)
+    return g && Date.now() - g.at < STALE_MAX_MS ? g.d : null
+  }
+  const start = (key: string, guardPids: number[]): Look => {
+    for (const [k, v] of scans) if (v.done !== null && Date.now() - v.done >= LIST_CACHE_MS) scans.delete(k)
+    const look: Look = { done: null, epoch, result: scanner.discover(ctxOf(guardPids)) }
+    scans.set(key, look)
+    look.result.then((d) => {
+      look.done = Date.now()
+      if (look.epoch !== epoch) return
+      if (d.reliable) good.set(key, { d, at: look.done })
+      if (d.ms >= SLOW_LOOK_MS) slowNote.set(key, `${d.slowest ?? 'no command'}; look ${d.ms}ms`)
+    }, () => { if (scans.get(key) === look) scans.delete(key) })
+    return look
+  }
+  const list = (cmd: Record<string, unknown>): Promise<ScanResult> => {
+    const guardPids = pidList(cmd.guardPids)
+    const sids = sidList(cmd.sids)
+    const key = guardPids.join(',')
+    // A stale answer drops the slowest command of the look it reuses: that is not this read's.
+    const answer = (d: Discovery, stale: boolean) =>
+      scanner.finish(d, sids ? { sids } : {}).then((r): ScanResult => {
+        const note = slowNote.get(key)
+        slowNote.delete(key)
+        const { slowest, ...rest } = r
+        return { ...rest, ...(stale ? { stale: true } : slowest ? { slowest } : {}), ...(note ? { slowLook: note } : {}) }
+      })
+    const hit = scans.get(key)
+    const look = hit && hit.epoch === epoch && (hit.done === null || Date.now() - hit.done < LIST_CACHE_MS) ? hit : start(key, guardPids)
+    const settle = (d: Discovery): Promise<ScanResult> => {
+      // A Stop began while this look ran: look again.
+      if (look.epoch !== epoch) return list(cmd)
+      // A look that came back incomplete answers only when nothing better is at hand.
+      const prev = d.reliable ? null : lastGood(key)
+      return prev ? answer(prev, true) : answer(d, false)
+    }
+    if (look.done !== null || !lastGood(key)) return look.result.then(settle)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), freshWaitMs) })
+    return Promise.race([look.result, late]).then(
+      (d) => {
+        if (d !== 'late') return settle(d)
+        // Read again now: a Stop that began during the wait voids the good look.
+        const prev = lastGood(key)
+        return prev ? answer(prev, true) : look.result.then(settle)
+      },
+      (err: unknown) => {
+        const prev = lastGood(key)
+        return prev ? answer(prev, true) : Promise.reject(err)
+      },
+    ).finally(() => clearTimeout(timer))
+  }
   return {
-    list(cmd: Record<string, unknown>): Promise<ScanResult> {
-      const guardPids = pidList(cmd.guardPids)
-      const sids = sidList(cmd.sids)
-      const key = guardPids.join(',')
-      const finish = (d: Discovery) => scanner.finish(d, sids ? { sids } : {})
-      const hit = scans.get(key)
-      if (hit && (hit.done === null || Date.now() - hit.done < LIST_CACHE_MS)) return hit.result.then(finish)
-      for (const [k, v] of scans) if (v.done !== null && Date.now() - v.done >= LIST_CACHE_MS) scans.delete(k)
-      const entry: { done: number | null; result: Promise<Discovery> } = { done: null, result: scanner.discover(ctxOf(guardPids)) }
-      scans.set(key, entry)
-      entry.result.then(() => { entry.done = Date.now() }, () => { if (scans.get(key) === entry) scans.delete(key) })
-      return entry.result.then(finish)
-    },
+    list,
     async stop(cmd: Record<string, unknown>): Promise<StopResult> {
       const sids = sidList(cmd.sids) ?? []
       if (sids.length === 0) return { stopped: false, code: 'not_found', reason: 'no session named' }
-      const res = await scanner.stop(ctxOf(pidList(cmd.guardPids)), { sids, pid: Number(cmd.pid), port: Number(cmd.port) })
-      scans.clear()
-      return res
+      // The next poll looks again and waits for it: an earlier look still lists the stopped server.
+      const forget = () => { epoch++; scans.clear(); good.clear() }
+      forget()
+      try {
+        return await scanner.stop(ctxOf(pidList(cmd.guardPids)), { sids, pid: Number(cmd.pid), port: Number(cmd.port) })
+      } finally {
+        forget()
+      }
     },
   }
 }

@@ -16,6 +16,7 @@ import {
   agentChildren,
   commandFromCmdline,
   createDaemonPorts,
+  LIST_CACHE_MS,
   MAX_SERVERS,
   createPortScanner,
   guardedPids,
@@ -797,6 +798,154 @@ describe('review round 1', () => {
     const s1 = await ports.list({ sids: ['S1'] })
     expect(s1.servers).toHaveLength(MAX_SERVERS)
     expect(s1.truncated).toBe(true)
+  })
+
+  // 2026-12-01: after the shared scan landed, reads still took 5.0 or 10.0 s: one or two host
+  // commands (ps, lsof) ran to their 5 s timeout. Any command, any host: once a good look
+  // exists, a poll never waits on a slow one for longer than the fresh-look wait.
+  it('a host command that hangs never holds a poll once a good look exists', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      const first = await ports.list({ sids: ['S1'] })
+      expect(first.servers.map((s) => s.port)).toEqual([5173])
+      expect(first.stale).toBeUndefined()
+      let release!: () => void
+      const hung = new Promise<void>((r) => { release = r })
+      const run = host.io.run
+      host.io.run = async (cmd, args, t) => { if (cmd === 'ps') await hung; return run(cmd, args, t) }
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      const second = await ports.list({ sids: ['S1'] })
+      expect(second.stale).toBe(true)
+      expect(second.servers).toEqual(first.servers)
+      // The look it left running lands, and the next poll inside the window takes it fresh.
+      release()
+      await vi.waitFor(async () => expect((await ports.list({ sids: ['S1'] })).stale).toBeUndefined())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a look that could not read the process table answers from the last good one, not an empty list', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      const first = await ports.list({ sids: ['S1'] })
+      host.failPs(true)
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      const failed = await ports.list({ sids: ['S1'] })
+      expect(failed.stale).toBe(true)
+      expect(failed.servers).toEqual(first.servers)
+      host.failPs(false)
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      expect((await ports.list({ sids: ['S1'] })).stale).toBeUndefined()
+      // With no good look to fall back on, the incomplete one is what there is.
+      const cold = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      cold.failPs(true)
+      const fresh = createDaemonPorts({ io: cold.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      expect((await fresh.list({ sids: ['S1'] })).stale).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a look missing any session environment (ps -E on a Mac timed out) is not taken as good', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const host = fakeHost({ platform: 'darwin', listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+      const first = await ports.list({ sids: ['S1'] })
+      expect(first.servers.map((s) => s.port)).toEqual([5173])
+      const run = host.io.run
+      host.io.run = async (cmd, args, t) => (cmd === 'ps' && args[0] === '-E' ? null : run(cmd, args, t))
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      const res = await ports.list({ sids: ['S1'] })
+      expect(res.stale).toBe(true)
+      expect(res.servers).toEqual(first.servers)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a slow look is reported once, with its slowest command, even when it answered no poll late', async () => {
+    // A Mac: its first environment read runs alone, after the socket and process reads.
+    const host = fakeHost({ platform: 'darwin', listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+    const run = host.io.run
+    let slowed = false
+    host.io.run = async (cmd, args, t) => {
+      const out = await run(cmd, args, t)
+      if (cmd === 'ps' && args[0] === '-E' && !slowed) { slowed = true; await host.io.sleep(5004) }
+      return out
+    }
+    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+    const first = await ports.list({ sids: ['S1'] })
+    expect(first.slowest).toBe('ps -E 5004ms')
+    expect(first.slowLook).toMatch(/^ps -E 5004ms; look \d+ms$/)
+    expect((await ports.list({ sids: ['S1'] })).slowLook).toBeUndefined()
+  })
+
+  /** A host whose next `ps -A` answers what it saw now, but only once released. */
+  function holdNextPs(host: ReturnType<typeof fakeHost>) {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let held = false
+    let landed = false
+    const run = host.io.run
+    host.io.run = async (cmd, args, t) => {
+      const out = await run(cmd, args, t)
+      if (cmd === 'ps' && args[0] === '-A' && !held) { held = true; await gate; landed = true }
+      return out
+    }
+    return { release, held: () => held, landed: () => landed }
+  }
+
+  it('a poll waiting when a Stop begins never answers from a look taken before the kill', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      expect((await ports.list({ sids: ['S1'] })).servers.map((s) => s.port)).toEqual([5173])
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      const hold = holdNextPs(host)
+      const during = ports.list({ sids: ['S1'] })
+      expect(await ports.stop({ sids: ['S1'], pid: 301, port: 5173 })).toMatchObject({ stopped: true })
+      hold.release()
+      const res = await during
+      expect(res.servers).toEqual([])
+      expect(res.stale).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a look that began before a Stop and lands after it answers no later poll', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+      const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100, freshWaitMs: 20 })
+      await ports.list({ sids: ['S1'] })
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      // A look starts, held; the poll that started it takes the good look and returns.
+      const before = holdNextPs(host)
+      expect((await ports.list({ sids: ['S1'] })).stale).toBe(true)
+      expect(await ports.stop({ sids: ['S1'], pid: 301, port: 5173 })).toMatchObject({ stopped: true })
+      before.release()
+      await vi.waitFor(() => expect(before.landed()).toBe(true))
+      // The held look (it still lists 5173) landed after the Stop. The next poll's own look is
+      // held too: it has nothing good to fall back on, so it waits for that look.
+      vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
+      const after = holdNextPs(host)
+      const next = ports.list({ sids: ['S1'] })
+      await vi.waitFor(() => expect(after.held()).toBe(true))
+      after.release()
+      const res = await next
+      expect(res.stale).toBeUndefined()
+      expect(res.servers).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

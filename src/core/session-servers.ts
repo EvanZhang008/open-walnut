@@ -18,6 +18,8 @@ import { hostDisplayNameFor } from './hosts/host-display-name.js'
 import { needCapability } from '../providers/daemon-capability-need.js'
 
 const LIST_TIMEOUT_MS = 15_000
+/** A list read this slow is logged with its host and the slowest command the host ran. */
+const SLOW_LIST_MS = 2_000
 const STOP_TIMEOUT_MS = 20_000
 const LOCAL = '__local__'
 
@@ -149,7 +151,15 @@ export async function listSessionServers(session: SessionRecord, deps: SessionSe
   if (!conn) return unavailable('offline', host)
   if (!needCapability(conn, 'ports-v1')) return unavailable('unsupported', host)
   try {
+    const t0 = Date.now()
     const res = await conn.send('ports.list', { sids: ids, guardPids: guardPids(host, deps) }, LIST_TIMEOUT_MS)
+    const ms = Date.now() - t0
+    // Which host and which of its commands held a slow read (the usage alarm counts reads only).
+    if (ms >= SLOW_LIST_MS || res.stale === true || typeof res.slowLook === 'string') {
+      log.session.warn('session servers list slow', {
+        sessionId: session.claudeSessionId, host, ms, scanMs: res.ms, stale: res.stale === true, slowest: res.slowest, slowLook: res.slowLook,
+      })
+    }
     if (!res.ok) return { state: 'error', host, servers: [], error: res.error ?? 'the host did not answer' }
     // No way to read the host's sockets (no ss, lsof or /proc): not "nothing listens".
     if (res.source === 'none') return { state: 'error', host, servers: [], error: 'this host cannot list its listening ports (no ss, lsof or /proc)' }
