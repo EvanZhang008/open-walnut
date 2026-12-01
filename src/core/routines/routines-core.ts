@@ -24,7 +24,7 @@ import { requireTriggerDaemon } from './trigger-daemon.js';
 import { assertCheckHostAllowed, checkCallerOrigin, checkCommandChanged } from './check-host-policy.js';
 import { exemptTemplateRun } from './trigger-templates.js';
 import { REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js';
-import { isCompanion, isHostReplicaProgram } from '../server-role.js';
+import { isCompanion, isFollower, isHostReplicaProgram } from '../server-role.js';
 import { NeedsLeaderError } from '../replication/needs-leader.js';
 import { CronJobChangedError } from '../cron/job-revision.js';
 
@@ -464,7 +464,9 @@ const asError = (err: unknown): Error => err instanceof Error ? err : new Error(
 
 async function setRoutinesEnabledOrThrow(unique: readonly string[], enabled: boolean, origin?: string): Promise<RoutineEnabledResult[]> {
   refuseRoutineWriteOnReplica();
-  if (isCompanion()) {
+  // A host replica was refused above, so a follower here is the companion: each id goes to the
+  // Mac through patchRoutine.
+  if (isFollower()) {
     const out: RoutineEnabledResult[] = [];
     for (const id of unique) {
       try { out.push({ id, job: (await patchRoutine(id, { enabled }, origin) as { job: CronJob }).job }); }
