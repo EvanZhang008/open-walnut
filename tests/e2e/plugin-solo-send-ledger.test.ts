@@ -14,7 +14,6 @@ import { startServer, stopServer } from '../../src/web/server.js';
 import { setPluginBackendAnswers } from '../../src/core/plugins/backend-elsewhere.js';
 import { answerBackendLeader } from '../../src/core/plugins/backend-leader-door.js';
 import { _setLeaderSendPermitForTest } from '../../src/core/plugins/backend-leader-sends.js';
-import { _forgetSoloSendLedgersForTest } from '../../src/core/leader/switch/boot.js';
 import { BACKEND_LEADER_PREFIX } from '../../src/lib/plugin-backend-names.js';
 
 const LEDGER = () => path.join(WALNUT_HOME, 'cache', 'solo-send-ledger.json');
@@ -88,9 +87,49 @@ describe('a solo leader (no leader switch) with plugin_backend_on_host on', () =
     const onDisk = JSON.parse(await fs.readFile(LEDGER(), 'utf8')) as { ops: Array<{ id: string; state: string }> };
     expect(onDisk.ops.map((o) => `${o.id}=${o.state}`)).toContain('plugin-backend:mail:send-2=sending');
 
-    _forgetSoloSendLedgersForTest();
+    // The server stops and starts again on the same home: nothing of the first process is kept, the file is.
+    await stopServer();
+    server = await startServer({ port: 0, dev: true });
+    const addr = server.address();
+    port = typeof addr === 'object' && addr ? addr.port : 0;
+    await vi.waitFor(async () => expect((await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: 'probe-2' })).status).not.toBe(404), { timeout: 30_000, interval: 100 });
+    setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'mail' ? 'devbox' : null) });
     expect(await state('send-2')).toBe('unknown');
     expect(await state('send-1')).toBe('sent');
     expect((await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: 'send-2' })).json).toMatchObject({ known: 'unknown', refused: 'known' });
+    // The person is told what happened to it in words that name the plugin and the machine, never the op id.
+    const { listNotifications } = await import('../../src/core/notifications/store.js');
+    await vi.waitFor(async () => expect((await listNotifications()).feed.filter((n) => n.dedupKey.startsWith('solo-send-unknown:')).length).toBe(1), { timeout: 15_000, interval: 100 });
+    const item = (await listNotifications()).feed.find((n) => n.dedupKey.startsWith('solo-send-unknown:'))!;
+    expect(item.title).toMatch(/^Mail may not have sent a message from /);
+    expect(`${item.title} ${item.body}`).not.toMatch(/send-2|plugin-backend/);
+  });
+
+  it('a ledger that cannot be read back refuses every counted send until the person says they checked, and who said so is kept', async () => {
+    // Damage with no op id in it and no good copy: the one case with nothing left to hold the ids.
+    await stopServer();
+    await fs.rm(`${LEDGER()}.bak`, { force: true });
+    await fs.writeFile(LEDGER(), Buffer.from([0x00, 0xff, 0xfe, 0x00, 0x01]));
+    server = await startServer({ port: 0, dev: true });
+    const addr = server.address();
+    port = typeof addr === 'object' && addr ? addr.port : 0;
+    setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'mail' ? 'devbox' : null) });
+    await vi.waitFor(async () => expect((await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: 'blocked-1' })).status).not.toBe(404), { timeout: 30_000, interval: 100 });
+    const refused = await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: 'blocked-2' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(refused.json)).toMatch(/damaged|cannot be read/);
+    const { listNotifications } = await import('../../src/core/notifications/store.js');
+    await vi.waitFor(async () => expect((await listNotifications()).feed.some((n) => n.dedupKey === 'solo-send-ledger-blocked')).toBe(true), { timeout: 15_000, interval: 100 });
+
+    // Only an explicit "I checked" starts it again.
+    expect((await api('POST', '/api/plugin-runtime/send-ledger/reset', {})).status).toBe(400);
+    expect((await api('POST', '/api/plugin-runtime/send-ledger/reset', { checked: true })).status).toBe(200);
+    expect((await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: 'after-reset' })).status).toBe(200);
+    const file = JSON.parse(await fs.readFile(LEDGER(), 'utf8')) as { resets?: Array<{ by: string; at: string }> };
+    expect(file.resets).toHaveLength(1);
+    expect(file.resets![0]!.by).toBeTruthy();
+    // A good ledger is never wiped by the same route.
+    expect((await api('POST', '/api/plugin-runtime/send-ledger/reset', { checked: true })).status).toBe(409);
+    await vi.waitFor(async () => expect((await listNotifications()).feed.find((n) => n.dedupKey === 'solo-send-ledger-blocked')?.resolved).toBe('recovered'), { timeout: 15_000, interval: 100 });
   });
 });

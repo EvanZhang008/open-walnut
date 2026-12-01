@@ -69,7 +69,10 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     runsOnHosts(), runner.whereBackendRuns(pluginId, { formerLeader: former }), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
   ])
   const placedOn = where.placedOn
+  // Its handover never overlaps: a plugin the person installed, or any plugin while the leader counts with the solo ledger.
   const strict = loader.pluginBackendHandoverStrict(registry, pluginId)
+  // Only a plugin the person installed holds code of its own on a machine, and is refused there with a handed-over home.
+  const installed = loader.pluginBackendHandoverStrict(registry, pluginId, false)
   const view = placedOn ? hostServer.peekHostServerViews().find((v) => v.hostKey === placedOn) : undefined
   const report = view?.server?.pluginBackends?.[pluginId]
   const now = placedOn ? placedNowOf(view, pluginId) : null
@@ -84,8 +87,8 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
     ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
-    ...(strict ? { strict: true, homeKeepers: keepers } : {}),
-    ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
+    ...(strict ? { strict: true, ...(installed ? { homeKeepers: keepers } : {}) } : {}),
+    ...(installed ? await codeGapOf(pluginId, hostServer) : {}),
     ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
     ...(placedOn && pluginBackendTryingOn(pluginId) === placedOn ? { tryingAgain: true } : {}),
     ...await mailCalendarApartInput(pluginId, former),
@@ -138,7 +141,7 @@ export async function codeMissingOn(pluginId: string, host: string): Promise<boo
     import('../../core/integration-loader.js'), import('../../core/integration-registry.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])
-  if (!loader.pluginBackendHandoverStrict(registry, pluginId)) return false
+  if (!loader.pluginBackendHandoverStrict(registry, pluginId, false)) return false
   return codeHeldOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host), pluginId) === false
 }
 

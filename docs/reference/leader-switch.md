@@ -1937,10 +1937,19 @@ A plugin placed on another machine (experiment `plugin_backend_on_host`) has its
 through `send/begin`, `send/report` and `send/status` (`backend-leader-sends.ts`). A leader with no switch counts them in the
 solo send ledger (`local-sends.ts`, `cache/solo-send-ledger.json`, leader data): the op is written `sending` durably before the
 send is made, `sent` is final, and one id is begun once. After a restart an op still `sending` is `unknown`: never sent
-again, and a Walnut Health item asks the person to check it. Nothing is written for a Walnut that places no plugin
-elsewhere, and the leader's own doors are unchanged. When the switch is set up, the permit runtime's start reads the file: sent
-and not-sent go into `cache/leader-op-outcomes.json`, an op with no outcome becomes an unknown op of the permit's book
-(listed by `walnut leader status`), and the file stays.
+again, and a Walnut Health item names the plugin and the machine and says where to check (a mail plugin tells of its own
+unknown send itself, so that one is not told twice). Nothing is written for a Walnut that places no plugin elsewhere, and the
+leader's own doors are unchanged; only the leader mounts the ledger (a replica or the companion never does). Because the
+leader's own doors are not counted there, every plugin's handover on a solo leader is strict (stop, confirm, start; the
+replica's lease stops a leased built-in too), so the two copies never run at once. The file keeps a last good copy (`.bak`).
+A file that does not read is moved aside and read back from that copy, else from every op id its raw text still names (each
+`unknown`); with nothing left to read, the ledger is blocked: every counted begin is refused and a Health item says so, until
+the person checks the accounts and posts `{"checked": true}` to `POST /api/plugin-runtime/send-ledger/reset` (who said so is
+kept in the file). When the switch is set up, the permit runtime's start takes every op of the file into the witnesses'
+record through the book's own path (register, begin, report): an op reads back as sent, not-sent or unknown on any machine
+that leads later, and a ledger blocked at that moment keeps counted begins refused. When the switch is turned off again, the
+ledger takes in the permit's outcomes (`cache/leader-op-outcomes.json`) and its unresolved ops
+(`local/leader-switch/unresolved-ops.json`) on its next open.
 
 Each door call is written to `local/leader-switch/may-act.jsonl` (rotated at 4 MB) with the
 permission's changes, which is how the rehearsal proves that the two machines never act at the

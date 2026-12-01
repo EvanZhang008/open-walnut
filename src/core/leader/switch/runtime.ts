@@ -105,6 +105,8 @@ export interface PermitRuntime {
    * for an op in any other state: never an outcome over one the witnesses or this process know.
    */
   settleUnknownOp(opId: string, sent: boolean): boolean
+  /** The person checked a solo send ledger this runtime could not read back (local-sends.ts): counted begins pass again. False when it was not blocked. */
+  resetSoloLedger(by: string): Promise<boolean>
   /**
    * Where one op stands now, read only: its outcome in the data first, then what the witnesses and this process know
    * ('free' never registered, 'pending', 'registered' not begun, 'sending' begun with no report, 'sent', 'not-sent',
@@ -459,8 +461,11 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   const inflight = new Set<string>()
   /** Sends of this process reported 'unknown': never sent again, and listed for a person now, not only after a restart. */
   const reportedUnknown = new Map<string, OpEntry>()
+  /** What a leader with no switch counted before this one was set up (solo-adopt.ts), taken into the record once this runtime leads. */
+  let solo: import('./solo-adopt.js').SoloAdoption | null = null
   /** What the witnesses told of outward ops: outcomes into the data, the unknown ones listed. */
   const learn = () => {
+    solo?.kick()
     try {
       recordOpOutcomes(home, h.client.learnedOutcomes())
       const settled = reportedUnknown.size ? readOpOutcomes(home) : null
@@ -524,11 +529,15 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     observe()
     if (closing) refuse('a handover or a stop is under way: no new send begins')
     try { h.client.assertMayAct(opId) } catch (err) { refuse((err as Error).message) }
+    // Ops of the solo ledger not yet in the record go in first (a step that waits for no one), then the ledger's word on this one.
+    await solo!.step()
+    const soloSays = solo!.refusal(opId)
+    if (soloSays) refuse(soloSays.why, soloSays.state)
     const known = readOpOutcomes(home).get(opId)
     if (known) refuse(`op ${opId} is ${known.state} already (the data says so): never sent again`, known.state)
     const st = h.client.opStatus(opId)
     if (st === 'unknown') refuse(`op ${opId} was registered by an earlier holder and never reported: never sent again (walnut leader status lists it)`, 'unknown')
-    if (st === 'sent' || st === 'not-sent' || st === 'sending') refuse(`op ${opId} is ${st} already at the witnesses: never sent again`, st)
+    if (st === 'sent' || st === 'not-sent' || st === 'sending') refuse(`op ${opId} is ${st} already at the witnesses: never sent again`, st === 'sending' && reportedUnknown.has(opId) ? 'unknown' : st)
     if (st === 'free' || st === 'pending') {
       let refused: { id: string; status: string }[] = []
       const r = await proposeAndWait(h, (c) => { const x = c.registerOps([opId]); refused = x.refused; return x.record }, 5_000)
@@ -551,14 +560,17 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
 
 
-  // What a leader with no switch counted before this one was set up (local-sends.ts): its outcomes into the data, its ops with no outcome
-  // as unknown ones, so none is sent again. Before the checker and the sender are registered, so no door passes while the book lacks them.
-  try {
-    const adopted = await (await import('./local-sends.js')).adoptSoloLedger(home, { recordOutcomes: (e) => { recordOpOutcomes(home, e) }, learnUnknown: (e) => h.client.learnUnknown(e) })
-    if (adopted.outcomes || adopted.unknown) { log('info', 'leader permit: took in the sends this leader counted before the switch was set up', adopted); learn() }
-  } catch (err) {
-    log('warn', 'leader permit: could not read the sends this leader counted before the switch was set up', { error: (err as Error).message })
-  }
+  // What a leader with no switch counted before this one was set up (local-sends.ts) is read before the checker and the sender are
+  // registered, so no door passes while the book lacks it; it goes into the witnesses' record once this runtime leads (solo-adopt.ts).
+  // A ledger that cannot be read back refuses every counted begin until the person checks.
+  solo = (await import('./solo-adopt.js')).soloAdoption({
+    home, handle: h, log,
+    leading: () => state === 'leading' && h.client.mayAct(),
+    serial,
+    listUnknown: (e) => { if (!reportedUnknown.has(e.id)) reportedUnknown.set(e.id, { ...e, by: me, nonce: '' }) },
+  })
+  await solo.load()
+  learn()
 
   setOutwardDoorChecker((kind: OutwardDoorKind, opId: string) => {
     observe()
@@ -854,9 +866,15 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     beginSend,
     reportSend,
     sendStatus: (opId) => {
+      const soloSays = solo?.statusOf(opId)
+      if (soloSays) return soloSays
       const known = readOpOutcomes(home).get(opId)?.state
-      return known === 'sent' || known === 'not-sent' ? known : h.client.opStatus(opId)
+      if (known === 'sent' || known === 'not-sent') return known
+      // Begun here with no outcome (its send ended with none known, or it came from the solo ledger): never sent again, listed.
+      const st = h.client.opStatus(opId)
+      return st === 'sending' && reportedUnknown.has(opId) ? 'unknown' : st
     },
+    resetSoloLedger: async (by) => (await solo?.reset(by)) ?? false,
     settleUnknownOp: (opId, sent) => {
       if (h.client.opStatus(opId) !== 'unknown') return false
       h.client.reportOutcome(opId, sent)
@@ -902,6 +920,9 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
         const deadline = Date.now() + RELEASE_CAP_MS
         // Sends already on their way end first (up to a second), so the release carries their outcomes.
         while (inflight.size && Date.now() < deadline - 2_000) await tick(50)
+        // A send still on its way has no outcome to carry: it is listed, so a leader that runs with no switch later (local-sends.ts) never sends it again.
+        for (const id of inflight) if (!reportedUnknown.has(id)) reportedUnknown.set(id, { id, state: 'registered', by: me, nonce: '' })
+        if (inflight.size) learn()
         // The client stops acting before it sends the release (permit core); sent again every 300 ms until it stood.
         let released = false
         try {

@@ -185,6 +185,19 @@ describe('the replica spec and placed plugin backends', () => {
     expect('reportInstalledPlugins' in host.specs[host.specs.length - 1]!.settings).toBe(false)
   })
 
+  it('plugins whose handover never overlaps ride the live settings too (a leader with no leader switch names every placed plugin), and only where plugins are placed', async () => {
+    const m = createHostServerManager(deps())
+    const host = replicaHost()
+    settings = { ...settings, pluginBackends: ['calendar', 'mail'], pluginBackendsLeased: ['calendar', 'mail'] }
+    await m.connected(host)
+    expect(host.specs[0]!.settings).toMatchObject({ pluginBackends: ['calendar', 'mail'], pluginBackendsLeased: ['calendar', 'mail'] })
+    // A leader under the permit names none: the field is absent, the spec is the bytes it was.
+    const { pluginBackendsLeased: _drop, ...rest } = settings
+    settings = rest
+    await m.reconcile('devbox')
+    expect('pluginBackendsLeased' in host.specs[host.specs.length - 1]!.settings).toBe(false)
+  })
+
   it('the merge keeps every name, sorts and deduplicates, and leaves a program with nothing placed as the same object', () => {
     expect(withCapability({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls' }, 'plugin-backends')).toEqual({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls,plugin-backends' })
     expect(withCapability({ WALNUT_CAPABILITIES: 'plugin-backends, host-local-calls' }, 'plugin-backends').WALNUT_CAPABILITIES).toBe('host-local-calls,plugin-backends')

@@ -1,9 +1,10 @@
 /**
  * A plugin's handover between machines when nothing counts what it sends (the experiment
- * `plugin_backend_on_host`): a plugin the person installed. Walnut's own plugins count each send
- * through the leader's ledger, so the machine that stops and the machine that starts may overlap for a
- * moment and nothing is sent twice. An installed plugin's sends are its own, so its handover never
- * overlaps: stop it on the machine that runs it, wait until that is confirmed, then start it on the
+ * `plugin_backend_on_host`): a plugin the person installed, and every plugin on a leader that counts with
+ * the solo send ledger (no leader switch: its own doors are not counted). Under the leader switch's permit
+ * Walnut's own plugins count each send through the leader's ledger, so the machine that stops and the
+ * machine that starts may overlap for a moment and nothing is sent twice. Any other plugin's sends are its
+ * own, so its handover never overlaps: stop it on the machine that runs it, wait until that is confirmed, then start it on the
  * other (a short gap, never two at once).
  *
  * `handoverStep` is the rule, pure; the leader's runner (backend-runner.ts) feeds it what it knows:

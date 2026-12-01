@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { answerBackendLeader } from '../../../src/core/plugins/backend-leader-door.js'
 import { installBackendLeaderSends, leaderCountsSends, leaderSendGate, type SendPermit } from '../../../src/core/plugins/backend-leader-sends.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
-import { doorRefusal } from '../../../src/core/leader/switch/doors.js'
+import { closeAccountDoors, doorRefusal } from '../../../src/core/leader/switch/doors.js'
 import { BACKEND_LEADER_PREFIX } from '../../../src/lib/plugin-backend-names.js'
 
 const HOST = { hostKey: 'host-a', machineId: 'machine-a' }
@@ -47,7 +47,7 @@ beforeEach(() => {
   setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'acme' ? 'host-a' : null) })
   remove = installBackendLeaderSends({ permit: async () => f.permit })
 })
-afterEach(() => { remove(); setPluginBackendAnswers(null) })
+afterEach(() => { remove(); setPluginBackendAnswers(null); closeAccountDoors(null) })
 
 describe('send/begin', () => {
   it('counts a send once under an op id named by its plugin', async () => {
@@ -75,6 +75,7 @@ describe('send/begin', () => {
 
   it('says a send from that machine cannot be counted once when nothing can count it (a copy of the data), and counts nothing', async () => {
     f.permit = null
+    closeAccountDoors('a copy of the data')
     const a = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'k1' })
     expect(a.status).toBe(503)
     expect((a.json as { message: string }).message).toMatch(/a test copy of your data.*cannot count a send from another machine\. Nothing was sent\.$/)
@@ -157,6 +158,7 @@ describe('leaderCountsSends: the placement asks the question the send routes ans
 // Review round 4, M1: the placement asks the gate a send really passes, and says which way it is shut.
 describe('leaderSendGate: why a send from another machine cannot be counted now', () => {
   it('nothing that can count (a server on a copy of the data): isolated, never "set up the leader switch"', async () => {
+    closeAccountDoors('a copy of the data')
     expect(await leaderSendGate({ permit: async () => null })).toEqual({ open: false, why: 'isolated' })
   })
 
@@ -178,6 +180,7 @@ describe('leaderSendGate: why a send from another machine cannot be counted now'
   })
 
   it('send/begin answers with the reason in words, so a replica that is refused can say it', async () => {
+    closeAccountDoors('a copy of the data')
     remove(); remove = installBackendLeaderSends({ permit: async () => null })
     const none = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'gate-2' })
     expect(none.status).toBe(503)

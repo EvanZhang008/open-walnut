@@ -46,19 +46,49 @@ export function currentLeaderPermit(): { runtime: PermitRuntime; machine: string
 export async function currentSendCounter(home?: string): Promise<{ runtime: SendCounter; trial: boolean; open?: () => boolean } | null> {
   const doors = await import('./doors.js')
   if (current) return { runtime: current.runtime, trial: current.trial, open: () => doors.outwardDoorsOpen() }
-  if (doors.leaderPermitActive() || doors.accountDoorsClosedWhy() !== null) return null
+  // Only the leader counts: a companion or a host replica never mounts a ledger of its own (its sends go through its leader).
+  if (!(await import('./solo-counting.js')).soloCounting()) return null
   const where = home ?? (await import('../../../constants.js')).WALNUT_HOME
   let open = solo.get(where)
   if (!open) {
     open = import('./local-sends.js').then((m) => m.SoloSendLedger.open(where))
     solo.set(where, open)
-    // A ledger that could not be read is not kept: the next ask reads it again, and no send passes meanwhile.
+    // A ledger that could not be opened is not kept: the next ask opens it again, and no send passes meanwhile.
     open.catch(() => { if (solo.get(where) === open) solo.delete(where) })
   }
   return { runtime: await open, trial: false }
 }
 
+/**
+ * The person checked a damaged solo send ledger and starts it again (the route POST /api/plugin-runtime/send-ledger/reset):
+ * the permit's takeover of one (runtime.ts) or this server's own ledger, whichever is blocked. False when none is.
+ */
+export async function resetSoloSendLedger(by: string, home?: string): Promise<boolean> {
+  if (current) return current.runtime.resetSoloLedger(by)
+  if (!(await import('./solo-counting.js')).soloCounting()) return false
+  const where = home ?? (await import('../../../constants.js')).WALNUT_HOME
+  const open = solo.get(where) ?? import('./local-sends.js').then((m) => m.SoloSendLedger.open(where))
+  const ledger = await open
+  if (!ledger.blocked()) return false
+  await ledger.reset(by)
+  return true
+}
+
 const solo = new Map<string, Promise<import('./local-sends.js').SoloSendLedger>>()
+
+/**
+ * A stopping server lets the solo ledgers' last writes end (an outcome report made just before the stop) and lets go of them, so
+ * the next server in this process reads the file as a new process would. Bounded: a stuck disk never holds a shutdown up.
+ */
+export async function closeSoloSendLedgers(budgetMs = 3_000): Promise<void> {
+  const open = [...solo.values()]
+  solo.clear()
+  if (!open.length) return
+  const ended = Promise.all(open.map(async (p) => { try { await (await p).settled() } catch { /* never opened: nothing to end */ } }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([ended, new Promise<void>((resolve) => { timer = setTimeout(resolve, budgetMs) })])
+  clearTimeout(timer)
+}
 
 /** Tests: forget the ledgers opened in this process. */
 export function _forgetSoloSendLedgersForTest(): void {

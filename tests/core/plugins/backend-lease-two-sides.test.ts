@@ -26,7 +26,8 @@ afterAll(() => { for (const d of roots) fs.rmSync(d, { recursive: true, force: t
 
 const STEP = 5_000
 
-async function machines(o: { daemonLinkOnly?: boolean } = {}) {
+/** `builtin`: the plugin ships with Walnut (it has no code folder of its own); `leasedField`: the leader's spec names it in `pluginBackendsLeased` (a leader that counts with the solo ledger). */
+async function machines(o: { daemonLinkOnly?: boolean; builtin?: boolean; leasedField?: boolean } = {}) {
   _forgetBackendRecordForTesting()
   const t = { now: 1_700_000_000_000 }
   const tunnel = { up: true, cutAt: 0, silent: false }
@@ -62,7 +63,8 @@ async function machines(o: { daemonLinkOnly?: boolean } = {}) {
     seed: () => {},
     wroteSecret: async () => false,
     findHome: async () => ({ why: 'none' }),
-    builtin: async () => false,
+    builtin: async () => !!o.builtin,
+    ...(o.leasedField ? { leased: () => held } : {}),
     ownCodeDir: async (id) => path.join(tmp(), id),
     ownHome: () => tmp(),
     log: () => {},
@@ -191,5 +193,32 @@ describe('an installed plugin and a cut tunnel between its machine and the leade
     expect(LEASE_MARGIN_MS).toBeGreaterThan(0)
     // The slack is built from those parts, not set beside them.
     expect(INSTALLED_PLUGIN_LEASE_SLACK_MS).toBe(LEASE_CHECK_TICK_MS + BACKEND_STEP_MS + LEASE_MARGIN_MS)
+  })
+})
+
+describe('a built-in plugin on a leader that counts with the solo ledger (no leader switch)', () => {
+  const cutLonger = async (m: Awaited<ReturnType<typeof machines>>) => {
+    for (let i = 0; i < 4; i++) await m.step()
+    expect(m.running.has('p')).toBe(true)
+    m.cut()
+    for (let i = 0; i < 40; i++) await m.step()
+  }
+
+  it('the lease stops it on its machine by itself first, then the leader runs it meanwhile: never both, and it stays stopped when the machine is back', async () => {
+    const m = await machines({ builtin: true, leasedField: true })
+    await cutLonger(m)
+    expect(m.running.has('p')).toBe(false)
+    expect(m.leaderRuns.has('p')).toBe(true)
+    m.rejoin()
+    for (let i = 0; i < 12; i++) await m.step()
+    expect(m.running.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
+  })
+
+  it('the check can see the fault: without the leader naming it leased (the wiring of a leader under the permit), the machine keeps running it and both run it', async () => {
+    const m = await machines({ builtin: true })
+    await cutLonger(m)
+    expect(m.running.has('p') && m.leaderRuns.has('p')).toBe(true)
+    expect(m.overlaps.length).toBeGreaterThan(0)
   })
 })

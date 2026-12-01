@@ -66,7 +66,7 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   // Walnut does not know, a write to an account the leader does not count): refused with why.
   // A plugin the person installed is refused on every machine that kept a handed-over home (any former leader), not only the newest.
   const refusalFor = (id: string): string | null => pluginBackendPlacementRefusal(registry, id, mode)
-    ?? (!toLeader && mode === 'own' && keepers.includes(runOn) && loader.pluginBackendHandoverStrict(registry, id) ? pluginBackendPlacementRefusal(registry, id, 'home') : null)
+    ?? (!toLeader && mode === 'own' && keepers.includes(runOn) && loader.pluginBackendHandoverStrict(registry, id, false) ? pluginBackendPlacementRefusal(registry, id, 'home') : null)
   const refusal = refusalFor(pluginId)
   if (!refusal && !loader.pluginBackendPlaceable(registry, pluginId, mode)) return null
   const strict = loader.pluginBackendHandoverStrict(registry, pluginId)
@@ -230,6 +230,26 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
       // `backend`: one short line by where it stands now; `backendMore`: the detail the page opens on request.
       res.json({ pluginId, runOn: runOn || '__local__', ...(backend?.ok && backend.receipt ? { backend: backend.receipt.words, backendMore: backend.receipt.more } : {}) })
+    } catch (error) {
+      answerError(req, res, error)
+    }
+  })
+
+  // The person checked the sends a damaged solo send ledger could not account for (core/leader/switch/local-sends.ts) and starts
+  // its record again. Only a blocked ledger starts again, and who said so is kept in its file. An agent may do it too.
+  router.post('/send-ledger/reset', async (req, res) => {
+    if (onMacOnly(res)) return
+    try {
+      if ((req.body as { checked?: unknown } | undefined)?.checked !== true) {
+        res.status(400).json({ error: 'Say that you checked the sends from other machines: {"checked": true}', code: 'not_confirmed' })
+        return
+      }
+      const [{ changedBy }, { resetSoloSendLedger }] = await Promise.all([import('./changed-by.js'), import('../../core/leader/switch/boot.js')])
+      if (!(await resetSoloSendLedger(await changedBy(req)))) {
+        res.status(409).json({ error: 'The record of sends from other machines is not damaged: there is nothing to start again', code: 'send_ledger_not_blocked' })
+        return
+      }
+      res.json({ ok: true })
     } catch (error) {
       answerError(req, res, error)
     }

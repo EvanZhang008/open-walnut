@@ -26,7 +26,7 @@
  * replica's word.
  */
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
-import { DOOR_REACH, isPermitRefusal, knownOpState, leaderPermitActive, permitCountsSends, type OutwardDoorKind } from '../leader/switch/doors.js'
+import { DOOR_REACH, accountDoorsClosedWhy, isPermitRefusal, knownOpState, leaderPermitActive, permitCountsSends, type OutwardDoorKind } from '../leader/switch/doors.js'
 import type { SendCounter } from '../leader/switch/local-sends.js'
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
 import { clause } from '../../utils/format.js'
@@ -64,8 +64,11 @@ async function defaultPermit(): Promise<SendPermit | null> {
   return (await import('../leader/switch/boot.js')).currentSendCounter()
 }
 
-/** Why nothing counts here: a restore drill's trial server holds a checker with no sender; any other (a copy of the person's data) is isolated. */
-const noCounterWhy = (): SendGateWhy => (leaderPermitActive() && !permitCountsSends() ? 'trial' : 'isolated')
+/**
+ * Why nothing counts here: a copy of the person's data (its account doors are closed) is `isolated`; a restore drill's trial
+ * server holds a checker with no sender (`trial`); anything else (the permit runtime stopping or starting) is `waiting`.
+ */
+const noCounterWhy = (): SendGateWhy => (accountDoorsClosedWhy() !== null ? 'isolated' : leaderPermitActive() && !permitCountsSends() ? 'trial' : 'waiting')
 
 /**
  * Whether a send from another machine can be counted once now, and if not, which way the gate is shut. The gate is the one
@@ -110,7 +113,7 @@ const fromReplica = new Set<string>()
 export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: { settlesOnly?: boolean } = {}): () => void {
   const permitNow = deps.permit ?? defaultPermit
 
-  const removeBegin = o.settlesOnly ? () => {} : registerBackendLeaderRoute('send/begin', async ({ pluginId, body }) => {
+  const removeBegin = o.settlesOnly ? () => {} : registerBackendLeaderRoute('send/begin', async ({ pluginId, body, from }) => {
     const kind = body.kind
     if (typeof kind !== 'string' || !(kind in DOOR_REACH) || DOOR_REACH[kind as OutwardDoorKind] !== 'account') {
       return refuse(400, `A plugin send is counted only for a door that reaches an account: ${JSON.stringify(kind)} is not one, so nothing was sent.`)
@@ -122,7 +125,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const permit = (await permitNow())!
     try {
       const opId = pluginSendOpId(pluginId, body.opId as string)
-      await permit.runtime.beginSend(kind as OutwardDoorKind, opId)
+      await permit.runtime.beginSend(kind as OutwardDoorKind, opId, { pluginId, host: from.hostKey })
       fromReplica.add(opId)
       return { status: 200, json: { ok: true } }
     } catch (err) {

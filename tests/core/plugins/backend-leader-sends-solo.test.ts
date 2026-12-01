@@ -11,7 +11,8 @@ import { answerBackendLeader } from '../../../src/core/plugins/backend-leader-do
 import { installBackendLeaderSends, leaderSendGate, placementSendGate } from '../../../src/core/plugins/backend-leader-sends.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { _forgetSoloSendLedgersForTest, currentSendCounter } from '../../../src/core/leader/switch/boot.js'
-import { closeAccountDoors, setOutwardDoorChecker } from '../../../src/core/leader/switch/doors.js'
+import { closeAccountDoors, setOutwardDoorChecker, setOutwardSender } from '../../../src/core/leader/switch/doors.js'
+import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { soloLedgerFile } from '../../../src/core/leader/switch/local-sends.js'
 import { BACKEND_LEADER_PREFIX } from '../../../src/lib/plugin-backend-names.js'
 
@@ -35,6 +36,10 @@ afterEach(() => {
   setPluginBackendAnswers(null)
   closeAccountDoors(null)
   setOutwardDoorChecker(null)
+  setOutwardSender(null)
+  delete process.env.WALNUT_ROLE
+  delete process.env.WALNUT_PLACEMENT
+  _resetServerRoleForTesting()
   _forgetSoloSendLedgersForTest()
   fs.rmSync(home, { recursive: true, force: true })
 })
@@ -95,6 +100,48 @@ describe('nothing counts where nothing may', () => {
     setOutwardDoorChecker(() => {}, () => false)
     expect(await currentSendCounter(home)).toBeNull()
     expect(await leaderSendGate({ permit: () => currentSendCounter(home) })).toEqual({ open: false, why: 'trial' })
+  })
+})
+
+describe('while the permit runtime stops or starts on a real leader, the gate says wait, never "a test copy"', () => {
+  it('a checker and a sender with no running permit (a stand-down, a takeover\'s restart): no counter, and the gate is waiting', async () => {
+    setOutwardDoorChecker(() => { throw new Error('closed') }, () => false)
+    setOutwardSender({ begin: async () => { throw new Error('stopping') }, report: () => {} })
+    expect(await currentSendCounter(home)).toBeNull()
+    expect(await leaderSendGate({ permit: () => currentSendCounter(home) })).toEqual({ open: false, why: 'waiting' })
+    const a = await begin('k6')
+    expect(a.status).toBe(503)
+    expect(a.json).toMatchObject({ gate: 'waiting', message: expect.stringContaining('Waiting for Walnut') })
+    expect((a.json as { message: string }).message).not.toMatch(/test copy/)
+    expect(fs.existsSync(path.join(home, 'cache'))).toBe(false)
+  })
+})
+
+describe('only the leader counts: a companion or a host replica never mounts a ledger or serves the routes', () => {
+  for (const role of ['replica']) {
+    it(`a server with WALNUT_ROLE=${role} has no counter, opens no ledger and writes nothing, whoever asks`, async () => {
+      process.env.WALNUT_ROLE = role
+      process.env.WALNUT_PLACEMENT = 'host'
+      _resetServerRoleForTesting()
+      expect(await currentSendCounter(home)).toBeNull()
+      expect(await leaderSendGate({ permit: () => currentSendCounter(home) })).toMatchObject({ open: false })
+      const a = await begin('k7')
+      expect(a.status).toBe(503)
+      expect(fs.existsSync(path.join(home, 'cache'))).toBe(false)
+      const { resetSoloSendLedger } = await import('../../../src/core/leader/switch/boot.js')
+      expect(await resetSoloSendLedger('human', home)).toBe(false)
+    })
+  }
+
+  it('the runner that serves the counting routes starts only on a leader (server.ts), never with isFollower()', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/server.ts'), 'utf8')
+    const at = src.indexOf('startLeaderBackendRunner({')
+    expect(at).toBeGreaterThan(0)
+    // The block that starts it sits under `if (!isFollower())`.
+    expect(src.slice(Math.max(0, at - 700), at)).toMatch(/if \(!isFollower\(\)\)/)
+    // No other file installs the counting routes.
+    const installers = fs.readdirSync(path.resolve(__dirname, '../../../src/core/plugins')).filter((f) => f.endsWith('.ts') && /installBackendLeaderSends\(/.test(fs.readFileSync(path.resolve(__dirname, '../../../src/core/plugins', f), 'utf8')))
+    expect(installers.sort()).toEqual(['backend-leader-sends.ts', 'backend-runner.ts'])
   })
 })
 

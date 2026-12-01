@@ -177,7 +177,8 @@ export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & {
 export async function loaderPlaceability(): Promise<Placeability & { strict: (pluginId: string) => boolean }> {
   const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }, keepers] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js'), readFormerLeaderHosts()])
   return {
-    ownRefusedOn: (id, host) => keepers.includes(host) && pluginBackendHandoverStrict(registry, id),
+    // An installed plugin only (its sends nothing counts): the solo ledger's strictness does not move a built-in plugin's sign-in.
+    ownRefusedOn: (id, host) => keepers.includes(host) && pluginBackendHandoverStrict(registry, id, false),
     placeable: (id) => pluginBackendPlaceable(registry, id, 'home'),
     placeableOwn: (id) => pluginBackendPlaceable(registry, id, 'own'),
     strict: (id) => pluginBackendHandoverStrict(registry, id),

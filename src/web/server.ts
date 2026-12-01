@@ -7274,6 +7274,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
         ownNamed: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendsOwn,
+        leased: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendsLeased,
         // Their settings come from the leader (none from an older one: the handed-over home's).
         settings: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendSettings,
         applySettings: (id, config) => {
@@ -8313,6 +8314,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // machine holds at once (core/leader/switch/runtime.ts). Awaited before the stop ends.
   const permitReleased = leaderPermitHandle?.stop() ?? Promise.resolve()
   leaderPermitHandle = null
+  await shutdownStep('solo send ledger', async () => (await import('../core/leader/switch/boot.js')).closeSoloSendLedgers(), { budgetMs: 3_500 })
   // Why, for the work this stop cuts short: 'self-update', else a planned restart's marker
   // ('deploy'), read without taking it (the feature-node stop below takes it). A signal says nothing.
   noteServerStopReason(opts.reason)

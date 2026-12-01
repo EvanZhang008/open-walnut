@@ -806,7 +806,7 @@ export function createHostServerManager(deps: ManagerDeps) {
           // plugins that keep their tasks to their own view, which a follower that loads no plugin
           // manifest stamps its away creates by (plugin-task-visibility.ts).
           settings: {
-            expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(canRun && settings!.reportInstalledPlugins ? { reportInstalledPlugins: true } : {}), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}),
+            expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(canRun && settings!.reportInstalledPlugins ? { reportInstalledPlugins: true } : {}), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}), ...(settings!.pluginBackendsLeased?.length ? { pluginBackendsLeased: settings!.pluginBackendsLeased } : {}) } : {}),
             // The switch's own words while its host service runs here as it left it (switch-held.ts).
             ...switchWordsFor(readState()[hostKey], p),
           },

@@ -122,9 +122,19 @@ describe('a plugin backend held here while another machine runs it', () => {
       expect(pluginBackendPlacementRefusal(registry, id)).toBe('it is a plugin you installed: its code could write into the home that machine kept when Walnut moved, which holds every credential Walnut had there, so it keeps running here. It can run on a machine that never led Walnut')
       // A machine that never led Walnut holds no such home: there it signs in on its own, and never overlaps (pluginBackendHandoverStrict).
       expect(pluginBackendPlaceable(registry, id, 'own')).toBe(true)
-      expect(pluginBackendHandoverStrict(registry, id)).toBe(true)
+      expect(pluginBackendHandoverStrict(registry, id, false)).toBe(true)
     }
-    expect(pluginBackendHandoverStrict(registry, 'jira')).toBe(false)
+    // Under the leader switch's permit a built-in plugin's handover may overlap (the leader's own sends are counted under the same op id)...
+    expect(pluginBackendHandoverStrict(registry, 'jira', false)).toBe(false)
+    // ...on a leader that counts with the solo ledger it never does: every built-in plugin, the leader's own doors being uncounted there.
+    for (const id of ['jira', 'calendar', 'mail']) expect(pluginBackendHandoverStrict(registry, id, true)).toBe(true)
+    expect(pluginBackendHandoverStrict(registry, 'no-such-plugin', true)).toBe(false)
+    // This test server has no permit: the answer the runner and the spec read is the solo one, and the placement it feeds agrees.
+    expect(pluginBackendHandoverStrict(registry, 'jira')).toBe(true)
+    // The runner's wiring asks the default (solo or not by this server), and an installed plugin's own-sign-in refusal asks installed-only.
+    const places = fs.readFileSync(path.resolve(__dirname, '../../../src/core/plugins/backend-places.ts'), 'utf8')
+    expect(places).toMatch(/strict: \(id\) => pluginBackendHandoverStrict\(registry, id\),/)
+    expect(places).toMatch(/ownRefusedOn: \(id, host\) => keepers\.includes\(host\) && pluginBackendHandoverStrict\(registry, id, false\),/)
     // Jira keeps its token in its settings, which stay on the leader: it cannot sign in on another machine.
     expect(pluginBackendPlacementRefusal(registry, 'jira', 'own')).toMatch(/keeps its sign-in \(auth\.token\) in its settings/)
     expect(pluginBackendPlaceable(registry, 'jira', 'own')).toBe(false)

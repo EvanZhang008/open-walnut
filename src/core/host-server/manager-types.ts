@@ -120,6 +120,11 @@ export interface HostServerSettings {
    * plugins/backend-placement.ts backendsOwnPlacedOn): sorted, deduplicated, absent when none.
    */
   pluginBackendsOwn?: string[]
+  /**
+   * The plugins of both lists whose handover never overlaps (integration-loader.ts pluginBackendHandoverStrict): the replica stops
+   * each by itself once the leader has not been heard for the lease, as it does a plugin the person installed. Absent when none.
+   */
+  pluginBackendsLeased?: string[]
   /** The leader's settings of each of them (both lists), without `enabled` and without any credential key (backend-runner.ts). */
   pluginBackendSettings?: Record<string, Record<string, unknown>>
   /** The experiment plugin_backend_on_host is on: the host's replica reports which installed plugins' code it holds (replica/installed-code.ts). */

@@ -210,14 +210,6 @@ export class PermitClient {
   }
 
   /**
-   * Ops a leader with no switch began and never saw end (local-sends.ts), taken in when the switch is set up: known with no
-   * outcome and not this incarnation's, so they read 'unknown': never sent again, listed for the person.
-   */
-  learnUnknown(entries: readonly OpEntry[]): void {
-    this.ops.learn(entries)
-  }
-
-  /**
    * Outcomes ('sent', 'not-sent') the witnesses reported. The holder writes them into the
    * Walnut's own data (its outbox) before it sends anything: the witnesses drop an entry with a
    * known outcome after opRetainMs, and then only the data says the op went out.

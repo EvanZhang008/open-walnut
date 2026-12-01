@@ -48,7 +48,7 @@ const LAUNCHERS = [
   'model/providers/adapter-claude-cli.ts',
 ]
 /** Other readers of it, which choose no CLI argument. */
-const OTHER_READERS = ['core/integration-loader.ts', 'core/leader/switch/boot.ts']
+const OTHER_READERS = ['core/integration-loader.ts', 'core/leader/switch/solo-counting.ts', 'core/plugins/backend-leader-sends.ts']
 
 afterEach(() => {
   doors.installReplicaOutwardSender(null)

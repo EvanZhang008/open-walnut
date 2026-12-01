@@ -19,6 +19,7 @@
  */
 
 import fs from 'node:fs';
+import { soloCounting } from './leader/switch/solo-counting.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2485,12 +2486,15 @@ export function pluginPlacementGroup(registry: IntegrationRegistry, pluginId: st
 
 /**
  * Whether `pluginId`'s handover between machines must never overlap: a plugin the person installed,
- * whose sends nothing counts (plugins/backend-handover.ts). A built-in plugin's sends go through the
- * leader's ledger, so its two runners may overlap for a moment and nothing is sent twice.
+ * whose sends nothing counts, and every plugin on a leader that counts with the solo send ledger
+ * (`solo`, default soloCounting()): its own doors are not counted there, so the leader's copy and the
+ * host's copy of a plugin are never both running (plugins/backend-handover.ts). A built-in plugin
+ * under the leader switch's permit counts the leader's own sends too, under the same op id, so its two
+ * runners may overlap for a moment and nothing is sent twice.
  */
-export function pluginBackendHandoverStrict(registry: IntegrationRegistry, pluginId: string): boolean {
+export function pluginBackendHandoverStrict(registry: IntegrationRegistry, pluginId: string, solo: boolean = soloCounting()): boolean {
   const source = pluginSources.get(registry)?.get(pluginId);
-  return !!source && source.isBuiltin !== true;
+  return !!source && (source.isBuiltin !== true || solo);
 }
 
 /**

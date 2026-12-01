@@ -62,6 +62,8 @@ export interface HostPluginBackendsDeps {
   named(): unknown
   /** The spec's `settings.pluginBackendsOwn`: plugins that run here with this machine's own sign-in. */
   ownNamed?(): unknown
+  /** The spec's `settings.pluginBackendsLeased`: the plugins that stop here by themselves at the lease (the leader's handover never overlaps for them), built in or not. */
+  leased?(): unknown
   /** The spec's `settings.pluginBackendSettings`: the leader's settings of each, by id (none from an older leader). */
   settings?(): unknown
   /** The settings of a loaded plugin changed on the leader: its load source takes them, and its config.onChange fires. */
@@ -339,6 +341,8 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       relinkedAt = null
       if (stoppedByLease.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
       for (const id of installedIds) stoppedByLease.add(id)
+      const leasedNamed = deps.leased?.()
+      if (Array.isArray(leasedNamed)) for (const id of backendIdList(leasedNamed)) stoppedByLease.add(id)
     } else if (stoppedByLease.size > 0) {
       if (!deps.viewSeq) stoppedByLease.clear()
       else if (deps.viewSeq() > leasedAtView) {
