@@ -33,7 +33,7 @@ import {
 import { runSessionMigrationIfNeeded } from '../../src/core/session-db-migration.js';
 import { _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
 import { WALNUT_HOME, SESSIONS_FILE } from '../../src/constants.js';
-import { SESSION_DB_PATH } from '../../src/core/session-db.js';
+import { SESSION_DB_PATH, STATUS_BACKFILL_INDEX } from '../../src/core/session-db.js';
 import type { SessionRecord } from '../../src/core/types.js';
 
 async function resetAll(): Promise<void> {
@@ -118,6 +118,8 @@ describe('session-db: schema idempotency', () => {
     closeDb();
 
     const legacy = new Database(SESSION_DB_PATH);
+    // A database from before the columns never had the backfill index, which names status_revision.
+    legacy.exec(`DROP INDEX IF EXISTS ${STATUS_BACKFILL_INDEX}`);
     legacy.exec('ALTER TABLE sessions DROP COLUMN status_revision');
     legacy.exec('ALTER TABLE sessions DROP COLUMN status_updated_at');
     legacy.close();
