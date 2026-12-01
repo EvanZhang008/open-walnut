@@ -448,7 +448,7 @@ test('the Code source section saves a source shown after a reload, and the Proje
   expect(errors).toEqual([])
 })
 
-test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it; nothing to send, nothing starts', async ({ page, request }) => {
+test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it; nothing to send, nothing starts', async ({ page, request, browserName }) => {
   await setFlag(request, true)
   const errors = watchErrors(page)
   await openHome(page)
@@ -473,7 +473,8 @@ test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it
   await page.keyboard.press('Escape')
   await expect(projectMenu(page)).toHaveCount(0)
   await projectField(panel).getByTestId('draft-v6-project-open').focus()
-  await page.keyboard.press('Shift+Tab')
+  // macOS WebKit keeps Safari's default: plain Tab walks text fields only, Option+Tab reaches buttons.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
   expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="draft-v6-where"]'))).toBe(true)
   await whereField(panel).getByTestId('draft-v6-where-open').focus()
   await page.keyboard.press('Enter')
@@ -482,7 +483,7 @@ test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it
   await expect(whereMenu(page)).toHaveCount(0)
   // Then the host part, its own button.
   await whereField(panel).getByTestId('draft-v6-where-open').focus()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
   await expect(whereField(panel).getByTestId('draft-v6-host')).toBeFocused()
   expect(errors).toEqual([])
 })
