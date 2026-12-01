@@ -24,6 +24,7 @@ import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { lineFateScan, lineFateVerdict, lineReachedSession, lineTornEnd, lineWriteBegun, lineWriteCut, lineWrittenPart, transcriptLineScan, transcriptLineVerdict, type LineFate, type LineFateKind, type LineFateScan, type LineReached, type LineWritten, type TranscriptLineScan } from './line-fate-core.js'
 import { clause } from '../utils/format.js'
 import { sharedLoopBudget, type LoopBudget } from './loop-budget.js'
+import { libprocStartTime } from './proc-start-time.js'
 
 // ── Shared types ──
 
@@ -2868,9 +2869,11 @@ export function turnRetryGiveUpText(reason: string, errorText: string | null): s
 }
 
 /**
- * A pid's start time, the daemon's process identity: Linux /proc (readProcStartTime), else
- * `ps -o lstart=` under LANG=C, as written (registry entries recorded by older daemons compare
- * against this exact text, so it never changes recipe). null: gone, or ps did not answer.
+ * A pid's start time, the daemon's process identity: Linux /proc (readProcStartTime), macOS libproc
+ * with no child process (libprocStartTime: a spawn on the loop thread stalled the server for seconds
+ * under memory pressure), else `ps -o lstart=` under LANG=C, as written (registry entries recorded
+ * by older daemons compare against this exact text, so it never changes recipe). null: gone, or ps
+ * did not answer.
  */
 export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, use: ChildProcessUse<'execSync'> = {}): string | null {
   // A Linux host answers from /proc alone: no entry there is a pid that is gone.
@@ -2878,7 +2881,9 @@ export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, 
   // check where procps is not installed (slim container images).
   const proc = readProcStartTime(fs, pid)
   if (proc !== undefined) return proc
-  // macOS: ps -p <pid> -o lstart= (e.g. "Thu May  6 18:59:15 2026")
+  const fast = libprocStartTime(pid, use.env)
+  if (fast !== undefined) return fast
+  // Without libproc (bun:ffi missing): ps -p <pid> -o lstart= (e.g. "Thu May  6 18:59:15 2026")
   // Force LANG=C so localized day/month names don't break startTime comparisons
   // when the daemon starts under one locale but reconciles under another.
   const execSync = use.execSync ?? nodeExecSync
@@ -2961,7 +2966,10 @@ export function parsePsStartTimes(stdout: string): Map<number, string> {
 const validPids = (pids: number[]): number[] =>
   [...new Set(pids.filter((p) => Number.isSafeInteger(p) && p > 1))]
 
-/** Batched, synchronous start-time read: one `ps` for every pid on macOS. */
+/**
+ * Batched, synchronous start-time read: libproc per pid on macOS (no child process), and one `ps`
+ * for the pids it could not read (or all of them where libproc is unavailable).
+ */
 export function defaultReadStartTimes(fs: typeof import('node:fs'), pids: number[], use: ChildProcessUse<'execFileSync'> = {}): Map<number, string> {
   const out = new Map<number, string>()
   const wanted = validPids(pids)
@@ -2973,15 +2981,24 @@ export function defaultReadStartTimes(fs: typeof import('node:fs'), pids: number
     }
     return out
   }
+  const rest: number[] = []
+  for (const pid of wanted) {
+    const t = libprocStartTime(pid, use.env)
+    if (t === undefined) rest.push(pid)
+    else if (t) out.set(pid, t)
+  }
+  if (rest.length === 0) return out
   try {
     const execFileSync = use.execFileSync ?? nodeExecFileSync
-    return parsePsStartTimes(execFileSync('ps', PS_START_TIME_ARGS(wanted), {
+    for (const [pid, t] of parsePsStartTimes(execFileSync('ps', PS_START_TIME_ARGS(rest), {
       encoding: 'utf-8', timeout: 5000, env: { ...(use.env ?? process.env), LANG: 'C' }, stdio: ['ignore', 'pipe', 'ignore'],
-    }))
+    }))) out.set(pid, t)
+    return out
   } catch (err) {
     // ps exits 1 when any pid is gone but still prints the live ones.
     const stdout = (err as { stdout?: unknown }).stdout
-    return typeof stdout === 'string' ? parsePsStartTimes(stdout) : out
+    if (typeof stdout === 'string') for (const [pid, t] of parsePsStartTimes(stdout)) out.set(pid, t)
+    return out
   }
 }
 
@@ -3049,7 +3066,8 @@ type ExecFileLike = (
 ) => unknown
 
 /**
- * Non-blocking start-time reader for the orphan poll. Requests arriving within
+ * Non-blocking start-time reader for the orphan poll. On macOS libproc answers at once (no child
+ * process, so no spawn on the loop thread); where it cannot, requests arriving within
  * `batchWindowMs` share ONE async `ps` (the polls of sessions adopted together
  * fire together), and nothing ever waits on the event loop.
  */
@@ -3079,6 +3097,8 @@ export function createAsyncStartTimeReader(opts: {
     if (!Number.isSafeInteger(pid) || pid <= 1) return Promise.resolve(null)
     const proc = readProcStartTime(opts.fs, pid)
     if (proc !== undefined) return Promise.resolve(proc)
+    const fast = libprocStartTime(pid, opts.env)
+    if (fast !== undefined) return Promise.resolve(fast)
     return new Promise((resolve) => {
       if (!pending) {
         pending = new Map()

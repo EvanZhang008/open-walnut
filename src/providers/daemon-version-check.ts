@@ -544,6 +544,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/git-diff-core.ts',
   'src/providers/caller-proof-core.ts',
   'src/providers/socket-peer-pid.ts',
+  // A macOS pid's start time through libproc, no child process: same import-or-inline rule.
+  'src/providers/proc-start-time.ts',
   // The paced bridge uplink and loop-drift probe: same import-or-inline rule.
   'src/providers/bridge-uplink-core.ts',
   // Task workspaces (workspace.create / status / remove): same import-or-inline rule.

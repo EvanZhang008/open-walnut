@@ -10,10 +10,14 @@
  * MACHINE SAFETY: the only processes spawned are `/bin/sh` children of this test,
  * and the only signals sent are to those pids.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import { boundedExecFile, createAsyncStartTimeReader } from '../../src/providers/daemon-core.js'
+import { _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
+// These tests drive the ps path: on a Mac the libproc reader would answer first.
+beforeEach(() => { _setLibprocRawForTesting(null) })
+afterAll(() => { _setLibprocRawForTesting(undefined) })
 
 type Opts = { encoding: 'utf-8'; timeout: number }
 const spawned = new Set<number>()

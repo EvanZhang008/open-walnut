@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi, type Mock } from 'vitest'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,6 +19,10 @@ import {
   readCronBootId,
   readCronCliVersion,
 } from '../../src/providers/daemon-cron-host.js'
+import { _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
+// These tests drive the ps path: on a Mac the libproc reader would answer first.
+beforeEach(() => { _setLibprocRawForTesting(null) })
+afterAll(() => { _setLibprocRawForTesting(undefined) })
 
 const SID = '3f2c1a9b-4d5e-4f60-8a71-b2c3d4e5f607'
 const DEFAULTS = { enabled: true, recurringMaxAgeMs: 604800000, oneShotMaxMs: 90000, oneShotFloorMs: 0, oneShotMinuteMod: 30 }

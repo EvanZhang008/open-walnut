@@ -9,7 +9,7 @@
  * async reader below; boot reconcile uses the batched sync one.
  */
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import { execFile, execSync } from 'node:child_process'
 
@@ -24,6 +24,12 @@ import {
   defaultReadStartTime,
   defaultReadStartTimes,
 } from '../../src/providers/daemon-core.js'
+import { _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
+
+// These tests are about the ps path: no libproc reader (a Mac would otherwise answer without ps).
+// The libproc path has its own file: proc-start-time.test.ts.
+beforeEach(() => { _setLibprocRawForTesting(null) })
+afterAll(() => { _setLibprocRawForTesting(undefined) })
 
 /** fs stand-in for a host without /proc (macOS), so the ps path runs everywhere. */
 const noProcFs = {

@@ -393,6 +393,7 @@ SOURCES=(
   src/providers/git-diff-core.ts
   src/providers/caller-proof-core.ts
   src/providers/socket-peer-pid.ts
+  src/providers/proc-start-time.ts
   src/providers/bridge-uplink-core.ts
   src/providers/workspace-core.ts
   src/providers/line-fate-core.ts

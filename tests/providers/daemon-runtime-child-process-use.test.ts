@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { execFile } from 'node:child_process'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { processStart } from '../../src/providers/detached-registry.js'
 import { readCronBootId, probeCronProcess } from '../../src/providers/daemon-cron-host.js'
 import { defaultPortScanIo } from '../../src/providers/port-scan-core.js'
@@ -20,6 +20,10 @@ import { gitChildEnv } from '../../src/lib/git-env.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { createCodeServer } from '../../src/providers/vscode-server-core.js'
 import { grepReferencesHostLocal } from '../../src/providers/search-grep-core.js'
+import { _setLibprocRawForTesting } from '../../src/providers/proc-start-time.js'
+// These tests drive the ps path: on a Mac the libproc reader would answer first.
+beforeEach(() => { _setLibprocRawForTesting(null) })
+afterAll(() => { _setLibprocRawForTesting(undefined) })
 
 interface Call { file: string; args: string[]; opts: { env?: NodeJS.ProcessEnv } }
 
