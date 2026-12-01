@@ -3817,6 +3817,13 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // And a reply with no word in his language goes back to be written again; its note is hidden
       // from every chat (sessions/reply-language-stop.ts, `reply_lang` the hook's two counts).
       const { replyLanguageAtStop } = await import('../../core/sessions/reply-language-stop.js')
+      // A stop that follows a hold (`again`, the hook's stop_hook_active): this check alone, so no
+      // other check holds a turn twice; `again` in the answer tells the hook this server knew the field.
+      if (req.query.again === 'true') {
+        const language = await replyLanguageAtStop(sid, req.query.reply_lang, { again: true })
+        res.json({ stop: language ? { reason: language.reason, again: true } : null })
+        return
+      }
       // Every check here is classified in tests/core/org/stop-checks-guard.test.ts: with the tag on,
       // none sends a turn back for something a card line can say.
       const [requests, asks, owed, summaries, cards, language] = await Promise.all([

@@ -39,10 +39,26 @@ async function setConfig(body: Record<string, unknown>): Promise<void> {
 }
 
 /** The Stop hook's call with these counts (none: an older hook's call). */
-async function stop(counts?: string): Promise<{ decision?: string; reason?: string }> {
-  const r = await executeOp('open_items', { hook: 'stop', ...(counts === undefined ? {} : { reply_lang: counts }) }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+async function stop(counts?: string, again = false): Promise<{ decision?: string; reason?: string }> {
+  const args = { hook: 'stop', ...(counts === undefined ? {} : { reply_lang: counts }), ...(again ? { again: true } : {}) }
+  const r = await executeOp('open_items', args, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
   expect(r.ok, JSON.stringify(r)).toBe(true)
   return (r as { result: { decision?: string; reason?: string } }).result
+}
+
+const TRIGGER_TURN = '<walnut-message kind="trigger" from="Trigger: fence build live" note="fired 2026-12-01T15:52:00.420Z, 1 new item">The build is live.</walnut-message>'
+const ENGLISH_REPLY = 'The fence is up on all four sides and the gate closes properly now, so the deer stay out of the orchard this winter.'
+// Test data in his language, as escapes: "Orchard fence: replace the gate latch and check every post again".
+const ZH_TITLE = '\u679c\u56ed\u56f4\u680f\uff1a\u6362\u6389\u95e8\u95e9\u5e76\u91cd\u65b0\u68c0\u67e5\u6bcf\u4e00\u6839\u67f1\u5b50'
+
+/** A transcript of one turn: who started it, and the reply it ended on. */
+async function writeTurn(start: string, reply: string): Promise<void> {
+  const project = path.join(CLAUDE_HOME, 'projects', '-repo-garden')
+  await fs.mkdir(project, { recursive: true })
+  await fs.writeFile(path.join(project, `${SID}.jsonl`), [
+    { type: 'user', uuid: 'w1', parentUuid: null, timestamp: new Date().toISOString(), sessionId: SID, message: { role: 'user', content: start } },
+    { type: 'assistant', uuid: 'w2', parentUuid: 'w1', timestamp: new Date().toISOString(), sessionId: SID, message: { role: 'assistant', content: [{ type: 'text', text: reply }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n')
 }
 
 beforeAll(async () => {
@@ -107,6 +123,45 @@ describe('a reply mostly in another language than his, at the turn end', () => {
       expect(text, what).not.toContain(HIDDEN_FROM_CHAT_MARK)
       expect(text, what).not.toContain('Stop hook feedback')
     }
+  })
+
+  // 2026-12-01: a trigger started the turn; the session, held, wrote the same English reply again and
+  // the hook asked nothing more. Who started a turn is no input of the check; the rewrite is judged too.
+  it('a turn a trigger started: held, its rewrite still English is held once more, never a third time', async () => {
+    // The turn as the transcript has it (a trigger's line, then the English reply), read by the server.
+    await writeTurn(TRIGGER_TURN, ENGLISH_REPLY)
+    let first: { decision?: string; reason?: string } = {}
+    await vi.waitFor(async () => { first = await stop(); expect(first.decision).toBe('block') }, { timeout: 10_000, interval: 300 })
+    expect(first.reason).not.toContain('still not')
+    const second = await stop('0:120', true)
+    expect(second.decision).toBe('block')
+    expect(second.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(second.reason).toContain('still not in the language')
+    expect(await stop('0:120', true)).toEqual({})
+    // Another hook may hold the turn on: this check stays quiet till the next turn.
+    expect(await stop('0:120', true)).toEqual({})
+    expect(await stop('0:120', true)).toEqual({})
+    // The next turn starts over.
+    expect((await stop('0:120')).decision).toBe('block')
+    expect(await stop('60:20', true)).toEqual({})
+  })
+
+  it('a stop that follows another check\'s hold judges the reply; a stop that follows a hold asks no other check', async () => {
+    expect(await stop('60:20')).toEqual({})
+    const held = await stop('0:120', true)
+    expect(held.decision).toBe('block')
+    expect(held.reason).not.toContain('still not')
+    expect(await stop('60:20', true)).toEqual({})
+  })
+
+  // 2026-12-01: a CLI whose hook still counted tags sent 38 Chinese characters (a task title in a tag)
+  // beside 136 English words, and the reply passed.
+  it('a hook count that only just passes is read again from the transcript, by today\'s rules', async () => {
+    await writeTurn(TRIGGER_TURN, `<task-ref id="t1" label="${ZH_TITLE}"/> ${ENGLISH_REPLY}`)
+    await vi.waitFor(async () => { expect((await stop('20:40')).decision).toBe('block') }, { timeout: 10_000, interval: 300 })
+    // A reply that is his language with English terms stays.
+    await writeTurn(TRIGGER_TURN, `${ZH_TITLE}${ZH_TITLE} with some English terms like rebase and land and review here`)
+    await vi.waitFor(async () => { expect(await stop('20:40')).toEqual({}) }, { timeout: 10_000, interval: 300 })
   })
 
   // 2026-12-01: a CLI started before the hook counted calls with none; the server reads the turn's reply.

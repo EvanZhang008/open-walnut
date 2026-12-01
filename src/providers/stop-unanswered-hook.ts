@@ -7,8 +7,8 @@
  * The CLI runs Stop hooks when the model ends its turn; `{"decision":"block","reason":…}` on
  * stdout makes it continue with the reason as its next input, and `{}` lets the turn end. Its
  * input JSON carries `stop_hook_active: true` when this stop follows a continuation a Stop hook
- * asked for: then the hook says nothing, so a session is held at most once per turn and never
- * loops. Like the compaction hook it never fails: no server, or an older `walnut` without the
+ * asked for: then the hook asks only the reply-language check (`again`), which the server caps at
+ * two holds a turn, so a session never loops. Like the compaction hook it never fails: no server, or an older `walnut` without the
  * mode, prints nothing and exits 0.
  *
  * WALNUT_STOP_UNANSWERED=0 on the server turns it off.
@@ -217,22 +217,34 @@ t = l; gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, " ", t); gsub(/\\
 print h ":" w }`
 
 /**
- * Sets `$r` to `,"reply_lang":"<han>:<latin>"`, or to nothing when the hook input holds no final text
+ * Sets `$lg` to `,"reply_lang":"<han>:<latin>"`, or to nothing when the hook input holds no final text
  * or one over 400 KB. Kept apart from `$c`: a walnut that knows the last lines but not this field is
  * asked again with them (an older walnut refuses an unknown field).
  */
 export const REPLY_LANG_SCRIPT =
-  'r=; if [ ${#in} -le 400000 ]; then case "$in" in *\'"last_assistant_message"\'*) '
+  'lg=; if [ ${#in} -le 400000 ]; then case "$in" in *\'"last_assistant_message"\'*) '
   + 'rl=$(printf \'%s\' "$in" | tr \'\\n\' \' \' | sed -nE \'s/.*"last_assistant_message"[[:space:]]*:[[:space:]]*"(([^"\\\\]|\\\\.)*)".*/\\1/p\' '
   + `| LC_ALL=C awk '${REPLY_LANG_AWK}' 2>/dev/null); `
-  + 'case "$rl" in [0-9]*:[0-9]*) r=",\\"reply_lang\\":\\"$rl\\"";; esac; ;; esac; fi; '
+  + 'case "$rl" in [0-9]*:[0-9]*) lg=",\\"reply_lang\\":\\"$rl\\"";; esac; ;; esac; fi; '
 
 /**
  * The Stop hook's command; `tmpPaths` false (WALNUT_TMP_WRITE_NOTE=0 on the server) leaves the temp
  * paths out. `scan`: the transcript scan's window and time box (tests use small ones).
  */
+/** A reply this short asks nothing on a stop that follows a hold: STOP_MIN_WORDS of core/sessions/reply-language-stop.ts (a test holds them equal). */
+export const AGAIN_MIN_WORDS = 15
+
 export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?: number } = {}): string {
-  return 'in=$(cat); case "$in" in *\'"stop_hook_active":true\'*|*\'"stop_hook_active": true\'*) exit 0;; esac; '
+  // A stop that follows a hold asks only whether the reply is still in another language than his
+  // (`again`, core/sessions/reply-language-stop.ts; the server caps it), and nothing else, so no other
+  // check holds a turn twice. Only a server that knew the field holds it (ops/work.ts open_items).
+  // The final text's Chinese characters and Latin words, for the reply-language rewrite: counted once,
+  // before the branch (a second copy of the count outgrew the spawn template's argv string).
+  return 'in=$(cat); ' + REPLY_LANG_SCRIPT
+    + 'case "$in" in *\'"stop_hook_active":true\'*|*\'"stop_hook_active": true\'*) '
+    + `[ -n "$lg" ] && [ $(( \${rl%%:*} + \${rl#*:} )) -ge ${AGAIN_MIN_WORDS} ] || exit 0; `
+    + 'out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\",\\"again\\":true$lg}" 2>/dev/null); '
+    + 'case "$out" in *\'"decision"\'*) printf \'%s\\n\' "$out";; esac; exit 0;; esac; '
   // The Ask here thread ids the transcript was asked (a user line's `<walnut-ask thread=`) and
   // answered inside their tag (an assistant line's `<walnut-ask-answer thread=`), read here, on
   // the session's own host, from the CLI's own transcript (sessions/ask-unanswered.ts).
@@ -243,12 +255,10 @@ export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?
   // anything else (an error, the whole open-items read) leaves the turn alone.
   // The shape of the final text's last lines, for its thread card lines.
   + LAST_LINES_SCRIPT
-  // The final text's Chinese characters and Latin words, for the reply-language rewrite.
-  + REPLY_LANG_SCRIPT
-  + 'out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c$r}" 2>/dev/null); rc=$?; '
+  + 'out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c$lg}" 2>/dev/null); rc=$?; '
   // A walnut that knows the last lines but not the counts refuses the call naming the field: asked
   // again without the counts, with the rest (any other failure takes the step below, as before).
-  + 'if [ -n "$r" ]; then case "$rc:$out" in 0:*\'"decision"\'*|"0:{}") ;; *reply_lang*) out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c}" 2>/dev/null); rc=$?;; esac; fi; '
+  + 'if [ -n "$lg" ]; then case "$rc:$out" in 0:*\'"decision"\'*|"0:{}") ;; *reply_lang*) out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c}" 2>/dev/null); rc=$?;; esac; fi; '
   // Anything but an answer (a block, or the {} of a turn free to end) to a call that carried the
   // last lines: asked once more without them, with the lists. An older walnut that knows no
   // last_lines refuses the call, and no other failure of that field may cost the checks before it.

@@ -261,7 +261,7 @@ describe('the last lines never cost the hook its other checks', () => {
 
 describe('the Stop hook and its own stop', () => {
 
-  it('a stop the hook itself caused asks nothing', () => {
+  it('a stop the hook itself caused asks nothing of a short reply (a long one: only its language, reply-language-stop.test.ts)', () => {
     expect(stop(`The fence is up.\n${cardTagLine(FENCE)}`, { active: true })).toBeNull()
   })
 })

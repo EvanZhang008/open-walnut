@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../../setup/exec-guard.js'
-import { STOP_UNANSWERED_HOOK_COMMAND } from '../../../src/providers/stop-unanswered-hook.js'
+import { AGAIN_MIN_WORDS, STOP_UNANSWERED_HOOK_COMMAND } from '../../../src/providers/stop-unanswered-hook.js'
 import { STOP_MIN_WORDS, replyCountsOf, replyLanguageStopReason, replyMissesScript } from '../../../src/core/sessions/reply-language-stop.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat } from '../../../src/lib/hidden-from-chat.js'
 import { countReplyWords, turnFinalReply } from '../../../src/core/sessions/reply-language-count.js'
@@ -84,10 +84,22 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted(undefined, raw)).toBe('15:1')
   })
 
-  it('no final text, no count; a held turn asks nothing', () => {
+  it('no final text, no count', () => {
     expect(counted(undefined)).toBeUndefined()
-    const active = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: ENGLISH })
-    expect(counted(undefined, active)).toBeUndefined()
+  })
+
+  // 2026-12-01: two held sessions wrote the same English reply again, and a held turn asked nothing more.
+  it('a stop that follows a hold asks the language check alone, again; with no final text, nothing', () => {
+    const run = (input: Record<string, unknown>) => spawnSync('/bin/sh', ['-c', STOP_UNANSWERED_HOOK_COMMAND], {
+      input: JSON.stringify(input), encoding: 'utf8', env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: '/home/u' },
+    })
+    const held = run({ hook_event_name: 'Stop', stop_hook_active: true, transcript_path: '/nonexistent.jsonl', last_assistant_message: ENGLISH })
+    expect(held.status, held.stderr).toBe(0)
+    expect((JSON.parse(held.stdout.trim()) as { args: unknown }).args).toEqual({ hook: 'stop', again: true, reply_lang: '0:40' })
+    expect(run({ hook_event_name: 'Stop', stop_hook_active: true }).stdout).toBe('')
+    // A short reply asks nothing: the server's floor, in the hook.
+    expect(run({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: 'The fence is up.' }).stdout).toBe('')
+    expect(AGAIN_MIN_WORDS).toBe(STOP_MIN_WORDS)
   })
 })
 
@@ -172,10 +184,24 @@ describe('the judge', () => {
     expect(hiddenFromChat(`Stop hook feedback:\n${reason}`)).toBe(true)
     expect(hiddenFromChat(`A summary that quotes it: ${reason}`)).toBe(false)
     expect(reason).toContain('"Talk to the user in Chinese."')
+    // A translation, never "the same reply": held sessions wrote the same words again.
+    expect(reason).toContain('Translate it into that language')
+    const again = replyLanguageStopReason('Talk to the user in Chinese.', true)
+    expect(again.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(again).toContain('still not in the language')
   })
 })
 
 describe('open_items at the turn end', () => {
+  it('holds a stop that follows a hold only on a server that answered `again`', async () => {
+    await import('../../../src/ops/index.js')
+    const map = getOp('open_items')!.mapResult!
+    const reason = replyLanguageStopReason('Talk to the user in Chinese.', true)
+    expect(map({ body: { stop: { reason, again: true } }, args: { hook: 'stop', again: true } })).toMatchObject({ decision: 'block' })
+    // An older server ignores the field and runs every check: its hold is never printed.
+    expect(map({ body: { stop: { reason: 'Walnut: a request waits for your reply.' } }, args: { hook: 'stop', again: true } })).toEqual({})
+  })
+
   it('keeps the hidden note first, before a temp-path note, so the line still opens with the mark', async () => {
     await import('../../../src/ops/index.js')
     const map = getOp('open_items')!.mapResult!

@@ -637,6 +637,7 @@ defineOp({
     tmp_paths: z.string().max(8000).optional().describe('Set by the Stop hook: the temp-dir paths your final text names that exist on your host, | separated'),
     last_lines: z.string().max(8000).optional().describe('Set by the Stop hook: the shape of your final text\'s last lines, with its thread card lines whole'),
     reply_lang: z.string().max(40).optional().describe('Set by the Stop hook: your final text\'s Chinese characters and Latin words, as <han>:<latin>'),
+    again: z.boolean().optional().describe('Set by the Stop hook on a stop that follows a hold: only whether the reply is still in another language than the user\'s'),
     parts: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe(
       'Set by Walnut\'s compaction hook: your changed default instructions come in that many hooks of their own, so this one leaves them out'),
     part: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe(
@@ -653,7 +654,10 @@ defineOp({
     // The hook's stdout becomes context: `additionalContext` when something is
     // open, and `{}` (nothing injected, no error row) when nothing is.
     if (args.hook === 'stop') {
-      const stop = open.stop as { reason?: unknown } | null | undefined;
+      const stop = open.stop as { reason?: unknown; again?: unknown } | null | undefined;
+      // A stop that follows a hold: only this server's own answer to `again` holds it (an older server
+      // that ignores the field runs every check, and one of them could hold the turn without end).
+      if (args.again === true && stop?.again !== true) return {};
       // A draft in a temp dir the turn's text names goes first in the one reason (tmp-draft-path.ts).
       const own = process.env.WALNUT_TASK_DIR?.trim();
       const tmpNote = process.env.WALNUT_TMP_WRITE_NOTE === '0' ? null
