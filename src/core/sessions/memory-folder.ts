@@ -124,13 +124,14 @@ export async function writeOverflows(taskId: string | null | undefined, part: Pr
     }
   }
   const names = await fsp.readdir(dir).catch(() => [] as string[])
-  const written = new Set(overflows.map((o) => keyOf(walnutFileKey(o.file))))
+  const written = new Set(overflows.map((o) => keyOf(walnutFileKey(o.file))).filter(Boolean))
   for (const name of names) {
     const id = walnutFolderBlock(name)
     if (!id || keep.has(name) || promptBlock(id).part !== part) continue
     try {
       const st = await fsp.stat(path.join(dir, name))
-      const superseded = written.has(keyOf(walnutFileKey(name)))
+      const key = keyOf(walnutFileKey(name))
+      const superseded = key !== '' && written.has(key)
       if (Date.now() - st.mtimeMs < (superseded ? SUPERSEDED_FILE_GRACE_MS : WALNUT_FILE_KEEP_MS)) continue
       await fsp.rm(path.join(dir, name), { force: true })
     } catch { /* the next start tries again */ }
