@@ -191,14 +191,20 @@ export async function serverLog(m: Machine, match?: RegExp): Promise<LogLine[]> 
 /** What the shared checks need of a world: a request to a machine's server. */
 export type Api = Pick<World, 'api'>
 
-export async function status(w: Api, m: Machine): Promise<{ mayAct: boolean; state?: string } | null> {
+export async function status(w: Api, m: Machine): Promise<{ mayAct: boolean | null; state?: string; console?: string } | null> {
   const r = await w.api(m, 'GET', '/api/leader/status').catch(() => null)
   const j = r?.json as { machine?: string | null; permit?: { mayAct?: boolean; state?: string } } | null
   // The old machine's console (its host replica of the new leader, leader-switch-console.md) answers at its address
-  // with the leader's own status: that machine does not act.
-  if (j?.machine && j.machine !== m.id) return { mayAct: false, state: `console of ${j.machine}` }
+  // with the leader's own status: it says nothing of whether that machine acts (null; its own may-act log does,
+  // actsByItsLog).
+  if (j?.machine && j.machine !== m.id) return { mayAct: null, state: `console of ${j.machine}`, console: j.machine }
   const p = j?.permit
   return p ? { mayAct: !!p.mayAct, state: p.state } : null
+}
+
+/** Whether `m` acts now by its own may-act log (a span still open): what its address cannot say while a console answers there. */
+export async function actsByItsLog(m: Machine): Promise<boolean> {
+  return actingSpans(await ioAt(m.home).op('readMayAct', m.home)).some(([, end]) => !Number.isFinite(end))
 }
 
 export interface Seeded {

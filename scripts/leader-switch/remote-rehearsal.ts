@@ -20,7 +20,7 @@ import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
 import { instanceIdAt } from '../../src/core/device-store.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -602,7 +602,9 @@ async function oneLeader(x: Ctx, label: string, expected: Machine, ms = 150_000)
   const ok = await waitFor(`${expected.id} to act`, async () => (await status(w, expected))?.mayAct, ms).then(() => true).catch(() => false)
   const sa = await status(w, w.a)
   const sb = await status(w, w.b)
-  const leaders = [sa?.mayAct ? w.a.id : null, sb?.mayAct ? w.b.id : null].filter(Boolean)
+  // A machine whose address answers as a console: whether it acts, by its own may-act log.
+  const acts = async (m: Machine, s: Awaited<ReturnType<typeof status>>) => (s?.console ? actsByItsLog(m) : !!s?.mayAct)
+  const leaders = [await acts(w.a, sa) ? w.a.id : null, await acts(w.b, sb) ? w.b.id : null].filter(Boolean)
   c.add(`${label}: exactly one leader, ${expected.id}`, ok && leaders.length === 1 && leaders[0] === expected.id, `A ${JSON.stringify(sa)}, B ${JSON.stringify(sb)}`)
   await checkNoOverlap(c, label, w.a, w.b)
   return ok
@@ -1074,7 +1076,7 @@ async function trialFails(x: Ctx): Promise<void> {
   // is out of reach when its door closed with its server), then one round. Before the grant rule took a grant on its own
   // process's live record, the two could stay on two grants of that process for many minutes (review round 3, B2b step 4).
   // A boot that leads at once counts too (0 s): the failed machine's witness door is up when its console's host service
-  // serves it (old-machine-service.ts withMachineWitnessDoor), and the boot then takes a grant on its first round.
+  // serves it (replica-run.ts withMachineWitnessDoor), and the boot then takes a grant on its first round.
   const startedAt = Date.parse(r.state?.log.find((l) => l.step === 'start-source')?.at ?? '')
   const lines = (await mayAct(L.home)).filter((l) => l.t >= startedAt)
   const boot = lines.find((l) => l.event === 'boot')
