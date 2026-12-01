@@ -5037,6 +5037,44 @@ describe('a refused turn carries safeguardStop on its result', () => {
     }
   });
 
+  // 2026-12-01: Claude Code answered a session set to GPT-6.2 Sol on Opus 5.5 (its model fallback); the
+  // refusal must name Opus, the model whose reply was refused, not the model Walnut set.
+  it('the refusal names the model the turn ran on, not the one Walnut set', () => {
+    const session = useDaemon(new ClaudeCodeSession('task-refused-fb', 'proj', MOCK_CLI));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (session as any).claudeSessionId = 'sess-refused-fb';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (session as any)._model = 'gpt-6.2-sol';
+    const seen: BusEvent[] = [];
+    bus.subscribe('main-ai', (e: BusEvent) => { seen.push(e); });
+    try {
+      feed(session, {
+        type: 'assistant', parent_tool_use_id: null, uuid: 'u-fb-1', session_id: 'sess-refused-fb',
+        message: { id: 'm-fb-1', model: 'claude-opus-5-5', role: 'assistant', type: 'message', stop_reason: 'refusal', content: [] },
+      });
+      feed(session, refusedReply);
+      feed(session, result({ is_error: true, stop_reason: 'refusal', terminal_reason: 'api_error', result: refusalText }));
+      expect(resultOf(seen)[0]).toMatchObject({ isError: true, safeguardStop: { category: 'reasoning_extraction', model: 'claude-opus-5-5' } });
+    } finally {
+      bus.unsubscribe('main-ai');
+    }
+    // No reply of its own this turn: the model Walnut set.
+    const other = useDaemon(new ClaudeCodeSession('task-refused-fb2', 'proj', MOCK_CLI));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (other as any).claudeSessionId = 'sess-refused-fb2';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (other as any)._model = 'gpt-6.2-sol';
+    const got: BusEvent[] = [];
+    bus.subscribe('main-ai', (e: BusEvent) => { got.push(e); });
+    try {
+      feed(other, refusedReply);
+      feed(other, result({ is_error: true, stop_reason: 'refusal', terminal_reason: 'api_error', result: refusalText }));
+      expect(resultOf(got)[0]).toMatchObject({ safeguardStop: { model: 'gpt-6.2-sol' } });
+    } finally {
+      bus.unsubscribe('main-ai');
+    }
+  });
+
   it('a result line alone that says refusal counts; another error, or prose naming the safeguards, does not', () => {
     const session = useDaemon(new ClaudeCodeSession('task-refused-2', 'proj', MOCK_CLI));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

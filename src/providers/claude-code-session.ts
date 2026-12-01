@@ -1573,6 +1573,19 @@ export class ClaudeCodeSession {
   /** The model's safeguards refused this turn (sessions/safeguard-stop.ts): read from Claude Code's own
    *  error reply and result line, and stamped on the turn's session:result for the safeguard switch. */
   private _turnSafeguardStop: SafeguardStopFacts | null = null
+  /**
+   * The model of this turn's latest main-lane reply, as the CLI's own line names it. It can differ from
+   * `_model` (what Walnut set): Claude Code's model fallback answers on another model when the chosen one
+   * errors or refuses (2026-12-01: a session set to GPT-6.2 Sol ran on Opus 5.5 all day after a 400, and
+   * the safeguard switch "moved" it to Opus, the very model that refused). A refusal names this one.
+   */
+  private _turnAnsweredBy: string | null = null
+  /** The model a refusal names: the one this turn's replies ran on, else the one Walnut set. */
+  private refusingModel(): { model?: string } {
+    const model = this._turnAnsweredBy ?? this._model
+    return model ? { model } : {}
+  }
+
   /** The `safeguardStop` fact of a turn's session:result: only an error turn the safeguards ended. */
   private safeguardStopFields(isError: boolean | undefined): { safeguardStop?: SafeguardStopFacts } {
     return isError && this._turnSafeguardStop ? { safeguardStop: { ...this._turnSafeguardStop } } : {}
@@ -3293,6 +3306,7 @@ export class ClaudeCodeSession {
     this._sawApiTimeoutThisTurn = false
     this._turnLimitRejected = null
     this._turnSafeguardStop = null
+    this._turnAnsweredBy = null
     this.fullText = ''
     this._emittedAssistantText = false  // Fresh process — nothing streamed yet
     this._failedLocalCommandThisTurn = false
@@ -5014,6 +5028,7 @@ export class ClaudeCodeSession {
       this._sawApiTimeoutThisTurn = false
       this._turnLimitRejected = null
       this._turnSafeguardStop = null
+      this._turnAnsweredBy = null
       this._toolInputFilePaths = new Map()
       this._emittedStreamKeys = new Set()
       this._lastEmittedText = new Map()
@@ -8657,7 +8672,7 @@ export class ClaudeCodeSession {
           // cliError), never the model's answer (2026-11-06: "Prompt is too long" read as one).
           // A refusal by the model's safeguards is noted for the turn's result (safeguard switch).
           const refused = this._isReplayedByOffset() !== true ? safeguardStopOfCliLine(msg as Parameters<typeof safeguardStopOfCliLine>[0]) : null
-          if (refused) this._turnSafeguardStop = { ...refused, ...(this._model ? { model: this._model } : {}) }
+          if (refused) this._turnSafeguardStop = { ...refused, ...this.refusingModel() }
           const text = msg.message.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n').trim()
           if (text && firstSightingOfLine(this._seenCompactionLineUuids, msg.uuid)) {
             bus.emit(EventNames.SESSION_SYSTEM_EVENT, {
@@ -8670,6 +8685,10 @@ export class ClaudeCodeSession {
         }
         const msgId = msg.message?.id ?? ''
         const parentToolUseId = msg.parent_tool_use_id ?? undefined
+        // The model that answered (never Claude Code's own `<synthetic>` error line, handled above).
+        if (!parentToolUseId && typeof msg.message?.model === 'string' && msg.message.model && this._isReplayedByOffset() !== true) {
+          this._turnAnsweredBy = msg.message.model
+        }
         const subagentType = parentToolUseId ? (msg.subagent_type ?? undefined) : undefined
         const taskDescription = parentToolUseId ? (msg.task_description ?? undefined) : undefined
         // Dedup strategy: the `assistant` JSONL content array does NOT include
@@ -9182,7 +9201,7 @@ export class ClaudeCodeSession {
         // Any other result ends what an earlier line said: a turn the CLI started itself (a background
         // command's follow-up) passes no turn start of Walnut's that would reset it.
         if (safeguardStopOfResult(result as { is_error?: unknown; stop_reason?: unknown })) {
-          this._turnSafeguardStop ??= this._model ? { model: this._model } : {}
+          this._turnSafeguardStop ??= this.refusingModel()
         } else {
           this._turnSafeguardStop = null
         }

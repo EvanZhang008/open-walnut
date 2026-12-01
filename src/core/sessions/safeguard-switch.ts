@@ -425,7 +425,13 @@ export class SafeguardSwitch {
     const currentRow = menu.models.find((m) => m.id === menu.current) ?? null
     const currentFamily = (currentRow ? rowFamily(currentRow) : null)
       ?? modelFamilyOf(rec!.cliModel) ?? modelFamilyOf(rec!.model) ?? modelFamilyOf(streak.model)
-    const fromName = modelName(currentRow, streak.model ?? rec!.cliModel ?? rec!.model)
+    // The note names the model that refused: Claude Code's fallback can have answered on another
+    // family than the menu's current row (claude-code-session.ts refusingModel).
+    const refusedFamily = modelFamilyOf(streak.model)
+    const elsewhere = !!refusedFamily && refusedFamily !== (currentRow ? rowFamily(currentRow) : null)
+    const fromName = elsewhere
+      ? modelName(menu.models.find((m) => m.id !== 'default' && rowFamily(m) === refusedFamily), streak.model)
+      : modelName(currentRow, streak.model ?? rec!.cliModel ?? rec!.model)
     // A wide window stays wide: a 300K conversation moved to a 200K model only overflows. The window
     // is the one the session reported (resolveContextWindow), never one read off the model's name here.
     const window = resolveContextWindow({

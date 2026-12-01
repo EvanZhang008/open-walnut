@@ -101,9 +101,9 @@ const until = async (done: () => boolean, what: string) => {
 };
 const pause = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5)); };
 
-function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; sendFails?: boolean; menu?: ModelRow[] } = {}) {
-  let rec = { claudeSessionId: SID, taskId: 't-sg', process_status: 'idle', cliModel: 'opus' } as SessionRecord;
-  let current = 'opus';
+function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; sendFails?: boolean; menu?: ModelRow[]; current?: string } = {}) {
+  let rec = { claudeSessionId: SID, taskId: 't-sg', process_status: 'idle', cliModel: opts.current ?? 'opus' } as SessionRecord;
+  let current = opts.current ?? 'opus';
   const sends: Array<{ text: string; source: string; messageId?: string }> = [];
   const applied: string[] = [];
   const notes: Array<{ message: string; variant: string }> = [];
@@ -209,6 +209,17 @@ describe('the safeguard switch', () => {
     h.refused('global.anthropic.claude-fable-5-2'); h.refused('global.anthropic.claude-fable-5-2');
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['sonnet']);
+  });
+
+  // 2026-12-01: a session set to GPT-6.2 Sol ran on Opus 5.5 all day (Claude Code's model fallback after
+  // a 400); Opus refused it, and the switch "moved" it from GPT-6.2 Sol to Opus, the model that refused.
+  it('a refusal by the model the CLI fell back to: that family is tried and the note names it', async () => {
+    const h = harness({ current: 'gpt-6.2-sol', menu: [...MENU, { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', resolvedModel: 'gpt-6.2-sol' }] });
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.sends.length === 1, 'the resend');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
+    expect(h.sends[0]!.text).toContain('from Opus 5.5 to Fable');
+    expect(h.rec().safeguardSwitch?.switches?.at(-1)).toMatchObject({ from: 'Opus 5.5', to: 'Fable' });
   });
 
   it('a 1M session moves to a 1M row', async () => {
