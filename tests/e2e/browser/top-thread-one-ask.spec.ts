@@ -251,6 +251,8 @@ async function otherKinds(request: APIRequestContext): Promise<void> {
   letterId = (await call<{ id: string }>(request, 'post', '/api/v1/human-inbox', {
     subject: `Book the onsite travel ${STAMP}?`, type: 'action_required', markdown: 'The loop is on the 4th; flights are cheapest booked this week.',
     actions: [{ id: 'book', label: 'Book it' }, { id: 'wait', label: 'Wait a week' }], user_kind: 'user_own', user_kind_why: 'He spends his own money on travel',
+    // A decision of its own beside the task's own ask on his Needs you (same-ask-tree.ts ownShownAsk).
+    same_ask_reason: 'It asks about booking travel, not the quiz question',
   }, caller)).id
   await expect.poll(async () => {
     const file = await (await request.get(`/api/v1/tasks/${taskId}/threads`)).json() as { threads: Array<{ id: string; letter?: { id: string } }> }

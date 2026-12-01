@@ -127,7 +127,9 @@ describe('answers_ask for the team own code', () => {
       expect((await answer(id)).status).toBe(409);
     }
     // Other ask paths carry the full context too, rather than treating one safe part as approval.
-    await expect(refuseSameAsk(id, ask, 'letter', undefined, [ask], { more: 'Then send it to the customer.' })).resolves.toBeUndefined();
+    // (A letter from this task is refused before that: its own Needs you already asks it, same-ask-tree.ts ownShownAsk.)
+    await expect(refuseSameAsk(id, ask, 'report', undefined, [ask], { more: 'Then send it to the customer.' })).resolves.toBeUndefined();
+    await expect(refuseSameAsk(id, ask, 'letter', undefined, [ask], { more: 'Then send it to the customer.' })).rejects.toThrow('your own status already asks the user this');
   });
 
   it('refuses a draft-only summary whose full details include a send', async () => {

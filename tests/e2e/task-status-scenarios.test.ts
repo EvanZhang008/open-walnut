@@ -437,7 +437,8 @@ describe('every surface shows the same state after every step', () => {
     const put = (body: unknown) => fetch(`http://localhost:${port}/api/v1/tasks/${worker.id}/report`, {
       method: 'PUT', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': leadSid }, body: JSON.stringify(body),
     })
-    const badRes = await put({ state: 'needs', ask: 'Pick one', ask_kind: 'single', ask_options: ['Only'] })
+    // A choice with nothing to pick (one option is a valid single: one button, ask-choice-count.ts).
+    const badRes = await put({ state: 'needs', ask: 'Pick one', ask_kind: 'single', ask_options: [] })
     expect(badRes.status).toBe(400)
     expect((await stored())?.askForm).toEqual(form)
     // A Needs you its lead puts on the user names which of their kinds it is, or changes nothing.
