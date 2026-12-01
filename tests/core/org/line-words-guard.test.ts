@@ -8,10 +8,18 @@
  *  (a) every reason a line can come to is classified once: WRITTEN, TOLD (the session hears it) or
  *      QUIET (with why it may stay so), and a new reason fails here until it is;
  *  (b) every thread state x the facts that matter x every line state, each with NEW words, through
- *      the real cardLines + planThreadWrites with the switch on: the words end on the card, or a
- *      refusal of the turn end tells the session (cardLines' own, or the planner's TOLD outcome as
- *      writeCards hands it on), or the reason is QUIET;
+ *      the real cardLines and then the real store write, as writeCards makes it (applyThreadLines:
+ *      planThreadWrites, threads-store.ts writeOwnThreads, withStoreRefusals), with the switch on:
+ *      the words end on the card read back from disk, or a refusal of the turn end tells the session
+ *      (cardLines' own, or the TOLD outcome as writeCards hands it on), or the reason is QUIET. A
+ *      working or waiting line written on a card that held a result he had not read leaves all of
+ *      that result on the card (review r1: the words alone were checked, and a lost result passed);
+ *      an answered or done line is itself the newer result, written over it as before;
  *  (c) no path of the planner returns without an outcome: by the type, and every line given comes back.
+ * A new thread state is caught by the type check (STATES is a Record of the model's union), not by
+ * this test run; a new fact that matters must be added to FACTS by hand. writeCards' wiring (its
+ * lines through applyThreadLines with `said`, then unwrittenRefusals) is read from its source, and
+ * driven end to end by tests/e2e/thread-line-words.test.ts.
  */
 import { describe, it, expect, expectTypeOf, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -19,16 +27,20 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-words-guard'))
 
-import { emptyThreads, fileMessage, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import type { OwnThreadWrite, OwnWriteRefused } from '../../../src/core/org/threads-store.js'
-import { settledByWalnut } from '../../../src/core/org/thread-settle.js'
-import { lineWordsCurrentNow } from '../../../src/core/org/thread-words-over.js'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { readThreads } from '../../../src/core/org/threads-store.js'
+import { hasThreadNews } from '../../../src/core/org/thread-view.js'
+import { heldResult } from '../../../src/core/org/thread-words-over.js'
+import { earlierInline } from '../../../src/core/org/thread-one-matter.js'
+import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { refusal, refusalText, resetToldRefusals, tellRefusals, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
-import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, withStoreRefusals, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
+import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, type LineOutcome, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 afterEach(() => setLineWordsCurrent(false))
@@ -62,6 +74,8 @@ const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 9, min)).toISOString(
 const NODE = 'task:garden-1' as const
 const OLD = 'The balcony gets six hours of sun: basil and thyme go on the rail.'
 const NEW = 'Potting the basil now; the rail planter comes on Friday.'
+const HEAD = '**Earlier on this card:**'
+const R1 = 'Mint goes in the shaded corner pot.'
 const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 
 /** His question answered and summed up on the card, unread, in his sight. */
@@ -86,6 +100,9 @@ const STATES: Record<ThreadState, (f: ThreadsFile, id: string) => ThreadsFile> =
 /** The facts that matter; `endedAt`: the turn's end, before his newer message where there is one. */
 const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   'unread result': (f) => f,
+  // Left by a node's thread_update, a merge or a fold: a newer result over an older unread one (review r1, item 1).
+  'unread result with an earlier note': (f, id) => put(f, id, (t) => ({ ...t, reply: `${OLD}\n\n${HEAD} ${R1}` })),
+  'unread result under a line\'s words (marked)': (f, id) => put(f, id, (t) => ({ ...t, reply: `Watering now.\n\n${HEAD} ${OLD}\n\n${R1}`, wordsOver: { result: `${OLD}\n\n${R1}`, at: t.replyAt!, resultAt: at(1) } })),
   'read result': (f, id) => updateThread(f, id, { known: 'all' }, 'human', at(4)).file,
   acknowledged: (f, id) => ackKnown(put(f, id, (t) => ({ ...t, state: 'answered' })), id, at(4)).file,
   'own pending': (f, id) => put(f, id, (t) => { const { lineState: _l, ...rest } = t; return { ...rest, state: 'pending' } }),
@@ -97,24 +114,11 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
 }
 const ENDED = at(5)
 
-/**
- * The planned writes run the way threads-store.ts writeOwnThreads runs them, saying each it left out
- * (its loop, checked against the source below; the store itself: status-thread-line-store.test.ts).
- */
-function apply(file: ThreadsFile, writes: readonly OwnThreadWrite[]): { file: ThreadsFile; refused: OwnWriteRefused[] } {
-  const refused: OwnWriteRefused[] = []
-  for (const w of writes) {
-    let why: Pick<OwnWriteRefused, 'code' | 'text'> | null = null
-    let made = false
-    for (const p of [w.patch, w.fallback]) {
-      if (!p) continue
-      const settled = lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === w.id && settledByWalnut(t))
-      if ((p.state === 'needs' || p.reopen) && !settled) { why ??= { code: 'hands_to_user', text: 'reopen' }; continue }
-      try { file = updateThread(file, w.id, p, NODE, at(7), undefined, { line: true }).file; made = true; break } catch (err) { if (!(err instanceof ThreadError)) throw err; why = { code: err.code, text: err.message } }
-    }
-    if (!made && why) refused.push({ id: w.id, patch: w.patch, ...why })
-  }
-  return { file, refused }
+/** The node's threads as a file on disk, one node per case (no reader cache shared between cases). */
+async function seed(task: string, f: ThreadsFile): Promise<void> {
+  const dir = path.join(WALNUT_HOME, 'org', 'threads')
+  await fs.promises.mkdir(dir, { recursive: true })
+  await fs.promises.writeFile(path.join(dir, `${task}.json`), JSON.stringify({ ...f, taskId: task }))
 }
 const LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const
 
@@ -122,12 +126,16 @@ const LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const
 describe('(b) a line with new words is written, told, or quiet for a stated reason', () => {
   // What the matrix came to, so it is known to reach every kind of end (asserted after it).
   const seen = new Set<string>()
-  const cases = Object.entries(STATES).flatMap(([state, toState]) => Object.entries(FACTS).flatMap(([fact, toFact]) => LINE_STATES.map((line) => ({ state, fact, line, toState, toFact }))))
+  const cases = Object.entries(STATES).flatMap(([state, toState]) => Object.entries(FACTS).flatMap(([fact, toFact]) => LINE_STATES.map((line) => ({ state, fact, line, toState, toFact })))).map((c, n) => ({ ...c, task: `garden-guard-${n}` }))
 
-  it.each(cases)('$state, $fact, a $line line', ({ state, fact, toState, toFact, line }) => {
+  it.each(cases)('$state, $fact, a $line line', async ({ state, fact, toState, toFact, line, task }) => {
     setLineWordsCurrent(true)
     const b = base()
     const f = toFact(toState(b.f, b.id), b.id)
+    await seed(task, f)
+    const before = f.threads.find((x) => x.id === b.id)!
+    // All he had not read on it: the result a line's words went above, or the whole summary.
+    const unread = !before.closed && before.state === 'answered' && hasThreadNews(before) ? heldResult(before) ?? earlierInline(before.reply ?? '') : undefined
     const tag: CardTag = { thread: b.id, state: line, summary: NEW }
     const read = cardLines(f, [tag], { queued: new Set(), endedAt: ENDED })
     const refused = read.refused.find((r) => r.thread === b.id)
@@ -138,21 +146,25 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
       expect(read.unwritten.filter((u) => u.thread === b.id)).toEqual([])
       return
     }
-    const plan = planThreadWrites(f, lines, [], { ...(read.fields.thread_titles ? { titles: read.fields.thread_titles } : {}), ...(read.fields.threads_seen ? { seen: read.fields.threads_seen } : {}) })
+    // The real write of a reply's card lines, as writeCards makes it (reply-card.ts).
+    const said: { outcomes?: LineOutcome[] } = {}
+    await applyThreadLines(task, read.fields, undefined, 'reply card lines', undefined, undefined, said)
+    const outcomes = said.outcomes ?? []
     // (c) every line given comes back with its outcome.
-    expect(plan.outcomes.map((o) => o.id)).toEqual(lines.map((l) => l.id))
-    // The store's own write loop (threads-store.ts writeOwnThreads), and the outcomes after it (applyThreadLines).
-    const made = apply(f, plan.writes)
-    const outcomes = withStoreRefusals(plan.outcomes, made.refused)
+    expect(outcomes.map((o) => o.id)).toEqual(lines.map((l) => l.id))
     const o = outcomes[0]
     seen.add(o.why)
+    const t = (await readThreads(task)).threads.find((x) => x.id === b.id)!
     // A card Walnut closed itself opens again for a line with news: its words end on it.
     if (fact === 'closed by Walnut as settled' && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
     if (o.why === 'written') {
-      const t = made.file.threads.find((x) => x.id === b.id)!
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
+      // A progress line never takes off what he has not read.
+      if (unread && (line === 'working' || line === 'waiting')) expect(flat(t.reply), 'the unread result stays on the card').toContain(flat(unread))
       return
     }
+    // Nothing written: the card is as it was.
+    expect(t.reply).toBe(before.reply)
     if (TOLD.includes(o.why)) {
       expect(o.news).toBe(true)
       expect(unwrittenRefusals(outcomes).map((r) => [r.thread, r.why])).toEqual([[b.id, o.why]])
@@ -163,6 +175,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   // kept_result (a result too long to keep whole) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
   it('the matrix reaches every kind of end: written, told by the plan, told by cardLines, quiet', () => {
+    expect(seen.size, 'the matrix ran').toBeGreaterThan(0)
     expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'written']))
   })
 
@@ -196,16 +209,6 @@ describe('(c) the planner always says what became of a line', () => {
     const lines = card.slice(card.indexOf('export function cardLines('), card.indexOf('\n}\n', card.indexOf('export function cardLines(')))
     expect(lines).toMatch(/refused\.push\(refusal\.unwritten\(t\.id, 'waits_on_him'\)\)/)
     expect(card).toMatch(/'reply card lines applied'[^\n]*\bunwritten\b/)
-    // The store's loop says every write it leaves out, the skipped reopen or needs and the refused one alike.
-    const store = fs.readFileSync('src/core/org/threads-store.ts', 'utf8')
-    const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
-    expect(own).toMatch(/if \(handsToUser\(p\) && !reopensSettled\(file, w\.id, p\)\) \{ why \?\?= \{ code: 'hands_to_user'/)
-    expect(own).toMatch(/const reopensSettled = [^\n]*lineWordsCurrentNow\(\) && !!p\.reopen && p\.state !== 'needs' && file\.threads\.some\(\(t\) => t\.id === id && settledByWalnut\(t\)\)/)
-    expect(own).toMatch(/why = \{ code: err\.code, text: err\.message \}/)
-    expect(own).toMatch(/if \(!made && why\) refused\.push\(/)
-    // And applyThreadLines turns them into the lines' outcomes.
-    const lines2 = fs.readFileSync('src/core/sessions/status-threads.ts', 'utf8')
-    expect(lines2).toMatch(/outcomes = withStoreRefusals\(outcomes, stored\.refused\)/)
   })
 })
 
