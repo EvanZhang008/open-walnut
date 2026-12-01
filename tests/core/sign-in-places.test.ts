@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { findSignInPlace, sameSignInMachine, signInPlaceMessage, type SignInPlace } from '../../src/core/sign-in-places.js'
 import { isSignInAsk } from '../../src/core/sign-in-ask.js'
+import { thisMachine } from '../../src/core/own-machine.js'
 
 const src = (f: string) => fs.readFileSync(path.resolve(__dirname, '../../src', f), 'utf8')
 
@@ -69,7 +70,7 @@ describe('a sign-in ask meets the places by machine', () => {
     expect(msg).toContain('the card "Push waits on devbox" (thread th-1) on the Threads of node-a')
     expect(msg).toContain('already asks the user to sign devbox in')
     expect(msg).toContain('same_ask_reason')
-    expect(signInPlaceMessage(PLACES[2]!, '__local__', 'Not put on the user')).toContain('sign this Mac in')
+    expect(signInPlaceMessage(PLACES[2]!, '__local__', 'Not put on the user')).toContain(`sign ${thisMachine()} in`)
   })
 })
 

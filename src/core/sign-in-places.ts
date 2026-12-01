@@ -15,6 +15,7 @@
  */
 import type { Task } from './types.js';
 import type { AskOutlet } from './same-ask.js';
+import { hostWords } from './own-machine.js';
 
 export type SignInPlaceKind = 'letter' | 'status' | 'thread';
 
@@ -58,11 +59,11 @@ export function findSignInPlace(
   return hits.sort((a, b) => (a.at ?? '\uffff').localeCompare(b.at ?? '\uffff'))[0] ?? null;
 }
 
-const MACHINE_WORDS: Record<string, string> = { __local__: 'this Mac' };
-
 /** The refusal's words: which place asks it, and what to do instead. */
 export function signInPlaceMessage(p: SignInPlace, host: string | null, verb: string): string {
-  const machine = host ? MACHINE_WORDS[host] ?? host : p.host ? MACHINE_WORDS[p.host] ?? p.host : 'this machine';
+  // The server's own machine by its platform (own-machine.ts), another by its name.
+  const named = host ?? p.host;
+  const machine = named ? hostWords(named) : 'this machine';
   const title = p.title.replace(/\s+/g, ' ').slice(0, 100);
   const where = p.kind === 'letter' ? `the letter ${p.letterId} of "${title}"${p.taskId ? ` (task ${p.taskId})` : ''}`
     : p.kind === 'status' ? `"${title}" (task ${p.taskId}), on its Needs you`
