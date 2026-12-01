@@ -16,7 +16,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import {
   appendToTake, finishTake, hearRest, dropTake, noteLiveDraft, sameRepeat, decodeStart,
   _resetTakesForTest, _takeCountForTest, _tuneTakesForTest, _takeDirForTest,
-  MAX_TAKES, TAKE_IDLE_MS, type HearWav, type EngineId,
+  MAX_TAKES, TAKE_IDLE_MS, _takeDecoderForTest, type HearWav, type EngineId,
 } from '../../src/core/stt/take-ahead.js';
 import { decodeToPcm } from '../../src/core/stt/audio-convert.js';
 import { removeBlockRepeat } from '../../src/lib/audio-block-repeat.js';
@@ -198,7 +198,8 @@ describe('hearing ahead', () => {
     const pcm = speechPcm(150, 11);
     const clip = pcmToWav(pcm);
     await appendInParts(ID, clip, 10, hear);
-    await vi.waitFor(() => expect(heard.length).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
+    // Until the pieces cover more than the tail may hold: a stop sooner leaves the rest to the tail.
+    await vi.waitFor(() => expect(heard.reduce((sum, sec) => sum + sec, 0)).toBeGreaterThan(80), { timeout: 10_000 });
     const ahead = await finishTake(ID, clip, stopOpts());
     expect(ahead).not.toBeNull();
     expect(ahead!.pieces.length).toBe(heard.length);
@@ -450,4 +451,89 @@ describe.skipIf(!hasOpus)('a real WebM/Opus take', () => {
     expect(ahead!.aheadSec + ahead!.tailSec).toBeCloseTo(spoken, 3);
     expect(ahead!.tailSec).toBeGreaterThanOrEqual(5);
   }, 60_000);
+});
+
+describe.skipIf(!hasOpus)('the stop of a WebM take decodes only what arrived last', () => {
+  it('gets the whole clip from the decoder fed by the appends, exactly as decoding the file whole', async () => {
+    const { hear, heard } = stubHear();
+    const file = webmOpus(speechPcm(120, 22));
+    await appendInParts(ID, file.subarray(0, file.length - 4000), 8, hear, 'webm');
+    await vi.waitFor(() => expect(heard.length).toBeGreaterThanOrEqual(2), { timeout: 30_000 });
+    const ahead = await finishTake(ID, file, stopOpts(STUB, 'webm'));
+    expect(ahead).not.toBeNull();
+    expect(ahead!.stopDecode).toMatchObject({ streamed: true });
+    const whole = await decodeToPcm(file, 'webm');
+    expect(Buffer.from(ahead!.tail.buffer, ahead!.tail.byteOffset, ahead!.tail.byteLength)
+      .equals(Buffer.from(whole.buffer, whole.byteOffset + 2 * Math.round(ahead!.aheadSec * RATE), 2 * ahead!.tail.length))).toBe(true);
+  }, 60_000);
+
+  it('an ffmpeg killed mid-take hands the take back to its file: hearing ahead goes on, and the stop decodes it whole', async () => {
+    const { hear, heard } = stubHear();
+    const file = webmOpus(speechPcm(150, 23));
+    const half = file.length >> 1;
+    await appendInParts(ID, file.subarray(0, half), 4, hear, 'webm');
+    await vi.waitFor(() => expect(heard.length).toBeGreaterThanOrEqual(1), { timeout: 30_000 });
+    const decoder = _takeDecoderForTest(ID)!;
+    const pid = decoder.pid!;
+    expect(pid).toBeGreaterThan(1);
+    process.kill(pid, 'SIGKILL'); // its own ffmpeg, a child of this test
+    await decoder.ended();
+    const before = heard.length;
+    const step = Math.ceil((file.length - half) / 4);
+    for (let at = half; at < file.length; at += step) {
+      expect(await appendToTake(ID, at, file.subarray(at, Math.min(file.length, at + step)), opts(hear, 'webm'))).toMatchObject({ ok: true });
+    }
+    await vi.waitFor(() => expect(heard.length).toBeGreaterThan(before), { timeout: 30_000 });
+    const ahead = await finishTake(ID, file, stopOpts(STUB, 'webm'));
+    expect(ahead).not.toBeNull();
+    expect(ahead!.stopDecode).toMatchObject({ streamed: false });
+    expect(ahead!.aheadSec).toBeGreaterThan(75);
+    const spoken = (await decodeToPcm(file, 'webm')).length / RATE;
+    expect(ahead!.aheadSec + ahead!.tailSec).toBeCloseTo(spoken, 3);
+  }, 90_000);
+
+  /** A take with its decoder running, and that decoder. */
+  async function runningTake(id: string, hear: HearWav) {
+    const file = webmOpus(speechPcm(20, 24));
+    expect(await appendToTake(id, 0, file.subarray(0, 20_000), opts(hear, 'webm'))).toMatchObject({ ok: true });
+    const decoder = _takeDecoderForTest(id)!;
+    expect(decoder.pid).toBeGreaterThan(1);
+    return { file, decoder };
+  }
+  const gone = async (d: { ended(): Promise<unknown>; pid: number | undefined }) => { await d.ended(); expect(d.pid).toBeUndefined(); };
+
+  it('no ffmpeg is left when the take is dropped', async () => {
+    const { decoder } = await runningTake(ID, stubHear().hear);
+    expect(await dropTake(ID)).toBe(true);
+    await gone(decoder);
+  }, 30_000);
+
+  it('no ffmpeg is left when a newer take evicts it', async () => {
+    const { hear } = stubHear();
+    const { decoder } = await runningTake('take-evict-0000', hear);
+    for (let i = 1; i <= MAX_TAKES; i++) await appendToTake(`take-evict-000${i}`, 0, SMALL.subarray(0, 100), opts(hear));
+    await gone(decoder);
+  }, 30_000);
+
+  it('no ffmpeg is left when hearing ahead stops (a take past the limit)', async () => {
+    _tuneTakesForTest({ maxAheadSec: 5 });
+    const { hear } = stubHear();
+    const file = webmOpus(speechPcm(40, 25));
+    await appendToTake(ID, 0, file.subarray(0, 4000), opts(hear, 'webm'));
+    const decoder = _takeDecoderForTest(ID)!;
+    await appendToTake(ID, 4000, file.subarray(4000), opts(hear, 'webm'));
+    await gone(decoder);
+    expect(_takeDecoderForTest(ID)).toBeNull();
+  }, 30_000);
+
+  it('no ffmpeg is left when the stop hears the whole clip instead (the engine changed)', async () => {
+    const { hear, heard } = stubHear();
+    const file = webmOpus(speechPcm(90, 26));
+    await appendInParts(ID, file, 6, hear, 'webm');
+    await vi.waitFor(() => expect(heard.length).toBeGreaterThanOrEqual(1), { timeout: 30_000 });
+    const decoder = _takeDecoderForTest(ID)!;
+    expect(await finishTake(ID, file, stopOpts({ name: 'other' }, 'webm'))).toBeNull();
+    await gone(decoder);
+  }, 60_000);
+
 });

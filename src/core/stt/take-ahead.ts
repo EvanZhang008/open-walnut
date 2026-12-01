@@ -3,7 +3,7 @@
  *
  * The web recorder uploads its clip in parts while the user talks (POST
  * /api/stt/takes/:id/append). Once 25 s of it are not yet heard, the growing
- * file is decoded and its finished part cut at quiet spots into pieces of about
+ * file (decoded as it arrives, stream-decode.ts) is cut at quiet spots into pieces of about
  * 20 s (take-settle.ts), each heard by the normal engine path one at a time; a
  * piece with no sound in it is not heard at all (an engine fills silence with
  * words never said). The stop still sends the whole clip; when it starts with
@@ -23,10 +23,11 @@ import { TMP_DIR } from '../../constants.js';
 import type { BlockRepeatVerdict } from '../../lib/audio-block-repeat.js';
 import { getConfig } from '../config-manager.js';
 import type { Config } from '../types.js';
-import { decodeToPcm } from './audio-convert.js';
+import { decodeToPcm, convertTimeoutMs } from './audio-convert.js';
 import { transcribeAudio } from './index.js';
 import { hasSound } from './long-silence.js';
 import { settleCuts, SETTLE_MIN_SEC } from './take-settle.js';
+import { StreamDecoder, canStream } from './stream-decode.js';
 import { RecentIds, pcmSha256 } from './take-ledger.js';
 import { blockRepeatIn, heardOncePcm } from './wav-repair.js';
 import { pcmToWav, joinSegmentTexts, SAMPLE_RATE } from './wav-segment.js';
@@ -47,7 +48,7 @@ export const MAX_TAKES = 4;
 export const MAX_TAKE_BYTES = 200 * 1024 * 1024;
 
 const tuning = {
-  /** Past this much audio a take is no longer heard ahead: each round decodes the whole file. */
+  /** Past this much audio a take is no longer heard ahead. */
   maxAheadSec: 30 * 60,
   /** Sound enough to tell the recorder's repeat must show within this, or the take is heard whole. */
   maxUnknownRepeatSec: 5 * 60,
@@ -82,6 +83,10 @@ interface Take {
   /** The recorder's repeat, read once there was sound enough; every decode is heard with it. */
   repeat: Exclude<BlockRepeatVerdict, null> | undefined;
   decodedSize: number;
+  /** The file decoded as it arrives; null for a format ffmpeg cannot read growing, or once it failed. */
+  decoder: StreamDecoder | null;
+  /** Raw samples of the decoder's output the last round read: a round runs when there are more. */
+  decodedSamples: number;
   /** Bytes per spoken second, from the last decode: says when SETTLE_MIN_SEC are unsettled without decoding. */
   bytesPerSec: number | null;
   chain: Promise<unknown>;
@@ -129,6 +134,7 @@ function forget(t: Take, why: string): Promise<void> {
   done.mark(t.id);
   void clearSwitchRunning(holdName(t.id), t.hold);
   t.stopped ??= why;
+  endDecoder(t);
   return serial(t, () => rm(t.path, { force: true })).catch(() => {});
 }
 
@@ -136,8 +142,25 @@ function stopTake(t: Take, why: string): void {
   if (t.stopped) return;
   t.stopped = why;
   t.pieces = [];
+  endDecoder(t);
   log.stt.warn(`Take ${t.id}: hearing ahead stopped (${why}); the stop hears the whole clip`);
   void serial(t, () => rm(t.path, { force: true })).catch(() => {});
+}
+
+function endDecoder(t: Take): void {
+  t.decoder?.stop();
+  t.decoder = null;
+}
+
+/** The decoder, while it still works; one that failed is let go and the file is decoded whole from then on. */
+function liveDecoder(t: Take): StreamDecoder | null {
+  if (t.decoder?.failed) {
+    log.stt.warn(`Take ${t.id}: decoding as it arrives stopped (${t.decoder.failed}); the file is decoded whole`);
+    endDecoder(t);
+    // The file has not been decoded whole yet: the next round reads it, without waiting for more bytes.
+    t.decodedSize = 0;
+  }
+  return t.decoder;
 }
 
 export type AppendOutcome =
@@ -174,6 +197,7 @@ export async function appendToTake(
     if (bytes.length) {
       await appendFile(take.path, bytes, { mode: 0o600 });
       take.size += bytes.length;
+      take.decoder?.write(bytes);
     }
     take.touchedAt = Date.now();
     kick(take);
@@ -198,10 +222,14 @@ function newTake(id: string, opts: { format: string; language: string | undefine
     id, format: opts.format, language: opts.language, hear: opts.hear,
     path, size: 0, touchedAt: Date.now(),
     settled: 0, pieces: [], repeat: undefined, decodedSize: 0, bytesPerSec: null,
+    decoder: null, decodedSamples: 0,
     chain: prepareDir().then(() => rm(path, { force: true })),
     work: null, stopped: null, finishing: false,
     hold: markSwitchRunning(holdName(id), 'a dictation is being heard ahead'),
   };
+  // Each part it decodes may finish a piece, and a decoder that fails hands the take back to its file:
+  // the bytes alone no longer say when (it lags them).
+  if (canStream(opts.format)) t.decoder = new StreamDecoder(opts.format, () => kick(t));
   takes.set(id, t);
   if (!sweepTimer) {
     sweepTimer = setInterval(() => sweep(), 60_000);
@@ -235,9 +263,20 @@ function kick(t: Take): void {
     .finally(() => { t.work = null; });
 }
 
-/** Whether there are new bytes and, by the last decode's rate, SETTLE_MIN_SEC not yet heard. */
+/**
+ * Whether a round may cut pieces: new samples from the decoder, or (decoding the file whole) new bytes,
+ * and by then SETTLE_MIN_SEC not yet heard.
+ */
 function due(t: Take): boolean {
-  if (t.stopped || t.finishing || t.size <= t.decodedSize) return false;
+  if (t.stopped || t.finishing) return false;
+  const d = liveDecoder(t);
+  if (d) {
+    if (d.samples <= t.decodedSamples) return false;
+    if (t.repeat === undefined) return true;
+    const copies = t.repeat === 'none' ? 1 : t.repeat.factor;
+    return d.samples / copies - t.settled >= SETTLE_MIN_SEC * SAMPLE_RATE;
+  }
+  if (t.size <= t.decodedSize) return false;
   if (!t.bytesPerSec) return true;
   return t.size / t.bytesPerSec - t.settled / SAMPLE_RATE >= SETTLE_MIN_SEC;
 }
@@ -266,14 +305,23 @@ async function settle(t: Take): Promise<void> {
       stopTake(t, `longer than ${tuning.maxAheadSec / 60} minutes`);
       return;
     }
-    // Appends only add bytes, so the first `size` are a whole prefix whatever lands meanwhile.
-    const bytes = (await readFile(t.path)).subarray(0, size);
-    if (t.stopped || t.finishing) return;
     const last = t.pieces[t.pieces.length - 1];
+    // The samples from `fromRaw` on of what has arrived: from the decoder when it works, else the
+    // file's first `size` bytes (appends only add bytes, so those are a whole prefix).
+    const decodeFrom = async (fromRaw: number): Promise<Int16Array> => {
+      const decoder = liveDecoder(t);
+      if (decoder) {
+        const pcm = decoder.pcmFrom(fromRaw);
+        t.decodedSamples = Math.max(t.decodedSamples, Math.floor(fromRaw) + pcm.length);
+        return pcm;
+      }
+      return decodeToPcm((await readFile(t.path)).subarray(0, size), t.format, fromRaw);
+    };
     let start: ReturnType<typeof decodeStart>;
     let raw: Int16Array;
     if (t.repeat === undefined) {
-      raw = await decodeToPcm(bytes, t.format);
+      raw = await decodeFrom(0);
+      if (t.stopped || t.finishing) return;
       t.decodedSize = size;
       const verdict = blockRepeatIn(raw);
       if (verdict === null) {
@@ -287,7 +335,8 @@ async function settle(t: Take): Promise<void> {
     } else {
       // Only the part from the last piece on is read and repaired: a long take costs each round its new part.
       start = decodeStart(t.repeat, last ? last.from : t.settled);
-      raw = await decodeToPcm(bytes, t.format, start.raw);
+      raw = await decodeFrom(start.raw);
+      if (t.stopped || t.finishing) return;
       t.decodedSize = size;
     }
     const part = heardOncePcm(raw, start.repeat);
@@ -338,6 +387,8 @@ export interface HeardAhead {
   tail: Int16Array;
   aheadSec: number;
   tailSec: number;
+  /** How the stop got the whole clip's samples, and how long that took. */
+  stopDecode?: { streamed: boolean; ms: number };
 }
 
 const sameEngine = (a: EngineId | null | undefined, b: EngineId | null | undefined) =>
@@ -385,7 +436,13 @@ export async function finishTake(
     if (t.pieces.some((p) => p.engine && !sameEngine(p.engine, opts.engine))) return whole('the engine changed since the pieces were heard');
     const appended = (await readFile(t.path)).subarray(0, t.size);
     if (clip.length < appended.length || !clip.subarray(0, appended.length).equals(appended)) return whole('the clip does not start with the appended bytes');
-    const raw = await decodeToPcm(clip, opts.format);
+    const decodeStarted = Date.now();
+    const decoder = liveDecoder(t);
+    // The decoder has had every appended byte: only the clip's last bytes are left to decode.
+    const streamed = decoder ? await decoder.finish(clip.subarray(appended.length), convertTimeoutMs(clip.length)) : null;
+    if (decoder && !streamed) log.stt.warn(`Take ${id}: decoding as it arrived failed at the stop (${decoder.failed}); decoding the whole clip`);
+    const raw = streamed ?? await decodeToPcm(clip, opts.format);
+    const stopDecode = { streamed: !!streamed, ms: Date.now() - decodeStarted };
     const verdict = blockRepeatIn(raw) ?? 'none';
     if (!sameRepeat(verdict, t.repeat)) return whole('the whole clip repeats otherwise than the part heard ahead');
     const pcm = heardOncePcm(raw, t.repeat);
@@ -395,7 +452,7 @@ export async function finishTake(
     const tail = pcm.subarray(t.settled);
     return {
       pieces: t.pieces.map((p) => ({ text: p.text, engineMs: p.engineMs, ...(p.engine ? { engine: p.engine } : {}) })),
-      tail, aheadSec: t.settled / SAMPLE_RATE, tailSec: tail.length / SAMPLE_RATE,
+      tail, aheadSec: t.settled / SAMPLE_RATE, tailSec: tail.length / SAMPLE_RATE, stopDecode,
     };
   } finally {
     await forget(t, 'finished');
@@ -428,7 +485,7 @@ export async function hearRest(id: string, ahead: HeardAhead, hear: HearWav): Pr
   }
   const aheadEngineMs = ahead.pieces.reduce((sum, p) => sum + p.engineMs, 0);
   const durationMs = tail?.durationMs ?? 0;
-  log.stt.info(`Take ${id}: ${ahead.pieces.length} pieces (${ahead.aheadSec.toFixed(1)}s, ${aheadEngineMs}ms) heard while recording, ${ahead.tailSec.toFixed(1)}s tail heard at the stop in ${durationMs}ms${tail ? '' : ' (no sound in it, not heard)'}`);
+  log.stt.info(`Take ${id}: ${ahead.pieces.length} pieces (${ahead.aheadSec.toFixed(1)}s, ${aheadEngineMs}ms) heard while recording, ${ahead.tailSec.toFixed(1)}s tail heard at the stop in ${durationMs}ms${tail ? '' : ' (no sound in it, not heard)'}${ahead.stopDecode ? `; the clip decoded in ${ahead.stopDecode.ms}ms${ahead.stopDecode.streamed ? ' (as it arrived)' : ' (whole)'}` : ''}`);
   const named = tail?.engine ? { engine: tail.engine, ...(tail.model ? { model: tail.model } : {}) } : {};
   return {
     text: joinSegmentTexts([...ahead.pieces.map((p) => p.text), tail?.text ?? '']),
@@ -479,3 +536,8 @@ export function _takeDirForTest(): string {
   return takeDir();
 }
 
+
+/** Test hook: the decoder a take is fed to, while it works. */
+export function _takeDecoderForTest(id: string): StreamDecoder | null {
+  return takes.get(id)?.decoder ?? null;
+}

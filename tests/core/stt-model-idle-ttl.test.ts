@@ -33,6 +33,7 @@ const MODEL_SERVERS: Record<string, (src: string) => number[]> = {
 const NOT_MODEL_SERVERS: Record<string, string> = {
   'mic-record.ts': 'records the microphone for a dictation and ends with it',
   'setup-stream.ts': 'runs one setup step (an install or a download) and ends',
+  'stream-decode.ts': 'one ffmpeg per take decoding it as it arrives: ends at the stop, and with the take (dropped, idle 15 min, past 30 min)',
   'python-daemon.ts': 'the launcher engine-mlx.ts and ../tts/engine-qwen.ts start their daemons with: each passes its idle exit on the daemon\'s command line, checked above',
 }
 
