@@ -59,6 +59,7 @@ const GATES = new Set(['assertVoiceHere', 'voiceOffHere']);
 const EXEMPT: Record<string, { calls: number; why: string }> = {
   'src/core/stt/audio-convert.ts#probeFfmpeg': { calls: 1, why: 'ffmpeg -version: finds ffmpeg, converts nothing' },
   'src/core/stt/audio-convert.ts#decodeToWavFile': { calls: 1, why: 'converts audio a request brought (a clip, or a take heard ahead); ffmpeg loads no model and records nothing' },
+  'src/core/stt/stream-decode.ts#StreamDecoder': { calls: 1, why: 'the same ffmpeg conversion as decodeToWavFile, fed a take\'s appended bytes as they arrive; loads no model and records nothing' },
   'src/core/stt/detect.ts#whichBinary': { calls: 1, why: 'detection: which' },
   'src/core/stt/detect.ts#getVersion': { calls: 1, why: 'detection: <binary> --version, which loads no model' },
   'src/core/stt/detect.ts#detectUv': { calls: 1, why: 'detection: uv --version' },
