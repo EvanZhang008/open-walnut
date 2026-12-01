@@ -17,6 +17,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { homeColumns } from './draft-helpers';
 import { isQuickStart, openBtn, panel } from './agent-search-open-session-helpers';
+import { sessionHistoryWidth } from './session-history-width';
 
 export const SCREENSHOT_DIR = process.env.FOLLOWUP_SHOT_DIR ?? '/tmp/agent-search-followup';
 
@@ -169,18 +170,21 @@ export async function expectRowsSteppedAside(page: Page): Promise<void> {
  */
 export async function expectWindowStaysInItsBox(page: Page): Promise<void> {
   const history = followUpHistory(page);
-  const geometry = await history.evaluate((el) => ({
-    height: Math.round(el.getBoundingClientRect().height),
-    viewport: window.innerHeight,
-    overflowY: getComputedStyle(el).overflowY,
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
+  const geometry = {
+    ...await history.evaluate((el) => ({
+      height: Math.round(el.getBoundingClientRect().height),
+      viewport: window.innerHeight,
+      overflowY: getComputedStyle(el).overflowY,
+    })),
+    // The messages' own width: Mac WebKit's hidden keep-tiled line is left out (session-history-width.ts).
+    ...await history.evaluate(sessionHistoryWidth),
+  };
   expect(geometry.overflowY, JSON.stringify(geometry)).toMatch(/auto|scroll/);
   expect(geometry.height, `the window must stay short: ${JSON.stringify(geometry)}`)
     .toBeLessThanOrEqual(Math.round(geometry.viewport * 0.45));
   expect(geometry.scrollWidth, `the transcript must not scroll sideways: ${JSON.stringify(geometry)}`)
     .toBeLessThanOrEqual(geometry.clientWidth + 1);
+  expect(geometry.overflowX, `the transcript scrolls only up and down: ${JSON.stringify(geometry)}`).toBe('hidden');
 
   // The panel it lives in is unchanged: no horizontal scrollbar anywhere above it.
   const panelBox = await page.locator('.main-page-todo').evaluate((el) => ({

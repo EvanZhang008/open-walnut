@@ -13,6 +13,7 @@
  * shown, and pins `.session-history` to `overflow-x: hidden`.
  */
 import { expect, test, type Page } from '@playwright/test'
+import { sessionHistoryWidth } from './session-history-width'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -36,12 +37,10 @@ interface HistoryGeometry {
 }
 
 async function historyGeometry(page: Page): Promise<HistoryGeometry> {
-  return page.locator(`.session-panel[data-session-id="${SESSION_ID}"] .session-history`).evaluate((el) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollLeft: el.scrollLeft,
-    overflowX: getComputedStyle(el).overflowX,
-  }))
+  const history = page.locator(`.session-panel[data-session-id="${SESSION_ID}"] .session-history`)
+  // The messages' own width: Mac WebKit's hidden keep-tiled line is left out (session-history-width.ts).
+  const width = await history.evaluate(sessionHistoryWidth)
+  return { ...width, scrollLeft: await history.evaluate((el) => el.scrollLeft) }
 }
 
 test('the transcript has no sideways overflow and a horizontal swipe does not move it', async ({ page }) => {

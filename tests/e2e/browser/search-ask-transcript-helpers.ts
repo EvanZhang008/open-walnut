@@ -16,6 +16,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { REAL_PANEL, loadHome, seedColumns } from './draft-helpers';
 import { revealWalnutAdded } from './walnut-added-helpers';
 import { cssColorToRgba } from './css-color';
+import { sessionHistoryWidth } from './session-history-width';
 
 export const SCREENSHOT_DIR = process.env.SEARCH_ASK_SHOT_DIR ?? '/tmp/search-ask-transcript';
 export const SESSION_ID = 'pw-search-ask-session';
@@ -228,11 +229,8 @@ export async function expectRowOpensTask(page: Page, panel: Locator): Promise<vo
  * place.
  */
 export async function expectNoSidewaysScroll(panel: Locator): Promise<void> {
-  const geometry = await panel.locator('.session-history').evaluate((el) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    overflowX: getComputedStyle(el).overflowX,
-  }));
-  expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+  // The messages' own width: Mac WebKit's hidden keep-tiled line is left out (session-history-width.ts).
+  const geometry = await panel.locator('.session-history').evaluate(sessionHistoryWidth);
+  expect(geometry.scrollWidth, JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.clientWidth + 1);
   expect(geometry.overflowX).toBe('hidden');
 }
