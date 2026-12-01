@@ -204,6 +204,8 @@ export const OPS = {
   // ---- the product's readers of a machine's records ----
   readMayAct: async (home: string) => (await import('../../src/core/leader/switch/records.js')).readMayAct(home),
   readMarker: async (home: string) => (await import('../../src/core/leader/switch/records.js')).readMarker(home),
+  /** The Walnut id a data home holds (device-store.ts instanceIdAt), read on the machine the home is on. */
+  instanceIdAt: async (home: string) => (await import('../../src/core/device-store.js')).instanceIdAt(home),
   readSwitchState: async (home: string) => (await import('../../src/core/leader/switch/flow.js')).readSwitchState(home),
   readSwitchOutcome: async (home: string) => (await import('../../src/core/leader/switch/flow.js')).readSwitchOutcome(home),
   readTargetState: async (dir: string, id: string) => (await import('../../src/core/leader/switch/flow.js')).readTargetState(dir, id),

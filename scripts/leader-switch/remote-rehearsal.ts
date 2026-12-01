@@ -19,7 +19,6 @@ import type { MayActLine } from '../../src/core/leader/switch/records.js'
 import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow.js'
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
-import { instanceIdAt } from '../../src/core/device-store.js'
 import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
@@ -53,6 +52,8 @@ const write = (p: string, content: string) => ioAt(p).op('write', p, content)
 const mayAct = (home: string) => ioAt(home).op('readMayAct', home)
 const marker = (home: string) => ioAt(home).op('readMarker', home)
 const switchState = (home: string) => ioAt(home).op('readSwitchState', home)
+/** The Walnut id a home holds, read where the home is (B's home in rehearsal (b) is on the other machine). */
+const instanceIdAt = (home: string): Promise<string | null> => ioAt(home).op('instanceIdAt', home)
 const targetState = (dir: string, id: string) => ioAt(dir).op('readTargetState', dir, id)
 const snapshot = async (home: string): Promise<HomeSnapshot> => new Map(await ioAt(home).op('snapshotHome', home))
 const cliPidOf = (daemonDir: string, sid: string) => ioAt(daemonDir).op('cliPidOf', daemonDir, sid)
