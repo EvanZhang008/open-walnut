@@ -221,6 +221,29 @@ describe('a load that finishes after it was given up', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('is unloaded at that very moment, not at the next look: the leader and this machine never both run it (review round 4, S4)', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = slowLoad()
+      const seen: string[][] = []
+      const look = m.r.look()
+      await vi.advanceTimersByTimeAsync(BACKEND_STEP_MS + 1_000)
+      await look
+      m.s.finishLoad!()
+      // No look is asked for: only the late load's own end. Whatever happens next, it is already stopped.
+      for (let i = 0; i < 5; i += 1) { await Promise.resolve(); seen.push([...m.s.active]) }
+      await vi.advanceTimersByTimeAsync(0)
+      seen.push([...m.s.active])
+      expect(seen.at(-1)).toEqual([])
+      // Only the microtasks of the unload itself separate the load's end from it (a handful of turns, no timer).
+      expect(seen.findIndex((a) => a.length === 0)).toBeLessThanOrEqual(3)
+      // The next look loads what is wanted again, and the report says what runs.
+      await m.r.look()
+      expect(m.s.loads).toBe(2)
+      for (const [id, rep] of Object.entries(m.r.report() ?? {})) expect(m.s.active.includes(id)).toBe(rep.state === 'live')
+    } finally { vi.useRealTimers() }
+  })
+
   it('stopping the module after a late finish leaves nothing running', async () => {
     vi.useFakeTimers()
     try {

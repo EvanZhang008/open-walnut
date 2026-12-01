@@ -306,15 +306,17 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   }
 
   /**
-   * A load that was given up has ended. Stopped: unload at once. Otherwise the next look (forced, now) unloads it, as every
-   * apply begins with an unload, and loads again only what is still wanted.
+   * A load that was given up has ended: the plugins are running now, though the report says they do not (and the leader
+   * runs them too). Unload them at this moment, never at the next look. While an apply is in progress it unloads first
+   * by itself (its unload queues behind this load, its load after it), so nothing is done here then. What is wanted
+   * is loaded again by the next look.
    */
   function lateLoadEnded(): void {
-    if (stopped) { void withDeadline(deps.unload(), BACKEND_STEP_MS, () => { throw new Error('unload timed out') }).catch((err) => deps.log('warn', 'plugin backends: a late load could not be unloaded', { error: String(err) })); return }
-    deps.log('warn', 'plugin backends: a load given up has finished: unloading it', {})
     loaded = true
     lastKey = null
-    void look()
+    if (busy && !stopped) return
+    deps.log('warn', 'plugin backends: a load given up has finished: unloading it at once', {})
+    void unloadAll().then((ok) => { if (!ok && !stopped) deps.log('warn', 'plugin backends: a late load could not be unloaded', {}) })
   }
 
   /** What a plugin that signs in here runs with: the leader's settings only (none from an older leader: none). */
