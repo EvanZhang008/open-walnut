@@ -1,59 +1,30 @@
-/* Threads only (ThreadsOnlyView, experiment threads_modes): the session page is the task's threads,
-   the list on the left and the open thread on the right; narrow, they take turns. */
+/* Threads only (ThreadsOnlyView, experiment threads_modes): the session page is the task's Threads
+   view, one column filling the panel, the box under it (design 1, 2026-12-01). */
 .threads-only-view {
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px 12px 0;
-  overflow: hidden;
-}
-.threads-only-view.is-narrow { grid-template-columns: minmax(0, 1fr); }
-.threads-only-view.is-bar-only { flex: none; display: flex; padding: 6px 8px 0; }
-.threads-only-view { grid-template-rows: minmax(0, 1fr); }
-.threads-only-view > .org-threads-empty-row,
-.threads-only-view > .org-thread-error { grid-column: 1 / -1; align-self: start; }
-
-.threads-only-list {
-  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 12px;
+  /* The Threads view keeps its own gutter (.org-threads padding), as beside the chat. */
+  padding: 0;
 }
-.threads-only-list .org-threads-closed-toggle { margin-top: 8px; }
-
-.threads-only-open {
-  min-height: 0;
-  min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-bottom: 12px;
-}
-.threads-only-detail { margin: 0; padding: 0; list-style: none; }
-/* What he asked, above the card: in full, wrapped (standard.md, Text that does not fit). */
-.threads-only-asked { margin: 0 2px 10px; }
-.threads-only-asked-label { display: block; color: var(--fg-secondary); font-size: var(--font-size-xs); margin-bottom: 2px; }
+.threads-only-view.is-bar-only { flex: none; display: flex; padding: 6px 8px 0; overflow: visible; }
 
 .threads-only-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 
-/* A row a message just landed in: one small bounce and a short light (alone when motion is reduced). */
-.threads-only-row.is-landed { animation: threads-only-land 700ms ease-out; }
-.threads-only-detail.is-landed { animation: threads-only-glow 700ms ease-out; }
+/* A card a message just landed in: one small bounce and a short light (alone when motion is reduced). */
+.threads-only-view .org-thread.is-landed { animation: threads-only-land 700ms ease-out; }
 @keyframes threads-only-land {
-  0% { transform: scale(1); background: color-mix(in srgb, var(--accent) 22%, transparent); }
-  30% { transform: scale(1.03); }
-  100% { transform: scale(1); }
+  0% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); }
+  30% { transform: scale(1.01); }
+  100% { transform: scale(1); box-shadow: 0 0 0 10px transparent; }
 }
 @keyframes threads-only-glow {
-  0% { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  100% { background: transparent; }
+  0% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+  100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .threads-only-row.is-landed { animation: threads-only-glow 700ms ease-out; }
+  .threads-only-view .org-thread.is-landed { animation: threads-only-glow 700ms ease-out; }
 }
 
 /* The message just sent, a small bubble over the box until it flies into its thread. */
@@ -79,8 +50,8 @@
   animation: threads-only-bubble-in 180ms ease-out;
 }
 .threads-only-ghost-row {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm); /* shape: the ghost of a thread row flying into another, a row not a key */
+  padding: 8px 12px;
+  border-radius: var(--radius-lg); /* shape: the ghost of a thread card flying into another, a card not a key */
   background: color-mix(in srgb, var(--accent) 12%, var(--bg));
   font-weight: 500;
 }
@@ -92,10 +63,14 @@
 /* In the panel: the chat column is `display: contents` (its children are the panel's own rows), so
    the view is one more row that takes the room, under the see-through header; the chat's body is
    hidden until the ⋮ menu's Show chat. */
-.threads-only-view { padding-top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + 8px); }
-.session-panel-split.is-changed-open .threads-only-view { padding-top: 8px; }
+.threads-only-view {
+  padding-top: var(--sp-cover, var(--sp-header-h, 76px));
+  /* A card brought into view (a filed message, thread-focus.ts) stops clear of that header. */
+  scroll-padding-top: calc(var(--sp-cover, var(--sp-header-h, 76px)));
+}
+.session-panel-split.is-changed-open .threads-only-view { padding-top: 0; scroll-padding-top: 0; }
 /* A notice in flow under the header (a host that cannot be reached) already clears it. */
-.session-panel:has(> .session-error-banner, > .session-action-panel) .threads-only-view { padding-top: 8px; }
+.session-panel:has(> .session-error-banner, > .session-action-panel) .threads-only-view { padding-top: 0; scroll-padding-top: 0; }
 .session-panel-chat-col.is-threads-only:not(.is-only-chat) > .session-panel-body { display: none; }
 /* Show chat, wide: the column becomes a grid, the threads on the left and the chat's record on the right. */
 .session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow) {

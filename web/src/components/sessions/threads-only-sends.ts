@@ -2,7 +2,7 @@
  * Threads only (experiment threads_modes; ThreadsOnlyView): what the bottom box just sent, so the
  * view can fly each message into the thread Walnut filed it under (2026-11-30, the user: "when I
  * talk it creates a thread ... ideally with an animation, merged straight into another one"), and
- * which thread the view has open, so a short remark answers the decision card he is looking at.
+ * which thread a short remark answers: the one decision card waiting on him, when there is only one.
  * Pure but for the small store: the panel writes, the view reads.
  */
 import { useSyncExternalStore } from 'react';
@@ -43,7 +43,7 @@ export function useOnlySends(): readonly OnlySend[] {
   return useSyncExternalStore(subscribe, () => sends);
 }
 
-/** The thread the view shows on its right (or null): written by the view, read by the panel's send. */
+/** The one decision card waiting on him (or null): written by the view, read by the panel's send. */
 export function setOnlyOpenThread(sessionId: string, t: { id: string; needs: boolean } | null): void {
   open.set(sessionId, t);
 }
@@ -70,8 +70,8 @@ export function isShortRemark(text: string): boolean {
 }
 
 /**
- * Where the bottom box sends a message: a short remark while the open card waits on his decision
- * answers that card (the design's one exception); anything else is filed by subject, as the chat's
+ * Where the bottom box sends a message: a short remark while one card alone waits on his decision
+ * answers that card (the one exception); anything else is filed by subject, as the chat's
  * box files it. Returns the thread id to send it under, or null.
  */
 export function onlySendTarget(text: string, opened: { id: string; needs: boolean } | null): string | null {

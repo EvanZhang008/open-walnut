@@ -85,9 +85,8 @@ describe('one card for everything that waits on him', () => {
     const files = walk(WEB).map((p) => relative(ROOT, p).split('\\').join('/'))
     const drawsThread = files.filter((rel) => /<(ThreadItem|ThreadCard|PoppedThreadCard)\b/.test(read(rel)))
     // ThreadAskCard: a task's Needs you that is its thread's, in a list of asks (tests/web/thread-ask-surfaces-guard.test.ts).
-    // ThreadsOnlyView: Threads only's open thread, the same ThreadItem.
-    expect(drawsThread.sort()).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadAskCard.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx'])
-    for (const rel of ['web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx']) {
+    expect(drawsThread.sort()).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadAskCard.tsx', 'web/src/components/org/TopThread.tsx'])
+    for (const rel of ['web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx']) {
       expect(read(rel), rel).toMatch(/<ThreadItem\b/)
       expect(read(rel), `${rel}: only ThreadItem, never a card of its own`).not.toMatch(/<(ThreadCard|PoppedThreadCard)\b/)
     }

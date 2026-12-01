@@ -2,7 +2,7 @@
  * The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the
  * user: "off ... on hybrid ... thread only mode"): the web reads Threads only by the server's own
  * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only sends a
- * short remark to the open decision card and files the rest by subject (threads-only-sends.ts).
+ * short remark to the one decision card waiting on him and files the rest by subject (threads-only-sends.ts).
  */
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
@@ -39,7 +39,7 @@ describe('threads mode', () => {
 })
 
 describe('the bottom box of Threads only', () => {
-  it('a short remark answers the open card only while it waits on his decision', () => {
+  it('a short remark answers the one card only while it waits on his decision', () => {
     expect(isShortRemark('ok thanks')).toBe(true)
     expect(isShortRemark('好的，就这么办')).toBe(true)
     expect(isShortRemark('ok?')).toBe(false)

@@ -3,17 +3,18 @@
  * web/src/components/chat/PlusMenuChoiceRow.tsx, web/src/components/sessions/ThreadsOnlyView.tsx).
  * 2026-11-30, the user: "put it in the input box's plus ... off is normal, no threads, even if it has
  * them ... on hybrid ... thread only mode ... talk straight to the thread", and of the layout he
- * picked: "B 名单加打开的那条" (the list plus the open one).
+ * picked on 2026-12-01: "用方案 1：一列线程，底部聊天" (one column of threads, the chat box under it).
  *
  *   1. The + menu's This task group has a Threads row saying Off; its flyout offers Off, On and
  *      Threads only, the current one picked (accent name, no mark), and a pick keeps it open.
  *   2. On: the Threads chip and view come, as today.
- *   3. Threads only: the page is the task's threads (the list and the open one), no chat, no chip;
- *      the box says "Filed by subject"; a message sent there becomes a row of its own and opens.
- *   4. The task writes it up as a decision: the row gets its red dot, the open card shows the summary
- *      and its Follow up; a short "ok" in the bottom box answers that card.
+ *   3. Threads only: the page is the task's Threads view (OrgThreads), one column, no chat, no chip,
+ *      no second pane; the box says "Filed by subject"; a message sent there flies into the card of
+ *      its new thread, brought into view.
+ *   4. The task writes it up as a decision: the card reads Needs you with the summary; a short "ok"
+ *      in the bottom box answers that card, the one waiting on him.
  *   5. The ⋮ menu's Show chat opens the chat beside it, Hide chat closes it.
- *   6. Narrow: the list, then the open thread with a back key.
+ *   6. Narrow: the same one column of cards, nothing cut.
  *   7. Off: the chat comes back, the task stores off and Threads only cleared.
  */
 import fs from 'node:fs/promises'
@@ -33,6 +34,9 @@ let fixtureRoot = ''
 const litter: string[] = []
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+// One worker for the file: each worker's afterAll turns the experiment off, which on a second worker
+// pulled the + menu's Threads row out from under the test still running (2026-12-01).
+test.describe.configure({ mode: 'serial' })
 
 async function setModes(on: boolean): Promise<void> {
   const res = await fetch(`${API}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experimental: { threads_modes: on } }) })
@@ -154,25 +158,27 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(page.locator('.threads-only-bubble')).toHaveCount(1, { timeout: 5_000 })
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
-  const rowOf = (id: string) => view.locator(`[data-thread-row="${id}"]`)
-  await expect(rowOf(thread.id)).toBeVisible({ timeout: 15_000 })
-  await expect(rowOf(thread.id)).toHaveAttribute('aria-selected', 'true')
+  const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)
+  // The Threads view itself, one column: no list of rows beside an open card.
+  await expect(view.getByTestId('org-threads')).toBeVisible()
+  await expect(view.locator('[data-thread-row]')).toHaveCount(0)
+  await expect(cardOf(thread.id)).toBeVisible({ timeout: 15_000 })
   // Under the see-through header, never behind it.
-  const headBottom = (await panel.locator('.session-panel-header').first().boundingBox())?.y ?? 0
   const headBox = await panel.locator('.session-panel-header').first().boundingBox()
-  expect((await rowOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual(headBottom + (headBox?.height ?? 0) - 1)
+  expect((await cardOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1)
   await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
-  await expect(view.getByTestId('threads-only-detail')).toBeVisible()
 
-  // ── 4. The task writes it up as a decision: the dot, the summary; "ok" answers it ──
+  // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" answers it ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
     { title: 'Rental car', reply: 'Two cars with a child seat are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'He picks the car he pays for' },
     { 'x-walnut-caller-sid': sessionId })
-  await expect(rowOf(thread.id)).toContainText('Rental car', { timeout: 15_000 })
-  await expect(rowOf(thread.id).getByTestId('org-channel-dot')).toBeVisible()
-  const detail = view.getByTestId('threads-only-detail')
-  await expect(detail).toContainText('compact at 41 a day')
-  await expect(view.getByTestId('threads-only-asked')).toContainText('Book a rental car with a child seat')
+  const card = cardOf(thread.id)
+  await expect(card).toHaveAttribute('data-state', 'needs', { timeout: 15_000 })
+  await expect(card.getByTestId('org-thread-title')).toHaveText('Rental car')
+  await expect(card).toContainText('compact at 41 a day')
+  // Its card spans the column (one column, the panel's gutter).
+  const viewBox0 = (await view.boundingBox())!
+  expect((await card.boundingBox())!.width).toBeGreaterThan(viewBox0.width * 0.8)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-4-decision.png` })
   await composer.fill('ok')
   await composer.press('Enter')
@@ -196,18 +202,14 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(panel.locator('.session-panel-body')).toBeHidden()
   await closeSessionKebab(panel).catch(() => undefined)
 
-  // ── 6. Narrow: the list, then the open one with a back key ──
+  // ── 6. Narrow: the same one column of cards, nothing wider than the column ──
   await page.setViewportSize({ width: 480, height: 900 })
   await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
-  const back = view.locator('.threads-only-back')
-  if (await back.isVisible().catch(() => false)) await back.click()
-  await expect(view.getByTestId('threads-only-list')).toBeVisible()
-  await rowOf(thread.id).click()
-  await expect(view.getByTestId('threads-only-detail')).toBeVisible()
-  await expect(view.getByTestId('threads-only-list')).toHaveCount(0)
-  await page.screenshot({ path: `${SHOT_DIR}/${engine}-6-narrow-detail.png` })
-  await back.click()
-  await expect(view.getByTestId('threads-only-list')).toBeVisible()
+  await expect(cardOf(thread.id)).toBeVisible()
+  await expect(view.locator('[data-thread-row]')).toHaveCount(0)
+  const wide = await view.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+  expect(wide, 'no sideways scroll in the narrow column').toBe(false)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-6-narrow.png` })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // ── 7. Off: the chat is back, Threads only cleared ──
@@ -262,7 +264,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await expect.poll(async () => (await taskOf(leadId)).threads_only).toBe(true)
   const view = panel.getByTestId('threads-only-view')
   await expect(view).toBeVisible({ timeout: 15_000 })
-  await expect(view.locator(`[data-thread-row="${opened.thread.id}"]`)).toBeVisible({ timeout: 15_000 })
+  await expect(view.locator(`.org-thread[data-thread-id="${opened.thread.id}"]`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('org-top-threads')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')

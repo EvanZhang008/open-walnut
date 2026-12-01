@@ -2715,7 +2715,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const ownCommentPage = useCallback(() => (treeModeRef.current ? threadsForInsert.current.stack.api.currentKey : null), []);
   const handleComposerSend = useMemo(() => withComments(handleSend, ownCommentPage), [withComments, handleSend, ownCommentPage]);
   const handleInterruptSend = useMemo(() => withComments(handleInterruptSendRaw, ownCommentPage), [withComments, handleInterruptSendRaw, ownCommentPage]);
-  // Threads only: the box files by subject as the chat's does, but a short remark while the open card
+  // Threads only: the box files by subject as the chat's does, but a short remark while one card alone
   // waits on his decision answers that card (threads-only-sends.ts); the bubble flies either way.
   const noteOnly = useLeanCallback((message: string, threadId: string | null) => {
     const box = composerWrapRef.current?.getBoundingClientRect();

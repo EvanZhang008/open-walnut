@@ -151,7 +151,6 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/web/routes/org-threads-v1.ts': { role: 'count', why: 'shown_count, and each thread\'s `shown` (listed) and `counted` flags' },
   'web/src/components/org/OrgNodeDetail.tsx': { role: 'count', why: 'the node header\'s "N threads" pill' },
   'web/src/components/sessions/SessionPanel.tsx': { role: 'count', why: 'a Threads-on task\'s chip count' },
-  'web/src/components/sessions/ThreadsOnlyView.tsx': { role: 'list', why: 'Threads only\'s list: the rows for him, then the folded in progress, snoozed and closed ones (listedForHim); counts nothing' },
   'web/src/hooks/status-prediction.ts': { role: 'count', why: 'the row\'s predicted user_status.threads after a write' },
   'web/src/components/org/top-thread-model.ts': { role: 'count', why: 'the top of the chat steps through the counted threads, its N the header\'s' },
   'web/src/components/org/OrgThreads.tsx': { role: 'list', why: 'draws the list (classic) or the groups (brief_off); counts nothing' },

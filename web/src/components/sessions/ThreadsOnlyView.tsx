@@ -1,60 +1,64 @@
 /**
  * Threads only (experiment threads_modes, Task.threads_only; 2026-11-30, the user: "thread only
- * mode ... don't track the normal chat any more, talk straight to the thread ... the main page is a
- * thread, there is a main one, and its reply goes straight into that thread"). The session page is
- * the task's threads, in the layout he picked (design B, "B 名单加打开的那条": the list plus the
- * open one):
+ * mode ... don't track the normal chat any more, talk straight to the thread"). The session page is
+ * the task's Threads view itself, filling the column, with the panel's own box under it: the design
+ * he picked on 2026-12-01 ("用方案 1：一列线程，底部聊天", after "thread only 的话 ... 显示正常的
+ * thread，然后我只是在下面聊天 ... 它不就是 thread 吗？"). The same view and cards as On's Threads
+ * beside the chat (OrgThreads): its groups, its folds, every card's own actions. No second pane.
  *
- *   left    one row per thread, its name and a red dot only when it waits on him; below, the
- *           folded In progress, Snoozed and Closed groups, as the Threads view has them. A row
- *           keeps its place while he is here; the next visit orders them by state again
- *   right   the open thread ("the main one": the one he opened, at first the top one waiting on
- *           him) as the Threads view's own card (ThreadItem): state, title, the summary, the
- *           conversation, the decision, Acknowledge, Snooze, Watch, × and its Follow up box
- *   narrow  the list, then the open thread with a back key to the list
- *
- * The box under it (the panel's own) files each message by subject, as the chat's box does; a
- * message flies into the row of its thread, a new subject grows into a new row (threads-only-motion.ts).
- * The chat itself is the session's raw record: the ⋮ menu's Show chat opens it (SessionPanel).
+ * The box files each message by subject, as the chat's box does. Its words fly from the box into the
+ * card of the thread they were filed under (that card brought into view first, its fold opened); a
+ * new subject's words grow into the new card; a thread merged into another flies into that one
+ * (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
+ * opens it (SessionPanel).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
-import { forHimInList, listedForHim, orderedForHim, sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
-import type { OrgThread } from '@/api/org-threads';
+import { snoozedNow } from '@open-walnut/thread-view';
 import type { ImageAttachment } from '@/api/chat';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
-import { DisclosureButton } from '@/components/controls';
-import { EmptyState, LoadingState } from '@/components/common/EmptyState';
-import { OrgListRow } from '@/components/org/OrgListRow';
-import { useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
-import { waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
-import { ThreadItem } from '@/components/org/OrgThreads';
-import { ThreadsEmpty } from '@/components/org/OrgThreadsByState';
-import { Words } from '@/components/org/thread-card-text';
+import { OrgThreads } from '@/components/org/OrgThreads';
+import { askThreadFocus } from '@/components/org/thread-focus';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { dropOnlySend, filedUnder, setOnlyOpenThread, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
-import '@/styles/org-page.css';
 import '@/styles/threads-only.css';
 
-/** Below this width the list and the open thread take turns (the design's narrow column). 560, not 640: a
- *  leader's chat column on the Org page at 1440 px is about 610 wide, room for both (2026-11-30 proof). */
+/** Below this width the shown chat takes the column and this view is only its way back. */
 const NARROW_PX = 560;
 /** A bubble whose message no thread shows by then fades where it is. */
 const BUBBLE_GIVE_UP_MS = 20_000;
+/** How long a filed message waits for its card to be drawn and still (its fold opening, the scroll to it). */
+const CARD_WAIT_MS = 1_500;
 
-type Fold = 'hidden' | 'snoozed' | 'closed';
+/** A thread's own card, never its copy in Watching (drawn first). */
+const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
+  root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`) ?? null;
 
-/** His first words on the thread, shown above its card as what he asked: none on a thread the task
- *  opened (the card shows its post), nor while the title is still his words. */
-function askedMessage(t: OrgThread): OrgThread['messages'][number] | null {
-  const m = t.opener ? undefined : t.messages[0];
-  if (!m?.text.trim()) return null;
-  return m.text.replace(/\s+/g, ' ').trim() === t.title.replace(/\s+/g, ' ').trim() ? null : m;
+/** Frames before the first look: the scroll to the card (thread-focus.ts scrollCardToTop) lands on the third. */
+const SETTLE_FRAMES = 4;
+
+/** Calls `ready` with the thread's card once it is drawn, brought into view and still (two looks at the same place), or null. */
+function whenCardStill(root: HTMLElement, id: string, ready: (card: HTMLElement | null) => void): () => void {
+  const until = performance.now() + CARD_WAIT_MS;
+  let last = Number.NaN;
+  let frames = 0;
+  let frame = 0;
+  const step = () => {
+    frames += 1;
+    const card = cardOf(root, id);
+    const top = card?.getBoundingClientRect().top ?? Number.NaN;
+    if (card && frames > SETTLE_FRAMES && top === last) { ready(card); return; }
+    if (performance.now() > until) { ready(card); return; }
+    last = top;
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(frame);
 }
 
 export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowChat, onNarrow }: {
@@ -84,48 +88,16 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   useEffect(() => { onNarrow(narrow); }, [narrow, onNarrow]);
 
   const all = threads.threads;
-  // The rows of this visit, in the order they first showed: a row never jumps group under him.
-  const [order, setOrder] = useState<string[] | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [detail, setDetail] = useState(false);
-  const [folds, setFolds] = useState<ReadonlySet<Fold>>(new Set());
-  const { main, hidden, snoozed, closed, byId } = useMemo(() => {
-    const at = now;
-    const list = all ?? [];
-    const byId = new Map(list.map((t) => [t.id, t]));
-    const forHim = orderedForHim(forHimInList(listedForHim(list, at), at), { needsFirst: true });
-    const kept = new Set(order ?? []);
-    const main = [
-      ...forHim.filter((t) => !kept.has(t.id)),
-      ...(order ?? []).map((id) => byId.get(id)).filter((t): t is OrgThread => !!t && !t.closed),
-    ];
-    const inMain = new Set(main.map((t) => t.id));
-    return {
-      main, byId,
-      hidden: orderedForHim(list.filter((t) => !t.closed && !inMain.has(t.id) && !snoozedNow(t, at))),
-      snoozed: list.filter((t) => !t.closed && !inMain.has(t.id) && snoozedNow(t, at)),
-      closed: list.filter((t) => t.closed && !inMain.has(t.id)),
-    };
-  }, [all, now, order]);
-  // Keep this visit's order: the new ones on top, the rest where they were.
-  const mainIds = main.map((t) => t.id).join(' ');
+  // A short "ok" in the box answers a decision card only when it is the one card waiting on him:
+  // with two, nothing says which he means, so the box files it by subject (threads-only-sends.ts).
+  const needs = (all ?? []).filter((t) => !t.closed && t.state === 'needs' && !snoozedNow(t, now));
+  const lone = needs.length === 1 && !(chatShown && narrow) ? needs[0].id : null;
   useEffect(() => {
-    if (all === null) return;
-    const ids = mainIds ? mainIds.split(' ') : [];
-    if (!order || ids.join(' ') !== order.join(' ')) setOrder(ids);
-  }, [mainIds, all, order]);
-  // The open one: his pick, else the top one waiting on him, else the top row.
-  const open = (picked ? byId.get(picked) : undefined) ?? main.find((t) => t.state === 'needs') ?? main[0] ?? null;
-  // A short remark answers the open card only while he sees it (the narrow list, or the chat in
-  // its place, shows no card): written only then (threads-only-sends.ts onlySendTarget).
-  const cardShown = !!open && (!narrow || (detail && !chatShown));
-  useEffect(() => {
-    setOnlyOpenThread(sessionId, cardShown && open ? { id: open.id, needs: open.state === 'needs' } : null);
+    setOnlyOpenThread(sessionId, lone ? { id: lone, needs: true } : null);
     return () => setOnlyOpenThread(sessionId, null);
-  }, [sessionId, cardShown, open?.id, open?.state]);
-  const pick = (id: string) => { setPicked(id); setDetail(true); };
+  }, [sessionId, lone]);
 
-  // A sent message flies into its thread's row (or the open card, or the narrow column's back key).
+  // A sent message is a bubble over the box until Walnut files it.
   const sends = useOnlySends();
   const flying = useRef(new Map<number, HTMLDivElement>());
   useLayoutEffect(() => {
@@ -141,41 +113,45 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       }, BUBBLE_GIVE_UP_MS);
     }
   }, [sends, sessionId]);
-  // Filed: its thread joins this visit's rows (a new subject on top, opened), then the bubble flies
-  // once that row is drawn.
-  const landing = useRef(new Map<number, { threadId: string; fresh: boolean }>());
-  useLayoutEffect(() => {
-    if (!all) return;
-    for (const s of sends) {
-      if (s.sessionId !== sessionId || !flying.current.has(s.id) || landing.current.has(s.id)) continue;
-      const t = filedUnder(s, all);
-      if (!t) continue;
-      const fresh = !s.known.has(t.id);
-      landing.current.set(s.id, { threadId: t.id, fresh });
-      dropOnlySend(s.id);
-      if (!main.some((x) => x.id === t.id)) setOrder((was) => [t.id, ...(was ?? []).filter((x) => x !== t.id)]);
-      if (fresh) setPicked(t.id);
-    }
-  }, [all, sends, sessionId, main]);
+  // Filed: its card is brought into view (its fold opened, as a chat line's thread link does), then
+  // the bubble flies into it; a new subject's bubble grows into its new card.
+  const waits = useRef(new Set<() => void>());
   useLayoutEffect(() => {
     const root = rootRef.current;
-    for (const [id, land] of landing.current) {
-      const bubble = flying.current.get(id);
-      if (!bubble) { landing.current.delete(id); continue; }
-      const row = root?.querySelector(`[data-thread-row="${CSS.escape(land.threadId)}"]`) ?? null;
-      const card = root?.querySelector('.threads-only-detail') ?? null;
-      const back = root?.querySelector('.threads-only-back') ?? null;
-      const isOpen = open?.id === land.threadId;
-      const target = narrow && detail ? (isOpen ? card : back) : land.fresh ? row : isOpen ? (card ?? row) : row;
-      if (!target) continue;
-      landing.current.delete(id);
-      flying.current.delete(id);
-      void flyInto(bubble, target, land.fresh && target === row);
+    if (!all || !root) return;
+    for (const s of sends) {
+      if (s.sessionId !== sessionId || !flying.current.has(s.id)) continue;
+      const t = filedUnder(s, all);
+      if (!t) continue;
+      const bubble = flying.current.get(s.id)!;
+      const fresh = !s.known.has(t.id);
+      flying.current.delete(s.id);
+      dropOnlySend(s.id);
+      askThreadFocus(task.id, t.id);
+      const stop = whenCardStill(root, t.id, (card) => {
+        waits.current.delete(stop);
+        if (card) void flyInto(bubble, card, fresh);
+        else bubble.remove();
+      });
+      waits.current.add(stop);
     }
-  }, [all, sends, main, narrow, detail, open?.id]);
+  }, [all, sends, sessionId, task.id]);
 
-  // A thread merged into another (the target lists it in `was`): its old row flies into that one.
+  // A thread merged into another (the target lists it in `was`): a copy of its old card flies into that one.
   const rects = useRef(new Map<string, { rect: DOMRect; title: string }>());
+  const snapshot = useRef<() => void>(() => undefined);
+  snapshot.current = () => {
+    const root = rootRef.current;
+    if (!root || !all) return;
+    // Only the cards of open threads on screen: a closed one has nothing left to merge.
+    const ids = new Set(all.filter((t) => !t.closed).map((t) => t.id));
+    const titles = new Map(all.map((t) => [t.id, t.title]));
+    rects.current = new Map();
+    for (const el of root.querySelectorAll<HTMLElement>('.org-thread[data-thread-id]:not([data-copy])')) {
+      const id = el.dataset.threadId!;
+      if (ids.has(id) && !el.closest('[data-show="closed"]')) rects.current.set(id, { rect: el.getBoundingClientRect(), title: titles.get(id) ?? '' });
+    }
+  };
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !all) return;
@@ -183,53 +159,32 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
     for (const [id, was] of rects.current) {
       if (ids.has(id)) continue;
       const into = all.find((t) => t.was?.includes(id) && !t.closed);
-      const row = into && root.querySelector(`[data-thread-row="${CSS.escape(into.id)}"]`);
-      if (row) flyMerged(root, was.title, was.rect, row);
-      if (picked === id && into) setPicked(into.id);
+      const card = into && cardOf(root, into.id);
+      if (card) flyMerged(root, was.title, was.rect, card);
     }
-    // Only rows of open threads: a closed one shown in its fold has nothing left to merge.
-    rects.current = new Map();
-    for (const el of root.querySelectorAll<HTMLElement>('[data-thread-row]')) {
-      const id = el.dataset.threadRow!;
-      if (ids.has(id)) rects.current.set(id, { rect: el.getBoundingClientRect(), title: el.textContent ?? '' });
-    }
+    snapshot.current();
   }, [all]);
+  // Where the cards are now, after he scrolls or a fold opens (a click), so a merge starts from there.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let frame = 0;
+    const soon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => snapshot.current()); };
+    root.addEventListener('scroll', soon, { passive: true });
+    root.addEventListener('click', soon);
+    return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', soon); root.removeEventListener('click', soon); };
+    // The root is another element while the shown chat takes a narrow column (the bar alone).
+  }, [chatShown, narrow]);
   // Gone (another session, Threads only turned off): its bubbles go, and their sends with them, so
   // a view mounted again never flies the same message twice.
   useEffect(() => () => {
+    for (const stop of waits.current) stop();
+    waits.current.clear();
     for (const [id, b] of flying.current) { b.remove(); dropOnlySend(id); }
     flying.current.clear();
-    landing.current.clear();
   }, []);
 
-  const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
-  const toggle = (f: Fold) => setFolds((was) => { const n = new Set(was); if (n.has(f)) n.delete(f); else n.add(f); return n; });
-  const onListKey = (event: React.KeyboardEvent) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-thread-row]') ?? [])];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    const next = rows[event.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1)];
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-    setPicked(next.dataset.threadRow!);
-  };
-  // The Org list's own row (OrgListRow): its name and one red dot when it waits on him.
-  const row = (t: OrgThread) => (
-    <OrgListRow key={t.id} avatar={null} name={t.title} dot={t.state === 'needs' ? 'Waits on you' : null}
-      selected={open?.id === t.id} className="threads-only-row" title={t.title}
-      data-thread-row={t.id} data-testid="threads-only-row" onClick={() => pick(t.id)} />
-  );
-  // A line that would say nothing below is for him says so only while no approval waits there.
-  const waiting = useWaitingApprovals(all, tasks);
-  const waitingHidden = waitingOn(hidden, waiting);
-  const group = (f: Fold, list: readonly OrgThread[], label: string) => list.length > 0 && (
-    <>
-      <DisclosureButton expanded={folds.has(f)} className="org-threads-closed-toggle" data-testid={`threads-only-${f}`} onClick={() => toggle(f)}>{label}</DisclosureButton>
-      {folds.has(f) && list.map(row)}
-    </>
-  );
 
   if (chatShown && narrow) {
     return (
@@ -238,44 +193,9 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       </div>
     );
   }
-  const showList = !narrow || !detail || !open;
-  const showDetail = !narrow || (detail && !!open);
   return (
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-      {all === null && !threads.error && <LoadingState size="section" title="Loading threads…" />}
-      {threads.error && <p className="org-thread-error" data-testid="org-threads-error">{threads.error}</p>}
-      {all !== null && !main.length && !hidden.length && !snoozed.length && !closed.length && <ThreadsEmpty />}
-      {all !== null && (main.length > 0 || hidden.length > 0 || snoozed.length > 0 || closed.length > 0) && (<>
-        {showList && (
-          <div className="threads-only-list" role="listbox" aria-label="Threads" onKeyDown={onListKey} data-testid="threads-only-list">
-            {main.map(row)}
-            {group('hidden', hidden, `${hidden.length} in progress, ${waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}`)}
-            {group('snoozed', snoozed, `${snoozed.length} snoozed`)}
-            {group('closed', closed, `${closed.length} closed this week`)}
-          </div>
-        )}
-        {showDetail && (
-          <div className="threads-only-open">
-            {narrow && (
-              <button type="button" className="btn btn-ghost btn-sm threads-only-back" onClick={() => setDetail(false)}>{ICON_CHEVRON_LEFT}<span>Threads</span></button>
-            )}
-            {open ? (<>
-              {/* What he asked (the thread's description, never written over), or the task's own post
-                  for a thread it opened; the card's summary under it is the latest. */}
-              {askedMessage(open) && (
-                <div className="threads-only-asked" data-testid="threads-only-asked">
-                  <span className="threads-only-asked-label">Asked</span>
-                  <Words m={askedMessage(open)!} />
-                </div>
-              )}
-              <ul className="org-thread-list threads-only-detail" data-testid="threads-only-detail">
-                <ThreadItem t={open} all={all} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp} name={task.title} now={now}
-                  snoozed={snoozedNow(open, now)} owner={task} listed />
-              </ul>
-            </>) : <EmptyState size="section" title="Nothing waits on you" hint="Pick a thread on the left." testId="threads-only-none" />}
-          </div>
-        )}
-      </>)}
+      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} />
     </div>
   );
 }
