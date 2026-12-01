@@ -26,6 +26,20 @@ describe('speed totals', () => {
     }
   });
 
+  it('counts only turns measured whole: never a partial one, nor one whose message windows outlast the turn', () => {
+    const totals = { m: { outputTokens: 1, generationMs: 1_000, turns: 1, lastAt: 1 } };
+    // Real finals from 2026-12-01: a turn Walnut attached to mid-way, and one whose open window
+    // spanned 13 idle minutes (8,237 tokens over 788 s inside a 114 s turn).
+    expect(foldTurnSpeed(totals, { ...turn(5, 431, 16_927, 'm'), partial: true })).toBe(totals);
+    expect(foldTurnSpeed(totals, { ...turn(5, 8_237, 788_366, 'm'), durationMs: 114_456 })).toBe(totals);
+    expect(foldTurnSpeed(totals, { ...turn(5, 8_237, 788_366, 'm'), startedAt: 5 - 114_456 })).toBe(totals);
+    // A whole turn counts, its windows inside its time (a second of clock slack allowed).
+    expect(foldTurnSpeed(totals, { ...turn(5, 11_885, 89_951, 'm'), durationMs: 89_200 })!.m!.turns).toBe(2);
+    expect(foldTurnSpeed(totals, { ...turn(5, 2_824, 22_591, 'm'), durationMs: 53_000, partial: false })!.m!.turns).toBe(2);
+    // An older final that carries no turn time still counts as before.
+    expect(foldTurnSpeed(totals, turn(5, 100, 2_000, 'm'))!.m!.turns).toBe(2);
+  });
+
   it('never counts the same frozen final twice, nor an older turn a replay finishes again', () => {
     const totals = foldTurnSpeed(undefined, turn(20, 100, 1_000));
     expect(countedThrough(totals)).toBe(20);

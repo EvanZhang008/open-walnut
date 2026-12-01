@@ -20,11 +20,27 @@ export const MIN_RATE_WINDOW_MS = 500;
 /** Models kept per session; past it the one used longest ago is dropped. */
 export const MAX_SPEED_TOTAL_MODELS = 8;
 
-type TurnFacts = Pick<SessionTurnSpeed, 'final' | 'model' | 'outputTokens' | 'generationMs' | 'endedAt'>;
+type TurnFacts = Pick<SessionTurnSpeed, 'final' | 'model' | 'outputTokens' | 'generationMs' | 'endedAt'>
+  & Partial<Pick<SessionTurnSpeed, 'partial' | 'durationMs' | 'startedAt'>>;
 
-/** A turn the readout gives a rate: final, on a named model, counted tokens over half a second or more. */
+/** Clock slack between the CLI's turn time and Walnut's message windows. */
+const WALL_SLACK_MS = 1_000;
+
+/**
+ * A turn the average counts: final, on a named model, counted tokens over half a second or
+ * more, and measured whole. A partial turn (Walnut attached mid-turn, or missed a message's
+ * start or end) has tokens or windows it never saw, and a turn whose summed message windows
+ * outlast the turn itself held a window open across idle time. Checked against the model
+ * proxy's own timings on 2026-12-01 (316 turns): such turns read 10 or 10,000 tok/s, while a
+ * whole one matched the proxy's first-byte-to-end rate within 1%.
+ */
 export function countsTowardAverage(speed: TurnFacts): boolean {
-  return speed.final && !!speed.model && speed.outputTokens > 0 && speed.generationMs >= MIN_RATE_WINDOW_MS;
+  if (!speed.final || !speed.model || !(speed.outputTokens > 0) || !(speed.generationMs >= MIN_RATE_WINDOW_MS)) return false;
+  if (speed.partial) return false;
+  const wall = typeof speed.durationMs === 'number' && speed.durationMs > 0 ? speed.durationMs
+    : typeof speed.startedAt === 'number' && typeof speed.endedAt === 'number' ? speed.endedAt - speed.startedAt
+      : undefined;
+  return wall === undefined || speed.generationMs <= wall + WALL_SLACK_MS;
 }
 
 /** The latest turn end the totals counted (0: none). */
