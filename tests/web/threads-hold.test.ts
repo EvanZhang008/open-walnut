@@ -43,7 +43,9 @@ describe('the held order of a Threads list', () => {
 
   it('the boxes that scroll a Threads list leave Chromium\'s own anchoring off (one keeper in both engines)', () => {
     const css = fs.readFileSync(`${process.cwd()}/web/src/styles/org-threads.css`, 'utf8')
-    expect(css).toContain('.org-rail-body:has(> .org-threads), .session-threads-body:has(> .org-threads) { overflow-anchor: none; }')
+    // Every box that holds an OrgThreads and scrolls: the Org rail, the pane beside a chat, Threads only.
+    const rule = css.match(/([^{}]*)\{ overflow-anchor: none; \}/)?.[1] ?? ''
+    for (const box of ['.org-rail-body', '.session-threads-body', '.threads-only-view']) expect(rule, box).toContain(`${box}:has(> .org-threads)`)
   })
 })
 
