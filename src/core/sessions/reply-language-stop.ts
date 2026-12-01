@@ -60,20 +60,44 @@ export function replyLanguageStopReason(rule: string): string {
     + 'stay as they are, with your own words around them in the user\'s language. Write no word about this note or the setting.'
 }
 
-/** The Stop hook's reason for `callerSid`'s reply with these counts, or null to let the turn end. */
+/** How long the server reads a turn's reply for a Stop call without counts: the hook has five seconds for every check. */
+export const TRANSCRIPT_READ_MS = 2_500
+
+/**
+ * The counts of the reply `sid`'s turn ended on, read from its transcript, for a Stop call that
+ * brought none (a CLI started before the hook counted, reply-language-count.ts); null when the read
+ * is slow or fails, or the turn did not end on a text reply.
+ */
+async function countsFromTranscript(sid: string): Promise<ReplyCounts | null> {
+  const { buildSessionTranscript } = await import('../session-projection.js')
+  const { countReplyWords, turnFinalReply } = await import('./reply-language-count.js')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const read = buildSessionTranscript(sid).catch(() => null)
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), TRANSCRIPT_READ_MS); timer.unref?.() })
+  const t = await Promise.race([read, late]).finally(() => clearTimeout(timer))
+  const reply = turnFinalReply(t?.messages)
+  return reply ? countReplyWords(reply) : null
+}
+
+/**
+ * The Stop hook's reason for `callerSid`'s reply with these counts, or null to let the turn end.
+ * `raw` absent: the counts are read from the transcript (an older hook).
+ */
 export async function replyLanguageAtStop(callerSid: string | undefined, raw: unknown): Promise<{ reason: string } | null> {
-  const counts = replyCountsOf(raw)
   const sid = (callerSid ?? '').trim()
-  if (!counts || !sid || process.env.WALNUT_REPLY_LANGUAGE_GATE === '0') return null
+  if (!sid || process.env.WALNUT_REPLY_LANGUAGE_GATE === '0') return null
   try {
     const { readReplyLanguageGate } = await import('../reply-language-gate-setting.js')
     const gate = await readReplyLanguageGate()
-    if (!gate.rule || !replyMissesScript(counts, gate.script)) return null
+    if (!gate.rule || !gate.script) return null
     const { resolveCaller } = await import('./session-send-core.js')
     const caller = await resolveCaller(sid).catch(() => null)
     if (caller?.kind !== 'session') return null
+    const counts = raw === undefined ? await countsFromTranscript(sid) : replyCountsOf(raw)
+    if (!counts || !replyMissesScript(counts, gate.script)) return null
     log.session.info('reply language: turn sent back to be written again', {
       sessionId: sid, taskId: caller.record.taskId ?? null, han: counts.han, latin: counts.latin, script: gate.script,
+      ...(raw === undefined ? { read: 'transcript' } : {}),
     })
     return { reason: replyLanguageStopReason(gate.rule) }
   } catch (err) {

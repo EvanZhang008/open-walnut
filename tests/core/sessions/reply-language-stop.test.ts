@@ -17,6 +17,7 @@ import { guardedPath } from '../../setup/exec-guard.js'
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../../src/providers/stop-unanswered-hook.js'
 import { STOP_MIN_WORDS, replyCountsOf, replyLanguageStopReason, replyMissesScript } from '../../../src/core/sessions/reply-language-stop.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat } from '../../../src/lib/hidden-from-chat.js'
+import { countReplyWords, turnFinalReply } from '../../../src/core/sessions/reply-language-count.js'
 import { getOp } from '../../../src/ops/registry.js'
 
 // Test data in another script, as escapes: "This was fixed and is live, please take a look."
@@ -87,6 +88,34 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted(undefined)).toBeUndefined()
     const active = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: ENGLISH })
     expect(counted(undefined, active)).toBeUndefined()
+  })
+})
+
+// The server counts a reply an older hook brought no counts for (reply-language-count.ts): the same
+// rules as the hook's awk, on one table, so the two never drift apart.
+describe('the server\'s count is the hook\'s', () => {
+  const TABLE = [
+    ENGLISH,
+    `${ZH}\n\n\`walnut-dev land\` ran on clouddev.\n\n\`\`\`bash\ngit rebase refs/trunk/main\n\`\`\`\n`,
+    'see /home/u/a.md https://x.io/a/b src/core/x.ts README.md\n<walnut-card thread="th-0a1b2c3d" state="answered" summary="Done"/>\nok then',
+    '<task-ref id="5f136256" label="\u5ba1\u6279\uff1a\u811a\u672c\u91cc\u4e00\u884c"/> The gate check is fixed and your approval still counts.',
+    'He wrote \u201c\u5df2\u7ecf\u4fee\u597d\u201d and \u300c\u5ba1\u6279\u300d and "done here" today.',
+    'The PR and CR and API are ready for QA review.',
+    `${ZH} ok and some English words here`,
+  ]
+  it('counts each case of the table as the awk does', () => {
+    for (const text of TABLE) {
+      const c = countReplyWords(text)
+      expect(`${c.han}:${c.latin}`, text).toBe(counted(text))
+    }
+  })
+
+  it('reads only the reply a turn ended on, never an earlier turn\'s or a tool step', () => {
+    expect(turnFinalReply([{ role: 'user', text: 'Go.' }, { role: 'assistant', text: 'Done here.' }])).toBe('Done here.')
+    expect(turnFinalReply([{ role: 'assistant', text: 'Earlier words.' }, { role: 'user', text: 'Go.' }])).toBeNull()
+    expect(turnFinalReply([{ role: 'assistant', text: 'Checking.' }, { role: 'assistant', text: 'Bash', kind: 'tool' }])).toBeNull()
+    expect(turnFinalReply([{ role: 'assistant', text: 'Hmm.', kind: 'thinking' }])).toBeNull()
+    expect(turnFinalReply(undefined)).toBeNull()
   })
 })
 

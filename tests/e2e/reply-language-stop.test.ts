@@ -38,9 +38,9 @@ async function setConfig(body: Record<string, unknown>): Promise<void> {
   expect(put.status).toBe(200)
 }
 
-/** The Stop hook's call with these counts. */
-async function stop(counts: string): Promise<{ decision?: string; reason?: string }> {
-  const r = await executeOp('open_items', { hook: 'stop', reply_lang: counts }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+/** The Stop hook's call with these counts (none: an older hook's call). */
+async function stop(counts?: string): Promise<{ decision?: string; reason?: string }> {
+  const r = await executeOp('open_items', { hook: 'stop', ...(counts === undefined ? {} : { reply_lang: counts }) }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
   expect(r.ok, JSON.stringify(r)).toBe(true)
   return (r as { result: { decision?: string; reason?: string } }).result
 }
@@ -107,5 +107,21 @@ describe('a reply mostly in another language than his, at the turn end', () => {
       expect(text, what).not.toContain(HIDDEN_FROM_CHAT_MARK)
       expect(text, what).not.toContain('Stop hook feedback')
     }
+  })
+
+  // 2026-12-01: a CLI started before the hook counted calls with none; the server reads the turn's reply.
+  it('an older hook\'s call without counts: the reply the turn ended on is read from the transcript', async () => {
+    const project = path.join(CLAUDE_HOME, 'projects', '-repo-garden')
+    await fs.mkdir(project, { recursive: true })
+    const write = (final: { role: string; text: string; tool?: boolean }) => fs.writeFile(path.join(project, `${SID}.jsonl`), [
+      { type: 'user', uuid: 'v1', parentUuid: null, timestamp: '2026-12-01T10:00:00.000Z', sessionId: SID, message: { role: 'user', content: 'How is the orchard?' } },
+      { type: 'assistant', uuid: 'v2', parentUuid: 'v1', timestamp: '2026-12-01T10:00:01.000Z', sessionId: SID,
+        message: { role: 'assistant', content: final.tool ? [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }] : [{ type: 'text', text: final.text }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    await write({ role: 'assistant', text: 'The fence is up on all four sides and the gate closes properly now, so the deer stay out of the orchard.' })
+    await vi.waitFor(async () => { expect((await stop()).decision).toBe('block') }, { timeout: 10_000, interval: 300 })
+    // A turn that ended on a tool step has no reply to judge.
+    await write({ role: 'assistant', text: '', tool: true })
+    await vi.waitFor(async () => { expect(await stop()).toEqual({}) }, { timeout: 10_000, interval: 300 })
   })
 })
