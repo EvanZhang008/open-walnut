@@ -90,12 +90,8 @@ struct SyncChoiceSection: View {
 
     var body: some View {
         Section {
-            Picker("Sync", selection: $local) {
-                Text("Local").tag(true)
-                Text(service).tag(false)
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("tasks.create.syncChoice")
+            WalnutSegmentedPicker("Sync", selection: $local, items: [(true, "Local"), (false, service)],
+                                  identifier: "tasks.create.syncChoice")
         } header: {
             Text("Sync")
         } footer: {

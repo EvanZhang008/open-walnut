@@ -498,13 +498,9 @@ struct OrgNodeViewPicker: View, Equatable {
             .accessibilityLabel("View: \(label(tab))")
             .accessibilityIdentifier("org.node.tabs")
         } else {
-            Picker("View", selection: selection) {
-                ForEach(OrgNodeTab.allCases) { t in
-                    Text(label(t)).tag(t)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("org.node.tabs")
+            WalnutSegmentedPicker("View", selection: selection,
+                                  items: OrgNodeTab.allCases.map { ($0, label($0)) },
+                                  identifier: "org.node.tabs")
         }
     }
 }

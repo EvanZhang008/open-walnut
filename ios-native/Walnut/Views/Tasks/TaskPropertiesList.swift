@@ -62,12 +62,8 @@ struct TaskPropertiesList: View {
         VStack(alignment: .leading, spacing: 0) {
             switch TaskPropertyLogic.statusControl(for: typeSize) {
             case .segmented:
-                Picker("Status", selection: statusSelection) {
-                    ForEach(Array(TaskPropertyLogic.statusChoices.enumerated()), id: \.offset) { pair in
-                        Text(pair.element.label).tag(pair.offset)
-                    }
-                }
-                .pickerStyle(.segmented)
+                WalnutSegmentedPicker("Status", selection: statusSelection,
+                                      items: TaskPropertyLogic.statusChoices.enumerated().map { ($0.offset, $0.element.label) })
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)

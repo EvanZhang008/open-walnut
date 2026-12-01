@@ -127,6 +127,7 @@ final class PresentationLoweringGuardTests: XCTestCase {
         "Walnut/Views/Settings/SettingsView.swift": (.notPresented, "the Settings tab itself"),
         "Walnut/Views/SetupView.swift": (.notPresented, "the pairing screen, shown before any push can come"),
         "Walnut/Views/Shared/DictatedTextPrompt.swift": (.parentKeeps, "a binding into the presenter's state: renames (ChatDrawer, SessionLifecycleDialogs), first messages (ChatView, kept per chat in ComposerDrafts by PromptDraft) and a new note's name, which only Cancel or the answer end"),
+        "Walnut/Views/Shared/DesignSystem/WalnutSegmentedPicker.swift": (.parentKeeps, "the app's segmented switch: a binding into its caller's state, which each caller keeps"),
         "Walnut/Views/Shared/ReplyPictures.swift": (.holds, "the camera holds a push while it is up; the pictures are their composer's"),
         "Walnut/Views/Tasks/TaskDetailSheet.swift": (.holds, "a title being renamed; a due day picked and not Set"),
         "Walnut/Views/Tasks/TaskFieldEditorSheet.swift": (.holds, "the description or note editor changed from where it started"),
@@ -136,9 +137,10 @@ final class PresentationLoweringGuardTests: XCTestCase {
         "Walnut/Views/Tasks/TasksView.swift": (.notPresented, "the Tasks tab's own search"),
     ]
 
-    /// An input control in a line of code: a SwiftUI one, the camera, or a search field.
+    /// An input control in a line of code: a SwiftUI one (the app's segmented switch,
+    /// `WalnutSegmentedPicker`, among them), the camera, or a search field.
     private static let inputControl = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_.])(TextField|TextEditor|SecureField|DatePicker|Picker|Toggle|Stepper|Slider|PhotosPicker|CameraPicker)\(|\.searchable\("#)
+        pattern: #"(?<![A-Za-z0-9_.])(TextField|TextEditor|SecureField|DatePicker|Picker|WalnutSegmentedPicker|Toggle|Stepper|Slider|PhotosPicker|CameraPicker)\(|\.searchable\("#)
 
     func testEveryInputAPushCouldCloseIsKept() throws {
         var takesInput: Set<String> = []

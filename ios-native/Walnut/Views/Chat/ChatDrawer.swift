@@ -305,16 +305,12 @@ struct ChatDrawer: View {
     private var showsOrg: Bool { orgAvailable && viewPick != ChatDrawerView.chats.rawValue }
 
     private var viewSwitch: some View {
-        Picker("View", selection: Binding(
+        WalnutSegmentedPicker("View", selection: Binding(
             get: { viewPick == ChatDrawerView.chats.rawValue ? ChatDrawerView.chats : .org },
             set: { viewPick = $0.rawValue }
-        )) {
-            ForEach(ChatDrawerView.allCases) { Text($0.label).tag($0) }
-        }
-        .pickerStyle(.segmented)
+        ), items: ChatDrawerView.allCases.map { ($0, $0.label) }, identifier: "chat.drawer.viewSwitch")
         .padding(.horizontal, Self.inset)
         .padding(.bottom, 14)
-        .accessibilityIdentifier("chat.drawer.viewSwitch")
     }
 
     /// The rows in the order of the last load; a row new since then goes last.

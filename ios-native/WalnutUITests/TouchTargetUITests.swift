@@ -281,4 +281,39 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
                       "a tap 6 pt above Snooze did not open its choices")
         shot("snooze-above")
     }
+
+    /// The Org page's Threads | Tasks | Brief and the chat drawer's Chats | Org are the system
+    /// segmented control, drawn about 32 pt tall (`WalnutSegmentedPicker`): a tap 4 pt below Tasks
+    /// opens Tasks, and a tap 4 pt above the drawer's other segment picks it.
+    func testTheSegmentedSwitchesTakeATapPastTheirDrawing() throws {
+        try openBarPage("seg")
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10), "no Threads | Tasks | Brief switch")
+        waitStill(tabs)
+        let page = tabs.frame
+        print("[touch] org.node.tabs frame \(page)")
+        XCTAssertLessThan(page.height, 44, "the switch draws 44 pt tall already")
+        let tasks = segment("Tasks")
+        XCTAssertFalse(tasks.isSelected, "Tasks is already the open tab")
+        tap(CGVector(dx: tasks.frame.midX, dy: page.maxY + 4))
+        XCTAssertTrue(waitToMatch(tasks, "isSelected == true", timeout: 10), "a tap 4 pt below Tasks did not open it")
+        shot("seg-tasks-below")
+
+        back()
+        XCTAssertTrue(el("org.bar.threads").waitForExistence(timeout: 10), "Back did not reach the VP chat")
+        let menu = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["chat.session.menu", "chat.menu"])).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the VP chat has no sidebar button")
+        menu.tap()
+        let drawer = app.segmentedControls["chat.drawer.viewSwitch"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 10), "no Chats | Org switch in the drawer")
+        waitStill(drawer)
+        let f = drawer.frame
+        print("[touch] chat.drawer.viewSwitch frame \(f)")
+        XCTAssertLessThan(f.height, 44, "the drawer's switch draws 44 pt tall already")
+        let other = drawer.buttons["Org"].isSelected ? drawer.buttons["Chats"] : drawer.buttons["Org"]
+        let name = other.label
+        tap(CGVector(dx: other.frame.midX, dy: f.minY - 4))
+        XCTAssertTrue(waitToMatch(drawer.buttons[name], "isSelected == true", timeout: 10),
+                      "a tap 4 pt above \(name) did not pick it")
+        shot("seg-drawer-above")
+    }
 }

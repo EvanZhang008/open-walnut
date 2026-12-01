@@ -532,6 +532,34 @@ describe('iOS UI standard: one look per kind of control', () => {
       expect(read(HELPER)).toMatch(/func walnutMenuTouch\(\) -> some View/)
     })
 
+    it('every segmented switch is the one WalnutSegmentedPicker, which keeps a 44 pt touch', () => {
+      // 2026-12-01: the phone's seven segmented switches (the system control SwiftUI's
+      // `.pickerStyle(.segmented)` draws) were 31 pt tall with no touch past that (a tap 4 pt below
+      // Tasks on the Org page did nothing), and no hit shape reaches into a system control.
+      // WalnutSegmentedPicker keeps the same Picker and puts a clear band behind it, grown by the
+      // touch reach (WalnutTouchTarget.reach), that picks the segment under a tap.
+      const PICKER = 'Walnut/Views/Shared/DesignSystem/WalnutSegmentedPicker.swift'
+      const own: string[] = []
+      let uses = 0
+      for (const rel of appSwiftFiles()) {
+        if (rel === PICKER) continue
+        codeLines(read(rel)).forEach((l, i) => {
+          if (/\.pickerStyle\(\s*(?:\.segmented|SegmentedPickerStyle\(\))\s*\)|\bUISegmentedControl\b/.test(l)) own.push(`ios-native/${rel}:${i + 1}: ${l.trim()}`)
+          if (/\bWalnutSegmentedPicker\(/.test(l)) uses++
+        })
+      }
+      expect(own, `Use WalnutSegmentedPicker (${PICKER}) for a segmented switch:\n${own.join('\n')}`).toEqual([])
+      // Org node tabs, task status, sync choice, permission mode, place order, chat drawer, focus music.
+      expect(uses).toBeGreaterThanOrEqual(7)
+      const src = read(PICKER)
+      // SwiftUI's own segmented Picker, with a clear band behind it grown by the touch reach.
+      expect(src).toMatch(/\.pickerStyle\(\.segmented\)/)
+      expect(src).toMatch(/WalnutTouchTarget\.reach\(/)
+      expect(src).toMatch(/\.background \{\s*Color\.clear\s*\.padding\(EdgeInsets\(top: -reach\.top/)
+      expect(src).toMatch(/\.onTapGesture\(coordinateSpace: \.local\)/)
+      expect(DESIGN_SYSTEM_FILES).toContain(PICKER)
+    })
+
     it('every control that keeps its own touch is still there and still drawn small', () => {
       const stale = KEEPS_ITS_OWN.filter((k) => !members.some((m) => m.rel === k.rel && m.text.includes(k.match) && !m.through))
       expect(stale.map((k) => `${k.rel}: ${k.match}`), 'gone or fixed: drop it from KEEPS_ITS_OWN').toEqual([])

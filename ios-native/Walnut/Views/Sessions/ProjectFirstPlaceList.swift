@@ -93,11 +93,8 @@ struct ProjectFirstPlaceOrderSwitch: View {
     let identifier: String
 
     var body: some View {
-        Picker("Which places", selection: $order) {
-            ForEach(ProjectFirst.PlaceOrder.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .accessibilityIdentifier(identifier)
+        WalnutSegmentedPicker("Which places", selection: $order,
+                              items: ProjectFirst.PlaceOrder.allCases.map { ($0, $0.title) }, identifier: identifier)
+            .fixedSize()
     }
 }

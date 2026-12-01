@@ -55,6 +55,7 @@ export const DESIGN_SYSTEM_FILES = [
   'Walnut/Views/Shared/DesignSystem/WalnutSurfaces.swift',
   'Walnut/Views/Shared/DesignSystem/WalnutEmptyState.swift',
   'Walnut/Views/Shared/DesignSystem/WalnutTouchTarget.swift',
+  'Walnut/Views/Shared/DesignSystem/WalnutSegmentedPicker.swift',
 ]
 
 /** Colour tables that are data, not a view's choice (syntax colours, the HTML contrast table). */

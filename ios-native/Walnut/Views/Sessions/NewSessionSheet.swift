@@ -174,16 +174,10 @@ struct NewSessionSheet: View {
 
     private var modeSection: some View {
         Section {
-            Picker("Permissions", selection: Binding(
+            WalnutSegmentedPicker("Permissions", selection: Binding(
                 get: { shownMode },
                 set: { mode = $0; modeTouched = true }
-            )) {
-                ForEach(PermissionMode.allCases) { m in
-                    Text(m.label).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("newSession.mode")
+            ), items: PermissionMode.allCases.map { ($0, $0.label) }, identifier: "newSession.mode")
         } header: {
             Text("Permission Mode")
         } footer: {

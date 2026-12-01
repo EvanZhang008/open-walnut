@@ -71,11 +71,8 @@ struct FocusMusicView: View {
                     .accessibilityIdentifier("focusMusic.volume")
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            Picker("Plays", selection: Binding(get: { player.order }, set: { player.setOrder($0) })) {
-                ForEach(FocusMusicOrder.allCases) { order in Text(order.label).tag(order) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("focusMusic.order")
+            WalnutSegmentedPicker("Plays", selection: Binding(get: { player.order }, set: { player.setOrder($0) }),
+                                  items: FocusMusicOrder.allCases.map { ($0, $0.label) }, identifier: "focusMusic.order")
             if let error = player.error {
                 Text(error).font(.footnote).foregroundStyle(Theme.dangerText).accessibilityIdentifier("focusMusic.error")
             }
