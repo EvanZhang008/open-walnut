@@ -55,7 +55,7 @@
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, withEarlier, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, cardSummaryOf, earlierResultOf, forNowMark, joinRefusal, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -72,7 +72,7 @@ import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
-import { normalizeWordsOver, type ThreadWordsOver } from './thread-words-over.js';
+import { heldResult, normalizeWordsOver, type ThreadWordsOver } from './thread-words-over.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -1532,13 +1532,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // that result under the new question, unless an answer there still says it (thread-one-matter.ts).
   if (handing && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
+    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   } else if (!handing && by !== 'human' && !opts.line && !patch.close && cardCheckNow() && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
     // ...and a node's new summary over a result he has not read keeps that result under it: the
     // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
     // and a wrong "same" must never replace what he has not read.
     const earlier = earlierResultOf(cur);
-    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
+    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
@@ -1840,18 +1840,21 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn?: ReplyTurn)
  * note. A moving card with no summary of its own changes nothing. Mutates `next` (the kept card).
  */
 function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
-  const moving = withoutEarlier(from.reply ?? '');
+  // Each card's summary as it stands for (cardSummaryOf): under a status line's words, the result he has not read.
+  const moving = cardSummaryOf(from);
   if (!moving) return;
-  const kept = withoutEarlier(into.reply ?? '');
+  const kept = cardSummaryOf(into);
+  // The kept card is no longer the write a line's mark names (thread-words-over.ts).
+  if (heldResult(into) !== undefined) delete next.wordsOver;
   const fromAt = from.replyAt ?? from.updatedAt;
   const intoAt = into.replyAt ?? into.updatedAt;
   if (!kept || fromAt > intoAt) {
-    setReply(next, withEarlier(moving, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
+    setReply(next, withEarlierOf(moving, into, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
     next.replyAt = fromAt;
     if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
   } else {
     // The kept card's own summary stays on top, by its writer; only the note under it is new.
-    setReply(next, withEarlier(kept, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
+    setReply(next, withEarlierOf(kept, from, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
   }
 }
 

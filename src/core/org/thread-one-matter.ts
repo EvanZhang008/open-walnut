@@ -22,6 +22,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
+import { heldResult } from './thread-words-over.js';
 
 const flag = experimentCache('threads_one_matter');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -158,13 +159,31 @@ export function withEarlierWhole(summary: string, earlier: string | undefined, m
 }
 
 /**
- * The earlier result a write would take off the card, when no answer under it still says it: the
- * card's summary, unless one of the node's answers there (or its first post) holds those words. Pure.
+ * The summary a card stands for, as the rules that keep it read it: on a card a status line's words
+ * went above a result he has not read (thread-words-over.ts heldResult), that result; else the
+ * summary without its earlier note. Pure but for the switch.
  */
-export function earlierResultOf(t: Pick<OrgThread, 'reply' | 'messages' | 'opener'>): string | undefined {
-  const said = withoutEarlier(t.reply ?? '');
+export function cardSummaryOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
+  return heldResult(t) ?? withoutEarlier(t.reply ?? '');
+}
+
+/**
+ * The earlier result a write would take off the card, when no answer under it still says it: the
+ * card's summary (cardSummaryOf: the result under a line's words, never those words), unless one of
+ * the node's answers there (or its first post) holds those words. Pure but for the switch.
+ */
+export function earlierResultOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver' | 'messages' | 'opener'>): string | undefined {
+  const said = cardSummaryOf(t);
   if (!said) return undefined;
   const key = flat(said);
   const shown = [t.opener?.text, ...t.messages.map((m) => m.answer?.text)].some((x) => !!x && flat(x).includes(key));
   return shown ? undefined : said;
+}
+
+/**
+ * `summary` with `earlier` (earlierResultOf `t`) under it as withEarlier writes it; the result a
+ * status line's words went above (heldResult) is kept whole when it fits, as that card showed it. Pure but for the switch.
+ */
+export function withEarlierOf(summary: string, t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>, earlier: string, max: number): string {
+  return (heldResult(t) === earlier ? withEarlierWhole(summary, earlier, max) : null) ?? withEarlier(summary, earlier, max);
 }

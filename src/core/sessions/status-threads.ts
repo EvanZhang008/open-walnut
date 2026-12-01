@@ -42,7 +42,8 @@ import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
 import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
-import { planThreadWrites, unwrittenOf, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
+import type { OwnWriteRefused } from '../org/threads-store.js';
+import { planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
 
@@ -384,6 +385,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     let restated: string[] = [];
     let written: string[] = [];
     let outcomes: LineOutcome[] = [];
+    // The writes the store did not make (threads-store.ts applyOwnWrites): their lines say so.
+    const stored: { refused: OwnWriteRefused[] } = { refused: [] };
     const changed = await writeOwnThreads(taskId, (cur) => {
       const said = steps.after(lines, marks);
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
@@ -396,7 +399,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       written = p.writes.map((w) => w.id);
       outcomes = p.outcomes;
       return p;
-    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen);
+    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen, stored);
+    outcomes = withStoreRefusals(outcomes, stored.refused);
     const did = steps.done();
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
     if (did.merged.length || did.held.length) log.session.info('status question: repeated titles held or merged', { taskId, merged: did.merged, held: did.held });

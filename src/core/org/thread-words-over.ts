@@ -6,9 +6,20 @@
  * It holds only while the card is the write that left it: `at` equals the card's `replyAt` and the
  * card still shows the result whole. Any other write of the summary moves `replyAt` (or drops the
  * result), so the mark goes stale by itself and nothing has to clear it; an older build keeps it
- * unread (normalizeThread spreads unknown fields), and a stale mark reads as none. Types only from
+ * unread (normalizeThread spreads unknown fields), and a stale mark reads as none. Nothing from
  * the model, so the model can import this.
+ *
+ * Every rule that keeps a card's earlier result when it rewrites the card (a node's thread_update
+ * over a result he has not read, a merge carrying a summary, a decision fold) reads that result
+ * through heldResult: on a card this rule composed, the result is the mark's, never the line's
+ * progress words above it. Off, or with no valid mark: undefined, and each rule reads the card as before.
  */
+import { experimentCache } from '../experimental-cache.js';
+
+const flag = experimentCache('threads_line_words_current');
+/** The experiment as last read (user-status-sync.ts sets it from a real config). */
+export const setLineWordsCurrent = flag.set;
+export const lineWordsCurrentNow = flag.now;
 
 /** On the card: the result he has not read that a line's words went above, and the write that put it there. */
 export interface ThreadWordsOver {
@@ -32,4 +43,9 @@ export function wordsOverResult(t: { reply?: string; replyAt?: string; wordsOver
   const m = t.wordsOver;
   if (!m || !t.replyAt || m.at !== t.replyAt) return undefined;
   return flat(t.reply ?? '').includes(flat(m.result)) ? m.result : undefined;
+}
+
+/** The result a card this rule composed holds under the line's words, with the switch on and the mark valid; undefined otherwise. Pure but for the switch. */
+export function heldResult(t: { reply?: string; replyAt?: string; wordsOver?: ThreadWordsOver }): string | undefined {
+  return lineWordsCurrentNow() ? wordsOverResult(t) : undefined;
 }

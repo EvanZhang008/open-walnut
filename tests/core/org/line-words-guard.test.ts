@@ -19,19 +19,20 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-words-guard'))
 
-import { emptyThreads, fileMessage, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { applyOwnWrites } from '../../../src/core/org/threads-store.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { refusal, refusalText, resetToldRefusals, tellRefusals, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
-import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
+import { LINE_REASONS, LINE_TOLD, lineOutcome, planThreadWrites, setLineWordsCurrent, withStoreRefusals, type LinePlan, type LineReason } from '../../../src/core/sessions/status-thread-line.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
-const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him']
+const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
   same: 'nothing new: the same state and words again',
   asks_him: 'told by the status question that follows, which names the line (status-thread-asked.ts noteLineAsks)',
@@ -88,21 +89,13 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   'own pending': (f, id) => put(f, id, (t) => { const { lineState: _l, ...rest } = t; return { ...rest, state: 'pending' } }),
   'waits on him': (f, id) => put(f, id, (t) => ({ ...t, state: 'needs', needsAt: at(4) })),
   closed: (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: NODE } })),
+  // Read as open by a line with news, which plans a reopen the store's line write never makes: store_refused.
+  'closed by Walnut as settled': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'acked', at: at(4), by: 'agent', settled: 'chat' } })),
   'he wrote since': (f, id) => fileMessage(f, { text: 'and the mint?', via: 'follow-up', at: at(6), threadId: id }).file,
 }
 const ENDED = at(5)
 const LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const
 
-/** The planned writes run the way threads-store.ts writeOwnThreads runs them. */
-function apply(file: ThreadsFile, writes: ReturnType<typeof planThreadWrites>['writes']): ThreadsFile {
-  for (const w of writes) {
-    for (const p of [w.patch, w.fallback]) {
-      if (!p || p.state === 'needs' || p.reopen) continue
-      try { file = updateThread(file, w.id, p, NODE, at(7), undefined, { line: true }).file; break } catch (err) { if (!(err instanceof ThreadError)) throw err }
-    }
-  }
-  return file
-}
 
 describe('(b) a line with new words is written, told, or quiet for a stated reason', () => {
   // What the matrix came to, so it is known to reach every kind of end (asserted after it).
@@ -126,16 +119,19 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     const plan = planThreadWrites(f, lines, [], { ...(read.fields.thread_titles ? { titles: read.fields.thread_titles } : {}), ...(read.fields.threads_seen ? { seen: read.fields.threads_seen } : {}) })
     // (c) every line given comes back with its outcome.
     expect(plan.outcomes.map((o) => o.id)).toEqual(lines.map((l) => l.id))
-    const o = plan.outcomes[0]
+    // The store's own write loop (threads-store.ts writeOwnThreads), and the outcomes after it (applyThreadLines).
+    const made = applyOwnWrites(f, plan.writes, NODE, at(7))
+    const outcomes = withStoreRefusals(plan.outcomes, made.refused)
+    const o = outcomes[0]
     seen.add(o.why)
     if (o.why === 'written') {
-      const t = apply(f, plan.writes).threads.find((x) => x.id === b.id)!
+      const t = made.file.threads.find((x) => x.id === b.id)!
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
       return
     }
     if (TOLD.includes(o.why)) {
       expect(o.news).toBe(true)
-      expect(unwrittenRefusals(plan.outcomes).map((r) => [r.thread, r.why])).toEqual([[b.id, o.why]])
+      expect(unwrittenRefusals(outcomes).map((r) => [r.thread, r.why])).toEqual([[b.id, o.why]])
       return
     }
     expect(QUIET[o.why], `${o.why} is neither written, told nor quiet`).toBeTruthy()
@@ -143,7 +139,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   // kept_result (a result too long to keep whole) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
   it('the matrix reaches every kind of end: written, told by the plan, told by cardLines, quiet', () => {
-    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'written']))
+    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'store_refused', 'written']))
   })
 
   it('with the switch off, the new tellings are not made (the reasons are still counted)', () => {

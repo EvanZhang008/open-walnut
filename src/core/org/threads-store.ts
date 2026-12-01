@@ -855,6 +855,36 @@ export async function joinOneReplyCards(taskId: string): Promise<OneReplyMerge[]
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */
 export interface OwnThreadWrite { id: string; patch: ThreadPatch; fallback?: ThreadPatch }
+/** A planned write the store did not make: its thread and patch, the store's reason (a ThreadError code, or `hands_to_user`), and its words. */
+export interface OwnWriteRefused { id: string; patch: ThreadPatch; code: string; text: string }
+
+/** What writeOwnThreads says of each write: none or a refusal (`writes`, set by each run of the write). */
+export interface OwnWritesOut { refused: OwnWriteRefused[] }
+
+/**
+ * Each write in turn, the patch then its fallback; one its thread refuses (a ThreadError) is left
+ * out and said in `refused`. Nothing here hands a thread to the user: a write into needs, or a
+ * reopen, is not made (`hands_to_user`). Pure.
+ */
+export function applyOwnWrites(file: ThreadsFile, writes: readonly OwnThreadWrite[], by: ThreadWriter, at: string, unseen?: ReadonlySet<string>): { file: ThreadsFile; done: string[]; refused: OwnWriteRefused[] } {
+  const done: string[] = [];
+  const refused: OwnWriteRefused[] = [];
+  for (const w of writes) {
+    let why: { code: string; text: string } | null = null;
+    let made = false;
+    for (const p of [w.patch, w.fallback]) {
+      if (!p) continue;
+      if (p.state === 'needs' || p.reopen) { why ??= { code: 'hands_to_user', text: 'a status line neither reopens a closed thread nor hands one to him' }; continue; }
+      // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
+      try { file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file; done.push(w.id); made = true; break; } catch (err) {
+        if (!(err instanceof ThreadError)) throw err;
+        why = { code: err.code, text: err.message };
+      }
+    }
+    if (!made && why) refused.push({ id: w.id, patch: w.patch, ...why });
+  }
+  return { file, done, refused };
+}
 /** A subject the task opens itself, in its own state (a hidden one too). */
 export interface OwnThreadOpen { title: string; text: string; state: ThreadState }
 
@@ -871,9 +901,10 @@ export async function writeOwnThreads(
   pre?: (cur: ThreadsFile) => { file: ThreadsFile; out: string[] },
   /** The threads whose answer his words since were read as not being about (thread-seen-check.ts): a known mark or a close there is refused. */
   unseen?: ReadonlySet<string>,
+  /** Gets the writes the store did not make (applyOwnWrites), for the lines' outcomes. */
+  out?: OwnWritesOut,
 ): Promise<string[]> {
   const at = new Date().toISOString();
-  const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
   let joined: OneReplyMerge[] = [];
   let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {
@@ -893,15 +924,10 @@ export async function writeOwnThreads(
   });
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
-    let file = cur;
-    const done: string[] = [];
-    for (const w of writes) {
-      for (const p of [w.patch, w.fallback]) {
-        if (!p || handsToUser(p)) continue;
-        // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
-        try { file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file; done.push(w.id); break; } catch (err) { if (!(err instanceof ThreadError)) throw err; }
-      }
-    }
+    const made = applyOwnWrites(cur, writes, by, at, unseen);
+    let file = made.file;
+    const done = made.done;
+    if (out) out.refused = made.refused;
     const open = new Set(file.threads.filter((t) => !t.closed).map((t) => t.title.trim().toLowerCase()));
     for (const o of opens) {
       if (o.state === 'needs' || open.has(o.title.trim().toLowerCase())) continue;

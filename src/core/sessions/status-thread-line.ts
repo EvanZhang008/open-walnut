@@ -18,23 +18,20 @@
  * The outcomes are counted and logged whatever the switch says (`unwritten` on the log rows).
  * Pure but for the switch and the Done check's read (doneReadKind).
  */
-import { experimentCache } from '../experimental-cache.js';
 import { asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from '../org/thread-summary-content.js';
 import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
-import type { OwnThreadOpen, OwnThreadWrite } from '../org/threads-store.js';
+import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import { hasThreadNews } from '../org/thread-view.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settledByWalnut, settleNow } from '../org/thread-settle.js';
 import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
 import { doneReadKind } from '../org/done-has-result.js';
 import { withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
-import { wordsOverResult } from '../org/thread-words-over.js';
+import { heldResult, lineWordsCurrentNow } from '../org/thread-words-over.js';
 import { keepsCardWords, withoutRestated } from './status-thread-card.js';
 
-const flag = experimentCache('threads_line_words_current');
-/** The experiment as last read (user-status-sync.ts sets it from a real config). */
-export const setLineWordsCurrent = flag.set;
-export const lineWordsCurrentNow = flag.now;
+// The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
+export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
 
 /** The states a status line names. */
 export const THREAD_LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const;
@@ -66,17 +63,19 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   own_question   a done line on the task's own question while it asks: its report's ask settles it
  *   no_thread      no thread has that id now
  *   restated       the status answer said its cards again: none of those words is written (status-thread-card.ts)
+ *   store_refused  planned, and the store did not make it (threads-store.ts applyOwnWrites: a refusal of
+ *                  its thread, or a reopen a line does not make); its reason rides on the outcome (withStoreRefusals)
  */
-export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated'] as const;
+export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused'] as const;
 export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
-export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him']);
+export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']);
 
-/** One line's outcome: its thread, why, and whether it carried words the card does not say yet. */
-export interface LineOutcome { id: string; why: LineReason; news: boolean }
-/** A line that wrote nothing, as the log rows name it (ids and reasons only). */
-export interface LineUnwritten { thread: string; why: LineUnwrittenReason }
+/** One line's outcome: its thread, why, whether it carried words the card does not say yet, and (store_refused) the store's reason. */
+export interface LineOutcome { id: string; why: LineReason; news: boolean; store?: { code: string; text: string } }
+/** A line that wrote nothing, as the log rows name it (ids and reason names only: `store` the store's code). */
+export interface LineUnwritten { thread: string; why: LineUnwrittenReason; store?: string }
 
 /** The plan of one line: a write, or none and why. */
 export type LinePlan = { patch: ThreadPatch; why: 'written' } | { patch: null; why: LineUnwrittenReason };
@@ -92,7 +91,23 @@ export function newWords(t: Pick<OrgThread, 'reply'> | undefined, words: string 
 
 /** The lines that wrote nothing, but the ones that changed nothing (`same`), for the log. Pure. */
 export function unwrittenOf(outcomes: readonly LineOutcome[]): LineUnwritten[] {
-  return outcomes.flatMap((o) => (o.why === 'written' || o.why === 'same' ? [] : [{ thread: o.id, why: o.why }]));
+  return outcomes.flatMap((o) => (o.why === 'written' || o.why === 'same' ? [] : [{ thread: o.id, why: o.why, ...(o.store ? { store: o.store.code } : {}) }]));
+}
+
+/** A line's own write, not the title or the known mark planned beside it. Pure. */
+const lineWrite = (p: ThreadPatch): boolean => p.title === undefined && p.known === undefined;
+
+/**
+ * The outcomes once the store wrote (threads-store.ts applyOwnWrites): a line planned as written
+ * whose own write the store did not make is `store_refused`, with the store's reason. Pure.
+ */
+export function withStoreRefusals(outcomes: readonly LineOutcome[], refused: readonly OwnWriteRefused[]): LineOutcome[] {
+  const by = new Map(refused.filter((r) => lineWrite(r.patch)).map((r) => [r.id, r]));
+  if (!by.size) return [...outcomes];
+  return outcomes.map((o) => {
+    const r = o.why === 'written' ? by.get(o.id) : undefined;
+    return r ? { ...o, why: 'store_refused' as const, store: { code: r.code, text: r.text } } : o;
+  });
 }
 
 /** A subject the task opened itself, not his request. */
@@ -212,7 +227,7 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): LineP
  * already hold it are written alone; a whole that does not fit on the card is not written. Pure.
  */
 function aboveResult(t: OrgThread, words: string): LinePlan {
-  const result = wordsOverResult(t) ?? withoutEarlier(t.reply ?? '');
+  const result = heldResult(t) ?? withoutEarlier(t.reply ?? '');
   const reply = withEarlierWhole(words, result, THREAD_REPLY_MAX);
   if (reply === null) return none('kept_result');
   if (same(t, 'answered', reply)) return none('same');
@@ -285,7 +300,6 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   }
   const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
   for (const id of seen) writes.push({ id, patch: { known: 'all' } });
-  const lineWrites = new Set<OwnThreadWrite>();
   for (const line of lines) {
     const found = file.threads.find((x) => x.id === line.id);
     const note = (why: LineReason) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress) });
@@ -309,14 +323,13 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const fallback = patch.close && !same(t, 'answered', words) && lineMay(t, back) ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
-    lineWrites.add(w);
     note('written');
   }
   // A new subject's words that ask him, or say nothing on their own, are not its first post either: it opens with its title (status-thread-asked.ts).
   const opens = opened.map((n) => ({ title: n.title, text: n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) ?? n.title : n.title, state: TARGET[n.state] }));
   const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
   // A line whose write the restated brake took off wrote nothing: said so.
-  const left = new Set(kept.writes.filter((w) => lineWrites.has(w) || (w.patch.title === undefined && w.patch.known === undefined)).map((w) => w.id));
+  const left = new Set(kept.writes.filter((w) => lineWrite(w.patch)).map((w) => w.id));
   const out = kept.restated.length ? outcomes.map((o) => (o.why === 'written' && kept.restated.includes(o.id) && !left.has(o.id) ? { ...o, why: 'restated' as const } : o)) : outcomes;
   return { writes: kept.writes, opens, held, asked, restated: kept.restated, outcomes: out };
 }

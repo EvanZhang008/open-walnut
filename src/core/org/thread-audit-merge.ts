@@ -35,6 +35,7 @@ import { MAX_PAIRS, cardText, isOpen, notItsWords, readNumbered, type AuditFindi
 import { auditRead, newMarker } from './thread-audit-call.js';
 import type { JudgedPair } from './thread-audit-store.js';
 import type { DupReason } from './thread-dup-words.js';
+import { heldResult } from './thread-words-over.js';
 
 export async function autoMergeOn(): Promise<boolean> {
   try {
@@ -100,8 +101,8 @@ export function losesNothing(from: OrgThread, into: OrgThread, now: number): boo
   const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
   const shownNow = flat(merged.reply);
   for (const t of [from, into]) {
-    const own = flat(withoutEarlier(t.reply ?? ''));
-    if (own && !shownNow.includes(own)) return false;
+    // A card a status line's words went above a result he has not read: those words and that result (thread-words-over.ts).
+    for (const own of [flat(withoutEarlier(t.reply ?? '')), flat(heldResult(t))]) if (own && !shownNow.includes(own)) return false;
   }
   const unreadOf = (t: OrgThread) => cardView(t).unread.flatMap((x) => (x.answer ? [`${x.answer.at}\n${x.answer.text}`] : []));
   const after = new Set(unreadOf(merged));

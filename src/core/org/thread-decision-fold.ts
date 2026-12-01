@@ -37,7 +37,8 @@ import { mergedAway } from './thread-merged-record.js';
 import { exchangesOf, shownToHim, supersededBySummary } from './thread-view.js';
 import { heldWhy } from './thread-ended.js';
 import { writerTask } from './thread-supersede.js';
-import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow, withEarlier, withoutEarlier } from './thread-one-matter.js';
+import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { heldResult } from './thread-words-over.js';
 
 /** One card folded under a new decision. */
 export interface Folded { from: string; into: string }
@@ -68,8 +69,10 @@ export function foldable(t: OrgThread, node: string, by: ThreadWriter, nowMs: nu
   if (writerTask(by) !== node || !here(t) || t.state !== 'answered' || t.joinAfter) return null;
   if (t.opener && t.opener.by !== by) return null;
   if (!shownToHim(t, undefined, nowMs) || heldWhy(t, nowMs)) return null;
-  const reply = (t.reply ?? '').trim();
-  if (!reply || withoutEarlier(reply) !== reply) return null;
+  // A card a status line's words went above a result he has not read folds with that result (heldResult), never those words.
+  const held = heldResult(t);
+  const reply = (held ?? t.reply ?? '').trim();
+  if (!reply || (!held && withoutEarlier(reply) !== reply)) return null;
   if (exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known && !supersededBySummary(t, x))) return null;
   return reply;
 }
@@ -96,7 +99,7 @@ export function foldSuperseded(file: ThreadsFile, openedId: string, supersedes: 
     if (!t || t.id === openedId) continue;
     const earlier = foldable(t, file.taskId, by, nowMs);
     if (!earlier) continue;
-    const reply = withEarlier(main, earlier, THREAD_REPLY_MAX);
+    const reply = withEarlierOf(main, t, earlier, THREAD_REPLY_MAX);
     // The new card must show it, or the fold would hide what he has not seen: two cards, as before.
     if (!holdsEarlier(reply, earlier)) continue;
     const old: OrgThread = { ...t, state: 'pending', updatedAt: at, by, foldedUnder: { into: openedId, at }, joinAfter: { into: openedId, at, by } };
@@ -112,7 +115,7 @@ function backWhy(file: ThreadsFile, t: OrgThread, intoId: string): FoldBackWhy |
   if (!into || intoId === t.id || movedAway(into) || mergedAway(into)) return 'target_gone';
   if (into.closed) return 'target_closed';
   if (into.state !== 'needs') return 'target_left_needs';
-  return holdsEarlier(into.reply, t.reply ?? '') ? null : 'answer_gone';
+  return holdsEarlier(into.reply, heldResult(t) ?? t.reply ?? '') ? null : 'answer_gone';
 }
 
 /**
