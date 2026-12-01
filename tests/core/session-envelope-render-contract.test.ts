@@ -27,6 +27,7 @@ const getSessionByClaudeId = vi.fn();
 const getSessionsForTask = vi.fn();
 vi.mock('../../src/core/session-tracker.js', () => ({
   listSessions: (...args: unknown[]) => listSessions(...args),
+  sessionStoreView: (...args: unknown[]) => listSessions(...args),
   getSessionByClaudeId: (...args: unknown[]) => getSessionByClaudeId(...args),
   getSessionsForTask: (...args: unknown[]) => getSessionsForTask(...args),
   isEnvironmentSession: (s: { type?: string }) => s.type === 'triage' || s.type === 'hook' || s.type === 'cron',

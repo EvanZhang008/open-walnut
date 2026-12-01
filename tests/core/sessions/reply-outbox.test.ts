@@ -17,6 +17,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-out
 let sessions: Array<Record<string, unknown>> = [];
 vi.mock('../../../src/core/session-tracker.js', () => ({
   listSessions: async () => sessions,
+  sessionStoreView: async () => sessions,
   getSessionByClaudeId: async (sid: string) => sessions.find((s) => s.claudeSessionId === sid) ?? null,
   getSessionsForTask: async (taskId: string) => sessions.filter((s) => s.taskId === taskId),
   isEnvironmentSession: () => false,

@@ -12,11 +12,12 @@
  * all stores are redirected into a temp dir by createMockConstants.
  */
 
+// First: vi.mock's factory below calls it, and the next import already loads constants.
+import { createMockConstants } from '../helpers/mock-constants.js'
 import { compactOpenItemsHooks } from '../../src/providers/compact-open-items-hook.js'
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import path from 'node:path'
 import fsp from 'node:fs/promises'
-import { createMockConstants } from '../helpers/mock-constants.js'
 import { vi } from 'vitest'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
