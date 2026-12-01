@@ -305,6 +305,7 @@ describe('conversion when the experiment is turned on, and back off', () => {
       expect(thread.title).toBe(askItem(before[i])!.summary)
     }
     expect((await get(`/tasks/${ids[0]}/threads`)).status).toBe(200)
+    const opened = (await readThreads(ids[0])).threads[0].id
 
     await setFlag(false)
     await derive(...ids)
@@ -314,6 +315,6 @@ describe('conversion when the experiment is turned on, and back off', () => {
       expect(now).toEqual(was)
     }
     expect((await get(`/tasks/${ids[0]}/threads`)).status).toBe(409)
-    expect((await get(`/tasks/${ids[0]}/threads/${(await readThreads(ids[0])).threads[0].id}`)).status).toBe(409)
+    expect((await get(`/tasks/${ids[0]}/threads/${opened}`)).status).toBe(409)
   })
 })

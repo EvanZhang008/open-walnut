@@ -30,7 +30,7 @@ import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds 
 import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
 import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
 import { askPlaceWords, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
-import type { AskScope } from './ask-threads.js';
+import { askThreadsView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
@@ -64,10 +64,18 @@ export async function threadTaskIds(): Promise<string[]> {
  * The node's threads, READ ONLY: every reader of a node shares one parsed value until the node
  * changes (a write here, or its file changed outside), in either store (threads-sync.ts sharedView;
  * the JSON mode by the file's stamp, json-kept.ts). A caller that changes threads builds new
- * objects or copies what it changes; the writes below get a copy of their own.
+ * objects or copies what it changes; the writes below get a copy of their own. Every reader sees
+ * the view of ask_threads (ask-threads.ts askThreadsView: off, the threads Walnut opened that nobody
+ * wrote on are out of sight); the writes below read the stored file whole. Guard:
+ * tests/core/org/ask-threads-view-guard.test.ts.
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
+  return askThreadsView(await readStoredThreads(taskId));
+}
+
+/** The stored threads as parsed, shared by every reader (readThreads). */
+async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
   const file = threadsFile(taskId);
   if (await useThreadsDb()) return dbReadThreads(taskId);
   await jsonReady(taskId);

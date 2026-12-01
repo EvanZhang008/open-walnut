@@ -25,6 +25,9 @@
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { deliveryOpen } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
+import { reportDecision } from '../ask-decision.js';
+import { askFormFrom, type StatusReport, type UserStatus } from '../user-status.js';
+import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 
@@ -131,4 +134,68 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
 export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
   return t.messages.some((m) => m.at > askedAt && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
+}
+
+/**
+ * A thread Walnut opened for a question that nobody wrote on: no word of his, no word of a session,
+ * not watched or put aside, untouched since Walnut opened it (or closed by Walnut itself). While the
+ * experiment is off it is out of every reader's sight (askThreadsView), as before the flag existed;
+ * one anyone wrote on is an ordinary thread of the task and stays. Pure.
+ */
+export function walnutsOwnAskThread(t: OrgThread): boolean {
+  if (!t.askThread || t.messages.length || t.reply || t.replyAt || t.lineState || t.lineReplyAt || t.state !== 'pending' || t.watched || t.snoozed) return false;
+  if (t.closed) return t.closed.by === 'agent' && t.closed.how === 'dropped';
+  return t.updatedAt <= t.askThread.at;
+}
+
+/** One view per file read, so readers keep sharing one value (threads-store.ts readThreads). */
+const offViews = new WeakMap<ThreadsFile, ThreadsFile>();
+
+/**
+ * The node's threads as every reader sees them (threads-store.ts readThreads, the one read every
+ * route, op, status count, status question, hint, check and push goes through): with the experiment
+ * off, Walnut's own ask threads nobody wrote on (walnutsOwnAskThread) are left out, so the view is
+ * the one before the flag existed. The stored file keeps them (writers read their own copy), so
+ * turning it on again finds the same threads, and an older release reads the file as it is. The same
+ * file when nothing is left out. Pure.
+ */
+export function askThreadsView(file: ThreadsFile, on = askThreadsNow()): ThreadsFile {
+  if (on || !file.threads.some(walnutsOwnAskThread)) return file;
+  let view = offViews.get(file);
+  if (!view) {
+    view = { ...file, threads: file.threads.filter((t) => !walnutsOwnAskThread(t)) };
+    offViews.set(file, view);
+  }
+  return view;
+}
+
+/**
+ * The status with its standing report ask read whole (experiment on): a report from before the
+ * phase's last move still asks (user-status.ts askStands), and its words are the status's ask, but
+ * only a current report gives the ask its decision id and its form, so the ask item's id was its
+ * words' hash and no thread could hold it (2026-12-01, a measurement on a copy of real data: 3 of 21
+ * waiting asks got no thread). The same status for any other. Pure.
+ */
+export function withStandingReportAsk(s: UserStatus, report: StatusReport | null | undefined, dueDate?: string | null): UserStatus {
+  if (s.state !== 'needs' || s.source !== 'session' || s.decision || s.heldAsk || !report || report.state !== 'needs' || !report.ask?.trim()) return s;
+  const flat = (x: string | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
+  if (flat(report.ask) !== flat(s.ask)) return s;
+  const decision = reportDecision(report, dueDate);
+  if (!decision) return s;
+  return { ...s, decision, ...(s.askForm ? {} : { askForm: askFormFrom(report.ask, report.ask_kind, report.ask_options, report.ask_more) }) };
+}
+
+/** Why an asking task's ask is not on a thread with the experiment on (askNotPlaced). */
+export type AskNotPlacedWhy = 'close_hold' | 'no_report_ask' | 'another_task' | 'status_behind' | 'closed_by_him' | 'write_failed';
+
+/** The last reason told per task, so a status that does not change says it once. */
+const notPlacedTold = new Map<string, AskNotPlacedWhy>();
+
+/** One info line per task and reason (never the ask's words) when the experiment is on and an asking task's ask is on no thread. */
+export function askNotPlaced(taskId: string, why: AskNotPlacedWhy | null): void {
+  if (!why) { notPlacedTold.delete(taskId); return; }
+  if (!askThreadsNow() || notPlacedTold.get(taskId) === why) return;
+  notPlacedTold.set(taskId, why);
+  if (notPlacedTold.size > 2000) notPlacedTold.delete(notPlacedTold.keys().next().value!);
+  log.task.info('ask threads: an ask is not on a thread', { taskId, why });
 }

@@ -19,12 +19,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-threa
 
 import { setOneCard } from '../../../src/core/org/one-card.js'
 import { setAskThreads, _resetThreadsForEveryTaskForTesting } from '../../../src/core/org/keeps-threads.js'
-import { askPlacesOf, askScopeOf, askThreadsServed, closeEndedAskThreads } from '../../../src/core/org/ask-threads.js'
+import { askPlacesOf, askScopeOf, askThreadsServed, closeEndedAskThreads, withStandingReportAsk } from '../../../src/core/org/ask-threads.js'
 import { askThreadsPlaced } from '../../../src/core/org/threads-store.js'
 import { askThreadFor, placeAsk, withHeldAsk, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
 import { enteredNeeds, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { withAskThreads } from '../../../src/core/user-status-sync.js'
-import type { UserStatus } from '../../../src/core/user-status.js'
+import type { StatusReport, UserStatus } from '../../../src/core/user-status.js'
 
 const T = (min: number) => new Date(Date.parse('2026-12-01T08:00:00Z') + min * 60_000).toISOString()
 const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'task-g', threads })
@@ -121,6 +121,32 @@ describe('one decision, one thread', () => {
     // A keeper too: another decision's ask thread never takes this one.
     const k = place(first, other, keeper, T(20), T(19))
     expect(k.threads.filter((t) => t.askThread?.id === other.id)).toHaveLength(1)
+  })
+})
+
+describe('a standing ask gets its thread', () => {
+  it('a place on a thread closed by anyone but him moves: its own thread, or a new one; his own close keeps it', () => {
+    const held = (by: 'agent' | 'human') => thread('th-gggg0001', { state: 'pending', closed: { how: 'acked', at: T(3), by }, reportAsk: { id: ASK.id, at: T(2) } })
+    const moved = place(file(held('agent')), ASK, keeper, T(10), T(9))
+    expect(moved.threads.find((t) => t.id === 'th-gggg0001')?.reportAsk).toBeUndefined()
+    const holder = moved.threads.find((t) => t.reportAsk?.id === ASK.id)!
+    expect(holder).toMatchObject({ askThread: { id: ASK.id }, state: 'pending' })
+    expect(holder.closed).toBeUndefined()
+    // His own close stands: the ask is not put on another thread (placeAsk's rule).
+    const his = file(held('human'))
+    expect(place(his, ASK, keeper, T(10), T(9))).toBe(his)
+  })
+
+  it('a report from before the phase moved still asks: the status keeps its decision id and its choices, so the item is that decision', () => {
+    const report = { state: 'needs', at: T(0), ask: ASK.ask, ask_id: ASK.id, ask_kind: 'single', ask_options: [{ id: 'o1', label: 'This week' }, { id: 'o2', label: 'Next week' }], ask_more: ASK.more } as StatusReport
+    const standing = { state: 'needs', source: 'session', ask: ASK.ask, at: T(5) } as UserStatus
+    const s = withStandingReportAsk(standing, report)
+    expect(s.decision?.id).toBe(ASK.id)
+    expect(s.askForm?.options?.map((o) => o.label)).toEqual(['This week', 'Next week'])
+    // Another ask, a close's hold, one with a decision already, or no report ask: the same status.
+    for (const other of [{ ...standing, ask: 'Water the beds?' }, { ...standing, heldAsk: true as const }, { ...standing, decision: { id: 'ask-garden07', key: 'k' } }]) expect(withStandingReportAsk(other, report)).toBe(other)
+    expect(withStandingReportAsk(standing, { ...report, ask_id: undefined })).toBe(standing)
+    expect(withStandingReportAsk(standing, { ...report, state: 'working' })).toBe(standing)
   })
 })
 

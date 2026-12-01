@@ -48,7 +48,7 @@ import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
 import { allEndedAtMs, ownWorkInFlight, sessionWorkEndedAtMs, triggerWatchesOwnWork } from './task-wait-wake.js';
 import { askThreadsNow, keepsThreads, threadsForEveryTask } from './org/keeps-threads.js';
-import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch } from './org/ask-threads.js';
+import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, withStandingReportAsk } from './org/ask-threads.js';
 import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } from './human-inbox/letter-threads.js';
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
@@ -1167,7 +1167,9 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
-  const out = withAskThreads(applyActions(status, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), facts.askPlaces?.get(task.id));
+  // ask_threads: a standing report ask keeps its decision and form, so its item is that decision (ask-threads.ts).
+  const shown = askThreadsNow() && !task.org_role ? withStandingReportAsk(status, task.status_report, task.due_date) : status;
+  const out = withAskThreads(applyActions(shown, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), facts.askPlaces?.get(task.id));
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.
