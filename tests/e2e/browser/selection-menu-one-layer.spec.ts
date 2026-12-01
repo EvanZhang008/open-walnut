@@ -26,6 +26,7 @@ import fs from 'node:fs/promises'
 import { centreInHistory, openThreadsSession, passageRects, resetThreadsFixture, selectPassage, test, currentStack } from './threads-helpers'
 import { MAP_SESSION, MAP_TITLES, seededThreadState } from './threads-fixture'
 import { cssColorToRgba } from './css-color'
+import { isolateUiPrefs } from './todo-panel-helpers'
 
 const MAP_TASK = 'pw-task-threads-map'
 const MAP_READY = 'Summarize the open risks.'
@@ -41,9 +42,18 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${dir}/${name}.png` })
 }
 
-/** Open the map session in a column `width` px wide, in the given view. */
+/**
+ * Open the map session in a column `width` px wide, in the given view. The window is
+ * the column plus the rest of Home's row as it boots (the rail and the task panel's
+ * share, 520px at most), so the layout is this page's own: the shared fixture's UI
+ * prefs carry whatever a spec before left there, and a Home side bar one left open
+ * (Scratchpad, Agenda, Routines) pushed the column 300 to 400px past the window's
+ * edge, where the Comment box ran off it and Tree Mode's left half lay under the task
+ * panel, so the drag selected the header instead (CI, 4 of 8 runs from 2026-11-30).
+ */
 async function openAt(page: Page, width: number, view: 'stack' | 'linear'): Promise<Locator> {
   if (seededThreadState(MAP_SESSION, Date.now())) await resetThreadsFixture(page.request, MAP_SESSION)
+  await isolateUiPrefs(page)
   await page.setViewportSize({ width: Math.max(1280, width + 520), height: 900 })
   await page.goto('/')
   await page.waitForLoadState('networkidle')
