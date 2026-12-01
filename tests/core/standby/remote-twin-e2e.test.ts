@@ -154,7 +154,10 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     const busy = await batch(second)
     expect(!busy.ok && busy.reason).toMatch(/the target is busy: an apply of batch 2 runs there/)
     fs.writeFileSync(resume, '')
-    for (let i = 0; i < 600 && (await standbyStatus(sb.target)).batch !== 2; i++) await new Promise((r) => setTimeout(r, 100))
+    // The apply runs on past its state write (the cleanup, the watch pointer, its answer) and says busy until its status
+    // is done: wait for its end, which the next batch's init is judged on, never for the batch the state names.
+    for (let i = 0; i < 600 && (await runningApply(incoming)) !== null; i++) await new Promise((r) => setTimeout(r, 100))
+    expect(await runningApply(incoming)).toBeNull()
     expect((await standbyStatus(sb.target)).batch).toBe(2)
     write(sb.home, 'memory/MEMORY.md', '# third version\n')
     await settle()
