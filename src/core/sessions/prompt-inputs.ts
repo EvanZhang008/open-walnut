@@ -2,8 +2,9 @@
  * The inputs of a session's default instructions that live outside the task (session-context.ts
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
- * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_each_question, ask_threads and brief_off
- * (the wording of the Threads and Brief rules). Each is a cached copy; whoever builds a prompt, compares one against the current
+ * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_each_question, ask_threads,
+ * threads_close_settled and brief_off (the wording of the Threads and Brief rules). Every switch the prompt builder reads
+ * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
  * instructions or restates them reads them all first, through this one call.
  *
  * The switches are read here because elsewhere only the leader's status sync and a session start
@@ -19,6 +20,7 @@ import { setBriefOff } from '../org/brief-off.js'
 import { setEachQuestion } from '../org/thread-question.js'
 import { setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
+import { setSettle } from '../org/thread-settle.js'
 
 /** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
 async function readSwitches(): Promise<void> {
@@ -36,6 +38,9 @@ async function readSwitches(): Promise<void> {
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
     setCardCheck(experimentalEnabled(flags, 'threads_card_check'))
     setAskThreadsSwitch(experimentalEnabled(flags, 'ask_threads'))
+    // The wording of answered and done (2026-12-01: only the status sync set it, so each restart
+    // and every replica told sessions the Threads rules had changed, and back, 21 times in a night).
+    setSettle(experimentalEnabled(flags, 'threads_close_settled'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
