@@ -1429,38 +1429,52 @@ link and keeps on disk with the spec (a daemon restart says them again):
   back with the follower's journal home, a rollback of a switch back, a stale socket, an older daemon refused
   at the preflight) and `tests/core/leader/switch/handover-route.test.ts` (the begin's refusal).
 - **The new leader keeps that service on.** Its host-server manager manages the new leader's home on the old
-  machine from the row its config holds for that machine (this config as the switch copies it: the row for the
-  machine's network id, else the one under its host key, `machine-facts.ts oldMachineRow`). A row whose server it
-  reads as off (the person's `server.enabled: false`, or the host turned off) would have it stop the switch's host
-  service seconds after the commit (`manager.ts offNow`), its relay socket with it: no switch could start from that
-  machine again, and its sessions would never reach the new leader. The row is the person's, so the switch does not
-  change it: the preflight refuses first (`old-machine-service.ts`, beside `host-follow-ready.ts` in
-  `beforeHandoverRefusal`), the begin answers 409 with `code: 'old_machine_service_off'` and one sentence naming
-  the machine, what would break and the switch to turn on (Settings > Remote Hosts, that machine's row), and
-  nothing changes. No row (the switch writes one, on by default), a row on, or an older config whose row has no
-  `server` field: no refusal. Before this (2026-11-30) a rehearsal world held A's row turned off, and every A to B
-  switch lost A's host service 11 s after its commit. Tests: `tests/core/leader/switch/old-machine-service.test.ts`
-  and `tests/core/leader/switch/handover-route.test.ts`.
-- **The new leader takes that service over as it runs.** The manager would send its own spec at its first connect
-  (its build, its port), and the daemon restarts a spec that runs differently (`host-server-core.ts` runKey): the
-  relay socket gone a moment, the sessions' link to the new leader's door cut. So the old leader's configure says
-  the program it set up (`host-follow.ts configureOldMachineHostService`, its `service`), the ticket carries it
-  (`oldMachineService`), the promotion writes it as the new leader's record of that machine's row
-  (`host-server/switch-held.ts keepSwitchService`, `host-servers.json`, `fromSwitch`), and the manager sends that
-  program as it is with the switch's own words (`leaderRelay`, `dialLeaderDoor`) in its settings
-  (`manager.ts switchHeld`): the daemon keeps the process and takes only the settings. It stays until this server's
-  own build is due there (a newer build waits for its quiet window as any held build does) or Retry. An older
+  machine through the row its config holds for that machine (this config as the switch copies it). One machine may
+  have several rows (an SSH row and the host network's, a found twin): the rows that name it are the one
+  `machine-facts.ts` keeps for it (its network id's row, else the one under its host key) and every row whose daemon's
+  hello gave its machine id (`old-machine-rows.ts`), and the manager acts through the one its daemon goes by
+  (`daemonKeeperAlias`). A row whose Walnut it reads as off (the person's Run Walnut switch, the host turned off, a
+  found host not connected yet) would have it stop the switch's host service seconds after the commit
+  (`manager.ts offNow`), its relay socket with it: no switch could start from that machine again, and its sessions
+  would never reach the new leader. The rows are the person's, so the switch does not change them: the preflight
+  refuses first when any of them is off (`old-machine-service.ts`, beside `host-follow-ready.ts` in
+  `beforeHandoverRefusal`), and the handover looks again (`oldMachineServiceRefusal`, a row turned off between the
+  two); the answer is a 409 with `code: 'old_machine_service_off'` and one sentence naming the machine, what would
+  break and the control to turn on in the words of Settings > Remote Hosts ("turn on Run Walnut on <label>"; the
+  config path goes to the log only), and nothing changes. No row (the switch writes one, on by default), rows on, or
+  an older config whose row has no `server` field: no refusal. Before this (2026-11-30) a rehearsal world held A's row
+  turned off, and every A to B switch lost A's host service 11 s after its commit. Tests:
+  `tests/core/leader/switch/old-machine-service.test.ts`, `tests/core/leader/switch/old-machine-rows.test.ts` and
+  `tests/core/leader/switch/handover-route.test.ts`.
+- **The new leader takes that service over as it runs, for a while.** The manager would send its own spec at its
+  first connect (its build, its port), and the daemon restarts a spec that runs differently (`host-server-core.ts`
+  runKey): the relay socket gone a moment, the sessions' link to the new leader's door cut. So the old leader's
+  configure says the program it set up (`host-follow.ts configureOldMachineHostService`, its `service`, built as the
+  manager builds its own: the gateway of this machine's own `walnut` calls when its daemon hands them over, the label
+  of the row the manager acts through), the ticket carries it (`oldMachineService`, with that row's key), the promotion
+  writes it as the new leader's record of that row (`host-server/switch-held.ts keepSwitchService`,
+  `host-servers.json`, `fromSwitch`), and the manager sends that program as it is with the switch's own words
+  (`leaderRelay`, `dialLeaderDoor`) in its settings (`manager.ts switchHeld`; a record under another alias of the same
+  daemon moves to the row that acts): the daemon keeps the process and takes only the settings. It is the OLD
+  leader's program, so it is held only while it runs there (it reports, or its daemon keeps it off while that machine
+  still leads, or, at the first look only, it is still setting up; the poll looks again) and only until this
+  server's first quiet window (`switch-held.ts switchHold`, `update-hold.ts`, with its cap). Then, or as soon as it
+  stops, restarts, falls back or goes quiet, or on Retry, the manager's own program goes out, as any update does, so
+  the host heals by itself. A host with a plugin backend placed there is not held: the backend's capability changes
+  the program's env, so its daemon would restart it either way, and the manager sends its own at once. An older
   ticket with no `oldMachineService`: as before (the manager's own program, one restart). On a machine whose one
   Walnut service it is (it runs the sessions and dials the new leader's door) the record is what the manager keeps
-  there (`serviceHolds`), so the whole service never restarts either. Tests:
-  `tests/core/host-server-switch-held.test.ts`; rehearsal: `--remote` scenario `old-machine-service`.
+  there (`serviceHolds`), so the whole service never restarts either. Before this hold had an end (2026-12-01 review)
+  a dead switch program waited for Retry. Tests: `tests/core/host-server-switch-held.test.ts`; rehearsal: `--remote`
+  scenario `old-machine-service`.
 - **That service keeps the machine's witness door.** Once the console stands, the service holds the port the old
   leader and then its standby served, and with it the witness door that port served (a witness whose `url` is that
   machine's Walnut port). So when the old leader's server opens the door (`witness-door` in `WALNUT_CAPABILITIES`), the
   switch's spec names it in the service's env, with `WALNUT_MACHINE_ID_FILE` when set, so it serves the same witness
-  root (`old-machine-service.ts withMachineWitnessDoor`). Before this (2026-11-30) the rehearsal's w-a held the
-  commit's record while the other witnesses went on. Not covered yet: the manager's own spec, once this leader's build
-  goes out there, names no witness door. Tests: `tests/core/leader/switch/old-machine-service.test.ts`.
+  root (`replica-run.ts withMachineWitnessDoor`), the record keeps it (`witnessDoor`), and every program the manager
+  sends there after the hold keeps it too. Before this (2026-11-30) the rehearsal's w-a held the commit's record while
+  the other witnesses went on. Tests: `tests/core/leader/switch/old-machine-service.test.ts`,
+  `tests/core/host-server-switch-held.test.ts`.
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit

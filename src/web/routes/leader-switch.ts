@@ -101,11 +101,15 @@ leaderSwitchRouter.post('/handover', thisMachineOnly, async (req, res) => {
       return
     }
   }
+  // A switch's steps for its hosts and this machine's daemon (handover-host-steps.ts), the last of them right before the record.
+  const hostSteps = link && !('refused' in link) && typeof switchId === 'string' ? await hostStepsContext(link.settings, p.machine, to, switchId) : null
+  // A row of this machine turned off since the begin (old-machine-service.ts): refused again, before anything changes.
+  const offNow = hostSteps ? await (await import('../../core/leader/switch/handover-host-steps.js')).oldMachineServiceRefusal(hostSteps)
+    .catch((err: unknown) => { log.web.warn('leader switch: this machine\'s rows were not looked at again at the handover', { error: err instanceof Error ? err.message : String(err) }); return null }) : null
+  if (offNow) { link!.peer.close(); res.status(409).json({ ok: false, why: offNow.why, code: offNow.code, machine: p.machine }); return }
   // What must land before the handover record (this machine's console on the new leader, ...).
   const before = await beforeHandover({ to, machine: p.machine, home: WALNUT_HOME, address: listeningAddress() })
   if (!before.ok) { if (link && !('refused' in link)) link.peer.close(); res.status(409).json({ ok: false, why: before.why }); return }
-  // A switch's steps for its hosts and this machine's daemon (handover-host-steps.ts), the last of them right before the record.
-  const hostSteps = link && !('refused' in link) && typeof switchId === 'string' ? await hostStepsContext(link.settings, p.machine, to, switchId) : null
   // The host service set up on this machine: the ticket carries it, and the new leader takes it over as it runs.
   let oldMachineService: import('../../core/host-server/switch-held.js').SwitchServiceRun | undefined
   if (hostSteps) {

@@ -37,7 +37,8 @@ import path from 'node:path'
 import YAML from 'yaml'
 import { writeAtomic } from './home-paths.js'
 import { normalizeTag } from '../../hosts/capabilities.js'
-import { netHostname, netRows } from '../../net/net-rows.js'
+import { netHostname } from '../../net/net-rows.js'
+import { oldMachineRow } from './old-machine-rows.js'
 import { DOOR_TRANSPORT, doorHostname, reachedOnlyThroughDoor } from '../../hosts/link.js'
 import { machineFactsFile } from '../former-leader.js'
 
@@ -135,19 +136,6 @@ interface ConfigMove {
   homeless: string[]
   /** The old machine's row (found by its network id under any name, or its key), or null: none. */
   oldKey: string | null
-}
-
-/**
- * The old machine's row in `hosts`, as the new leader will hold it: the one for its network id (under any name) when
- * it is on a host network, else the one under its key; null: none (the step writes one). The switch's preflight reads
- * the same row (old-machine-service.ts).
- */
-export function oldMachineRow(hosts: Record<string, unknown>, key: string, endpoint?: string | null): { key: string; byEndpoint: boolean } | null {
-  const id = endpoint?.toLowerCase()
-  const byEndpoint = id ? netRows(hosts as Record<string, Record<string, unknown>>).find(([, h]) => h.endpoint.toLowerCase() === id)?.[0] : undefined
-  if (byEndpoint) return { key: byEndpoint, byEndpoint: true }
-  const own = Object.hasOwn(hosts, key) ? hosts[key] : undefined
-  return own && typeof own === 'object' ? { key, byEndpoint: false } : null
 }
 
 /** Delete a top-level key, keeping the comment above it (it may be the file's own first comment). */

@@ -98,7 +98,7 @@ export const TAKEN_BACK = 'the handover was taken back while the hosts were told
 export interface HostStepsRefusal {
   why: string
   /**
-   * `old_machine_service_off`: the new leader would hold this machine's Walnut service turned off (old-machine-service.ts);
+   * `old_machine_service_off`: the new leader would hold this machine's Walnut turned off (old-machine-service.ts);
    * `host_daemon_update`: this machine's daemon would refuse the new leader's follower (host-follow-ready.ts).
    */
   code: 'old_machine_service_off' | 'host_daemon_update'
@@ -113,10 +113,25 @@ export interface HostStepsRefusal {
 export async function beforeHandoverRefusal(c: HostStepsContext): Promise<HostStepsRefusal | null> {
   const h = stepsFor(c, true)
   if (!h) return null
-  const off = await (await import('./old-machine-service.js')).oldMachineServiceNow({ machine: c.machineId, hostKey: h.hostKey, to: c.target.id })
-  if (off) return { why: off, code: 'old_machine_service_off' }
+  const off = await oldMachineServiceRefusal(c)
+  if (off) return off
   const daemon = h.s.oldMachineDaemonRefusal ? await h.s.oldMachineDaemonRefusal({ home: c.home, leaderHome: c.target.home }) : null
   return daemon ? { why: daemon, code: 'host_daemon_update' } : null
+}
+
+/**
+ * Would the new leader hold this machine's Walnut turned off (old-machine-service.ts)? Asked at the begin, and again
+ * at the handover (a row turned off between the two), before anything changes; the config's words go to the log.
+ */
+export async function oldMachineServiceRefusal(c: HostStepsContext): Promise<HostStepsRefusal | null> {
+  const h = stepsFor(c, true)
+  if (!h) return null
+  const m = await import('./old-machine-service.js')
+  const now = await m.oldMachineServiceNow({ machine: c.machineId, hostKey: h.hostKey, to: c.target.id })
+  const why = m.oldMachineServiceLine(now)
+  if (!why) return null
+  c.log('warn', 'leader switch: refused, the new leader would turn this machine\'s Walnut off', { to: c.target.id, rows: m.oldMachineServiceOff(now).map((r) => r.config) })
+  return { why, code: 'old_machine_service_off' }
 }
 
 /**

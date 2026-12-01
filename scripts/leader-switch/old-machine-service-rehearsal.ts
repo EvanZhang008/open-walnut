@@ -100,9 +100,11 @@ export async function oldMachineService(k: ServiceKit): Promise<void> {
   const filesBefore = await switchFiles()
   await k.write(cfgFile, withRow(saved, L.id, (row) => { row.server = { ...(row.server as object | undefined), enabled: false } }))
   const refused = await k.switchCmd(L, ['--to', O.id]).finally(() => k.write(cfgFile, saved))
-  c.add(`${LABEL}: with ${L.id}'s row turning its Walnut service off, the switch's preflight refuses, naming ${L.id}, what would break and the switch to turn on`,
-    refused.code === 1 && refused.out.includes(`${L.id} would be left with its Walnut service turned off under ${O.id}: `)
-      && refused.out.includes('could not switch back from there or reach its sessions') && refused.out.includes(`Settings > Remote Hosts, the ${L.id} row`),
+  // In the words of the screen that turns it on (Run Walnut on <label>), never the daemon's row's name or a config path.
+  c.add(`${LABEL}: with Run Walnut on ${L.id} off in its row, the switch's preflight refuses, naming ${L.id}, what would break and the switch to turn on`,
+    refused.code === 1 && refused.out.includes(`${L.id} would be left with no Walnut running there for ${O.id}: `)
+      && refused.out.includes('could not switch back from there or reach its sessions') && refused.out.includes(`turn on Run Walnut on ${L.id} in Settings > Remote Hosts`)
+      && !refused.out.includes('Walnut service') && !refused.out.includes('server.enabled'),
     `exit ${refused.code}: ${last(refused.out)}`)
   c.add(`${LABEL}: the refusal changes nothing (no switch state on ${L.id}, no marker, no switch file at ${O.id}'s standby, ${L.id} still leads, its config as before)`,
     ((await k.switchState(L.home))?.id ?? null) === stateBefore && !(await k.marker(L.home)) && (await switchFiles()) === filesBefore

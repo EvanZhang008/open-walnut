@@ -69,12 +69,14 @@ const caughtUp = { ok: true, manifest: {}, commit: { batch: 9, unchanged: false,
 let looks: unknown[] = []
 vi.mock('../../../../src/core/standby/runner.js', () => ({ standbyRunner: () => ({ runOnce: async () => { calls.push('look'); return looks.shift() ?? caughtUp } }) }))
 // What this machine's daemon would say of the follower the handover sets up (host-follow-ready.ts): null, it takes it.
-const daemonCtl = vi.hoisted(() => ({ refusal: null as string | null, code: 'host_daemon_update', asked: [] as Array<{ home: string; leaderHome: string }> }))
+const daemonCtl = vi.hoisted(() => ({ refusal: null as string | null, code: 'host_daemon_update', asked: [] as Array<{ home: string; leaderHome: string }>, offAtHandover: null as string | null }))
 vi.mock('../../../../src/core/leader/switch/handover-host-steps.js', () => ({
   beforeHandoverRefusal: async (c: { home: string; target: { home: string } }) => {
     daemonCtl.asked.push({ home: c.home, leaderHome: c.target.home })
     return daemonCtl.refusal ? { why: daemonCtl.refusal, code: daemonCtl.code } : null
   },
+  // This machine's rows looked at again at the handover (a row turned off since the begin).
+  oldMachineServiceRefusal: async () => (daemonCtl.offAtHandover ? { why: daemonCtl.offAtHandover, code: 'old_machine_service_off' } : null),
   beforeHandoverRecord: async () => { calls.push('host steps before'); return { ok: true } },
   afterHandoverRecord: async () => { calls.push('retell'); return { ok: false, why: 'retellNetMembers: not told: box-net-only' } },
   retellWaitMs: () => 60_000,
@@ -140,6 +142,20 @@ describe('a handover whose retell of the network did not stand', () => {
     expect(handedOverSwitch()).toBeNull()
     expect(wasTakenBack('20261124T000000-bbbbbb')).toBe(true)
   }, 20_000)
+})
+
+describe('a row of this machine turned off between the begin and the handover', () => {
+  it('is refused at the handover with its own code, before anything is readied or handed over', async () => {
+    daemonCtl.offAtHandover = 'machine-a would be left with no Walnut running there for machine-b: (test)'
+    try {
+      const r = await handover('20261201T000000-aaaaad')
+      expect(r.status).toBe(409)
+      expect(r.json).toMatchObject({ ok: false, why: daemonCtl.offAtHandover, code: 'old_machine_service_off', machine: 'machine-a' })
+      // No console minted to withdraw, no host step, no record: only the copy link opened for it is closed.
+      expect(calls).toEqual(['peer close'])
+      expect(state).toBe('leading')
+    } finally { daemonCtl.offAtHandover = null }
+  })
 })
 
 describe('the switch stop when the copy link cannot be held', () => {
@@ -280,10 +296,10 @@ describe('the begin a source job asks on loopback', () => {
     } finally { daemonCtl.refusal = null }
   })
 
-  it('refuses before anything changes when the new leader would hold this machine\'s Walnut service turned off (its own code)', async () => {
+  it('refuses before anything changes when the new leader would hold this machine\'s Walnut turned off (its own code)', async () => {
     began.length = 0
     calls.length = 0
-    daemonCtl.refusal = 'machine-a would be left with its Walnut service turned off under machine-b: (test)'
+    daemonCtl.refusal = 'machine-a would be left with no Walnut running there for machine-b: (test)'
     daemonCtl.code = 'old_machine_service_off'
     try {
       const r = await begin({ to: 'machine-b', switchId: '20261130T000000-aaaaac' })

@@ -1,5 +1,5 @@
 /**
- * The switch's preflight refuses a switch that would leave this machine with its Walnut service turned off under the
+ * The switch's preflight refuses a switch that would leave this machine with no Walnut running there under the
  * new leader (old-machine-service.ts, through handover-host-steps.ts beforeHandoverRefusal): the row the new leader
  * will hold for this machine (this config as the switch copies it) turns its server off, so the new leader would stop
  * the host service the handover leaves here seconds after the commit (host-server/manager.ts offNow), its relay socket
@@ -29,10 +29,12 @@ import { switchStateFile } from '../../../../src/core/leader/switch/flow.js'
 import { readMarker } from '../../../../src/core/leader/switch/records.js'
 import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
 
-const ROW_OFF = 'machine-a would be left with its Walnut service turned off under machine-b: machine-b\'s row for it, machine-a, turns its Walnut service off '
-  + '(hosts.machine-a.server.enabled: false), and machine-b would stop the host service this switch leaves there seconds after the commit. '
-  + 'So machine-a could not switch back from there or reach its sessions, and the switch leaves the row as it is: '
-  + 'turn on its Walnut service in Settings > Remote Hosts, the machine-a row before you switch'
+// In the words of Settings > Remote Hosts (its switch is "Run Walnut on <label>"): never "Walnut service" (the daemon's
+// own row there) nor a config path (review of 2026-12-01; the log keeps the path).
+const ROW_OFF = 'machine-a would be left with no Walnut running there for machine-b: in Settings > Remote Hosts Run Walnut on machine-a is off, '
+  + 'and machine-b would stop the Walnut this switch leaves running on machine-a seconds after the commit. '
+  + 'So machine-a could not switch back from there or reach its sessions, and the switch leaves that setting as it is: '
+  + 'turn on Run Walnut on machine-a in Settings > Remote Hosts before you switch'
 
 const machine = (id: string, home: string) => ({ id, home, standbyDir: `${home}-standby`, port: 1, doors: ['wss://x.example/host-door'], hostKey: id })
 const ctx = (over: Partial<HostStepsContext> = {}): HostStepsContext => ({
@@ -61,15 +63,23 @@ afterEach(() => {
 })
 
 describe('oldMachineServiceLine', () => {
-  const base = { machine: 'machine-a', to: 'machine-b', rowKey: 'machine-a', row: { hostname: 'a.example', server: { enabled: false } }, serverOn: false }
-  it('names the machine, what would break and the fix, for the person\'s switch and for the host turned off', () => {
+  const row = { key: 'machine-a', label: 'machine-a', row: { hostname: 'a.example', server: { enabled: false } }, serverOn: false }
+  const base = { machine: 'machine-a', to: 'machine-b', rows: [row] }
+  it('names the machine, what would break and the fix, in the words of the screen, for each way a row is off', () => {
     expect(oldMachineServiceLine(base)).toBe(ROW_OFF)
-    expect(oldMachineServiceLine({ ...base, row: { hostname: 'a.example', enabled: false } }))
-      .toMatch(/^machine-a would be left with its Walnut service turned off under machine-b: machine-b's row for it, machine-a, turns the host off \(hosts\.machine-a\.enabled: false\).*turn the machine-a host on in Settings > Remote Hosts before you switch$/)
+    const label = { ...row, label: 'Laptop A' }
+    expect(oldMachineServiceLine({ ...base, rows: [label] })).toContain('Run Walnut on Laptop A is off')
+    expect(oldMachineServiceLine({ ...base, rows: [{ ...label, row: { hostname: 'a.example', enabled: false } }] }))
+      .toMatch(/: in Settings > Remote Hosts the host Laptop A is turned off, .*: press Turn on for Laptop A in Settings > Remote Hosts before you switch$/)
+    expect(oldMachineServiceLine({ ...base, rows: [{ ...label, row: { hostname: 'a.example', discovered: true } }] }))
+      .toMatch(/: in Settings > Remote Hosts Walnut found Laptop A in ~\/\.ssh\/config and does not connect to it yet, .*: press Connect now for Laptop A in Settings > Remote Hosts before you switch$/)
+    for (const words of [base, { ...base, rows: [{ ...label, row: { enabled: false } }] }].map(oldMachineServiceLine)) {
+      expect(words).not.toMatch(/Walnut service|server\.enabled|hosts\./)
+    }
   })
-  it('nothing to say: no row (the switch writes one, on by default), or a row the new leader reads as on', () => {
-    expect(oldMachineServiceLine({ ...base, rowKey: null, row: undefined })).toBeNull()
-    expect(oldMachineServiceLine({ ...base, serverOn: true })).toBeNull()
+  it('nothing to say: no row (the switch writes one, on by default), or rows the new leader reads as on', () => {
+    expect(oldMachineServiceLine({ ...base, rows: [] })).toBeNull()
+    expect(oldMachineServiceLine({ ...base, rows: [{ ...row, serverOn: true }] })).toBeNull()
   })
 })
 
@@ -104,7 +114,7 @@ describe('the preflight reads the row the new leader will hold for this machine'
     net.state = { enabled: true, macId: 'NET-A' }
     writeConfig({ hosts: { 'machine-a': { hostname: 'a.example' }, 'a-net': { hostname: 'a-net.walnut-net.invalid', transport: 'net', endpoint: 'net-a', server: { enabled: false } } } })
     setHandoverHostSteps(steps([]))
-    expect((await beforeHandoverRefusal(ctx()))?.why).toMatch(/^machine-a would be left .*: machine-b's row for it, a-net, turns its Walnut service off \(hosts\.a-net\.server\.enabled: false\)/)
+    expect((await beforeHandoverRefusal(ctx()))?.why).toMatch(/^machine-a would be left .*: in Settings > Remote Hosts Run Walnut on a-net is off, /)
     // Off the network, the row under its host key is the one, and it is on by default.
     net.state = { enabled: false, macId: null }
     expect(await beforeHandoverRefusal(ctx())).toBeNull()
@@ -184,7 +194,7 @@ describe('the old machine\'s witness door in the host service the switch leaves 
   })
 
   it('this server with the witness door: its service opens it too, over the same witness root; without it, the env as it is', async () => {
-    const { withMachineWitnessDoor } = await import('../../../../src/core/leader/switch/old-machine-service.js')
+    const { withMachineWitnessDoor } = await import('../../../../src/core/host-server/replica-run.js')
     const env = { WALNUT_CAPABILITIES: 'host-local-calls', WALNUT_ROLE: 'replica' }
     expect(withMachineWitnessDoor(env, { door: false, idFile: '/m/machine-id' })).toBe(env)
     expect(withMachineWitnessDoor(env, { door: true, idFile: '/m/machine-id' })).toEqual({ WALNUT_CAPABILITIES: 'host-local-calls,witness-door', WALNUT_ROLE: 'replica', WALNUT_MACHINE_ID_FILE: '/m/machine-id' })
