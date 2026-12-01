@@ -352,6 +352,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_join_later',
+    name: 'A join that waited on your decision is made once you decide',
+    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself as soon as that decision is over: you answered it, the agent settled it, its letter or Board choice was answered for you, or it was replaced. It is dropped when that card closes or is gone, when the agent later keeps your message apart saying why, or when your message\'s card closes or joins another. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart until the thread check reads them. "Every experiment on" does not turn this on: it merges your cards, so it keeps its own switch.',
+    summary: 'A join refused because its card waited on your decision is made by Walnut once that decision is over.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_close_settled',
     name: 'Threads with nothing left for you close',
     description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before. "Every experiment on" does not turn this on: it closes threads, so it keeps its own switch.',

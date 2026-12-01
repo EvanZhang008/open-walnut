@@ -36,6 +36,9 @@ import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock } from './card-whole.js';
+import { joinLaterNow } from './thread-one-matter.js';
+import { refusedJoinOf } from './thread-join-later.js';
+import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -187,9 +190,13 @@ export async function listThreadNodes(): Promise<string[]> {
 }
 
 /**
- * Locked read-modify-write; `mutate` throwing writes nothing. The ONE place a threads file is
- * written, so every write path, today's and any later one, hands a thread that just moved into
- * needs to the phone push (push/thread-push.ts; tests/core/org/thread-needs-push-guard.test.ts).
+ * Locked read-modify-write; `mutate` throwing writes nothing, but for one refusal: with
+ * threads_join_later on, a join refused only because its target waits on his decision writes its
+ * mark on the moving thread and is refused in words that promise the join (thread-join-due.ts
+ * laterOnRefusal). The ONE place a threads file is written, so every write path, today's and any
+ * later one, hands a thread that just moved into needs to the phone push (push/thread-push.ts;
+ * tests/core/org/thread-needs-push-guard.test.ts), and makes the joins that waited on a decision
+ * this write ended, in the same write (joinsDue; tests/core/org/thread-join-later-guard.test.ts).
  */
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }): Promise<R> {
   leaderOnly();
@@ -197,6 +204,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   pointerThreads.delete(taskId);
   let out: R | undefined;
   let entered: OrgThread[] = [];
+  // threads_join_later: a refused join kept, and the joins whose decision this write ended made in it,
+  // each run of `step` (the database may run it again) saying what it did in `later`. Off: `mutate` as given.
+  const later: JoinsLater = { due: null, refused: null };
+  if (joinLaterNow()) mutate = withJoinsLater(mutate, later);
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
@@ -234,7 +245,32 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       })
       .catch(() => {});
   }
+  if (later.due) reportJoinsDue(taskId, later.due);
+  if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
   return out as R;
+}
+
+/** One info row per join made and per join given up, and the change event of each join, once the write is down. */
+function reportJoinsDue(taskId: string, due: DueJoins): void {
+  for (const j of due.made) {
+    log.task.info('thread join made after his decision', { taskId, from: j.from, into: j.into, waitedMs: j.waitedMs });
+    emit({ taskId, kind: 'merged', threadId: j.into });
+  }
+  for (const j of due.dropped) log.task.info('thread join given up', { taskId, from: j.from, into: j.into, reason: j.reason, waitedMs: j.waitedMs, ...(j.detail ? { detail: j.detail } : {}) });
+}
+
+/**
+ * threads_join_later: a join refused only because its target waits on his decision, met outside a
+ * write (the Stop check's trial on a copy, reply-card-stop.ts): its mark is written now, and the words
+ * that promise the join come back. Null when `err` is no such refusal, the switch is off, or the
+ * moving thread is not here and open.
+ */
+export async function rememberRefusedJoin(taskId: string, err: unknown): Promise<string | null> {
+  if (!joinLaterNow() || !refusedJoinOf(err)) return null;
+  return mutateThreads(taskId, (cur) => {
+    const kept = laterOnRefusal(cur, err, new Date().toISOString());
+    return kept ? { file: kept.file, out: kept.words } : { file: cur, out: null };
+  });
 }
 
 /** What a write of Walnut's own changed: one thread, or a sweep over several (thread-ended.ts). */

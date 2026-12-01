@@ -35,6 +35,8 @@ const MOVERS: Record<string, { calls: number; tests: Array<[file: string, name: 
   'src/core/org/thread-audit-merge.ts': { calls: 1, tests: [['tests/core/org/thread-one-matter-merge.test.ts', 'a merge loses nothing only when every summary and unread answer is still on the card']] },
   // mergeTakes: the thread check's dry run on a copy of two cards (writes nothing): a pair the merge refuses both ways is never told.
   'src/core/org/thread-audit-rules.ts': { calls: 1, tests: [[UNIT, 'the thread check pairs no two of his questions, and keeps his question as the card that stays'], ['tests/core/org/thread-audit-merge-way-guard.test.ts', 'the reported pair: a card with his words beside one waiting on his decision is not told']] },
+  // The join that waited on his decision, made once it is over (threads_join_later): mergeThreads' own rules, his question included.
+  'src/core/org/thread-join-due.ts': { calls: 1, tests: [['tests/core/org/thread-join-later.test.ts', 'the deferred join keeps his question its own: one still waiting for its answer is not merged']] },
   // reply-card.ts merges through threads-store.ts mergeThread and thread-tree-merge.ts mergeAcrossTree (counted there).
 }
 

@@ -70,6 +70,7 @@ import { threadsPopUpNow } from './thread-popup-rules.js';
 import { oneIdNow } from './thread-one-id.js';
 import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
+import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -408,6 +409,8 @@ export interface OrgThread {
   forNow?: string;
   /** The node kept it apart from these threads, saying why (a card line's apart, thread-for-now.ts): no check flags those pairs. */
   apart?: ThreadApart;
+  /** A join refused because its target waited on his decision, made once it does not (experiment threads_join_later, thread-join-due.ts). An older version keeps it unread. */
+  joinAfter?: ThreadJoinAfter;
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -668,6 +671,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
+  if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
@@ -1745,8 +1749,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     throw new ThreadError('bad_input', 409, `Thread ${fromId} holds ${holds} that ${intoId} does not: merge the other way (thread_update {"id":"${intoId}","merge_into":"${fromId}"}), or settle it first.`);
   }
   // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
+  // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
   const apart = joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
-  if (apart) throw new ThreadError('bad_input', 409, apart);
+  if (apart) throw carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) });
   // Both opened by the node: the other's newest word, when newer than the target's summary (or first
   // post), is the summary now. An older word of the node (a first post its own summary replaced, or
   // one older than the target's summary) is not kept: the card shows only the newest, and the node's

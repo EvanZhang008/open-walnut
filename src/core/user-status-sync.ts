@@ -1606,6 +1606,8 @@ async function experimentSwitched(): Promise<boolean> {
   oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
   oneMatter.setCardCheck(experimentalEnabled(flags, 'threads_card_check'));
   oneMatter.setMergeLossless(experimentalEnabled(flags, 'threads_merge_lossless'));
+  // A join that waited on his decision (org/thread-join-due.ts): read by every threads write and the refusal's words.
+  oneMatter.setJoinLater(experimentalEnabled(flags, 'threads_join_later'));
   // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.
   (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.

@@ -95,6 +95,8 @@ alone the same way: `threads_done_has_result` (a Done card holds something for h
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made)
 and `threads_merge_lossless` (Walnut's merge that loses nothing of his needs no second read).
+`threads_join_later` (2026-12-01, its own switch too): a join refused because its card waited on
+his decision is made by Walnut once that decision is over (below, under threads_one_matter).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").
@@ -1108,6 +1110,31 @@ joined (a merged record opens the thread it went into), or "New thread" for one 
 `tests/e2e/browser/filed-line-for-now.spec.ts`.
 
 Off: today's text, note and joins.
+
+#### threads_join_later: a join that waited on his decision
+
+2026-12-01, real use: a session joined his remark to the card of its subject while that card waited
+on his decision; the join was refused (as above), the decision ended six minutes later, and nothing
+made the join then. Two answered cards on one matter stood for six hours, until the thread check's
+second read merged them. With `threads_join_later` on (off by default, its own switch):
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| The refusal | Still refused (his chat words never land on a decision waiting on him), but the refusal carries its join (`carryJoin`), and the write that meets it keeps it on the moving thread: `joinAfter` (the target, when first refused, who asked, the reply's turn). The words say so: `... do not join it now: Walnut joins them by itself once that decision is made. Give <from> its own line for now and do not ask the join again`. The Stop check's trial on a copy keeps it at once (`rememberRefusedJoin`) and tells the same words. A promise is made only where the mark was written: a split into a thread (whose moving thread exists only in that write) and a join across the task tree (the target on another node) keep today's words | `thread-join-later.ts`, `threads-model.ts` `mergeThreads`, `thread-join-due.ts` `markJoinLater` `mutateOrMark`, `reply-card-stop.ts` | `tests/core/org/thread-join-later.test.ts`, `tests/core/org/thread-join-later-store.test.ts` |
+| The join | Made in the store's one locked write (`threads-store.ts` `mutateThreads` runs `joinsDue` on every write), the first after which the target no longer waits on his decision, whoever wrote it: his button or Follow up on the card, the node settling it, a letter or Board choice answered for him, an ask superseded (pending). In that same write, through `mergeThreads` with the writer and turn of the join that was asked, so the kept card's state, messages, answers and the merged id's redirect are those of the reply's own join. In the same write and not a second one: no reader sees the decision over with his words still apart, no second lock, and the merge is pure work in memory. While the moving thread itself waits on his decision nothing moves. One log row per join made (`thread join made after his decision`: task, from, into, `waitedMs`) and one `merged` change | `thread-join-due.ts` `joinsDue`, `threads-store.ts` `reportJoinsDue` | the same, `tests/e2e/thread-join-later.test.ts` (refused at the Stop check and the turn end, his answer, one thread, the remark's id reads as the kept thread) |
+| Given up | The mark goes and the threads stay apart (`thread join given up`, with the reason): the target closed (a letter or Board choice he answered himself closes its thread, so that ending gives it up; so does a supersede that closes it) or is gone (a target merged on since is followed there), the node later placed the moving thread apart (`apart` written after the mark, not the thread check's own), the moving thread closed or joined another, or the merge refused it by another of its rules | `thread-join-due.ts` | `tests/core/org/thread-join-later.test.ts` |
+| A held item that ended | A thread whose letter or Board choice ended (`done`) or was set aside (`off`) no longer waits on his decision (`thread-one-matter.ts` `waitsOnHisDecision`, by `liveHeld`): before, any thread that ever held one counted forever, so a join onto it could never be made. With the switch off it reads as before | `thread-one-matter.ts` | `tests/core/org/thread-join-later.test.ts` |
+| Cost | Switch off: one boolean read per write. On: one scan of the node's threads for a mark per write; the rest only runs when one carries it. Nothing in the lock waits on I/O | `threads-store.ts` `mutateThreads` | `tests/core/org/thread-join-later-guard.test.ts` |
+
+The class guard (`tests/core/org/thread-join-later-guard.test.ts`) enumerates from the source every
+refusal of a join for this reason (the callers of `joinRefusal`, the files with its words) and every
+caller of `mergeThreads`, each listed with how a refused join is kept or why it is no join a node
+asked (Walnut's own groupings, dry runs).
+
+**Going back.** `joinAfter` is optional: the last release spreads what it does not know, so it reads
+a file holding the mark, keeps it as it was and writes it back whole, and never makes the join. With
+the switch off this release does the same: the mark stays as stored, the refusal reads as before, and
+nothing joins; turned on again, the next write makes the joins that are due.
 
 ### threads_seen_check
 

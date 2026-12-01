@@ -19,6 +19,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
+import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 
@@ -38,10 +39,21 @@ export const cardCheckOn = cardCheck.on;
 const lossless = experimentCache('threads_merge_lossless');
 export const setMergeLossless = lossless.set;
 export const mergeLosslessOn = lossless.on;
+/** threads_join_later: a join refused because its target waits on his decision is made once it does not (thread-join-due.ts). Its own switch. */
+const joinLater = experimentCache('threads_join_later');
+export const setJoinLater = joinLater.set;
+export const joinLaterNow = joinLater.now;
+export const joinLaterOn = joinLater.on;
 
-/** A thread that waits on his decision: needs, its choices, a decision letter or a Board choice. Pure. */
+/**
+ * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
+ * With threads_join_later on, a letter or Board choice that ended (done) or was set aside (off) no
+ * longer counts (held-thread-model.ts liveHeld): its decision is over, so a join that waited on it
+ * can be made. Off: any held item counts, as before. Pure but for the switch.
+ */
 export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
-  return t.state === 'needs' || !!t.options?.length || !!t.letter || !!t.choice;
+  if (t.state === 'needs' || !!t.options?.length) return true;
+  return joinLaterNow() ? liveHeld(t, 'letter') || liveHeld(t, 'choice') : !!t.letter || !!t.choice;
 }
 
 /**
