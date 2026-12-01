@@ -51,7 +51,8 @@ describe('with the switch on', () => {
       const words = state === 'working' ? 'Potting the basil now; the rail planter comes Friday.' : 'Waiting on the rail planter, due Friday.'
       expect(patchForLine(of(f, id), line(of(f, id), state, words))).toEqual({ state: 'answered', reply: `${words}\n\n${HEAD} ${RESULT}`, words_over: RESULT })
       const after = of(write(f, id, state, words, at(10)), id)
-      expect(after).toMatchObject({ state: 'answered', reply: `${words}\n\n${HEAD} ${RESULT}`, wordsOver: { result: RESULT, at: at(10) } })
+      expect(after.wordsOver).toEqual({ result: RESULT, at: at(10), resultAt: at(2) })
+      expect(after).toMatchObject({ state: 'answered', reply: `${words}\n\n${HEAD} ${RESULT}` })
       expect(hasThreadNews(after)).toBe(true)
       expect(shownToHim(after, undefined, Date.parse(at(11)))).toBe(true)
     }
@@ -65,7 +66,8 @@ describe('with the switch on', () => {
     const t = of(f, id)
     expect(t.reply).toBe(`${said[2]}\n\n${HEAD} ${RESULT}`)
     expect(t.reply!.split(HEAD)).toHaveLength(2)
-    expect(t.wordsOver).toEqual({ result: RESULT, at: at(12) })
+    // The result keeps its own time, the node's write at minute 2, through every line above it (review r1, item 6).
+    expect(t.wordsOver).toEqual({ result: RESULT, at: at(12), resultAt: at(2) })
     // The same words again change nothing.
     expect(lineOutcome(t, line(t, 'working', said[2]))).toEqual({ patch: null, why: 'same' })
   })
@@ -165,6 +167,34 @@ describe('with the switch on', () => {
     expect(withEarlierWhole('Potting the basil now; the planter came this morning.', long, THREAD_REPLY_MAX)).not.toBeNull()
     expect(lineOutcome(of(f, id), line(of(f, id), 'working', 'Potting the basil now; the planter came this morning.')))
       .toEqual({ patch: null, why: 'kept_result', room: THREAD_REPLY_MAX - `${long}\n\n${R1}`.length - HEAD.length - 3 })
+  })
+})
+
+describe('the result\'s own time (review r1, item 6)', () => {
+  it('a node marking a composed card known never reads its result as read: still news, still in his sight', () => {
+    setLineWordsCurrent(true)
+    let { f, id } = unread()
+    f = write(f, id, 'working', 'Potting the basil now.', at(10))
+    // He writes again (another subject) after the line, so the node may mark what he knows.
+    f = fileMessage(f, { text: 'is the hose long enough for the far corner?', via: 'chat', at: at(11) }).file
+    f = updateThread(f, id, { known: 'all' }, NODE, at(12)).file
+    const t = of(f, id)
+    expect(t.known?.by).not.toBe('human')
+    expect(t.reply).toContain(RESULT)
+    expect(hasThreadNews(t)).toBe(true)
+    expect(shownToHim(t, undefined, Date.parse(at(13)))).toBe(true)
+  })
+
+  it('a line that only moves its words keeps the result\'s time; a stale mark starts again from the card\'s own time', () => {
+    setLineWordsCurrent(true)
+    let { f, id } = unread()
+    f = write(f, id, 'working', 'Potting the basil now.', at(10))
+    f = write(f, id, 'waiting', 'Waiting on the planter.', at(20))
+    expect(of(f, id).wordsOver?.resultAt).toBe(at(2))
+    f = updateThread(f, id, { state: 'answered', reply: 'Basil and thyme are in.' }, NODE, at(30)).file
+    f = write(f, id, 'working', 'Watering now.', at(40))
+    expect(of(f, id).wordsOver).toMatchObject({ at: at(40), resultAt: at(30) })
+    expect(of(f, id).wordsOver?.resultLine).toBeUndefined()
   })
 })
 

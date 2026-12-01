@@ -11,6 +11,7 @@ import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { beforeHisOpenWord, closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
+import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 
 const TASK = 'garden-lead'
 const T0 = Date.parse('2026-11-30T08:00:00.000Z')
@@ -269,5 +270,46 @@ describe('the turn end leaves alone what took a message in that turn', () => {
     const before = newestAnswerAt(f.file, at(30))
     expect(before).toBe(at(1))
     expect([...touchedSince(f.file, before!)]).toEqual([f.next])
+  })
+})
+
+// Review r1, item 6: a card a status line composed (its words above a result he has not read) is
+// dated by the line, but the result under it keeps its own time (`wordsOver.resultAt`). Nothing may
+// read the result as seen because the words above it are newer.
+describe('a card whose line words went above an unread result', () => {
+  const R = 'Turn the pile weekly; it is ready when it smells of soil.'
+  const W = 'Checking the pile again on Sunday.'
+  const HEAD = '**Earlier on this card:**'
+  /** R written by thread_update at minute 6 (no seen turn), then his follow-up at 10, answered at 10.5, and W composed at 11 by that turn's line. */
+  function composed(mark: boolean): { file: ThreadsFile; id: string } {
+    const f = asked({ next: null, thread: { reply: `${W}\n\n${HEAD} ${R}`, replyAt: at(11), lineReplyAt: at(11), reply_sid: SID } })
+    const t = f.file.threads[0]
+    t.messages.push({ id: 'tm-cccc04', at: at(10), text: 'Does turning it speed things up?', via: 'chat', sid: SID, answer: { text: 'Yes, turning adds air.', at: at(10.5), sid: SID } })
+    if (mark) t.wordsOver = { result: R, at: at(11), resultAt: at(6) }
+    // He writes again in that chat later (another subject).
+    const next = fileMessage(f.file, { text: 'Is the fence paint dry yet?', via: 'chat', sid: SID, at: at(20), newThreadId: 'th-bbbb02' })
+    return { file: next.file, id: t.id }
+  }
+
+  it('Walnut never settles it on the words\' turn: the result was written in no turn he saw', () => {
+    setSettle(true)
+    expect(stays(composed(true))).toBe('summary_later')
+  })
+
+  it('a plain line summary written in that seen turn still settles, as before', () => {
+    setSettle(true)
+    expect(stays(composed(false))).toBe('closes')
+  })
+
+  it('a word of his after the result is answered by the result\'s own time, not lost under the line\'s', () => {
+    const f = composed(true)
+    const t = f.file.threads.find((x) => x.id === f.id)!
+    // His follow-up at 10 is answered at 10.5: nothing of his is open.
+    expect(hisWordOpen(t)).toBe(false)
+    // A word of his at minute 5, before the node's own result at 6 and with no chat answer: the result answered it.
+    const early = { ...t, messages: [t.messages[0], { id: 'tm-cccc05', at: at(5), text: 'And in winter?', via: 'chat' as const, sid: SID }] }
+    expect(hisWordOpen(early)).toBe(false)
+    // The same card with no mark reads that word as open (the line's summary is no answer).
+    expect(hisWordOpen({ ...early, wordsOver: undefined })).toBe(true)
   })
 })

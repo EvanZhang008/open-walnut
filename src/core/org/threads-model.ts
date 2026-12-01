@@ -72,7 +72,7 @@ import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
-import { heldResult, normalizeWordsOver, type ThreadWordsOver } from './thread-words-over.js';
+import { heldResult, normalizeWordsOver, wordsOverMark, type ThreadWordsOver } from './thread-words-over.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -1591,7 +1591,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;
       // The result a line's words went above, for the next line (sessions/status-thread-line.ts); any other summary leaves none.
-      if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = { result: patch.words_over, at }; else delete next.wordsOver;
+      if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = wordsOverMark(cur, patch.words_over, at); else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
   if (patch.state !== undefined) next.state = patch.state;

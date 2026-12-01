@@ -1208,6 +1208,21 @@ nothing.
 | Every line accounted | Each line's reason: `written`, `same`, `kept_result`, `acked`, `words_dropped`, `asks_him`, `waits_on_him`, `he_wrote_since`, `closed`, `own_question`, `no_thread`, `restated`, `store_refused` (planned, and the store's write loop did not make it: `threads-store.ts` `writeOwnThreads` says each write it left out with the store's reason, and `withStoreRefusals` turns that line's `written` into it; with the switch off, a line with news on a card Walnut closed by itself, whose reopen the line write makes only with the switch on; a reopen or needs it never makes is told in words of its own, never "give its line again"). The rows `reply card lines applied` and `status question: threads kept current` carry `unwritten: [{ thread, why }]` (ids and reasons only; `store` the store's code), switch on or off | `status-thread-line.ts` `unwrittenOf`, `reply-card.ts`, `status-threads.ts` `applyThreadLines` | `tests/core/org/line-words-guard.test.ts` |
 | Told to the session (switch on) | A reply's card line with new words whose reason is in `LINE_TOLD` goes through the turn end's refusals (`reply-card-told.ts` `unwrittenRefusals`, `tellRefusals`); a line of the status answer goes the same way to the session that answered (`status-threads.ts` `applyThreadLines`, its riding words naming the status answer; its writes end only what was told of its own unwritten words, never a reply's refusal still riding): `kept_result` (give the line again with words of at most N characters, N the 2,000 less the result and the note's head, carried on the outcome as `room`; Walnut keeps the result whole and unshortened under them; a result that fills the card alone: shorten nothing, and write the new words as a new answered summary only once he has read it), `store_refused` (the store's own words, then: its line again with that fixed, or thread_update), `acked` (a done line closes it; news goes by thread_update), `words_dropped` (say where it stands in the summary itself), `waits_on_him` (its card changes only with a needs line). Told once per thread and reason while it stands, until a line writes that thread. `asks_him` is told as before, by the status question; `he_wrote_since` is not told (his message is answered next turn); `same` stays quiet | `reply-card.ts` `writeCards`, `cardLines`, `status-threads.ts` `applyThreadLines` | `tests/core/org/line-words-guard.test.ts`, `tests/core/sessions/status-thread-line-store.test.ts`, `tests/e2e/thread-line-words.test.ts` |
 
+**The result's own time.** The mark keeps when the result was written (`resultAt`, the `replyAt` of
+the write that put it there, carried through every line above it) and whether it was a status line's
+summary (`resultLine`). The card itself is dated by the line, so it moves up in its group each turn a
+line brings new words (accepted: the words are new). No rule may read the result as seen because the
+words above it are newer, so the rules that ask when he could have seen the summary read the result's
+time: Walnut's settling (`thread-settle.ts`: the summary is seen only when written in a turn he saw,
+and on such a card the result's time must pass that too, else `summary_later`), and `hisWordOpen`
+(`thread-ended.ts`: a word of his before the node's own result is answered by it). Checked and left
+as they are, since a newer time only makes them stricter: his reaction must come after the composed
+write to read the card (`readAfter`, `hasThreadNews`), when the result is on it; a node's known mark
+covers the answers under his messages, never the summary (`knownThrough`); the Acknowledge rules
+(`ackHoldsResult`, `lineWordsSinceAck`) never meet such a card (an acknowledged one takes no line
+write); the overdue clock runs only on threads in the node's hands, never an answered one; the audit
+reads its words. A mark from before `resultAt` has no time, and reads as never seen.
+
 What his views make of the new write: the card stays answered and `hasThreadNews` stays true, since
 its summary is newer than any reaction of his and no Acknowledge covers it (a card he acknowledged
 never takes this write: `acked`). So "the answer he has not read" is the whole card, the words and

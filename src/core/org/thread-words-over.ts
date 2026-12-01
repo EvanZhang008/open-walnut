@@ -27,6 +27,13 @@ export interface ThreadWordsOver {
   result: string;
   /** The `replyAt` of that write. */
   at: string;
+  /**
+   * The result's own time: the `replyAt` of the write that put the result there (review r1). The card
+   * is dated by the line's words; every rule that asks when he could have seen the result reads this.
+   */
+  resultAt?: string;
+  /** That result was itself a status line's summary (`lineReplyAt` equal to its `replyAt`), never the node's own answer. */
+  resultLine?: true;
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -36,7 +43,32 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function normalizeWordsOver(v: unknown): ThreadWordsOver | undefined {
   const x = v as Partial<ThreadWordsOver> | undefined;
   if (!x || typeof x !== 'object' || !isStr(x.result) || !x.result.trim() || !isStr(x.at) || !Number.isFinite(Date.parse(x.at))) return undefined;
-  return { result: x.result, at: x.at };
+  const resultAt = isStr(x.resultAt) && Number.isFinite(Date.parse(x.resultAt)) ? x.resultAt : undefined;
+  return { result: x.result, at: x.at, ...(resultAt ? { resultAt } : {}), ...(x.resultLine === true ? { resultLine: true as const } : {}) };
+}
+
+type MarkedCard = { reply?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver };
+
+/**
+ * The mark a line's write over `cur` leaves at `at` for `result`: the result's own time carried from
+ * the mark it replaces when that held the same result, else the card's summary time before this
+ * write (the result is that summary). Pure.
+ */
+export function wordsOverMark(cur: MarkedCard, result: string, at: string): ThreadWordsOver {
+  const held = wordsOverResult(cur) === result ? cur.wordsOver : undefined;
+  const resultAt = held ? held.resultAt : cur.replyAt;
+  const line = held ? held.resultLine : (cur.lineReplyAt !== undefined && cur.lineReplyAt === cur.replyAt ? true : undefined);
+  return { result, at, ...(resultAt ? { resultAt } : {}), ...(line ? { resultLine: true as const } : {}) };
+}
+
+/**
+ * When the result a valid mark keeps was written, and whether it was a line's summary; undefined with
+ * no valid mark. `at` is '' for a mark that does not know it (a build before resultAt): no time, so
+ * no rule reads it as seen. Pure.
+ */
+export function wordsOverOrigin(t: MarkedCard): { at: string; line: boolean } | undefined {
+  if (wordsOverResult(t) === undefined) return undefined;
+  return { at: t.wordsOver!.resultAt ?? '', line: !!t.wordsOver!.resultLine };
 }
 
 /** The result the mark keeps, while it holds (see the header); undefined when it is missing or stale. Pure. */

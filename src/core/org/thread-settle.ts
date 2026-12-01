@@ -39,6 +39,7 @@ import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin, typ
 import type { Task } from '../types.js';
 import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
+import { wordsOverOrigin } from './thread-words-over.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -217,10 +218,16 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const read = threadReactionAt(t);
   const marked = t.known?.by === 'human' && !!t.known.at && !!s && t.known.at >= s;
   if (s && t.reply?.trim() && !readAfter({ at: s, text: t.reply }, read) && !marked) {
-    const turn = turns.find((x) => s >= x.asked && Date.parse(s) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
-    const after = turn ? wroteAfter(his, turn.sid, { at: s, text: t.reply }) : null;
-    if (!after) return stay('summary_later');
-    if (after > seenAt) seenAt = after;
+    // A card a line's words went above an unread result (thread-words-over.ts): the result keeps its
+    // own time, and it too must have been written in a turn he saw (review r1: the line's turn alone
+    // settled a result he never read).
+    const kept = wordsOverOrigin(t);
+    for (const when of kept ? [s, kept.at] : [s]) {
+      const turn = turns.find((x) => !!when && when >= x.asked && Date.parse(when) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
+      const after = turn ? wroteAfter(his, turn.sid, { at: when, text: t.reply }) : null;
+      if (!after) return stay('summary_later');
+      if (after > seenAt) seenAt = after;
+    }
   }
   return { closes: true, seenAt: seenAt || new Date(opts.now).toISOString() };
 }
