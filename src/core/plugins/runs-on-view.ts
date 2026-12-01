@@ -373,8 +373,11 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     help = `${runs}: ${why}`
     tone = 'warning'
   }
-  // Waiting for the other machine: the stage it is at now, and that nothing is asked of the person.
-  if (input.strict && placedElsewhere && !input.liveThere && !fellBack && (state === 'chosen' || state === 'automatic')) {
+  // Waiting for the other machine: the stage it is at now, and that nothing is asked of the person. Only while a handover
+  // is under way (the runner names its stage) or it stopped here: a plugin this server still runs and no handover holds
+  // is said as it is above, never as "Starting" elsewhere (a solo leader's built-in with no runner holding it).
+  const handingOver = !!input.handover || !input.runsHereNow
+  if (input.strict && handingOver && placedElsewhere && !input.liveThere && !fellBack && (state === 'chosen' || state === 'automatic')) {
     const there = labelOf(placedElsewhere)
     const names = input.handover?.waitingOn.join(', ') ?? ''
     if (input.tooOld) {

@@ -88,7 +88,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ...(where.own ? { placedOwn: true } : {}),
     ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
     ...(strict ? { strict: true, ...(installed ? { homeKeepers: keepers } : {}) } : {}),
-    ...(installed ? await codeGapOf(pluginId, hostServer) : {}),
+    ...(strict ? await handoverGapOf(pluginId, hostServer, installed) : {}),
     ...(strict && !installed ? await leaseGapOf(hostServer, config.plugin_jobs?.[pluginId]?.run_on) : {}),
     ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
     ...(placedOn && pluginBackendTryingOn(pluginId) === placedOn ? { tryingAgain: true } : {}),
@@ -122,15 +122,16 @@ async function sendGateInput(group: readonly string[]): Promise<Pick<RunsOnInput
 }
 
 /**
- * For an installed plugin: the machines whose replica said it does not hold the plugin's code, and the
- * pick that fell back to this machine (backend-handover-gate.ts). Read from the host-server views and the
- * runner's own state: nothing is dialled, and a machine that did not say is never listed (unknown).
+ * For a plugin whose handover never overlaps: the pick that fell back to this machine (backend-handover-gate.ts) and the
+ * handover's stage, the runner's own state for an installed plugin and a built-in one on a solo leader alike; for an
+ * installed one also the machines whose replica said it does not hold the plugin's code. Read from the host-server
+ * views and the runner: nothing is dialled, and a machine that did not say is never listed (unknown).
  */
-async function codeGapOf(pluginId: string, hostServer: typeof import('../../core/host-server/index.js')): Promise<Pick<RunsOnInput, 'codeMissing' | 'fellBack' | 'handover'>> {
+async function handoverGapOf(pluginId: string, hostServer: typeof import('../../core/host-server/index.js'), installed: boolean): Promise<Pick<RunsOnInput, 'codeMissing' | 'fellBack' | 'handover'>> {
   const [{ codeHeldOn }, { pluginBackendFellBack, pluginBackendHandoverStage }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
-  const missing = hostServer.peekHostServerViews().filter((v) => codeHeldOn(v, pluginId) === false).map((v) => v.hostKey)
+  const missing = installed ? hostServer.peekHostServerViews().filter((v) => codeHeldOn(v, pluginId) === false).map((v) => v.hostKey) : []
   const fell = pluginBackendFellBack(pluginId)
   const stage = pluginBackendHandoverStage(pluginId)
   return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}), ...(stage ? { handover: stage } : {}) }

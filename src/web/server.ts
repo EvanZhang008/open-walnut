@@ -8332,7 +8332,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // machine holds at once (core/leader/switch/runtime.ts). Awaited before the stop ends.
   const permitReleased = leaderPermitHandle?.stop() ?? Promise.resolve()
   leaderPermitHandle = null
-  await shutdownStep('solo send ledger', async () => (await import('../core/leader/switch/boot.js')).closeSoloSendLedgers(), { budgetMs: 3_500 })
   // Why, for the work this stop cuts short: 'self-update', else a planned restart's marker
   // ('deploy'), read without taking it (the feature-node stop below takes it). A signal says nothing.
   noteServerStopReason(opts.reason)
@@ -8360,6 +8359,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   const inProcessStop = import('../providers/in-process-daemon.js')
     .then((m) => m.stopInProcessDaemon(opts.reason ?? 'server stop', IN_PROCESS_DAEMON_STOP_BUDGET_MS, { forGood: true }))
     .catch((err: unknown) => { log.web.warn('in-process daemon stop failed', { error: err instanceof Error ? err.message : String(err) }) })
+  // The solo send ledger's last writes: an awaited step like the rest, so never above, where the stop's first steps (the dial gate) run before any await.
+  await shutdownStep('solo send ledger', async () => (await import('../core/leader/switch/boot.js')).closeSoloSendLedgers(), { budgetMs: 3_500 })
   // While every socket still stands: each feature node gets a 1012 close and the connection
   // journal says why this server stops (a deploy, an update, a signal). Bounded under a second.
   await shutdownStep('feature nodes', async () => (await import('./ws/feature-node-runtime.js')).stopFeatureNodes(opts.reason))

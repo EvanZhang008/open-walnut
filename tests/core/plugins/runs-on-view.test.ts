@@ -479,6 +479,13 @@ describe('the Runs on row', () => {
       it('a target that has not answered yet says the timeout as what happens next', () => {
         expect(wait(undefined, { reportStands: false }).text).toBe('Starting on home-pc: it has not answered yet. If it stays silent for about 2 minutes, it runs here instead.')
       })
+      it('a plugin this server still runs, with no handover under way, is never said to be starting elsewhere (a solo leader\'s built-in with no runner holding it)', () => {
+        const here = wait(undefined, { reportStands: false, runsHereNow: true })
+        expect(here.text).not.toContain('Starting on')
+        expect(here.text).toBe('home-pc is not answering, so Acme Relay runs here for now.')
+        // A handover the runner names is said as its stage, whether or not it still runs here.
+        expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }, { runsHereNow: true }).text).toBe('Stopping here first. It starts on home-pc next: nothing to do.')
+      })
       it('"about 2 minutes" appears only where the other side really does not answer', () => {
         expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }).text).not.toContain('2 minutes')
         expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).not.toContain('2 minutes')
