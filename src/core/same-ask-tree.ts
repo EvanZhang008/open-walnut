@@ -485,6 +485,8 @@ export async function refuseSameAsk(
       throw new SameAskError(answeredAskMessage(answer, what), { taskId, title: self?.title ?? taskId, ask: answer.ask, where: 'status', relation: 'ancestor' });
     }
   }
+  // A thing it handed a node above it to put before the user, asked again in its words (handed-asks.ts).
+  if (what !== 'choice') await (await import('./handed-asks.js')).refuseHandedAsk(taskId, text, what, everything, outletVerb(what));
   // A sign-in of one machine is asked once, in any outlet and any words (sign-in-places.ts).
   await refuseSignInAsk(taskId, text, what, everything, {
     words: [...parts, decision?.more ?? '', meaningWords ?? ''].join('\n'), ...(decision?.credentialAsk ? { scope: decision.credentialAsk } : {}),

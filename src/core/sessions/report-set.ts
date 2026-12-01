@@ -42,7 +42,8 @@ export interface ReportChange {
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
   ask_new?: string;
-  /** needs: the existing task that owns this same decision. Walnut stores a pointer, not another ask. */
+  /** needs: the existing task that owns this same decision. Walnut stores a pointer, not another ask.
+   *  Or the request (`rq-…`) the task handed a node above it to put before the user: stored as a wait on it (handed-asks.ts). */
   same_as?: string;
   /** needs: why it asks what a task in its tree already asks the user (same-ask.ts). Never stored. */
   same_ask_reason?: string;
@@ -100,7 +101,8 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
     state: c.state,
     ...(ask && c.state === 'needs' ? { ask } : {}),
     ...(own ? { ask_own: own } : {}),
-    ...(c.state === 'needs' && typeof c.same_as === 'string' && c.same_as.trim() ? { same_as: c.same_as.trim() } : {}),
+    ...(c.state === 'needs' && typeof c.same_as === 'string' && c.same_as.trim()
+      ? /^rq-[0-9a-f]{12}$/i.test(c.same_as.trim()) ? { same_as_request: c.same_as.trim().toLowerCase() } : { same_as: c.same_as.trim() } : {}),
     ...(waitingOn && c.state === 'waiting' ? { waiting_on: waitingOn } : {}),
     ...(kind && c.state === 'waiting' ? { waiting_kind: kind as WaitKind } : {}),
     ...(next ? { next } : {}),
@@ -207,6 +209,12 @@ async function saveTaskReport(
   const known = setter && 'taskId' in setter ? setter : null;
   const by: StatusLineBy = !setter ? 'human' : !known ? 'unknown' : known.taskId === task.id ? 'self' : `task:${known.taskId}`;
   let parsed = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
+  // Its ask is one it handed a node above it (handed-asks.ts): a wait on that node.
+  if (parsed.same_as_request) {
+    const { handedAsksOf, handedReport } = await import('../handed-asks.js');
+    parsed = handedReport(parsed, by === 'self' ? await handedAsksOf(task.id) : []);
+    if (parsed.state === 'needs') throw new ReportChangeError('same_as names no request this task handed a node above it in the last 12 hours.', 'same_ask', 409);
+  }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
     const { bindDecisionOwnerNow } = await import('../decision-owner.js');

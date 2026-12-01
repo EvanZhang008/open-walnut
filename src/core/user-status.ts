@@ -216,6 +216,11 @@ export interface StatusReport {
   /** needs: the session said its ask is the same decision as the open ask of this task in its tree
    *  (FOR_USER_ASK_SAME, same-ask.ts): the user sees it once, from the deeper of the two. */
   same_as?: string;
+  /** needs, as said only: the session said its ask is the one it handed a node above it in this
+   *  request (FOR_USER_ASK_SAME: rq-…, handed-asks.ts); never stored, the report becomes a wait on it. */
+  same_as_request?: string;
+  /** waiting: the ask it handed that node to put before the user (handed-asks.ts handedReport). */
+  handed_ask?: { request: string; taskId: string; ask?: string };
   /** needs: the session said its ask is a different decision from the ones its tree asks
    *  (FOR_USER_ASK_SAME: different): Walnut's word test never folds it. */
   ask_distinct?: true;

@@ -1,0 +1,120 @@
+/**
+ * A thing a task handed the node above it to put before the user is not asked of him again by the
+ * task, against a real server (src/core/handed-asks.ts; 2026-12-01: a task asked its VP to tell the
+ * user to lock the phone and tap approve; the VP told him in its chat, and the task's turn-end status
+ * put the same on his Needs you). Only the Claude CLI is mocked (nothing here runs one).
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-handed-asks'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { createSessionRequest } from '../../src/core/session-requests.js'
+import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
+import { handedAsksOf, handedAskQuestion } from '../../src/core/handed-asks.js'
+
+let base = ''
+let n = 0
+const MORE = { ask_more: 'The import of the shared passwords waits on it; nothing else in the task can move until it is done.' }
+const KIND = { user_kind: 'permissions', user_kind_why: 'Only he can unlock and approve on his own phone' }
+const HANDED = 'The import started but is blocked on two steps only he can do: 1. Lock the iPhone so Mirroring can connect; it says the phone is in use. '
+  + '2. Tap approve once on the approval card for the vault read. Please tell him both, then I go on with the import.'
+
+async function worker(title: string, project: string): Promise<{ id: string; sid: string }> {
+  n += 1
+  const id = (await addTask({ title, project } as never)).task.id
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-eeeeeeeeeeee`
+  await createSessionRecord(sid, id, project, WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'idle' } as never)
+  await updateTaskRaw(id, { session_id: sid } as never, { source: 'test' })
+  return { id, sid }
+}
+
+async function report(taskId: string, body: unknown, sid: string): Promise<Response> {
+  return fetch(`${base}/api/v1/tasks/${taskId}/report`, {
+    method: 'PUT', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': sid }, body: JSON.stringify(body),
+  })
+}
+
+let vp = ''
+const VP_SID = 'efefefef-aaaa-4bbb-8ccc-eeeeeeeeeeee'
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  vp = (await ensureProjectLead('Vault')).id
+  await createSessionRecord(VP_SID, vp, 'Vault', WALNUT_HOME)
+  await updateSessionRecord(VP_SID, { process_status: 'stopped' } as never)
+})
+
+afterAll(async () => {
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('a task that handed its VP a thing to tell the user', () => {
+  it('its status question lists the request, with what it asked beyond the preview', async () => {
+    const a = await worker('Shared password import', 'Vault')
+    const rq = await createSessionRequest({ fromSessionId: a.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: a.id })
+    const q = handedAskQuestion(await handedAsksOf(a.id))
+    expect(q).toContain(rq.id)
+    expect(q).toContain('Tap approve once')
+  })
+
+  it('its turn-end needs naming that request is stored as a wait on the VP, not on his Needs you', async () => {
+    const a = await worker('Shared password import two', 'Vault')
+    const rq = await createSessionRequest({ fromSessionId: a.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: a.id })
+    const now = Date.now()
+    const stored = await applyStatusAnswer(a.id, a.sid, { state: 'needs', ask: 'Lock the iPhone and tap approve once on the card', at: new Date(now).toISOString(), same_as_request: rq.id }, now)
+    expect(stored).toBe(true)
+    const r = (await getTask(a.id))!.status_report!
+    expect(r.state).toBe('waiting')
+    expect(r.waiting_on).toContain(rq.id)
+    expect(r.handed_ask?.taskId).toBe(vp)
+    // What the user sees: not on his Needs you (a task with no parent, waiting on its VP).
+    let shown = (await getTask(a.id))!.user_status
+    for (let i = 0; i < 50 && shown?.state !== 'waiting'; i++) {
+      await new Promise((res) => setTimeout(res, 200))
+      shown = (await getTask(a.id))!.user_status
+    }
+    expect(shown?.state, JSON.stringify(shown)).toBe('waiting')
+  })
+
+  it('a status set in other words of the same thing is refused naming the request; its reason sends it', async () => {
+    const b = await worker('Shared password import three', 'Vault')
+    const rq = await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: b.id })
+    const ask = 'Lock the iPhone so Mirroring can connect, then tap approve once on the approval card'
+    const res = await report(b.id, { state: 'needs', ...MORE, ask, ...KIND }, b.sid)
+    expect(res.status, await res.clone().text()).toBe(409)
+    const body = JSON.stringify(await res.json())
+    expect(body).toContain('same_ask')
+    expect(body).toContain(rq.id)
+    const again = await report(b.id, { state: 'needs', ...MORE, ask, ...KIND, same_ask_reason: 'The VP answered that this one is mine to put to him.' }, b.sid)
+    expect(again.status, await again.clone().text()).toBe(200)
+  })
+
+  it('same_as naming the request stores the wait; naming no request of its own is refused', async () => {
+    const c = await worker('Shared password import four', 'Vault')
+    const rq = await createSessionRequest({ fromSessionId: c.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: c.id })
+    const ok = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: rq.id }, c.sid)
+    expect(ok.status, await ok.clone().text()).toBe(200)
+    expect((await getTask(c.id))!.status_report!.state).toBe('waiting')
+    const bad = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: 'rq-0123456789ab' }, c.sid)
+    expect(bad.status, await bad.clone().text()).toBe(409)
+  })
+
+  it('another decision goes: words not in what was handed', async () => {
+    const d = await worker('Shared password import five', 'Vault')
+    await createSessionRequest({ fromSessionId: d.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: d.id })
+    const res = await report(d.id, { state: 'needs', ...MORE, ask: 'Pick which vault folder the imported work logins go into', ...KIND }, d.sid)
+    expect(res.status, await res.clone().text()).toBe(200)
+  })
+})

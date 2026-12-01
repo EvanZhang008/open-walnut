@@ -33,6 +33,9 @@ import { MAX_REQUESTS, SETTLED_RETENTION_MS } from './session-request-retention.
 import { DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND, clampReplyTimeoutSecs, type ReplyKind } from './sessions/send-rules.js';
 import { unstoredRequests } from './unstored-rows.js';
 
+/** What a request keeps of its words beyond the preview (SessionRequest.askText). */
+export const REQUEST_ASK_TEXT_MAX = 600;
+
 const REQUESTS_FILE = path.join(WALNUT_HOME, 'session-requests.json');
 
 // The wording lives in peers/envelope-kit.ts: a host daemon answering while the
@@ -77,6 +80,9 @@ export interface SessionRequest {
   toTaskId?: string;
   /** One-line clip of what was asked, for the notification wording. */
   preview: string;
+  /** What was asked when longer than the preview, clipped to REQUEST_ASK_TEXT_MAX: what its asker
+   *  handed on, read by handed-asks.ts. Additive. */
+  askText?: string;
   status: SessionRequestStatus;
   createdAt: string;
   /** Epoch ms the sweeper enforces. */
@@ -470,6 +476,7 @@ export async function createSessionRequest(input: {
     ...(input.toSessionId ? { toSessionId: input.toSessionId } : {}),
     ...(input.toTaskId ? { toTaskId: input.toTaskId } : {}),
     preview: kit.requestPreview(input.text),
+    ...(input.text.length > 160 ? { askText: input.text.replace(/\s+/g, ' ').trim().slice(0, REQUEST_ASK_TEXT_MAX) } : {}),
     status: 'pending',
     createdAt: new Date().toISOString(),
     deadlineAt: Date.now() + clampReplyTimeoutSecs(input.replyTimeoutSecs, input.implicit, input.kind) * 1000,

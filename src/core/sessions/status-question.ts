@@ -144,6 +144,12 @@ async function saveStatusAnswer(
   // The ask the session wrote itself this turn (task_report_set) stays its ask (own-ask-write.ts).
   const { keepOwnAskWrite } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
+  // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
+  // has it before the user, never a second ask on his Needs you (handed-asks.ts).
+  if (report.same_as_request) {
+    const { handedAsksOf, handedReport } = await import('../handed-asks.js');
+    report = handedReport(report, await handedAsksOf(taskId));
+  }
   // A decision one of its threads already carries in needs (its card line put it up) is that
   // thread's: said again here, it is no second ask (org/thread-report-ask.ts askOnNeedsThread).
   if (holdsAsk) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
@@ -288,7 +294,10 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const { threadQuestionFor } = await import('./status-thread-question.js');
     const { readThreadLines } = await import('./status-threads.js');
     const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
-    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + owed.block + threads.block;
+    // What it handed the nodes above it to put before the user: its ask may be one (handed-asks.ts).
+    const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');
+    const handed = handedAskQuestion(await handedAsksOf(taskId));
+    const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + owed.block + threads.block;
     // A native session is asked a side question, which never enters its conversation (askSideQuestion).
     const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
     const answer = (await sessionRunner.requestTurnCompleteSelfReport(sessionId, prompt, STATUS_TIMEOUT_MS)).trim();
