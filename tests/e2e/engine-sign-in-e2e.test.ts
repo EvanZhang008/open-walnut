@@ -233,7 +233,7 @@ describe('Antigravity sign-in on this machine', () => {
       const one = await api('GET', '/api/engines/antigravity/sign-in')
       expect(one.status).toBe(200)
       expect(one.body).toMatchObject({ host: '__local__', state: 'unknown', off: true })
-      expect(one.body.reason).toMatch(/^Off in Settings > Experimental: Google may suspend/)
+      expect(one.body.reason).toBe('Off in Settings > Experimental')
       const all = await api('GET', '/api/engines/antigravity/sign-in/hosts')
       expect(all.body.hosts.every((h: { off?: boolean }) => h.off === true)).toBe(true)
       const start = await api('POST', '/api/engines/antigravity/sign-in', {})

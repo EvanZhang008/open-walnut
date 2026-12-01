@@ -15,14 +15,13 @@ export const ENGINE_SIGN_IN_UI = {
   antigravity: {
     name: 'Antigravity', account: 'Google', keyName: 'Gemini API key',
     /**
-     * What a sign-in with the account can cost, said above the rows. Antigravity's terms: using it
-     * through third-party software "may be grounds for suspension or termination of your
-     * Antigravity and/or Gemini CLI accounts"; Google's forum staff named "wrapping agy -p / agy acp
-     * inside external agent harnesses", which is how Walnut runs it. Google said on 2026-11-30 that
-     * this does not touch the whole Google account.
+     * What Antigravity's terms (2026-12-01) say about a sign-in used this way, above the rows:
+     * running the unmodified agy through a third-party UI over the agent client protocol, as
+     * Walnut does, is permitted; what they forbid, and what a breach costs (Antigravity access,
+     * not the Google account). engine-switch-gate.ts says why Walnut does none of it.
      */
     accountRisk: {
-      text: 'Google may suspend your Antigravity and Gemini CLI accounts when Antigravity is used through another app: its terms count use with third-party software as a breach, and its forum staff name "wrapping agy -p / agy acp inside external agent harnesses", which is how Walnut runs it. A Gemini API key does not use that sign-in.',
+      text: 'Antigravity\'s terms permit running the unmodified agy through a third-party UI over the agent client protocol, which is how Walnut runs it. They forbid using its sign-in outside agy, modifying it or using it as a raw model proxy, and sharing one account\'s plan across people; a breach may suspend your Antigravity access, with no impact on your Google account.',
       url: 'https://antigravity.google/terms',
     },
   },

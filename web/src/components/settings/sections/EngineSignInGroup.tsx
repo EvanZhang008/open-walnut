@@ -37,11 +37,11 @@ function EngineOffGroup({ engine }: { engine: SignInEngine }) {
   );
 }
 
-/** What a sign-in with the account can cost (engine-sign-in-model.ts accountRisk). */
+/** What Antigravity's terms say about a sign-in used this way (engine-sign-in-model.ts accountRisk). */
 function RiskNotice({ engine }: { engine: SignInEngine }) {
   const risk = ENGINE_SIGN_IN_UI[engine].accountRisk;
   return (
-    <SettingsNotice kind="warn" role="note">
+    <SettingsNotice kind="info" role="note">
       <span data-testid="engine-sign-in-risk">{risk.text}{' '}
         <a href={risk.url} target="_blank" rel="noopener noreferrer">Antigravity terms</a></span>
     </SettingsNotice>

@@ -23,7 +23,7 @@ describe('the switch an engine runs behind', () => {
     expect(EXPERIMENTAL_FEATURES.some((f) => f.id === 'antigravity_engine' && f.default === true)).toBe(true)
     expect(keepsOwnSwitch('antigravity_engine')).toBe(true)
     expect(engineOffReason('antigravity', undefined)).toBeNull()
-    expect(engineOffReason('antigravity', { antigravity_engine: false })).toMatch(new RegExp(`^${ENGINE_OFF_PREFIX}: Google may suspend`))
+    expect(engineOffReason('antigravity', { antigravity_engine: false })).toBe(ENGINE_OFF_PREFIX)
     expect(engineOffReason('antigravity', { [EVERY_EXPERIMENT]: true, antigravity_engine: false })).not.toBeNull()
     expect(engineOffReason('antigravity', { antigravity_engine: true })).toBeNull()
     expect(experimentalEnabled({ [EVERY_EXPERIMENT]: true }, 'antigravity_engine')).toBe(true)

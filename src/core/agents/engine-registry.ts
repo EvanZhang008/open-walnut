@@ -244,9 +244,10 @@ const CODEX: EngineCapabilities = {
  * Google's Antigravity CLI (`agy acp`, its own ACP server; Gemini models). It must be signed
  * in before session/new answers, so the worker calls ACP authenticate with the method its env
  * selects (an API key, a Cloud project, else the account sign-in agy keeps on disk). With
- * SSH_CONNECTION (or AGY_ACP_FORCE_FILE_STORAGE) set, agy keeps that sign-in in a file rather
+ * SSH_CONNECTION set, agy takes its own headless path: it keeps that sign-in in a file rather
  * than the OS keyring and never opens a browser, so the one Walnut makes is the one its
- * sessions read. Its catalog qualifies effort into model ids ("gemini-4-neon-high"); the
+ * sessions read (agy 1.5.17 reads only SSH_CONNECTION; AGY_ACP_FORCE_FILE_STORAGE is kept for
+ * the older builds that read it). Its catalog qualifies effort into model ids ("gemini-4-neon-high"); the
  * snapshot regroups them as base[effort] (acp-worker/protocol.ts snapshotAcpModels).
  */
 const ANTIGRAVITY: EngineCapabilities = {

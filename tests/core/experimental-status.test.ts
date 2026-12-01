@@ -61,7 +61,7 @@ describe('experimental choices', () => {
     // on a schedule, and each is measured alone, so none comes on with the rest.
     const own = EXPERIMENTAL_FEATURES.filter((f) => keepsOwnSwitch(f.id)).map((f) => f.id);
     // Macs running one Walnut service changes what runs on machines that may be other people's.
-    // The Antigravity engine (2026-11-29) can cost the person their Antigravity and Gemini CLI accounts.
+    // The Antigravity engine (2026-11-29): a breach of its terms can cost the person their Antigravity access.
     // Walnut merging cards on one matter changes his cards without asking (2026-11-29).
     // A new card checked by a model's verdict, and a merge by verdict alone with no second read (2026-11-30): each changes his cards by a model.
     expect(own.sort()).toEqual(['antigravity_engine', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'plugin_backend_on_host', 'restore_drill', 'service_without_copy', 'switchable_leader', 'threads_audit', 'threads_auto_merge', 'threads_card_check', 'threads_card_whole', 'threads_close_settled', 'threads_done_group', 'threads_done_has_result', 'threads_merge_lossless', 'threads_one_id', 'threads_one_matter', 'threads_related', 'threads_reminder', 'threads_reply_tag']);
