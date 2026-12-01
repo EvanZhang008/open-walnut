@@ -12,6 +12,8 @@ let sessions: SessionRecord[] = [];
 let triggers: { id: string; target: string; state: string }[] = [];
 const terminated: string[] = [];
 const patched: { id: string; enabled: boolean }[] = [];
+/** How many ids each setRoutinesEnabled call carried. */
+const setCalls: number[] = [];
 let cronOwner = new Set<string>();
 
 vi.mock('../../src/core/task-manager.js', () => ({
@@ -46,11 +48,16 @@ vi.mock('../../src/core/session-message-queue.js', () => ({
 vi.mock('../../src/core/routines/routines-core.js', () => ({
   // Triggers and plain clocks alike: any routine whose session executor targets the task.
   listRoutines: async () => ({ jobs: triggers.map((t) => ({ id: t.id, enabled: t.state === 'armed', executor: { type: 'session', config: { target: t.target } } })) }),
-  patchRoutine: async (id: string, body: { enabled: boolean }) => {
-    patched.push({ id, enabled: body.enabled });
-    const t = triggers.find((x) => x.id === id);
-    if (t) t.state = body.enabled ? 'armed' : 'paused';
-    return { job: {} };
+  // The one change of many routines (a write of the cron files for all of them, not one each).
+  setRoutinesEnabled: async (ids: string[], enabled: boolean) => {
+    setCalls.push(ids.length);
+    return ids.map((id) => {
+      const t = triggers.find((x) => x.id === id);
+      if (!t) return { id, error: new Error(`unknown cron job id: ${id}`) };
+      patched.push({ id, enabled });
+      t.state = enabled ? 'armed' : 'paused';
+      return { id, job: {} };
+    });
   },
 }));
 vi.mock('../../src/core/sessions/session-lifecycle.js', () => ({
@@ -98,6 +105,7 @@ beforeEach(() => {
   triggers = [];
   terminated.length = 0;
   patched.length = 0;
+  setCalls.length = 0;
   cronOwner = new Set();
   asks = [];
   outlives.clear();
@@ -149,6 +157,32 @@ describe('stopTeam / resumeTeam', () => {
     expect(tasks.get('lead')!.promise_alarm?.words).toBe('the review');
     expect(tasks.get('lead')!.team_stop).toBeNull();
     expect(asks.map((a) => a.status)).toEqual(['pending', 'pending']);
+  });
+
+  it('pauses and resumes every trigger of the team in ONE call each way, never one write per trigger', async () => {
+    // 2026-11-30: a boot's team resume changed 107 triggers one call at a time: 123 rewrites of both cron files.
+    triggers = [];
+    for (let i = 0; i < 30; i++) triggers.push({ id: `tr-a-${i}`, target: 'a', state: 'armed' }, { id: `tr-b-${i}`, target: 'b', state: 'armed' });
+    triggers.push({ id: 'tr-o', target: 'other', state: 'armed' });
+
+    const out = await stopTeam('lead', { by: 'human' });
+    expect(out.pausedTriggers).toBe(60);
+    expect(setCalls).toEqual([60]);
+    expect(triggers.find((t) => t.id === 'tr-o')!.state).toBe('armed');
+
+    const back = await resumeTeam('lead', { by: 'human' });
+    expect(back.resumedTriggers).toBe(60);
+    expect(setCalls).toEqual([60, 60]);
+    expect(triggers.filter((t) => t.state === 'armed')).toHaveLength(61);
+  });
+
+  it('a trigger that is gone is skipped with the others still resumed', async () => {
+    triggers = [{ id: 'tr-a', target: 'a', state: 'armed' }, { id: 'tr-b', target: 'b', state: 'armed' }];
+    await stopTeam('lead', { by: 'human' });
+    triggers = triggers.filter((t) => t.id !== 'tr-a');
+    const back = await resumeTeam('lead', { by: 'human' });
+    expect(back.resumedTriggers).toBe(1);
+    expect(triggers.find((t) => t.id === 'tr-b')!.state).toBe('armed');
   });
 
   it('a second stop before a resume keeps what the first one turned off', async () => {

@@ -18,7 +18,7 @@ import { SessionControlError } from '../sessions/session-controls.js';
 import { log } from '../../logging/index.js';
 import { MIN_EVERY_MS } from '../../providers/trigger-check-core.js';
 import type { CronService } from '../cron/index.js';
-import type { CronJob, TriggerCheck } from '../cron/types.js';
+import type { CronJob, CronJobPatch, TriggerCheck } from '../cron/types.js';
 import { missedRuns } from '../cron/run-log.js';
 import { requireTriggerDaemon } from './trigger-daemon.js';
 import { assertCheckHostAllowed, checkCallerOrigin, checkCommandChanged } from './check-host-policy.js';
@@ -396,6 +396,27 @@ async function settleCheckActsFor(patch: Record<string, unknown>, before: CronJo
   }
 }
 
+/**
+ * Everything a patch is checked and completed with before the engine writes it. Read BEFORE the
+ * write: a patch that moves a trigger to another host must also push the host it is leaving, or
+ * that daemon keeps polling forever.
+ */
+async function prepareRoutinePatch(
+  service: CronService, id: string, body: unknown, origin: string | undefined, callerSid: string | undefined,
+  /** The routine as it is now, when the caller already read the list (a batch reads it once). */
+  known?: CronJob | null,
+): Promise<{ patch: CronJobPatch; before: CronJob | null }> {
+  const { normalizeCronJobPatch } = await import('../cron/index.js');
+  const patch = normalizeCronJobPatch(body);
+  if (!patch) throw new SessionControlError('Invalid patch input.', 400);
+  await validateExecutorForSave(patch);
+  const before = known !== undefined ? known : await findJob(service, id);
+  await settleCheckActsFor(patch as unknown as Record<string, unknown>, before, origin, callerSid);
+  assertWakeNotOnCheck(patch, before ?? undefined);
+  await validateCheckForSave(patch, body, before ?? undefined, origin);
+  return { patch, before };
+}
+
 /** `origin`: who asks (a route passes the request's); omitted = the server's own code. */
 export async function patchRoutine(id: string, body: unknown, origin?: string, opts?: { expectedRevision?: string; callerSid?: string }): Promise<{ job: unknown }> {
   refuseRoutineWriteOnReplica();
@@ -404,16 +425,7 @@ export async function patchRoutine(id: string, body: unknown, origin?: string, o
     return owned(await (await companion()).companionRoutineWrite('patch', { id, body: body ?? {} }) as { job: unknown });
   }
   const service = await requireCronService();
-  const { normalizeCronJobPatch } = await import('../cron/index.js');
-  const patch = normalizeCronJobPatch(body);
-  if (!patch) throw new SessionControlError('Invalid patch input.', 400);
-  await validateExecutorForSave(patch);
-  // Read BEFORE the write: a patch that moves a trigger to another host must
-  // also push the host it is leaving, or that daemon keeps polling forever.
-  const before = await findJob(service, id);
-  await settleCheckActsFor(patch as unknown as Record<string, unknown>, before, origin, opts?.callerSid);
-  assertWakeNotOnCheck(patch, before ?? undefined);
-  await validateCheckForSave(patch, body, before ?? undefined, origin);
+  const { patch, before } = await prepareRoutinePatch(service, id, body, origin, opts?.callerSid);
   try {
     const job = await service.update(id, patch, opts);
     log.web.info('routine updated via shared core', { jobId: id });
@@ -422,6 +434,67 @@ export async function patchRoutine(id: string, body: unknown, origin?: string, o
   } catch (err) {
     mapCronError(err);
   }
+}
+
+/** What setRoutinesEnabled answers for one id: the routine as saved, or the refusal a patchRoutine would have thrown. */
+export type RoutineEnabledResult = { id: string; job: CronJob } | { id: string; error: Error };
+
+/**
+ * Pause or resume many routines at once: the checks of patchRoutine(id, { enabled }) for each, then
+ * ONE write of the store and one trigger push per host (a team stop or resume is about a hundred of
+ * them: a patchRoutine each rewrote the two cron files a hundred times, 2026-11-30). An id that
+ * cannot be changed is answered with its error and the others still are. On the companion each id
+ * is forwarded to the Mac as before.
+ */
+export async function setRoutinesEnabled(ids: readonly string[], enabled: boolean, origin?: string): Promise<RoutineEnabledResult[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  // A failure of the whole batch (no routines engine, a replica, the store write) is every id's
+  // answer, never a throw: a team stop must still stop its sessions, as when each id was its own call.
+  try {
+    return await setRoutinesEnabledOrThrow(unique, enabled, origin);
+  } catch (err) {
+    const error = asError(err);
+    log.web.warn('routines not changed', { count: unique.length, enabled, error: error.message });
+    return unique.map((id) => ({ id, error }));
+  }
+}
+
+const asError = (err: unknown): Error => err instanceof Error ? err : new Error(String(err));
+
+async function setRoutinesEnabledOrThrow(unique: readonly string[], enabled: boolean, origin?: string): Promise<RoutineEnabledResult[]> {
+  refuseRoutineWriteOnReplica();
+  if (isCompanion()) {
+    const out: RoutineEnabledResult[] = [];
+    for (const id of unique) {
+      try { out.push({ id, job: (await patchRoutine(id, { enabled }, origin) as { job: CronJob }).job }); }
+      catch (err) { out.push({ id, error: asError(err) }); }
+    }
+    return out;
+  }
+  const service = await requireCronService();
+  const results = new Map<string, RoutineEnabledResult>();
+  const prepared: Array<{ id: string; patch: CronJobPatch; before: CronJob | null }> = [];
+  const current = new Map((await service.list({ includeDisabled: true, recompute: false })).map((j) => [j.id, j] as const));
+  for (const id of unique) {
+    const job = current.get(id);
+    try { prepared.push({ id, ...(await prepareRoutinePatch(service, id, { enabled }, origin, undefined, job ? structuredClone(job) : null)) }); }
+    catch (err) { results.set(id, { id, error: asError(err) }); }
+  }
+  const done = await service.updateMany(prepared.map(({ id, patch }) => ({ id, patch })));
+  const hosts: Array<string | undefined> = [];
+  for (const r of done) {
+    const before = prepared.find((p) => p.id === r.id)?.before;
+    if ('error' in r) {
+      try { mapCronError(r.error); } catch (mapped) { results.set(r.id, { id: r.id, error: asError(mapped) }); }
+      continue;
+    }
+    log.web.info('routine updated via shared core', { jobId: r.id });
+    hosts.push(before?.check?.host, r.job.check?.host, clockHostOf(before), clockHostOf(r.job));
+    results.set(r.id, { id: r.id, job: r.job });
+  }
+  pushTriggersFor(hosts);
+  return unique.map((id) => results.get(id)!);
 }
 
 export async function deleteRoutine(id: string): Promise<{ ok: boolean; removed: boolean }> {

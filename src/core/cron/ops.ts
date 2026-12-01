@@ -205,68 +205,117 @@ export async function add(state: CronServiceState, input: CronJobCreate, opts?: 
   });
 }
 
+/**
+ * Apply one patch to the loaded store's job, in memory: no lock, no write (update and updateMany
+ * own those). Throws before any change when the id is unknown or the revision is stale.
+ */
+function applyUpdate(state: CronServiceState, id: string, patch: CronJobPatch, opts?: { expectedRevision?: string }): CronJob {
+  const job = findJobOrThrow(state, id);
+  if (opts?.expectedRevision !== undefined && cronJobRevision(job) !== opts.expectedRevision) throw new CronJobChangedError();
+  const now = state.deps.nowMs();
+  const wasEnabled = job.enabled;
+  const prevSchedule = job.schedule;
+
+  applyJobPatch(job, patch);
+  if (job.enabled !== wasEnabled) markSwitched(job, now);
+  // A form saves the schedule it showed even when only the name or the task changed:
+  // the same schedule is no change, so its anchor and next run stay (2026-11-05, a
+  // review: renaming a 2-hourly routine put its next run 2 hours out).
+  const sameSchedule = patch.schedule !== undefined && sameScheduleAs(prevSchedule, patch.schedule);
+  if (sameSchedule) job.schedule = prevSchedule;
+
+  // Fix up anchorMs for 'every' schedules if it's missing or invalid
+  if (job.schedule.kind === 'every') {
+    const anchor = job.schedule.anchorMs;
+    if (typeof anchor !== 'number' || !Number.isFinite(anchor)) {
+      const fallbackAnchorMs =
+        patch.schedule?.kind === 'every'
+          ? now
+          : typeof job.createdAtMs === 'number' && Number.isFinite(job.createdAtMs)
+            ? job.createdAtMs
+            : now;
+      job.schedule = {
+        ...job.schedule,
+        anchorMs: Math.max(0, Math.floor(fallbackAnchorMs)),
+      };
+    }
+  }
+
+  const scheduleChanged = patch.schedule !== undefined && !sameSchedule;
+  // A trigger's next run is the daemon's report; an `enabled` it already had
+  // (a stale Resume, a repeated Pause) must not replace it with a server guess.
+  const enabledChanged = patch.enabled !== undefined && (job.enabled !== wasEnabled || !clockOnDaemon(job));
+
+  job.updatedAtMs = now;
+  if (scheduleChanged || enabledChanged) {
+    // Deliberate user edit — the old slot's replay guard no longer applies.
+    replayGuardOf(state).delete(id);
+    if (job.enabled) {
+      if (scheduleChanged || !wasEnabled) startScheduleOver(job, now);
+      job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
+      restartHostClock(job, now);
+    } else {
+      job.state.nextRunAtMs = undefined;
+      job.state.runningAtMs = undefined;
+    }
+  }
+  return job;
+}
+
 export async function update(state: CronServiceState, id: string, patch: CronJobPatch, opts?: { expectedRevision?: string }) {
   return await locked(state, async () => {
     warnIfDisabled(state, 'update');
     await ensureLoaded(state, { forceReload: true });
-    const job = findJobOrThrow(state, id);
-    if (opts?.expectedRevision !== undefined && cronJobRevision(job) !== opts.expectedRevision) throw new CronJobChangedError();
-    const now = state.deps.nowMs();
-    const wasEnabled = job.enabled;
-    const prevSchedule = job.schedule;
-
-    applyJobPatch(job, patch);
-    if (job.enabled !== wasEnabled) markSwitched(job, now);
-    // A form saves the schedule it showed even when only the name or the task changed:
-    // the same schedule is no change, so its anchor and next run stay (2026-11-05, a
-    // review: renaming a 2-hourly routine put its next run 2 hours out).
-    const sameSchedule = patch.schedule !== undefined && sameScheduleAs(prevSchedule, patch.schedule);
-    if (sameSchedule) job.schedule = prevSchedule;
-
-    // Fix up anchorMs for 'every' schedules if it's missing or invalid
-    if (job.schedule.kind === 'every') {
-      const anchor = job.schedule.anchorMs;
-      if (typeof anchor !== 'number' || !Number.isFinite(anchor)) {
-        const fallbackAnchorMs =
-          patch.schedule?.kind === 'every'
-            ? now
-            : typeof job.createdAtMs === 'number' && Number.isFinite(job.createdAtMs)
-              ? job.createdAtMs
-              : now;
-        job.schedule = {
-          ...job.schedule,
-          anchorMs: Math.max(0, Math.floor(fallbackAnchorMs)),
-        };
-      }
-    }
-
-    const scheduleChanged = patch.schedule !== undefined && !sameSchedule;
-    // A trigger's next run is the daemon's report; an `enabled` it already had
-    // (a stale Resume, a repeated Pause) must not replace it with a server guess.
-    const enabledChanged = patch.enabled !== undefined && (job.enabled !== wasEnabled || !clockOnDaemon(job));
-
-    job.updatedAtMs = now;
-    if (scheduleChanged || enabledChanged) {
-      // Deliberate user edit — the old slot's replay guard no longer applies.
-      replayGuardOf(state).delete(id);
-      if (job.enabled) {
-        if (scheduleChanged || !wasEnabled) startScheduleOver(job, now);
-        job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
-        restartHostClock(job, now);
-      } else {
-        job.state.nextRunAtMs = undefined;
-        job.state.runningAtMs = undefined;
-      }
-    }
-
+    const job = applyUpdate(state, id, patch, opts);
     await persist(state);
     armTimer(state);
-    emit(state, {
-      jobId: id,
-      action: 'updated',
-      nextRunAtMs: job.state.nextRunAtMs,
-    });
+    emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs });
     return job;
+  });
+}
+
+/** One entry's answer from updateMany: the changed job, or why that one was left as it was. */
+export type UpdateManyResult = { id: string; job: CronJob } | { id: string; error: Error };
+
+/**
+ * Patch several jobs under ONE lock with ONE write of the two files. A team stop or resume changes
+ * about a hundred triggers at once, and a call each rewrote both whole files (1.2 MB and 0.94 MB)
+ * every time: 123 and 137 writes in the 70 seconds after a boot's team resume (2026-11-30, the live
+ * server's heap from 0.5 GB to 2 GB). An entry that fails (unknown id, a stale revision, a bad patch)
+ * is answered with its error and left as it was; the others are written together.
+ */
+export async function updateMany(
+  state: CronServiceState,
+  entries: ReadonlyArray<{ id: string; patch: CronJobPatch; opts?: { expectedRevision?: string } }>,
+): Promise<UpdateManyResult[]> {
+  if (entries.length === 0) return [];
+  return await locked(state, async () => {
+    warnIfDisabled(state, 'update');
+    await ensureLoaded(state, { forceReload: true });
+    const results: UpdateManyResult[] = [];
+    for (const { id, patch, opts } of entries) {
+      const at = state.store?.jobs.findIndex((j) => j.id === id) ?? -1;
+      const before = at >= 0 ? structuredClone(state.store!.jobs[at]) : undefined;
+      const guard = replayGuardOf(state);
+      const hadGuard = guard.has(id);
+      const guardBefore = guard.get(id);
+      try {
+        results.push({ id, job: applyUpdate(state, id, patch, opts) });
+      } catch (err) {
+        // A patch that threw half way must not reach the write with what it changed so far.
+        if (before && at >= 0) state.store!.jobs[at] = before;
+        // And its replay guard, which the patch dropped before it threw.
+        if (hadGuard) guard.set(id, guardBefore!);
+        results.push({ id, error: err instanceof Error ? err : new Error(String(err)) });
+      }
+    }
+    const changed = results.filter((r): r is { id: string; job: CronJob } => 'job' in r);
+    if (changed.length > 0) {
+      await persist(state);
+      armTimer(state);
+      for (const { id, job } of changed) emit(state, { jobId: id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs });
+    }
+    return results;
   });
 }
 

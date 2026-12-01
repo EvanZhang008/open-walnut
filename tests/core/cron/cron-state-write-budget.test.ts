@@ -246,8 +246,9 @@ describe('the writers of the routines store are enumerated', () => {
     // engine, and the fire paths; a quiet check, live or replayed, and a replay's history row or
     // re-armed next run wait (persistRoutineCheck).
     'src/core/cron/trigger-apply.ts': 8,
-    // Adds, edits, removals, runs, boot catch-up, recomputes that changed a next run.
-    'src/core/cron/ops.ts': 16,
+    // Adds, edits (one, or many at once in updateMany: one write for all), removals, runs, boot
+    // catch-up, recomputes that changed a next run.
+    'src/core/cron/ops.ts': 17,
     // A due run's marks and results, the tick's recompute when it changed something.
     'src/core/cron/timer.ts': 8,
     // A clock routine handed to a host or taken back.

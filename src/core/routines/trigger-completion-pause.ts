@@ -5,7 +5,7 @@
  *
  * When a task moves to COMPLETE, every enabled TRIGGER aimed at it (a routine with a check
  * whose session executor targets the task; a plain timed routine stays as its maker set it)
- * is paused the way a person pauses one (routines-core `patchRoutine`, as team-stop.ts does),
+ * is paused the way a person pauses one (routines-core `setRoutinesEnabled`, as team-stop.ts does),
  * and recorded here with the `pausedAtMs` that pause stamped. When the task leaves COMPLETE
  * (a reopen), exactly those are resumed, and only while each still carries that stamp: one
  * the user or a session resumed by hand on the completed task stays as they left it, and one
@@ -26,6 +26,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
 import type { CronJob } from '../cron/types.js';
+import type { RoutineEnabledResult } from './routines-core.js';
 import type { Task } from '../types.js';
 
 const SUBSCRIBER = 'trigger-completion-pause';
@@ -69,26 +70,29 @@ async function allJobs(): Promise<CronJob[]> {
   return (await listRoutines(true)).jobs as CronJob[];
 }
 
+/** What a pause stamped, from setRoutinesEnabled's answers (`failed` hears each refusal). */
+function pausedIn(results: readonly RoutineEnabledResult[], failed: (err: Error, jobId: string) => void): PausedTrigger[] {
+  const paused: PausedTrigger[] = [];
+  for (const r of results) {
+    if ('error' in r) { failed(r.error, r.id); continue; }
+    const stamp = r.job.state?.pausedAtMs;
+    if (typeof stamp === 'number') paused.push({ id: r.id, pausedAtMs: stamp });
+  }
+  return paused;
+}
+
 /** Pause the enabled triggers of a task that completed; returns what it paused. */
 async function pauseFor(task: Task, jobs: readonly CronJob[], file: RecordFile, opts: { createdBeforeMs?: number } = {}): Promise<PausedTrigger[]> {
   if (task.transferred_to) {
     log.cron.info('task completed by a transfer: its triggers follow the work', { taskId: task.id, to: task.transferred_to });
     return [];
   }
-  const { patchRoutine } = await import('./routines-core.js');
-  const paused: PausedTrigger[] = [];
-  for (const job of triggersOf(jobs, task.id)) {
-    if (!job.enabled) continue;
+  const { setRoutinesEnabled } = await import('./routines-core.js');
+  const toPause = triggersOf(jobs, task.id).filter((job) =>
     // Made after the completion (the boot pass only): someone armed it on the done task on purpose.
-    if (opts.createdBeforeMs !== undefined && job.createdAtMs > opts.createdBeforeMs) continue;
-    try {
-      const { job: after } = await patchRoutine(job.id, { enabled: false }, PAUSE_ORIGIN) as { job: CronJob };
-      const stamp = after?.state?.pausedAtMs;
-      if (typeof stamp === 'number') paused.push({ id: job.id, pausedAtMs: stamp });
-    } catch (err) {
-      log.cron.warn('trigger of a completed task not paused', { taskId: task.id, jobId: job.id, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
+    job.enabled && !(opts.createdBeforeMs !== undefined && job.createdAtMs > opts.createdBeforeMs));
+  const paused = pausedIn(await setRoutinesEnabled(toPause.map((j) => j.id), false, PAUSE_ORIGIN), (err, jobId) =>
+    log.cron.warn('trigger of a completed task not paused', { taskId: task.id, jobId, error: err.message }));
   const was = file.tasks[task.id];
   // A second completion without a reopen in between keeps what the first one paused.
   const merged = [...(was?.triggers ?? []).filter((t) => !paused.some((p) => p.id === t.id)), ...paused];
@@ -102,9 +106,8 @@ async function resumeFor(taskId: string, jobs: readonly CronJob[], file: RecordF
   const rec = file.tasks[taskId];
   delete file.tasks[taskId];
   if (!rec?.triggers.length) return [];
-  const { patchRoutine } = await import('./routines-core.js');
+  const { setRoutinesEnabled } = await import('./routines-core.js');
   const byId = new Map(jobs.map((j) => [j.id, j] as const));
-  const resumed: string[] = [];
   const ours = rec.triggers.filter((t) => {
     const job = byId.get(t.id);
     // Gone, resumed by hand, or paused again by someone since: theirs now.
@@ -112,13 +115,10 @@ async function resumeFor(taskId: string, jobs: readonly CronJob[], file: RecordF
   });
   // Its team is stopped (team-stop.ts): the triggers join that stop, and its resume turns them on.
   if (ours.length && await handToTeamStop(taskId, ours.map((t) => t.id))) return [];
-  for (const t of ours) {
-    try {
-      await patchRoutine(t.id, { enabled: true }, RESUME_ORIGIN);
-      resumed.push(t.id);
-    } catch (err) {
-      log.cron.warn('trigger of a reopened task not resumed', { taskId, jobId: t.id, error: err instanceof Error ? err.message : String(err) });
-    }
+  const resumed: string[] = [];
+  for (const r of await setRoutinesEnabled(ours.map((t) => t.id), true, RESUME_ORIGIN)) {
+    if ('job' in r) resumed.push(r.id);
+    else log.cron.warn('trigger of a reopened task not resumed', { taskId, jobId: r.id, error: r.error.message });
   }
   if (resumed.length) log.cron.info('triggers resumed: their task reopened', { taskId, jobIds: resumed });
   return resumed;
@@ -234,17 +234,9 @@ export function onWorkspaceRemoved(taskId: string, root: string): Promise<Paused
     const jobs = (await allJobs()).filter((j) => j.enabled && within(j.check?.cwd, root));
     const mine = triggersOf(jobs, taskId);
     if (!mine.length) return [];
-    const { patchRoutine } = await import('./routines-core.js');
-    const paused: PausedTrigger[] = [];
-    for (const job of mine) {
-      try {
-        const { job: after } = await patchRoutine(job.id, { enabled: false }, PAUSE_ORIGIN) as { job: CronJob };
-        const stamp = after?.state?.pausedAtMs;
-        if (typeof stamp === 'number') paused.push({ id: job.id, pausedAtMs: stamp });
-      } catch (err) {
-        log.cron.warn('trigger in a removed workspace not paused', { taskId, jobId: job.id, error: err instanceof Error ? err.message : String(err) });
-      }
-    }
+    const { setRoutinesEnabled } = await import('./routines-core.js');
+    const paused = pausedIn(await setRoutinesEnabled(mine.map((j) => j.id), false, PAUSE_ORIGIN), (err, jobId) =>
+      log.cron.warn('trigger in a removed workspace not paused', { taskId, jobId, error: err.message }));
     const { getTask } = await import('../task-manager.js');
     if ((await getTask(taskId).catch(() => null))?.phase === 'COMPLETE' && paused.length) {
       const file = await readRecord();

@@ -301,11 +301,13 @@ export async function stopTeam(rootRef: string, opts: {
   const at = new Date().toISOString();
   const result: TeamStopResult = { root: { id: root.id, title: root.title }, stopped: [], atTurnEnd: [], kept: [], pausedTriggers: 0, clocksOff: 0, tasks: members.length };
   const { getSessionsForTask } = await import('../session-tracker.js');
-  const { patchRoutine } = await import('../routines/routines-core.js');
+  const { setRoutinesEnabled } = await import('../routines/routines-core.js');
   const requests = await import('../session-requests.js');
   const queue = await import('../session-message-queue.js');
   const { noticeSubjects } = await import('./subtask-notices.js');
   const routines = await routinesFor(memberIds);
+  // One change of every routine at once: a write of the cron files each took a minute for a big team.
+  const pausedNow = new Map((await setRoutinesEnabled([...routines.values()].flat(), false, 'team-stop')).map((r) => [r.id, r] as const));
   const recorded: TeamStopMember[] = [];
   const live: { task: Task; session: SessionRecord }[] = [];
 
@@ -313,12 +315,12 @@ export async function stopTeam(rootRef: string, opts: {
   for (const task of members) {
     const member: TeamStopMember = { id: task.id, title: task.title };
     for (const id of routines.get(task.id) ?? []) {
-      try {
-        await patchRoutine(id, { enabled: false }, 'team-stop');
+      const paused = pausedNow.get(id);
+      if (paused && 'job' in paused) {
         member.triggers = [...(member.triggers ?? []), id];
         result.pausedTriggers++;
-      } catch (err) {
-        log.session.warn('team stop: routine not paused', { taskId: task.id, routineId: id, error: err instanceof Error ? err.message : String(err) });
+      } else {
+        log.session.warn('team stop: routine not paused', { taskId: task.id, routineId: id, error: paused && 'error' in paused ? paused.error.message : 'not answered' });
       }
     }
     // null, never undefined: a payload field set to undefined is not written (task-db.ts).
@@ -413,19 +415,19 @@ export async function resumeTeam(rootRef: string, opts: { by: string }): Promise
   const result: TeamResumeResult = { root: { id: root.id, title: root.title }, resumedTriggers: 0, clocksOn: 0, skipped: 0 };
   if (!record) return result;
   for (const [sid, w] of turnEnd.values()) if (w.rootId === root.id) turnEnd.cancel(sid);
-  const { patchRoutine } = await import('../routines/routines-core.js');
+  const { setRoutinesEnabled } = await import('../routines/routines-core.js');
   const requests = await import('../session-requests.js');
   const byId = new Map((await listTasksByIds(record.members.map((m) => m.id)).catch(() => [] as Task[])).map((t) => [t.id, t] as const));
+  const open = (m: TeamStopMember) => { const task = byId.get(m.id); return !!task && task.phase !== 'COMPLETE' && task.status !== 'done'; };
+  // One change of every trigger at once: a write of the cron files each took seconds for a big team.
+  const resumedNow = new Map((await setRoutinesEnabled(record.members.filter(open).flatMap((m) => m.triggers ?? []), true, 'team-resume')).map((r) => [r.id, r] as const));
   for (const m of record.members) {
     const task = byId.get(m.id);
-    if (!task || task.phase === 'COMPLETE' || task.status === 'done') { result.skipped++; continue; }
+    if (!task || !open(m)) { result.skipped++; continue; }
     for (const id of m.triggers ?? []) {
-      try {
-        await patchRoutine(id, { enabled: true }, 'team-resume');
-        result.resumedTriggers++;
-      } catch (err) {
-        log.session.warn('team resume: trigger not resumed', { taskId: m.id, triggerId: id, error: err instanceof Error ? err.message : String(err) });
-      }
+      const resumed = resumedNow.get(id);
+      if (resumed && 'job' in resumed) result.resumedTriggers++;
+      else log.session.warn('team resume: trigger not resumed', { taskId: m.id, triggerId: id, error: resumed && 'error' in resumed ? resumed.error.message : 'not answered' });
     }
     for (const id of m.asks ?? []) await requests.restoreRequest(id).catch(() => null);
     const clocks: Partial<Task> = {};

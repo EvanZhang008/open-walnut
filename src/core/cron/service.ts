@@ -81,6 +81,13 @@ export class CronService {
     return await ops.update(this.state, id, patch, opts);
   }
 
+  /** Several patches, one lock and one write (ops.updateMany); an entry that fails is answered with its error. */
+  async updateMany(
+    entries: ReadonlyArray<{ id: string; patch: CronJobPatch; opts?: { expectedRevision?: string } }>,
+  ): Promise<ops.UpdateManyResult[]> {
+    return await ops.updateMany(this.state, entries);
+  }
+
   async remove(id: string): Promise<{ ok: boolean; removed: boolean }> {
     return await ops.remove(this.state, id);
   }
