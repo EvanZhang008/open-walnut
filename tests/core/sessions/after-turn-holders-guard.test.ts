@@ -310,6 +310,8 @@ const HOLD_FILES: Record<string, string> = {
   // Senders that ask for the hold (sendMessageToSession `afterTurn`): their line is a row of the durable queue.
   'src/core/org/thread-reply.ts': 'sends: a person\'s card reply, held for the receiver\'s turn end (2026-11-29: 10 replies 0.5 to 83 min late behind background work)',
   'src/core/org/thread-audit-tell.ts': 'sends: a thread audit note, held for the receiver\'s turn end',
+  'src/core/org/thread-recheck.ts': 'sends: a thread note (sendThreadNote), held for the receiver\'s turn end when asked',
+  'src/core/org/reply-card-told.ts': 'sends: a late refusal of a decision line, held for the receiver\'s turn end',
   'src/core/org/thread-audit-outstanding.ts': 'reads: a told note that may still wait in a queue',
   'src/core/org/thread-audit-store.ts': 'reads: notes that may still wait in a queue',
 }
