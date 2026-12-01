@@ -48,6 +48,47 @@ function readMarker(dir: string): Marker | null {
 }
 
 /**
+ * The marker written whole: a temp file renamed over it, so a reader on the thread pool
+ * (readMarkerAsync) never sees it empty between the open's truncate and the write.
+ */
+function writeMarker(dir: string, marker: Marker): void {
+  const file = path.join(dir, TASK_DIR_MARKER)
+  const tmp = `${file}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(marker) + '\n', { mode: 0o600 })
+    fs.renameSync(tmp, file)
+  } catch (err) {
+    try { fs.unlinkSync(tmp) } catch { /* never made */ }
+    throw err
+  }
+}
+
+/**
+ * A sweep's stamp on the marker (prunedAt, buildsPrunedAt): read and written in ONE turn of the
+ * loop, so a session start's ensureTaskDir (also sync, on this thread) can never land between the
+ * read and the write and have its lastUsedAt overwritten. Two small calls once per directory,
+ * never a loop of them (the sync-fs ratchet allows exactly this one).
+ */
+function stampMarker(dir: string, stamp: Partial<Marker>): void {
+  const m = readMarker(dir)
+  if (m && Object.keys(stamp).length > 0) writeMarker(dir, { ...m, ...stamp })
+}
+
+/**
+ * The marker without holding the event loop: every reader on a sweep or a list (one per task
+ * directory, 363 on the Mac on 2026-12-01) uses this one. With the daemon running on the
+ * server's own thread (in_process_daemon), a sync read per directory under memory pressure
+ * held the loop 0.5 to 1.6 s at a time (`event-loop stall flight record`, readFileSync under
+ * listTaskDirs). Guard: tests/core/sync-fs-in-async-loop-ratchet.test.ts.
+ */
+async function readMarkerAsync(dir: string): Promise<Marker | null> {
+  try {
+    const m = JSON.parse(await fsp.readFile(path.join(dir, TASK_DIR_MARKER), 'utf8')) as Marker
+    return m && typeof m.taskId === 'string' ? m : null
+  } catch { return null }
+}
+
+/**
  * Make (or reuse) the task's directory and stamp its marker. Sync on purpose:
  * it runs once per spawn, two mkdirs and one small write. Null for an id that
  * cannot be a path or when the disk refuses (the session then starts without
@@ -63,7 +104,7 @@ export function ensureTaskDir(root: string, taskId: unknown, home?: unknown, now
     // host) never takes over who the directory belongs to.
     const owner = prev?.home ?? (typeof home === 'string' && home && home.length <= 1024 ? home : undefined)
     const marker: Marker = { taskId, ...(owner ? { home: owner } : {}), createdAt: prev?.createdAt ?? now.toISOString(), lastUsedAt: now.toISOString() }
-    fs.writeFileSync(path.join(dir, TASK_DIR_MARKER), JSON.stringify(marker) + '\n', { mode: 0o600 })
+    writeMarker(dir, marker)
     return dir
   } catch {
     return null
@@ -79,7 +120,7 @@ export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
   for (const name of names) {
     if (!isTaskDirId(name)) continue
     const dir = path.join(root, name)
-    const marker = readMarker(dir)
+    const marker = await readMarkerAsync(dir)
     if (!marker || marker.taskId !== name) continue
     let mtimeMs = 0
     try { mtimeMs = (await fsp.stat(dir)).mtimeMs } catch { continue }
@@ -138,8 +179,16 @@ export function volatileRoots(env: NodeJS.ProcessEnv = process.env): string[] {
 }
 
 const within = (p: string, root: string) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
-/** The real path when it exists (macOS /var is /private/var; git reports real paths). */
-const real = (p: string) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+/** The real path when it exists (macOS /var is /private/var; git reports real paths). Off the loop: the sweeps call it per repo and per build folder. */
+const real = async (p: string): Promise<string> => { try { return await fsp.realpath(p) } catch { return path.resolve(p) } }
+/** Many real paths, LSTAT_BATCH at a time: an lsof list can hold tens of thousands, and the thread pool serves everyone else's fs too. */
+async function realAll(paths: string[]): Promise<string[]> {
+  const out: string[] = []
+  for (let i = 0; i < paths.length; i += LSTAT_BATCH) out.push(...await Promise.all(paths.slice(i, i + LSTAT_BATCH).map((p) => real(p))))
+  return out
+}
+/** fs.existsSync off the loop (follows links the same way). */
+const exists = (p: string): Promise<boolean> => fsp.access(p).then(() => true, () => false)
 
 interface FoundRepo { dir: string; kind: 'work' | 'linked' | 'bare' }
 
@@ -185,7 +234,7 @@ async function hasLocalChanges(repo: string, git: GitRunner): Promise<boolean> {
     if (!entry) continue
     if (!entry.startsWith('?? ')) return true
     const rel = entry.slice(3).replace(/\/$/, '')
-    try { if (!fs.lstatSync(path.join(repo, rel)).isSymbolicLink()) return true } catch { return true }
+    try { if (!(await fsp.lstat(path.join(repo, rel))).isSymbolicLink()) return true } catch { return true }
   }
   return false
 }
@@ -201,9 +250,11 @@ async function trustedRemotes(repo: string, root: string, volatile: string[], gi
     const local = url.startsWith('file://') ? url.slice(7) : (url.startsWith('/') || url.startsWith('.') || url.startsWith('~')) ? url : null
     if (local !== null) {
       const abs = path.resolve(repo, local.replace(/^~(?=\/|$)/, () => os.homedir()))
-      if (!fs.existsSync(abs)) continue
-      const r = real(abs)
-      if (within(r, root) || volatile.some((v) => within(r, real(v)) || within(abs, v))) continue
+      if (!(await exists(abs))) continue
+      const r = await real(abs)
+      let underVolatile = false
+      for (const v of volatile) if (within(r, await real(v)) || within(abs, v)) { underVolatile = true; break }
+      if (within(r, root) || underVolatile) continue
       locals.push({ name, path: r })
     }
     args.push(`--remotes=${name}`)
@@ -248,8 +299,8 @@ async function exactPatchId(repo: string, commit: string, git: GitRunner): Promi
 async function landingHeads(repo: string, locals: Array<{ name: string; path: string }>, git: GitRunner): Promise<string[]> {
   const heads: string[] = []
   for (const { path: remote } of locals) {
-    const gitDir = real(path.resolve(remote, (await git(remote, ['rev-parse', '--git-dir'])).trim()))
-    const common = real(path.resolve(remote, (await git(remote, ['rev-parse', '--git-common-dir'])).trim()))
+    const gitDir = await real(path.resolve(remote, (await git(remote, ['rev-parse', '--git-dir'])).trim()))
+    const common = await real(path.resolve(remote, (await git(remote, ['rev-parse', '--git-common-dir'])).trim()))
     if (gitDir !== common) continue
     const sym = (await git(remote, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim()
     if (!sym.startsWith('refs/heads/')) continue
@@ -323,8 +374,8 @@ export async function inspectTaskDir(
   git: GitRunner = defaultGitRunner,
   ctx: { root?: string; volatile?: string[] } = {},
 ): Promise<TaskDirInspection> {
-  dir = real(dir)
-  const root = real(ctx.root ?? path.dirname(dir))
+  dir = await real(dir)
+  const root = await real(ctx.root ?? path.dirname(dir))
   const volatile = ctx.volatile ?? volatileRoots()
   const repos: FoundRepo[] = []
   const complete = await findRepos(dir, 0, repos, { dirs: MAX_DIRS })
@@ -341,7 +392,7 @@ export async function inspectTaskDir(
       }
       if (await hasLocalChanges(repo.dir, git)) reasons.push(`${name}: uncommitted or untracked files`)
       if ((await git(repo.dir, ['stash', 'list', '-n', '1'])).trim()) reasons.push(`${name}: a stash`)
-      const common = real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-common-dir'])).trim()))
+      const common = await real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-common-dir'])).trim()))
       if (repo.kind === 'linked' && !within(common, dir)) {
         // A worktree of a repo kept elsewhere: its branches live there and
         // outlast this directory; only a detached HEAD's own commits go with it.
@@ -354,8 +405,13 @@ export async function inspectTaskDir(
       // A worktree of THIS repo outside the directory would lose its repo.
       if (repo.kind === 'work') {
         const listed = await git(repo.dir, ['worktree', 'list', '--porcelain'])
-        const outside = listed.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => real(l.slice(9)))
-          .filter((p) => p !== real(repo.dir) && !within(p, dir))
+        const self = await real(repo.dir)
+        const outside: string[] = []
+        for (const l of listed.split('\n')) {
+          if (!l.startsWith('worktree ')) continue
+          const p = await real(l.slice(9))
+          if (p !== self && !within(p, dir)) outside.push(p)
+        }
         if (outside.length > 0) reasons.push(`${name}: a worktree of it lives outside (${outside[0]})`)
       }
       const trusted = await trustedRemotes(repo.dir, root, volatile, git)
@@ -401,7 +457,7 @@ async function removeDir(dir: string): Promise<void> {
 export async function removeTaskDirs(
   root: string,
   items: unknown[],
-  opts: { busy?: (dir: string, taskId: string) => boolean; git?: GitRunner; volatile?: string[] } = {},
+  opts: { busy?: (dir: string, taskId: string) => boolean | Promise<boolean>; git?: GitRunner; volatile?: string[] } = {},
 ): Promise<RemoveResult> {
   const res: RemoveResult = { removed: [], kept: [], missing: [] }
   const realRoot = path.resolve(root)
@@ -413,19 +469,22 @@ export async function removeTaskDirs(
     if (!isTaskDirId(id)) continue
     const usedBefore = typeof item === 'object' && typeof item.usedBefore === 'number' ? item.usedBefore : undefined
     const dir = taskDirPath(realRoot, id)!
-    const stillUnused = (): boolean => {
+    const stillUnused = async (): Promise<boolean> => {
       if (usedBefore === undefined) return true
-      const last = Date.parse(readMarker(dir)?.lastUsedAt ?? '')
+      const now = await readMarkerAsync(dir)
+      // Fail-safe: a marker that no longer reads is not proof the directory went unused.
+      if (!now) return false
+      const last = Date.parse(now.lastUsedAt ?? '')
       return !Number.isFinite(last) || last <= usedBefore
     }
-    const marker = readMarker(dir)
+    const marker = await readMarkerAsync(dir)
     if (!marker) { res.missing.push(id); continue }
     if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
-    if (opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
+    if (await opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
     const { reasons, worktreeOwners } = await inspectTaskDir(dir, git, { root: realRoot, volatile: opts.volatile })
     if (reasons.length > 0) { res.kept.push({ taskId: id, reasons }); continue }
     // The check can take a while; a session that started meanwhile wins.
-    if (!stillUnused() || opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['used again since the sweep looked'] }); continue }
+    if (!(await stillUnused()) || await opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['used again since the sweep looked'] }); continue }
     try {
       await removeDir(dir)
       res.removed.push(id)
@@ -469,7 +528,7 @@ async function borrowedObjectDirs(root: string): Promise<Set<string> | null> {
   const readAlternates = async (objects: string) => {
     let text = ''
     try { text = await fsp.readFile(path.join(objects, 'info', 'alternates'), 'utf8') } catch { return }
-    for (const line of text.split('\n')) if (line.trim() && !line.startsWith('#')) out.add(real(path.resolve(objects, line.trim())))
+    for (const line of text.split('\n')) if (line.trim() && !line.startsWith('#')) out.add(await real(path.resolve(objects, line.trim())))
   }
   // No depth limit: a borrower nested anywhere must be seen (the budget bounds the cost).
   const walk = async (dir: string, depth: number): Promise<boolean> => {
@@ -522,10 +581,10 @@ async function findBuildDirs(dir: string, depth: number, out: string[], budget: 
  * directory: its path, null when none holds it, 'unsure' when an ancestor is a
  * bare repo or cannot be read. (Repos INSIDE the folder: scanBuild.)
  */
-function repoHolding(build: string, top: string): string | null | 'unsure' {
+async function repoHolding(build: string, top: string): Promise<string | null | 'unsure'> {
   for (let p = path.dirname(build); within(p, top); p = path.dirname(p)) {
     let names: string[]
-    try { names = fs.readdirSync(p) } catch { return 'unsure' }
+    try { names = await fsp.readdir(p) } catch { return 'unsure' }
     if (names.includes('.git')) return p
     if (['HEAD', 'objects', 'refs'].every((n) => names.includes(n))) return 'unsure'
     if (p === top) break
@@ -537,6 +596,8 @@ const BUILD_SCAN_DIRS = 400_000
 const BUILD_SCAN_FILES = 2_000_000
 /** lstats between two yields of the build walk. */
 const YIELD_EVERY_FILES = 1_000
+/** lstats in flight at once in the build walk (libuv runs four at a time by default). */
+const LSTAT_BATCH = 64
 
 /**
  * The whole build folder, walked before it may go: whether a repo (a `.git`,
@@ -555,14 +616,20 @@ async function scanBuild(root: string): Promise<{ repo: boolean; complete: boole
     if (--dirs < 0) return { repo: false, complete: false, newest }
     const d = stack.pop()!
     let entries: fs.Dirent[]
-    try { entries = await fsp.readdir(d, { withFileTypes: true }); newest = Math.max(newest, fs.lstatSync(d).mtimeMs) } catch { return { repo: false, complete: false, newest } }
+    try { entries = await fsp.readdir(d, { withFileTypes: true }); newest = Math.max(newest, (await fsp.lstat(d)).mtimeMs) } catch { return { repo: false, complete: false, newest } }
     if (entries.some((e) => e.name === '.git')) return { repo: true, complete: true, newest }
     if (['HEAD', 'objects', 'refs'].every((n) => entries.some((e) => e.name === n))) return { repo: true, complete: true, newest }
+    const fileNames: string[] = []
     for (const e of entries) {
       if (e.isDirectory() && !e.isSymbolicLink()) { stack.push(path.join(d, e.name)); continue }
       // A file rewritten in place changes no folder's time.
       if (--files < 0) return { repo: false, complete: false, newest }
-      try { newest = Math.max(newest, fs.lstatSync(path.join(d, e.name)).mtimeMs) } catch { /* gone meanwhile */ }
+      fileNames.push(e.name)
+    }
+    // A folder's files in batches, off the loop: one lstat each would be a round trip apiece.
+    for (let i = 0; i < fileNames.length; i += LSTAT_BATCH) {
+      const times = await Promise.all(fileNames.slice(i, i + LSTAT_BATCH).map((n) => fsp.lstat(path.join(d, n)).then((st) => st.mtimeMs, () => 0)))
+      for (const t of times) newest = Math.max(newest, t)
     }
     // Yield now and then: one walk can lstat a million files. By files too: a folder of 2,000
     // folders of node_modules was a slice of tens of thousands of lstats (2026-11-24: the walk
@@ -581,7 +648,7 @@ async function scanBuild(root: string): Promise<{ repo: boolean; complete: boole
  * /proc where there is no lsof; null when neither answers, so nothing in use is pruned.
  */
 export async function readOpenPaths(under: string, use: ChildProcessUse<'execFile'> = {}): Promise<string[] | null> {
-  const prefix = real(under)
+  const prefix = await real(under)
   const keep = (p: string) => p === prefix || p.startsWith(prefix + path.sep) || p.startsWith(under + path.sep)
   let lsofMissing = false
   const fromLsof = await new Promise<string[] | null>((resolve) => {
@@ -596,13 +663,13 @@ export async function readOpenPaths(under: string, use: ChildProcessUse<'execFil
     })
   })
   if (fromLsof) return [...new Set(fromLsof)]
-  if (!lsofMissing || !fs.existsSync('/proc/self/fd')) return null
+  if (!lsofMissing || !(await exists('/proc/self/fd'))) return null
   const out = new Set<string>()
-  for (const pid of fs.readdirSync('/proc')) {
+  for (const pid of await fsp.readdir('/proc')) {
     if (!/^\d+$/.test(pid)) continue
     const links = ['cwd', 'exe']
-    try { for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) links.push(`fd/${fd}`) } catch { /* not ours or gone */ }
-    for (const l of links) { try { const t = fs.readlinkSync(`/proc/${pid}/${l}`); if (keep(t)) out.add(t) } catch { /* gone */ } }
+    try { for (const fd of await fsp.readdir(`/proc/${pid}/fd`)) links.push(`fd/${fd}`) } catch { /* not ours or gone */ }
+    for (const l of links) { try { const t = await fsp.readlink(`/proc/${pid}/${l}`); if (keep(t)) out.add(t) } catch { /* gone */ } }
   }
   return [...out]
 }
@@ -615,33 +682,34 @@ export interface HostWork { task?: unknown; cwd?: unknown }
  * whose folder is the directory or inside it, comparing real paths (macOS
  * /var is /private/var; a home reached through a link). The daemons' `busy`.
  */
-export function taskDirInUse(dir: string, taskId: string, work: Iterable<HostWork>): boolean {
+export async function taskDirInUse(dir: string, taskId: string, work: Iterable<HostWork>): Promise<boolean> {
+  const list = [...work]
+  if (list.some((w) => w.task === taskId)) return true
   let realDir: string | undefined
-  for (const w of work) {
-    if (w.task === taskId) return true
+  for (const w of list) {
     if (typeof w.cwd !== 'string' || !w.cwd) continue
-    realDir ??= real(dir)
-    if (within(real(w.cwd), realDir)) return true
+    realDir ??= await real(dir)
+    if (within(await real(w.cwd), realDir)) return true
   }
   return false
 }
 
 /** The newest change time of a folder and its direct entries (a build folder that something is writing into reads new). */
-function newestMtime(dir: string): number {
+async function newestMtime(dir: string): Promise<number> {
   let newest = 0
   try {
-    newest = fs.lstatSync(dir).mtimeMs
-    let n = 0
-    for (const name of fs.readdirSync(dir)) {
-      if (++n > 5000) break
-      try { newest = Math.max(newest, fs.lstatSync(path.join(dir, name)).mtimeMs) } catch { /* gone meanwhile */ }
+    newest = (await fsp.lstat(dir)).mtimeMs
+    const names = (await fsp.readdir(dir)).slice(0, 5000)
+    for (let i = 0; i < names.length; i += LSTAT_BATCH) {
+      const times = await Promise.all(names.slice(i, i + LSTAT_BATCH).map((n) => fsp.lstat(path.join(dir, n)).then((st) => st.mtimeMs, () => 0)))
+      for (const t of times) newest = Math.max(newest, t)
     }
   } catch { return Number.POSITIVE_INFINITY }
   return newest
 }
 
 export interface PruneOptions {
-  busy?: (dir: string, taskId: string) => boolean
+  busy?: (dir: string, taskId: string) => boolean | Promise<boolean>
   git?: GitRunner
   volatile?: string[]
   now?: Date
@@ -667,10 +735,10 @@ export interface PruneOptions {
 export const LIVE_MIN_IDLE_MS = 6 * 3_600_000
 
 /** A `dist` beside the package.json and the src it is built from: rebuildable. A lone dist may be a package's only code. */
-const isSourceTreeDist = (b: string): boolean => {
+const isSourceTreeDist = async (b: string): Promise<boolean> => {
   if (path.basename(b) !== 'dist') return false
   const p = path.dirname(b)
-  try { return fs.statSync(path.join(p, 'package.json')).isFile() && fs.statSync(path.join(p, 'src')).isDirectory() } catch { return false }
+  try { return (await fsp.stat(path.join(p, 'package.json'))).isFile() && (await fsp.stat(path.join(p, 'src'))).isDirectory() } catch { return false }
 }
 
 /** What a build-output pass in one directory needs from its caller (pruneTaskDirs, pruneWorkspaceBuilds). */
@@ -684,7 +752,7 @@ interface BuildPruneCtx {
   openPaths?: () => Promise<string[] | null>
   dryRun?: boolean
   /** Asked again before each removal: false stops the pass (a session started meanwhile). */
-  unused: () => boolean
+  unused: () => boolean | Promise<boolean>
   /** Dry runs: folders a repo removal would have taken already. */
   skipUnder?: string[]
 }
@@ -709,12 +777,13 @@ async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise<{ remo
   let deferred = budget.dirs < 0 || budget.partial === true || (live && ctx.inUse)
   const idleBefore = live ? Math.min(ctx.idleBefore ?? Date.now(), Date.now() - LIVE_MIN_IDLE_MS) : ctx.idleBefore
   // Read anew right before each removal: a process may start in another copy while the checks run.
-  const realDir = real(dir)
+  const realDir = await real(dir)
   const openNear = async (b: string): Promise<boolean> => {
     if (!live) return false
-    const open = (await ctx.openPaths!().catch(() => null))?.map(real) ?? null
-    if (open === null) return true
-    const project = real(derived.has(b) ? path.dirname(path.dirname(b)) : path.dirname(b))
+    const listed = await ctx.openPaths!().catch(() => null)
+    if (listed === null) return true
+    const open = await realAll(listed)
+    const project = await real(derived.has(b) ? path.dirname(path.dirname(b)) : path.dirname(b))
     // Inside the project, or a folder above it inside the task directory: a server working
     // from there reads the build lazily and holds no file of it open between requests.
     return open.some((o) => within(o, project) || (within(project, o) && within(o, realDir)))
@@ -723,12 +792,12 @@ async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise<{ remo
   // tests writing their reports beside node_modules mean someone works there.
   // `fresh` also reads the time of everything inside the folder (the walk below): a build
   // something wrote into lately is someone's.
-  const fresh = (b: string, newest = 0) => idleBefore !== undefined
-    && Math.max(newest, newestMtime(b), newestMtime(path.dirname(b))) >= idleBefore
+  const fresh = async (b: string, newest = 0): Promise<boolean> => idleBefore !== undefined
+    && Math.max(newest, await newestMtime(b), await newestMtime(path.dirname(b))) >= idleBefore
   for (const b of builds) {
-    if (!fs.existsSync(b) || !ctx.unused()) continue
-    if (fresh(b)) { deferred = true; continue }
-    const holder = repoHolding(b, dir)
+    if (!(await exists(b)) || !(await ctx.unused())) continue
+    if (await fresh(b)) { deferred = true; continue }
+    const holder = await repoHolding(b, dir)
     // Could not tell: try again next round.
     if (holder === 'unsure') { deferred = true; continue }
     if (holder) {
@@ -738,23 +807,23 @@ async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise<{ remo
         // check-ignore exits 1 for "not ignored" (kept for good) and 128 on an error (asked again).
         try { await ctx.git(holder, ['check-ignore', '-q', '--', rel]) } catch (err) { if ((err as { code?: unknown }).code !== 1) deferred = true; continue }
       }
-    } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !isSourceTreeDist(b)) continue
+    } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !(await isSourceTreeDist(b))) continue
     if (ctx.dryRun && (ctx.skipUnder ?? []).some((r) => within(b, r))) continue
     const scan = await scanBuild(b)
     if (scan.repo) continue
     if (!scan.complete) { deferred = true; continue }
     // The checks above awaited git and a walk: a session that started meanwhile, or a write into the folder, wins.
-    if (!ctx.unused()) { deferred = true; break }
-    if (fresh(b, scan.newest)) { deferred = true; continue }
+    if (!(await ctx.unused())) { deferred = true; break }
+    if (await fresh(b, scan.newest)) { deferred = true; continue }
     // Last, so the open files are read right before the removal.
     if (await openNear(b)) { deferred = true; continue }
     try {
       if (!ctx.dryRun) {
         // Put the parent's time back: a removal is not a use, and a sibling build folder judged next must not read new.
         let parent: fs.Stats | null = null
-        try { parent = fs.statSync(path.dirname(b)) } catch { /* gone */ }
+        try { parent = await fsp.stat(path.dirname(b)) } catch { /* gone */ }
         await fsp.rm(b, { recursive: true, force: true })
-        if (parent) try { fs.utimesSync(path.dirname(b), parent.atime, parent.mtime) } catch { /* left new: the next round waits */ }
+        if (parent) try { await fsp.utimes(path.dirname(b), parent.atime, parent.mtime) } catch { /* left new: the next round waits */ }
       }
       removed.push(path.relative(dir, b))
     } catch { deferred = true }
@@ -780,24 +849,27 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     if (!isTaskDirId(id)) continue
     const usedBefore = typeof item === 'object' && typeof item.usedBefore === 'number' ? item.usedBefore : undefined
     const dir = taskDirPath(realRoot, id)!
-    const marker = readMarker(dir)
+    const marker = await readMarkerAsync(dir)
     if (!marker) { res.missing.push(id); continue }
     if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
     // A low disk on a host prunes a directory in use too, guarded by the open-file check below.
     const live = opts.buildsOnly === true && opts.openPaths !== undefined
-    const inUse = opts.busy?.(dir, id) === true
-    const unused = (): boolean => {
+    const inUse = (await opts.busy?.(dir, id)) === true
+    const unused = async (): Promise<boolean> => {
       if (live) return true
-      if (opts.busy?.(dir, id)) return false
+      if (await opts.busy?.(dir, id)) return false
       if (usedBefore === undefined) return true
-      const last = Date.parse(readMarker(dir)?.lastUsedAt ?? '')
+      const now = await readMarkerAsync(dir)
+      // Fail-safe: a marker that no longer reads is not proof the directory went unused.
+      if (!now) return false
+      const last = Date.parse(now.lastUsedAt ?? '')
       return !Number.isFinite(last) || last <= usedBefore
     }
-    if (!unused()) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
+    if (!(await unused())) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
     if (!opts.buildsOnly && borrowed === undefined) borrowed = await borrowedObjectDirs(realRoot)
     if (!opts.buildsOnly && !borrowed) { res.kept.push({ taskId: id, reasons: ['could not check which repos borrow objects'] }); continue }
     let before: fs.Stats | null = null
-    try { before = fs.statSync(dir) } catch { /* gone */ }
+    try { before = await fsp.stat(dir) } catch { /* gone */ }
     const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
     const repos: FoundRepo[] = []
     if (!opts.buildsOnly) await findRepos(dir, 0, repos, { dirs: MAX_DIRS })
@@ -812,9 +884,10 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
         if (ignored.some((rel) => !isDisposableIgnored(rel))) continue
       } catch { continue }
       let objects = ''
-      try { objects = real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-path', 'objects'])).trim())) } catch { continue }
-      if ([...borrowed!].some((b) => within(b, real(repo.dir)) || b === objects)) continue
-      if (!unused()) break
+      try { objects = await real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-path', 'objects'])).trim())) } catch { continue }
+      const repoReal = await real(repo.dir)
+      if ([...borrowed!].some((b) => within(b, repoReal) || b === objects)) continue
+      if (!(await unused())) break
       try {
         if (!opts.dryRun) await fsp.rm(repo.dir, { recursive: true, force: true })
         done.repos.push(path.relative(dir, repo.dir))
@@ -828,11 +901,9 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     done.builds.push(...pass.removed)
     const deferred = pass.deferred
     if (!opts.dryRun) try {
-      const m = readMarker(dir)
       const at = (opts.now ?? new Date()).toISOString()
-      const stamp = opts.buildsOnly ? (deferred ? {} : { buildsPrunedAt: at }) : { prunedAt: at }
-      if (m && Object.keys(stamp).length > 0) fs.writeFileSync(path.join(dir, TASK_DIR_MARKER), JSON.stringify({ ...m, ...stamp }) + '\n', { mode: 0o600 })
-      if (before) fs.utimesSync(dir, before.atime, before.mtime)
+      stampMarker(dir, opts.buildsOnly ? (deferred ? {} : { buildsPrunedAt: at }) : { prunedAt: at })
+      if (before) await fsp.utimes(dir, before.atime, before.mtime)
     } catch { /* the next sweep prunes again */ }
     res.pruned.push(done)
   }
@@ -870,34 +941,34 @@ export async function pruneWorkspaceBuilds(worktreesRoot: string, roots: unknown
   /** Every path a process has open (cwd, open or mapped file); null = could not tell, so nothing goes. */
   openPaths: () => Promise<string[] | null>
   /** Work this daemon knows of in a folder (a session, a command it runs) that lsof may not show yet. */
-  busy?: (root: string) => boolean
+  busy?: (root: string) => boolean | Promise<boolean>
   git?: GitRunner
   dryRun?: boolean
 }): Promise<WorkspaceBuildPrune> {
   const res: WorkspaceBuildPrune = { pruned: [], refused: [] }
-  const base = real(worktreesRoot)
+  const base = await real(worktreesRoot)
   // One read of the open files per pass (a whole-system lsof), fresh enough for a minute; a
   // worktree anything works in is skipped before its build folders are walked.
   let open: { at: number; paths: Promise<string[] | null> } | null = null
   const openPaths = (): Promise<string[] | null> => {
-    if (!open || Date.now() - open.at > 60_000) open = { at: Date.now(), paths: opts.openPaths().then((p) => p?.map(real) ?? null, () => null) }
+    if (!open || Date.now() - open.at > 60_000) open = { at: Date.now(), paths: opts.openPaths().then((p) => (p ? realAll(p) : null), () => null) }
     return open.paths
   }
   if (base.split(path.sep).filter(Boolean).length < 2) return res
   for (const raw of roots.slice(0, 100)) {
     if (typeof raw !== 'string' || !path.isAbsolute(raw)) { res.refused.push({ root: String(raw), reason: 'not an absolute path' }); continue }
-    const root = real(raw)
+    const root = await real(raw)
     const rel = path.relative(base, root)
     if (!within(root, base) || root === base || rel.split(path.sep).length < 2) { res.refused.push({ root: raw, reason: `not inside the worktrees folder ${base}` }); continue }
     let dotGit: fs.Stats
-    try { dotGit = fs.lstatSync(path.join(root, '.git')) } catch { res.refused.push({ root: raw, reason: 'gone or not a worktree' }); continue }
+    try { dotGit = await fsp.lstat(path.join(root, '.git')) } catch { res.refused.push({ root: raw, reason: 'gone or not a worktree' }); continue }
     if (!dotGit.isFile()) { res.refused.push({ root: raw, reason: 'not a git worktree' }); continue }
-    const busy = (): boolean => opts.busy?.(root) === true || opts.busy?.(raw) === true
+    const busy = async (): Promise<boolean> => (await opts.busy?.(root)) === true || (await opts.busy?.(raw)) === true
     const before = await openPaths()
-    if (busy() || before === null || before.some((o) => within(o, root))) { res.pruned.push({ root: raw, builds: [], complete: false }); continue }
+    if (await busy() || before === null || before.some((o) => within(o, root))) { res.pruned.push({ root: raw, builds: [], complete: false }); continue }
     const pass = await pruneBuildsUnder(root, {
       git: opts.git ?? defaultGitRunner, idleBefore: opts.idleBefore, live: true, inUse: false,
-      openPaths, dryRun: opts.dryRun, unused: () => !busy(),
+      openPaths, dryRun: opts.dryRun, unused: async () => !(await busy()),
     })
     res.pruned.push({ root: raw, builds: pass.removed, complete: !pass.deferred })
   }

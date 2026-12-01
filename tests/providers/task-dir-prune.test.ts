@@ -457,14 +457,14 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
 
   // 2026-11-08: a cleanup pass took a running simulator check's Walnut.app. The task's
   // commands ran through host_exec, and the daemon counted only its sessions, by string.
-  it('a task directory is in use for work of the task, or work in it reached through another path', () => {
+  it('a task directory is in use for work of the task, or work in it reached through another path', async () => {
     const dir = ensureTaskDir(root, 'live')!
     const alias = path.join(tmp, 'alias')
     fs.symlinkSync(root, alias)
     fs.mkdirSync(path.join(dir, 'verify'), { recursive: true })
-    expect(taskDirInUse(dir, 'live', [{ task: 'live', cwd: '/elsewhere' }])).toBe(true) // a session or a host command of the task
-    expect(taskDirInUse(dir, 'live', [{ cwd: path.join(alias, 'live', 'verify') }])).toBe(true) // another task's host command, via a link
-    expect(taskDirInUse(dir, 'live', [{ cwd: dir + '-other' }, { task: 'other', cwd: '/elsewhere' }, { cwd: undefined }])).toBe(false)
+    expect(await taskDirInUse(dir, 'live', [{ task: 'live', cwd: '/elsewhere' }])).toBe(true) // a session or a host command of the task
+    expect(await taskDirInUse(dir, 'live', [{ cwd: path.join(alias, 'live', 'verify') }])).toBe(true) // another task's host command, via a link
+    expect(await taskDirInUse(dir, 'live', [{ cwd: dir + '-other' }, { task: 'other', cwd: '/elsewhere' }, { cwd: undefined }])).toBe(false)
   })
 
   // 2026-11-08: the Mac refilled from 30 to 12 GiB within hours, all of it in directories of

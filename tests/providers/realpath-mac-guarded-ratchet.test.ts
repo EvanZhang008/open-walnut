@@ -26,7 +26,6 @@ const OWN_PATHS: Record<string, number> = {
   'src/providers/host-fix-core.ts': 2, // install paths of the CLI
   'src/providers/micro-claude-warm.ts': 1, // the temp dir
   'src/providers/outbound-uploads.ts': 1, // the upload roots (the other call is guarded)
-  'src/providers/task-dir-core.ts': 1, // task dirs
   'src/binary/service-entry.ts': 1, // two homes compared
   'src/binary/service-mode.ts': 1, // an fs type, no call
   'src/replica/boot-guard.ts': 1, // the replica's data dir
