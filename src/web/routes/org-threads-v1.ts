@@ -498,7 +498,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
  */
 async function openAskOnly(req: Request, res: Response, task: Task, b: Record<string, unknown>): Promise<void> {
   const { ASK_THREAD_ONLY, AskThreadOpenError, openAskThreadAsReport } = await import('../../core/org/ask-thread-open.js')
-  if ((str(b, 'state') ?? 'needs') !== 'needs') throw new RouteError(409, 'threads_off', ASK_THREAD_ONLY)
+  // Only an explicit needs is his question; any other state, none included, is a thread this task does not keep.
+  if (str(b, 'state') !== 'needs') throw new RouteError(409, 'threads_off', ASK_THREAD_ONLY)
   const keys = ['reply', 'ask', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason'] as const
   const input = { title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', ...Object.fromEntries(keys.flatMap((k) => (str(b, k) ? [[k, str(b, k)]] : []))), ...(b.options !== undefined ? { options: b.options } : {}) }
   if (!input.title.trim()) throw new RouteError(400, 'bad_request', 'title must be a few words.')

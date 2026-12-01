@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { heldThreadOf, threadShown, waitingThreads } from '../../web/src/components/org/thread-ask-model'
+import { heldThreadOf, threadShown, titleSaysQuestion, waitingThreads } from '../../web/src/components/org/thread-ask-model'
 import { askCardThreadOf, heldAskThreadOf, type UserStatus } from '../../src/core/user-status'
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z')
@@ -79,5 +79,17 @@ describe('the thread holding a task\'s ask item', () => {
     expect(heldThreadOf([heldThread({ owner: { task_id: 'task-hedge', title: 'Trim the hedge' } } as Partial<OrgThread>)], ref, NOW)).toBeUndefined()
     expect(heldThreadOf([heldThread({ heldAsk: { id: 'ask-tulips', ask: 'Tulips?', was: 'pending' } } as Partial<OrgThread>)], ref, NOW)).toBeUndefined()
     expect(heldThreadOf([thread('th-roses')], ref, NOW)).toBeUndefined()
+  })
+})
+
+describe('a thread titled by its question says it once', () => {
+  it('the same words, trimmed and spaced as Walnut titles it: the held ask leaves its question line out', () => {
+    expect(titleSaysQuestion('Prune the roses now or in March?', 'Prune the roses now or in March?')).toBe(true)
+    expect(titleSaysQuestion('Prune the roses  now or in March?', '  Prune the roses now\nor in March? ')).toBe(true)
+  })
+  it('a title of its own (an older thread), a title cut short, or no question: both lines show', () => {
+    expect(titleSaysQuestion('Roses', 'Prune the roses now or in March?')).toBe(false)
+    expect(titleSaysQuestion('Prune the roses now\u2026', 'Prune the roses now or in March?')).toBe(false)
+    expect(titleSaysQuestion('Roses', '')).toBe(false)
   })
 })

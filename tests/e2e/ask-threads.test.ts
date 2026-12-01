@@ -239,8 +239,15 @@ describe('a task with Threads off opens a thread itself', () => {
     const other = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Pumpkins are in', text: 'All planted.', from: 'node', state: 'answered' }, sid)
     expect(other.status).toBe(409)
     expect(other.body.error?.message ?? JSON.stringify(other.body)).toMatch(/only for a decision the user must make/)
+    // No state at all is no question of his either: only an explicit needs becomes its report ask.
+    const unstated = await post(`/tasks/${id}/threads/open`, 'POST', {
+      title: 'Which pumpkin variety?', text: 'Two seed packets are left.', from: 'node', user_kind: 'user_own', user_kind_why: 'It is his own patch',
+    }, sid)
+    expect(unstated.status).toBe(409)
+    expect(unstated.body.error?.message ?? JSON.stringify(unstated.body)).toMatch(/only for a decision the user must make/)
+    expect((await getTask(id)).status_report?.state).not.toBe('needs')
     const opened = await post(`/tasks/${id}/threads/open`, 'POST', {
-      title: 'Which pumpkin variety?', text: 'Two seed packets are left.', reply: 'I recommend the smaller one: it ripens sooner.', from: 'node',
+      title: 'Which pumpkin variety?', text: 'Two seed packets are left.', reply: 'I recommend the smaller one: it ripens sooner.', from: 'node', state: 'needs',
       options: [{ label: 'Small sugar', recommended: true }, { label: 'Giant' }], user_kind: 'user_own', user_kind_why: 'It is his own patch',
     }, sid)
     expect(opened.status, JSON.stringify(opened.body)).toBe(201)
@@ -249,7 +256,7 @@ describe('a task with Threads off opens a thread itself', () => {
     expect(task.status_report?.ask_options?.map((o) => o.label)).toEqual(['Small sugar', 'Giant'])
     expect(opened.body.thread).toMatchObject({ title: 'Which pumpkin variety?', askThread: { id: task.status_report?.ask_id } })
     // Its user_kind rule still applies.
-    const bare = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Water now?', text: 'Dry soil.', from: 'node' }, sid)
+    const bare = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Water now?', text: 'Dry soil.', from: 'node', state: 'needs' }, sid)
     expect(bare.status).toBe(409)
   })
 })

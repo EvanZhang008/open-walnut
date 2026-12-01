@@ -4,7 +4,8 @@
  * (web/src/components/org/ThreadAskCard.tsx useHeldAskThread; core: src/core/org/ask-threads.ts).
  *
  *   1. A task with Threads off asks him (its report, with two choices): Home's row holds ONE card, the
- *      thread's, with the choices; the item's own card is not drawn beside it.
+ *      thread's, with the choices; the item's own card is not drawn beside it, and the question is
+ *      said once (the thread's title), its detail under it.
  *   2. The strip above its chat shows it once, as the thread's card.
  *   3. The lead's Tasks > Needs you: the thread's card, named for its task, with Quote left of Snooze,
  *      and no plain ask card for the same task.
@@ -114,6 +115,9 @@ test('a Threads-off task\'s question is one thread card on its row, above its ch
   await expect(home).toHaveCount(1)
   await expect(home).toHaveAttribute('data-thread-id', ids.thread)
   await expect(home.getByTestId('org-thread-title')).toHaveText(ASK)
+  // The question is said once: the title, never again by the held ask under it; its detail still shows.
+  expect((await home.innerText()).split(ASK).length - 1, 'the question appears once in the card').toBe(1)
+  await expect(home.getByTestId('action-detail')).toContainText('Dawn frees the oven')
   await expect(home.getByTestId('org-answer-option')).toHaveText([PICK, OTHER])
   await expect(panel.locator(ITEM())).toHaveCount(1)
   await expect(home.locator(ITEM())).toHaveCount(1)
@@ -140,6 +144,7 @@ test('a Threads-off task\'s question is one thread card on its row, above its ch
   const card = rail.locator(CARD())
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.getByTestId('org-alert-link')).toHaveText(`Rye loaves ${STAMP}`)
+  expect((await card.innerText()).split(ASK).length - 1, 'the question appears once in the card').toBe(1)
   await expect(rail.locator(`[data-testid="org-alert"][data-task-id="${ids.owner}"]`)).toHaveCount(0)
   const quote = card.getByTestId('org-alert-quote')
   const snooze = card.getByTestId('action-snooze')

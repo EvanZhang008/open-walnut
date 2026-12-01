@@ -16,7 +16,7 @@
  * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
  */
 import crypto from 'node:crypto';
-import { checkMovable, mergeThreads, moveThreadIn, threadCardShown, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, threadCardShown, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
@@ -209,6 +209,8 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
   const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
     // threads_each_question: his own question waiting for its answer stays his own card.
     if (stuck(a, b) || stuck(b, a)) return;
+    // ask_threads: the thread of the task's own question, while it asks, is no repeat of anything.
+    if (askQuestionStands(a.thread) || askQuestionStands(b.thread)) return;
     // A card on a task the node's merge does not reach: no call merges the two.
     if (reach && b.taskId !== taskId && !reach.has(b.taskId)) return;
     // A pair the merge refuses both ways is no repeat: telling it would name a call that fails (mergeTakes).

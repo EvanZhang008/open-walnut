@@ -213,12 +213,14 @@ export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | nul
  * it (2026-11-26, a live trial: a session's standing "send me the next one", asked before he wrote,
  * was put on each thread he then opened, and every answered card read Needs you). So his newest
  * message is the newest one not after it, and the only open thread takes it unless every message
- * of his there came after it. A thread named takes it whatever the times. Pure.
+ * of his there came after it. A thread named takes it whatever the times. `decision`: the ask being
+ * placed; a thread Walnut opened for another decision never takes it, nor counts as the only open
+ * one (askThreadOfAnother). Pure.
  */
-export function askThreadFor(threads: readonly OrgThread[], named?: string, since?: string): string | null {
+export function askThreadFor(threads: readonly OrgThread[], named?: string, since?: string, decision?: DecisionWords): string | null {
   const began = since ? Date.parse(since) : NaN;
   const before = (at: string) => !Number.isFinite(began) || Date.parse(at) <= began;
-  const open = threads.filter(openNotWaiting);
+  const open = threads.filter((t) => openNotWaiting(t) && !(decision && askThreadOfAnother(t, decision)));
   if (named && open.some((t) => t.id === named)) return named;
   let newest: { id: string; at: string } | null = null;
   for (const t of threads) {
@@ -239,19 +241,22 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
 export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, named?: string): ThreadsFile {
   // A decision a thread already carries in needs is that thread's: no place beside it (needsThreadOf).
   if (ask && needsThreadOf(file.threads, taskAskWords(ask))) ask = null;
-  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id) : undefined;
-  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && openNotWaiting(t));
-  const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since);
-  const stale = file.threads.some((t) => t.reportAsk && t.reportAsk.id !== ask?.id);
+  const words = ask ? taskAskWords(ask) : null;
+  // A thread Walnut opened for another decision never takes this one, the experiment on or off.
+  const other = (t: OrgThread) => !!words && askThreadOfAnother(t, words);
+  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t)) : undefined;
+  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && openNotWaiting(t) && !other(t));
+  const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
+  const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t)));
   if (!stale && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
-  const words = ask.ask.replace(/\s+/g, ' ').trim().slice(0, ASK_KEPT_MAX);
+  const kept = askPlaceWords(ask);
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+      if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: { id: ask.id, at, ...(kept ? { ask: kept } : {}) } };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
-      if (!target && t.reportAsk?.id === ask.id) return t;
+      if (!target && t.reportAsk?.id === ask.id && !other(t)) return t;
       return withoutPlace(t);
     }),
   };
@@ -295,13 +300,25 @@ function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): Threads
   if (!own) return null;
   const words = askPlaceWords(ask);
   const { closed: _closed, ...rest } = own;
-  const back: OrgThread = { ...(own.closed ? { ...rest, state: 'pending' as const, updatedAt: at } : own), reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
+  const back: OrgThread = { ...(own.closed ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at } } : own), reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
   return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };
 }
 
 /** The question kept on an ask thread's place, as placeAsk keeps it. */
 export function askPlaceWords(ask: TaskAsk): string {
   return ask.ask.replace(/\s+/g, ' ').trim().slice(0, ASK_KEPT_MAX);
+}
+
+/**
+ * A thread Walnut opened for a decision other than `ask` (ask-threads.ts): the mark names another id,
+ * and its question is not the same decision by the one task's words rule (sameOwnDecision). It
+ * takes only its own decision. Pure.
+ */
+export function askThreadOfAnother(t: Pick<OrgThread, 'askThread' | 'reportAsk' | 'title'>, ask: DecisionWords): boolean {
+  if (!t.askThread) return false;
+  if (ask.id && t.askThread.id.toLowerCase() === ask.id.toLowerCase()) return false;
+  return !sameOwnDecision({ id: t.askThread.id, ask: t.reportAsk?.ask || t.title }, { ask: ask.ask });
 }
 
 /** The task's shown ask as the threads compare it. */
@@ -363,7 +380,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
       if (store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope) === file) return false;
       return await store.placeTaskAsk(task.id, placed, scope);
     }
-    if (placed ? list.some((t) => t.reportAsk?.id === placed.id) || !askThreadFor(list, undefined, placed.since) : !list.some((t) => t.reportAsk)) return false;
+    if (placed ? list.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed))) || !askThreadFor(list, undefined, placed.since, taskAskWords(placed)) : !list.some((t) => t.reportAsk)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {
     rethrowFrozenWrite(err);

@@ -761,6 +761,15 @@ export function normalizeThreads(raw: unknown, taskId: string): ThreadsFile {
 export function isOpen(t: OrgThread): boolean { return !t.closed; }
 
 /**
+ * A thread Walnut opened for the task's question (experiment ask_threads, ask-threads.ts) that still
+ * holds it: while the ask stands its card IS that question, so no line closes it, no merge moves it
+ * away and no check pairs it as a repeat (its place would go with it). Pure.
+ */
+export function askQuestionStands(t: Pick<OrgThread, 'askThread' | 'reportAsk' | 'closed' | 'movedTo'>): boolean {
+  return !!t.askThread && !!t.reportAsk && !t.closed && !t.movedTo;
+}
+
+/**
  * A pin (the watch's older name, 2026-11-03 to 11-23) is read as a watch from that time, by whoever
  * pinned it; the old field goes. In place, on a thread read from a file or the Threads database.
  */
@@ -1720,7 +1729,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A decision he still has to make stays where he sees it: merging it under a thread that does not
   // ask it would drop the ask, its options or its letter (review 2026-11-23).
   const holds = from.state === 'needs' && into.state !== 'needs' ? 'a decision waiting on him (needs)'
-    : from.letter && !into.letter ? `its letter ${from.letter.id}`
+    : askQuestionStands(from) && !into.reportAsk ? 'the task\'s own question to him (the thread Walnut opened for it)'
+      : from.letter && !into.letter ? `its letter ${from.letter.id}`
       : from.choice && !into.choice ? 'his pick of a choice' : null;
   if (holds) {
     throw new ThreadError('bad_input', 409, `Thread ${fromId} holds ${holds} that ${intoId} does not: merge the other way (thread_update {"id":"${intoId}","merge_into":"${fromId}"}), or settle it first.`);

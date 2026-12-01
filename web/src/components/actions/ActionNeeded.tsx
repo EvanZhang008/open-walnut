@@ -132,7 +132,7 @@ const settled: AnswerSettle = () => {};
 /** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
  *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
  *  answer goes (the block's own pages); alone it waits for the status to drop it. */
-export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, answered, pager, tools, onClose, closeLabel, closeTestId }: {
+export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, answered, pager, tools, onClose, closeLabel, closeTestId }: {
   task: Task; item: ActionItem; onAnswer?: (id: string, said?: string) => AnswerSettle; failure?: AnswerFailure;
   /** Answered from here: its words stay, its answer is the line that says what was said. */
   answered?: AnsweredAsk;
@@ -148,6 +148,8 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   below?: boolean;
   /** Drawn on the thread that holds this ask (core/org/thread-report-ask.ts): the answer is filed under it. */
   threadId?: string;
+  /** The card around it says the question already (its thread's title): only its detail here. */
+  questionAbove?: boolean;
 }) {
   // A snooze written here reads at once, until the server's value moves (here, or from another
   // place showing the same item): then the server's wins.
@@ -204,7 +206,7 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
       testId="action-item"
       className={`action-needed-item${answered ? ' is-answered' : until ? ' is-snoozed' : ''}`}
       data={{ 'data-kind': item.kind, 'data-item-id': item.id, 'data-answered': answered ? 'true' : undefined }}
-      question={says ? <AgentText compact inline {...source} text={item.summary} shortLinks testId="action-summary" /> : undefined}
+      question={says && !questionAbove ? <AgentText compact inline {...source} text={item.summary} shortLinks testId="action-summary" /> : undefined}
       detail={says && item.detail ? <AgentText compact inline {...source} text={item.detail} shortLinks testId="action-detail" /> : undefined}
       status={<>
         {until ? (

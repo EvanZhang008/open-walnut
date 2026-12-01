@@ -70,12 +70,26 @@ export function askScopeOf(task: ThreadKeeper | null | undefined, reportAt?: str
 }
 
 /**
- * Whether an ask thread whose place came off holds nothing else open: not in needs, not watched, no
- * reply of his on its way, and no word of his the session has not read (an answer on it, or a
- * report written after it). Pure.
+ * Still only what Walnut made of it (openAskThreadIn): the quiet state it was opened with (or the
+ * working his own answer moved it to, threads-model.ts fileMessage), and no session wrote a summary,
+ * a state or a title on it since (any write of its own moves its clock). Anything a session wrote makes it an ordinary thread of the task
+ * (a result he has not read, its own subject), closed only by the ordinary rules (2026-12-01 review:
+ * a session's answered line with its result and a report that no longer asked came in one write, and
+ * the result was closed away unseen). Pure.
+ */
+export function askThreadAsOpened(t: OrgThread): boolean {
+  if (!t.askThread || t.reply || t.replyAt || t.lineState || t.lineReplyAt) return false;
+  // Pending and untouched since Walnut opened it (or opened it again), or moved only by his own answer.
+  return (t.state === 'pending' && t.updatedAt <= t.askThread.at) || (t.state === 'working' && t.by === 'human');
+}
+
+/**
+ * Whether an ask thread whose place came off holds nothing else open: still as Walnut opened it, not
+ * in needs, not watched, no reply of his on its way, and no word of his the session has not read (an
+ * answer on it, or a report written after it). Pure.
  */
 function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
-  if (!t.askThread || t.closed || t.movedTo || t.reportAsk || t.state === 'needs' || watchedNow(t)) return false;
+  if (!askThreadAsOpened(t) || t.closed || t.movedTo || t.reportAsk || watchedNow(t)) return false;
   return !t.messages.some((m) => deliveryOpen(m) || (!m.answer && (!reportAt || m.at > reportAt)));
 }
 

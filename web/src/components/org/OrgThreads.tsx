@@ -70,6 +70,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
+import { titleSaysQuestion } from './thread-ask-model';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
 import { ORIGIN_ALL, fromOrigin, threadOrigin } from './thread-origin';
@@ -334,8 +335,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(askSlot?.onAnswer ? { onAnswer: askSlot.onAnswer } : {})} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
-            : <CardWords testId="org-thread-held-question"><AgentText text={held.more?.trim() ? `${held.ask}\n\n${held.more}` : held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
+            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(titleSaysQuestion(t.title, heldItem.summary) ? { questionAbove: true } : {})} {...(askSlot?.onAnswer ? { onAnswer: askSlot.onAnswer } : {})} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            : <CardWords testId="org-thread-held-question"><AgentText text={titleSaysQuestion(t.title, held.ask) ? held.more?.trim() || held.ask : held.more?.trim() ? `${held.ask}\n\n${held.more}` : held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
           {held.reply && <CardWords testId="org-thread-reply"><AgentText text={held.reply} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}

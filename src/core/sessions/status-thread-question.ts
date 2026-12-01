@@ -6,7 +6,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
-import { lastUserAt, sortedThreads, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
+import { askQuestionStands, lastUserAt, sortedThreads, type OrgThread, type ThreadsFile } from '../org/threads-model.js';
 import { openNotWaiting, sharedAnswers } from '../org/thread-view.js';
 import { ackHoldsResult } from '../org/thread-known.js';
 import { linesAreCards } from '../org/threads-kept.js';
@@ -84,11 +84,14 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
   // (the threads inspection, item 6: five of his words on a decision card were off it for 13 hours);
   // a line for it writes nothing (patchForLine).
   const asked = (t: OrgThread) => openNotWaiting(t) || (t.state === 'needs' && !t.closed && !t.movedTo && !!joinedToAsk(t));
+  // The thread Walnut opened for the task's own question, while it asks (ask_threads), is listed as
+  // what it is: that question, waiting on him, with no line asked for it (NEEDS_NO_LINE).
+  const asOwnQuestion = (t: OrgThread): OrgThread => (askQuestionStands(t) ? { ...t, state: 'needs' } : t);
   const sorted = sortedThreads(file.threads);
   // A thread its reply's card line spoke for this turn is not asked again (org/reply-card.ts); with
   // every one spoken for, the question holds no thread block at all.
   const carded = sorted.filter((t) => asked(t) && mem.carded.has(t.id));
-  const open = sorted.filter((t) => asked(t) && !mem.carded.has(t.id));
+  const open = sorted.filter((t) => asked(t) && !mem.carded.has(t.id)).map(asOwnQuestion);
   if (carded.length && !open.length) return { block: '', refs: new Map() };
   // An untitled thread's possible subjects come with it, a decision waiting on him too (no line is
   // asked for it), listed only right after it (review 2026-11-24: never for a rank of its own).

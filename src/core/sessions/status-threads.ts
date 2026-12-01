@@ -36,7 +36,7 @@ import { settleNow } from '../org/thread-settle.js';
 import { doneHoldsResult, doneKind, withDoneKinds } from '../org/thread-done-kind.js';
 import { doneReadKind } from '../org/done-has-result.js';
 import { settledByWalnut } from '../org/thread-settle.js';
-import { lastUserAt, linesNow, reactedSince } from '../org/threads-model.js';
+import { askQuestionStands, lastUserAt, linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
 import { markerRe } from './status-marker.js';
@@ -406,6 +406,9 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): Threa
   // A thread waiting on him stays his until he answers or the task settles it with thread_update:
   // no line moves it, whatever it says (it may have moved into needs since the question was asked).
   if (t.closed || t.state === 'needs') return null;
+  // The thread of the task's own question while it asks (ask_threads): a done would close the question
+  // away; its report's ask settles it (the place comes off, and an untouched one closes by itself).
+  if (line.state === 'done' && askQuestionStands(t)) return null;
   // Words that say nothing on their own leave the card as it was.
   const reply = lineWords(t, line.progress);
   // He acknowledged its result (org/thread-known.ts ackHoldsResult; 2026-11-23, cards back "New
