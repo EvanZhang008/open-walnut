@@ -10,20 +10,24 @@
  * counters on one table, so they never drift apart.
  */
 import type { ReplyCounts } from './reply-language-stop.js'
+import { cardLinesOf } from '../../lib/card-tag.js'
+import { outsideFence } from '../org/message-about.js'
 
-const FENCE = /^ ? ? ?(```|~~~)/
 // U+4000 to U+9FFF: the UTF-8 lead bytes \344 to \351 the awk counts.
 const HAN = /[\u4000-\u9fff]/g
 
 /** Chinese characters and Latin words of a reply's prose: code, tags, quotes, card lines, paths, file names and acronyms left out. */
 export function countReplyWords(text: string): ReplyCounts {
-  let fenced = false
   let han = 0
   let latin = 0
-  for (const raw of text.split('\n')) {
-    if (FENCE.test(raw)) { fenced = !fenced; continue }
-    if (fenced) continue
-    let l = raw.replace(/`[^`]*`/g, ' ')
+  // The hook's one span scan (CARD_SPANS_AWK), by the card reader's own rule: a code block by its
+  // fence, and every line of a card tag, one written over several lines too (its summary is no reply).
+  const lines = text.split('\n')
+  const outside = outsideFence(lines.map((l) => l.replace(/\r$/, '')))
+  const card = cardLinesOf(lines)
+  for (let i = 0; i < lines.length; i++) {
+    if (!outside[i] || card[i]) continue
+    let l = lines[i].replace(/`[^`]*`/g, ' ')
     if (l.includes('<walnut-')) continue
     l = l.replace(/<[A-Za-z/][^>]*>/g, ' ').replace(/"[^"]*"/g, ' ').replace(/\u201c[^\u201d]*\u201d/g, ' ').replace(/\u300c[^\u300d]*\u300d/g, ' ')
     han += (l.match(HAN) ?? []).length

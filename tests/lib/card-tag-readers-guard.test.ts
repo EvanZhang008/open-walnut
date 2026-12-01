@@ -405,6 +405,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
   const PATTERNS: Record<string, { how: string; proof: string }> = {
     'src/lib/walnut-control-text.ts': { how: 'asks only whether the text names the tag; its lines go to cardLinesOf', proof: 'cardLinesOf(lines)' },
     'src/core/peers/envelope-kit.ts': { how: 'a notice\'s quote, inlined (the kit references nothing outside): a tag ends at the first ">" ending a line outside its values', proof: '|\\n)*>' },
+    'src/core/sessions/reply-language-count.ts': { how: 'the server\'s twin of the hook\'s reply-language count: every line of a tag is left out by cardLinesOf before its prefix test is reached', proof: 'if (!outside[i] || card[i]) continue' },
     'src/providers/stop-unanswered-hook.ts': { how: 'the Stop hook\'s two awk programs on the session\'s host share one span scan (CARD_SPANS_AWK): the shape keeps a tag over lines whole, reaching back to its start, and the reply-language count skips every line of one', proof: '{ n = split($0, a, /\\\\n/); spans(n); h = 0; w = 0' },
   }
   const found = files.filter((f) => codeLines(f).some(([, l]) => OWN_PATTERN.test(l)))
@@ -433,6 +434,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/walnut-control-text.ts', 'cardLinesOf', 'lines', 'every line of the text'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
+    ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],

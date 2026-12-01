@@ -94,6 +94,7 @@ describe('the Stop hook counts the reply, never sends it', () => {
 // The server counts a reply an older hook brought no counts for (reply-language-count.ts): the same
 // rules as the hook's awk, on one table, so the two never drift apart.
 describe('the server\'s count is the hook\'s', () => {
+  const TAG_OVER_LINES = '<walnut-card thread="th-0a1b2c3d" state="needs" ask="Send the note?" summary="Booked for Monday.\nSuggested note:\nHello neighbour,\nThe loaves are ready at nine.\nThe bakery" options="Send; Not yet"\n  kind="outward" why="it goes to a neighbour"/>'
   const TABLE = [
     ENGLISH,
     `${ZH}\n\n\`walnut-dev land\` ran on clouddev.\n\n\`\`\`bash\ngit rebase refs/trunk/main\n\`\`\`\n`,
@@ -102,12 +103,21 @@ describe('the server\'s count is the hook\'s', () => {
     'He wrote \u201c\u5df2\u7ecf\u4fee\u597d\u201d and \u300c\u5ba1\u6279\u300d and "done here" today.',
     'The PR and CR and API are ready for QA review.',
     `${ZH} ok and some English words here`,
+    // A card tag over several lines: no line of it is the reply's words (2026-12-01: this count read only one line at a time).
+    `${ZH}\n\n${TAG_OVER_LINES}`,
+    `ok then\n${TAG_OVER_LINES}\nsee you`,
+    '<walnut-card thread="th-0a1b2c3d" state="answered" summary="Rye is\nbaked today',
+    // A code block ends at its own fence only: another fence mark inside it is code.
+    '~~~\n```\nwords inside the block\n~~~\nwords after it',
+    '````\n```\nstill code here\n```\n````\nthree words outside',
   ]
   it('counts each case of the table as the awk does', () => {
     for (const text of TABLE) {
       const c = countReplyWords(text)
       expect(`${c.han}:${c.latin}`, text).toBe(counted(text))
     }
+    expect(countReplyWords(`ok then\n${TAG_OVER_LINES}\nsee you`)).toEqual({ han: 0, latin: 4 })
+    expect(countReplyWords('~~~\n```\nwords inside the block\n~~~\nwords after it')).toEqual({ han: 0, latin: 3 })
   })
 
   it('reads only the reply a turn ended on, never an earlier turn\'s or a tool step', () => {
