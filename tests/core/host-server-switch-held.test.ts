@@ -236,9 +236,14 @@ describe('the host service a switch left is held only while it runs, and only un
         expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
         // The status read times out (a busy link), or the report it finds is older than the report's 20 s.
         const send = h.send.bind(h)
-        if (miss === 'read fails') h.send = async (cmd, params, ms) => { if (cmd === 'server.status') throw new Error('timed out'); return send(cmd, params, ms) }
-        else h.statusExtra = { reportAgeMs: 60_000 }
-        await new Promise((r) => setTimeout(r, 300))
+        let reads = 0
+        h.send = async (cmd, params, ms) => {
+          if (cmd === 'server.status' && ++reads && miss === 'read fails') throw new Error('timed out')
+          return send(cmd, params, ms)
+        }
+        if (miss === 'report stale') h.statusExtra = { reportAgeMs: 60_000 }
+        // Several polls look meanwhile, all inside 30 s of the first: none replaces it.
+        await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(5))
         expect(runOf(h.specs.at(-1)!), miss).toEqual(runOf(sent))
         t += 31_000
         await vi.waitFor(() => expect(h.specs.at(-1)!.command, miss).not.toBe('/opt/walnut-a/walnut'))

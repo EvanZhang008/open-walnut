@@ -115,7 +115,7 @@ export function switchRuns(look: SwitchProgramLook, unsureSince: number | null, 
  */
 export function reportNamesBuild(reported: string, id: string): boolean {
   const named = reported.replace(/[^A-Za-z0-9._-]/g, '_')
-  return id === named || (id.startsWith(named) && /^-d[0-9a-f]{6}$/.test(id.slice(named.length)))
+  return id === named || id.replace(/-d[0-9a-f]{6}$/, '') === named
 }
 
 /** Why a switch's program is not held: it does not run there, or the manager would send it otherwise. */
