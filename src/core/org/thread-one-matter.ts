@@ -48,7 +48,6 @@ export const joinLaterOn = joinLater.on;
 const decisionOneCard = experimentCache('threads_decision_one_card');
 export const setDecisionOneCard = decisionOneCard.set;
 export const decisionOneCardNow = decisionOneCard.now;
-export const decisionOneCardOn = decisionOneCard.on;
 /** Set from a real config in this process (the status sync): until then a write neither folds nor undoes a fold. */
 export const decisionOneCardKnown = decisionOneCard.known;
 export const forgetDecisionOneCard = decisionOneCard.forget;

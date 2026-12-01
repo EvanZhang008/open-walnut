@@ -212,7 +212,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // threads_decision_one_card: a card folded under a new decision comes back into his sight once
   // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above, on
   // every write whatever the switch says: off, every fold comes back (one scan when none is marked).
-  // Not read from a real config yet in this process (the boot default): nothing moves.
+  // Not read from a real config yet in this process (the boot default): no fold is undone for the
+  // switch, and the rules that bring a card back into his sight still run.
   const folds: { ended: FoldEnd[] } = { ended: [] };
   mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
   const step = (read: ThreadsFile): ThreadsFile => {

@@ -90,7 +90,7 @@ describe('which superseded card folds under a new decision', () => {
     expect(of(r.file, OLD).state).toBe('answered')
   })
 
-  it('the switch not read from a real config in this process: nothing folds, and a write moves no fold', () => {
+  it('the switch not read from a real config in this process: nothing folds, no fold is undone, and a card whose decision closed still comes back', () => {
     forgetDecisionOneCard()
     expect(decisionOneCardKnown()).toBe(false)
     expect(folded().folded).toBeNull()
@@ -99,7 +99,13 @@ describe('which superseded card folds under a new decision', () => {
     const file = folded().file
     forgetDecisionOneCard()
     const mutate = (cur: ThreadsFile) => ({ file: cur, out: 1 })
-    expect(withFoldsKept(mutate, { ended: [] }, null)).toBe(mutate)
+    const unread = { ended: [] as Array<{ how: string; reason?: string }> }
+    expect(withFoldsKept(mutate, unread, null)(file).file).toEqual(file)
+    expect(unread.ended).toEqual([])
+    // His sight is kept whole all the same: the decision card closed, so the folded card is back.
+    const closed = change(file, NEW, { closed: { how: 'dropped', at: now(), by: BY } as OrgThread['closed'] })
+    expect(of(withFoldsKept(mutate, unread, null)(closed).file, OLD).state).toBe('answered')
+    expect(unread.ended.map((e) => e.reason)).toEqual(['target_closed'])
     // Read as off: it comes back.
     setDecisionOneCard(false)
     expect(decisionOneCardKnown()).toBe(true)

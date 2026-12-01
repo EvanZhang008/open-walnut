@@ -155,15 +155,17 @@ export function foldsKept(file: ThreadsFile, at: string, on = true): { file: Thr
 /**
  * `mutate` as the store's every write runs it: the folds checked on its result, in the same write
  * (foldsKept, `on` the switch). `on` null: the switch not read from a real config yet in this
- * process, so nothing moves (marks stay as they are). Each run says what ended in `out`, reset
- * first. Pure.
+ * process (the first moments after a start, or a config that stays unreadable): no fold is undone
+ * for the switch, but the rules that keep his sight whole still run, so a folded card whose
+ * decision card closed or stopped showing its answer comes back at once. Each run says what ended
+ * in `out`, reset first. Pure.
  */
 export function withFoldsKept<R>(mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, out: { ended: FoldEnd[] }, on: boolean | null): (cur: ThreadsFile) => { file: ThreadsFile; out: R } {
-  if (on === null) return mutate;
   return (cur) => {
     out.ended = [];
     const res = mutate(cur);
-    const kept = foldsKept(res.file, new Date().toISOString(), on);
+    // Unknown reads as on here: only a switch read off undoes a fold (switch_off).
+    const kept = foldsKept(res.file, new Date().toISOString(), on ?? true);
     if (!kept) return res;
     out.ended = kept.ended;
     return { file: kept.file, out: res.out };
