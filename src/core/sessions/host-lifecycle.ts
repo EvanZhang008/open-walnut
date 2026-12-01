@@ -64,8 +64,8 @@ export async function heldLinesForLeader(_sid: string): Promise<unknown[]> {
   return (await import('./handed-holds-back.js')).heldLinesForLeader()
 }
 
-/** The leader holds these lines now (sid -> row ids): they leave this queue (handed-holds-back.ts); names no session. */
-export async function dropLinesHandedBack(_sid: string, taken: unknown): Promise<number> {
+/** The leader holds these lines now (sid -> row ids): they leave this queue but for a session judged here again (handed-holds-back.ts); names no session. */
+export async function dropLinesHandedBack(_sid: string, taken: unknown): Promise<{ removed: number; skipped: string[] }> {
   const t = taken && typeof taken === 'object' && !Array.isArray(taken) ? taken as Record<string, readonly string[]> : {}
   return (await import('./handed-holds-back.js')).dropLinesHandedBack(t)
 }

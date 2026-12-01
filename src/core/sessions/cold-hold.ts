@@ -208,11 +208,15 @@ export async function sweepColdHolds(now = Date.now()): Promise<void> {
     queueMayHold = false;
     const store = readQueue ? await readQueueFileFresh() : { queues: {} as Record<string, QueuedMessage[]> };
     const { waitsWhenCold } = await import('./wake-policy.js');
+    const { judgedHere } = await import('./judge-of.js');
     for (const [sid, rows] of Object.entries(store.queues)) {
       const held = rows.filter(isColdHold);
       if (held.length === 0) continue;
       holding++;
       queueMayHold = true;
+      // Another server judges it (its host, or the leader that took it back from this host): that
+      // one's hold sends it (handed-holds.ts, handed-holds-back.ts), never a second send from here.
+      if (!judgedHere(sid)) continue;
       try {
         const due = held.some((r) => coldHoldReleaseAt(r) <= now);
         if (due) await releaseAndSend(sid, 'the oldest held message reached its max hold');

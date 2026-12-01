@@ -221,6 +221,40 @@ describe('the turn a hold waits on is the CLI\'s own, never its background work'
     expect(s.onlyBackgroundRuns()).toBe(false)
   })
 
+  it('a background command\'s follow-up result after the write ends the CLI\'s follow-up, not the written line\'s turn', async () => {
+    const s = new ClaudeCodeSession('task-bg', 'proj', '/bin/true')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const raw = s as any
+    raw._transport = {
+      writeMessage: (_m: string, o?: { onDispatch?: () => void }) => { o?.onDispatch?.(); return true },
+      writeRaw: () => true, writeSyntheticUserEvent: () => {}, deletePipe: () => {}, kill: () => {}, stop: async () => {},
+      hasPipe: true, fileSize: 0, pid: 12345, isRemote: false, processName: 'claude', outputFile: null, host: null,
+      imageCache: new Map(), lastEventAt: 0, tailOffset: 0,
+    }
+    raw._active = true
+    raw.claudeSessionId = 'sess-bg-follow'
+    raw._processStatus = 'running'
+    raw._turnResultEmitted = false
+    raw._bgTasks.set('bg-y', { status: 'running', isBackgrounded: true })
+    raw._foregroundActive = false
+    const feed = (ev: Record<string, unknown>) => raw.handleStreamLine(JSON.stringify({ session_id: 'sess-bg-follow', ...ev }))
+    const result = (extra: Record<string, unknown> = {}) => ({ type: 'result', subtype: 'success', is_error: false, duration_ms: 10, num_turns: 1, result: 'ok', usage: { input_tokens: 1, output_tokens: 1 }, ...extra })
+    // Held line A goes out while only background work Y runs.
+    expect(await s.writeMessage('line A, held for after the turn')).toBe(true)
+    expect(s.onlyBackgroundRuns()).toBe(false)
+    // An earlier background command's follow-up ends before A's turn: A's turn still runs, so B waits.
+    feed(result({ origin: { kind: 'task-notification' } }))
+    expect(s.onlyBackgroundRuns()).toBe(false)
+    // A's own result: its turn is over, Y runs on: background-only again, B may go.
+    feed({ type: 'assistant', message: { id: 'msg-a', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'text', text: 'done with A' }], usage: { input_tokens: 1, output_tokens: 1 } } })
+    feed(result())
+    expect(s.onlyBackgroundRuns()).toBe(true)
+    // With no line awaiting its turn, a follow-up result ends the foreground as before.
+    raw._foregroundActive = true
+    feed(result({ origin: { kind: 'task-notification' } }))
+    expect(s.onlyBackgroundRuns()).toBe(true)
+  })
+
   it('the runner reads background-only from its own state: the CLI quiet, background work in flight', () => {
     const s = new ClaudeCodeSession('task-bg', 'proj', '/bin/true')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -256,6 +290,8 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/sessions/queue-after-turn.ts': 'releases: its sweep reads the durable queue every lap',
   'src/core/sessions/handed-holds.ts': 'host: queues handed lines as rows of its durable queue (queueLinesOnHost)',
   'src/core/sessions/handed-holds-back.ts': 'a session taken back from its host: the leader queues the lines the host still holds, by id, then the host removes them',
+  'src/core/session-channel/leader-boot.ts': 'leader: asks a host for the held lines it keeps at each link of its channel (handed-holds-back.ts)',
+  'src/core/sessions/host-lifecycle.ts': 'host: the lifecycle members that list and remove the held lines its leader takes back (handed-holds-back.ts)',
   'src/core/session-channel/host-boot.ts': 'host: its routes enqueue handed lines through handed-holds.ts',
   'src/core/session-channel/host-resend.ts': 'host: starts queue-after-turn with the resend family',
   'src/web/server.ts': 'leader: starts queue-after-turn',
@@ -278,7 +314,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/org/thread-audit-store.ts': 'reads: notes that may still wait in a queue',
 }
 
-const MARK = /AFTER_TURN_REASON|queue-after-turn\.js|handed-holds\.js|\bafterTurn\b/
+const MARK = /AFTER_TURN_REASON|queue-after-turn\.js|handed-holds(-back)?\.js|\bafterTurn\b/
 
 async function srcFiles(dir: string): Promise<string[]> {
   const out: string[] = []

@@ -1817,6 +1817,14 @@ export class ClaudeCodeSession {
    *  set (see hasActiveBackgroundWork) — there is no parallel scalar counter to desync. */
   private _foregroundActive: boolean | undefined
   private _foregroundEvidenceV = 0
+  /**
+   * A line written while only background work ran (the CLI's own turn was over) and whose own turn
+   * has not ended yet. A background command's follow-up result (task-notification origin) that
+   * comes meanwhile ends the CLI's follow-up turn, not this line's: it keeps the foreground up, or
+   * a second line held for the turn's end went out into this one's turn (review of 2026-11-30).
+   * The line's own result, or the CLI's idle, ends it.
+   */
+  private _writeAwaitingTurn: { transport: unknown } | null = null
   private _bgTasks = new Map<string, { description?: string; subagentType?: string; taskType?: string; status: string; tokens?: number; lastTool?: string; summary?: string; workflowName?: string; isBackgrounded?: boolean; endedPerLevel?: boolean; toolUseId?: string; toolUses?: number; durationMs?: number; startedAt?: number; endedAt?: number; ownedBySubagent?: boolean; spawnDepth?: number; resumed?: boolean; resumeFloorV?: number }>()
   /** Task ids that have EVER appeared in a `background_tasks_changed` payload — proof of
    *  membership in the CLI's level universe. Only a task the CLI itself once listed may be
@@ -1914,6 +1922,13 @@ export class ClaudeCodeSession {
    * the session): the CLI waits for input and takes a line as a new turn. The panel shows this
    * as background work, not as a turn (SessionWorkingIndicator's foregroundActive === false).
    */
+  /** A line written between turns still waits for its own turn's end, on this process (_writeAwaitingTurn). */
+  private writeAwaitsItsTurn(): boolean {
+    const w = this._writeAwaitingTurn
+    if (w && w.transport !== this._transport) this._writeAwaitingTurn = null
+    return this._writeAwaitingTurn !== null
+  }
+
   onlyBackgroundRuns(): boolean {
     return this._foregroundActive === false && (this._runningBgCount() > 0 || this._detachedBgCount() > 0)
   }
@@ -2093,6 +2108,7 @@ export class ClaudeCodeSession {
   private _completeTurnOnIdle(): void {
     const sid = this.claudeSessionId
     if (!sid) return
+    this._writeAwaitingTurn = null
     this.setForegroundActive(false)
     const interrupted = this.consumeInterruptRequest()
     if (this._failedLocalCommandThisTurn) {
@@ -4814,7 +4830,10 @@ export class ClaudeCodeSession {
         if (this._foregroundActive === false) {
           const gen = this._turnGen
           this.setForegroundActive(true)
+          const awaiting = { transport }
+          this._writeAwaitingTurn = awaiting
           undoDispatch = () => {
+            if (this._writeAwaitingTurn === awaiting) this._writeAwaitingTurn = null
             if (this._transport === transport && this._turnGen === gen && this._foregroundActive === true) this._foregroundActive = false
           }
         }
@@ -6108,6 +6127,7 @@ export class ClaudeCodeSession {
       // to this: a rollback would also undo what a Stop or a teardown set meanwhile).
       if (this._turnGen === opening.gen && !this._turnResultEmitted) {
         this._turnResultEmitted = true
+        this._writeAwaitingTurn = null
         this.setForegroundActive(false)
         this.finalizeTurnSpeed({ interrupted: true })
       }
@@ -8178,7 +8198,11 @@ export class ClaudeCodeSession {
               }
               const wasCompanionIdle = this._idleDebt > 0
               if (wasCompanionIdle) this._idleDebt--
-              else this.setForegroundActive(false)
+              else {
+                // The CLI is idle: every line it was given ran.
+                this._writeAwaitingTurn = null
+                this.setForegroundActive(false)
+              }
               // The idle handler only withholds completion while the derived count says
               // background work is in flight. A genuinely lost terminal event is backstopped by
               // process-death turn completion + the daemon idle-kill, not by an inline reconcile
@@ -9115,10 +9139,15 @@ export class ClaudeCodeSession {
         // cycle (its running state pulled the status back to 'running', and its own
         // trailing idle can be lost). The positional watermark guard above still
         // runs first: a JSONL-replayed followup is suppressed by position.
-        this.setForegroundActive(false)
         const resultOrigin = (event as { origin?: { kind?: string } }).origin
         this._lastResultOrigin = resultOrigin?.kind
         const isTaskNotificationResult = resultOrigin?.kind === 'task-notification'
+        // A follow-up's result while a line written between turns waits for its own turn ends the
+        // CLI's follow-up, not that line's turn: the foreground stays up (_writeAwaitingTurn).
+        if (!(isTaskNotificationResult && this.writeAwaitsItsTurn())) {
+          this._writeAwaitingTurn = null
+          this.setForegroundActive(false)
+        }
         if (isTaskNotificationResult) {
           log.session.info('result is task-notification origin — bookkeeping only, no turn-over', {
             sessionId: this.claudeSessionId, taskId: this.taskId,

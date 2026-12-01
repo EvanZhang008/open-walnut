@@ -24,6 +24,9 @@ import { removeTaken } from '../../../src/core/session-queue-lines.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { AFTER_TURN_REASON, releaseAfterTurn, stopQueueAfterTurn } from '../../../src/core/sessions/queue-after-turn.js'
+import { COLD_HOLD_REASON } from '../../../src/core/relay-fates.js'
+import { HANDED_HOLD_REASONS } from '../../../src/core/sessions/handed-holds.js'
+import { stopColdHold } from '../../../src/core/sessions/cold-hold.js'
 import { _resetHandBackForTesting, _setHandBackCallForTesting, askHeldLinesBack, settleHandBackFor, type HandedBack } from '../../../src/core/sessions/handed-holds-back.js'
 import { getStore } from '../../../src/core/session-queue-store.js'
 import type { QueuedLine } from '../../../src/core/session-channel/host-api.js'
@@ -34,6 +37,8 @@ const STILL_HOSTS = 'ffffffff-6666-4666-8666-ffffffffffff'
 
 /** The host's own queue, as its members answer it. */
 let hostQueue: Map<string, QueuedLine[]>
+/** Sessions the host judges again: its drop leaves them and names them. */
+let judgedOnHost: Set<string>
 let dropAnswers: Array<'lost' | 'ok'>
 let calls: string[]
 let sends: string[]
@@ -47,6 +52,7 @@ beforeEach(async () => {
   _resetJudgeOfForTesting()
   _resetHandBackForTesting()
   hostQueue = new Map()
+  judgedOnHost = new Set()
   dropAnswers = []
   calls = []
   sends = []
@@ -56,7 +62,9 @@ beforeEach(async () => {
     if (member === 'heldLinesForLeader') return [...hostQueue].filter(([, ls]) => ls.length > 0).map(([sid, lines]): HandedBack => ({ sid, lines: [...lines] }))
     const taken = args[0] as Record<string, string[]>
     let n = 0
+    const skipped: string[] = []
     for (const [sid, ids] of Object.entries(taken)) {
+      if (judgedOnHost.has(sid)) { skipped.push(sid); continue }
       const before = hostQueue.get(sid) ?? []
       const keep = before.filter((l) => !ids.includes(l.id!))
       n += before.length - keep.length
@@ -64,7 +72,7 @@ beforeEach(async () => {
     }
     // The host removed them, but its answer never reached the leader.
     if (dropAnswers.shift() === 'lost') throw new Error('the link went down before the answer')
-    return n
+    return { removed: n, skipped }
   })
   bus.subscribe('test-hand-back-sends', (e) => {
     if (e.name === EventNames.SESSION_SEND) sends.push((e.data as { sessionId: string }).sessionId)
@@ -76,6 +84,7 @@ beforeEach(async () => {
 afterEach(async () => {
   _resetHandBackForTesting()
   stopQueueAfterTurn()
+  stopColdHold()
   bus.unsubscribe('test-hand-back-sends')
   vi.restoreAllMocks()
   _resetJudgeOfForTesting()
@@ -174,5 +183,68 @@ describe('the leader takes back the held lines a host kept for a session it took
     } finally {
       vi.useRealTimers()
     }
+  })
+  it('a session the host judges again when the drop comes keeps its record: taken back again later, its line is not queued twice', async () => {
+    hostQueue.set(SID, [line('qm-held-3')])
+    // Between the list and the drop the session went back to the host: it keeps its copy and says so.
+    _setHandBackCallForTesting(async (host, member, args) => {
+      calls.push(`${host}:${member}`)
+      if (member === 'heldLinesForLeader') return [{ sid: SID, lines: [...(hostQueue.get(SID) ?? [])] }]
+      judgedOnHost.add(SID)
+      return { removed: 0, skipped: Object.keys(args[0] as Record<string, string[]>).filter((s) => judgedOnHost.has(s)) }
+    })
+    await askHeldLinesBack(HOST)
+    expect((await getStore()).handedBack?.[HOST]?.[SID]).toHaveProperty('qm-held-3')
+    expect(await settleHandBackFor(SID, HOST)).toBe(false)
+    // The leader delivered its copy; the session is taken back once more, the host lists the line again.
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    const [row] = await getQueue(SID)
+    await removeTaken(SID, [row.id], { ran: true, rows: [row] })
+    judgedOnHost.clear()
+    _setHandBackCallForTesting(async (_host, member, args) => {
+      if (member === 'heldLinesForLeader') return [{ sid: SID, lines: [...(hostQueue.get(SID) ?? [])] }]
+      hostQueue.set(SID, (hostQueue.get(SID) ?? []).filter((l) => !((args[0] as Record<string, string[]>)[SID] ?? []).includes(l.id!)))
+      return { removed: 1, skipped: [] }
+    })
+    await askHeldLinesBack(HOST)
+    expect(await getQueue(SID)).toEqual([])
+    expect(sends).toEqual([SID])
+    expect(hostQueue.get(SID)).toEqual([])
+    expect((await getStore()).handedBack).toBeUndefined()
+  })
+
+  it('a host rolled back to one without the members has no removal to confirm: its records go, and the session may go to it again', async () => {
+    hostQueue.set(SID, [line('qm-held-4')])
+    dropAnswers = ['lost']
+    await askHeldLinesBack(HOST)
+    expect((await getStore()).handedBack?.[HOST]?.[SID]).toHaveProperty('qm-held-4')
+    _setHandBackCallForTesting(async (_host, member) => { throw new Error(`${member}: no_such_member`) })
+    expect(await settleHandBackFor(SID, HOST)).toBe(true)
+    expect((await getStore()).handedBack).toBeUndefined()
+  })
+
+  it('a line with no sender is queued as the host stored it, never wrapped as an agent\'s', async () => {
+    hostQueue.set(SID, [{ id: 'qm-nosender', message: 'plain words the host stored', held: { reason: AFTER_TURN_REASON } }])
+    await askHeldLinesBack(HOST)
+    const [row] = await getQueue(SID)
+    expect([row.id, row.message, row.sentBy]).toEqual(['qm-nosender', 'plain words the host stored', undefined])
+  })
+
+  it('every hold a host is handed comes back under its own reason, a cold hold with its send', async () => {
+    // A new reason that crosses to a host needs its release here too (takeIn notes each by reason).
+    expect([...HANDED_HOLD_REASONS].sort()).toEqual([AFTER_TURN_REASON, COLD_HOLD_REASON].sort())
+    hostQueue.set(SID, [
+      line('qm-after-1'),
+      { id: 'qm-cold-1', message: 'when it wakes', sentBy: 'agent', held: { reason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' } } },
+      { id: 'qm-not-handed', message: 'parked for a failure', held: { reason: 'some other parking' } },
+    ])
+    await askHeldLinesBack(HOST)
+    const rows = await getQueue(SID)
+    expect(rows.map((m) => [m.id, m.status, m.parkedReason, m.coldSend ?? null])).toEqual([
+      ['qm-after-1', 'parked', AFTER_TURN_REASON, null],
+      ['qm-cold-1', 'parked', COLD_HOLD_REASON, { source: 'api-agent' }],
+    ])
+    // Only the rows it holds now are removed there; the other stays on the host.
+    expect(hostQueue.get(SID)!.map((l) => l.id)).toEqual(['qm-not-handed'])
   })
 })

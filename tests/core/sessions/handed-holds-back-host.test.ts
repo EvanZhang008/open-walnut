@@ -18,7 +18,7 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import * as sessionDb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
 import { enqueueMessage, getQueue, resetCache } from '../../../src/core/session-message-queue.js'
-import { AFTER_TURN_REASON } from '../../../src/core/relay-fates.js'
+import { AFTER_TURN_REASON, COLD_HOLD_REASON } from '../../../src/core/relay-fates.js'
 import { dropLinesHandedBack, heldLinesForLeader } from '../../../src/core/sessions/handed-holds-back.js'
 
 const KEY = 'devbox'
@@ -72,7 +72,8 @@ describe('a host hands back the held lines of sessions its leader took back', ()
     await handed(TAKEN, 'qm-back-1')
     await handed(TAKEN, 'qm-back-2')
     await handed(OWN, 'qm-own-1')
-    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'], [OWN]: ['qm-own-1'] })).toBe(1)
+    // The session it judges again is named, so its leader keeps the record of that line.
+    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'], [OWN]: ['qm-own-1'] })).toEqual({ removed: 1, skipped: [OWN] })
     expect((await getQueue(TAKEN)).map((m) => m.id)).toEqual(['qm-back-2'])
     expect((await getQueue(OWN)).map((m) => m.id)).toEqual(['qm-own-1'])
     // Handed to this host again later (the session went back to it): a hold here again, not "ran already".
@@ -82,7 +83,16 @@ describe('a host hands back the held lines of sessions its leader took back', ()
 
   it('a drop asked again (its first answer lost) removes nothing more', async () => {
     await handed(TAKEN, 'qm-back-1')
-    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'] })).toBe(1)
-    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'] })).toBe(0)
+    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'] })).toEqual({ removed: 1, skipped: [] })
+    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-back-1'] })).toEqual({ removed: 0, skipped: [] })
+  })
+
+  it('a line held for a cold session\'s next wake is handed back the same way, with its send', async () => {
+    await enqueueMessage(TAKEN, 'when it wakes', { id: 'qm-cold-1', onceById: true, heldReason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' }, sentBy: 'agent' })
+    expect(await heldLinesForLeader()).toEqual([
+      { sid: TAKEN, lines: [{ id: 'qm-cold-1', message: 'when it wakes', sentBy: 'agent', held: { reason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' } } }] },
+    ])
+    expect(await dropLinesHandedBack({ [TAKEN]: ['qm-cold-1'] })).toEqual({ removed: 1, skipped: [] })
+    expect(await getQueue(TAKEN)).toEqual([])
   })
 })

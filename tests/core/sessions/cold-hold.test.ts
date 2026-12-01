@@ -43,6 +43,7 @@ import { COLD_HOLD_SOURCES, NOTICE_WAITS_COLD, NOTICE_WAKES, waitsWhenCold } fro
 import { buildScheduledMessage, buildTriggerMessage } from '../../../src/providers/trigger-envelope-core.js';
 import { WAIT_WAKE_FROM } from '../../../src/core/task-wait-until.js';
 import { _clearHeldNotices } from '../../../src/core/sessions/held-notices.js';
+import { _resetJudgeOfForTesting, forgetHostJudged, noteHostJudged } from '../../../src/core/sessions/judge-of.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const SID = 'cccccccc-1111-4222-8333-555555555555';
@@ -315,6 +316,24 @@ describe('a cold session', () => {
     await sweepColdHolds(Date.parse(a.parkedAt!) + COLD_HOLD_MAX_MS);
     expect(sends).toEqual([{ sessionId: SID, source: 'walnut-notify' }]);
     expect((await getQueue(SID)).map((m) => m.status)).toEqual(['pending']);
+  });
+
+  it('a held row of a session another server judges is left to that one\'s hold: the sweep sends nothing for it here', async () => {
+    const a = await sendMessageToSession(SID, trouble(), TROUBLE);
+    startColdHold();
+    // Its host judges it (or, on a host, its leader took it back): that server's hold sends it.
+    noteHostJudged(SID, 'devbox');
+    try {
+      await sweepColdHolds(Date.parse(a.parkedAt!) + COLD_HOLD_MAX_MS);
+      expect(sends).toEqual([]);
+      expect((await getQueue(SID)).map((m) => m.parkedReason)).toEqual([COLD_HOLD_REASON]);
+      // Judged here again: the next lap sends it.
+      forgetHostJudged(SID);
+      await sweepColdHolds(Date.parse(a.parkedAt!) + COLD_HOLD_MAX_MS);
+      expect(sends).toEqual([{ sessionId: SID, source: 'walnut-notify' }]);
+    } finally {
+      _resetJudgeOfForTesting();
+    }
   });
 
   it('sends what it held once the session runs or warms up, and a warm session gets everything at once', async () => {
