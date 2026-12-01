@@ -9,11 +9,18 @@
  * "why" was `<walnut-turn status="agent-ack"/>`). Ratchet: tests/lib/walnut-control-text.test.ts
  * fails on a new regex for these tags anywhere else in src/.
  *
- * Zero imports: the CLI, the server and the daemon twins may all load it.
+ * Its one import is the card line's reader (card-tag.ts, pure, importing only message-about.ts,
+ * which imports nothing): the CLI, the server and the daemon twins may all load it.
  */
+import { cardLinesOf } from './card-tag.js'
 
-/** A thread's card line (card-tag.ts), whole: a ">" inside one of its values would end the tag patterns below early. */
-const WALNUT_CARD_LINE_RE = /^[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])[^\n\r]*>[ \t\r]*$/gm
+/** A thread's card lines (card-tag.ts), each tag whole, over every line it runs: a ">" inside one of its values would end the tag patterns below early. */
+function withoutCardLines(text: string): string {
+  if (!text.includes('<walnut-card')) return text
+  const lines = text.split('\n')
+  const card = cardLinesOf(lines)
+  return card.includes(true) ? lines.map((l, i) => (card[i] ? ' ' : l)).join('\n') : text
+}
 /** A whole Walnut block: `<walnut-x ...>...</walnut-x>`, the same name closing it. */
 const WALNUT_BLOCK_RE = /<(walnut-[a-z0-9-]+)\b[^>]*>[\s\S]*?<\/\1>/gi
 /** A self-closing Walnut tag, the turn marker among them: `<walnut-x .../>`. */
@@ -26,9 +33,7 @@ const SYSTEM_REMINDER_RE = /<system-reminder>[\s\S]*?<\/system-reminder>/gi
 /** The text with every Walnut control tag and block removed (whitespace kept as it was). Pure. */
 export function withoutWalnutControl(text: string): string {
   if (!text || (!text.includes('<walnut-') && !text.includes('</walnut-') && !text.includes('<system-reminder>'))) return text ?? ''
-  return text
-    .replace(SYSTEM_REMINDER_RE, ' ')
-    .replace(WALNUT_CARD_LINE_RE, ' ')
+  return withoutCardLines(text.replace(SYSTEM_REMINDER_RE, ' '))
     .replace(WALNUT_BLOCK_RE, ' ')
     .replace(WALNUT_SELF_CLOSING_RE, ' ')
     .replace(WALNUT_STRAY_TAG_RE, ' ')

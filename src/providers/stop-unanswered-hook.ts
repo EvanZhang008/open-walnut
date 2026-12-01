@@ -135,10 +135,14 @@ export const TMP_PATHS_SCRIPT =
  * (src/lib/card-tag.ts, src/core/org/reply-card-stop.ts): its last 16 lines, each as "x" (words), ""
  * (blank), its fence mark (a code fence, "x" after it when it names a language), or the line itself
  * when it holds a card tag; and the fence still open before them, as a first line, so a tag inside a
- * code block reads as code. Never his words: only what the server needs to tell whether the reply
- * ends with its card lines. The text is still JSON-escaped, so a line ends at the two characters
- * backslash and n, and what is printed is a valid JSON string again (a kept line is whole). A line
- * over 1,500 bytes is words, and a shape over 4,000 is not sent (then nothing is checked).
+ * code block reads as code. A tag that runs over lines (card-tag.ts cardSpans: from a line that opens
+ * one, outside a fence, to the first line where its quotes are even and it ends with ">", within 60
+ * lines) is kept whole, every line of it, and the 16 lines reach back to its start, so it is never
+ * cut in half. Never his words: only what the server needs to tell whether the reply ends with its
+ * card lines (a start that never closes is kept alone). The text is still JSON-escaped, so a line ends
+ * at the two characters backslash and n, a quote is backslash and quote, and what is printed is a
+ * valid JSON string again (a kept line is whole). A line over 1,500 bytes is words (so is every line
+ * of a tag that holds one), and a shape over 4,000 is not sent (then nothing is checked).
  *
  * Nor is one that would make the request too large: open_items is a GET, so the shape and the
  * lists in `$q` (WQ here) ride the request line, where a character outside A-Z a-z 0-9 _ . ~ - is
@@ -148,13 +152,22 @@ export const TMP_PATHS_SCRIPT =
  * under 9,000. No single quote inside: it rides a single-quoted shell word; \140 is a backtick.
  */
 const LAST_LINES_AWK = String.raw`function enc(s,   t, g) { t = s; g = gsub(/[^A-Za-z0-9_.~-]/, "", t); t = s; return length(s) + 2 * g + gsub(/\\/, "", t) }
-{ n = split($0, a, /\\n/); from = n - 15; if (from < 1) from = 1; fo = ""; pre = ""; out = ""
-for (i = 1; i <= n; i++) { l = a[i]; if (i == from) pre = fo; k = "x"
+function opens(l,   v, p) { if (l ~ /^ ? ? ?<walnut-card([^A-Za-z0-9_-].*)?>( |\\[rt])*$/ || l ~ /^ ? ? ?<walnut-card( |\\[rt])*$/) return 1
+if (l !~ /^ ? ? ?<walnut-card( |\\t)+[a-z_]+=\\"/) return 0
+v = l; gsub(/\\"([^\\]|\\[^"])*\\"/, "", v); p = index(v, "\\\""); if (p) v = substr(v, 1, p - 1); return !index(v, ">") }
+{ n = split($0, a, /\\n/); fo = ""; out = ""
+for (i = 1; i <= n; i++) { l = a[i]; pf[i] = fo; ins[i] = 0; ts[i] = 0; k = "x"
 if (match(l, /^ ? ? ?(\140\140\140+|~~~+)/)) { m = substr(l, RSTART, RLENGTH); sub(/^ +/, "", m); r = substr(l, RLENGTH + 1); b = (r ~ /^( |\\[rt])*$/)
 if (fo == "") fo = m; else if (substr(m, 1, 1) == substr(fo, 1, 1) && length(m) >= length(fo) && b) fo = ""
-k = m (b ? "" : "x") } else if (l ~ /^( |\\[rt])*$/) k = ""; else if (index(l, "<walnut-card") && length(l) <= 1500) k = l
-if (i >= from) out = out (i > from ? "\\n" : "") k }
-if (pre != "") out = pre "\\n" out
+k = m (b ? "" : "x") } else { ins[i] = (fo == ""); if (l ~ /^( |\\[rt])*$/) k = ""; else if (index(l, "<walnut-card") && length(l) <= 1500) k = l }
+sh[i] = k }
+for (i = 1; i <= n; i++) { if (!ins[i] || !opens(a[i])) continue; q = 0; e = 0; w = 1
+for (j = i; j <= n && j < i + 60; j++) { if (j > i && (!ins[j] || opens(a[j]))) break
+tq = a[j]; q += gsub(/\\"/, "", tq); if (length(a[j]) > 1500) w = 0; if (q % 2 == 0 && a[j] ~ />( |\\[rt])*$/) { e = j; break } }
+if (e > i) { for (j = i; j <= e; j++) { sh[j] = (w ? a[j] : "x"); ts[j] = i }; i = e } }
+from = n - 15; if (from < 1) from = 1; if (ts[from] && ts[from] < from) from = ts[from]
+for (i = from; i <= n; i++) out = out (i > from ? "\\n" : "") sh[i]
+if (pf[from] != "") out = pf[from] "\\n" out
 if (length(out) <= 4000 && enc(out) + enc(ENVIRON["WQ"]) <= 9000) print out }`
 
 /**

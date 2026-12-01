@@ -53,6 +53,18 @@ describe('which ids of the hidden text are links', () => {
     }
   })
 
+  // 2026-12-01: a tag over several lines was read line by line, so none of its lines was a card line.
+  it('a tag over several lines is one item: its ids are links, every character stays; one that never closes has none', () => {
+    const tag = `<walnut-card thread="${A}" state="needs" ask="Send the note?" summary="Beds are dug.\nSuggested note:\n\nHello neighbour,"\n  options="Send; Not yet"/>`
+    const text = `before\n${tag}\n${line(`thread="${B}" merge="${A}"`)}\nafter`
+    const pieces = hiddenPieces(text)
+    expect(joined(pieces)).toBe(text)
+    expect(ids(pieces).map((p) => `${p.attr}:${p.id}`)).toEqual([`thread:${A}`, `thread:${B}`, `merge:${A}`])
+    expect(pieces[0]).toEqual({ kind: 'text', text: 'before\n<walnut-card thread="' })
+    const open = `before\n<walnut-card thread="${A}" state="answered" summary="Beds\nare dug.`
+    expect(hiddenPieces(open)).toEqual([{ kind: 'text', text: open }])
+  })
+
   it('a card line inside a code fence is code, with no link', () => {
     const text = ['```', line(`thread="${A}" state="done"`), '```'].join('\n')
     expect(hiddenPieces(text)).toEqual([{ kind: 'text', text }])

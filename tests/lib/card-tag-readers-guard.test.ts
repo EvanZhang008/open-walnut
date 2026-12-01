@@ -17,7 +17,12 @@
  *      shared cases file both sides run holds card cases;
  *   5. every subscriber that reads the turn's last words straight off the turn-end event
  *      (`session:result`) takes the line off before a model, a card, a push or he gets them, or is
- *      listed with why its text needs none.
+ *      listed with why its text needs none;
+ *   6. a tag may run over several lines (2026-12-01: one that did was read as no card line and
+ *      dropped unsaid): every reader goes through the one span rule (card-tag.ts cardSpans). No file
+ *      outside card-tag.ts tests text against a card pattern of its own unless it is listed with its
+ *      proof on tags over lines, and every call of the reader is listed with what it is given, never
+ *      one line of a split text.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -52,6 +57,9 @@ const REPLIES = [
   [WORDS, '', `<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" options="Larch; Oak" kind="spending" why="twice the budget"/>`],
   // One that cannot be read is still no words of the session's.
   [WORDS, '', `<walnut-card thread="${FENCE}" state="finished">`],
+  // Over several lines: a summary holding a draft, attributes on lines of their own (part 6).
+  [WORDS, '', `<walnut-card thread="${FENCE}" state="needs" ask="Send the note?" summary="Posts are in.\nSuggested note:\nHello neighbour,\nThe gate is done." options="Send; Not yet" kind="outward" why="it goes to a neighbour"/>`, ABOUT],
+  [WORDS, '', `<walnut-card\n  thread="${FENCE}"\n  state="answered"\n/>`, NO_ACTION_TAG],
 ].map((l) => l.join('\n'))
 
 const base = { sessionId: 's-1', cwd: '/w', version: '2.1.0' }
@@ -80,6 +88,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-tag.ts cardTagLine': 'writes the line',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
+  'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
   'internal-lines.ts sentenceCount': 'counts sentences of lines already split',
   'internal-lines.ts isThreadStatusLine': 'judges one line',
   'internal-lines.ts isStatusReportLine': 'judges one line',
@@ -376,5 +385,63 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
     const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))
     expect(reads).toHaveLength(1)
     expect(reads[0]).toContain('m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ')
+  })
+})
+
+/**
+ * Part 6. A card tag may run over several lines, so a reader that tests one line at a time with a
+ * pattern of its own reads such a tag as no card line, and drops it without a word (2026-12-01). The
+ * members come from the source: every code line outside card-tag.ts that tests text for the tag by a
+ * pattern or a string test, and every call of the card line's reader.
+ */
+describe('6. every reader of card lines goes through the one span rule: a tag may run over lines', () => {
+  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => f !== 'src/lib/card-tag.ts')
+  /** A code line that looks for the card tag by a pattern of its own: a regex, an awk match, a string test. */
+  const OWN_PATTERN = /(?:~\s*\/|\.test\(|\.replace\(|\.match\(|\.exec\(|\.includes\(|\.startsWith\(|\bindex\(|new RegExp\(|=\s*\/|\(\s*\/)[^\n]*<walnut-card/
+  /** Each file with one, and why it still reads a tag over lines whole. */
+  const PATTERNS: Record<string, { how: string; proof: string }> = {
+    'src/lib/walnut-control-text.ts': { how: 'asks only whether the text names the tag; its lines go to cardLinesOf', proof: 'cardLinesOf(lines)' },
+    'src/core/peers/envelope-kit.ts': { how: 'a notice\'s quote, inlined (the kit references nothing outside): a tag ends at the first ">" ending a line outside its values', proof: '|\\n)*>' },
+    'src/providers/stop-unanswered-hook.ts': { how: 'the Stop hook\'s shape of the last lines (awk on the session\'s host): keeps a tag over lines whole, reaching back to its start', proof: 'function opens(l,' },
+  }
+  const found = files.filter((f) => codeLines(f).some(([, l]) => OWN_PATTERN.test(l)))
+
+  it('every file with a card pattern of its own is known, and still handles a tag over lines', () => {
+    expect(found.sort()).toEqual(Object.keys(PATTERNS).sort())
+    for (const [file, p] of Object.entries(PATTERNS)) expect(read(file), `${file}: ${p.how}`).toContain(p.proof)
+    // None of them keeps the one-line pattern a tag over lines slips past.
+    for (const file of found) expect(read(file), file).not.toContain(String.raw`<walnut-card(?![A-Za-z0-9_-])[^\n\r]*>`)
+    // The Stop hook's shape is run on tags over lines by its own test.
+    expect(read('tests/providers/stop-hook-last-lines.test.ts')).toContain('a tag over several lines comes whole')
+  })
+
+  /** Every call of the card line's reader outside card-tag.ts: file, function, what it is given first, and what that is. */
+  const CALLS: Array<[string, string, string, string]> = [
+    ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply'],
+    ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
+    ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
+    ['src/lib/walnut-control-text.ts', 'cardLinesOf', 'lines', 'every line of the text'],
+    ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
+    ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
+    ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
+    ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],
+    ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
+    ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
+    ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],
+  ]
+  const READER_CALL = /\b(readCardTags|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
+  const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
+
+  it('every call of the reader is listed with what it is given, and none is given one line of a split text', () => {
+    expect(calls.map((c) => c.join(' ')).sort()).toEqual(CALLS.map(([f, fn, arg]) => `${f} ${fn} ${arg}`).sort())
+    for (const [, , arg] of calls) expect(arg, arg).not.toMatch(/^(?:line|l|raw)$/)
+  })
+
+  it('the developer\'s fold reads a tag over lines as one item, its id a link', async () => {
+    const { hiddenPieces } = await import('../../web/src/components/sessions/hidden-card-lines-model.js')
+    const tag = REPLIES[REPLIES.length - 1].split('\n').slice(2, 6).join('\n')
+    const pieces = hiddenPieces(tag)
+    expect(pieces.map((p) => (p.kind === 'text' ? p.text : p.id)).join('')).toBe(tag)
+    expect(pieces.filter((p) => p.kind === 'id')).toEqual([{ kind: 'id', id: FENCE, attr: 'thread' }])
   })
 })

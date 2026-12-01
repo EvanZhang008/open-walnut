@@ -4,18 +4,18 @@
  * thread one click away; 2026-11-30: as the session wrote them, with only the thread id a link).
  * Pure: the component is hidden-card-lines.tsx.
  *
- * The lines are read by the one card line parser, src/lib/card-tag.ts (cardLinesOf says which lines
- * are card lines, readCardTags reads each). The text stays exactly as written; in a line the parser
- * reads, the value of thread="..." and of merge="..." is cut out as an id piece, which the fold draws
- * as a link to the thread that holds that id now (threadNow). A line that is no card line, or one the
- * parser refuses, has no link and stays raw text.
+ * The lines are read by the one card line parser, src/lib/card-tag.ts (cardSpans says which lines
+ * each tag holds, one line or several, and readCardTags reads each tag whole). The text stays exactly
+ * as written; in a tag the parser reads, the value of thread="..." and of merge="..." is cut out as an
+ * id piece, which the fold draws as a link to the thread that holds that id now (threadNow). A line
+ * that is no card line, or a tag the parser refuses, has no link and stays raw text.
  *
  * With the same switch his own message says where Walnut filed it when he only typed it in the chat
  * (2026-11-29, the user: a new thread Walnut opened for his message should show with the hidden
  * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
-import { cardLinesOf, readCardTags } from '@open-walnut/card-tag';
+import { cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 
 /**
@@ -41,26 +41,30 @@ export type HiddenPiece =
 /** An id value of a card line: `thread="..."` or `merge="..."`, the value cut out. */
 const ID_ATTRIBUTE = /(\s(thread|merge)=")([^"]+)(?=")/gu;
 
-/** The hidden text cut into raw runs and the thread ids of the card lines the shared parser reads. Pure. */
+/** The hidden text cut into raw runs and the thread ids of the card tags the shared parser reads. Pure. */
 export function hiddenPieces(text: string): HiddenPiece[] {
   const lines = text.split('\n');
-  const isCard = cardLinesOf(lines);
+  // Each tag whole, by its first line: one over several lines is one item, read as one.
+  const ends = new Map(cardSpans(lines).filter((s) => s.closed).map((s) => [s.start, s.end] as const));
   const out: HiddenPiece[] = [];
   let run = '';
   const flush = () => { if (run) out.push({ kind: 'text', text: run }); run = ''; };
-  lines.forEach((line, i) => {
+  for (let i = 0; i < lines.length; i++) {
     if (i > 0) run += '\n';
-    if (!isCard[i] || !readCardTags(line).cards[0]) { run += line; return; }
+    const end = ends.get(i);
+    const tag = end === undefined ? lines[i] : lines.slice(i, end + 1).join('\n');
+    if (end !== undefined) i = end;
+    if (end === undefined || !readCardTags(tag).cards[0]) { run += tag; continue; }
     let at = 0;
-    for (const m of line.matchAll(ID_ATTRIBUTE)) {
+    for (const m of tag.matchAll(ID_ATTRIBUTE)) {
       const start = m.index + m[1].length;
-      run += line.slice(at, start);
+      run += tag.slice(at, start);
       flush();
       out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' });
       at = start + m[3].length;
     }
-    run += line.slice(at);
-  });
+    run += tag.slice(at);
+  }
   flush();
   return out;
 }

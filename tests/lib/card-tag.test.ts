@@ -325,8 +325,9 @@ describe('he never sees the line', () => {
   it('while a reply streams in, a line that began the tag but is another tag, or is code, shows', () => {
     expect(stripCardTags(`${WORDS}\n<walnut-cards are`, true)).toBe(`${WORDS}\n<walnut-cards are`)
     expect(stripCardTags('```xml\n<walnut-card thread="th', true)).toBe('```xml\n<walnut-card thread="th')
-    // A finished reply holds nothing back.
-    expect(stripCardTags(`${WORDS}\n<walnut-card thread="th`)).toBe(`${WORDS}\n<walnut-card thread="th`)
+    // A finished reply holds nothing back: a start that never closed is a card line that cannot be read, hidden and named.
+    expect(stripCardTags(`${WORDS}\n<walnut-card thread="th`)).toBe(WORDS)
+    expect(stripCardTags(`${WORDS}\n<walnut-cards are`)).toBe(`${WORDS}\n<walnut-cards are`)
   })
 
   it('while a reply streams in, a last line indented as code is never held back: it would show again at the end', () => {

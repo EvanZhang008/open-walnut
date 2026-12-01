@@ -123,6 +123,43 @@ describe('the Stop hook sends the shape of the reply\'s last lines', () => {
     expect(stop(`Done.\n${huge}`)!.last_lines).toBe('x\nx')
   })
 
+  // 2026-12-01: a decision's summary held a draft over several lines; the shape kept only the tag's
+  // first line, and the rest of it as words, so the server could read no whole tag.
+  it('a tag over several lines comes whole, every line of it; his words around it never', () => {
+    const tag = `<walnut-card thread="${FENCE}" state="needs" ask="Send the note?" summary="Posts are in.\nSuggested note:\nHello neighbour,\n\nThe gate is done." options="Send; Not yet" kind="outward" why="it goes to a neighbour"/>`
+    const tail = stop(`The fence is up, as "he" asked.\n\n${tag}\n<walnut-about tasks="abc-123"/>`)!.last_lines!
+    expect(tail).toBe(`x\n\n${tag}\nx`)
+    expect(readCardTags(tail).cards).toEqual([{ thread: FENCE, state: 'needs', ask: 'Send the note?', summary: 'Posts are in.\nSuggested note:\nHello neighbour,\n\nThe gate is done.', options: ['Send', 'Not yet'], kind: 'outward', why: 'it goes to a neighbour' }])
+    // Attributes on lines of their own.
+    const apart = `<walnut-card\n  thread="${FENCE}"\n  state="answered"\n/>`
+    expect(stop(`Done.\n${apart}`)!.last_lines).toBe(`x\n${apart}`)
+  })
+
+  it('a tag over lines that starts before the last 16 lines is sent from its start, never cut in half', () => {
+    const tag = [`<walnut-card thread="${FENCE}" state="answered" summary="Row 1.`, ...Array.from({ length: 20 }, (_, i) => `Row ${i + 2}.`), '"/>'].join('\n')
+    const tail = stop(['Done.', 'All rows:', tag].join('\n'))!.last_lines!
+    expect(tail).toBe(tag)
+    expect(readCardTags(tail).cards).toHaveLength(1)
+  })
+
+  it('a start that never closes is sent alone, so the server names it; the words after it never', () => {
+    const start = `<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" summary="Larch costs less`
+    const tail = stop(`Done.\n${start}\nand oak lasts longer.\nAsk "him" >`)!.last_lines!
+    expect(tail).toBe(`x\n${start}\nx\nx`)
+    expect(readCardTags(tail).unread).toEqual([expect.objectContaining({ thread: FENCE, needs: true })])
+    // A sentence that begins with a whole tag is words, whatever ends a later line.
+    expect(stop(`Done.\n${cardTagLine(FENCE)} is the line,\nas "he" said >`)!.last_lines).toBe(`x\n${cardTagLine(FENCE)} is the line,\nx`)
+    // In a code block a tag over lines is code: its first line only, as before, and the server reads it as code.
+    const fenced = stop(`Like this:\n\`\`\`\n<walnut-card thread="${FENCE}"\nstate="answered"/>\n\`\`\``)!.last_lines!
+    expect(fenced).toBe(`x\n\`\`\`\n<walnut-card thread="${FENCE}"\nx\n\`\`\``)
+    expect(readCardTags(fenced).tagged).toBe(false)
+  })
+
+  it('a tag over lines with a very long line is only lines of words', () => {
+    const tag = `<walnut-card thread="${FENCE}" state="working" summary="Seeds.\n${'seed '.repeat(400)}"/>`
+    expect(stop(`Done.\n${tag}`)!.last_lines).toBe('x\nx\nx')
+  })
+
   it('no final text in the hook input (an older CLI): nothing is sent, so nothing is checked', () => {
     const args = stop(undefined)!
     expect(args.hook).toBe('stop')

@@ -13,11 +13,15 @@
  * tests/lib/card-tag-readers-guard.test.ts).
  *
  * The line is one only as a line of its own outside a code fence: a quote of it in a sentence or a
- * code block stays text, as the tasks line does (core/org/message-about.ts). It is read only with at
- * most CARD_TAIL_LINES other lines after it (the tasks line, the agent-ack line); one further up is
- * hidden all the same and named as misplaced. Reading is strict, so a line that is wrong is sent
- * back to the session with one reason (core/org/reply-card-stop.ts) and never half applied.
- * Attributes are name="value"; a quote inside a value is &quot;.
+ * code block stays text, as the tasks line does (core/org/message-about.ts). A tag may run over
+ * several lines (a summary holding a draft, attributes on lines of their own; 2026-12-01: one such
+ * tag was read as no line at all and dropped unsaid): cardSpans says which lines one tag holds, the
+ * one rule every reader goes through, and a start that never closes is a line that cannot be read.
+ * A tag counts as one line: it is read only with at most CARD_TAIL_LINES other lines after it (the
+ * tasks line, the agent-ack line); one further up is hidden all the same and named as misplaced.
+ * Reading is strict, so a line that is wrong is sent back to the session with one reason
+ * (core/org/reply-card-stop.ts) and never half applied. Attributes are name="value"; a quote inside
+ * a value is &quot;.
  *
  *   state    working | waiting | answered | done, as a line of the status question means them, or
  *            needs (he must decide: with ask, options, kind, why)
@@ -48,6 +52,8 @@ export type CardState = (typeof CARD_STATES)[number];
 export const CARD_MAX = 6;
 /** Other lines that may follow a card line: the tasks line, the agent-ack line, one more. */
 export const CARD_TAIL_LINES = 3;
+/** Lines one card tag may run over: a start with no end within them is a line that cannot be read. */
+export const CARD_SPAN_MAX = 60;
 
 const HEAD = `<${CARD_TAG_NAME}`;
 /** A line that is a card tag and nothing else: at most three spaces in, through its closing ">". */
@@ -58,6 +64,10 @@ const CARD_START = /^<walnut-card(?![A-Za-z0-9_-])/u;
 const OWN_START = '<walnut-c';
 /** How a card line may start: at most three spaces before its first character. */
 const CARD_LEAD = /^ {0,3}\S/u;
+/** A line that starts a tag running over lines: the name, then an attribute's start or nothing more (a sentence that begins with the name stays text). */
+const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
+/** The line that ends a tag, once the quotes so far are even. */
+const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart'] as const;
@@ -133,6 +143,8 @@ const bare = (l: string) => l.replace(/\r$/u, '');
 /** A value as written: its entities read back (&amp; last, so "&amp;quot;" stays the text "&quot;"). */
 const decoded = (v: string) => v.replace(/&quot;/gu, '"').replace(/&apos;/gu, '\'').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
 const oneLine = (v: string) => decoded(v).replace(/\s+/gu, ' ').trim();
+/** A summary keeps its line breaks (a draft he must approve reads as written): each line one line, at most one blank line in a row. */
+const keptLines = (v: string) => decoded(v).split('\n').map((l) => l.replace(/\s+/gu, ' ').trim()).join('\n').replace(/\n{3,}/gu, '\n\n').trim();
 const NAMED_THREAD = /\sthread="(th-[0-9a-f]{6,32})"/u;
 const ASKS_HIM = /\sstate="needs"/u;
 
@@ -156,11 +168,11 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
     const name = (CARD_ALIASES[m[1]] ?? m[1]) as Attribute;
     if (!ATTRIBUTES.includes(name)) return { error: `"${m[1]}" is no attribute of a card line (${ATTRIBUTES.join(', ')})` };
     if (got.has(name)) return { error: `a card line names ${name} once` };
-    got.set(name, oneLine(m[2]));
+    got.set(name, name === 'summary' ? keptLines(m[2]) : oneLine(m[2]));
     at = ATTRIBUTE.lastIndex;
   }
   const rest = body.slice(at).trim();
-  if (rest) return { error: `the card line could not be read from "${rest.slice(0, 40)}": each attribute is name="value", and a quote inside a value is &quot;` };
+  if (rest) return { error: `the card line could not be read from "${rest.replace(/\s+/gu, ' ').slice(0, 40)}": each attribute is name="value", and a quote inside a value is &quot;` };
   const thread = got.get('thread') ?? '';
   if (!THREAD_ID.test(thread)) {
     // A decision must reach him (a line that carries what only a decision does is one, whatever its state says):
@@ -208,6 +220,49 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   return { card };
 }
 
+/**
+ * One card tag in a reply's lines: from its start line to its end line. `closed` false: no end within
+ * CARD_SPAN_MAX lines, before another tag starts or a code fence; then the start line alone is the
+ * tag (`end` is `start`), a line that cannot be read. `open`: no end yet, and the text ended within
+ * CARD_SPAN_MAX lines of the start, so more of a reply that still streams may close it.
+ */
+export interface CardSpan { start: number; end: number; closed: boolean; open: boolean }
+
+/**
+ * Whether a line may start a card tag: a whole one, or one that opens and does not close on this
+ * line (a ">" outside its values closed it, so words after it make a sentence, which stays text).
+ */
+const startsTag = (line: string) => CARD_LINE.test(line) || (CARD_OPEN.test(bare(line)) && !line.replace(/"[^"]*(?:"|$)/gu, '').includes('>'));
+const quotesIn = (line: string) => line.split('"').length - 1;
+
+/**
+ * The card tags of these lines, in order: the one rule that says which lines a tag holds, for every
+ * reader (a reader that goes line by line asks cardLinesOf). A tag starts at a line of its own
+ * outside a code fence and ends at the first line from there on where its quotes are even and the
+ * line ends with ">". Pure.
+ */
+export function cardSpans(lines: readonly string[]): CardSpan[] {
+  const outside = outsideFence(lines.map(bare));
+  const spans: CardSpan[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!outside[i] || !startsTag(lines[i])) continue;
+    let quotes = 0;
+    let end = -1;
+    let j = i;
+    for (; j < lines.length && j < i + CARD_SPAN_MAX; j++) {
+      if (j > i && (!outside[j] || startsTag(lines[j]))) break;
+      quotes += quotesIn(lines[j]);
+      if (quotes % 2 === 0 && CARD_CLOSE.test(lines[j])) { end = j; break; }
+    }
+    if (end >= 0) { spans.push({ start: i, end, closed: true, open: false }); i = end; continue; }
+    spans.push({ start: i, end: i, closed: false, open: j === lines.length && j < i + CARD_SPAN_MAX });
+  }
+  return spans;
+}
+
+/** Why a start with no end is not read, as the reply gets it. */
+const unclosedError = (startLine: string) => `the card line that starts "${startLine.trim().slice(0, 40)}" has no closing "/>" within ${CARD_SPAN_MAX} lines: write the whole tag, ending in "/>", with &quot; for a quote inside a value`;
+
 /** The lines without the card ones. One blank line stays where a card line left the middle of the text. Pure. */
 function withoutCards(lines: readonly string[], card: readonly boolean[]): string {
   const kept: string[] = [];
@@ -222,36 +277,46 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
 }
 
 /**
- * Read the card lines off a reply's text. A card line is a line of its own outside a code fence;
- * the ones that count are among the reply's last lines (at most CARD_TAIL_LINES other lines after
- * each). A thread named twice, more than CARD_MAX lines, a line that cannot be read or one further
- * up gives a reason and no card for it. `text` holds no card line, wherever it stood: a line that
- * showed until more of the reply came would flash up while it streams. Pure.
+ * Read the card lines off a reply's text. A card line is a tag on lines of its own outside a code
+ * fence (cardSpans); the ones that count are among the reply's last lines (at most CARD_TAIL_LINES
+ * other lines after each, a tag counting as one). A thread named twice, more than CARD_MAX lines, a
+ * line that cannot be read or one further up gives a reason and no card for it. `text` holds no card
+ * line, wherever it stood: a line that showed until more of the reply came would flash up while it
+ * streams. Pure.
  */
 export function readCardTags(text: string | undefined): CardRead {
   const src = text ?? '';
   if (!src.includes(HEAD)) return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false };
   const lines = src.split('\n');
-  const card = cardLinesOf(lines);
-  if (!card.includes(true)) return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false };
+  const spans = cardSpans(lines);
+  if (!spans.length) return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false };
+  const owner = new Array<number>(lines.length).fill(-1);
+  spans.forEach((s, n) => { for (let i = s.start; i <= s.end; i++) owner[i] = n; });
   const tail: number[] = [];
   let others = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
+    if (owner[i] >= 0) { tail.unshift(owner[i]); i = spans[owner[i]].start; continue; }
     if (!lines[i].trim()) continue;
-    if (card[i]) { tail.unshift(i); continue; }
     if (++others > CARD_TAIL_LINES) break;
   }
   const errors: string[] = [];
   const unread: CardUnread[] = [];
   const unnamed: string[] = [];
   const read: CardTag[] = [];
-  for (const i of tail) {
-    const r = parseCardLine(lines[i]);
+  const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
+  const notRead = (raw: string, error: string) => {
+    errors.push(error);
+    const u = unreadOf(raw, error);
+    if (u) unread.push(u);
+  };
+  for (const n of tail) {
+    const s = spans[n];
+    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start])); continue; }
+    const raw = tagOf(s);
+    const r = parseCardLine(raw);
     if ('card' in r) { read.push(r.card); continue; }
     if (r.unnamed !== undefined) { unnamed.push(r.unnamed); continue; }
-    errors.push(r.error);
-    const u = unreadOf(lines[i], r.error);
-    if (u) unread.push(u);
+    notRead(raw, r.error);
   }
   const times = new Map<string, number>();
   for (const c of read) times.set(c.thread, (times.get(c.thread) ?? 0) + 1);
@@ -267,23 +332,27 @@ export function readCardTags(text: string | undefined): CardRead {
     cards = [];
   }
   // A whole card line further up, for a thread the last lines do not name: it was meant, and is in the wrong place.
+  // A start further up that never closes was meant too: never hidden unsaid.
   const inTail = new Set(tail);
   const named = new Set(read.map((c) => c.thread));
-  lines.forEach((l, i) => {
-    if (inTail.has(i) || !card[i]) return;
-    const r = parseCardLine(l);
+  spans.forEach((s, n) => {
+    if (inTail.has(n)) return;
+    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start])); return; }
+    const r = parseCardLine(tagOf(s));
     if ('card' in r && !named.has(r.card.thread)) {
       named.add(r.card.thread);
       errors.push(`the card line for ${r.card.thread} is not among the reply's last lines: move it to the end`);
     }
   });
+  const card = owner.map((n) => n >= 0);
   return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true };
 }
 
-/** Which of these lines are card lines: a line of its own outside a code fence (the one rule, for a reader that goes line by line too: the Brief). Pure. */
+/** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
 export function cardLinesOf(lines: readonly string[]): boolean[] {
-  const outside = outsideFence(lines.map(bare));
-  return lines.map((l, i) => outside[i] === true && CARD_LINE.test(l));
+  const card = new Array<boolean>(lines.length).fill(false);
+  for (const s of cardSpans(lines)) for (let i = s.start; i <= s.end; i++) card[i] = true;
+  return card;
 }
 
 /** Whether the reply holds a card line. */
@@ -293,9 +362,16 @@ export function hasCardLine(text: string | undefined): boolean {
 
 /**
  * The text as the screen shows it: never a card line. While a reply still streams, a last line that
- * is so far the start of one stays out too, so the tag never flashes up character by character.
+ * is so far the start of one stays out too, and so does a tag that runs over lines and has not
+ * closed yet, so no part of the tag flashes up.
  */
 export function stripCardTags(text: string, streaming = false): string {
+  // A tag that started and may still close as more comes: nothing from its start line on shows yet.
+  if (streaming && text.includes(HEAD)) {
+    const lines = text.split('\n');
+    const open = cardSpans(lines).find((s) => s.open);
+    if (open) text = lines.slice(0, open.start).join('\n');
+  }
   const read = readCardTags(text);
   const out = read.tagged ? read.text : text;
   if (!streaming) return out;
