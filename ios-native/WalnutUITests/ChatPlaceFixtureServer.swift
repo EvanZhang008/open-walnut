@@ -151,16 +151,30 @@ final class ChatPlaceFixtureServer {
         queue.sync {
             guard !events.isEmpty else { return false }
             tasksVisible = true
-            for task in options.tasks {
-                guard let data = try? JSONSerialization.data(withJSONObject: task) else { continue }
-                var frame = Data("event: task-upsert\ndata: ".utf8)
-                frame.append(data)
-                frame.append(Data("\n\n".utf8))
-                for connection in events.values {
-                    connection.send(content: frame, completion: .contentProcessed { _ in })
-                }
-            }
+            for task in options.tasks { sendTaskUpsert(task) }
             return true
+        }
+    }
+
+    /// Pushes one task as it is now (a `task-upsert` frame on every open events feed), as the
+    /// server does when a task changes; false when no feed is open. Call it from the test, never
+    /// from a route: the routes run on the server's queue, which this waits for.
+    func publishTask(_ task: [String: Any]) -> Bool {
+        queue.sync {
+            guard !events.isEmpty else { return false }
+            sendTaskUpsert(task)
+            return true
+        }
+    }
+
+    /// On the server's queue.
+    private func sendTaskUpsert(_ task: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: task) else { return }
+        var frame = Data("event: task-upsert\ndata: ".utf8)
+        frame.append(data)
+        frame.append(Data("\n\n".utf8))
+        for connection in events.values {
+            connection.send(content: frame, completion: .contentProcessed { _ in })
         }
     }
 
