@@ -116,7 +116,8 @@ export async function generateConversationTitle(
       transcript = opts.transcript;
     } else {
       const { messages: displayEntries } = await chatHistory.getDisplayEntries(
-        1, Number.MAX_SAFE_INTEGER, agentId, conversationId,
+        // Archived cards are old hidden notifications: not what a title is made from.
+        1, Number.MAX_SAFE_INTEGER, agentId, conversationId, { archived: false },
       );
       const summary = await chatHistory.getCompactionSummary(agentId, conversationId);
       transcript = entriesToTranscript(displayEntries, summary);

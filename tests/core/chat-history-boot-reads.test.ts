@@ -158,7 +158,6 @@ describe('a new reader of a conversation store cannot quietly add a parse', () =
     buildLaneCatchUp: 'not a boot reader; a caller may pass its own source',
     recordLaneSeen: 'writer',
     addNotification: 'writer',
-    getTriageEntries: 'not a boot reader',
     addTurn: 'writer',
     compact: 'writer',
   };

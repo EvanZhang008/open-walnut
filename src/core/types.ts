@@ -2783,6 +2783,21 @@ export interface ChatHistoryStore {
   displayMessages?: DisplayMessage[];
   // v2 field
   entries?: ChatEntry[];
+  /** Old notification cards moved to the archive beside the store (chat-archive.ts). */
+  archive?: ChatArchiveMark;
+}
+
+/** What the archive of a store holds, written in the store (`archive`). */
+export interface ChatArchiveMark {
+  /** Bytes of the archive that belong to it; more on disk is a crashed roll's leftover. */
+  bytes: number;
+  /** Entries in it. */
+  count: number;
+  /** Its triage cards, in all and by task (a task's triage history total without reading it). */
+  triage: number;
+  triageByTask: Record<string, number>;
+  /** Timestamp of its newest entry: store entries after it come after the whole archive. */
+  newestAt: string;
 }
 
 /**

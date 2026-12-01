@@ -422,12 +422,19 @@ export interface ApiV1Message {
 // NOTE: 'session-error'/'agent-error' entries are dropped EARLIER by
 // chatHistory.isNotificationOnlyError() in normalizeEntries — they never
 // reach this set, so don't list them here.
-const HIDDEN_NOTIFICATION_SOURCES = new Set([
+export const HIDDEN_NOTIFICATION_SOURCES: ReadonlySet<string> = new Set([
   'triage',
   'session',
   'subagent',
   'heartbeat',
 ])
+
+/**
+ * Every source the conversation archive holds is in HIDDEN_NOTIFICATION_SOURCES
+ * (tests/core/chat-archive.test.ts), so the readers here skip reading it back:
+ * the entries they number would be the same.
+ */
+const NO_ARCHIVE = { archived: false } as const
 
 /**
  * Drop machine banners prefixed onto user turns before the real message:
@@ -1278,7 +1285,7 @@ async function assembleLaneConversation(
   // Here there is simply no lane content, and one rule ("history before lane
   // content, then lane content") produces both answers.
   const { messages: entries } = await chatHistory.getDisplayEntries(
-    1, Number.MAX_SAFE_INTEGER, agentId, conversationId,
+    1, Number.MAX_SAFE_INTEGER, agentId, conversationId, NO_ARCHIVE,
   )
   if (snapshot) snapshot.entries = entries
   // …minus the rows the first segment repeats verbatim (the eager user message).
@@ -1509,7 +1516,7 @@ export async function handlePrimaryChatMessagesRelay(
     return { messages: [], source: 'chat-history', known: false, ...adopted }
   }
   const { messages: entries } = await chatHistory.getDisplayEntries(
-    1, Number.MAX_SAFE_INTEGER, agentId, conversationId,
+    1, Number.MAX_SAFE_INTEGER, agentId, conversationId, NO_ARCHIVE,
   )
   return {
     messages: pageApiV1Messages(normalizeEntries(entries), limit, before, conversationId),
@@ -1547,7 +1554,7 @@ export async function conversationMessagesForCopy(
   const laneMessages = await laneMessagesForConversation(agentId, conversationId, snapshot, lane)
   if (lane.failed) return null
   if (laneMessages) return { messages: laneMessages, adoptedTurnIds: adoptedIn(snapshot.entries), ...(await summaryOf(snapshot.entries)) }
-  const { messages: entries } = await chatHistory.getDisplayEntries(1, Number.MAX_SAFE_INTEGER, agentId, conversationId)
+  const { messages: entries } = await chatHistory.getDisplayEntries(1, Number.MAX_SAFE_INTEGER, agentId, conversationId, NO_ARCHIVE)
   return { messages: normalizeEntries(entries), adoptedTurnIds: adoptedIn(entries), ...(await summaryOf(entries)) }
 }
 
@@ -1638,7 +1645,7 @@ apiV1Router.get('/conversations/:id/messages', async (req: Request, res: Respons
       }
     }
     const { messages: entries } = await chatHistory.getDisplayEntries(
-      1, Number.MAX_SAFE_INTEGER, agentId, conversationId,
+      1, Number.MAX_SAFE_INTEGER, agentId, conversationId, NO_ARCHIVE,
     )
     res.json(pageApiV1Messages(normalizeEntries(entries), limit, before, conversationId))
   } catch (err) {

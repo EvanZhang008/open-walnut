@@ -18,6 +18,7 @@
  * for recovery; it is just no longer on any read path.
  */
 
+import { archivePathOf } from './chat-archive.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import type { ChatHistoryStore, ConversationIndex, ConversationMeta, ChatEntry } from './types.js';
@@ -132,7 +133,8 @@ function entryText(entry: ChatEntry): string {
 /** Count logical messages in a store (uses the shared chat-history filter). */
 async function countLogicalMessages(store: ChatHistoryStore): Promise<number> {
   const { isLogicalMessage } = await import('./chat-history.js');
-  return (store.entries ?? []).filter(isLogicalMessage).length;
+  // Archived cards are notifications, each one logical message (chat-archive.ts).
+  return (store.entries ?? []).filter(isLogicalMessage).length + (store.archive?.count ?? 0);
 }
 
 /** Find the first user (non-tool-result) entry for title derivation. */
@@ -743,6 +745,13 @@ async function noteBoxEdit(
  * cron). Attempting to delete it throws an Error whose message contains "main" — the
  * route maps that to HTTP 409. INVARIANT preserved: a main always exists post-delete.
  */
+/** A conversation's store and the archive of its old cards beside it (chat-archive.ts). */
+async function unlinkConversationFiles(agentId: string, conversationId: string): Promise<void> {
+  const file = conversationFile(agentId, conversationId);
+  await fsp.unlink(file).catch(() => {});
+  await fsp.unlink(archivePathOf(file)).catch(() => {});
+}
+
 export async function deleteConversation(agentId: string, conversationId: string): Promise<void> {
   validateConversationId(conversationId);
   await migrateIfNeeded(agentId);
@@ -760,13 +769,13 @@ export async function deleteConversation(agentId: string, conversationId: string
     index.conversations = index.conversations.filter((c) => c.id !== conversationId);
     if (index.conversations.length === before) {
       // Not found — nothing to delete. Still unlink any stray file.
-      await fsp.unlink(conversationFile(agentId, conversationId)).catch(() => {});
+      await unlinkConversationFiles(agentId, conversationId);
       return;
     }
 
     await noteBoxEdit(agentId, conversationId, { deleted: true }, target);
     // Remove the conversation file (best-effort).
-    await fsp.unlink(conversationFile(agentId, conversationId)).catch(() => {});
+    await unlinkConversationFiles(agentId, conversationId);
 
     // Reassign active if we just deleted it.
     if (index.activeConversationId === conversationId) {

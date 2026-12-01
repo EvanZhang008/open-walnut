@@ -15,6 +15,7 @@ import type { ChatHistoryStore, ChatEntry, DisplayMessage } from './types.js';
 import { CHAT_HISTORY_FILE, chatHistoryFile, conversationFile } from '../constants.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { forgetKeptJson, readJsonFileKept } from '../utils/json-kept.js';
+import { appendToArchive, archivePathOf, mergeArchived, readArchive, removeArchive, splitForArchive, tailAfterArchive, trimArchiveBefore } from './chat-archive.js';
 import { estimateMessagesTokens, estimateTokens, compactDailyLog, formatDateKey } from './daily-log.js';
 import { getWorkingMemory, isWorkingMemoryEmpty, truncateWorkingMemoryForCompact, snapshotWorkingMemory } from './working-memory.js';
 import { effectiveTotalTokens, getLastTurnTokens, clearLastTurnTokens, getLaneWindow } from './token-truth.js';
@@ -143,7 +144,8 @@ async function touchConversationBestEffort(
 ): Promise<void> {
   if (!conversationId) return;
   try {
-    const messageCount = (store.entries ?? []).filter(isLogicalMessage).length;
+    // Archived cards are notifications, each one logical message (chat-archive.ts).
+    const messageCount = (store.entries ?? []).filter(isLogicalMessage).length + (store.archive?.count ?? 0);
     const { touchConversation } = await import('./conversations.js');
     await touchConversation(agentId || 'general', conversationId, { messageCount });
     // Fire-and-forget: once a thread has some chat, auto-generate a short tab title.
@@ -269,7 +271,7 @@ async function readStore(agentId?: string, conversationId?: string): Promise<Cha
   // Migrate v1 → v2
   if (isV1Store(raw)) {
     const migrated = migrateV1toV2(raw);
-    await writeStore(migrated, agentId, conversationId);
+    await writeStore(migrated, agentId, conversationId, { roll: false });
     return migrated;
   }
 
@@ -284,7 +286,7 @@ async function readStore(agentId?: string, conversationId?: string): Promise<Cha
   }
   if (orphans.length > 0) {
     log.agent.info('Cleaned orphan tool_result entries from chat history');
-    await writeStore(raw, agentId, conversationId);
+    await writeStore(raw, agentId, conversationId, { roll: false });
   }
 
   return raw;
@@ -317,7 +319,11 @@ async function readStoreShared(agentId?: string, conversationId?: string): Promi
   return raw.entries ? raw : { ...raw, entries: [] };
 }
 
-async function writeStore(store: ChatHistoryStore, agentId?: string, conversationId?: string): Promise<void> {
+/**
+ * `roll: false`: readStore's own rewrites (an older store's migration), which may run outside the
+ * write lock (a reader that found one), never move cards: only a locked writer does.
+ */
+async function writeStore(store: ChatHistoryStore, agentId?: string, conversationId?: string, opts: { roll?: boolean } = {}): Promise<void> {
   store.lastUpdated = new Date().toISOString();
   // Clean v1 fields from v2 stores
   if (store.version === 2) {
@@ -325,8 +331,29 @@ async function writeStore(store: ChatHistoryStore, agentId?: string, conversatio
     delete store.displayMessages;
   }
   const filePath = resolveStorePath(agentId, conversationId);
+  if (opts.roll !== false) await rollToArchive(store, filePath);
   await writeJsonFile(filePath, store);
   forgetKeptJson(filePath);
+}
+
+/** Move the store's old hidden cards to its archive when a batch is due (chat-archive.ts). */
+async function rollToArchive(store: ChatHistoryStore, filePath: string): Promise<void> {
+  if (!store.entries) return;
+  const split = splitForArchive(store.entries, Date.now());
+  if (!split) return;
+  store.archive = await appendToArchive(archivePathOf(filePath), store.archive, split.move);
+  store.entries = split.keep;
+  log.agent.info('chat store: moved old notification cards to the archive', {
+    path: filePath, moved: split.move.length, kept: split.keep.length, archived: store.archive.count,
+  });
+}
+
+/** The store's entries with its archive merged back in, oldest first. */
+async function entriesWithArchive(store: Readonly<ChatHistoryStore>, agentId?: string, conversationId?: string): Promise<ChatEntry[]> {
+  const entries = store.entries ?? [];
+  if (!store.archive) return entries;
+  const archived = await readArchive(archivePathOf(resolveStorePath(agentId, conversationId)), store.archive);
+  return mergeArchived(archived, entries);
 }
 
 // ── Public API: reading ──
@@ -580,9 +607,25 @@ export async function getDisplayEntries(
   pageSize = 100,
   agentId?: string,
   conversationId?: string,
+  opts: { archived?: boolean } = {},
 ): Promise<PaginatedEntries> {
   const store = await readStoreShared(agentId, conversationId);
-  return pageDisplayEntries(store.entries ?? [], page, pageSize);
+  const entries = store.entries ?? [];
+  const mark = store.archive;
+  // `archived: false`: a reader that hides every archived source anyway (the phone API, the
+  // companion copy, titles) skips reading the archive back.
+  if (!mark || mark.count === 0 || opts.archived === false) return pageDisplayEntries(entries, page, pageSize);
+  // The store's part after the archive's newest card is the history's own tail: a page inside it
+  // is the same page of the whole history, with the archive's cards counted in the totals.
+  const tail = entries.slice(tailAfterArchive(entries, mark));
+  const tailLogical = tail.filter((e) => !isNotificationOnlyError(e) && isLogicalMessage(e)).length;
+  if (page >= 1 && page * pageSize <= tailLogical) {
+    const result = pageDisplayEntries(tail, page, pageSize);
+    const totalMessages = entries.filter((e) => !isNotificationOnlyError(e) && isLogicalMessage(e)).length + mark.count;
+    const totalPages = Math.max(1, Math.ceil(totalMessages / pageSize));
+    return { messages: result.messages, pagination: { page, pageSize, totalMessages, totalPages, hasMore: page < totalPages } };
+  }
+  return pageDisplayEntries(await entriesWithArchive(store, agentId, conversationId), page, pageSize);
 }
 
 /**
@@ -1927,18 +1970,22 @@ export async function getTriageEntries(
   agentId?: string,
   conversationId?: string,
 ): Promise<{ entries: ChatEntry[]; total: number }> {
-  const store = await readStore(agentId, conversationId);
-  const allEntries = store.entries ?? [];
-
-  let triage = allEntries.filter(
-    (e) => e.source === 'triage' && !e.compacted,
-  );
-
-  if (taskId) {
-    triage = triage.filter((e) => e.taskId === taskId);
+  const store = await readStoreShared(agentId, conversationId);
+  const isWanted = (e: ChatEntry) => e.source === 'triage' && !e.compacted && (!taskId || e.taskId === taskId);
+  // Copies: the shared parse is frozen, and the backfill below sets sessionId.
+  let triage = (store.entries ?? []).filter(isWanted).map((e) => ({ ...e }));
+  const mark = store.archive;
+  const archivedCount = mark ? (taskId ? mark.triageByTask[taskId] ?? 0 : mark.triage) : 0;
+  const total = triage.length + archivedCount;
+  // The archive holds older cards only: read it when the store's own do not fill the page.
+  if (archivedCount > 0 && (limit <= 0 || triage.length < limit)) {
+    const archived = await readArchive(
+      archivePathOf(resolveStorePath(agentId, conversationId)),
+      mark,
+      (line) => line.includes('"triage"') && (!taskId || line.includes(taskId)),
+    );
+    triage = [...archived.filter(isWanted), ...triage];
   }
-
-  const total = triage.length;
 
   // Newest first, apply limit
   triage.reverse();
@@ -2061,6 +2108,7 @@ export async function addTurn(
 export async function clear(agentId?: string, conversationId?: string): Promise<void> {
   return withWriteLock(async () => {
     await writeStore(freshStore(), agentId, conversationId);
+    await removeArchive(archivePathOf(resolveStorePath(agentId, conversationId)));
   }, agentId, conversationId);
 }
 
@@ -2498,6 +2546,13 @@ export async function compact(
       }
       const prunedCount = entriesCutoff;
       store.entries = entries.slice(entriesCutoff);
+      // The archived cards before the boundary go with the rest (chat-archive.ts).
+      if (entriesCutoff > 0 && store.archive) {
+        const archived = await trimArchiveBefore(
+          archivePathOf(resolveStorePath(agentId, conversationId)), store.archive, entries[entriesCutoff]?.timestamp ?? null,
+        );
+        if (archived) store.archive = archived; else delete store.archive;
+      }
 
       // Slim kept entries (fixes ~50K token bloat from huge tool_results),
       // preserving image paths so they can be hydrated when sent to the API.
