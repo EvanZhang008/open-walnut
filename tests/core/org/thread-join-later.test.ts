@@ -13,6 +13,8 @@
  *   - a Board choice answered for him (settleChoiceThread for_him) -> joined;
  *   - superseded by a newer ask of its node (thread-supersede.ts: pending with a line naming where it
  *     is asked now) -> given up, set aside; taken off by another node (setAsideNamed, closed) -> given up.
+ *   - the node takes its question back with no word of his (working) -> not set aside: joined, or,
+ *     with an answered card of his he sees, once the node answers the decision card;
  * Each with his card as it is in real use: unanswered (working), and answered by the reply that asked
  * the join (the node gave his words their own line). Invented bakery data.
  */
@@ -120,6 +122,8 @@ describe('the join is made when the decision ends, by each way it ends', () => {
     // [way, the write that ends it, outcome with his card unanswered, outcome with his card answered]
     ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f), 'joined', 'waits'],
     ['the node settles it', (f) => nodeAnswers(f), 'joined', 'joined'],
+    // No word of his, and not set aside: the node took its question back and works on. His answered card waits for the node's answer.
+    ['the node takes its question back and works on (working, no word of his)', (f) => updateThread(f, DEC, { state: 'working' }, NODE, T2).file, 'joined', 'waits'],
     ['superseded by a newer ask of its node (pending, with the line naming where it is asked now)', (f) => updateThread(f, DEC, { state: 'pending', reply: `Asked now in ${OTHER}.` }, NODE, T2).file, 'target_set_aside', 'target_set_aside'],
   ]
   for (const [name, end, plain, seen] of ended) {

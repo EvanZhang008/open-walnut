@@ -10,7 +10,7 @@
  *  - joinsDue: each marked thread whose target no longer waits joins it, through mergeThreads with
  *    the writer and turn of the join that was asked. The mark is given up when the target closed, is
  *    gone (a target merged on is followed) or was set aside without his decision (a newer ask
- *    superseded it: pending, or another state out of his sight with no word of his on it since);
+ *    superseded it: pending, with no word of his on it since);
  *    when the node placed the moving thread apart since, he followed it up on that card himself, or
  *    it closed or joined another; and when it is older than JOIN_LATER_MAX_MS (the thread check's
  *    reading by meaning takes over). While either side waits on his decision nothing moves, and so
@@ -18,7 +18,7 @@
  *    view would not show yet: he tapped a button and the node is acting on it): the next write
  *    after the node answers makes it.
  */
-import { HIDDEN_STATES, mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { shownToHim } from './thread-view.js';
 import { mergedAway } from './thread-merged-record.js';
 import { joinLaterNow, waitsOnHisDecision } from './thread-one-matter.js';
@@ -139,8 +139,9 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
     if (into.closed) { drop('target_closed'); continue; }
     // A decision card is never merged away, and his words never join one still waiting: it waits on.
     if (waitsOnHisDecision(into) || waitsOnHisDecision(t)) continue;
-    // Out of his sight with no word of his on it since: set aside (superseded), not decided. The matter moved on elsewhere.
-    if (HIDDEN_STATES.has(into.state) && !into.messages.some((m) => m.at > mark.at)) { drop('target_set_aside'); continue; }
+    // Pending with no word of his on it since: set aside (superseded), not decided, and the matter moved on elsewhere.
+    // A target the node works on (working, new) is not: the join waits for its answer, by the sight rule below.
+    if (into.state === 'pending' && !into.messages.some((m) => m.at > mark.at)) { drop('target_set_aside'); continue; }
     let next: ThreadsFile;
     try {
       next = mergeThreads(withoutMark(cur, id), id, intoId, mark.by, at, mark.turn ? { replyTurn: mark.turn } : {}).file;
