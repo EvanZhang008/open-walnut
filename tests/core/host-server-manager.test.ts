@@ -979,15 +979,15 @@ describe('host server manager: a newer build waits for a quiet window (update-ho
   beforeEach(() => { clock = T0 })
   afterEach(() => { for (const m of managers.splice(0)) m.stop() })
 
-  /** 0.6.6 installed and reporting; this Mac now runs 0.6.7, whose file is not on the host yet. */
-  async function hostOn066(): Promise<FakeHost> {
+  /** 0.6.6 installed and reporting (`id`: its build id); this Mac now runs 0.6.7, whose file is not on the host yet. */
+  async function hostOn066(id = '0.6.6-aaa1111'): Promise<FakeHost> {
     const host = fakeHost()
     host.reportBuild = { version: '0.6.6', commit: 'aaa1111' }
-    const m0 = createHostServerManager(deps({ hostFile: fakeFiles({ buildId: async () => ({ id: '0.6.6-aaa1111', version: '0.6.6', commit: 'aaa1111' }) }) }))
+    const m0 = createHostServerManager(deps({ hostFile: fakeFiles({ buildId: async () => ({ id, version: '0.6.6', commit: 'aaa1111' }) }) }))
     await m0.connected(host)
     m0.stop()
-    expect(host.specs.at(-1)!.command).toBe(oldFile)
-    expect(record().working.id).toBe('0.6.6-aaa1111')
+    expect(host.specs.at(-1)!.command).toBe(oldFile.replace('0.6.6-aaa1111', id))
+    expect(record().working.id).toBe(id)
     host.installState = 'absent'
     host.pollsUntilReady = 1
     host.calls = []
@@ -1026,6 +1026,17 @@ describe('host server manager: a newer build waits for a quiet window (update-ho
     expect(host.specs.at(-1)!.command).toBe(newFile)
     expect(record().behindSince).toBeUndefined()
     await expect.poll(() => m.view('devbox').notice, { timeout: 5_000, interval: 5 }).toBeUndefined()
+  })
+
+  it('a working build from a checkout with changes is the build its report names: held the same way', async () => {
+    // Its id carries the dirty mark (buildIdOf: -d and 6 hex); its report says only version and commit.
+    const host = await hostOn066('0.6.6-aaa1111-dc0ffee')
+    const m = mac()
+    await m.connected(host)
+    expect(host.uploads).toEqual([])
+    expect(host.specs.at(-1)!.command).toBe(oldFile.replace('0.6.6-aaa1111', '0.6.6-aaa1111-dc0ffee'))
+    expect(m.view('devbox')).toMatchObject({ phase: 'running', build: '0.6.7-abc1234' })
+    expect(record()).toMatchObject({ working: { id: '0.6.6-aaa1111-dc0ffee' }, behindSince: T0 })
   })
 
   it('goes at once when nothing works there: no record, or a server that does not report now', async () => {

@@ -489,6 +489,12 @@ export function createHostServerManager(deps: ManagerDeps) {
     return typeof r?.version === 'string' && typeof r.commit === 'string' && r.commit ? `${r.version}-${r.commit}` : null
   }
 
+  /** Whether the host server's report names build `id` (`ifUnsaid`: when it names none); a dirty build's mark is no other build. */
+  function reportsBuild(status: HostServerStatus | undefined, id: string, ifUnsaid: boolean): boolean {
+    const said = reportedId(status)
+    return said === null ? ifUnsaid : reportNamesBuild(said, id)
+  }
+
   /**
    * This Mac's newer build waits (update-hold.ts) while the host runs the program the state
    * file keeps as working and it reports now, as configured: that program, or null to install.
@@ -505,7 +511,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     if (!mine || working.id === mine || (!retry && rec.refused?.id === mine)) return null
     const status = retry ? undefined
       : (await host.send('server.status', { home: deps.home }, 10_000).catch(() => null))?.status as HostServerStatus | undefined
-    const workingReports = !!status && status.program !== 'fallback' && reportFresh(status) && reportedId(status) === working.id
+    const workingReports = !!status && status.program !== 'fallback' && reportFresh(status) && reportsBuild(status, working.id, false)
     const tooOld = workingReports ? await deps.copiesNeedNewer?.(hostKey).catch(() => null) ?? null : null
     const decision = updateHold({
       now: deps.now(), servingSince, behindSince: rec.behindSince, quietMs, maxBehindMs,
@@ -614,10 +620,9 @@ export function createHostServerManager(deps: ManagerDeps) {
 
   /** How the switch's program `working` runs there, by its daemon's `status` (switch-held.ts SwitchProgramLook). */
   function switchLook(status: HostServerStatus | undefined, working: WorkingProgram): SwitchProgramLook {
-    const said = reportedId(status)
     const fallback = status?.program === 'fallback'
     return {
-      reports: !!status && !fallback && reportFresh(status) && (said === null || reportNamesBuild(said, working.id)),
+      reports: !!status && !fallback && reportFresh(status) && reportsBuild(status, working.id, true),
       held: status?.held === 'leads',
       settingUp: !!status && !fallback && (status.state === 'starting' || status.state === 'running'),
       readFailed: !status,
