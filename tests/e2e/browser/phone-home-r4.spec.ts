@@ -110,6 +110,45 @@ test('R3-02: nothing lands above rows already painted; the Needs-you strip comes
   await page.screenshot({ path: `${SHOTS}/r3-02-${test.info().project.name}.png` })
 })
 
+/**
+ * A task written anywhere while the first list is on its way (another device, a session, CI's
+ * other specs on the shared server) reaches the page as an event first, and the list took it in:
+ * one row, so the phone's first-load gate (no list yet) opened, the tier rows painted around it,
+ * and the list then put the Needs-you strip above them (CI, 3 of the last 8 runs: Pinned moved
+ * 114 -> 205 px, a 239 px strip on the retry). The first list is held here until the page has
+ * heard such an event, so the order is the one CI had, every run.
+ */
+test('R3-02: a task written while the first list loads paints nothing early; the strip still comes with the first rows', async ({ page, request }) => {
+  await phoneHome(page)
+  await watchFirstLoad(page)
+  const frames: string[] = []
+  let socketUp!: () => void
+  const socket = new Promise<void>((resolve) => { socketUp = resolve })
+  page.on('websocket', (ws) => ws.on('framereceived', (f) => { frames.push(String(f.payload)); socketUp() }))
+  let created: string | null = null
+  let held = false
+  // Registered after watchFirstLoad's, so it runs first and hands the request on to it.
+  await page.route('**/api/tasks?**', async (route) => {
+    if (held) { await route.fallback(); return }
+    held = true
+    await socket
+    const res = await request.post('/api/tasks', { data: { title: `Written while the list loads ${Date.now()}`, source: 'local', project: 'Work' } })
+    expect(res.ok()).toBe(true)
+    created = ((await res.json()) as { task: { id: string } }).task.id
+    await expect.poll(() => frames.some((f) => f.includes(created!)), { message: 'the page heard the new task before its first list', timeout: 15_000 }).toBe(true)
+    await route.fallback()
+  })
+  try {
+    await page.goto('/')
+    const res = await firstLoadResult(page)
+    expect(held, 'the first list was held').toBe(true)
+    expect(res.moved, 'a painted control moved under the thumb').toEqual([])
+    expect(res.first['.phone-needs-you']).toBeLessThanOrEqual(res.first['.todo-pinned-wrapper'] ?? Infinity)
+  } finally {
+    if (created) await request.delete(`/api/tasks/${created}`)
+  }
+})
+
 const TAB_SIZES = [
   { name: '390', viewport: { width: 390, height: 844 } },
   { name: '320', viewport: { width: 320, height: 568 } },

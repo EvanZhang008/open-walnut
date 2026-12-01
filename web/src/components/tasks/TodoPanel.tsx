@@ -7683,8 +7683,11 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   };
   // Any pinned tier showing? Drives whether the pinned wrapper mounts at all.
   // R3-02: a phone's first load paints only the spinner, nothing tappable that
-  // the Needs-you strip and the rows would then push down under the thumb.
-  const phoneFirstLoad = bannerInList && loading && tasks.length === 0;
+  // the Needs-you strip and the rows would then push down under the thumb. Until
+  // the first list lands, whatever rows the list holds: a task written meanwhile
+  // reaches it as an event first, and that one row used to open this gate, so the
+  // tier rows painted around it and the list then put the strip above them.
+  const phoneFirstLoad = bannerInList && loading;
   const anyTierVisible = showSection('focus') || showSection('satellite')
     || (customTiers ?? []).some((t) => showSection(t.id));
   const recentVisible = showSection('recent');
@@ -8327,7 +8330,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
           A search in the All view is ONE ranked list (pinned hits carry a tier pill), so
           the tier regions step aside; a single-tier view still searches inside its tier. */}
       {/* The Needs you section above already lists these. */}
-      {isStacked && !isSearchMode && !needsSection && <PhoneNeedsYouStrip tasks={tasks} onOpen={handleRowPress} />}
+      {/* With the first list too (phoneFirstLoad): a strip drawn from a partial one grows above the rows. */}
+      {isStacked && !isSearchMode && !needsSection && !phoneFirstLoad && <PhoneNeedsYouStrip tasks={tasks} onOpen={handleRowPress} />}
       {/* R3-02: on a phone the host card and the tier rows wait for the first
           task list, so the Needs-you strip above them lands in the same commit
           instead of pushing painted controls down under the thumb (the spinner
