@@ -251,6 +251,18 @@ export function closeAccountDoors(why: string | null, open: readonly OutwardDoor
   accountKindsOpen = new Set(why === null ? [] : open)
 }
 
+let permitMounted = false
+
+/** boot.ts: a permit runtime is mounted in this process (set when it starts, cleared when it stops). */
+export function setPermitMounted(mounted: boolean): void {
+  permitMounted = mounted
+}
+
+/** boot.ts: whether a permit runtime is mounted in this process. */
+export function permitMountedNow(): boolean {
+  return permitMounted
+}
+
 /** Why the account doors are closed in this process (closeAccountDoors), or null. */
 export function accountDoorsClosedWhy(): string | null {
   return accountIsolation

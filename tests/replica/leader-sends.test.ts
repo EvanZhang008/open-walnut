@@ -80,6 +80,7 @@ afterEach(() => {
   replica?.uninstall(); replica = null
   removeRoutes(); setPluginBackendAnswers(null)
   doors.holdAccountDoorsUntilLeader(null)
+  doors.closeAccountDoors(null)
 })
 afterAll(() => { globalThis.fetch = realFetch })
 
@@ -259,12 +260,22 @@ describe('the leader away', () => {
     expect(leaves).toHaveLength(1)
   })
 
-  it('a leader with nothing that can count it (a copy of the data) refuses with its words, and nothing leaves', async () => {
+  it('a server on a copy of the data (its account doors closed) refuses with its own words, and nothing leaves', async () => {
+    install()
+    removeRoutes()
+    removeRoutes = installBackendLeaderSends({ permit: async () => null })
+    doors.closeAccountDoors('a copy of the data')
+    const send = vi.fn(async () => 1)
+    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/isolated test server.*never changes your real accounts/s)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('a real leader whose counter is not there for a moment (its permit starting or stopping) says it waits, never "a test copy"', async () => {
     install()
     removeRoutes()
     removeRoutes = installBackendLeaderSends({ permit: async () => null })
     const send = vi.fn(async () => 1)
-    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/a test copy of your data.*Nothing was sent\./)
+    await expect(outward.withOutwardSend('k-np2', send, { pluginId: 'acme' })).rejects.toThrow(/Waiting for Walnut.*Nothing was sent\./)
     expect(send).not.toHaveBeenCalled()
   })
 

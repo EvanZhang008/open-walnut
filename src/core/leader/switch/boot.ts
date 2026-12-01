@@ -47,7 +47,7 @@ export async function currentSendCounter(home?: string): Promise<{ runtime: Send
   const doors = await import('./doors.js')
   if (current) return { runtime: current.runtime, trial: current.trial, open: () => doors.outwardDoorsOpen() }
   // Only the leader counts: a companion or a host replica never mounts a ledger of its own (its sends go through its leader).
-  if (!(await import('./solo-counting.js')).soloCounting()) return null
+  if (!(await import('../../plugins/solo-counting.js')).soloCounting()) return null
   const where = home ?? (await import('../../../constants.js')).WALNUT_HOME
   let open = solo.get(where)
   if (!open) {
@@ -65,7 +65,7 @@ export async function currentSendCounter(home?: string): Promise<{ runtime: Send
  */
 export async function resetSoloSendLedger(by: string, home?: string): Promise<boolean> {
   if (current) return current.runtime.resetSoloLedger(by)
-  if (!(await import('./solo-counting.js')).soloCounting()) return false
+  if (!(await import('../../plugins/solo-counting.js')).soloCounting()) return false
   const where = home ?? (await import('../../../constants.js')).WALNUT_HOME
   const open = solo.get(where) ?? import('./local-sends.js').then((m) => m.SoloSendLedger.open(where))
   const ledger = await open
@@ -324,6 +324,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   current = { runtime: started, machine: id, trial: started.decision.kind === 'trial', ...(takeoverOn ? { takeover: true } : {}) }
   // With the automatic takeover a routine's slot is registered too (doors.ts setRegisteredOpKinds): never run twice.
   const doors = await import('./doors.js')
+  doors.setPermitMounted(true)
   doors.setRegisteredOpKinds(takeoverOn ? ['cron-fire'] : [])
   // A leader's handovers take its hosts along (host-follow-steps.ts); a trial start hands nothing over, nor a stand-down.
   if (!current.trial && !standingDown) (await import('./handover-host-steps.js')).setHandoverHostSteps((await import('./host-follow-steps.js')).hostFollowSteps)
@@ -333,7 +334,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   // The experiment switched off while this server runs (Settings): the stand-down then, as at a boot with it off.
   const { standDownHere, standDownWhenExperimentOff } = await import('./stand-down.js')
   const offWatch = takeoverOn && !current.trial ? standDownWhenExperimentOff(input.home, () => standDownHere({ runtime: started, home: input.home, me: id, log: input.log })) : null
-  rt.stop = () => { if (current?.runtime === started) current = null; doors.setSwitchCommitGate(null); unreach(); follow?.stop(); offWatch?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
+  rt.stop = () => { if (current?.runtime === started) { current = null; doors.setPermitMounted(false) } doors.setSwitchCommitGate(null); unreach(); follow?.stop(); offWatch?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
   input.log?.('info', 'leader permit at boot', { decision: rt.decision.kind, ...(rt.decision.kind === 'waiting' ? { why: rt.decision.why } : {}), ...(standingDown ? { standingDown: true } : {}) })
   if (standingDown) void standDownHere({ runtime: started, home: input.home, me: id, log: input.log })
   return rt

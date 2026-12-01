@@ -19,7 +19,7 @@
  */
 
 import fs from 'node:fs';
-import { soloCounting } from './leader/switch/solo-counting.js';
+import { soloCounting } from './plugins/solo-counting.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
