@@ -127,13 +127,17 @@ export async function probeSetup(): Promise<void> {
 export async function probeTeardown(): Promise<void> {
   // A person's queued line saves its Recent touch in the background (recent-task-touch.ts): it
   // reads the session store and writes ui-prefs.json, so it ends before the store goes.
-  await _settleRecentTouchesForTesting()
-  bus.clear()
-  resetLineConsumption()
-  resetCache()
-  closeDb()
-  closeTaskDb()
-  resetTaskStore()
-  _resetSessionTrackerForTesting()
-  await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
+  // A save that never ends still fails the test, after the store went (try/finally).
+  try {
+    await _settleRecentTouchesForTesting()
+  } finally {
+    bus.clear()
+    resetLineConsumption()
+    resetCache()
+    closeDb()
+    closeTaskDb()
+    resetTaskStore()
+    _resetSessionTrackerForTesting()
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
+  }
 }

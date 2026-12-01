@@ -18,7 +18,7 @@ const read = async () => parseRecentOpened(JSON.parse(await fs.readFile(UI_PREFS
 // The 1 s cap keeps a send fast; here every touch must land before the file is read (a loaded machine is slower).
 recentTouchWait.ms = 120_000;
 beforeEach(async () => { _resetTestRunPrefsForTest(); await fs.mkdir(WALNUT_HOME, { recursive: true }); });
-afterEach(async () => { recentTouchWait.ms = 120_000; await _settleRecentTouchesForTesting(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+afterEach(async () => { recentTouchWait.ms = 120_000; try { await _settleRecentTouchesForTesting(); } finally { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); } });
 describe('recent human touches', () => {
   it('every person send and start source counts, but background writes cannot add or reorder', async () => {
     const sources = [...PERSON_SEND_SOURCES, ...PERSON_START_SOURCES, 'human-inbox', 'side-thread', 'cloud-fallback'];
