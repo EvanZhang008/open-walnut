@@ -120,12 +120,8 @@ test.describe('a pinned tier', () => {
     made.projects = []
   })
 
-  test('a press that slips off a project label\'s chevron onto the label folds it once and drags nothing', async ({ page, baseURL }) => {
-    // 2026-12-01, CI: the case above read whichever chevron came first, and on the fixture server
-    // other specs share, that was a pinned tier's project label. The label is a native drag handle
-    // for project reorder; the chevron turned its drag off while the pointer was on it and back on
-    // as the pointer left, so the slip started a project drag, the browser sent no click, and
-    // nothing folded (it failed there in most runs and passed alone).
+  /** A pinned tier holding two projects, the Home list open on it by project: the first one's label. */
+  async function openTierWithTwoProjects(page: Page, baseURL: string | undefined) {
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     // A tier nobody else pins into, holding two projects: the fewest that draw project labels.
     const tierRes = await fetch(`${API}/api/focus/tiers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: `Slip ${stamp}` }) })
@@ -143,9 +139,19 @@ test.describe('a pinned tier', () => {
     }
     await openHome(page, baseURL, { [made.tier]: 'project' })
     const label = page.locator(`.todo-panel [data-drop-zone="${made.tier}-drop-zone"] .tier-project-label[data-project="${projects[0]}"]`)
+    await expect(label.locator('.collapse-chevron')).toBeVisible({ timeout: 60_000 })
+    await label.locator('.collapse-chevron').scrollIntoViewIfNeeded()
+    return label
+  }
+
+  test('a press that slips off a project label\'s chevron onto the label folds it once and drags nothing', async ({ page, baseURL }) => {
+    // 2026-12-01, CI: the case above read whichever chevron came first, and on the fixture server
+    // other specs share, that was a pinned tier's project label. The label is a native drag handle
+    // for project reorder; the chevron turned its drag off while the pointer was on it and back on
+    // as the pointer left, so the slip started a project drag, the browser sent no click, and
+    // nothing folded (it failed there in most runs and passed alone).
+    const label = await openTierWithTwoProjects(page, baseURL)
     const chevron = label.locator('.collapse-chevron')
-    await expect(chevron).toBeVisible({ timeout: 60_000 })
-    await chevron.scrollIntoViewIfNeeded()
     expect(await label.evaluate((el) => (el as HTMLElement).draggable), 'the label is a drag handle').toBe(true)
     await page.evaluate(() => {
       const w = window as unknown as { slipDrags: number }
@@ -155,6 +161,35 @@ test.describe('a pinned tier', () => {
     await slipOffChevron(page, chevron)
     expect(await page.evaluate(() => (window as unknown as { slipDrags: number }).slipDrags), 'the slip started no project drag').toBe(0)
     expect(await label.evaluate((el) => (el as HTMLElement).draggable), 'the label drags again once the press ended').toBe(true)
+  })
+
+  test('a press that began on a project label\'s "···" and ended on the label never folds it', async ({ page, baseURL }) => {
+    // 2026-12-01, the sibling of the chevron case: the browser's click for a press that went down on
+    // the "···" and came up on the label row goes to the row (the nearest element holding both), and
+    // the row folds the project. A press that began on a control of the label is that control's.
+    const label = await openTierWithTwoProjects(page, baseURL)
+    const chevron = label.locator('.collapse-chevron')
+    const expanded = await chevron.getAttribute('aria-expanded')
+    await label.hover()
+    const dots = label.locator('.navigation-more')
+    await expect(dots).toBeVisible()
+    const box = (await dots.boundingBox())!
+    const y = box.y + box.height / 2
+    // Down just inside the button's left edge, up 6px to the left: off the button and off the
+    // actions area, on the row itself.
+    await page.mouse.move(box.x + 2, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x - 4, y)
+    expect(await page.evaluate(([px, py]) => {
+      const at = document.elementFromPoint(px, py)
+      return !!at?.closest('.tier-project-label') && !at.closest('.tier-project-label-actions')
+    }, [box.x - 4, y]), 'the release is on the row, outside the actions').toBe(true)
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    await expect(chevron, 'the press began on the "···": the row never folds').toHaveAttribute('aria-expanded', expanded!)
+    // A plain click on the row still folds it.
+    await label.locator('.tier-project-label-name').click()
+    await expect(chevron).toHaveAttribute('aria-expanded', expanded === 'true' ? 'false' : 'true')
   })
 })
 

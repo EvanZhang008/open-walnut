@@ -22,9 +22,10 @@
  *    that is dragging a card into it is how indices shift.
  *  · The "+" lives in `.tier-project-label-actions`, which stops click and
  *    pointerdown itself — that IS the mechanism that keeps pressing "+" from
- *    folding the project, so no target sniffing is needed here.
+ *    folding the project. A press that began on any control and ended on the row
+ *    is also kept from folding it (`useControlPress`).
  */
-import { type CSSProperties, type HTMLAttributes } from 'react';
+import { type CSSProperties, type HTMLAttributes, type PointerEvent as ReactPointerEvent, useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import * as ICONS from '../common/Icons';
@@ -63,6 +64,41 @@ export function rowDragOffOnControl(inert: boolean): Pick<HTMLAttributes<HTMLEle
       window.addEventListener('blur', end);
     },
   };
+}
+
+/** What counts as a control on the label: a press that began on one is the control's, never the row's. */
+const LABEL_CONTROL = 'button, a, input, select, textarea, [role="button"]';
+
+/**
+ * A press that began on a control of the label never acts as a click on the label row. The browser
+ * sends the click for a press that went down on a small control (the chevron, the "···") and came up
+ * beside it to the nearest element holding both, the row, which folds the project (2026-12-01).
+ * The row learns of the press in the capture phase (a control may stop its own pointerdown), and
+ * `controlPressed()` answers true through the click that follows the release, then clears.
+ * One check for every control on the label, so a new one cannot bring the bug back.
+ */
+export function useControlPress(): {
+  onPointerDownCapture: (e: ReactPointerEvent<HTMLElement>) => void;
+  controlPressed: () => boolean;
+} {
+  const pressed = useRef(false);
+  const onPointerDownCapture = (e: ReactPointerEvent<HTMLElement>) => {
+    const target = e.target instanceof Element ? e.target.closest(LABEL_CONTROL) : null;
+    pressed.current = !!target && target !== e.currentTarget && e.currentTarget.contains(target);
+    if (!pressed.current) return;
+    // The click comes right after the release, in the same task: clear once it has passed. A
+    // cancel, a blur or the next press clears it too, so no later click is ever taken.
+    const end = () => {
+      document.removeEventListener('pointerup', end, true);
+      document.removeEventListener('pointercancel', end, true);
+      window.removeEventListener('blur', end);
+      window.setTimeout(() => { pressed.current = false; }, 0);
+    };
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+    window.addEventListener('blur', end);
+  };
+  return { onPointerDownCapture, controlPressed: () => pressed.current };
 }
 
 export interface TierProjectLabelRowProps {
@@ -129,6 +165,7 @@ export function TierProjectLabelRow({
     onToggleFavorite,
     onViewDetails, onMoveUp, onMoveDown,
   });
+  const controlPress = useControlPress();
   const className = [
     'tier-project-label',
     inert ? 'tier-project-label-inert' : 'tier-project-label-draggable tier-project-label-clickable',
@@ -145,10 +182,11 @@ export function TierProjectLabelRow({
         data-project={project}
         className={className}
         {...dragProps}
+        onPointerDownCapture={controlPress.onPointerDownCapture}
         title={inert
           ? 'Project'
           : `Project: click to ${collapsed ? 'expand' : 'collapse'}, drag to reorder projects`}
-        onClick={() => { if (!inert) onToggleCollapse(project); }}
+        onClick={() => { if (!inert && !controlPress.controlPressed()) onToggleCollapse(project); }}
         onContextMenu={(e) => projectMenu.open(e, { project, collapsed, favorite: isFavorite })}
       >
         <DisclosureButton
