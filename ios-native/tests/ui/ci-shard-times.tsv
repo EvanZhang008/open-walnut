@@ -171,6 +171,9 @@ ModelPillHealUITests/testTheSheetShowsCostSpeedAndDetailsUnderTheTwoColumns	0.2	
 ModelPillHealUITests/testWithNoCostRouteTheCostRowReadsNotAvailable	0.3	1
 ModelPillHealUITests/testWithTheKeyboardUpNoTapWhereThePillWasPicksARow	0.2	1
 ModelPillHealUITests/testWithTheKeyboardUpNoTapWhereTheRetryPillWasFiresRetry	0.1	1
+NoticeCloseTourUITests	0.1	2
+NoticeCloseTourUITests/testCloseButtonsDark	0.1	1
+NoticeCloseTourUITests/testCloseButtonsLight	0.1	1
 NoticeIdentityUITests	14.2	2
 NoticeIdentityUITests/testALoneNoticeKeepsItsOwnId	5.8	1
 NoticeIdentityUITests/testEveryNoticeOnTheStackKeepsItsOwnId	8.3	1
