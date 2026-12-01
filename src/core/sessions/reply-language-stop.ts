@@ -1,6 +1,6 @@
 /**
- * The turn-end reply-language rewrite: a chat reply with not one word in the language of the user's
- * Reply language setting, and words enough in another, goes back to the session before the turn
+ * The turn-end reply-language rewrite: a chat reply mostly in another language than the user's Reply
+ * language setting (under the send gate's share in his, 15 or more words) goes back to the session before the turn
  * ends, to be written again in his language. 2026-11-30, Walnut VP for the user, after at least four
  * all-English replies reached him in two days with the setting "Talk to the user in Chinese.": hold
  * it, and let him see nothing of the note (his 11-20 removal of a visible correction). So the note
@@ -22,7 +22,7 @@
  */
 import { log } from '../../logging/index.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../lib/hidden-from-chat.js'
-import type { Script } from '../../lib/reply-language.js'
+import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
 
 /** Fewer words than this in the other script pass: a short line, a command, a name. */
 export const STOP_MIN_WORDS = 15
@@ -35,10 +35,17 @@ export function replyCountsOf(raw: unknown): ReplyCounts | null {
   return m ? { han: Number(m[1]), latin: Number(m[2]) } : null
 }
 
-/** Whether a reply with these counts has no word in `script` and words enough in another. */
+/**
+ * Whether a reply with these counts reads in another language than `script`: words enough, and under
+ * the send gate's share in his script (lib/reply-language.ts GATE_MIN_SHARE, measured on his own
+ * messages). 2026-12-01: an English reply of 276 words passed with 13 Chinese characters, a task's
+ * title quoted in a tag, while the check held only a reply with none.
+ */
 export function replyMissesScript(c: ReplyCounts, script: Script | null): boolean {
-  if (script === 'han') return c.han === 0 && c.latin >= STOP_MIN_WORDS
-  if (script === 'latin') return c.latin === 0 && c.han >= STOP_MIN_WORDS
+  const words = c.han + c.latin
+  if (words < STOP_MIN_WORDS) return false
+  if (script === 'han') return c.han / words < GATE_MIN_SHARE
+  if (script === 'latin') return c.latin / words < GATE_MIN_SHARE
   return false
 }
 
@@ -47,7 +54,7 @@ export function replyLanguageStopReason(rule: string): string {
   // 2026-11-30, real CLI runs: told only "say nothing about this note", a model whose prompt asked for
   // English kept its reply and explained why in a line that named the setting; told to "write nothing
   // more" then, it wrote nothing, the CLI asked for visible output, and it wrote the reply twice.
-  return `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote has no word in the language the user's Reply language setting asks for `
+  return `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote is not in the language the user's Reply language setting asks for `
     + `("${rule}"), and the user reads every line of it. Write the same reply again now, whole, in that language: code, commands, paths and `
     + 'identifiers stay as they are. Words asked for in another language (a draft for other people, an answer the user wants in English) '
     + 'stay as they are, with your own words around them in the user\'s language. Write no word about this note or the setting.'

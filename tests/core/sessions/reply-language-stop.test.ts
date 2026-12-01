@@ -57,6 +57,14 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted(msg)).toBe('0:3')
   })
 
+  // 2026-12-01: an English reply passed with 13 Chinese characters, a task title in a tag's label.
+  it('tags, quotes and acronyms are no words', () => {
+    const tag = '<task-ref id="5f136256" label="\u5ba1\u6279\uff1a\u811a\u672c\u91cc\u4e00\u884c"/>'
+    expect(counted(`${tag} The gate check is fixed and your approval still counts.`)).toBe('0:10')
+    expect(counted('He wrote \u201c\u5df2\u7ecf\u4fee\u597d\u201d and \u300c\u5ba1\u6279\u300d and "done here" today.')).toBe('0:5')
+    expect(counted('The PR and CR and API are ready for QA review.')).toBe('0:7')
+  })
+
   it('a reply in a code block only has no words to judge', () => {
     expect(counted('```\nnpm run build && npm test -- --watch false\n```')).toBe('0:0')
   })
@@ -97,12 +105,16 @@ describe('the judge', () => {
     for (const bad of ['', '3', 'a:b', '1:2:3', 12, null]) expect(replyCountsOf(bad)).toBeNull()
   })
 
-  it('sends back a reply with no word in his language and words enough in another, and nothing else', () => {
+  it('sends back a reply mostly in another language, words enough, and nothing else', () => {
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS }, 'han')).toBe(true)
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS - 1 }, 'han')).toBe(false)
-    expect(replyMissesScript({ han: 1, latin: 900 }, 'han')).toBe(false)
+    // The reply of 2026-12-01: 13 Chinese characters beside 276 English words is held.
+    expect(replyMissesScript({ han: 13, latin: 276 }, 'han')).toBe(true)
+    // A Chinese reply full of English terms stays: the send gate's share (0.2).
+    expect(replyMissesScript({ han: 30, latin: 60 }, 'han')).toBe(false)
+    expect(replyMissesScript({ han: 15, latin: 0 }, 'han')).toBe(false)
     expect(replyMissesScript({ han: 200, latin: 0 }, 'latin')).toBe(true)
-    expect(replyMissesScript({ han: 200, latin: 1 }, 'latin')).toBe(false)
+    expect(replyMissesScript({ han: 200, latin: 100 }, 'latin')).toBe(false)
     for (const s of ['kana', 'hangul', 'cyrillic', null] as const) expect(replyMissesScript({ han: 0, latin: 900 }, s)).toBe(false)
   })
 

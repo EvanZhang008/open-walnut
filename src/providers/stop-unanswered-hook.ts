@@ -182,9 +182,10 @@ if (l ~ /^ ? ? ?(\140\140\140|~~~)/) { f = !f; continue }
 if (f) continue
 gsub(/\140[^\140]*\140/, " ", l)
 if (index(l, "<walnut-")) continue
+gsub(/<[A-Za-z\/][^>]*>/, " ", l); gsub(/\\"[^"]*\\"/, " ", l); gsub(/\342\200\234[^\342]*\342\200\235/, " ", l); gsub(/\343\200\214[^\343]*\343\200\215/, " ", l)
 t = l; h += gsub(/[\344-\351][\200-\277][\200-\277]/, "", t)
 t = l; h += gsub(/\\u(4[eEfF]|[5-8][0-9a-fA-F]|9[0-9a-fA-F])[0-9a-fA-F][0-9a-fA-F]/, "", t)
-t = l; gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, " ", t); gsub(/\\[nrt"\\\/]/, " ", t); gsub(/[^ ]*[\/:][^ ]*/, " ", t); gsub(/[A-Za-z0-9_-]+[.][A-Za-z0-9]+/, " ", t); w += gsub(/[A-Za-z][A-Za-z]+/, "", t) }
+t = l; gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, " ", t); gsub(/\\[nrt"\\\/]/, " ", t); gsub(/[^ ]*[\/:][^ ]*/, " ", t); gsub(/[A-Za-z0-9_-]+[.][A-Za-z0-9]+/, " ", t); t = " " t " "; gsub(/[^A-Za-z][A-Z][A-Z]+s?[^A-Za-z]/, " ", t); gsub(/[^A-Za-z][A-Z][A-Z]+s?[^A-Za-z]/, " ", t); w += gsub(/[A-Za-z][A-Za-z]+/, "", t) }
 print h ":" w }`
 
 /**

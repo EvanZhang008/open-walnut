@@ -6,8 +6,8 @@
  * (GET /api/sessions/:id/history: web and Mac app; GET /api/v1 transcript: the phone) holds no trace.
  *
  *   - the gate off, or no Reply language set: nothing is held;
- *   - a reply with Chinese in it, or too few words: nothing is held;
- *   - a reply with no Chinese and words enough: held, the note opens with the mark;
+ *   - a reply mostly in Chinese, or too few words: nothing is held;
+ *   - a reply of words enough with little or no Chinese: held, the note opens with the mark;
  *   - the transcript with that note in it reads in no chat.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -60,7 +60,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('a reply with no word in his language, at the turn end', () => {
+describe('a reply mostly in another language than his, at the turn end', () => {
   it('nothing is held while the gate is off or no language is set', async () => {
     await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: false } })
     expect(await stop('0:200')).toEqual({})
@@ -68,13 +68,15 @@ describe('a reply with no word in his language, at the turn end', () => {
     expect(await stop('0:200')).toEqual({})
   })
 
-  it('a reply with Chinese in it, or a short one, ends its turn', async () => {
+  it('a reply mostly in Chinese, or a short one, ends its turn', async () => {
     await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: true } })
-    expect(await stop('1:400')).toEqual({})
+    expect(await stop('40:60')).toEqual({})
     expect(await stop('0:12')).toEqual({})
   })
 
-  it('a reply with no Chinese and words enough goes back, with a note that opens with the mark', async () => {
+  it('a reply of words enough with little or no Chinese goes back, with a note that opens with the mark', async () => {
+    // 2026-12-01: 13 Chinese characters (a task title) beside 276 English words.
+    expect((await stop('13:276')).decision).toBe('block')
     const held = await stop('0:120')
     expect(held.decision).toBe('block')
     expect(held.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
