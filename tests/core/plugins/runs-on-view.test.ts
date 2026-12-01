@@ -263,6 +263,32 @@ describe('the Runs on row', () => {
     for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(120)
   })
 
+  // A leader with no leader switch hands every plugin over strictly, so a built-in plugin goes only to a machine whose Walnut stops it at its lease.
+  describe('a built-in plugin on a machine whose Walnut does not stop it at its lease', () => {
+    const mail = { ...imap, id: 'mail-relay', name: 'Mail Relay' }
+    const base = (over: Partial<RunsOnInput> = {}) => input({ plugin: mail, strict: true, formerLeader: null, placedOn: null, automaticOn: null, ...over })
+
+    it('greys that machine in the menu with the reason and leaves the others pickable', () => {
+      const v = runsOnView(base({ leaseMissing: ['home-mac'] }))
+      expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: Update Walnut on Home Mac first: this version cannot hand a plugin over safely' })
+      expect(option(v, 'home-pc').enabled).toBe(true)
+      expect(option(runsOnView(base()), 'home-mac').enabled).toBe(true)
+    })
+
+    it('without the experiment nothing is greyed, and a pick already made says to update there', () => {
+      expect(option(runsOnView(base({ leaseMissing: ['home-mac'], experimentOn: false })), 'home-mac').detail).not.toMatch(/Update Walnut/)
+      expect(runsOnView(base({ chosen: 'home-mac', leaseMissing: ['home-mac'] })).help.text).toBe('Set to run on Home Mac, but Walnut on Home Mac is too old to hand it over safely: update Walnut there: choose another machine.')
+    })
+
+    it('R3-S1: a pick of a machine with no report standing says it keeps running here until that machine reports, and does not tell the person to choose another', () => {
+      const v = runsOnView(base({ chosen: 'home-mac', leaseUnreported: ['home-mac'] }))
+      expect(v.help.text).toBe('Set to run on Home Mac, but Walnut on Home Mac has not reported yet, so Mail Relay keeps running here until it does.')
+      expect(v.help.text).not.toMatch(/choose another/)
+      // Nothing is greyed for it: the pick is allowed, it only waits.
+      expect(option(runsOnView(base({ leaseUnreported: ['home-mac'] })), 'home-mac').enabled).toBe(true)
+    })
+  })
+
   // An installed plugin must never end up running nowhere: a machine whose replica says it does not hold
   // the plugin's code is greyed with why, and a pick that still cannot run says it runs here and why.
   describe('an installed plugin whose code a machine does not hold', () => {

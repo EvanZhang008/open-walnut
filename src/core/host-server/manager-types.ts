@@ -164,6 +164,8 @@ export interface HostServerView {
     pluginBackends?: Record<string, PluginBackendReport>
     /** The plugins its last applied list named (both lists), once that apply finished: what the leader confirms a stop by (plugins/backend-handover.ts). */
     pluginBackendsApplied?: string[]
+    /** This build stops a leased built-in plugin at its lease (an older replica does not say: a leader with no leader switch places no built-in plugin there). */
+    pluginBackendsLeasesBuiltins?: true
     /** The installed plugins whose code its data dir holds (only while the leader asks: settings.reportInstalledPlugins). */
     installedPlugins?: string[]
   } | null

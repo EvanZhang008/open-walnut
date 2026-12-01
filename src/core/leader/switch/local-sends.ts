@@ -22,10 +22,12 @@
  *
  * The file is `cache/solo-send-ledger.json` in the data home: leader data, so the standby copy
  * carries it and a new leader in a switch picks it up. How it is kept and read back after damage
- * (a last good copy, ids scraped from a torn file, fail closed) is local-sends-file.ts. When the
- * leader switch is set up later, the permit runtime's start takes every op in it into the
- * witnesses' record through OpBook's own register-and-report path (solo-adopt.ts), so any machine
- * that leads afterwards reads them. When it is turned off again, this ledger takes in what the
+ * (a last good copy written right after each write, ids scraped from a torn file, fail closed) is
+ * local-sends-file.ts. When the leader switch is set up later, the permit runtime's start reads the
+ * file (only when it exists, and without writing) and takes every op in it into the witnesses'
+ * record through OpBook's own register-and-report path (solo-adopt.ts), then sets the file aside as
+ * `.adopted-<time>`, so any machine that leads afterwards reads them and no later start does it
+ * again. When the switch is turned off again, this ledger starts afresh and takes in what the
  * permit left: outcomes in the data and ops listed with no outcome (open).
  *
  * An outcome (sent, not-sent) is kept 30 days, as the permit's data keeps it (records.ts): a
@@ -44,10 +46,10 @@ import { log } from '../../../logging/index.js'
 import type { OpEntry } from '../permit/types.js'
 import type { OpStatus } from '../permit/ops.js'
 import { doorRefusal, type KnownOpState, type OutwardDoorKind } from './doors.js'
-import { loadSoloLedger, writeSoloLedger, type SoloOp, type SoloOpState, type SoloReset } from './local-sends-file.js'
-import { isMailPlugin, pluginOfOp, tellLedgerBlocked, tellLedgerRecovered, tellLedgerReset, tellUnknownSends } from './local-sends-notices.js'
+import { loadSoloLedger, SoloLedgerUnreadable, writeSoloLedger, type SoloOp, type SoloOpState, type SoloReset } from './local-sends-file.js'
+import { isMailPlugin, pluginOfOp, tellLedgerBlocked, tellLedgerReadable, tellLedgerRecovered, tellLedgerReset, tellLedgerUnreadable, tellUnknownSends } from './local-sends-notices.js'
 
-export { soloLedgerFile, type SoloOp, type SoloOpState } from './local-sends-file.js'
+export { soloLedgerFile, SoloLedgerUnreadable, type SoloOp, type SoloOpState } from './local-sends-file.js'
 
 /** Which plugin and machine a send is for: only the words that tell the person need them. */
 export interface SendMeta { pluginId?: string; host?: string }
@@ -84,10 +86,12 @@ export interface SoloLedgerDeps {
 
 export class SoloSendLedger implements SendCounter {
   private chain: Promise<void> = Promise.resolve()
-  /** The file on disk is one this process read or wrote whole: it may become the last good copy. */
-  private diskGood = true
   private resets: SoloReset[] = []
   private blockedWhy: string | null = null
+  /** `damaged`: the person checks, then starts again; `error`: the file could not be read just now (the next ask reads it again). */
+  private blockedCause: 'damaged' | 'error' | null = null
+  /** The server is stopping: no begin is taken any more, so no second ledger can be opened beside this one's last writes. */
+  private closed = false
 
   private constructor(private readonly home: string, private readonly ops: Map<string, SoloOp>, private readonly deps: SoloLedgerDeps) {}
 
@@ -104,9 +108,16 @@ export class SoloSendLedger implements SendCounter {
     let changed = load.kind === 'recovered'
     if (load.kind === 'blocked') {
       ledger.blockedWhy = load.why
-      ledger.diskGood = false
-      log.web.error('solo send ledger: it could not be read back, so no send from another machine is counted until the person checks', { why: load.why })
-      void tellLedgerBlocked(load.why).catch(() => {})
+      ledger.blockedCause = load.cause
+      if (load.cause === 'damaged') {
+        log.web.error('solo send ledger: it could not be read back, so no send from another machine is counted until the person checks', { why: load.why })
+        void tellLedgerBlocked(load.why).catch(() => {})
+      } else {
+        log.web.warn('solo send ledger: it could not be read just now, so no send from another machine is counted until it can', { why: load.why })
+        void tellLedgerUnreadable(load.why).catch(() => {})
+      }
+    } else {
+      void tellLedgerReadable().catch(() => {})
     }
     if (load.kind !== 'blocked') changed = ledger.takeInPermit(await permitKnowledge(home), stamp) || changed
     const becameUnknown: SoloOp[] = []
@@ -120,7 +131,6 @@ export class SoloSendLedger implements SendCounter {
     if (load.kind === 'recovered') {
       log.web.warn('solo send ledger: the file was damaged and is read back as far as it could be; nothing it knew is sent again', { ops: load.ops.length, fromBackup: load.fromPrev, scraped: load.scraped })
       void tellLedgerRecovered({ count: ledger.ops.size, fromBackup: load.fromPrev, scraped: load.scraped }).catch(() => {})
-      ledger.diskGood = false
     }
     if (changed && !ledger.blockedWhy) await ledger.write()
     if (becameUnknown.length) {
@@ -152,13 +162,23 @@ export class SoloSendLedger implements SendCounter {
     return this.blockedWhy
   }
 
+  /** Whether the block is damage (the person checks) or a read that failed just now (read again, never kept). */
+  blockedBy(): 'damaged' | 'error' | null {
+    return this.blockedCause
+  }
+
   /** Every op, for the permit's takeover (solo-adopt.ts). */
   entries(): SoloOp[] {
     return [...this.ops.values()]
   }
 
   async beginSend(_kind: OutwardDoorKind, opId: string, meta: SendMeta = {}): Promise<void> {
-    if (this.blockedWhy) throw doorRefusal(`the send ledger is damaged and cannot be read (${this.blockedWhy}); no send from another machine is counted until you check it in Walnut Health`)
+    if (this.closed) throw doorRefusal('this Walnut is stopping: no send from another machine begins now, try again when it is back')
+    if (this.blockedWhy) {
+      throw doorRefusal(this.blockedCause === 'error'
+        ? `the send ledger could not be read just now (${this.blockedWhy}); try again`
+        : `the send ledger is damaged and cannot be read (${this.blockedWhy}); no send from another machine is counted until you check it in Walnut Health`)
+    }
     const known = this.ops.get(opId)
     if (known) throw doorRefusal(`op ${opId} is ${known.state} already: never sent again`, known.state as KnownOpState)
     this.ops.set(opId, {
@@ -197,20 +217,34 @@ export class SoloSendLedger implements SendCounter {
   }
 
   /**
-   * The person checked and starts the record again (a blocked ledger only: a good one is never wiped). `by` is kept in the
-   * file. What the permit left (its outcomes in the data, its unresolved list) is taken in again.
+   * The person checked and starts the record again (a blocked ledger only: a good one is never wiped). The file is read
+   * again first: when it reads now (or is recovered from its copy or its ids) everything it holds stays and only the block
+   * goes; the ops are cleared only when the file is still damaged and nothing can be read from it. A file that cannot be
+   * read at all just now is not reset (`SoloLedgerUnreadable`). `by` is kept in the file. What the permit left (its outcomes
+   * in the data, its unresolved list) is taken in again.
+   * @returns `kept`: the file read and its ops stand; `cleared`: it was damaged to the end and the record starts empty.
    */
-  async reset(by: string): Promise<void> {
+  async reset(by: string): Promise<'kept' | 'cleared'> {
     if (!this.blockedWhy) throw new Error('the send ledger is not blocked: there is nothing to start again')
     const stamp = new Date((this.deps.now ?? Date.now)()).toISOString()
+    const again = await loadSoloLedger(this.home, stamp)
+    if (again.kind === 'blocked' && again.cause === 'error') throw new SoloLedgerUnreadable(again.why)
     this.ops.clear()
+    if (again.kind !== 'blocked') for (const o of again.ops) this.ops.set(o.id, o.state === 'sending' ? { ...o, state: 'unknown', at: stamp } : o)
     this.takeInPermit(await permitKnowledge(this.home), stamp)
-    this.resets = [...this.resets, { by, at: stamp }]
-    this.diskGood = false
+    this.resets = [...(again.kind === 'blocked' ? [] : again.resets), { by, at: stamp }]
     await this.write()
     this.blockedWhy = null
-    log.web.warn('solo send ledger: started again after the person checked', { by })
+    this.blockedCause = null
+    log.web.warn('solo send ledger: started again after the person checked', { by, kept: again.kind !== 'blocked' })
     await tellLedgerReset().catch(() => {})
+    return again.kind === 'blocked' ? 'cleared' : 'kept'
+  }
+
+  /** The server stops: no begin is taken from now on, and the writes asked so far end (boot.ts closeSoloSendLedgers). */
+  async close(): Promise<void> {
+    this.closed = true
+    await this.chain
   }
 
   /** Every write asked so far has ended (tests, a stop). */
@@ -228,8 +262,7 @@ export class SoloSendLedger implements SendCounter {
   /** Writes go one at a time, each of the ledger as it is when its turn comes. `onFail` runs before the next one starts. */
   private write(onFail?: () => void): Promise<void> {
     const run = this.chain.then(async () => {
-      await writeSoloLedger(this.home, this.snapshot(), this.diskGood)
-      this.diskGood = true
+      await writeSoloLedger(this.home, this.snapshot())
     })
     this.chain = run.then(() => {}, () => { onFail?.() })
     return run

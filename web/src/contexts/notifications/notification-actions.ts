@@ -3,13 +3,15 @@
  *
  * A record may carry a list of `actions` (primary first, at most three). When it
  * does, the list is authoritative; a record without one falls back to the older
- * single `action` (a producer's "Sign in", the session deep link). An `op`
+ * single `action` (a producer's "Sign in", the session deep link). A `call` button POSTs to Walnut's own API
+ * (a path on the server's own list, run by the server from its stored record: runCallAction). An `op`
  * button runs a plugin op through the existing plugin-runtime route; the server
  * stamped its `pluginId`, so a notice can only ever run its own plugin's ops.
  */
 import type { Notification, NotificationAction } from './types';
 import { isPluginDialogId } from '@/plugins/dialog-store';
 import { deadlineSignal } from '../../utils/deadline-signal';
+import { isNotificationCallPath } from '../../../../src/lib/notification-call-paths';
 
 /** The console renders at most this many buttons per notice. */
 export const MAX_NOTIFICATION_ACTIONS = 3;
@@ -55,6 +57,12 @@ function wireActionBody(raw: unknown): NotificationAction | null {
       ...(isPlainObject(raw.args) ? { args: raw.args } : {}),
     };
   }
+  if (raw.kind === 'call') {
+    if (raw.slot !== undefined || raw.dialog !== undefined || raw.op !== undefined || raw.to !== undefined) return null;
+    // The same list the server runs from (src/lib/notification-call-paths.ts): any other path is no button here.
+    if (!isNotificationCallPath(raw.path)) return null;
+    return { label, kind: 'call', path: raw.path };
+  }
   if ((raw.kind === undefined || raw.kind === 'navigate') && typeof raw.to === 'string' && raw.to) {
     return { label, kind: 'navigate', to: raw.to };
   }
@@ -69,9 +77,10 @@ function wireActionBody(raw: unknown): NotificationAction | null {
 export function wireActionsOf(raw: unknown): NotificationAction[] {
   if (!Array.isArray(raw)) return [];
   const out: NotificationAction[] = [];
-  for (const one of raw) {
+  for (const [at, one] of raw.entries()) {
     const action = wireActionOf(one);
-    if (action) out.push(action);
+    // A `call` button names its place in the record: the server runs the button it holds at that index.
+    if (action) out.push(action.kind === 'call' ? { ...action, at } : action);
     if (out.length === MAX_NOTIFICATION_ACTIONS) break;
   }
   return out;
@@ -117,23 +126,31 @@ export function actionExpiryDelayMs(next: number | null, now: number = Date.now(
  */
 export const ACTION_EXPIRES_HEADER = 'x-walnut-action-expires-at';
 
-/** Where an `op` button POSTs. Null when the action is not a runnable op. */
+/** Where an `op` button POSTs. Null when the action is not runnable. */
 export function opActionPath(a: NotificationAction): string | null {
   if (a.kind !== 'op' || !a.pluginId || !a.op) return null;
   return `/api/plugin-runtime/${encodeURIComponent(a.pluginId)}/ops/${encodeURIComponent(a.op)}`;
 }
 
+/** Where a `call` button POSTs: the server's own route for it, which runs the button of its stored record (never a path read from the record). */
+export function callActionPath(notificationId: string, a: NotificationAction): string | null {
+  if (a.kind !== 'call' || !notificationId || typeof a.at !== 'number' || !isNotificationCallPath(a.path)) return null;
+  return `/api/notifications/${encodeURIComponent(notificationId)}/actions/${a.at}`;
+}
+
 export type OpActionResult = { ok: true } | { ok: false; message: string };
 
 /**
- * Run an `op` button. The route answers 200 with `{ ok: false, message }` when the
- * op itself failed, so the body decides, not just the status.
+ * Run an `op` button, or a `call` button (through the server's action route for the notice `notificationId`: its id, or its
+ * dedupKey for a live entry). The route answers 200 with `{ ok: false, message }` when the op itself failed, so the body
+ * decides, not just the status.
  */
 export async function runOpAction(
   a: NotificationAction,
   fetchImpl: typeof fetch = fetch,
+  notificationId: string = '',
 ): Promise<OpActionResult> {
-  const path = opActionPath(a);
+  const path = a.kind === 'call' ? callActionPath(notificationId, a) : opActionPath(a);
   if (!path) return { ok: false, message: 'This button has nothing to run' };
   try {
     const res = await fetchImpl(path, {
@@ -142,7 +159,8 @@ export async function runOpAction(
         'Content-Type': 'application/json',
         ...(typeof a.expiresAt === 'number' ? { [ACTION_EXPIRES_HEADER]: String(a.expiresAt) } : {}),
       },
-      body: JSON.stringify(a.args ?? {}),
+      // A `call` button's args live in the server's record: the request carries none.
+      body: JSON.stringify(a.kind === 'call' ? {} : a.args ?? {}),
       signal: deadlineSignal(OP_TIMEOUT_MS),
     });
     const body = await res.json().catch(() => null) as { ok?: unknown; message?: unknown; error?: unknown } | null;

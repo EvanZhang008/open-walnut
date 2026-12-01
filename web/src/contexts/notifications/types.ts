@@ -49,15 +49,20 @@ export interface NotificationAcpOption {
   name?: string;
 }
 
-/** A deep-link, callback, plugin op or plugin dialog the toast/feed entry can offer. */
+/** A deep-link, callback, plugin op, plugin dialog or a call of Walnut's own API the toast/feed entry can offer. */
 export interface NotificationAction {
   label: string;
   /** `navigate` uses react-router; `callback` invokes `run` (else the record's onAction); `op` POSTs args;
-   *  `dialog` opens only the owning plugin's named slot in this window. */
-  kind: 'navigate' | 'callback' | 'op' | 'dialog';
+   *  `dialog` opens only the owning plugin's named slot in this window; `call` POSTs `args` to Walnut's own `path`
+   *  (run by the server from its own record: the person's click, e.g. "I checked, start again" on a Health item). */
+  kind: 'navigate' | 'callback' | 'op' | 'dialog' | 'call';
   to?: string;
   /** kind 'op' or 'dialog': the owning plugin (stamped server-side). */
   pluginId?: string;
+  /** kind 'call' only: the API path (one of src/lib/notification-call-paths.ts). */
+  path?: string;
+  /** kind 'call' only: this button's place in the record's `actions`; the server runs the button it holds there. */
+  at?: number;
   /** kind 'op' only: the FULL registered op name. */
   op?: string;
   /** kind 'dialog' only: the owner's local dialog slot id. */

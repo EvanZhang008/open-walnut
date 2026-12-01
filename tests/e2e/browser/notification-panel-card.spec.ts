@@ -321,3 +321,43 @@ test('NP-provider: the compact provider card shows its one action without a clic
   await expect(page.locator('.notification-panel')).toBeHidden()
   await expect(page).toHaveURL(/\/settings/)
 })
+
+test('NP-call: a Walnut Health item\'s own button posts to the server\'s action route, never to a path read from the record; a path off the server\'s list draws no button', async ({ page }) => {
+  const now = Date.now()
+  const feed = [
+    {
+      id: 'pl-ledger', kind: 'operation-error', severity: 'error', needsYou: 'own-action', category: 'Outward sends',
+      title: 'Walnut cannot count what other machines send', body: 'Check your Sent folders, then press the button.',
+      dedupKey: 'solo-send-ledger-blocked', timestamp: now - 60_000, read: true,
+      actions: [{ kind: 'call', label: 'I checked, start again', path: '/api/plugin-runtime/send-ledger/reset', args: { checked: true } }],
+    },
+    {
+      id: 'pl-forged', kind: 'operation-error', severity: 'error', needsYou: 'own-action', category: 'Outward sends',
+      title: 'Forged card', body: 'Its button names a route that is not on the list.',
+      dedupKey: 'error:pl-forged', timestamp: now - 120_000, read: true,
+      actions: [{ kind: 'call', label: 'Delete everything', path: '/api/tasks', args: { all: true } }],
+    },
+  ]
+  await bpSetup(page, { hosts: [connected('devbox', 'Dev box')], feed })
+  await claudeMissing(page)
+  const posts: string[] = []
+  await page.route('**/api/notifications/*/actions/*', async (route) => {
+    posts.push(`${route.request().method()} ${new URL(route.request().url()).pathname} ${route.request().postData() ?? ''}`)
+    await route.fulfill({ json: { ok: true, how: 'cleared' } })
+  })
+  await page.route('**/api/plugin-runtime/send-ledger/reset', async (route) => { posts.push(`DIRECT ${route.request().url()}`); await route.fulfill({ json: { ok: true } }) })
+  await page.reload()
+  await expect(bell(page)).toBeVisible({ timeout: 45_000 })
+  await openBell(page)
+  if (await railButton(page, 'All').getAttribute('aria-current') !== 'page') await railButton(page, 'All').click()
+  const panel = page.locator('.notification-panel')
+  const item = panel.locator('.notification-feed-item', { hasText: 'cannot count what other machines send' })
+  await expect(item.getByTestId('nfc-notice-action')).toHaveText(['I checked, start again'], { timeout: 20_000 })
+  // The forged item shows no button at all: its path is not on the list.
+  await expect(panel.locator('.notification-feed-item', { hasText: 'Forged card' })).toBeVisible()
+  await expect(panel.locator('.notification-feed-item', { hasText: 'Forged card' }).getByTestId('nfc-notice-action')).toHaveCount(0)
+  await item.getByTestId('nfc-notice-action').click()
+  // It names the record by its key (a live entry's id is only the page's own) and its place in the record; the request carries no arguments.
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]).toBe('POST /api/notifications/solo-send-ledger-blocked/actions/0 {}')
+})

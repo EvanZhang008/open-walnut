@@ -20,7 +20,7 @@
  *
  * A card is refused alone (a letter, a key that is not its dedupKey, a shape this
  * Mac does not know, one too large), never the batch. `fix` (a repair session on
- * this Mac) is never taken from the box.
+ * this Mac) is never taken from the box, and neither is a `call` button (call-buttons.ts).
  */
 
 import { isNeedsYou } from './audience.js'
@@ -29,6 +29,7 @@ import { log } from '../../logging/index.js'
 import { mutateNotificationStore, REFRESHABLE_DETAIL_KEYS, type NotificationRecord } from './store.js'
 import { liveDismissals, type DismissedCondition } from './dismissed-conditions.js'
 import type { OwnCardMode } from './mirror.js'
+import { withoutCallButtons } from './call-buttons.js'
 
 export const MAX_CARDS_PER_CALL = 100
 const MAX_CARD_BYTES = 64 * 1024
@@ -71,6 +72,12 @@ export function parseCard(raw: unknown): Card | string {
   try { bytes = Buffer.byteLength(JSON.stringify(r), 'utf8') } catch { return 'not serializable' }
   if (bytes > MAX_CARD_BYTES) return 'too large'
   const record = Object.fromEntries(Object.entries(r).filter(([k]) => FIELDS.has(k))) as unknown as NotificationRecord
+  // A `call` button is a POST of this Mac's own API that only this Mac writes (call-buttons.ts): a card from the box never carries one.
+  if (record.actions !== undefined) {
+    const kept = withoutCallButtons(record.actions)
+    if (kept) record.actions = kept
+    else delete record.actions
+  }
   const fires = num(c.fires) ? Math.max(0, Math.min(1_000_000, Math.floor(c.fires))) : 0
   return { key: c.key, mode: c.mode as OwnCardMode, fires, record }
 }

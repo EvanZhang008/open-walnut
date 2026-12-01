@@ -212,11 +212,14 @@ export interface NotificationAction {
   to: string;
 }
 
-/** One entry of `actions`: a console link, a plugin op, or the owner's local dialog slot.
+/** One entry of `actions`: a console link, a plugin op, the owner's local dialog slot, or a call of Walnut's own API
+ *  (`call`: a POST of `args` to `path`, which Walnut itself wrote into the record: the person's own click on a Health
+ *  item, e.g. "I checked, start again" for the solo send ledger; a plugin never makes one).
  *  `expiresAt` (epoch ms): the button means something only until then; clients leave it out
  *  after (the notice reads as history). A record without one keeps its buttons. */
 export type NotificationButton = (
   | { kind: 'navigate'; label: string; to: string }
+  | { kind: 'call'; label: string; path: string; args?: Record<string, unknown> }
   | { kind: 'op'; label: string; pluginId: string; op: string; args?: Record<string, unknown> }
   | { kind: 'dialog'; label: string; pluginId: string; slot: string; args?: Record<string, unknown> }
 ) & { expiresAt?: number };
@@ -647,6 +650,13 @@ export async function listNotifications(): Promise<{ feed: NotificationRecord[];
 export async function findNotification(dedupKey: string): Promise<NotificationRecord | null> {
   const { notifications } = await readStore();
   const found = notifications.find(n => n.dedupKey === dedupKey);
+  return found ? { ...found } : null;
+}
+
+/** A record by its id, or by its dedupKey (a live entry's id is frontend-local: its key is the shared identity). */
+export async function findNotificationByIdOrKey(idOrKey: string): Promise<NotificationRecord | null> {
+  const { notifications } = await readStore();
+  const found = notifications.find(n => n.id === idOrKey) ?? notifications.find(n => n.dedupKey === idOrKey);
   return found ? { ...found } : null;
 }
 

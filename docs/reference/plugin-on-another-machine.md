@@ -29,6 +29,7 @@ each of its sends once, so a retry or a handover never sends twice. A Walnut wit
 counts them itself in a small file of its own data (`cache/solo-send-ledger.json`): nothing needs
 setting up. One that was begun and never saw its end (a restart in between) is never sent again, and
 Walnut Health says to check it by hand. With [the leader switch](leader-switch.md#setting-it-up) set
-up, its write permission counts them, and it takes over what that file holds.
+up, its write permission counts them, and it takes over what that file holds. A built-in plugin is placed on a machine only when
+that machine's Walnut stops it at the lease (an older Walnut there is refused: update it first).
 
 See also [Plugin development](plugin-development.md) for the sources Get more accepts.

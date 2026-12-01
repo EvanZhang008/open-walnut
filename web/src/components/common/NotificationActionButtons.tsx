@@ -63,7 +63,7 @@ export function NotificationActionButtons({
       // Close first, run after. This component unmounts with the toast, so the
       // outcome is reported through the provider, never through local state.
       onDone();
-      const result = await runOpAction(a);
+      const result = await runOpAction(a, undefined, n.dedupKey);
       if (result.ok) {
         log.info('notifications', 'notice action ran', { dedupKey: n.dedupKey, pluginId: a.pluginId, op: a.op });
         return;
@@ -81,7 +81,7 @@ export function NotificationActionButtons({
     }
     setBusy(index);
     setError(null);
-    const result = await runOpAction(a);
+    const result = await runOpAction(a, undefined, n.dedupKey);
     setBusy(null);
     if (result.ok) {
       log.info('notifications', 'notice action ran', { dedupKey: n.dedupKey, pluginId: a.pluginId, op: a.op });

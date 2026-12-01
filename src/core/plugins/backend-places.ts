@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost, readFormerLeaderHost, readFormerLeaderHosts } from './plugins-on-hosts.js'
-import { backendPlaceOf, type BackendPlace } from './backend-placement.js'
+import { backendPlaceOf, leaseHonouredOn, type BackendPlace } from './backend-placement.js'
 import { placePlugin, type PlacementHost } from './plugin-placement.js'
 import { withoutConfigKeys } from './credential-places.js'
 import { isSecretField, type PluginFieldSchema } from './plugin-config-schema.js'
@@ -27,6 +27,8 @@ export interface Placeability {
   placeableOwn?: (pluginId: string) => boolean
   /** A plugin the person installed is refused in `own` mode on a machine that keeps a handed-over home (every former leader). */
   ownRefusedOn?: (pluginId: string, host: string) => boolean
+  /** A built-in plugin on a solo leader is named in a machine's spec, and handed to it, only while that machine reports it stops such a plugin at its lease (backend-placement.ts leaseHonouredOn). The row of Runs on keeps showing the pick (whereBackendRuns does not ask this). */
+  leaseRefusedOn?: (pluginId: string, host: string) => boolean
 }
 
 export function backendExperimentOn(config: BackendPlacementConfig): boolean {
@@ -54,6 +56,7 @@ export function placesOf(config: BackendPlacementConfig, o: Placeability & { for
       placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}), automatic: o.automatic?.get(id) ?? null,
       ...(hosts ? { knownHost: (h: string) => Object.prototype.hasOwnProperty.call(hosts, h) } : {}),
       ...(o.ownRefusedOn ? { ownRefused: (h: string) => o.ownRefusedOn!(id, h) } : {}),
+      ...(o.leaseRefusedOn ? { leaseRefused: (h: string) => o.leaseRefusedOn!(id, h) } : {}),
     })
     if (place.host) out.set(id, place)
   }
@@ -174,14 +177,21 @@ export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & {
 }
 
 /** The placeability the loader answers for every plugin: on the machine that led before, and on any other. */
-export async function loaderPlaceability(): Promise<Placeability & { strict: (pluginId: string) => boolean }> {
-  const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }, keepers] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js'), readFormerLeaderHosts()])
+export async function loaderPlaceability(): Promise<Placeability & { strict: (pluginId: string) => boolean; leaseNeeded: (pluginId: string) => boolean }> {
+  const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }, keepers, hostServer] = await Promise.all([
+    import('../integration-registry.js'), import('../integration-loader.js'), readFormerLeaderHosts(), import('../host-server/index.js'),
+  ])
+  // A built-in plugin whose handover is strict only because the leader counts with the solo ledger: its machine must stop it at its lease.
+  const leaseNeeded = (id: string) => pluginBackendHandoverStrict(registry, id) && !pluginBackendHandoverStrict(registry, id, false)
   return {
     // An installed plugin only (its sends nothing counts): the solo ledger's strictness does not move a built-in plugin's sign-in.
     ownRefusedOn: (id, host) => keepers.includes(host) && pluginBackendHandoverStrict(registry, id, false),
+    // Read at each question, never kept: a machine downgraded after it was placed on, or one that has not reported, is not placed on.
+    leaseRefusedOn: (id, host) => leaseNeeded(id) && leaseHonouredOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host)) !== true,
     placeable: (id) => pluginBackendPlaceable(registry, id, 'home'),
     placeableOwn: (id) => pluginBackendPlaceable(registry, id, 'own'),
     strict: (id) => pluginBackendHandoverStrict(registry, id),
+    leaseNeeded,
   }
 }
 

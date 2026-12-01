@@ -113,6 +113,12 @@ describe('classifyHomePath', () => {
     expect(id('usage.sqlite.backup-2026-11-20-before-host-dedupe.gz')).toBe('usage-db')
   })
 
+  it('classes the solo send ledger and its copies as one store: the file, its last good copy, a damaged one kept aside, and the adopted one', () => {
+    for (const f of ['solo-send-ledger.json', 'solo-send-ledger.json.bak', 'solo-send-ledger.json.corrupt-1796100000000', 'solo-send-ledger.json.adopted-1796100000000', 'solo-send-ledger.json.bak.adopted-1796100000000']) {
+      expect([f, id(`cache/${f}`)]).toEqual([f, 'cache.solo-send-ledger'])
+    }
+  })
+
   it('names only the two dead stores at the top level, so a user\'s x.db stays leader data', () => {
     expect(cls('sessions.db')).toBe('rebuildable')
     expect(cls('tasks.db')).toBe('rebuildable')

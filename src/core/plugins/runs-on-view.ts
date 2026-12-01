@@ -72,6 +72,10 @@ export interface RunsOnInput {
   tooOld?: boolean
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
   codeMissing?: readonly string[]
+  /** Machines whose replica reports and does not stop a built-in plugin at its lease (an older build): a leader with no leader switch places none there. */
+  leaseMissing?: readonly string[]
+  /** Machines that have no report standing now (offline, just started): a built-in plugin is not placed there until one says it stops it at its lease, and runs here meanwhile. */
+  leaseUnreported?: readonly string[]
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
   fellBack?: { host: string; why: string; kind?: 'code' | 'load' | 'silent'; detail?: string }
   /** Where its handover waits while it is blocked: stopping on this machine first, or for machines to confirm their stop (a machine that has gone silent: `silent`). */
@@ -245,11 +249,13 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const ownReason = (key: string): string | null => (key !== input.formerLeader && !(input.strict && input.homeKeepers?.includes(key)) && input.ownRefusal ? input.ownRefusal.replace(/\.$/, '') : null)
   const refusedWords = (key: string): string => { const why = ownReason(key); return why ? `${name} cannot run there: ${why}` : `${name} runs only where Walnut runs in this version` }
   const codeGone = (key: string) => placesBackend && !!input.codeMissing?.includes(key)
+  const leaseGone = (key: string) => placesBackend && !!input.leaseMissing?.includes(key)
+  const leaseWaiting = (key: string) => placesBackend && !!input.leaseUnreported?.includes(key)
   const gate = placesBackend ? input.sendGate ?? null : null
   const gateWords = gate ? sendGateWords(gate, name) : null
   // Pinned and running there: not a new choice, so not refused.
   const gateRefuses = (key: string) => !!gate && !(key === chosen && key === input.placedOn)
-  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key) && !gateRefuses(key))
+  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key) && !leaseGone(key) && !gateRefuses(key))
 
   // The hold outlives the experiment (backend-record.ts): a plugin it holds runs only there.
   const held = input.heldBy
@@ -285,10 +291,14 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
           : codeGone(chosen) ? `but its code is not on ${labelOf(chosen)}`
+          : leaseGone(chosen) ? `but Walnut on ${labelOf(chosen)} is too old to hand it over safely: update Walnut there`
+          : leaseWaiting(chosen) ? `but Walnut on ${labelOf(chosen)} has not reported yet, so ${name} keeps running here until it does`
             : gate && gateRefuses(chosen) ? `but Walnut cannot send from there now. ${gateWords!.words}`
             : placesBackend && refusalFor(chosen) ? `but ${refusedWords(chosen).replace(/^./, (c) => c.toLowerCase())}`
             : `but ${name} cannot run there`
-      help = gate && gateRefuses(chosen) && !codeGone(chosen) && fits(h) ? `Set to run on ${labelOf(chosen)}, ${why}` : `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
+      help = gate && gateRefuses(chosen) && !codeGone(chosen) && !leaseGone(chosen) && fits(h) ? `Set to run on ${labelOf(chosen)}, ${why}`
+        : leaseWaiting(chosen) && !leaseGone(chosen) && !codeGone(chosen) && fits(h) ? `Set to run on ${labelOf(chosen)}, ${clause(why)}.`
+          : `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
     }
   } else if (works) {
@@ -445,6 +455,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
+    else if (leaseGone(h.key)) detail = `${os ? `${os}: ` : ''}Update Walnut on ${h.label} first: this version cannot hand a plugin over safely`
     else if (gateRefuses(h.key)) detail = `${os ? `${os}: ` : ''}${sendGateMenuWords(gate!)}`
     else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${refusedWords(h.key)}`
     else {

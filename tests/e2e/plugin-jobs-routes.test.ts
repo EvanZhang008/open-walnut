@@ -295,6 +295,35 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Review round 2, S2: on a leader with no leader switch a built-in plugin hands over strictly, which needs the machine's Walnut to stop it at its
+  // lease: a replica that reports and does not say so (an older build) is refused with that and the row greys it; one that did not report is accepted.
+  it('a built-in plugin is not placed on a machine whose Walnut does not stop it at its lease, in words that say to update it', async () => {
+    const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+    const hostServer = await import('../../src/core/host-server/index.js')
+    const view = (server: Record<string, unknown>) => [{ hostKey: 'devbox', phase: 'running', program: 'replica', server }] as unknown as ReturnType<typeof hostServer.peekHostServerViews>
+    const peek = vi.spyOn(hostServer, 'peekHostServerViews')
+    try {
+      peek.mockReturnValue(view({ pluginBackends: {} }))
+      const refused = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(refused.status).toBe(400)
+      expect(refused.data.error).toBe('Mail cannot run on Dev box. Walnut on Dev box is too old to hand a plugin over without running it on two machines at once: update Walnut there first. Nothing was copied, and nothing was stopped.')
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on')
+      // The row greys that machine with the same truth.
+      const row = await api('GET', '/api/plugin-runtime/mail/runs-on')
+      expect(row.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining('Update Walnut on Dev box first') });
+      // A build that says it stops leased built-ins is accepted; a machine that did not report is not known to lack it.
+      peek.mockReturnValue(view({ pluginBackends: {}, pluginBackendsLeasesBuiltins: true }))
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+      await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })
+      peek.mockReturnValue([])
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+    } finally {
+      peek.mockRestore()
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
+    }
+  });
+
   // Review (11-30, finding 9): a group moves back whole, so a plugin of the group whose sign-in changed on the other machine holds the move.
   it('moving a group back is refused when any plugin of the group wrote its sign-in on that machine', async () => {
     const hosts = 'hosts:\n  oldmac:\n    hostname: oldmac.example.test\n'

@@ -40,7 +40,7 @@ const SQLITE_SIBLINGS = ['-wal', '-shm', '-journal']
  * The one definition of a copy's name: the standby scan and the copy compaction
  * (src/core/data-copy-compact.ts, whose `.gz` keeps the suffix in front) read it too.
  */
-export const COPY_SUFFIX = /\.(bak|backup|tmp|conflicted|corrupt|unreadable|migrated)([.-][^/]*)?$/
+export const COPY_SUFFIX = /\.(bak|backup|tmp|conflicted|corrupt|unreadable|migrated|adopted)([.-][^/]*)?$/
 
 /** The file a copy beside it copies (`config.yaml.bak` -> `config.yaml`), or `rel` itself. */
 export function originalOfCopy(rel: string): string {

@@ -96,7 +96,7 @@ export interface PermitRuntime {
    * PermitNotHeld when it may not go out: no permission, an id an earlier holder registered
    * (outcome unknown: never sent again), one the data or the witnesses know as sent.
    */
-  beginSend(kind: OutwardDoorKind, opId: string): Promise<void>
+  beginSend(kind: OutwardDoorKind, opId: string, meta?: { pluginId?: string; host?: string }): Promise<void>
   /** After the send: 'sent', 'not-sent' (surely never left), or 'unknown' (left as it is, listed). */
   reportSend(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void
   /**
@@ -105,8 +105,8 @@ export interface PermitRuntime {
    * for an op in any other state: never an outcome over one the witnesses or this process know.
    */
   settleUnknownOp(opId: string, sent: boolean): boolean
-  /** The person checked a solo send ledger this runtime could not read back (local-sends.ts): counted begins pass again. False when it was not blocked. */
-  resetSoloLedger(by: string): Promise<boolean>
+  /** The person checked a solo send ledger this runtime could not read back (local-sends.ts): counted begins pass again ('kept': what the file held stands, 'cleared': it was damaged to the end). 'none' when it was not blocked. */
+  resetSoloLedger(by: string): Promise<'kept' | 'cleared' | 'none'>
   /**
    * Where one op stands now, read only: its outcome in the data first, then what the witnesses and this process know
    * ('free' never registered, 'pending', 'registered' not begun, 'sending' begun with no report, 'sent', 'not-sent',
@@ -514,7 +514,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     return run
   }
 
-  const beginSend = (kind: OutwardDoorKind, opId: string) => serial(async (): Promise<void> => {
+  const beginSend = (kind: OutwardDoorKind, opId: string, meta?: { pluginId?: string; host?: string }) => serial(async (): Promise<void> => {
     /**
      * `opState`: the op is known already, never sent again (doors.ts knownOpState):
      * 'unknown' (an earlier holder registered it and never reported), 'sent', 'not-sent', or
@@ -531,7 +531,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     try { h.client.assertMayAct(opId) } catch (err) { refuse((err as Error).message) }
     // Ops of the solo ledger not yet in the record go in first (a step that waits for no one), then the ledger's word on this one.
     await solo!.step()
-    const soloSays = solo!.refusal(opId)
+    const soloSays = solo!.refusal(opId, { counted: !!meta?.host })
     if (soloSays) refuse(soloSays.why, soloSays.state)
     const known = readOpOutcomes(home).get(opId)
     if (known) refuse(`op ${opId} is ${known.state} already (the data says so): never sent again`, known.state)
@@ -560,6 +560,12 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
 
 
+  const settleUnknownOp = (opId: string, sent: boolean): boolean => {
+    if (h.client.opStatus(opId) !== 'unknown') return false
+    h.client.reportOutcome(opId, sent)
+    return true
+  }
+
   // What a leader with no switch counted before this one was set up (local-sends.ts) is read before the checker and the sender are
   // registered, so no door passes while the book lacks it; it goes into the witnesses' record once this runtime leads (solo-adopt.ts).
   // A ledger that cannot be read back refuses every counted begin until the person checks.
@@ -568,6 +574,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     leading: () => state === 'leading' && h.client.mayAct(),
     serial,
     listUnknown: (e) => { if (!reportedUnknown.has(e.id)) reportedUnknown.set(e.id, { ...e, by: me, nonce: '' }) },
+    settleUnknown: (opId, sent) => settleUnknownOp(opId, sent),
   })
   await solo.load()
   learn()
@@ -874,12 +881,8 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       const st = h.client.opStatus(opId)
       return st === 'sending' && reportedUnknown.has(opId) ? 'unknown' : st
     },
-    resetSoloLedger: async (by) => (await solo?.reset(by)) ?? false,
-    settleUnknownOp: (opId, sent) => {
-      if (h.client.opStatus(opId) !== 'unknown') return false
-      h.client.reportOutcome(opId, sent)
-      return true
-    },
+    resetSoloLedger: async (by) => (await solo?.reset(by)) ?? 'none',
+    settleUnknownOp,
     mayAct: () => h.client.mayAct(),
     holderOnlyRefusals: () => h.client.holderOnlyRefusals(),
     status: () => ({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),

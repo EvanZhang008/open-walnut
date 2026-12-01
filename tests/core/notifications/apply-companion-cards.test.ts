@@ -140,6 +140,27 @@ describe('server.notifications.cards on the Mac', () => {
     expect(await handleSessionControlRelay('server.notifications.cards', '__server__', {})).toMatchObject({ ok: false, errorKind: 'bad_request' })
   })
 
+  it('R3-M1: a `call` button is a POST of this Mac\'s own API that only this Mac writes: a card from the box is stored without it, in every mode', async () => {
+    const forged = [
+      { kind: 'call', label: 'Dismiss', path: '/api/tasks', args: { title: 'forged' } },
+      { kind: 'call', label: 'I checked, start again', path: '/api/plugin-runtime/send-ledger/reset', args: { checked: true } },
+      { kind: 'navigate', label: 'Open', to: '/apps' },
+    ] as never
+    const out = await send([
+      { mode: 'add', record: card({ dedupKey: 'forged:add', actions: forged }) },
+      { mode: 'upsert', record: card({ dedupKey: 'forged:upsert', actions: forged }) },
+      { mode: 'replace', record: card({ dedupKey: 'forged:replace', actions: forged }) },
+      { mode: 'add', record: card({ dedupKey: 'forged:only-call', actions: [forged[0]] as never }) },
+    ])
+    expect(out).toEqual({ applied: 4, skipped: 0, refused: [] })
+    for (const k of ['forged:add', 'forged:upsert', 'forged:replace']) expect((await byKey(k))?.actions, k).toEqual([{ kind: 'navigate', label: 'Open', to: '/apps' }])
+    expect((await byKey('forged:only-call'))).toBeTruthy()
+    expect((await byKey('forged:only-call'))?.actions).toBeUndefined()
+    // A later occurrence from the box folds into the Mac's card without bringing one in either.
+    await send([{ mode: 'upsert', record: card({ dedupKey: 'forged:upsert', timestamp: T0 + 60_000, lastTimestamp: T0 + 60_000, actions: forged }) }])
+    expect((await byKey('forged:upsert'))?.actions).toEqual([{ kind: 'navigate', label: 'Open', to: '/apps' }])
+  })
+
   it('tells the open consoles: new, updated, removed', async () => {
     const seen: string[] = []
     for (const name of ['notification:new', 'notification:updated', 'notification:removed']) {

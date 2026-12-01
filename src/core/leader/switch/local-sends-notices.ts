@@ -3,11 +3,13 @@
  * machine, and where to check, never an op id. Each is dismissed the way every Health item is.
  */
 import { parsePluginSendOpId } from '../../../lib/plugin-backend-names.js'
+import type { NotificationCallPath } from '../../../lib/notification-call-paths.js'
 import type { SoloOp } from './local-sends-file.js'
 
 const SOURCE = 'solo-send-ledger'
 const CATEGORY = 'Outward sends'
 export const BLOCKED_KEY = 'solo-send-ledger-blocked'
+export const UNREADABLE_KEY = 'solo-send-ledger-unreadable'
 
 /** The plugin a send belongs to: the one that began it, else the one its op id names. */
 export function pluginOfOp(op: Pick<SoloOp, 'id' | 'plugin'>): string {
@@ -66,14 +68,18 @@ export async function tellLedgerRecovered(o: { count: number; fromBackup: boolea
   }, SOURCE, { once: true })
 }
 
+/** The one call of the button on the blocked item: the person's own click (the route needs it to be the person: plugin-jobs-routes.ts); it is on NOTIFICATION_CALL_PATHS, the only paths a `call` button may run. */
+export const RESET_PATH: NotificationCallPath = '/api/plugin-runtime/send-ledger/reset'
+
 /** The ledger's file could not be read at all: no send from another machine is counted until the person says they checked. */
 export async function tellLedgerBlocked(why: string): Promise<void> {
   const { raiseHealthItem } = await import('../../notifications/health-items.js')
   await raiseHealthItem({
     kind: 'operation-error', severity: 'error', category: CATEGORY,
     title: 'Plugins on other machines cannot send until you check one thing',
-    body: `Walnut's record of what its plugins sent from other machines is damaged (${why}) and nothing could be read back from it, so it cannot tell a send it already made from a new one: it refuses every send from another machine rather than risk sending twice. Check the Sent folder of your mail accounts and the outside services your plugins write to, then tell Walnut you checked (POST /api/plugin-runtime/send-ledger/reset with {"checked": true}) to start the record again.`,
+    body: `Walnut's record of what its plugins sent from other machines is damaged (${why}) and nothing could be read back from it, so it cannot tell a send it already made from a new one: it refuses every send from another machine rather than risk sending twice. Check the Sent folder of your mail accounts and the outside services your plugins write to, then press "I checked, start again" to start the record again.`,
     dedupKey: BLOCKED_KEY, recoveryKey: BLOCKED_KEY,
+    actions: [{ kind: 'call', label: 'I checked, start again', path: RESET_PATH, args: { checked: true } }],
   }, SOURCE)
 }
 
@@ -81,4 +87,26 @@ export async function tellLedgerBlocked(why: string): Promise<void> {
 export async function tellLedgerReset(): Promise<void> {
   const { recoverHealthItems } = await import('../../notifications/health-items.js')
   await recoverHealthItems([BLOCKED_KEY], SOURCE)
+}
+
+let unreadableRaised = false
+
+/** The ledger's file could not be read just now (not damage): a notice with no button, gone once it reads again. */
+export async function tellLedgerUnreadable(why: string): Promise<void> {
+  const { raiseHealthItem } = await import('../../notifications/health-items.js')
+  unreadableRaised = true
+  await raiseHealthItem({
+    kind: 'operation-error', severity: 'warning', category: CATEGORY,
+    title: 'Plugins on other machines cannot send for now',
+    body: `Walnut could not read its record of what its plugins sent from other machines just now (${why}), so it refuses their sends until it can. It reads the record again at the next send; nothing needs doing unless this stays.`,
+    dedupKey: UNREADABLE_KEY, recoveryKey: UNREADABLE_KEY,
+  }, SOURCE)
+}
+
+/** The ledger's file read again: the notice of a read that failed ends. */
+export async function tellLedgerReadable(): Promise<void> {
+  if (!unreadableRaised) return
+  unreadableRaised = false
+  const { recoverHealthItems } = await import('../../notifications/health-items.js')
+  await recoverHealthItems([UNREADABLE_KEY], SOURCE)
 }

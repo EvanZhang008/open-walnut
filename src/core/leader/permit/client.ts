@@ -200,6 +200,11 @@ export class PermitClient {
     this.ops.askOutcome(opId, sent)
   }
 
+  /** Whether op registrations or outcomes are waiting for a record of ours to reach the witnesses (the next renew carries them). */
+  opsWaiting(): boolean {
+    return this.ops.changes() !== undefined
+  }
+
   opStatus(opId: string): OpStatus {
     return this.ops.status(opId)
   }

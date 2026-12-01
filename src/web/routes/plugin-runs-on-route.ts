@@ -89,6 +89,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
     ...(strict ? { strict: true, ...(installed ? { homeKeepers: keepers } : {}) } : {}),
     ...(installed ? await codeGapOf(pluginId, hostServer) : {}),
+    ...(strict && !installed ? await leaseGapOf(hostServer, config.plugin_jobs?.[pluginId]?.run_on) : {}),
     ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
     ...(placedOn && pluginBackendTryingOn(pluginId) === placedOn ? { tryingAgain: true } : {}),
     ...await mailCalendarApartInput(pluginId, former),
@@ -133,6 +134,27 @@ async function codeGapOf(pluginId: string, hostServer: typeof import('../../core
   const fell = pluginBackendFellBack(pluginId)
   const stage = pluginBackendHandoverStage(pluginId)
   return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}), ...(stage ? { handover: stage } : {}) }
+}
+
+/** For a built-in plugin on a leader with no leader switch: the machines whose Walnut does not stop it at its lease (a build older than this rule). */
+async function leaseGapOf(hostServer: typeof import('../../core/host-server/index.js'), chosen: unknown): Promise<Pick<RunsOnInput, 'leaseMissing' | 'leaseUnreported'>> {
+  const { leaseHonouredOn } = await import('../../core/plugins/backend-placement.js')
+  const views = hostServer.peekHostServerViews()
+  const missing = views.filter((v) => leaseHonouredOn(v) === false).map((v) => v.hostKey)
+  // The machine picked and not reported: nothing is placed there yet (the leader keeps the plugin), and the row says so.
+  const pick = typeof chosen === 'string' && chosen.trim() && chosen.trim() !== '__local__' ? chosen.trim() : null
+  const unreported = pick && leaseHonouredOn(views.find((v) => v.hostKey === pick)) === null ? [pick] : []
+  return { ...(missing.length ? { leaseMissing: missing } : {}), ...(unreported.length ? { leaseUnreported: unreported } : {}) }
+}
+
+/** Whether a built-in plugin's strict handover (a leader with no leader switch) cannot be kept on `host`: its Walnut reports and does not stop leased built-ins (never a guess). */
+export async function leaseMissingOn(pluginId: string, host: string): Promise<boolean> {
+  const [loader, { registry }, { leaseHonouredOn }, hostServer] = await Promise.all([
+    import('../../core/integration-loader.js'), import('../../core/integration-registry.js'),
+    import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
+  ])
+  if (!loader.pluginBackendHandoverStrict(registry, pluginId) || loader.pluginBackendHandoverStrict(registry, pluginId, false)) return false
+  return leaseHonouredOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host)) === false
 }
 
 /** Whether `host`'s replica said it does not hold installed plugin `pluginId`'s code (never a guess). */

@@ -62,6 +62,13 @@ describe('the replica report and plugin backends', () => {
     expect('pluginBackends' in front(() => null).status()).toBe(false)
   })
 
+  // A leader with no leader switch places a built-in plugin only on a machine that says its Walnut stops it at the lease (an older build does not).
+  it('says that it stops a leased built-in plugin at its lease whenever it runs plugin backends, and says nothing of it otherwise', () => {
+    expect(front().status().pluginBackendsLeasesBuiltins).toBeUndefined()
+    expect(front(() => null).status().pluginBackendsLeasesBuiltins).toBe(true)
+    expect(front(() => ({ jira: { state: 'live' } })).status().pluginBackendsLeasesBuiltins).toBe(true)
+  })
+
   it('says per named plugin whether it runs here', () => {
     const report = { jira: { state: 'live' }, calendar: { state: 'not-loaded', why: 'no settings for it in the handed-over home' } }
     expect(front(() => report).status().pluginBackends).toEqual(report)

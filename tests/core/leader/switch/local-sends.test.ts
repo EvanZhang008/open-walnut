@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SoloSendLedger, soloLedgerFile, type SoloOp } from '../../../../src/core/leader/switch/local-sends.js'
-import { scrapeOpIds } from '../../../../src/core/leader/switch/local-sends-file.js'
+import { loadSoloLedger, retireSoloLedger, scrapeOpIds } from '../../../../src/core/leader/switch/local-sends-file.js'
 import { isPermitRefusal, knownOpState } from '../../../../src/core/leader/switch/doors.js'
 
 let home = ''
@@ -163,8 +163,9 @@ describe('the file', () => {
     await l.settled()
     expect(fs.readdirSync(cache()).sort()).toEqual(['solo-send-ledger.json', 'solo-send-ledger.json.bak'])
     expect(fs.statSync(soloLedgerFile(home)).mode & 0o777).toBe(0o600)
-    // The copy is the file as it was before the last write.
-    expect(JSON.parse(fs.readFileSync(`${soloLedgerFile(home)}.bak`, 'utf8')).ops[0].state).toBe('sending')
+    // The copy is written right after the file with the same content: at any moment one of the two is whole and current.
+    expect(fs.readFileSync(`${soloLedgerFile(home)}.bak`, 'utf8')).toBe(fs.readFileSync(soloLedgerFile(home), 'utf8'))
+    expect(JSON.parse(fs.readFileSync(`${soloLedgerFile(home)}.bak`, 'utf8')).ops[0].state).toBe('sent')
   })
 
   it('a begin whose file cannot be written is refused, nothing was sent, and the id may be begun again', async () => {
@@ -189,6 +190,28 @@ describe('the file', () => {
   })
 })
 
+describe('setting the ledger aside after the takeover', () => {
+  it('R3-S4: the copy is renamed before the file, so a rename that fails leaves a plain ledger and never a copy alone that reads as damage', async () => {
+    const l = await open()
+    await l.beginSend('plugin-fetch', OP)
+    l.reportSend(OP, 'sent')
+    await l.settled()
+    const main = soloLedgerFile(home)
+    // The copy cannot be renamed (its target name is a directory): nothing else is moved either.
+    fs.mkdirSync(`${main}.bak.adopted-7/inner`, { recursive: true })
+    await retireSoloLedger(home, 7)
+    expect(fs.existsSync(main)).toBe(true)
+    expect(await loadSoloLedger(home, new Date().toISOString(), { readOnly: true })).toMatchObject({ kind: 'ok' })
+    // With nothing in the way, both go, copy first, and no start finds a copy alone.
+    fs.rmSync(`${main}.bak.adopted-7`, { recursive: true })
+    await retireSoloLedger(home, 8)
+    expect(fs.existsSync(main)).toBe(false)
+    expect(fs.existsSync(`${main}.bak`)).toBe(false)
+    expect(fs.existsSync(`${main}.adopted-8`)).toBe(true)
+    expect(fs.existsSync(`${main}.bak.adopted-8`)).toBe(true)
+  })
+})
+
 describe('a file that cannot be read never frees an op', () => {
   const seed = async (...states: Array<[string, 'sent' | 'sending']>) => {
     const l = await SoloSendLedger.open(home, { onUnknown: () => {} })
@@ -196,15 +219,44 @@ describe('a file that cannot be read never frees an op', () => {
     await l.settled()
   }
 
-  it('a damaged file is moved aside and read back from the last good copy, exactly as it was', async () => {
+  it('a damaged file is copied aside and read back from the last good copy, which is as new as the file was (the begin in flight is not lost)', async () => {
     await seed([OP, 'sent'], [OP2, 'sending'])
-    // The copy beside the file holds what it held before OP2 began: OP, sent. The file itself is garbage with no id in it.
+    // The copy beside the file holds what the file held: OP sent, OP2 begun. The file itself is garbage with no id in it.
     fs.writeFileSync(soloLedgerFile(home), 'garbage')
     const l = await open()
     expect(l.blocked()).toBeNull()
     expect(asides()).toHaveLength(1)
     expect(l.sendStatus(OP)).toBe('sent')
-    expect(onDisk().ops.map((o) => `${o.id}=${o.state}`)).toEqual([`${OP}=sent`])
+    // The begin of the send in flight was the newest change: it reads unknown (the process that began it is gone), never free.
+    expect(l.sendStatus(OP2)).toBe('unknown')
+    expect(onDisk().ops.map((o) => `${o.id}=${o.state}`).sort()).toEqual([`${OP}=sent`, `${OP2}=unknown`].sort())
+  })
+
+  it('P4: with the file damaged and no id in it, the newest begin is still known (the copy is written after the file, with the same content)', async () => {
+    await seed([OP, 'sent'], [OP2, 'sending'])
+    fs.writeFileSync(soloLedgerFile(home), '\u0000\u0000')
+    const l = await open()
+    expect(l.blocked()).toBeNull()
+    expect(l.sendStatus(OP)).toBe('sent')
+    expect(l.sendStatus(OP2)).not.toBe('free')
+  })
+
+  it('P3: after the very first write there is already a copy, so a file damaged then is read back from it, and a block never goes away by a restart', async () => {
+    await seed([OP, 'sending'])
+    expect(fs.existsSync(`${soloLedgerFile(home)}.bak`)).toBe(true)
+    fs.writeFileSync(soloLedgerFile(home), '\u0000\u0000\u0000')
+    expect((await open()).sendStatus(OP)).not.toBe('free')
+    // No copy and no id: blocked, the damaged file stays where it is, so every start reads it as damaged again until the person checks.
+    fs.rmSync(`${soloLedgerFile(home)}.bak`)
+    for (const a of asides()) fs.rmSync(path.join(cache(), a))
+    fs.writeFileSync(soloLedgerFile(home), '\u0000\u0000\u0000')
+    const first = await open()
+    expect(first.blocked()).not.toBeNull()
+    expect(fs.readFileSync(soloLedgerFile(home))).toEqual(Buffer.from([0, 0, 0]))
+    const second = await open()
+    expect(second.blocked()).not.toBeNull()
+    expect(second.blockedBy()).toBe('damaged')
+    expect(asides()).toHaveLength(1)
   })
 
   it('ids only the damaged text names are unknown on top of the copy', async () => {
@@ -234,7 +286,8 @@ describe('a file that cannot be read never frees an op', () => {
     expect(isPermitRefusal(err)).toBe(true)
     expect(knownOpState(err)).toBeNull()
     expect((err as Error).message).toMatch(/Walnut Health/)
-    expect(fs.existsSync(soloLedgerFile(home))).toBe(false)
+    // The damaged file stays where it is (a copy is kept beside it): the next start reads it as damaged again.
+    expect(fs.existsSync(soloLedgerFile(home))).toBe(true)
     expect(asides()).toHaveLength(1)
   })
 
@@ -244,10 +297,35 @@ describe('a file that cannot be read never frees an op', () => {
     const l = await open()
     expect(l.blocked()).not.toBeNull()
     expect(await l.beginSend('plugin-fetch', OP).catch(() => 'refused')).toBe('refused')
-    await l.reset('human')
+    expect(await l.reset('human')).toBe('cleared')
     expect(l.blocked()).toBeNull()
     await l.beginSend('plugin-fetch', OP)
     expect(onDisk().resets).toEqual([expect.objectContaining({ by: 'human' })])
+  })
+
+  it('P2: a good file that could not be read for a moment is read again at the reset: what it held stays, only the block goes', async () => {
+    await seed([OP, 'sent'], [OP2, 'sending'])
+    // Its place is a folder for a moment (a read error, not damage): blocked, nothing moved.
+    fs.renameSync(soloLedgerFile(home), `${soloLedgerFile(home)}.held`)
+    fs.renameSync(`${soloLedgerFile(home)}.bak`, `${soloLedgerFile(home)}.bak.held`)
+    fs.mkdirSync(soloLedgerFile(home))
+    const l = await open()
+    expect(l.blockedBy()).toBe('error')
+    expect(await l.beginSend('plugin-fetch', OP).catch((e: unknown) => e)).toMatchObject({ message: expect.stringMatching(/could not be read just now/) })
+    // Still unreadable: the reset changes nothing.
+    await expect(l.reset('human')).rejects.toThrow(/cannot be read just now/)
+    expect(l.blocked()).not.toBeNull()
+    // Readable again: the reset keeps every op the file held (the one begun when the process died reads unknown), and clears only the block.
+    fs.rmdirSync(soloLedgerFile(home))
+    fs.renameSync(`${soloLedgerFile(home)}.held`, soloLedgerFile(home))
+    fs.renameSync(`${soloLedgerFile(home)}.bak.held`, `${soloLedgerFile(home)}.bak`)
+    expect(await l.reset('human')).toBe('kept')
+    expect(l.blocked()).toBeNull()
+    expect(l.sendStatus(OP)).toBe('sent')
+    expect(l.sendStatus(OP2)).toBe('unknown')
+    const again = await open()
+    expect(again.sendStatus(OP)).toBe('sent')
+    expect(again.sendStatus(OP2)).toBe('unknown')
   })
 
   it('a good ledger is never wiped by a reset', async () => {
@@ -255,10 +333,11 @@ describe('a file that cannot be read never frees an op', () => {
     await expect(l.reset('human')).rejects.toThrow(/not blocked/)
   })
 
-  it('a file that cannot be read for another reason (not damage) blocks and is not moved', async () => {
+  it('a file that cannot be read for another reason (not damage) blocks as a passing error and is not moved or copied', async () => {
     fs.mkdirSync(soloLedgerFile(home), { recursive: true })
     const l = await open()
     expect(l.blocked()).toMatch(/cannot be read/)
+    expect(l.blockedBy()).toBe('error')
     expect(asides()).toEqual([])
   })
 
@@ -272,15 +351,5 @@ describe('a file that cannot be read never frees an op', () => {
 
   it('the ids a torn text names are found in both the ledger\'s shape and as bare tokens', () => {
     expect(scrapeOpIds(`{"ops":[{"id":"a:b\\"c"},{"id":"${OP}"}] junk plugin-backend:zed:1 and mail:d1:2,`).sort()).toEqual(['a:b"c', OP, 'plugin-backend:zed:1', 'mail:d1:2'].sort())
-  })
-
-  it('a damaged file never becomes the last good copy', async () => {
-    await seed([OP, 'sent'])
-    const good = fs.readFileSync(`${soloLedgerFile(home)}.bak`, 'utf8')
-    fs.writeFileSync(soloLedgerFile(home), 'garbage')
-    const l = await open()
-    expect(l.blocked()).toBeNull()
-    expect(l.sendStatus(OP)).not.toBe('free')
-    expect(fs.readFileSync(`${soloLedgerFile(home)}.bak`, 'utf8')).toBe(good)
   })
 })

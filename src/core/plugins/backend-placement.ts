@@ -252,15 +252,21 @@ export function backendPlaceOf(pluginId: string, o: {
   knownHost?: (host: string) => boolean
   /** Whether `host` may not run it in `own` mode: a plugin the person installed on a machine that keeps a handed-over home (any former leader). */
   ownRefused?: (host: string) => boolean
+  /**
+   * Whether `host` may not run it for want of a lease: a built-in plugin on a leader that counts with the solo ledger runs only on a machine
+   * whose Walnut reports it stops such a plugin at its lease (leaseHonouredOn), so with no report it waits (the leader keeps it).
+   */
+  leaseRefused?: (host: string) => boolean
 }): BackendPlace {
   const former = o.formerLeader && !isLeaderHost(o.formerLeader) ? o.formerLeader : null
   if (!o.experimentOn || pluginId === 'local' || o.enabled === false) return NOT_PLACED
   const on = typeof o.runOn === 'string' ? o.runOn.trim() : ''
   if (on && on !== LEADER_HOST) {
+    if (o.leaseRefused?.(on)) return NOT_PLACED
     if (former && on === former) return o.placeable ? { host: former, automatic: false, mode: 'home' } : NOT_PLACED
     return (o.placeableOwn ?? o.placeable) && (!o.knownHost || o.knownHost(on)) && !o.ownRefused?.(on) ? { host: on, automatic: false, mode: 'own' } : NOT_PLACED
   }
-  return o.placeable && former && o.automatic === former ? { host: former, automatic: true, mode: 'home' } : NOT_PLACED
+  return o.placeable && former && o.automatic === former && !o.leaseRefused?.(former) ? { host: former, automatic: true, mode: 'home' } : NOT_PLACED
 }
 
 /** The plugins `hostKey` runs in `mode` (backendPlaceOf for each): sorted ids. */
@@ -275,6 +281,7 @@ function placedIdsOn(hostKey: string, mode: 'home' | 'own', o: {
   automatic?: ReadonlyMap<string, string>
   knownHost?: (host: string) => boolean
   ownRefusedOn?: (pluginId: string, host: string) => boolean
+  leaseRefusedOn?: (pluginId: string, host: string) => boolean
 }): string[] {
   if (!o.experimentOn || isLeaderHost(hostKey)) return []
   const ids: string[] = []
@@ -284,6 +291,7 @@ function placedIdsOn(hostKey: string, mode: 'home' | 'own', o: {
       placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}),
       automatic: o.automatic?.get(id) ?? null, ...(o.knownHost ? { knownHost: o.knownHost } : {}),
       ...(o.ownRefusedOn ? { ownRefused: (h: string) => o.ownRefusedOn!(id, h) } : {}),
+      ...(o.leaseRefusedOn ? { leaseRefused: (h: string) => o.leaseRefusedOn!(id, h) } : {}),
     })
     if (place.host === hostKey && place.mode === mode) ids.push(id)
   }
@@ -307,7 +315,7 @@ export function backendsOwnPlacedOn(hostKey: string, o: Parameters<typeof placed
 export interface BackendHostView {
   phase: string
   program?: string
-  server?: { pluginBackends?: unknown; installedPlugins?: unknown } | null
+  server?: { pluginBackends?: unknown; installedPlugins?: unknown; pluginBackendsLeasesBuiltins?: unknown } | null
   /** When its replica last reported (ms since the epoch). */
   lastReportAt?: number
 }
@@ -346,6 +354,21 @@ export function codeHeldOn(view: BackendHostView | undefined, pluginId: string, 
   if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return null
   const held = view.server?.installedPlugins
   return Array.isArray(held) ? held.includes(pluginId) : null
+}
+
+/**
+ * Whether the machine `view` is of stops a built-in plugin at its lease, as a leader with no leader switch needs for the strict
+ * handover: true when its replica says so, false when its replica reports and does not (an older build), null when no report
+ * stands (not known: never read as a lack).
+ */
+export function leaseHonouredOn(view: BackendHostView | undefined, now: number = Date.now()): boolean | null {
+  if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return null
+  return view.server?.pluginBackendsLeasesBuiltins === true
+}
+
+/** The refusal of a pick of a machine whose Walnut does not stop a built-in plugin at its lease: nothing is copied, nothing stops. */
+export function leaseMissingRefusal(pluginName: string, hostLabel: string): string {
+  return `${pluginName} cannot run on ${hostLabel}. Walnut on ${hostLabel} is too old to hand a plugin over without running it on two machines at once: update Walnut there first. Nothing was copied, and nothing was stopped.`
 }
 
 /** The words for a plugin whose code a machine does not hold. */

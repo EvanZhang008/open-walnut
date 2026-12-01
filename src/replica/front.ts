@@ -435,10 +435,11 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
     }
   }
 
-  function pluginBackendsField(): { pluginBackends?: Record<string, unknown>; pluginBackendsApplied?: string[] } {
+  function pluginBackendsField(): { pluginBackends?: Record<string, unknown>; pluginBackendsApplied?: string[]; pluginBackendsLeasesBuiltins?: true } {
     const backends = opts.pluginBackends?.() ?? null
     const applied = opts.pluginBackendsApplied?.() ?? null
-    return { ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}) }
+    // This build stops a leased built-in plugin at its lease (replica/plugin-backends.ts `leased`): a leader with no leader switch places a built-in plugin only on a host that says so.
+    return { ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}), ...(opts.pluginBackends ? { pluginBackendsLeasesBuiltins: true as const } : {}) }
   }
 
   function installedPluginsField(): { installedPlugins?: string[] } {

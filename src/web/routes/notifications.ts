@@ -16,6 +16,8 @@
  */
 
 import { audienceOf } from '../../core/notifications/audience.js'
+import { runNotificationCallAction } from './notification-call-action.js'
+import { withoutCallsOf } from '../../core/notifications/call-buttons.js'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import {
@@ -68,8 +70,8 @@ notificationsRouter.get('/', async (_req: Request, res: Response, next: NextFunc
     // The companion: the Mac's feed, or what the box has (`offline`) while it is away.
     // A host replica: the Mac's feed from its copy. The Mac: its own store.
     const { feed, unreadCount, offline } = isCompanion()
-      ? await (await import('../../core/notifications/companion-feed.js')).companionFeed()
-      : isFollower() ? await replicaAwayFeed()
+      ? copyOfFeed(await (await import('../../core/notifications/companion-feed.js')).companionFeed())
+      : isFollower() ? copyOfFeed(await replicaAwayFeed())
         : { ...(await listNotifications()), offline: undefined }
     // `detail` (the raw technical line behind an error card's Details toggle)
     // gets the SAME treatment as body — it is written by the same producers and
@@ -85,6 +87,11 @@ notificationsRouter.get('/', async (_req: Request, res: Response, next: NextFunc
     next(err)
   }
 })
+
+/** The leader's feed as a companion or a replica shows it: a button that calls the leader's own API is run there, so none is drawn here. */
+function copyOfFeed<T extends { feed: NotificationRecord[] }>(answer: T): T {
+  return { ...answer, feed: answer.feed.map((n) => withoutCallsOf(n)) }
+}
 
 /**
  * A host replica's feed while the Mac is away: the Mac's cards from the
@@ -175,6 +182,9 @@ notificationsRouter.post('/dismiss', async (req: Request, res: Response, next: N
     next(err)
   }
 })
+
+// POST /api/notifications/:id/actions/:n: the person's press of a `call` button, run from the stored record (notification-call-action.ts).
+notificationsRouter.post('/:id/actions/:n', runNotificationCallAction)
 
 // POST /api/notifications/fix { dedupKey | host | hosts | system, restart? } — start a
 // coding session in Walnut's own source with this error as the brief. The task

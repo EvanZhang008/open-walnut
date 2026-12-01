@@ -50,6 +50,13 @@ export interface LeaderBackendRunnerDeps {
    * what it sends, backend-handover.ts). Absent: no plugin is.
    */
   strict?(pluginId: string): boolean
+  /**
+   * Whether `pluginId` may not be placed on `hostKey` for want of a lease (a built-in plugin on a leader that counts with the solo
+   * ledger: the machine must report it stops such a plugin at its lease; with no report it waits). Asked at every look, never kept:
+   * a refused plugin is not wanted there, so it is never named in that machine's spec, and what it ran there is stopped and
+   * confirmed before the leader runs it again.
+   */
+  leaseRefused?(pluginId: string, hostKey: string): boolean
   /** A machine's name for a sentence (its label in Settings > Hosts); absent: its key. */
   labelOf?(hostKey: string): string
 }
@@ -169,7 +176,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   }
 
   async function lookOnce(): Promise<void> {
-    const wanted = await deps.placed()
+    const asked = await deps.placed()
+    const wanted = deps.leaseRefused ? new Map([...asked].filter(([id, host]) => !deps.leaseRefused!(id, host))) : asked
     const placed = gateState.gate(wanted)
     respecChanged(placed)
     for (const id of new Set([...wanted.keys(), ...away.keys(), ...gateState.ids()])) {
@@ -370,7 +378,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
   let off = false
   let labels: Record<string, { label?: string } | undefined> = {}
   const runner = createLeaderBackendRunner({
-    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => { labels = c.hosts ?? {}; return readPlacedBackends(c, placeability) })
+    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => { labels = c.hosts ?? {}; return readPlacedBackends(c, { ...placeability, leaseRefusedOn: undefined }) })
       .catch((err) => { placed = null; throw err }))),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,
@@ -381,6 +389,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     bootGraceMs: BACKEND_BOOT_GRACE_MS,
     respec: (hostKey) => hosts.reconcileHostServer(hostKey),
     strict: placeability.strict,
+    leaseRefused: placeability.leaseRefusedOn,
     labelOf: (hostKey) => labels[hostKey]?.label?.trim() || hostKey,
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).

@@ -1941,15 +1941,46 @@ again, and a Walnut Health item names the plugin and the machine and says where 
 unknown send itself, so that one is not told twice). Nothing is written for a Walnut that places no plugin elsewhere, and the
 leader's own doors are unchanged; only the leader mounts the ledger (a replica or the companion never does). Because the
 leader's own doors are not counted there, every plugin's handover on a solo leader is strict (stop, confirm, start; the
-replica's lease stops a leased built-in too), so the two copies never run at once. The file keeps a last good copy (`.bak`).
-A file that does not read is moved aside and read back from that copy, else from every op id its raw text still names (each
-`unknown`); with nothing left to read, the ledger is blocked: every counted begin is refused and a Health item says so, until
-the person checks the accounts and posts `{"checked": true}` to `POST /api/plugin-runtime/send-ledger/reset` (who said so is
-kept in the file). When the switch is set up, the permit runtime's start takes every op of the file into the witnesses'
-record through the book's own path (register, begin, report): an op reads back as sent, not-sent or unknown on any machine
-that leads later, and a ledger blocked at that moment keeps counted begins refused. When the switch is turned off again, the
-ledger takes in the permit's outcomes (`cache/leader-op-outcomes.json`) and its unresolved ops
-(`local/leader-switch/unresolved-ops.json`) on its next open.
+replica's lease stops a leased built-in too, and a built-in plugin is named on a machine, and handed to it, only while that machine's replica reports
+`pluginBackendsLeasesBuiltins`: a pick of an older build is refused with "update Walnut there first" and the row greys it; a
+machine with no report, an older build reached by config.yaml, `PUT /api/config` or Automatic, or one downgraded after the
+placement is never named it (the runner asks again at every look), and the leader keeps the plugin, a copy there stopped and
+confirmed first), so the two
+copies never run at once.
+
+The file keeps a last good copy (`.bak`), written right after the file with the same content, so at any moment one of the two is
+whole and current. A file that does not read is copied aside (`.corrupt-<time>`, the file itself stays) and read back from that
+copy, else from every op id its raw text still names (each `unknown`); with nothing left to read, the ledger is blocked: every
+counted begin is refused and a Walnut Health item says so, until the person presses its button "I checked, start again" (the
+person's own request; an agent must pass his own words in `user_words`, checked in Walnut's record like an answer to a task's
+ask: user-spoke.ts verifyUsersWords). The reset reads the file once more: when it reads now, everything it holds stays and only the
+block goes; the ops are cleared only when it is still damaged to the end. A read that fails for another reason (EMFILE, EIO,
+EACCES) is not damage: it blocks only that ask, is never kept, and the next ask reads the file again. A stopping server first
+refuses every begin, lets the ledger end its writes, and only then lets go of it.
+
+When the leader switch is set up, the permit runtime's start looks for the ledger (the file or its `.bak`; a leader with the
+switch that never placed a plugin has none and writes and waits for nothing) and reads it without writing. It takes every op into
+the witnesses' record through the book's own path (register, begin, report): an op reads back as sent, not-sent or unknown on any
+machine that leads later; one the witnesses hold as registered with no outcome (an earlier start died before it reported) is
+settled with the outcome the ledger knows (`settleUnknownOp`). Once every op is in the record and the witnesses took what was
+reported, the ledger and its copy are renamed to `.adopted-<time>` (so no later start registers them again; a start before
+that takes the same ops in again, harmlessly). A ledger that cannot be read back at that moment refuses only the counted begins
+of plugins placed on other machines (not the leader's own mail, plugins or routines) until the reset. Limit: while the ledger is
+damaged (with no copy and no op id left in it to read), a switch leader's own doors pass, so one case can send twice: a
+`mail:<key>` that another machine sent while the ledger was solo is known only in the damaged file; if Mail then runs on the
+leader again and the leader's own copy of that mail row is still `approved`, its own door begins it and sends it once more. It
+needs all three (damage with nothing to read back, Mail moved back to the leader, a stale row); the reset does not close it. When the switch is turned
+off again, the solo ledger starts afresh and takes in the permit's outcomes (`cache/leader-op-outcomes.json`) and its unresolved
+ops (`local/leader-switch/unresolved-ops.json`) on its first open. Limit: turn the switch off from a running leader. A leader
+that crashed with a send begun and unreported leaves that op only in the witnesses' records (not in the data, not in the
+unresolved list), so a solo ledger opened after the switch is turned off does not know it.
+
+The button on the blocked item is a `call` button: a POST of Walnut's own API that only Walnut writes into its own record. The
+console never posts a path it read from a record: the click goes to `POST /api/notifications/<id>/actions/<n>`, and the server
+runs button `n` of the record it holds, only when the record was written on this machine (a card relayed by the cloud companion
+loses its `call` buttons when it is taken in, and a record with an `origin` is refused), only for a path on one list
+(`src/lib/notification-call-paths.ts`, today the reset), with the record's own arguments (the request adds only an agent's
+`user_words`). The frozen `/api/v1` feed, and the copy of the feed a companion or a host replica shows, leave `call` buttons out (the button is run on the leader).
 
 Each door call is written to `local/leader-switch/may-act.jsonl` (rotated at 4 MB) with the
 permission's changes, which is how the rehearsal proves that the two machines never act at the
