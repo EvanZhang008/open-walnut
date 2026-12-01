@@ -36,7 +36,8 @@ import {
   type StatusThreadLine, type ThreadLineState, type ThreadMark,
 } from '../sessions/status-threads.js';
 import { linesThatAsked, noteLineAsks } from '../sessions/status-thread-asked.js';
-import { refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, type CardRefusal, type LineRefusal } from './reply-card-told.js';
+import { refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
+import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { noteLinesSpoken } from './lines-spoken.js';
@@ -167,13 +168,14 @@ function saysWhatStands(t: OrgThread, c: CardTag, progress: string): boolean {
  * state or summary there is not written either, and is refused (`yielded`), so the session hears
  * that its thread_update stands (review 2026-11-30: a result given only in the line sat on no card). Pure.
  */
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: { sid: string; since?: string }): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[] } {
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: { sid: string; since?: string }): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; unwritten: LineUnwritten[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
   const spoke: Array<{ id: string; upTo: string }> = [];
   const refused: LineRefusal[] = [];
   const opWon: string[] = [];
+  const unwritten: LineUnwritten[] = [];
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
@@ -184,8 +186,12 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo)); continue; }
     // One Walnut closed by itself is read as open: its line reopens it when it brings news (status-threads.ts patchForLine).
     if (!openNotWaiting(settledByWalnut(t) ? { ...t, closed: undefined } : t)) {
-      // A line that says its decision is over is named; working or waiting changes nothing he sees.
+      // A line that says its decision is over is named; working or waiting changes nothing he sees (new words: counted, and told with the switch).
       if (endsDecision(c.state)) refused.push(refusal.waits(c.thread));
+      else if (newWords(t, c.summary)) {
+        unwritten.push({ thread: t.id, why: 'waits_on_him' });
+        if (lineWordsCurrentNow()) refused.push(refusal.unwritten(t.id, 'waits_on_him'));
+      }
       continue;
     }
     const upTo = seenUpTo(t, saw);
@@ -200,7 +206,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }
-  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon };
+  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon, unwritten };
 }
 
 /**
@@ -307,6 +313,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   const refused: LineRefusal[] = [];
   const refuse = (...rs: LineRefusal[]): void => { refused.push(...rs); };
   const wrote: CardsWritten = { applied: [], opened: [] };
+  // The state lines that wrote nothing, and why, for the row below (status-thread-line.ts).
+  const unwritten: LineUnwritten[] = [];
   // Set once the lines are read: from then on what was collected is told and logged, whatever throws.
   let read: ReturnType<typeof readCardTags> | null = null;
   let cards: CardTag[] = [];
@@ -344,7 +352,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
-    if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
+    if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, unwritten, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
     // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
     if (!cards.length && !input.wordless) noteCarded(task.id, []);
@@ -358,7 +366,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);
       // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
-      if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(error ? { error } : {}) });
+      if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(unwritten.length ? { unwritten } : {}), ...(error ? { error } : {}) });
     }
   }
   return { ...wrote, refused: answered };
@@ -371,7 +379,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * The writes of applyReplyCards for the lines it read: each line that is not written goes to
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it.
  */
-async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; prevEndedAt?: string }): Promise<void> {
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; unwritten: LineUnwritten[]; prevEndedAt?: string }): Promise<void> {
   const { task, sessionId, cards, mine, refuse, stillWriting } = x;
   const { applied, opened } = x.out;
   const store = await import('./threads-store.js');
@@ -429,9 +437,14 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   }
   const lines = cardLines(await store.readThreads(task.id), cards, x.saw, { sid: sessionId, ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}) });
   refuse(...lines.refused);
+  x.unwritten.push(...lines.unwritten);
   if (lines.opWon.length) log.task.info('reply card lines: lines that say what the turn\'s own thread_update wrote', { taskId: task.id, sessionId, threads: lines.opWon });
-  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines') : [];
+  const said: { outcomes?: LineOutcome[] } = {};
+  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
+  // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
+  refuse(...unwrittenRefusals(said.outcomes ?? []));
+  x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
   // A line whose words asked him to decide was not written: the status question names it. So is
   // a thread that still has no title of its own after its line (none given, or one held): the
   // question asks for one.

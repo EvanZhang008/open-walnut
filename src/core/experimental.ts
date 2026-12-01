@@ -368,6 +368,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_line_words_current',
+    name: 'A card you have not read yet shows where its work stands now',
+    description: 'When a card holds a result you have not read and its agent says, in a status line, that it is still working or waiting on it with new words, those words go on the card above that result, which stays there whole under "Earlier on this card". The card stays in your view as before, and nothing buzzes your phone. When the words and the whole result do not fit on the card, nothing is written and the agent is told to write the card itself. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: those words are left out, as before, and the card keeps its older summary. "Every experiment on" does not turn this on: it changes what your cards say, so it keeps its own switch.',
+    summary: 'A card you have not read yet shows the newest word on its work, its result kept whole under it.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_close_settled',
     name: 'Threads with nothing left for you close',
     description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before. "Every experiment on" does not turn this on: it closes threads, so it keeps its own switch.',

@@ -1,0 +1,322 @@
+/**
+ * The line-to-write rule: what one status line writes on its thread, a reply's card line
+ * (org/reply-card.ts) and a line of the status answer (status-threads.ts applyThreadLines) alike.
+ * Moved here out of status-threads.ts (2026-12-01) with one change: every line comes back with an
+ * outcome (LineOutcome), never a bare null.
+ *
+ * 2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written
+ * nor refused, so the session heard nothing and the card kept its old summary. 91 were one rule: a
+ * working or waiting line with new words on a card that still holds a result he has not read (the
+ * words were dropped to keep that result in his sight; one card showed a five-day-old summary for 28
+ * hours). So, with threads_line_words_current on (lineWordsCurrentNow):
+ *  - those words go on the card ABOVE that result, kept whole as its earlier note
+ *    (org/thread-one-matter.ts withEarlierWhole), the card staying answered; the result is kept on the
+ *    thread (`wordsOver`, org/thread-words-over.ts), so the next line replaces only the words; a
+ *    result too long to keep whole is not written over (`kept_result`);
+ *  - every line with new words that writes nothing is told to the session that wrote it, by its
+ *    reason (LINE_TOLD, reply-card.ts writeCards; tests/core/org/line-words-guard.test.ts).
+ * The outcomes are counted and logged whatever the switch says (`unwritten` on the log rows).
+ * Pure but for the switch and the Done check's read (doneReadKind).
+ */
+import { experimentCache } from '../experimental-cache.js';
+import { asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from '../org/thread-summary-content.js';
+import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
+import type { OwnThreadOpen, OwnThreadWrite } from '../org/threads-store.js';
+import { hasThreadNews } from '../org/thread-view.js';
+import { ackHoldsResult, lineMay } from '../org/thread-known.js';
+import { settledByWalnut, settleNow } from '../org/thread-settle.js';
+import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
+import { doneReadKind } from '../org/done-has-result.js';
+import { withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
+import { wordsOverResult } from '../org/thread-words-over.js';
+import { keepsCardWords, withoutRestated } from './status-thread-card.js';
+
+const flag = experimentCache('threads_line_words_current');
+/** The experiment as last read (user-status-sync.ts sets it from a real config). */
+export const setLineWordsCurrent = flag.set;
+export const lineWordsCurrentNow = flag.now;
+
+/** The states a status line names. */
+export const THREAD_LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const;
+export type ThreadLineState = typeof THREAD_LINE_STATES[number];
+/**
+ * One status line, its ref resolved to the thread it names. `upTo`: the thread's newest message
+ * (its id, '' for none) when the question listed it: a thread he wrote in since is not written from
+ * an answer that never saw his new words (planThreadWrites).
+ */
+export interface StatusThreadLine { id: string; title: string; state: ThreadLineState; progress?: string; upTo?: string; hisAt?: string }
+/** A new subject the task follows that no thread covers. */
+export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
+/** A title or a reaction for one listed thread, with its newest message then. */
+export interface ThreadMark { id: string; upTo?: string; hisAt?: string; title?: string; retitle?: boolean }
+/** What the answer said beside its lines (threads_kept_by_walnut): titles for untitled threads, the threads whose answer he reacted to. */
+export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly ThreadMark[] }
+
+/**
+ * What became of one line. `written`: a write was planned. Every other reason wrote nothing:
+ *   same           nothing new: the same state and words again
+ *   kept_result    new words over a result he has not read: with the switch off they are left out
+ *                  (as before); on, only when the words and the whole result do not fit on the card
+ *   acked          he acknowledged its result: only a done line closes it (org/thread-known.ts lineMay)
+ *   words_dropped  words that say nothing on their own (point elsewhere, or say his own words back)
+ *   asks_him       words that ask him to decide: the status question names it (status-thread-asked.ts)
+ *   waits_on_him   it waits on his decision: only a needs line changes its card
+ *   he_wrote_since he wrote in it since the line's answer was given: his message is answered next
+ *   closed         closed (a reply's line for it is refused as gone before the plan, reply-card.ts)
+ *   own_question   a done line on the task's own question while it asks: its report's ask settles it
+ *   no_thread      no thread has that id now
+ *   restated       the status answer said its cards again: none of those words is written (status-thread-card.ts)
+ */
+export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated'] as const;
+export type LineReason = typeof LINE_REASONS[number];
+export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
+/** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
+export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him']);
+
+/** One line's outcome: its thread, why, and whether it carried words the card does not say yet. */
+export interface LineOutcome { id: string; why: LineReason; news: boolean }
+/** A line that wrote nothing, as the log rows name it (ids and reasons only). */
+export interface LineUnwritten { thread: string; why: LineUnwrittenReason }
+
+/** The plan of one line: a write, or none and why. */
+export type LinePlan = { patch: ThreadPatch; why: 'written' } | { patch: null; why: LineUnwrittenReason };
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** The line carries words his card does not say yet (a card whose words went above its result counts by those words). Pure. */
+export function newWords(t: Pick<OrgThread, 'reply'> | undefined, words: string | undefined): boolean {
+  const w = flat(words ?? '');
+  if (!w) return false;
+  return w !== flat(t?.reply ?? '') && w !== flat(withoutEarlier(t?.reply ?? ''));
+}
+
+/** The lines that wrote nothing, but the ones that changed nothing (`same`), for the log. Pure. */
+export function unwrittenOf(outcomes: readonly LineOutcome[]): LineUnwritten[] {
+  return outcomes.flatMap((o) => (o.why === 'written' || o.why === 'same' ? [] : [{ thread: o.id, why: o.why }]));
+}
+
+/** A subject the task opened itself, not his request. */
+const nodeOpened = (t: OrgThread): boolean => !!t.opener && t.opener.by !== 'human';
+
+/** The thread state each line writes; done is a close, or answered (lineOutcome). */
+const TARGET: Record<Exclude<ThreadLineState, 'done'>, OrgThread['state']> = { working: 'working', waiting: 'pending', answered: 'answered' };
+
+/**
+ * A line's words as a card's summary, or undefined: words that only say the answer was given
+ * elsewhere, or say his own message back, are no summary (org/thread-summary-content.ts; 2026-11-23,
+ * a card that read only "the summary was given to you"). Every write of a line's words goes through
+ * here: its summary, the close of his acknowledged request and its fallback, a new subject's first
+ * post (the threads inspection, item 7: those three wrote the words unchecked). Pure.
+ */
+export function lineWords(t: Pick<OrgThread, 'messages'> | undefined, words: string | undefined): string | undefined {
+  if (!words) return undefined;
+  return summaryPointsElsewhere(words) || summaryRepeatsHim(words, (t?.messages ?? []).map((m) => m.text)) ? undefined : words;
+}
+
+/** The write one line makes on its thread, or null for none (lineOutcome says why). Pure but for the Done check's read. */
+export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
+  return lineOutcome(t, line, taskId).patch;
+}
+
+/**
+ * The write one line makes on its thread, or none and why. A thread the node had said done on
+ * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
+ * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
+ * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
+ */
+export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string): LinePlan {
+  // A thread Walnut closed by itself (org/thread-settle.ts) opens again for a line with news on it:
+  // a new state or new words. A done line, or the same again, leaves it closed.
+  if (settledByWalnut(t)) {
+    if (line.state === 'done') return { patch: null, why: 'same' };
+    const { closed: _c, ...open } = t;
+    const p = lineOutcome(open, line, taskId);
+    if (!p.patch) return p;
+    const news = (p.patch.state !== undefined && p.patch.state !== t.state) || (p.patch.reply !== undefined && p.patch.reply !== t.reply);
+    return news ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
+  }
+  const plan = linePatch(t, line, taskId);
+  if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
+  return { patch: { ...(plan.patch ?? {}), line_done: false }, why: 'written' };
+}
+
+/**
+ * A done line on his request is the finished kind (nothing for him to look at) only when nothing
+ * says otherwise: the Done check did not read a result or a question for him in its words, and the
+ * words (or, with none, the chat answer his card shows) hold no proof to open and ask him to check
+ * nothing. Otherwise it is written as answered, as before. Pure but for the check's read.
+ */
+function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined): boolean {
+  const read = taskId && reply ? doneReadKind(taskId, t.id, reply) : undefined;
+  if (read === 'result' || read === 'asks') return false;
+  const shown = reply ?? t.reply ?? [...t.messages].reverse().find((m) => m.answer)?.answer?.text;
+  return !doneHoldsResult(shown);
+}
+
+const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
+const wrote = (patch: ThreadPatch): LinePlan => ({ patch, why: 'written' });
+
+function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): LinePlan {
+  // A thread waiting on him stays his until he answers or the task settles it with thread_update:
+  // no line moves it, whatever it says (it may have moved into needs since the question was asked).
+  if (t.closed) return none('closed');
+  if (t.state === 'needs') return none('waits_on_him');
+  // The thread of the task's own question while it asks (ask_threads): a done would close the question
+  // away; its report's ask settles it (the place comes off, and an untouched one closes by itself).
+  if (line.state === 'done' && askQuestionStands(t)) return none('own_question');
+  // Words that say nothing on their own leave the card as it was.
+  const reply = lineWords(t, line.progress);
+  // He acknowledged its result (org/thread-known.ts ackHoldsResult; 2026-11-23, cards back "New
+  // since you acknowledged" every turn): a done line closes it, his Acknowledge covering it, its
+  // words on the closed card; any other line writes nothing (real news is the node's thread_update).
+  if (ackHoldsResult(t)) return line.state === 'done' ? wrote({ close: 'acked', ...(reply ? { reply } : {}) }) : none('acked');
+  // Words dropped: the state stays too, so a card never moves into his sight with an older summary
+  // (review 2026-11-23); the next question asks for the line again.
+  if (line.progress && !reply) return none('words_dropped');
+  if (line.state === 'done') {
+    // A subject the task opened itself ends closed; his own request is answered, and he closes it.
+    if (nodeOpened(t)) return wrote({ close: 'dropped', ...(reply ? { reply } : {}) });
+    // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts).
+    // A done that holds something for him is answered, and ends an earlier done mark.
+    const kind = settleNow() && doneNothingToSee(t, reply, taskId);
+    const mark = kind ? { line_done: true } : t.doneAt ? { line_done: false } : {};
+    // The same words again: an unchanged done keeps its clock (the day counts from its newest answer).
+    if (same(t, 'answered', reply)) return kind && doneKind(t) ? none('same') : Object.keys(mark).length ? wrote(mark) : none('same');
+    return wrote({ state: 'answered', ...(reply ? { reply } : {}), ...mark });
+  }
+  let state = TARGET[line.state];
+  // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not
+  // even read it and it is put into wait"): it hides only once he has.
+  if (state !== 'answered' && t.state === 'answered' && hasThreadNews(t)) state = 'answered';
+  // A thread the task parked itself stays parked (2026-11-22, a task that set pending four times
+  // with thread_update: each status answer said "working" because its land was still queued, and
+  // the 30-minute overdue clock nagged it five times). Both states are out of his sight, and a line
+  // cannot tell "on it for him now" from "my own work runs", so it never undoes a pending it did
+  // not set itself (lineState): his next message, a result (answered, done) or the task's own
+  // thread_update moves it. A pending an earlier answer set moves as the answer says (the task took
+  // the subject up again). Its words still go on, quietly, as pending.
+  if (state === 'working' && t.state === 'pending' && !t.lineState) state = 'pending';
+  // Progress words never go over a result he has not read (status-thread-card.ts); with
+  // threads_line_words_current on they go ABOVE it, the result kept whole under them.
+  const keeps = keepsCardWords(t, state, TARGET[line.state]);
+  if (keeps && reply && lineWordsCurrentNow()) return aboveResult(t, reply);
+  const words = keeps ? undefined : reply;
+  if (same(t, state, words)) return none(keeps && newWords(t, reply) ? 'kept_result' : 'same');
+  const patch = { state, ...(words ? { reply: words } : {}) };
+  return lineMay(t, patch) ? wrote(patch) : none('acked');
+}
+
+/**
+ * The line's words above the result he has not read: the result the last such write kept
+ * (`wordsOver`, while it holds) or else the card's summary, whole under the earlier note. Words that
+ * already hold it are written alone; a whole that does not fit on the card is not written. Pure.
+ */
+function aboveResult(t: OrgThread, words: string): LinePlan {
+  const result = wordsOverResult(t) ?? withoutEarlier(t.reply ?? '');
+  const reply = withEarlierWhole(words, result, THREAD_REPLY_MAX);
+  if (reply === null) return none('kept_result');
+  if (same(t, 'answered', reply)) return none('same');
+  const noted = reply !== withoutEarlier(words);
+  const patch: ThreadPatch = { state: 'answered', reply, ...(noted ? { words_over: result } : {}) };
+  return lineMay(t, patch) ? wrote(patch) : none('acked');
+}
+
+/** Nothing new: the same state and words again never move its clock or its place in the list. */
+function same(t: OrgThread, state: OrgThread['state'], reply: string | undefined): boolean {
+  return t.state === state && (!reply || (t.reply ?? '').trim() === reply.trim());
+}
+
+/**
+ * Its title asks him to decide or pick, while it waits on him no more (2026-11-24, the threads
+ * inspection, item 8: "new task panel: three designs, please pick one" sat in his Done after the pick
+ * shipped; a title was asked for only while a thread was untitled). The status question asks such a
+ * thread for a title that names the subject as it stands. Pure.
+ */
+export function staleAskTitle(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'>): boolean {
+  return !!t.titled && !t.closed && t.state !== 'needs' && asksHimNow(t.title);
+}
+
+/**
+ * He wrote in it (or a merge brought words in) since the question listed it: the answer never saw
+ * them, so nothing of it is written there (review round 1: a short new request read as his "ok"
+ * and closed the thread). A line or mark with no `upTo` (an older caller) is not fenced.
+ */
+function movedSince(t: OrgThread, upTo: string | undefined): boolean {
+  return upTo !== undefined && (t.messages[t.messages.length - 1]?.id ?? '') !== upTo;
+}
+
+/**
+ * He wrote anywhere since the question (review round 2: "wait, the login page is broken" filed in
+ * another thread): a reaction the answer read in his earlier words may be taken back by these, so
+ * no known mark and no close from it. Its state and summary lines still go on.
+ */
+function wroteSinceQuestion(file: ThreadsFile, hisAt: string | undefined): boolean {
+  return hisAt !== undefined && (lastUserAt(file) ?? '') !== hisAt;
+}
+
+/** What planThreadWrites plans: the writes, the new subjects, and an outcome for every line it was given. */
+export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOpen[]; held: string[]; asked: string[]; restated: string[]; outcomes: LineOutcome[] }
+
+/**
+ * Each line as the write it makes on its thread as it is now (run under the store's lock): first a
+ * title it was asked for, then the known mark of an answer he reacted to (Walnut's own check of
+ * the timing still holds: threads-model.ts knownThrough), then the line. A done line on his own
+ * request he reacted to, still answered, closes it as acknowledged (checkClose still decides).
+ * Nothing is written to a thread that waits on him, is closed, or has words of his newer than the
+ * question. `side`: the lines are the status question's (not his reply's card lines), so an answer
+ * that says its list of cards again writes none of those words (`restated`, status-thread-card.ts).
+ * Every line given comes back in `outcomes`, in order. Pure.
+ */
+export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false): ThreadWritesPlan {
+  const writes: OwnThreadWrite[] = [];
+  // Lines that wrote nothing on a thread whose result he acknowledged (logged by applyThreadLines).
+  const held: string[] = [];
+  // Lines that asked him to decide, written nowhere (status-thread-asked.ts).
+  const asked: string[] = [];
+  const outcomes: LineOutcome[] = [];
+  const open = (m: ThreadMark) => {
+    const t = file.threads.find((x) => x.id === m.id);
+    return t && !t.closed && t.state !== 'needs' && !movedSince(t, m.upTo) ? t : undefined;
+  };
+  for (const m of marks.titles ?? []) {
+    const t = open(m);
+    // A titled thread is retitled only when its title still asks him what waits on him no more (staleAskTitle).
+    if (t && m.title && (!t.titled || (m.retitle && staleAskTitle(t)))) writes.push({ id: t.id, patch: { title: m.title } });
+  }
+  const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
+  for (const id of seen) writes.push({ id, patch: { known: 'all' } });
+  const lineWrites = new Set<OwnThreadWrite>();
+  for (const line of lines) {
+    const found = file.threads.find((x) => x.id === line.id);
+    const note = (why: LineReason) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress) });
+    if (!found) { note('no_thread'); continue; }
+    if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
+    const t = found;
+    if (asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
+    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
+    const words = lineWords(t, line.progress);
+    const plan: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
+    if (!plan.patch) {
+      if (ackHoldsResult(t)) held.push(t.id);
+      note(plan.why);
+      continue;
+    }
+    const patch = plan.patch;
+    // A close its thread refuses (he pinned it, he wrote in it and has not reacted): answered, with
+    // words that say something (a fallback with none keeps the card's summary). One whose result he
+    // acknowledged keeps what he has (lineMay).
+    const back = { state: 'answered' as const, ...(words ? { reply: words } : {}) };
+    const fallback = patch.close && !same(t, 'answered', words) && lineMay(t, back) ? back : undefined;
+    const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
+    writes.push(w);
+    lineWrites.add(w);
+    note('written');
+  }
+  // A new subject's words that ask him, or say nothing on their own, are not its first post either: it opens with its title (status-thread-asked.ts).
+  const opens = opened.map((n) => ({ title: n.title, text: n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) ?? n.title : n.title, state: TARGET[n.state] }));
+  const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
+  // A line whose write the restated brake took off wrote nothing: said so.
+  const left = new Set(kept.writes.filter((w) => lineWrites.has(w) || (w.patch.title === undefined && w.patch.known === undefined)).map((w) => w.id));
+  const out = kept.restated.length ? outcomes.map((o) => (o.why === 'written' && kept.restated.includes(o.id) && !left.has(o.id) ? { ...o, why: 'restated' as const } : o)) : outcomes;
+  return { writes: kept.writes, opens, held, asked, restated: kept.restated, outcomes: out };
+}

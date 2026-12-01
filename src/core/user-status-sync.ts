@@ -1612,6 +1612,8 @@ async function experimentSwitched(): Promise<boolean> {
   // A new decision on an answered card's matter shows as one card (org/thread-decision-fold.ts): read by
   // every threads write. Off undoes every fold, so only a real config sets it (a fallback one is no reading).
   if (!isFallbackConfig(config)) oneMatter.setDecisionOneCard(experimentalEnabled(flags, 'threads_decision_one_card'));
+  // A status line's words over a result he has not read (sessions/status-thread-line.ts): read by every line's plan, only from a real config.
+  if (!isFallbackConfig(config)) (await import('./sessions/status-thread-line.js')).setLineWordsCurrent(experimentalEnabled(flags, 'threads_line_words_current'));
   // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.
   (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.

@@ -72,6 +72,7 @@ import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
+import { normalizeWordsOver, type ThreadWordsOver } from './thread-words-over.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -430,6 +431,8 @@ export interface OrgThread {
   joinAfter?: ThreadJoinAfter;
   /** Out of his sight under the new decision that superseded it, its answer kept on that card (experiment threads_decision_one_card, thread-decision-fold.ts). An older version keeps it unread. */
   foldedUnder?: ThreadFoldedUnder;
+  /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
+  wordsOver?: ThreadWordsOver;
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -692,6 +695,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
   if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
+  if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
@@ -1201,6 +1205,8 @@ export interface ThreadPatch {
   answer_off?: string;
   /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
   line_done?: boolean;
+  /** A status line's words written above a result he has not read: that result, stored as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
+  words_over?: string;
 }
 
 /**
@@ -1584,6 +1590,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;
+      // The result a line's words went above, for the next line (sessions/status-thread-line.ts); any other summary leaves none.
+      if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = { result: patch.words_over, at }; else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
   if (patch.state !== undefined) next.state = patch.state;

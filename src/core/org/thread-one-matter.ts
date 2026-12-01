@@ -143,6 +143,21 @@ export function withEarlier(summary: string, earlier: string | undefined, max: n
 }
 
 /**
+ * `summary` with `earlier` kept under it WHOLE as the same earlier note (a status line's words above
+ * a result he has not read, sessions/status-thread-line.ts): never cut, its own line breaks kept;
+ * null when the whole does not fit within `max`. Just the summary when the earlier words are already
+ * in it, or are empty. Pure.
+ */
+export function withEarlierWhole(summary: string, earlier: string | undefined, max: number): string | null {
+  const main = withoutEarlier(summary);
+  const before = withoutEarlier(earlier ?? '');
+  if (!before || flat(main).includes(flat(before))) return main.length <= max ? main : null;
+  const head = /[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en;
+  const out = `${main}\n\n${head} ${before}`;
+  return out.length <= max ? out : null;
+}
+
+/**
  * The earlier result a write would take off the card, when no answer under it still says it: the
  * card's summary, unless one of the node's answers there (or its first post) holds those words. Pure.
  */

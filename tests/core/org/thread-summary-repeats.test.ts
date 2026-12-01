@@ -48,7 +48,7 @@ describe('a summary that repeats him', () => {
   })
 
   it('every door that writes a node\'s words as a summary calls it', () => {
-    for (const file of ['src/core/org/threads-model.ts', 'src/core/sessions/status-threads.ts']) {
+    for (const file of ['src/core/org/threads-model.ts', 'src/core/sessions/status-thread-line.ts']) {
       expect(readFileSync(file, 'utf8'), file).toMatch(/summaryRepeatsHim\(/)
     }
   })

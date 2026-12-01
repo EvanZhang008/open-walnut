@@ -27,15 +27,19 @@
  * counted as said, but its hook may have timed out at the CLI, so it never arrived, and nothing told
  * it for 24 hours). What the Stop check sends back marks nothing said. The texts are the Stop
  * check's (reply-card-stop.ts CARD_STOP_LINES), so one refusal reads the same wherever it is told;
- * a line that yields to the turn's own thread_update has its own (yieldedText). Kept in memory.
+ * a line that yields to the turn's own thread_update has its own (yieldedText). A state line whose
+ * new words wrote nothing (`unwritten`, threads_line_words_current) is told once while its reason
+ * stands: the node gives that line every turn, so it is told again only after a line wrote the
+ * thread (unwrittenText). Kept in memory.
  */
 import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import type { DoneKind } from './done-has-result.js';
+import { LINE_TOLD, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -51,6 +55,8 @@ export interface LineRefusal {
   lostResult?: boolean;
   /** A Done check verdict that came after the Stop check (done-read.ts): what the card shows him. */
   done?: DoneKind;
+  /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why. */
+  why?: LineUnwrittenReason;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -61,6 +67,9 @@ export const refusalsAnswered = (rs: readonly LineRefusal[]): CardRefusal[] => r
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const errorText = (err: unknown) => oneLine(err instanceof Error ? err.message : String(err));
+
+/** The key prefix of a state line's unwritten words (refusal.unwritten). */
+const UNWRITTEN = 'unwritten:';
 
 /** Every refusal is built here, with the key the Stop check gives the same thing. Pure. */
 export const refusal = {
@@ -80,7 +89,22 @@ export const refusal = {
   yielded: (c: CardTag): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update of this turn stands, its line was not written` }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
+  /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
+  unwritten: (thread: string, why: LineUnwrittenReason): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why})`, why }),
 };
+
+
+/** What a state line whose new words wrote nothing is told, by why: what stands, and what to do instead. */
+export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined): string {
+  const head = `${thread}: the words of this card line were not written`;
+  switch (why) {
+    case 'kept_result': return `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Write it as answered with the whole current result: thread_update {"id":"${thread}","state":"answered","reply":"<your new words, then the whole result he has not read>"}.`;
+    case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
+    case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
+    case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
+    default: return `${head}${why ? ` (${why})` : ''}.`;
+  }
+}
 
 /** After the Stop line of a late Done verdict: the card stands as given, and the node's next line is its word. */
 export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered after your turn could be sent back); your next line for it is taken as written.';
@@ -95,6 +119,15 @@ export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,
 /** What a line for a closed thread carried is on no card now (three such results were lost in one day). */
 export const lostResultText = (thread: string): string =>
   `The result it carried is on no card: a new ask about that subject is a new thread; when the same matter goes on, reopen it with thread_update {"id":"${thread}","reopen":true} and give its line again.`;
+
+/**
+ * The refusals for a turn's state lines whose new words wrote nothing (sessions/status-thread-line.ts
+ * LINE_TOLD), with threads_line_words_current on; none with it off (those lines are only logged). Pure but for the switch.
+ */
+export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal[] {
+  if (!lineWordsCurrentNow()) return [];
+  return outcomes.flatMap((o) => (o.news && o.why !== 'written' && LINE_TOLD.has(o.why) ? [refusal.unwritten(o.id, o.why)] : []));
+}
 
 /** The words told for a refusal: the Stop check's own text for it. */
 export async function refusalText(r: LineRefusal): Promise<string> {
@@ -111,6 +144,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'waits': return L.waits(t);
     case 'yielded': return yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
+    case 'unwritten': return unwrittenText(t, r.why);
   }
 }
 
@@ -135,8 +169,19 @@ function saidBefore(sid: string, key: string, now: number): boolean {
   return at !== undefined && now - at <= SAID_MS;
 }
 
-/** One refusal at one turn end. */
-const saidKey = (r: LineRefusal, turnEnd: string) => `${r.key}@${turnEnd}`;
+/**
+ * One refusal at one turn end. A state line's unwritten words are told once while the reason stands
+ * (threads_line_words_current: the same line comes every turn, and its card is unchanged): by its
+ * thread and reason alone, until a line writes that thread (forgetStanding).
+ */
+const saidKey = (r: LineRefusal, turnEnd: string) => (r.kind === 'unwritten' ? r.key : `${r.key}@${turnEnd}`);
+
+/** The threads a turn's lines wrote: what was told of their unwritten words stands no more. */
+function forgetStanding(sid: string, threads: readonly string[]): void {
+  const cur = said.get(sid);
+  if (!cur) return;
+  for (const k of [...cur.keys()]) if (k.startsWith(UNWRITTEN) && threads.some((id) => k.startsWith(`${UNWRITTEN}${id}:`))) cur.delete(k);
+}
 
 /** The riding item of one thread and reason. */
 const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}`;
@@ -163,7 +208,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
     const { rideLine } = await import('../sessions/status-riding.js');
     const { forgetRefusedRows, noteRefusedRow } = await import('../sessions/status-thread-asked.js');
     // A thread this turn wrote a line for: what an earlier turn's refusal of it still says is no news.
-    if (input.written?.length) forgetRefusedRows(taskId, sessionId, input.written);
+    if (input.written?.length) { forgetRefusedRows(taskId, sessionId, input.written); forgetStanding(sessionId, input.written); }
     if (!out.length) return out;
     const decisions: LateItem[] = [];
     for (const r of out) {
