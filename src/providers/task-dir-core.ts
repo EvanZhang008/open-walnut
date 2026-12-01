@@ -32,7 +32,7 @@ export { taskDirRoot, taskDirPath, isTaskDirId, TASK_DIR_MARKER } from '../lib/t
 export { taskDirSizes, type TaskDirSize } from './task-dir-sizes.js'
 // Tool caches pruned while the disk is low (host-cache-prune.ts), and the session history
 // archive (transcript-archive.ts): the source twin loads both through this sidecar too.
-export { bunTranspilerCacheDirs, pruneHostCaches, type CachePruneResult } from './host-cache-prune.js'
+export { bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, pruneHostCaches, type CachePruneResult } from './host-cache-prune.js'
 export { archiveTranscripts, liveTranscriptIdsFromPs, restoreSessionAnywhere, restoreForStart, resumeSourceId, setArchiveLog, setRemoteFetcher, RemoteHistoryError, restoreForRead, plainFindResults, findNameMatch, type ArchiveReport } from './transcript-archive.js'
 // The page silencer's preload rides this sidecar to the source twin (pw-silence-core.ts).
 export { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'

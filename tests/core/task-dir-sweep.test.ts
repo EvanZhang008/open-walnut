@@ -116,6 +116,7 @@ describe('sweepTaskDirsOnce', () => {
           if (cmd === 'taskdir.list') return { ok: true, dirs }
           if (cmd === 'taskdir.remove') return { ok: true, removed: (p!.taskIds as Array<{ taskId: string }>).slice(0, 1).map((i) => i.taskId), kept: [{ taskId: 'x', reasons: ['r'] }], missing: [] }
           if (cmd === 'taskdir.pruneBuilds') return { ok: true, pruned: (p!.taskIds as Array<{ taskId: string }>).map((i) => ({ taskId: i.taskId, repos: [], builds: ['node_modules'] })), kept: [], missing: [] }
+          if (cmd === 'taskdir.pruneCaches') return { ok: true, removedFiles: 1, removedBytes: 10, dirs: [] }
           if (cmd === 'taskdir.prune') return { ok: true, pruned: (p!.taskIds as Array<{ taskId: string }>).map((i) => ({ taskId: i.taskId, repos: ['clone'], builds: [] })), kept: [], missing: [] }
           return { ok: false }
         },
@@ -180,6 +181,24 @@ describe('sweepTaskDirsOnce', () => {
     // This machine's directories in use too (`live`); another host's disk is not the one measured.
     expect(local.calls[1]).toEqual(['taskdir.pruneBuilds', { taskIds: [{ taskId: 'a', usedBefore: Date.parse(iso(0.5)) }], idleBefore: NOW - 0.25 * DAY, live: true }])
     expect(remote.calls[1]).toEqual(['taskdir.pruneBuilds', { taskIds: [{ taskId: 'a', usedBefore: Date.parse(iso(0.5)) }], idleBefore: NOW - 2 * DAY }])
+  })
+
+  it("bun's package cache is capped on every host every round; its transpiler cache only on this machine's low disk", async () => {
+    const v2 = fakeConn('__local__', ['task-dir-v1', 'host-cache-prune-v1', 'host-cache-prune-v2'], [dir('a', 0.1)])
+    const remote = fakeConn('cloud', ['task-dir-v1', 'host-cache-prune-v1', 'host-cache-prune-v2'], [dir('a', 0.1)])
+    const v1 = fakeConn('old', ['task-dir-v1', 'host-cache-prune-v1'], [dir('a', 0.1)])
+    const loadTasks = async () => [task('a', 'IN_PROGRESS')]
+    await sweepTaskDirsOnce({ conns: [v2.conn, remote.conn, v1.conn], loadTasks, now: NOW, lowDisk: false })
+    expect(v2.calls.find((c) => c[0] === 'taskdir.pruneCaches')?.[1]).toEqual({ olderThanMs: DAY, transpiler: false, installOlderThanMs: 14 * DAY })
+    expect(remote.calls.find((c) => c[0] === 'taskdir.pruneCaches')?.[1]).toEqual({ olderThanMs: DAY, transpiler: false, installOlderThanMs: 14 * DAY })
+    // An older daemon reads any call as a transpiler prune: a calm round never asks it.
+    expect(v1.calls.some((c) => c[0] === 'taskdir.pruneCaches')).toBe(false)
+
+    for (const c of [v2, remote, v1]) c.calls.length = 0
+    await sweepTaskDirsOnce({ conns: [v2.conn, remote.conn, v1.conn], loadTasks, now: NOW, lowDisk: true })
+    expect(v2.calls.find((c) => c[0] === 'taskdir.pruneCaches')?.[1]).toEqual({ olderThanMs: DAY, installOlderThanMs: 3 * DAY })
+    expect(remote.calls.find((c) => c[0] === 'taskdir.pruneCaches')?.[1]).toEqual({ olderThanMs: DAY, transpiler: false, installOlderThanMs: 14 * DAY })
+    expect(v1.calls.some((c) => c[0] === 'taskdir.pruneCaches')).toBe(false)
   })
 
   // 2026-11-08: the second refill (30 to 8 GiB) was running tasks' own run folders, not build output.

@@ -246,9 +246,13 @@ export async function sweepTaskDirsOnce(deps?: {
         row.buildsPruned = (res?.pruned ?? []).filter((p) => p.builds.length > 0)
         log.session.info('task dir builds pruned', { host: conn.host, pruned: row.buildsPruned, kept: res?.kept ?? [] })
       })
-      // Rebuildable tool caches that never evict (bun's transcompiled files), while this machine's disk is low.
-      if (lowDisk && local && conn.hasCapability?.('host-cache-prune-v1')) await step('pruneCaches', async () => {
-        const res = await conn.send('taskdir.pruneCaches', { olderThanMs: DAY_MS }, 120_000) as { ok?: boolean; error?: string; removedFiles?: number; removedBytes?: number }
+      // Rebuildable tool caches that never evict: bun's transcompiled files while this machine's disk is
+      // low, and bun's package cache on every host every round (14 days; 3 here while the disk is low).
+      const hurry = lowDisk && local
+      const v2 = conn.hasCapability?.('host-cache-prune-v2') === true
+      if ((hurry && conn.hasCapability?.('host-cache-prune-v1')) || v2) await step('pruneCaches', async () => {
+        const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}) }
+        const res = await conn.send('taskdir.pruneCaches', params, 300_000) as { ok?: boolean; error?: string; removedFiles?: number; removedBytes?: number }
         if (res?.ok === false) throw new Error(res.error || 'taskdir.pruneCaches refused')
         row.cachesPruned = { files: res?.removedFiles ?? 0, bytes: res?.removedBytes ?? 0 }
         if ((res?.removedFiles ?? 0) > 0) log.session.info('host caches pruned', { host: conn.host, ...row.cachesPruned })

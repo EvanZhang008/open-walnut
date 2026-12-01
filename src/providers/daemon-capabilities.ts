@@ -657,6 +657,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // never evicts. The server asks only its own machine, while its disk is below
   // the floor (src/core/task-dir-sweep.ts).
   'host-cache-prune-v1',
+  // 'host-cache-prune-v2' — the same command also takes `transpiler: false` (skip the
+  // transpiler cache) and `installOlderThanMs` (a day or more): bun's package cache entries
+  // extracted longer ago go (host-cache-prune.ts pruneCacheEntries). The server asks every host
+  // with it every round (14 days; 3 on its own machine while the disk is low), never an older daemon.
+  'host-cache-prune-v2',
   // 'host-exec-v1' — a command for a task on another host (host-exec-core.ts):
   // `exec.run {jobId, taskId, command | argv, cwd, timeoutMs, background}` runs it
   // under the user's login shell (its process group killed at the deadline: 10 min,

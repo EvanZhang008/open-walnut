@@ -143,7 +143,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunTranspilerCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -5771,12 +5771,34 @@ function fetchRemoteHistory(dir: string, sid: string): Promise<void> {
 }
 setRemoteFetcher(fetchRemoteHistory)
 
-/** Rebuildable tool caches older than `olderThanMs` (host-cache-prune.ts, host-cache-prune-v1). */
+/**
+ * `taskdir.pruneCaches {olderThanMs, transpiler?, installOlderThanMs?}`: bun's transpiler cache
+ * files older than olderThanMs (host-cache-prune-v1; `transpiler: false` skips them), and with
+ * installOlderThanMs (a day or more, host-cache-prune-v2) bun's package cache entries older than that.
+ */
+/** Whether a bun install (or bunx) runs on this host now, or the process list cannot be read. */
+function bunInstallRunning(): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf-8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      if (error) return resolve(true)
+      resolve(bunInstallInPs(String(stdout)))
+    })
+  })
+}
+
 async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const olderThanMs = Number(cmd.olderThanMs)
   if (!Number.isFinite(olderThanMs) || olderThanMs < 3_600_000) return sendError(ws, id, 'taskdir.pruneCaches: olderThanMs must be an hour or more')
+  const installOlderThanMs = cmd.installOlderThanMs === undefined ? null : Number(cmd.installOlderThanMs)
+  if (installOlderThanMs !== null && (!Number.isFinite(installOlderThanMs) || installOlderThanMs < 86_400_000)) return sendError(ws, id, 'taskdir.pruneCaches: installOlderThanMs must be a day or more')
   try {
-    const result = await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs)
+    const result = cmd.transpiler === false
+      ? { removedFiles: 0, removedBytes: 0, dirs: [] as string[] }
+      : await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs)
+    if (installOlderThanMs !== null) {
+      const pkgs = await pruneCacheEntries(bunInstallCacheDirs(daemonEnv, HOME_DIR), installOlderThanMs, { busy: bunInstallRunning })
+      Object.assign(result, { removedFiles: result.removedFiles + pkgs.removedFiles, removedBytes: result.removedBytes + pkgs.removedBytes, dirs: [...result.dirs, ...pkgs.dirs] })
+    }
     if (result.removedFiles > 0) logMsg('info', 'host caches pruned', { ...result })
     sendOk(ws, id, result)
   } catch (err) {
