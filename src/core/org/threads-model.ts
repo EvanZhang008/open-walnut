@@ -71,6 +71,7 @@ import { oneIdNow } from './thread-one-id.js';
 import { normalizeThreadLetter, type ThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.js';
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
+import { normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -411,6 +412,8 @@ export interface OrgThread {
   apart?: ThreadApart;
   /** A join refused because its target waited on his decision, made once it does not (experiment threads_join_later, thread-join-due.ts). An older version keeps it unread. */
   joinAfter?: ThreadJoinAfter;
+  /** Out of his sight under the new decision that superseded it, its answer kept on that card (experiment threads_decision_one_card, thread-decision-fold.ts). An older version keeps it unread. */
+  foldedUnder?: ThreadFoldedUnder;
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -672,6 +675,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
+  if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;

@@ -97,6 +97,8 @@ to the thread of its subject (below). Two more, each its own switch for the same
 and `threads_merge_lossless` (Walnut's merge that loses nothing of his needs no second read).
 `threads_join_later` (2026-12-01, its own switch too): a join refused because its card waited on
 his decision is made by Walnut once that decision is over (below, under threads_one_matter).
+`threads_decision_one_card` (2026-12-01, its own switch too): a new decision about a card he was
+just answered on shows as one card (below, under threads_join_later).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").
@@ -1137,6 +1139,34 @@ a file holding the mark, keeps it as it was and writes it back whole, and never 
 the switch off this release does the same: the mark stays as stored, the refusal reads as before, and
 nothing joins; turned on again, the next write makes the joins that are due, and gives up the marks
 older than 72 hours.
+
+#### threads_decision_one_card: a new decision on a card's matter is one card
+
+2026-12-01, real use: a node's card had asked him a decision; he wrote in it, and the node answered
+him and, in the same reply, asked another decision about the same matter (`decision="new"`). A
+decision is never written over (`thread-return.ts` `returnLack`), so the new one opened as its own
+card naming the old in `supersedes`, and the old card stood answered beside it with the same title
+for four hours. With `threads_decision_one_card` on (off by default, its own switch):
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| The one place | Both entries, the card line's `decision="new"` (`reply-card-decision.ts` `openNewDecision`) and `thread_create` naming the card in `supersedes`, open through `threads-store.ts` `openNodeThread`; its locked write folds the first card `supersedes` names that folds (`foldSuperseded`), after every refusal of the open, so a refused decision folds nothing and the card line's order holds (his message stays unanswered on the old card, review 2026-11-25). A card asked again on its own thread (`thread_update` into needs with `supersedes`) is no open and keeps today's two cards | `thread-decision-fold.ts` `foldSuperseded`, `threads-store.ts` `openNodeThread` | `tests/core/org/thread-decision-fold-store.test.ts` (both entries, both stores, the refused decision), `tests/e2e/thread-decision-one-card.test.ts` |
+| Which card folds | The node's own (writer `task:<node>`, its own post or his request), open, answered and in his sight (`shownToHim`), nothing else of his on it (`thread-ended.ts` `heldWhy`: no word unanswered, watch, snooze, letter, Board choice, task's ask, reply on its way), no join of its own remembered, no earlier note of its own, and every answer under it covered by its summary (`thread-view.ts` `supersededBySummary`), so the summary is all he has not seen. A card still waiting on him, pending or closed keeps today's way (`applySupersedes`) | `thread-decision-fold.ts` `foldable` | `tests/core/org/thread-decision-fold.test.ts` |
+| The fold | The new card's summary keeps the old card's summary under the question (`withEarlier`); the new card must show it whole once written (`holdsEarlier`: an answer longer than the note's 400 characters, or a new summary that leaves no room, folds nothing). The old card goes pending (out of his sight), its messages, answers and summary as they were, marked `foldedUnder` (the decision, when), and with `threads_join_later` on it carries the join into the decision (`joinAfter`, writer the node). It is never merged onto the decision while that waits (`joinRefusal`). Decision ids, the phone push and the fold of a task's own ask act on the new card as before. One log row: `thread folded under a new decision` (task, from, into) | `thread-decision-fold.ts`, `threads-store.ts` | the same |
+| Kept honest | Every write, after the joins that are due (`withFoldsKept`, run by `mutateThreads`): while the decision waits and shows the answer, nothing moves; a message of his on the decision card since the fold (his answer, his Follow up) means he read it, and the mark goes, the card staying out of sight (merged by the join when that is on); when the decision card closes, is gone, leaves needs with no word of his, or no longer shows the answer (rewritten or replaced), the old card comes back answered, in his sight as it was (`thread folded under a decision back in his sight`, with the reason). A folded card out of the state the fold left (his Follow up on it, the node's write, a close or merge) loses the mark. The six-hourly sweep never closes a folded card | `thread-decision-fold.ts` `foldsKept`, `thread-ended.ts` `closeWhy` | `tests/core/org/thread-decision-fold.test.ts` |
+| The join's give-up rules | `target_set_aside`, `target_closed`, `target_gone`: given up, and the card comes back into his sight. `stale`, `apart`: given up; the card stays folded while the decision card shows its answer, and his answer then settles it. `his_follow_up`, `moving_closed`: given up, and the mark goes with the fold's state. `refused` at his answer: given up; he read the card, so it stays out of sight with its messages. The sight rule never holds a folded card (pending is not in his sight); one that came back waits for the node's answer as any card does | `thread-join-due.ts` `joinsDue`, `thread-decision-fold.ts` | `tests/core/org/thread-decision-fold.test.ts` |
+| Cost | Off: one boolean read per write. On: one scan for a mark per write | `threads-store.ts` `mutateThreads` | `tests/core/org/thread-decision-fold-guard.test.ts` |
+
+The class guard (`tests/core/org/thread-decision-fold-guard.test.ts`) enumerates every call of
+`openThread` and of the store's `openNodeThread`, every read of a write's `supersedes` in the store,
+and the one call of `foldSuperseded`, each with the behaviour test of its class, so a new way to open
+a superseding decision fails it until it passes the one place.
+
+**Going back.** `foldedUnder` is optional: the last release spreads what it does not know, so it
+reads a folded card as pending (out of his sight, its answer still on the decision card), keeps the
+mark as it was and writes it back whole; with `threads_join_later` it makes the join once he decides.
+It never brings a card back, so a decision card it closes or rewrites leaves the old card pending:
+the same as this release with the switch off. Turned on again, the next write checks every fold.
 
 ### threads_seen_check
 

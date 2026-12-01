@@ -360,6 +360,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_decision_one_card',
+    name: 'A new decision on a card\'s matter shows as one card',
+    description: 'When an agent answers your message on a card and, in the same go, asks you another decision about that matter, the new decision still opens as its own card (a decision is never written over), but the answer it gave you is kept under the new question there, and the old card leaves your view instead of standing beside it with the same title. Your messages and their answers stay on the old card, and once you decide, Walnut joins the two (with "A join that waited on your decision" on). The old card comes back into your view if the new card stops showing that answer before you decide: the agent closes it, replaces it or rewrites it, or it is gone. Off: two cards, as before. "Every experiment on" does not turn this on: it takes cards out of your view, so it keeps its own switch.',
+    summary: 'A new decision about a card you were just answered on shows as one card, the answer kept under its question.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_close_settled',
     name: 'Threads with nothing left for you close',
     description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before. "Every experiment on" does not turn this on: it closes threads, so it keeps its own switch.',

@@ -36,9 +36,10 @@ import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock } from './card-whole.js';
-import { joinLaterNow } from './thread-one-matter.js';
+import { decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { refusedJoinOf } from './thread-join-later.js';
 import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
+import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -208,6 +209,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // each run of `step` (the database may run it again) saying what it did in `later`. Off: `mutate` as given.
   const later: JoinsLater = { due: null, refused: null };
   if (joinLaterNow()) mutate = withJoinsLater(mutate, later);
+  // threads_decision_one_card: a card folded under a new decision comes back into his sight once
+  // that card stops showing its answer (thread-decision-fold.ts), checked after the joins above.
+  const folds: { ended: FoldEnd[] } = { ended: [] };
+  if (decisionOneCardNow()) mutate = withFoldsKept(mutate, folds);
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
@@ -246,6 +251,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       .catch(() => {});
   }
   if (later.due) reportJoinsDue(taskId, later.due);
+  for (const f of folds.ended) {
+    if (f.how !== 'back') continue;
+    log.task.info('thread folded under a decision back in his sight', { taskId, from: f.from, into: f.into, reason: f.reason });
+    emit({ taskId, kind: 'updated', threadId: f.from });
+  }
   if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
   return out as R;
 }
@@ -417,13 +427,22 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
+  const fold: { done: Folded | null } = { done: null };
   const thread = await mutateThreads(taskId, (cur) => {
     const r = openThread(cur, input, by, at, source);
     // Under the lock no model is asked: the card as written here against the one read above.
     if (by !== 'human') stillWhole(taskId, r.thread, judged);
-    return { file: r.file, out: r.thread };
+    // The one place a superseding decision folds the answered card it replaces (threads_decision_one_card):
+    // after every refusal, in the open's own write, so a refused decision folds nothing.
+    const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
+    fold.done = f.folded;
+    return { file: f.file, out: f.folded ? f.file.threads.find((t) => t.id === r.thread.id)! : r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
+  if (fold.done) {
+    log.task.info('thread folded under a new decision', { taskId, from: fold.done.from, into: fold.done.into });
+    emit({ taskId, kind: 'updated', threadId: fold.done.from });
+  }
   // What its one-matter check read, on record with the card's id (thread-one-matter-check.ts); never awaited by the open.
   if (matter) void import('./thread-one-matter-check.js').then((m) => m.recordMadeCard(taskId, thread, matter, input.separate_reason ? { by, reason: input.separate_reason } : undefined));
   await applySupersedes(taskId, replaced, thread, by);

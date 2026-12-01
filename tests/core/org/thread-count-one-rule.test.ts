@@ -146,6 +146,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-one-id-view.ts': { role: 'list', why: 'which threads handed to a task under one id are still listed on the node that handed them (listedAbove); counts nothing' },
   'src/core/org/thread-ended.ts': { role: 'list', why: 'a pending thread whose tasks ended stays open while a linked task still shows him a thread of its own (shownToHim); counts nothing' },
   'src/core/org/thread-audit-merge.ts': { role: 'list', why: 'Walnut\'s own merge never moves a card he sees under one out of his sight (shownToHim on the two cards of a pair); counts nothing' },
+  'src/core/org/thread-decision-fold.ts': { role: 'list', why: 'only a card in his sight folds under a new decision (shownToHim on the card it takes out of sight); counts nothing' },
   'src/core/org/thread-join-due.ts': { role: 'list', why: 'a join that waited on his decision never moves a card he sees into a merged card out of his sight (shownToHim on his card and the merged one); counts nothing' },
   'src/core/user-status-sync.ts': { role: 'count', why: 'user_status.threads of Main, every VP and lead, a Director and a task with Threads on' },
   'src/web/routes/org-threads-v1.ts': { role: 'count', why: 'shown_count, and each thread\'s `shown` (listed) and `counted` flags' },

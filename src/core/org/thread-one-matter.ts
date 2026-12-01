@@ -44,6 +44,11 @@ const joinLater = experimentCache('threads_join_later');
 export const setJoinLater = joinLater.set;
 export const joinLaterNow = joinLater.now;
 export const joinLaterOn = joinLater.on;
+/** threads_decision_one_card: a new decision about an answered card's matter shows as one card (thread-decision-fold.ts). Its own switch. */
+const decisionOneCard = experimentCache('threads_decision_one_card');
+export const setDecisionOneCard = decisionOneCard.set;
+export const decisionOneCardNow = decisionOneCard.now;
+export const decisionOneCardOn = decisionOneCard.on;
 
 /**
  * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
