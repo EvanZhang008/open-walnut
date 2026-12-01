@@ -26518,7 +26518,9 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   scrollbar-gutter: stable;
 }
 /* An App's box is the page's scroller (its route fills the content area): the notice stack's room
-   after the App's own content (corner-stack-room.ts), a spacer so the App keeps its size. */
+   after the App's own content (corner-stack-room.ts), a spacer so the App keeps its size. An App
+   that fills the box and scrolls inside itself gets none (APP_BOXES there): a spacer after it only
+   lets the whole App scroll up off the page's ground. */
 .plugin-native-app::after { content: ''; display: block; height: var(--corner-stack-spacer, 0px); }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
