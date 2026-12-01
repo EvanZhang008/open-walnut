@@ -51,6 +51,14 @@ vi.mock('../../src/utils/session-liveness.js', () => ({
 vi.mock('../../src/providers/claude-code-session.js', () => ({
   sessionRunner: { findSessionByClaudeId: () => undefined },
 }))
+const listRoutines = vi.fn(async (_all: boolean, _opts?: { kept?: boolean }) => ({ jobs: [] as unknown[] }))
+vi.mock('../../src/core/routines/routines-core.js', () => ({
+  listRoutines: (all: boolean, opts?: { kept?: boolean }) => listRoutines(all, opts),
+}))
+vi.mock('../../src/core/sessions/turn-run.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/core/sessions/turn-run.js')>(),
+  turnWaitOf: async () => null,
+}))
 vi.mock('../../src/core/task-manager.js', () => ({
   queryTasksSlim: async () => [],
   listTasksByIds: async () => [],
@@ -138,6 +146,18 @@ describe('task phase reconcile asks liveness a few sessions at a time', () => {
     expect(probed.sort()).toEqual(sessions.map((s) => s.claudeSessionId).sort())
     expect(maxInFlight).toBeGreaterThan(1)
     expect(maxInFlight).toBeLessThanOrEqual(LIVENESS_PROBE_CONCURRENCY)
+  })
+
+  it('reads each stuck task\'s own-work triggers as last kept, never through the store\'s lock', async () => {
+    listRoutines.mockClear()
+    const sessions = running(3).map((s, i) => ({ ...s, taskId: `t-${i}`, host: undefined }))
+    const tasks = new Map(sessions.map((s) => [s.taskId, {
+      id: s.taskId, phase: 'IN_PROGRESS', session_id: s.claudeSessionId,
+      updated_at: OLD, phase_changed_at: OLD, last_session_update: OLD,
+    }]))
+    await steps(new SessionHealthMonitor()).reconcileTaskPhases(sessions, tasks, async () => false)
+    expect(listRoutines).toHaveBeenCalledTimes(3)
+    for (const call of listRoutines.mock.calls) expect(call[1]).toEqual({ kept: true })
   })
 })
 

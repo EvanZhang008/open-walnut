@@ -981,11 +981,11 @@ export async function standingRoutineWaits(taskId: string): Promise<boolean> {
  *  Progress. A watch whose latest check, run after `workEndedMs` (when the task's sessions last did
  *  work: sessionWorkEndedAtMs; undefined when unknown), said nothing is in flight wakes nothing
  *  (ownWorkInFlight). Never throws. */
-export async function ownWorkWakes(taskId: string, workEndedMs: number | undefined): Promise<boolean> {
+export async function ownWorkWakes(taskId: string, workEndedMs: number | undefined, opts: { kept?: boolean } = {}): Promise<boolean> {
   try {
     const { triggersWatching } = await import('./task-wait-until.js')
     const { ownWorkInFlight } = await import('./task-wait-wake.js')
-    return (await triggersWatching(taskId)).some((t) => t.state === 'armed' && ownWorkInFlight(t, workEndedMs))
+    return (await triggersWatching(taskId, opts)).some((t) => t.state === 'armed' && ownWorkInFlight(t, workEndedMs))
   } catch {
     return false
   }

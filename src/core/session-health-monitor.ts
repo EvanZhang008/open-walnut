@@ -2442,12 +2442,6 @@ export class SessionHealthMonitor {
       return processAlive
     })
     const probeMs = Date.now() - probeStarted
-    if (probeMs >= slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)) {
-      log.session.warn('health monitor: task phase probes slow', {
-        probeMs, probed: candidates.length,
-        slowestSessionId: slowest.sessionId, slowestStep: slowest.step, slowestMs: slowest.ms,
-      })
-    }
     candidates.forEach((session, i) => {
       let bucket = taskSessions.get(session.taskId!)
       if (!bucket) taskSessions.set(session.taskId!, bucket = { alive: [], dead: [] })
@@ -2492,8 +2486,11 @@ export class SessionHealthMonitor {
         // for that, so a quiet In Progress is no drift (2026-11-19: two tasks moved off Waiting onto
         // their own test-results watch were handed back 10 minutes later).
         const { allEndedAtMs, sessionWorkEndedAtMs } = await import('./task-wait-wake.js')
+        // Read from the routines as last kept: the store's own read takes its lock and reloads it from
+        // disk, and one such read per task held this phase 13 to 23 s while routines ran (2026-12-01).
+        const { ownWorkWakes } = await import('./phase.js')
         const ownRuns = !dead.some((s) => s.process_status === 'error')
-          && await (await import('./phase.js')).ownWorkWakes(taskId, allEndedAtMs(dead.map((s) => sessionWorkEndedAtMs(s))))
+          && await timed(taskId, 'ownWork', () => ownWorkWakes(taskId, allEndedAtMs(dead.map((s) => sessionWorkEndedAtMs(s))), { kept: true }))
         if (!allRemoteUnreachable && !ownRuns) {
           // All primary sessions dead + stuck at IN_PROGRESS → the work was
           // handed back whether or not a result event survived. NEED_ACTION
@@ -2512,10 +2509,10 @@ export class SessionHealthMonitor {
         })
         try {
           const { applySessionPhase } = await import('./phase.js')
-          await applySessionPhase(
+          await timed(taskId, 'applyPhase', () => applySessionPhase(
             taskId, 'reconciler', 'health-monitor:reconciler',
             { sessionId: representativeSession?.claudeSessionId, newPhase: expectedPhase },
-          )
+          ))
         } catch (err) {
           log.session.warn('reconciler: phase fix failed', {
             taskId, expected: expectedPhase,
@@ -2523,6 +2520,13 @@ export class SessionHealthMonitor {
           })
         }
       }
+    }
+    const totalMs = Date.now() - probeStarted
+    if (totalMs >= slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)) {
+      log.session.warn('health monitor: task phases slow', {
+        totalMs, probeMs, decideMs: totalMs - probeMs, probed: candidates.length, tasks: taskSessions.size,
+        slowestId: slowest.sessionId, slowestStep: slowest.step, slowestMs: slowest.ms,
+      })
     }
   }
 

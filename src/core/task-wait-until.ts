@@ -124,11 +124,13 @@ async function userWatchTriggers(taskId: string): Promise<Set<string>> {
 
 /** The triggers that deliver into this task, as the wake note names them (also what
  *  task-wait-resume.ts reads). Never throws: [] when they cannot be listed. */
-export async function triggersWatching(taskId: string): Promise<WatchingTrigger[]> {
+/** `opts.kept`: read the jobs as this process last read or wrote them, without waiting for the
+ *  routine store's lock or reloading it (a periodic reader, the health monitor's phase reconcile). */
+export async function triggersWatching(taskId: string, opts: { kept?: boolean } = {}): Promise<WatchingTrigger[]> {
   try {
     const { listRoutines } = await import('./routines/routines-core.js');
     const { triggerRunState } = await import('./cron/trigger-run-state.js');
-    const { jobs } = await listRoutines(true);
+    const { jobs } = await listRoutines(true, opts.kept ? { kept: true } : undefined);
     const mine = (jobs as CronJob[]).filter((job) => job.check && job.executor?.type === 'session'
       && (job.executor.config as { target?: unknown } | undefined)?.target === taskId);
     const onUser = mine.length ? await userWatchTriggers(taskId) : new Set<string>();
