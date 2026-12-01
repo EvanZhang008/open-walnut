@@ -227,7 +227,9 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   { file: 'components/org/OrgNodeDetail.tsx', state: 'flipped', key: /usePageViewOf<string\[\]>\('org', 'node\.sectionFlips2', row\.key,/, what: 'the All tasks sections folded or opened, per node' },
   // 2026-11-06, the user: "and can expand for more detail"; what was opened stays opened.
   { file: 'components/org/OrgChartVp.tsx', state: 'open', key: /usePageViewOf\('org', 'chart\.open', key, false, isBoolean\)/, what: 'an org chart card or project row opened, per card and per row' },
-  { file: 'components/org/OrgThreads.tsx', state: 'showClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
+  { file: 'components/org/OrgThreads.tsx', state: 'keptClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
+  // 2026-12-01, the user, of Threads only: "they should be independt, also the same status shoudl be remmebeded next time I open same layout".
+  { file: 'components/sessions/ThreadsOnlyView.tsx', state: 'openedFolds', key: /usePageViewOf<string\[\]>\('threads-only', 'folds', task\.id,/, what: 'the folds opened in a task\'s Threads only, per task' },
   // 2026-11-23, the user: Watching is "its own category" like the task panel's, whose fold is kept.
   { file: 'components/org/OrgThreadsWatching.tsx', state: 'open', key: /usePageView\('org', 'threads\.watchingOpen', true, isBoolean\)/, what: 'the Threads view\'s Watching group folded or open' },
   { file: 'pages/AppsPage.tsx', state: 'kept', key: /usePageView<AppsFilter>\('apps', 'filter'/, what: 'the Apps category chip' },

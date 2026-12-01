@@ -37,6 +37,11 @@ export function dropOnlySend(id: number): void {
   emit();
 }
 
+/** The sends as they are now (outside React: a view's cleanup). */
+export function onlySendsNow(): readonly OnlySend[] {
+  return sends;
+}
+
 export function useOnlySends(): readonly OnlySend[] {
   return useSyncExternalStore(subscribe, () => sends);
 }
@@ -44,11 +49,21 @@ export function useOnlySends(): readonly OnlySend[] {
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The thread a send was filed under, once the list shows it: the one holding its words, filed after it was sent. */
-export function filedUnder<T extends { id: string; messages: readonly { text: string; at: string }[] }>(send: OnlySend, threads: readonly T[]): T | null {
+export function filedUnder<T extends { id: string; opener?: unknown; messages: readonly { text: string; at: string; via?: string }[] }>(send: OnlySend, threads: readonly T[]): T | null {
   const words = norm(send.text);
   if (!words) return null;
   for (const t of threads) {
     if (t.messages.some((m) => norm(m.text) === words && Date.parse(m.at) >= send.at - 30_000)) return t;
+  }
+  // Filed with words Walnut wrapped on the way (a quote, an attachment line): a thread that was not
+  // there when it was sent, opened by his chat message from then that holds these words. Never
+  // another send's thread, nor one a mail or the node opened (2026-12-01 review: a second send matched
+  // the first one's new thread and lost its card).
+  for (const t of threads) {
+    const first = t.messages[0];
+    if (send.known.has(t.id) || t.opener || !first || first.via !== 'chat' || Date.parse(first.at) < send.at - 30_000) continue;
+    const had = norm(first.text);
+    if (had.includes(words)) return t;
   }
   return null;
 }

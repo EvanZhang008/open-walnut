@@ -6,13 +6,16 @@
  * thread，然后我只是在下面聊天 ... 它不就是 thread 吗？"). The same view and cards as On's Threads
  * beside the chat (OrgThreads): its groups, its folds, every card's own actions. No second pane.
  *
- * The box files each message by subject, as the chat's box does. Its words fly from the box into the
- * card of the thread they were filed under (that card brought into view first, its fold opened); a
- * new subject's words grow into the new card; a thread merged into another flies into that one
- * (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
+ * The box files each message by subject, as the chat's box does. A message he sends is a card at
+ * once, first in Pending triage (2026-12-01, the user: "it shoud immediately show up ... a new
+ * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
+ * box into it. Once Walnut filed it, the thread it opened takes that place and waits there until the
+ * agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its own
+ * subject, it goes to its state's group. Words filed into a thread he already had light that card up
+ * where it is (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
  * opens it (SessionPanel).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import { useTasksContext } from '@/contexts/TasksContext';
@@ -20,45 +23,43 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimental } from '@/hooks/useExperimental';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
-import { OrgThreads } from '@/components/org/OrgThreads';
-import { askThreadFocus } from '@/components/org/thread-focus';
+import { OrgThreads, type FoldMemory } from '@/components/org/OrgThreads';
+import { usePageViewOf } from '@/utils/view-memory';
+import { TRIAGE_LABEL } from '@/components/org/thread-triage';
+import { ThreadState } from '@/components/org/ThreadState';
+import type { ThreadBadge } from '@/components/org/thread-badge';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
-import { dropOnlySend, filedUnder, useOnlySends } from './threads-only-sends';
-import { flyInto, flyMerged, sentBubble } from './threads-only-motion';
+import { dropOnlySend, filedUnder, onlySendsNow, useOnlySends } from './threads-only-sends';
+import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
 import '@/styles/threads-only.css';
 
 /** Below this width the shown chat takes the column and this view is only its way back. */
 const NARROW_PX = 560;
-/** A bubble whose message no thread shows by then fades where it is. */
-const BUBBLE_GIVE_UP_MS = 20_000;
-/** How long a filed message waits for its card to be drawn and still (its fold opening, the scroll to it). */
-const CARD_WAIT_MS = 1_500;
+/** An unfiled message's card goes after this long (the message itself is in the chat, Show chat). */
+const PENDING_MAX_MS = 60_000;
+/** How many of these views show each session now. */
+const mounted = new Map<string, number>();
 
 /** A thread's own card, never its copy in Watching (drawn first). */
+const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
 const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
   root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`) ?? null;
 
-/** Frames before the first look: the scroll to the card (thread-focus.ts scrollCardToTop) lands on the third. */
-const SETTLE_FRAMES = 4;
-
-/** Calls `ready` with the thread's card once it is drawn, brought into view and still (two looks at the same place), or null. */
-function whenCardStill(root: HTMLElement, id: string, ready: (card: HTMLElement | null) => void): () => void {
-  const until = performance.now() + CARD_WAIT_MS;
-  let last = Number.NaN;
-  let frames = 0;
-  let frame = 0;
-  const step = () => {
-    frames += 1;
-    const card = cardOf(root, id);
-    const top = card?.getBoundingClientRect().top ?? Number.NaN;
-    if (card && frames > SETTLE_FRAMES && top === last) { ready(card); return; }
-    if (performance.now() > until) { ready(card); return; }
-    last = top;
-    frame = requestAnimationFrame(step);
-  };
-  frame = requestAnimationFrame(step);
-  return () => cancelAnimationFrame(frame);
+/** His message in Pending triage before Walnut filed it: the card's own head (its group's word, who asked, when), his words as its title, and what happens next. */
+const PENDING_BADGE: ThreadBadge = { group: 'working', label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
+function PendingCard({ id, text }: { id: number; text: string }) {
+  return (
+    <li className="org-thread threads-only-pending" data-testid="threads-only-pending" data-pending-send={id}>
+      <div className="org-thread-head">
+        <ThreadState badge={PENDING_BADGE} />
+        <span className="org-thread-meta"><span className="org-thread-from">You asked this task</span>{' \u00b7 '}<span className="org-thread-time">just now</span></span>
+        <span className="org-thread-title threads-only-pending-words">{text}</span>
+      </div>
+      <p className="threads-only-pending-note">Filing it by subject</p>
+    </li>
+  );
 }
 
 export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowChat, onNarrow }: {
@@ -78,6 +79,12 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   const briefOff = useExperimental('brief_off');
   const byState = !!task.org_role && briefOff;
   const now = useMinuteNow(true);
+  // The folds he opened here, kept for this task alone, closed at first (OrgThreads foldMemory).
+  const [openedFolds, setOpenedFolds] = usePageViewOf<string[]>('threads-only', 'folds', task.id, [], isNames);
+  const foldMemory = useMemo<FoldMemory>(() => ({
+    opened: new Set(openedFolds),
+    set: (name, open) => setOpenedFolds((was) => (open ? (was.includes(name) ? was : [...was, name]) : was.filter((x) => x !== name))),
+  }), [openedFolds, setOpenedFolds]);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -93,45 +100,39 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
 
   const all = threads.threads;
 
-  // A sent message is a bubble over the box until Walnut files it.
+  // A sent message is a card in Pending triage at once (2026-12-01, the user: "when i type a chat, it
+  // shoud immediately show up"): its words fly from the box into it, and it stays until Walnut has
+  // filed them. Then the thread takes its place there (a new subject, waiting for the agent to place
+  // it: thread-triage.ts), or the thread it joined lights up where it is.
   const sends = useOnlySends();
-  const flying = useRef(new Map<number, HTMLDivElement>());
-  useLayoutEffect(() => {
-    for (const s of sends) {
-      if (s.sessionId !== sessionId || flying.current.has(s.id) || !s.from) continue;
-      if (rootRef.current) flying.current.set(s.id, sentBubble(rootRef.current, s.text, s.from));
-      window.setTimeout(() => {
-        const b = flying.current.get(s.id);
-        if (!b) return;
-        b.remove();
-        flying.current.delete(s.id);
-        dropOnlySend(s.id);
-      }, BUBBLE_GIVE_UP_MS);
-    }
-  }, [sends, sessionId]);
-  // Filed: its card is brought into view (its fold opened, as a chat line's thread link does), then
-  // the bubble flies into it; a new subject's bubble grows into its new card.
-  const waits = useRef(new Set<() => void>());
+  const mine = sends.filter((s) => s.sessionId === sessionId);
+  const flown = useRef(new Set<number>());
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!all || !root) return;
-    for (const s of sends) {
-      if (s.sessionId !== sessionId || !flying.current.has(s.id)) continue;
+    if (!root) return;
+    for (const s of mine) {
+      if (flown.current.has(s.id)) continue;
+      flown.current.add(s.id);
+      // The group is at the top: bring it into view, so the card is where his eye goes.
+      root.scrollTo?.({ top: 0 });
+      const card = root.querySelector(`[data-pending-send="${s.id}"]`);
+      if (s.from && card) void flyInto(sentBubble(root, s.text, s.from), card);
+      // Never filed where this view can see it (another view filed it, the list never came): the card goes.
+      window.setTimeout(() => dropOnlySend(s.id), PENDING_MAX_MS);
+    }
+  }, [mine]);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!all) return;
+    for (const s of mine) {
       const t = filedUnder(s, all);
       if (!t) continue;
-      const bubble = flying.current.get(s.id)!;
-      const fresh = !s.known.has(t.id);
-      flying.current.delete(s.id);
       dropOnlySend(s.id);
-      askThreadFocus(task.id, t.id);
-      const stop = whenCardStill(root, t.id, (card) => {
-        waits.current.delete(stop);
-        if (card) void flyInto(bubble, card, fresh);
-        else bubble.remove();
-      });
-      waits.current.add(stop);
+      // Joined a thread he already had: that card lights up where it is (nothing scrolls under him).
+      if (s.known.has(t.id)) markLanded(cardOf(root, t.id));
     }
-  }, [all, sends, sessionId, task.id]);
+  }, [all, mine]);
+  const pending = mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined;
 
   // A thread merged into another (the target lists it in `was`): a copy of its old card flies into that one.
   const rects = useRef(new Map<string, { rect: DOMRect; title: string }>());
@@ -171,14 +172,18 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
     return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', soon); root.removeEventListener('click', soon); };
     // The root is another element while the shown chat takes a narrow column (the bar alone).
   }, [chatShown, narrow]);
-  // Gone (another session, Threads only turned off): its bubbles go, and their sends with them, so
-  // a view mounted again never flies the same message twice.
-  useEffect(() => () => {
-    for (const stop of waits.current) stop();
-    waits.current.clear();
-    for (const [id, b] of flying.current) { b.remove(); dropOnlySend(id); }
-    flying.current.clear();
-  }, []);
+  // Gone (another session, Threads only turned off): its unfiled sends go with it, so a view mounted
+  // again never shows the same message twice.
+  // Two surfaces may show one session (Home's two): only the last one to go drops them.
+  useEffect(() => {
+    mounted.set(sessionId, (mounted.get(sessionId) ?? 0) + 1);
+    return () => {
+      const left = (mounted.get(sessionId) ?? 1) - 1;
+      if (left > 0) { mounted.set(sessionId, left); return; }
+      mounted.delete(sessionId);
+      for (const s of onlySendsNow()) if (s.sessionId === sessionId) dropOnlySend(s.id);
+    };
+  }, [sessionId]);
 
   const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
 
@@ -191,7 +196,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   }
   return (
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} />
+      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} />
     </div>
   );
 }

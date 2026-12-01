@@ -40,7 +40,7 @@ test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
 test.describe.configure({ mode: 'serial' })
 
 async function setModes(on: boolean): Promise<void> {
-  const res = await fetch(`${API}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experimental: { threads_modes: on } }) })
+  const res = await fetch(`${API}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experimental: { threads_modes: on, threads_one_matter: on, threads_reply_tag: on } }) })
   if (!res.ok) throw new Error(`config ${res.status}`)
 }
 
@@ -98,7 +98,7 @@ async function threadsFlyout(page: Page, panel: Locator): Promise<Locator> {
 }
 
 test('Threads off, on and threads only from the + menu', async ({ page }) => {
-  test.setTimeout(300_000)
+  test.setTimeout(480_000)
   const engine = test.info().project.name
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const pageErrors: string[] = []
@@ -157,29 +157,77 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(view.getByTestId('org-threads-empty')).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3-only-empty.png` })
 
-  await composer.fill('snapshot-clean-turn:Book a rental car with a child seat')
+  // His message is a card at once, first in Pending triage (2026-12-01, the user: "it shoud
+  // immediately shwo up", "put it first in pending triage not in working"). The turn holds 8 s, so the
+  // thread it opened waits there to be placed.
+  await composer.fill('snapshot-long-turn:8000:Book a rental car with a child seat')
+  const sentAt = Date.now()
   await composer.press('Enter')
-  await expect(page.locator('.threads-only-bubble')).toHaveCount(1, { timeout: 5_000 })
+  const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
+  await expect(triage.getByTestId('threads-only-pending')).toContainText('Book a rental car with a child seat', { timeout: 1_500 })
+  expect(Date.now() - sentAt, 'shown at once, before Walnut filed it').toBeLessThan(1_500)
+  await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
   const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
-  await expect(cardOf(thread.id)).toBeVisible({ timeout: 15_000 })
+  // The thread takes the pending card's place in Pending triage, its word that group's; nothing else opens.
+  await expect(triage.locator(`.org-thread[data-thread-id="${thread.id}"]`)).toBeVisible({ timeout: 15_000 })
+  await expect(triage.getByTestId('threads-only-pending')).toHaveCount(0)
+  await expect(cardOf(thread.id).getByTestId('org-thread-state')).toHaveText('Pending triage')
+  await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
   // Under the see-through header, never behind it.
   const headBox = await panel.locator('.session-panel-header').first().boundingBox()
   expect((await cardOf(thread.id).boundingBox())!.y).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1)
-  await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
-  // Its folds open and close as in the Threads view (a new thread waits in In progress, opened for it).
+  // Placed (the turn ended): it leaves Pending triage for its group, and In progress stays folded.
+  await expect(triage).toHaveCount(0, { timeout: 20_000 })
   const fold = view.getByTestId('org-threads-hidden')
-  if (await fold.count()) {
-    const was = (await fold.getAttribute('aria-expanded')) ?? 'false'
-    await fold.click()
-    await expect(fold).not.toHaveAttribute('aria-expanded', was)
-    await fold.click()
-    await expect(fold).toHaveAttribute('aria-expanded', was)
-  }
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-3b-placed.png` })
+
+  // A second message the agent joins to the first: its record stays in Pending triage a minute,
+  // saying where it went, and In progress stays folded (2026-12-01, the user: "show it in the triagte
+  // place and show it for like 1 min, and show it has been merged to xxx without open the in progress").
+  // His words this soon after the first would join that thread (threads-model.ts recentConversation):
+  // with it closed a moment, they open a thread of their own, as another subject does.
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { close: 'dropped' })
+  await composer.fill('snapshot-long-turn:3000:Also a booster seat for the little one')
+  await composer.press('Enter')
+  await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(2)
+  const second = (await threadsOf(taskId)).find((t) => t.id !== thread.id)!
+  await expect(triage.locator(`.org-thread[data-thread-id="${second.id}"]`)).toBeVisible({ timeout: 15_000 })
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { reopen: true })
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${second.id}`, { merge_into: thread.id }, { 'x-walnut-caller-sid': sessionId })
+  const merged = triage.locator(`.org-thread[data-thread-id="${second.id}"]`)
+  await expect(merged.getByTestId('org-thread-merged-into')).toHaveText(thread.title, { timeout: 15_000 })
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-3c-merged.png` })
+  await expect(triage).toHaveCount(0, { timeout: 80_000 })
+
+  // Each fold opens alone, and Threads only keeps it for this task across a reload (2026-12-01, the
+  // user: "they should be independt, also the same status shoudl be remmebeded next time I open same layout").
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  const closedFold = view.getByTestId('org-threads-closed')
+  await expect(closedFold).toHaveAttribute('aria-expanded', 'false')
+  await openHome(page)
+  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'false')
+  // Closed opens on its own too, In progress as he left it; closing In progress leaves Closed open.
+  await view.getByTestId('org-threads-closed').click()
+  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true')
+  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'true')
+  await view.getByTestId('org-threads-hidden').click()
+  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'false')
+  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true')
+  await openHome(page)
+  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+  await expect(view.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'false')
+  await view.getByTestId('org-threads-closed').click()
+  await expect(view.getByTestId('org-threads-closed')).toHaveAttribute('aria-expanded', 'false')
 
   // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" in the box stays plain ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
@@ -206,7 +254,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await showRow.getByTestId('session-menu-show-chat').click()
   await expect(panel.locator('.session-panel-body')).toBeVisible()
   await expect(view).toBeVisible()
-  await expect(panel.locator('.session-panel-body').getByText('Book a rental car with a child seat').first()).toBeVisible()
+  // The chat's record: after the reloads above it opens on its latest turn, his "ok".
+  await expect(panel.locator('.session-panel-body').getByText('Hello! I processed your message: ok').first()).toBeVisible()
   // Side by side: the threads on the left, the chat's record on the right, the box under both.
   const viewBox = (await view.boundingBox())!
   const chatBox = (await panel.locator('.session-panel-body').boundingBox())!
@@ -221,11 +270,15 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // ── 6. Narrow: the same one column of cards, nothing wider than the column ──
   await page.setViewportSize({ width: 480, height: 900 })
   await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
+  // Answered by "ok", it is the agent's move again: In progress, folded as he left it.
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await fold.click()
   await expect(cardOf(thread.id)).toBeVisible()
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
   const wide = await view.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
   expect(wide, 'no sideways scroll in the narrow column').toBe(false)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-6-narrow.png` })
+  await fold.click()
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // ── 7. Off: the chat is back, Threads only cleared ──

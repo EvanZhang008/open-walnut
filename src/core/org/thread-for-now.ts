@@ -191,14 +191,21 @@ async function writeMarks(taskId: string, ids: readonly string[], apart: Readonl
   const store = await import('./threads-store.js');
   return store.writeThreadsFor(taskId, (cur) => {
     const asked: string[] = [];
+    const wrote: string[] = [];
     const threads = cur.threads.map((t) => {
       if (!ids.includes(t.id) || (!t.forNow && !apart.has(t.id))) return t;
       const { forNow: _f, ...rest } = t;
-      if (!apart.has(t.id) || (when && !when(t))) return rest;
+      if (!apart.has(t.id) || (when && !when(t))) {
+        if (t.forNow) wrote.push(t.id);
+        return rest;
+      }
+      wrote.push(t.id);
       asked.push(t.id);
       return { ...rest, apart: apart.get(t.id)! };
     });
-    return { file: { ...cur, threads }, out: asked };
+    // The pages hear it (org-threads:changed): a thread placed leaves Pending triage at once, not at their next read (2026-12-01).
+    const changed = wrote.length === 1 ? { kind: 'updated' as const, threadId: wrote[0]! } : wrote.length ? { kind: 'swept' as const } : undefined;
+    return { file: { ...cur, threads }, out: asked, ...(changed ? { changed } : {}) };
   });
 }
 

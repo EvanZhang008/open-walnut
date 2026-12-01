@@ -9,6 +9,9 @@ vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
 import { filedUnder, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
+import { MERGED_SHOWN_MS, TRIAGE_LABEL, awaitsTriage, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
+import fs from 'node:fs'
+import { threadBadge } from '../../web/src/components/org/thread-badge.js'
 
 describe('threads mode', () => {
   it('the web and the server agree on Threads only, for every switch and experiment value', () => {
@@ -47,4 +50,65 @@ describe('the bottom box of Threads only', () => {
     expect(filedUnder(send, [old])).toBeNull()
     expect(filedUnder(send, [old, now])?.id).toBe('th-now')
   })
+
+  it('a thread his send opened is found even when Walnut changed its words on the way', () => {
+    const at = Date.parse('2026-12-01T10:00:00Z')
+    const send: OnlySend = { id: 2, sessionId: 's', text: 'Book the car', at, from: null, known: new Set(['th-had']) }
+    const had = { id: 'th-had', messages: [{ text: 'Flights', at: '2026-12-01T10:00:01Z' }] }
+    const opened = { id: 'th-new', messages: [{ text: '[quote] Book the car', at: '2026-12-01T10:00:00.400Z', via: 'chat' }] }
+    expect(filedUnder(send, [had])).toBeNull()
+    expect(filedUnder(send, [had, opened])?.id).toBe('th-new')
+  })
+
+  it('a second send never takes the first one\'s new thread, nor one a mail or the node opened', () => {
+    const at = Date.parse('2026-12-01T10:00:00Z')
+    const first = { id: 'th-a', messages: [{ text: 'Book the car', at: '2026-12-01T10:00:00.200Z', via: 'chat' }] }
+    const second: OnlySend = { id: 3, sessionId: 's', text: 'Also a booster seat', at: at + 1000, from: null, known: new Set() }
+    expect(filedUnder(second, [first])).toBeNull()
+    const mail = { id: 'th-m', messages: [{ text: 'Also a booster seat', at: '2026-12-01T10:00:02Z', via: 'mail' }] }
+    expect(filedUnder({ ...second, text: 'booster' }, [mail])).toBeNull()
+    const node = { id: 'th-n', opener: { text: 'x' }, messages: [{ text: 'Also a booster seat now', at: '2026-12-01T10:00:02Z', via: 'chat' }] }
+    expect(filedUnder(second, [node])).toBeNull()
+  })
 })
+
+describe('Pending triage (2026-12-01, the user: "put it first in pending triage not in working")', () => {
+  const now = Date.parse('2026-12-01T10:00:00Z')
+  const base = { id: 'th-a', title: 'Book the car', state: 'new', messages: [{ id: 'tm-1', text: 'Book the car', at: '2026-12-01T09:59:00Z', via: 'chat' }], createdAt: '2026-12-01T09:59:00Z', updatedAt: '2026-12-01T09:59:00Z' }
+  it('a thread his message opened and the agent has not placed waits in Pending triage, its card saying so', () => {
+    const t = { ...base, forNow: '2026-12-01T09:59:00Z' }
+    expect(awaitsTriage(t, now)).toBe(true)
+    expect(threadBadge(t as never, false, now).label).toBe(TRIAGE_LABEL)
+  })
+  it('placed, decided, closed or stale, it is in its own group again', () => {
+    expect(awaitsTriage(base, now)).toBe(false)
+    expect(threadBadge(base as never, false, now).label).toBe('Working')
+    expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', state: 'needs' }, now)).toBe(false)
+    expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', closed: { at: '2026-12-01T09:59:30Z' } }, now)).toBe(false)
+    // Answered by the agent: the turn placed it, even before the mark's clearing arrives.
+    expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', messages: [{ ...base.messages[0], answer: { text: 'Done', at: '2026-12-01T09:59:30Z' } }] }, now)).toBe(false)
+    // A mark no turn end cleared (a daemon that died) does not hold it there for ever.
+    expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:00:00Z' }, now)).toBe(false)
+  })
+  it('one his chat message opened and the agent joined to another stays a minute, as its merged record', () => {
+    // The record the merge leaves keeps no message (mergedRecord): his words are in the target now.
+    const merged = { id: 'th-a', createdAt: base.createdAt, closed: { at: '2026-12-01T09:59:40Z' }, mergedInto: { id: 'th-b', at: '2026-12-01T09:59:40Z' } }
+    const into = { id: 'th-b', messages: [{ at: '2026-12-01T09:50:00Z', via: 'chat' }, { at: '2026-12-01T09:59:00Z', via: 'chat' }] }
+    expect(triageMergeEnds(merged, [merged, into])).toBe(Date.parse('2026-12-01T09:59:40Z') + MERGED_SHOWN_MS)
+    // Not one the node opened, nor one no chat message of his opened, nor an old thread merged long after it was placed.
+    expect(triageMergeEnds({ ...merged, opener: { text: 'x' } }, [into])).toBeNull()
+    expect(triageMergeEnds(merged, [{ ...into, messages: [{ at: '2026-12-01T09:59:00Z', via: 'follow-up' }] }])).toBeNull()
+    expect(triageMergeEnds({ ...merged, createdAt: '2026-11-30T09:00:00Z' }, [into])).toBeNull()
+    expect(triageMergeEnds(base, [into])).toBeNull()
+  })
+  it('the Threads view draws Pending triage first and keeps its threads out of every other group', () => {
+    const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
+    expect(src).toMatch(/<ThreadTriageGroup\b/)
+    expect(src).toMatch(/hidden: orderedForHim\([^\n]*!inTriage\.has\(t\)/)
+    expect(src).toMatch(/groupThreads\(\(all \?\? \[\]\)\.filter\(\(t\) => !triageIds\.has\(t\.id\)\)/)
+    // A card brought into view opens its fold for this visit only, never his kept choice.
+    expect(src).not.toMatch(/setShowHidden\(true\)|setShowSnoozed\(true\)|setShowClosed\(true\)|setDoneOpen\(true\)/)
+    expect(src).toMatch(/if \(keep \|\| !open\) setDoneOpen\(open\)/)
+  })
+})
+

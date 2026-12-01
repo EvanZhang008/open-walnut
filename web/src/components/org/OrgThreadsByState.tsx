@@ -117,7 +117,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, onShowThread, epoch = 0, watching }: {
+export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, onShowThread, epoch = 0, watching, quiet = false }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The folded groups he opened while here. */
   opened: ReadonlySet<ThreadGroup>;
@@ -132,6 +132,8 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
   epoch?: number;
   /** His Watching group (OrgThreadsWatching), drawn first: each of its threads is in its own group too. */
   watching?: ReactNode;
+  /** Something sits above (Pending triage): with no card in a group, only Watching, never the empty line. */
+  quiet?: boolean;
 }) {
   const shown = useMemo(() => shownGroups(opened), [opened]);
   const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
@@ -153,7 +155,7 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     const id = requestAnimationFrame(() => keepFocusHome(rootRef.current, focusAt.current, groups, wasTyping.current, () => hadFocus.current));
     return () => cancelAnimationFrame(id);
   }, [moves, groups]);
-  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return <ThreadsEmpty />;
+  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return quiet ? <>{watching}</> : <ThreadsEmpty />;
   // Show opens the card's group, brings the card's top into view and hands the focus to that
   // group's head, so a keyboard keeps its place.
   const show = (m: ThreadMove) => {

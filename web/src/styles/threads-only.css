@@ -92,3 +92,8 @@
   padding: 0;
 }
 .session-panel-chat-col.is-threads-only.is-only-chat.is-only-narrow > .session-panel-body { --sp-top-h: 40px; }
+
+/* His message in Pending triage before Walnut filed it (ThreadsOnlyView PendingCard): a card like the
+   others, its words whole, one quiet line saying what happens next. */
+.threads-only-pending-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.threads-only-pending-note { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }

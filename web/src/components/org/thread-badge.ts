@@ -8,6 +8,7 @@
  */
 import { groupLabel, threadGroupOf, type GroupedThread, type ThreadGroup } from '@open-walnut/thread-groups';
 import './done-kind-switch';
+import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
 
 /** Each group's dot. Only Needs you is a colour that asks for him; Working is the agent's move. */
 export const GROUP_DOT: Record<ThreadGroup, string> = {
@@ -24,7 +25,9 @@ export const GROUP_DOT: Record<ThreadGroup, string> = {
 export interface ThreadBadge { group: ThreadGroup; label: string; dot: string }
 
 /** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it. Pure. */
-export function threadBadge(t: GroupedThread, listed: boolean, now: number): ThreadBadge {
+export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number): ThreadBadge {
   const group = threadGroupOf(t, listed, now);
+  // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
+  if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
 }
