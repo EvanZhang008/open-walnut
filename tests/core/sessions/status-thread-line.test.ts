@@ -109,8 +109,51 @@ describe('with the switch on', () => {
     // The node's own thread_update writes a new result: the mark no longer holds.
     f = updateThread(f, id, { state: 'answered', reply: 'Basil, thyme and chives are all in the rail planter.' }, NODE, at(20)).file
     expect(wordsOverResult(of(f, id))).toBeUndefined()
-    expect(patchForLine(of(f, id), line(of(f, id), 'waiting', 'Waiting for the first leaves.'))?.reply)
-      .toBe(`Waiting for the first leaves.\n\n${HEAD} Basil, thyme and chives are all in the rail planter.`)
+    const card = of(f, id).reply!
+    const p = patchForLine(of(f, id), line(of(f, id), 'waiting', 'Waiting for the first leaves.'))!
+    // Everything he has not read stays: the new result and, if the card still held it, the first one.
+    expect(p.reply).toBe(`Waiting for the first leaves.\n\n${HEAD} ${card.replace(`\n\n${HEAD} `, '\n\n')}`)
+    expect(p.reply!.split(HEAD)).toHaveLength(2)
+  })
+
+  // Review r1, item 1: an unmarked card that reads "R2, with an unread R1 kept as its earlier note"
+  // (a node's thread_update, a merge or a fold left it) loses R1 to a line that keeps only R2.
+  const R1 = 'Mint goes in the shaded corner pot.'
+  const R2 = 'Basil and thyme are in the rail planter.'
+  const earlierCard = (marked: boolean): { f: ThreadsFile; id: string } => {
+    const { f, id } = unread(`${R2}\n\n${HEAD} ${R1}`)
+    const t = of(f, id)
+    if (marked) t.wordsOver = { result: `${R2}\n\n${R1}`, at: t.replyAt! }
+    return { f, id }
+  }
+
+  it('a card that already holds an earlier note keeps all of it under the words, as one note, marked or not', () => {
+    setLineWordsCurrent(true)
+    for (const marked of [false, true]) {
+      const { f, id } = earlierCard(marked)
+      const words = 'Watering every second morning now.'
+      const p = patchForLine(of(f, id), line(of(f, id), 'working', words))!
+      expect(p, `marked ${marked}`).toEqual({ state: 'answered', reply: `${words}\n\n${HEAD} ${R2}\n\n${R1}`, words_over: `${R2}\n\n${R1}` })
+      const after = of(write(f, id, 'working', words, at(10)), id)
+      expect(after.reply).toContain(R1)
+      expect(after.reply).toContain(R2)
+      expect(after.reply!.split(HEAD)).toHaveLength(2)
+      expect(wordsOverResult(after)).toBe(`${R2}\n\n${R1}`)
+      // The next line replaces only the words again.
+      const next = patchForLine(after, line(after, 'waiting', 'Waiting for rain.'))!
+      expect(next.reply).toBe(`Waiting for rain.\n\n${HEAD} ${R2}\n\n${R1}`)
+    }
+  })
+
+  it('a card with an earlier note whose whole does not fit with the words is not written: kept_result', () => {
+    setLineWordsCurrent(true)
+    const long = `${'The rail planter holds basil, thyme and chives in a row. '.repeat(33)}End.`
+    const { f, id } = unread(`${long}\n\n${HEAD} ${R1}`)
+    // The card holds both; the newest result alone would fit with the words, all of it does not.
+    expect(of(f, id).reply).toContain(R1)
+    expect(withEarlierWhole('Potting the basil now; the planter came this morning.', long, THREAD_REPLY_MAX)).not.toBeNull()
+    expect(lineOutcome(of(f, id), line(of(f, id), 'working', 'Potting the basil now; the planter came this morning.')))
+      .toEqual({ patch: null, why: 'kept_result' })
   })
 })
 

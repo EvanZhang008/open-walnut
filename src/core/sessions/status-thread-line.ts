@@ -26,7 +26,7 @@ import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settledByWalnut, settleNow } from '../org/thread-settle.js';
 import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
 import { doneReadKind } from '../org/done-has-result.js';
-import { withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
+import { earlierInline, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
 import { heldResult, lineWordsCurrentNow } from '../org/thread-words-over.js';
 import { keepsCardWords, withoutRestated } from './status-thread-card.js';
 
@@ -222,12 +222,13 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string): LineP
 }
 
 /**
- * The line's words above the result he has not read: the result the last such write kept
- * (`wordsOver`, while it holds) or else the card's summary, whole under the earlier note. Words that
- * already hold it are written alone; a whole that does not fit on the card is not written. Pure.
+ * The line's words above what he has not read: the result the last such write kept (`wordsOver`,
+ * while it holds) or else ALL of the card's summary, its own earlier note included (earlierInline),
+ * whole under one earlier note. Words that already hold it are written alone; a whole that does not
+ * fit on the card is not written. Pure.
  */
 function aboveResult(t: OrgThread, words: string): LinePlan {
-  const result = heldResult(t) ?? withoutEarlier(t.reply ?? '');
+  const result = heldResult(t) ?? earlierInline(t.reply ?? '');
   const reply = withEarlierWhole(words, result, THREAD_REPLY_MAX);
   if (reply === null) return none('kept_result');
   if (same(t, 'answered', reply)) return none('same');

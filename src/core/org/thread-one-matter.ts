@@ -119,6 +119,18 @@ const EARLIER_HEAD = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u536
 const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
+/** Every earlier note's head in a summary (the note runs from the first one to the end). */
+const EARLIER_HEADS = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
+
+/**
+ * All of a summary as one block: its earlier note's words kept as paragraphs under it, the note's
+ * head taken off, so the whole can go under newer words as ONE note, never a note in a note (review
+ * r1: a line kept only the newest result and dropped the unread one its note held). Pure.
+ */
+export function earlierInline(summary: string): string {
+  return summary.replace(EARLIER_HEADS, '\n\n').trim();
+}
+
 /** A summary without the earlier note a write left at its end. Pure. */
 export function withoutEarlier(summary: string): string {
   return summary.replace(EARLIER_NOTE, '').trim();
