@@ -18,7 +18,9 @@ struct WhereSheet: View {
     @AppStorage(ProjectFirst.PlaceOrder.memoryKey, store: AppPrefs.defaults)
     private var placeOrder: ProjectFirst.PlaceOrder = .recent
 
-    static let height: CGFloat = 440
+    /// Its first height: the host, the search, Auto and three of the folders used on the host
+    /// (440 showed two, 2026-12-01 review); a drag opens it full height.
+    static let height: CGFloat = 520
 
     var body: some View {
         NavigationStack {
