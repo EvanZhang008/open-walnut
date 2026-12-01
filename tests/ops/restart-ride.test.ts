@@ -6,12 +6,13 @@
  *  1. Every op that waits (it takes wait_ms or wait_for) is classified from the registry: tagged
  *     readonly, it rides a restart (checked by running it through executeOpRidingRestart against a
  *     fake executor); not readonly, it is listed below with why it is never sent twice.
- *  2. The ride itself: the same call id, the wait cut by the time spent, bounded, writes never.
+ *  2. The ride itself: the same call id, the wait (its own or its default) cut by the time spent,
+ *     bounded, ending with the newest answer; writes never, nor a trigger check's call.
  */
 import { describe, it, expect } from 'vitest'
-import { listOps, type OpOutcome } from '../../src/ops/index.js'
+import { getOp, listOps, type OpOutcome } from '../../src/ops/index.js'
 import type { ExecuteOpOptions } from '../../src/ops/executor.js'
-import { RESTART_READ_RIDE_MS, argsWithWaitLeft, executeOpRidingRestart, ridesServerRestart } from '../../src/ops/restart-ride.js'
+import { RESTART_READ_RIDE_MS, argsWithWaitLeft, defaultWaitMs, executeOpRidingRestart, ridesServerRestart } from '../../src/ops/restart-ride.js'
 
 const RESTARTING: OpOutcome = { ok: false, status: 503, code: 'server_restarting', message: 'Walnut API error (503): The Walnut server is restarting (a deploy) and cut this call short.' }
 const REFUSED: OpOutcome = { ok: false, unreachable: true, message: 'Walnut server not running at http://127.0.0.1:3456' }
@@ -69,12 +70,18 @@ describe('every op that waits is classified for a server restart', () => {
     expect(Object.keys(NOT_RIDDEN).filter((n) => !writes.includes(n)).sort(), 'listed ops that no longer wait or are reads now').toEqual([])
   })
 
+  it('every readonly op that waits says how long it waits by default, so a resend waits only the rest', () => {
+    for (const op of waiting.filter((o) => o.tags.readonly)) {
+      expect(defaultWaitMs(getOp(op.name), {}), `${op.name}: name its default wait in SERVER_DEFAULT_WAIT_MS (src/ops/restart-ride.ts) or its schema`).toBeTypeOf('number')
+    }
+  })
+
   it('every readonly op that waits rides a restart to the next server\'s answer', async () => {
     for (const op of waiting.filter((o) => o.tags.readonly)) {
       expect(ridesServerRestart(op), op.name).toBe(true)
       const clock = fakeClock()
       const { calls, execute } = fakeExecutor([RESTARTING, REFUSED, RESTARTING, ANSWER])
-      const r = await executeOpRidingRestart(op.name, { wait_ms: 20_000 }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: () => {} })
+      const r = await executeOpRidingRestart(op.name, { wait_ms: 20_000 }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: () => {}, env: {} })
       expect(r, op.name).toEqual(ANSWER)
       expect(calls.length, op.name).toBe(4)
     }
@@ -86,7 +93,7 @@ describe('every op that waits is classified for a server restart', () => {
     }
     for (const name of Object.keys(NOT_RIDDEN)) {
       const { calls, execute } = fakeExecutor([RESTARTING, ANSWER])
-      const r = await executeOpRidingRestart(name, { wait_ms: 20_000 }, OPTIONS, { execute, say: () => {} })
+      const r = await executeOpRidingRestart(name, { wait_ms: 20_000 }, OPTIONS, { execute, say: () => {}, env: {} })
       expect(r, name).toEqual(RESTARTING)
       expect(calls.length, name).toBe(1)
     }
@@ -102,7 +109,7 @@ describe('the ride', () => {
       if (calls.length === 0) clock.advance(15_000)
       return (execute as (n: string, a: Record<string, unknown>, o: ExecuteOpOptions) => Promise<OpOutcome>)(name, args, options)
     }) as never
-    const r = await executeOpRidingRestart('host_exec_read', { host: 'devbox', job_id: 'hx-1', offset: 16, wait_ms: 20_000 }, OPTIONS, { execute: slow, now: clock.now, sleep: clock.sleep, say: () => {} })
+    const r = await executeOpRidingRestart('host_exec_read', { host: 'devbox', job_id: 'hx-1', offset: 16, wait_ms: 20_000 }, OPTIONS, { execute: slow, now: clock.now, sleep: clock.sleep, say: () => {}, env: {} })
     expect(r).toEqual(ANSWER)
     expect(calls.map((c) => c.options.callId)).toEqual(['oc-restart-ride-test', 'oc-restart-ride-test'])
     expect(calls[0]!.args.wait_ms).toBe(20_000)
@@ -112,16 +119,52 @@ describe('the ride', () => {
 
   it('a read with no wait_ms keeps its arguments; a spent wait goes as 0, never below', () => {
     expect(argsWithWaitLeft({ host: 'h', job_id: 'j' }, 5_000)).toEqual({ host: 'h', job_id: 'j' })
+    expect(argsWithWaitLeft({ host: 'h', job_id: 'j' }, 5_000, 0)).toEqual({ host: 'h', job_id: 'j' })
     expect(argsWithWaitLeft({ wait_ms: 3_000 }, 9_000)).toEqual({ wait_ms: 0 })
   })
 
-  it('ends with the restart answer when no server answers within the ride, and tells a terminal once', async () => {
+  it('a read that named no wait_ms waits only what is left of its default, never a whole one again', async () => {
+    const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+      ['host_copy_result', { copy_id: 'hc-1' }, { copy_id: 'hc-1', wait_ms: 44_000 }],
+      ['transfer_get', { id: 'tr-1' }, { id: 'tr-1', wait_ms: 9_000 }],
+      ['host_exec_read', { host: 'h', job_id: 'j', wait_for: { output: 'ready' } }, { host: 'h', job_id: 'j', wait_for: { output: 'ready' }, wait_ms: 44_000 }],
+      // No default wait: nothing to cut.
+      ['host_exec_read', { host: 'h', job_id: 'j' }, { host: 'h', job_id: 'j' }],
+      ['host_mcp_result', { host: 'h', call_id: 'c' }, { host: 'h', call_id: 'c' }],
+    ]
+    for (const [name, args, resent] of cases) {
+      const clock = fakeClock()
+      const { calls, execute } = fakeExecutor([RESTARTING, ANSWER])
+      const held = (async (n: string, a: Record<string, unknown>, o: ExecuteOpOptions) => {
+        if (calls.length === 0) clock.advance(15_000)
+        return (execute as (n: string, a: Record<string, unknown>, o: ExecuteOpOptions) => Promise<OpOutcome>)(n, a, o)
+      }) as never
+      expect(await executeOpRidingRestart(name, args, OPTIONS, { execute: held, now: clock.now, sleep: clock.sleep, say: () => {}, env: {} }), name).toEqual(ANSWER)
+      expect(calls[1]!.args, name).toEqual(resent)
+    }
+  })
+
+  it('a trigger check\'s call never rides: its own limit would end the check first, so the restart answer comes at once', async () => {
+    const { calls, execute } = fakeExecutor([RESTARTING, ANSWER])
+    const r = await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j', wait_ms: 20_000 }, OPTIONS, { execute, say: () => {}, env: { WALNUT_CHECK_TOKEN: 'tc-check-token' } })
+    expect(r).toEqual(RESTARTING)
+    expect(calls.length).toBe(1)
+  })
+
+  it('a resend lost near the deadline ends the ride with that newest answer', async () => {
+    const lost: OpOutcome = { ok: false, lost: true, message: 'Walnut request failed: fetch failed' }
+    const clock = fakeClock()
+    const { execute } = fakeExecutor([RESTARTING, lost])
+    expect(await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: () => {}, env: {}, rideMs: 2_500 })).toEqual(lost)
+  })
+
+  it('ends with the newest answer when no server answers within the ride, and tells a terminal once', async () => {
     const clock = fakeClock()
     const said: string[] = []
     const { calls, execute } = fakeExecutor([RESTARTING, REFUSED])
     const t0 = clock.now()
-    const r = await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: (l) => said.push(l) })
-    expect(r).toEqual(RESTARTING)
+    const r = await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: (l) => said.push(l), env: {} })
+    expect(r).toEqual(REFUSED)
     expect(clock.now() - t0).toBeLessThanOrEqual(RESTART_READ_RIDE_MS)
     expect(calls.length).toBeGreaterThan(2)
     expect(calls.length).toBeLessThan(20)
@@ -133,14 +176,14 @@ describe('the ride', () => {
     const gone: OpOutcome = { ok: false, status: 404, code: 'unknown_job', message: 'Walnut API error (unknown_job): no such job' }
     const clock = fakeClock()
     const { calls, execute } = fakeExecutor([RESTARTING, gone])
-    expect(await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: () => {} })).toEqual(gone)
+    expect(await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, now: clock.now, sleep: clock.sleep, say: () => {}, env: {} })).toEqual(gone)
     expect(calls.length).toBe(2)
   })
 
   it('an answer that is not the restart one is returned at once, whatever the op', async () => {
     for (const first of [ANSWER, REFUSED, { ok: false, status: 503, code: 'host_offline', message: 'Walnut lost devbox' } as OpOutcome]) {
       const { calls, execute } = fakeExecutor([first, ANSWER])
-      expect(await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, say: () => {} })).toEqual(first)
+      expect(await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'j' }, OPTIONS, { execute, say: () => {}, env: {} })).toEqual(first)
       expect(calls.length).toBe(1)
     }
   })

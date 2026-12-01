@@ -47,10 +47,37 @@ function notBackYet(r: OpOutcome): boolean {
   return !r.ok && (restartingAnswer(r) || r.unreachable === true || (r.lost === true && r.result === undefined))
 }
 
-/** The call's own wait less the time it already waited (never below 0); other arguments as they are. */
-export function argsWithWaitLeft(args: Record<string, unknown>, spentMs: number): Record<string, unknown> {
-  const wait = args.wait_ms
-  if (typeof wait !== 'number' || !Number.isFinite(wait)) return args
+/**
+ * How long a read waits when its call names no wait_ms, where the op's schema gives no default
+ * (the server's own): a resend waits only what is left of it (argsWithWaitLeft). Every readonly
+ * op that waits names its default here or in its schema (tests/ops/restart-ride.test.ts).
+ */
+const SERVER_DEFAULT_WAIT_MS: Record<string, (args: Record<string, unknown>) => number> = {
+  // core/hosts/host-exec-jobs.ts readOn: no wait without wait_for, HOST_WAIT_MAX_MS with it.
+  host_exec_read: (args) => args.wait_for !== undefined ? 60_000 : 0,
+  // core/hosts/host-copy.ts copyResult: HOLD_MAX_MS.
+  host_copy_result: () => 60_000,
+  // core/hosts/host-mcp.ts hostMcpResult: no wait.
+  host_mcp_result: () => 0,
+}
+
+/** The wait a call of `op` gets when it names none: the server's default, else its schema's, else unknown. */
+export function defaultWaitMs(op: Pick<WalnutOp, 'name' | 'input'> | undefined, args: Record<string, unknown>): number | undefined {
+  if (!op) return undefined
+  const own = SERVER_DEFAULT_WAIT_MS[op.name]
+  if (own) return own(args)
+  const parsed = op.input.wait_ms?.safeParse(undefined)
+  return parsed?.success && typeof parsed.data === 'number' ? parsed.data : undefined
+}
+
+/**
+ * The call's wait less the time it already waited (never below 0): its own wait_ms, or with none
+ * the wait it gets by default (`defaultMs`), so a resend never waits a whole default again.
+ */
+export function argsWithWaitLeft(args: Record<string, unknown>, spentMs: number, defaultMs?: number): Record<string, unknown> {
+  const given = args.wait_ms
+  const wait = typeof given === 'number' && Number.isFinite(given) ? given : given === undefined ? defaultMs : undefined
+  if (wait === undefined || (given === undefined && wait <= 0)) return args
   return { ...args, wait_ms: Math.max(0, Math.round(wait - Math.max(0, spentMs))) }
 }
 
@@ -61,6 +88,8 @@ export interface RestartRideDeps {
   /** The one line a person's terminal reads while it waits (never a script's captured output). */
   say?: (line: string) => void
   rideMs?: number
+  /** This process's environment: a trigger check's call (WALNUT_CHECK_TOKEN) never rides. */
+  env?: NodeJS.ProcessEnv
 }
 
 /** A person's terminal only: a script or an agent's shell parses stderr with the answer. */
@@ -71,8 +100,12 @@ function sayToTerminal(line: string): void {
 /**
  * executeOp, with a read cut by the server's restart sent again to the next server
  * (ridesServerRestart, restartingAnswer), paced by the one wait-through-restart helper
- * (lib/wait-through-restart.ts). Ends with the next server's answer, or with the restart
- * answer itself when no server answered within the ride.
+ * (lib/wait-through-restart.ts). Ends with the next server's answer, or with the newest
+ * answer when no server answered within the ride.
+ *
+ * Never inside a trigger check (WALNUT_CHECK_TOKEN): its own limit (30 s by default) would end the
+ * check before the ride, and "check timed out" would count against it at every deploy, where the
+ * restart answer at once reads as the server away (trigger-check-core.ts, server_away).
  */
 export async function executeOpRidingRestart(
   name: string,
@@ -84,15 +117,19 @@ export async function executeOpRidingRestart(
   const now = deps.now ?? Date.now
   const startedAt = now()
   const first = await execute(name, args, options)
-  if (!restartingAnswer(first) || !ridesServerRestart(getOp(name))) return first
+  const op = getOp(name)
+  if (!restartingAnswer(first) || !ridesServerRestart(op)) return first
+  if ((deps.env ?? process.env).WALNUT_CHECK_TOKEN?.trim()) return first
+  const defaultMs = defaultWaitMs(op, args)
   const deadline = now() + (deps.rideMs ?? RESTART_READ_RIDE_MS)
   const away = waitThroughRestart({ who: `walnut ${name}`, say: deps.say ?? sayToTerminal, deadline, now, ...(deps.sleep ? { sleep: deps.sleep } : {}) })
+  let newest = first
   while (now() < deadline) {
     await away.lost('the Walnut server is restarting')
     if (now() >= deadline) break
     // The same call id: a read runs again freely (executor.ts), and op_result still names it.
-    const again = await execute(name, argsWithWaitLeft(args, now() - startedAt), options)
-    if (!notBackYet(again)) return again
+    newest = await execute(name, argsWithWaitLeft(args, now() - startedAt, defaultMs), options)
+    if (!notBackYet(newest)) return newest
   }
-  return first
+  return newest
 }

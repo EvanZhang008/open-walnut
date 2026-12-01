@@ -118,7 +118,7 @@ describe('a host_exec_read in flight across a server restart', () => {
       tries.push(r)
       return r
     }) as typeof executeOp
-    const reading = executeOpRidingRestart('host_exec_read', { host: 'jobbox', job_id: jobId, offset: 0, wait_ms: 20_000 }, { ...callerOf, callId: 'oc-read-restart-read' }, { execute, say: () => {} })
+    const reading = executeOpRidingRestart('host_exec_read', { host: 'jobbox', job_id: jobId, offset: 0, wait_ms: 20_000 }, { ...callerOf, callId: 'oc-read-restart-read' }, { execute, say: () => {}, env: {} })
 
     // The host holds the read; then the deploy's stop begins and closes the host link under it.
     await vi.waitFor(() => expect(heldReads.size).toBe(1), { timeout: 10_000, interval: 50 })
