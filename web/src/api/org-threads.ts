@@ -117,6 +117,9 @@ export interface OrgThread {
   /** While it waits on him (needs): the choices he clicks, one shape wherever a choice shows
    *  (core/ask-options.ts); a click is his answer in words, the label. */
   options?: Array<{ id: string; label: string; detail?: string; recommended?: boolean }>;
+  /** Drawn by this page only, never read from the server: he just took it out of his sight himself
+   *  (web/src/components/org/thread-left.ts), so it leaves no "Moved to" line. */
+  left?: { how: string; at: string };
 }
 
 const base = (taskId: string) => `/api/v1/tasks/${encodeURIComponent(taskId)}/threads`;

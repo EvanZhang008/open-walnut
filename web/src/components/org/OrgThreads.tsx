@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender } from '@/utils/render-count';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -101,6 +101,7 @@ import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thre
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
+import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { ThreadDupRecord } from './ThreadDupRecord';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -240,6 +241,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const closed = !!t.closed;
   const watched = watchedNow(t);
   const domId = `${t.id}${copy ? '-watching' : ''}`;
+  // Every control below that takes the card out of his sight goes through this one path (useLeaveCard.ts).
+  const leave = useLeaveCard(state, t.id);
   // The one card (experiment threads_one_card, core/org/one-card.ts); off, the card as before it.
   const oneCard = useExperimental('threads_one_card');
   // A task's question is a thread (experiment ask_threads): its held ask is drawn as under the one card.
@@ -345,7 +348,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(titleSaysQuestion(t.title, heldItem.summary) ? { questionAbove: true } : {})} {...(askSlot?.onAnswer ? { onAnswer: askSlot.onAnswer } : {})} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(titleSaysQuestion(t.title, heldItem.summary) ? { questionAbove: true } : {})} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
             : <CardWords testId="org-thread-held-question"><AgentText text={titleSaysQuestion(t.title, held.ask) ? held.more?.trim() || held.ask : held.more?.trim() ? `${held.ask}\n\n${held.more}` : held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
           {held.reply && <CardWords testId="org-thread-reply"><AgentText text={held.reply} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
@@ -400,13 +403,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </ol>
       )}
       {/* Off (threads_one_card): the letter's buttons and box below the conversation, as before. */}
-      {!oneCard && letter && <ThreadLetterAnswer t={t} />}
+      {!oneCard && letter && <ThreadLetterAnswer t={t} leave={leave} />}
       {/* Its answer comes last, after its tasks and its conversation, as on every card (2026-11-21, the
           user's pick of ten whole-card designs: "2 is good").
           It holds a decision letter: the letter's buttons and box answer it, here and in the inbox at
           once, in the one ask card's row. */}
-      {oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<ThreadLetterAnswer t={t} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
-      {choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {oneCard && letter && !heldItem && <AskCardFrame testId="org-thread-letter-card" className="org-thread-ask" answer={<ThreadLetterAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
+      {choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {needs && !heldItem && !letter && !choice && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
@@ -423,9 +426,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
-            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void state.update(t.id, { close: 'acked' })}>Acknowledge</button>}
+            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
             {onFollowUp && !letter ? (
-              <FollowUp threadId={t.id} title={t.title} owner={owner} onSend={(text, images) => onFollowUp(t.id, text, images)} />
+              <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}
             <span className="ask-card-tools"><ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} /></span>
           </>)}
@@ -455,11 +458,18 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   /** Drawn as a task's held ask outside its Threads (ThreadAskCard). */
   askSlot?: HeldAskSlot;
 }) {
+  // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
+  const cardId = useId();
+  if (useLeftNow(state, t.id, cardId)) return null;
   // A merged thread's record: one quiet line with where it went, nothing to act on (MergedThreadRow.tsx).
   if (t.closed && t.mergedInto) return <MergedThreadRow t={t} node={owner?.id} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} />;
-  return t.owner && owner
-    ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
-    : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} />;
+  return (
+    <ThreadCardId.Provider value={cardId}>
+      {t.owner && owner
+        ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
+        : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} />}
+    </ThreadCardId.Provider>
+  );
 }
 
 export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGiven, byState = false, pending, foldMemory }: Props) {

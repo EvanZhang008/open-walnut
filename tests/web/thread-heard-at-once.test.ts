@@ -3,7 +3,8 @@
  * (2026-11-20, the user, on a card that stayed in Needs you after his reply: "why this even keep
  * showing after I replied?"; on a copy of his data a read of the lead's Threads took 2 to 4 s and a
  * read started before the reply drew the card back). Every card path that sends his words must call
- * `state.heard` once the send went; a new path fails here until it does.
+ * `state.heard` once the send went, or send through the card's leave.words (useLeaveCard.ts), which
+ * draws it; a new path fails here until it does.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,7 +49,8 @@ describe('every card path that sends his words draws it at once', () => {
     it(f, () => {
       const src = fs.readFileSync(path.join(dir, f), 'utf8')
       const sends = src.match(SEND)?.length ?? 0
-      const draws = src.match(/\bstate\.heard\(/g)?.length ?? 0
+      // The card's one path (useLeaveCard.ts) draws what its leave.words sends, at once or once it went.
+      const draws = (src.match(/\bstate\.heard\(/g)?.length ?? 0) + (src.match(/\bleave\.words\(/g)?.length ?? 0)
       // A pass-through (onSend={(text) => onFollowUp(t.id, text)}) on a card that is not waiting on him moves nothing.
       const passThrough = src.match(/onSend=\{\(text, images\) => onFollowUp\(t\.id, text, images\)\}/g)?.length ?? 0
       expect(draws, `${f}: ${sends} send(s), ${draws} state.heard call(s)`).toBeGreaterThanOrEqual(sends - passThrough)

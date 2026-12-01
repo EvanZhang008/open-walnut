@@ -9,13 +9,15 @@
 import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import type { CardLeave } from './useLeaveCard';
 import type { OrgAlertView } from './org-channels-model';
 
 /** The thread waits on him for its Board choice: its card answers the choice (core: choice-thread-model.ts holdsChoice). */
 export const answersChoice = (t: Pick<OrgThread, 'choice' | 'closed' | 'state'>): boolean =>
   !!t.choice && !t.choice.done && !t.choice.off && !t.closed && t.state === 'needs';
 
-export function ThreadChoiceAnswer({ t }: { t: OrgThread }) {
+/** `leave`: the card's one path out of his sight (useLeaveCard.ts): his answer takes it away at once. */
+export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const c = t.choice!;
@@ -28,12 +30,14 @@ export function ThreadChoiceAnswer({ t }: { t: OrgThread }) {
         alert={alert}
         task={undefined}
         summary={ask}
-        failure={failure}
+        // Back after a refused answer while it was out of his sight: the reason the card kept.
+        failure={failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
         choice={{ owner: c.board, id: c.id, title: t.title, options: c.options, ...(c.recommended ? { recommended: c.recommended } : {}) }}
-        onAnswer={() => {
+        onAnswer={(_task, said) => {
+          const gone = leave?.answer(said);
           setSent(true);
           setFailure(undefined);
-          return (f) => { if (f) { setSent(false); setFailure(f); } };
+          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
     </div>

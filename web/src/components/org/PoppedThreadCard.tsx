@@ -40,6 +40,7 @@ import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import { useLeaveCard } from './useLeaveCard';
 
 export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
   node: string;
@@ -77,7 +78,9 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
   // pictures for this thread?"). A retry of the same words and pictures keeps its key; anything
   // else (a click after a failed typed send, a picture added before the retry) takes a new one, so
   // the server never answers it with the earlier message. A failed upload sends nothing and keeps both.
-  const reply = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+  // Every control here that takes the card out of his sight goes through this one path (useLeaveCard.ts).
+  const leave = useLeaveCard(state, t.id);
+  const reply = (how: 'reply' | 'choice') => (text: string, images?: ImageAttachment[]): Promise<boolean> => leave.words(how, text, async () => {
     setFailed(null);
     try {
       const what = `${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
@@ -86,14 +89,15 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
       const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures);
       key.current = null;
       if (back.message) setSent(back.message);
-      state.heard(t.id, back.thread);
-      return true;
+      return { ok: true, saved: back.thread };
     } catch (err) {
       log.warn('org-threads', 'reply below not sent', { taskId: node, threadId: t.id, owner: owner.task_id, error: err instanceof Error ? err.message : String(err) });
-      setFailed(images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.');
-      return false;
+      const why = images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.';
+      setFailed(why);
+      return { ok: false, why };
     }
-  };
+  });
+  const shownFailure = failed ?? leave.failure?.why ?? null;
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
   const fold = useThreadFold(t, group, foldable);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
@@ -119,13 +123,13 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{owner.title} is not running now: your reply is kept and goes to it when it is back.</p>}
           {approvals}
           <ThreadSentWords t={t} owner={owner.title} justSent={sent} />
-          {failed && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{failed}</p>}
+          {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
-        answer={answersLetter(t) ? <ThreadLetterAnswer t={t} /> : (<>
-          <ThreadOptions thread={t} onAnswer={reply} />
+        answer={answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+          <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task. */}
-          {t.carries && group === 'read' && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void state.update(t.id, { close: 'acked' })}>Acknowledge</button>}
+          {t.carries && group === 'read' && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
           <ReplyComposer
             placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
             draftKey={draftKey('thread-follow', t.id)}
@@ -133,10 +137,10 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
             taskId={owner.task_id}
             testId="org-thread-popped-input"
             sendTestId="org-thread-popped-send"
-            onSend={(text, images) => reply(text, images)}
+            onSend={reply('reply')}
           />
         </>)}
-        tools={<OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void state.update(t.id, { snooze: until })} />}
+        tools={<OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} />}
       />
     </li>
   );

@@ -12,6 +12,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
 import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import type { CardLeave } from './useLeaveCard';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -20,7 +21,8 @@ import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 export const answersLetter = (t: Pick<OrgThread, 'letter' | 'closed' | 'state'>): boolean =>
   !!t.letter && !t.letter.done && !t.letter.off && !t.closed && t.state === 'needs';
 
-export function ThreadLetterAnswer({ t }: { t: OrgThread }) {
+/** `leave`: the card's one path out of his sight (useLeaveCard.ts): his answer takes it away at once. */
+export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
@@ -49,11 +51,13 @@ export function ThreadLetterAnswer({ t }: { t: OrgThread }) {
         alert={alert}
         task={undefined}
         summary={ask}
-        failure={failure}
-        onAnswer={() => {
+        // Back after a refused answer while it was out of his sight: the reason the card kept.
+        failure={failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
+        onAnswer={(_task, said) => {
+          const gone = leave?.answer(said);
           setSent(true);
           setFailure(undefined);
-          return (f) => { if (f) { setSent(false); setFailure(f); } };
+          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
     </div>

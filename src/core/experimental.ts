@@ -407,6 +407,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_leave_at_once',
+    name: 'A card you act on leaves at once',
+    description: 'When you send a Follow up on a thread card (typed or spoken), type your answer on a card that waits on you, click one of its choices, answer the question or letter it holds, Acknowledge it or Snooze it, the card leaves your view in the same moment, everywhere it shows, without waiting for the server. It leaves no "Moved to" line, as your Acknowledge never did. If the server refuses, the card comes back where it was with your words still in its box and the reason. It comes back by itself when there is news on it after your action, such as the answer to your Follow up. Off: a Follow up or an answer leaves only once the server has filed it, as before.',
+    summary: 'A thread card you follow up, answer, acknowledge or snooze leaves your view at once, without waiting for the server.',
+    default: false,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

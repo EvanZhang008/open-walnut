@@ -11,7 +11,9 @@
  * His own Acknowledge leaves no line (2026-11-25, the user, of "Moved to Acknowledged ... Show"
  * under a card he had just acknowledged: "直接消失就好了，不要再显示一个很烦"): he made that move
  * himself, so the card just goes. Read from the card (its `ackedAt` newer, or closed acked by him),
- * so his Acknowledge on another screen counts too.
+ * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
+ * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
+ * thread-left.ts: the card's `left`).
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -19,10 +21,10 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, type ThreadGroup } from '@open-walnut/th
 import './done-kind-switch';
 
 /** Where a card stood: its group and its place in that group's list, and his last Acknowledge of it. */
-export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string }
+export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string; left?: string }
 
 /** A card as the groups hold it: what a place reads of it. */
-export interface PlacedCard { id: string; title: string; ackedAt?: string; closed?: { how?: string; by?: string; at?: string }; choice?: unknown; letter?: unknown }
+export interface PlacedCard { id: string; title: string; ackedAt?: string; closed?: { how?: string; by?: string; at?: string }; choice?: unknown; letter?: unknown; left?: { at: string } }
 
 /**
  * His last Acknowledge of a card: when it went to Acknowledged, or when his Acknowledge closed it.
@@ -34,9 +36,9 @@ export function ackMark(t: PlacedCard): string | undefined {
   return t.ackedAt;
 }
 
-/** He acknowledged the card between two reads: a move it made then is his own. Pure. */
+/** He acknowledged the card, or took it away himself, between two reads: a move it made then is his own. Pure. */
 export function ackedBetween(was: ThreadPlace | undefined, now: ThreadPlace | undefined): boolean {
-  return !!now?.acked && now.acked !== was?.acked;
+  return (!!now?.acked && now.acked !== was?.acked) || (!!now?.left && now.left !== was?.left);
 }
 export type ThreadPlaces = ReadonlyMap<string, ThreadPlace>;
 
@@ -57,7 +59,7 @@ export function placesOf(groups: Readonly<Record<ThreadGroup, ReadonlyArray<Plac
   for (const g of Object.keys(groups) as ThreadGroup[]) {
     groups[g].forEach((t, index) => {
       const acked = ackMark(t);
-      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}) });
+      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}), ...(t.left ? { left: t.left.at } : {}) });
     });
   }
   return out;

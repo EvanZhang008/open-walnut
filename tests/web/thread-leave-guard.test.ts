@@ -1,0 +1,107 @@
+/**
+ * Guard: every control on a thread card that takes the card out of his sight goes through the one
+ * shared path, useLeaveCard (web/src/components/org/useLeaveCard.ts), so with
+ * threads_leave_at_once on it leaves in the frame of his action and comes back when the write fails
+ * (2026-12-01: a Follow up waited for the server, the event and a read before its card went).
+ *
+ * The class, read from the source of the web (comments left out):
+ *  - a patch that closes or snoozes a thread (`.update(id, { close | snooze })`): only the store
+ *    itself writes one; a card writes `leave.patch(...)`;
+ *  - his words sent on a card (`onFollowUp(t.id, ...)`, `replyOnOrgThread(...)`): each inside the
+ *    `send` of a `leave.words(...)`;
+ *  - an answer a card holds (a letter's, a Board choice's, the task's held ask): the letter and choice
+ *    answers get the card's `leave`, and a held ask's AskCard settles through `leave.answer(...)`.
+ * A new site outside the path fails with its file and line; LEAVE_SITES lists where the path is used,
+ * so a control added or removed asks for the list to be read again.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+/** Where a card's controls use the shared path: how many `leave.<kind>(` calls, and which controls. */
+const LEAVE_SITES: Record<string, { n: number; why: string }> = {
+  'web/src/components/org/OrgThreads.tsx': { n: 3, why: 'the card\'s Acknowledge, its Follow up box, and the held ask\'s answer' },
+  'web/src/components/org/thread-card-answer.tsx': { n: 3, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box' },
+  'web/src/components/org/PoppedThreadCard.tsx': { n: 3, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge and its Snooze' },
+  'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
+  'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
+}
+/** The path itself and the store under it. */
+const OWNERS = new Set(['web/src/components/org/useLeaveCard.ts', 'web/src/components/org/useOrgThreads.ts'])
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) walk(p, out)
+    else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p)
+  }
+  return out
+}
+const codeOf = (file: string) => fs.readFileSync(file, 'utf8').split('\n')
+  .map((l) => l.replace(/^\s*(\/\/|\*|\/\*\*).*$/, '').replace(/(?<=[\s;,{}()])\/\/ .*$/, '')).join('\n')
+const lineAt = (code: string, i: number) => code.slice(0, i).split('\n').length
+
+/** Every call of `re` in `code`: where its arguments start and end. */
+function calls(code: string, re: RegExp): Array<{ name: string; from: number; to: number; args: string }> {
+  const out: Array<{ name: string; from: number; to: number; args: string }> = []
+  for (const m of code.matchAll(re)) {
+    if (/\bfunction\s+$/.test(code.slice(Math.max(0, m.index! - 12), m.index!))) continue
+    let i = m.index! + m[0].length
+    for (let depth = 1; i < code.length && depth > 0; i++) { if (code[i] === '(') depth++; else if (code[i] === ')') depth-- }
+    out.push({ name: m[1] ?? m[0], from: m.index!, to: i, args: code.slice(m.index! + m[0].length, i - 1) })
+  }
+  return out
+}
+
+const FILES = walk('web/src').map((f) => f.split(path.sep).join('/')).filter((f) => !f.startsWith('web/src/api/') && !OWNERS.has(f))
+
+describe('every control that takes a thread card out of his sight goes through useLeaveCard', () => {
+  it('no card writes a close or a snooze past the path', () => {
+    const bad: string[] = []
+    for (const f of FILES) {
+      const code = codeOf(f)
+      for (const c of calls(code, /\.(update)\s*\(/g)) if (/\b(close|snooze)\s*:/.test(c.args)) bad.push(`${f}:${lineAt(code, c.from)}`)
+    }
+    expect(bad, 'write leave.patch({ close | snooze }) from useLeaveCard').toEqual([])
+  })
+
+  it('every send of his words from a card is the send of a leave.words', () => {
+    const bad: string[] = []
+    for (const f of FILES) {
+      const code = codeOf(f)
+      const inside = calls(code, /\bleave\.words\s*\(/g)
+      for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread)\s*\(/g)) {
+        if (c.name === 'onFollowUp' && !/^\s*t\.id\b/.test(c.args)) continue
+        if (!inside.some((w) => c.from > w.from && c.from < w.to)) bad.push(`${f}:${lineAt(code, c.from)} ${c.name}(`)
+      }
+    }
+    expect(bad, 'wrap the send in leave.words(how, words, () => send)').toEqual([])
+  })
+
+  it('every answer a card holds settles through the card\'s leave', () => {
+    const bad: string[] = []
+    for (const f of FILES) {
+      const code = codeOf(f)
+      for (const m of code.matchAll(/<(ThreadLetterAnswer|ThreadChoiceAnswer)\b[^>]*>/g)) if (!/\bleave=\{/.test(m[0])) bad.push(`${f}:${lineAt(code, m.index!)} <${m[1]}>`)
+      // A held ask drawn on its thread's card (threadId={t.id}): its answer takes the card away too.
+      for (const m of code.matchAll(/<AskCard\b[^>]*threadId=\{t\.id\}[^\n]*/g)) if (!/leave\.answer\(/.test(m[0])) bad.push(`${f}:${lineAt(code, m.index!)} <AskCard threadId>`)
+    }
+    expect(bad, 'pass the card\'s leave (useLeaveCard) to the answer it holds').toEqual([])
+  })
+
+  it('the controls on the path are the listed ones', () => {
+    const found = new Map<string, number>()
+    for (const f of FILES) {
+      const n = calls(codeOf(f), /\bleave\.(words|patch|answer)\s*\(/g).length + (codeOf(f).match(/\bleave\?\.answer\(/g)?.length ?? 0)
+      if (n) found.set(f, n)
+    }
+    expect(Object.fromEntries(found), 'a control joined or left the path: update LEAVE_SITES with why').toEqual(Object.fromEntries(Object.entries(LEAVE_SITES).map(([f, { n }]) => [f, n])))
+    for (const { why } of Object.values(LEAVE_SITES)) expect(why.length).toBeGreaterThan(10)
+  })
+
+  it('the path reads the experiment as the neighbouring thread experiments do', () => {
+    const hook = fs.readFileSync('web/src/components/org/useLeaveCard.ts', 'utf8')
+    expect(hook).toMatch(/useExperimental\('threads_leave_at_once'\)/)
+    expect(fs.readFileSync('src/core/experimental.ts', 'utf8')).toMatch(/id: 'threads_leave_at_once'/)
+  })
+})

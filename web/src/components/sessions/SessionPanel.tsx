@@ -233,6 +233,7 @@ import { SessionReaderPane } from './SessionReaderPane';
 import { SessionReaderContext } from './reader-split';
 import { useReaderSplit } from './useReaderSplit';
 import { useExperimental } from '@/hooks/useExperimental';
+import { afterPaint } from '@/utils/after-paint';
 import { useVoiceConversation } from '@/hooks/useVoiceConversation';
 import { VoiceKeys, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
@@ -921,6 +922,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // but a router; Threads only makes this page the task's threads (ThreadsOnlyView). Main and a
   // lead keep theirs on the Org page: Only shows them here instead, and On adds no view.
   const threadsModes = useExperimental('threads_modes');
+  // A click or a key marks the column read a frame after it is handled (markReadSoon).
+  const leaveAtOnce = useExperimental('threads_leave_at_once');
+  const readSoonRef = useRef(false);
   const leaderNode = !!sessionTask?.org_role && keepsThreads(sessionTask, false, false);
   const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && (!sessionTask.org_role || leaderNode);
   const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
@@ -3324,6 +3328,15 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
       .catch((err) => log.warn('session-panel', 'mark read failed', { sessionId, taskId, error: String(err) }))
       .finally(() => { readRequestRef.current = null; });
   };
+  // Marking it read redraws the task's row everywhere: with threads_leave_at_once a frame after the
+  // click or key is handled, so what he did on a thread card (Enter, a button) shows in that frame.
+  const markReadSoon = () => {
+    if (!leaveAtOnce) { markRead(); return; }
+    // One mark per frame, however many keys: the ones typed meanwhile find it queued.
+    if (!unread || readSoonRef.current) return;
+    readSoonRef.current = true;
+    void afterPaint().then(() => { readSoonRef.current = false; markRead(); });
+  };
 
   return (
     <ReplyThreadContext.Provider value={replyHost}>
@@ -3401,10 +3414,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
         ref={panelRef}
         // The panel the user last pointed into is "the current session" for
         // actions taken outside any panel (a task row's "Quote in session").
-        onPointerDownCapture={() => { setActiveSession(sessionId); markRead(); }}
+        onPointerDownCapture={() => { setActiveSession(sessionId); markReadSoon(); }}
         onFocusCapture={() => setActiveSession(sessionId)}
         // Typing counts as reading; a bare modifier or a shortcut chord does not.
-        onKeyDownCapture={(e) => { if (!e.metaKey && !e.ctrlKey && !MODIFIER_KEYS.has(e.key)) markRead(); }}
+        onKeyDownCapture={(e) => { if (!e.metaKey && !e.ctrlKey && !MODIFIER_KEYS.has(e.key)) markReadSoon(); }}
       >
         {/* needs-action: same red tint + same rule (taskNeedsAction) as the pin
             area's cards, so "the agent handed this back" reads identically on

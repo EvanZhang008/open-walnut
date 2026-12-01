@@ -13,9 +13,10 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import type { OrgThread } from '@/api/org-threads';
-import type { OrgThreadsState } from './useOrgThreads';
+import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
+import { useLeaveCard } from './useLeaveCard';
 
 /** Send a message filed under a thread; null when the node has no chat yet. */
 export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[]) => Promise<boolean>) | null;
@@ -25,11 +26,13 @@ export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachm
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend }: {
+export function FollowUp({ threadId, title, owner, onSend, failure }: {
   threadId: string; title: string;
   /** The node's own task: its session's commands on /, where a file goes, and left out of @. */
   owner: Task | undefined;
   onSend: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
+  /** His last send from this card failed while the card was out of his sight (useLeaveCard.ts). */
+  failure?: LeftFailure | null;
 }) {
   const [failed, setFailed] = useState(false);
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
@@ -49,7 +52,7 @@ export function FollowUp({ threadId, title, owner, onSend }: {
           return ok;
         }}
       />
-      {failed && <span className="org-thread-error" data-testid="org-thread-follow-failed">Not sent. Your words and pictures are still here.</span>}
+      {(failed || (!!failure && failure.how !== 'choice' && failure.how !== 'answer')) && <span className="org-thread-error" data-testid="org-thread-follow-failed">Not sent. Your words and pictures are still here.</span>}
     </div>
   );
 }
@@ -79,11 +82,13 @@ export function AskedIn({ a }: { a: NonNullable<OrgThread['askedIn']> }) {
 
 /** A card's Snooze (with Unsnooze while put aside) and its Watch eye (the task header's WatchButton look). */
 export function ThreadTools({ t, snoozed, state, watched }: { t: OrgThread; snoozed: boolean; state: OrgThreadsState; watched: boolean }) {
+  // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
+  const leave = useLeaveCard(state, t.id);
   return (<>
     <OrgThreadSnooze
       title={t.title}
       current={snoozed ? t.snoozed?.until : undefined}
-      onSnooze={(until) => void state.update(t.id, { snooze: until })}
+      onSnooze={(until) => void leave.patch({ snooze: until })}
     />
     {/* An icon: the row keeps one line in the side bar (the label is its name and tooltip). */}
     <button
@@ -107,11 +112,13 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched }: {
   const [failed, setFailed] = useState(false);
   /** His reply went (typed or clicked): the card says so at once, until the thread moves on. */
   const [sentFor, setSentFor] = useState<string | null>(null);
+  // His reply takes the card away (at once with threads_leave_at_once, else once it went): useLeaveCard.ts.
+  const leave = useLeaveCard(state, t.id);
   const answer = async (label: string): Promise<boolean> => {
     if (!onFollowUp) return false;
     setFailed(false);
-    const ok = await onFollowUp(t.id, label).catch(() => false);
-    if (!ok) setFailed(true); else { setSentFor(t.updatedAt); state.heard(t.id, undefined, label); }
+    const ok = await leave.words('choice', label, () => onFollowUp(t.id, label));
+    if (!ok) setFailed(true); else setSentFor(t.updatedAt);
     return ok;
   };
   const sent = sentFor === t.updatedAt;
@@ -119,15 +126,15 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched }: {
     <AskCardFrame
       testId="org-thread-ask"
       className="org-thread-ask"
-      status={failed
+      status={failed || leave.failure?.how === 'choice'
         ? <p className="org-thread-error" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</p>
         : sent ? <p className="org-thread-stand-in-note" role="status" data-testid="org-thread-ask-sent">Your reply is sent.</p> : undefined}
       answer={onFollowUp ? (<>
         <ThreadOptions thread={t} onAnswer={answer} />
         {/* The thread's one box, the same on every open card. */}
-        <FollowUp threadId={t.id} title={t.title} owner={owner} onSend={async (text, images) => {
-          const ok = await onFollowUp(t.id, text, images);
-          if (ok) { setSentFor(t.updatedAt); state.heard(t.id, undefined, text); }
+        <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
+          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
+          if (ok) setSentFor(t.updatedAt);
           return ok;
         }} />
       </>) : undefined}
