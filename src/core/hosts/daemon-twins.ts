@@ -92,8 +92,11 @@ export function rowLabel(rows: TwinRows, key: string): string {
   return typeof label === 'string' && label.trim() ? label.trim() : key
 }
 
-/** A row that can carry the machine now: enabled, and a host-network row only while the host network is on (`net` given). */
-function usable(row: TwinRow, net: NetSwitch | undefined): boolean {
+/**
+ * A row that can carry the machine now: enabled, and a host-network row only while the host network is on (`net` given).
+ * Only such a row can become the one its daemon goes by (preferredAlias), so only such a row can be acted through.
+ */
+export function usable(row: TwinRow, net: NetSwitch | undefined): boolean {
   if (row?.enabled === false) return false
   return net === undefined || row?.transport !== 'net' || netOn(net)
 }

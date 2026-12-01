@@ -10,7 +10,8 @@
  * connected yet) has it stop that service seconds after the commit (host-server/manager.ts offNow), its leader relay
  * socket with it: no switch could start from this machine again (only from the new leader) and its sessions never
  * reach the new leader. One machine may have several rows (old-machine-rows.ts); the manager acts through one of them,
- * so any of them turned off refuses. The rows are the person's own settings, so the switch does not change them: it
+ * so the keeper, or a row that could become it, with Walnut off refuses; a duplicate row the person turned off as a host
+ * can never become it, so it does not. The rows are the person's own settings, so the switch does not change them: it
  * says so, with the words of the screen that turns them on (Settings > Remote Hosts), never a config path (the log).
  *
  * No row (the switch writes one, on by default), rows on, or an older config with no `server` field: no refusal.
@@ -71,6 +72,6 @@ export async function oldMachineServiceNow(o: { machine: string; hostKey: string
   const { rows, hosts, config } = await oldMachineRowsNow(o.hostKey)
   // The tunnel provider not registered yet: the manager leaves such a host as it is, so it stops nothing.
   const on = (key: string) => { const s = hostServerSettingsOf(key, config); return !s || s.enabled || !!s.keepAsConfigured }
-  const keys = rows ? [rows.keeper, ...rows.keys.filter((k) => k !== rows.keeper)] : []
-  return { machine: o.machine, to: o.to, rows: keys.map((key) => ({ key, label: rowLabel(hosts as never, key), row: hosts[key], serverOn: on(key) })) }
+  // Only the rows the manager may act through: one the person turned off as a host never stops anything.
+  return { machine: o.machine, to: o.to, rows: (rows?.candidates ?? []).map((key) => ({ key, label: rowLabel(hosts as never, key), row: hosts[key], serverOn: on(key) })) }
 }

@@ -35,9 +35,10 @@ const steps: HandoverHostSteps = {
 /** A host-network row of this machine, which its hello named by this machine's id (its profile). */
 const NET_ROW = { hostname: 'a-net.walnut-net.invalid', transport: 'net', endpoint: 'net-a' }
 
+/** Its config, the host network on (a network row can carry the machine then, daemon-twins.ts usable). */
 function writeConfig(hosts: Record<string, unknown>): void {
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true })
-  fs.writeFileSync(CONFIG_FILE, YAML.stringify({ hosts }))
+  fs.writeFileSync(CONFIG_FILE, YAML.stringify({ hosts, net: { enabled: true } }))
 }
 async function namedByItsHello(alias: string, row: Record<string, unknown>): Promise<void> {
   const link = await linkIdentityOf(alias, row as never)
@@ -49,10 +50,13 @@ afterEach(() => setHandoverHostSteps(null))
 describe('the rows that name the old machine', () => {
   it('the row machine-facts keeps for it, and every row whose hello gave its id; the keeper is the one its daemon goes by', () => {
     const hosts = { 'machine-a': { hostname: 'a.example' }, 'a-net': NET_ROW, other: { hostname: 'c.example' } }
-    expect(oldMachineRowsOf(hosts, 'machine-a', { byMachineId: ['a-net', 'gone'] })).toEqual({ keys: ['a-net', 'machine-a'], keeper: 'a-net' })
+    expect(oldMachineRowsOf(hosts, 'machine-a', { byMachineId: ['a-net', 'gone'] })).toEqual({ keys: ['a-net', 'machine-a'], keeper: 'a-net', candidates: ['a-net', 'machine-a'] })
     // A row turned off cannot carry the machine: the other goes first (daemon-twins.ts preferredAlias).
     expect(oldMachineRowsOf({ ...hosts, 'a-net': { ...NET_ROW, enabled: false } }, 'machine-a', { byMachineId: ['a-net'] })?.keeper).toBe('machine-a')
-    expect(oldMachineRowsOf(hosts, 'machine-a')).toEqual({ keys: ['machine-a'], keeper: 'machine-a' })
+    // Only the keeper and a row that could become it are acted through: not one turned off, nor a network row while the network is off.
+    expect(oldMachineRowsOf({ ...hosts, 'a-net': { ...NET_ROW, enabled: false } }, 'machine-a', { byMachineId: ['a-net'] })?.candidates).toEqual(['machine-a'])
+    expect(oldMachineRowsOf(hosts, 'machine-a', { byMachineId: ['a-net'], net: { enabled: false } })?.candidates).toEqual(['machine-a'])
+    expect(oldMachineRowsOf(hosts, 'machine-a')).toEqual({ keys: ['machine-a'], keeper: 'machine-a', candidates: ['machine-a'] })
     expect(oldMachineRowsOf({ other: {} }, 'machine-a')).toBeNull()
   })
 
@@ -72,6 +76,21 @@ describe('the rows that name the old machine', () => {
     // Both on: no refusal.
     writeConfig({ 'machine-a': { hostname: 'a.example', label: 'Laptop A' }, 'a-net': { ...offTwin, server: { enabled: true } } })
     expect(await beforeHandoverRefusal(ctx())).toBeNull()
+  })
+
+  it('a row of it the person turned off as a host is never one the new leader acts through: it does not refuse; the keeper alone still does', async () => {
+    setHandoverHostSteps(steps)
+    // An older row kept off on purpose (the machine moved to another way in), its server switch off as well.
+    const old = { hostname: 'a-old.walnut-net.invalid', transport: 'net', endpoint: 'net-a-old', label: 'Old A', enabled: false, server: { enabled: false } }
+    writeConfig({ 'machine-a': { hostname: 'a.example', label: 'Laptop A' }, 'a-old': old })
+    await namedByItsHello('a-old', old)
+    expect(await beforeHandoverRefusal(ctx())).toBeNull()
+    // Usable again, it could be the one the new leader acts through: it refuses.
+    writeConfig({ 'machine-a': { hostname: 'a.example', label: 'Laptop A' }, 'a-old': { ...old, enabled: true } })
+    expect((await beforeHandoverRefusal(ctx()))?.why).toContain('Run Walnut on Old A is off')
+    // The machine's only row, turned off as a host: the keeper, so it refuses.
+    writeConfig({ 'machine-a': { hostname: 'a.example', label: 'Laptop A', enabled: false } })
+    expect((await beforeHandoverRefusal(ctx()))?.why).toContain('press Turn on for Laptop A')
   })
 
   it('the host service the handover leaves there carries the keeper\'s label and names that row (no row yet: its host key)', async () => {

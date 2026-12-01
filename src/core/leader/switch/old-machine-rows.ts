@@ -4,7 +4,8 @@
  * through the one its daemon goes by (hosts/daemon-twins.ts daemonKeeperAlias): the others are "another name" there
  * (host-server/manager.ts). So every step of the switch reads them alike:
  *
- *   - the preflight refuses when any of them turns this machine's Walnut off (old-machine-service.ts);
+ *   - the preflight refuses when the keeper, or a row that could become it (daemon-twins.ts usable), turns this
+ *     machine's Walnut off (old-machine-service.ts); a row the person turned off as a host is never acted through;
  *   - the host service the handover leaves here carries the keeper's label (host-follow-steps.ts), as the manager
  *     sends it, and the ticket names the keeper, under which the promotion keeps that service (promote.ts);
  *   - at run time the manager finds that record under any alias of the daemon and keeps it under the keeper.
@@ -13,7 +14,7 @@
  * the row under its host key), or its daemon's last hello gave this machine's id (same-daemon-record.ts).
  */
 import { netRows } from '../../net/net-rows.js'
-import { daemonKeeperAlias, rowLabel, type NetSwitch, type TwinRows } from '../../hosts/daemon-twins.js'
+import { daemonKeeperAlias, rowLabel, usable, type NetSwitch, type TwinRows } from '../../hosts/daemon-twins.js'
 
 /**
  * The old machine's row in `hosts`, as the new leader will hold it: the one for its network id (under any name) when
@@ -32,6 +33,8 @@ export interface OldMachineRows {
   keys: string[]
   /** The one its daemon goes by, the row the new leader's manager acts through. */
   keeper: string
+  /** The keeper first, then each other row that could become it (usable now): the rows the manager may act through. */
+  candidates: string[]
 }
 
 /** The rows of `hosts` that name this machine (`byMachineId`: the aliases whose hello gave its id); null: none yet. */
@@ -39,7 +42,10 @@ export function oldMachineRowsOf(hosts: Record<string, unknown>, key: string, o:
   const kept = oldMachineRow(hosts, key, o.endpoint)
   const isRow = (a: string) => Object.hasOwn(hosts, a) && !!hosts[a] && typeof hosts[a] === 'object'
   const keys = [...new Set([...(kept ? [kept.key] : []), ...(o.byMachineId ?? []).filter(isRow)])].sort()
-  return keys.length ? { keys, keeper: daemonKeeperAlias(keys, hosts as TwinRows, o.net) } : null
+  if (!keys.length) return null
+  const rows = hosts as TwinRows
+  const keeper = daemonKeeperAlias(keys, rows, o.net)
+  return { keys, keeper, candidates: [keeper, ...keys.filter((k) => k !== keeper && usable(rows[k], o.net))] }
 }
 
 /** This machine's rows in this server's config now (the config a switch copies), with that config's host rows. */

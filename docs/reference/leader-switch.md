@@ -1437,7 +1437,9 @@ link and keeps on disk with the spec (a daemon restart says them again):
   found host not connected yet) would have it stop the switch's host service seconds after the commit
   (`manager.ts offNow`), its relay socket with it: no switch could start from that machine again, and its sessions
   would never reach the new leader. The rows are the person's, so the switch does not change them: the preflight
-  refuses first when any of them is off (`old-machine-service.ts`, beside `host-follow-ready.ts` in
+  refuses first when the keeper or a row that could become it (`daemon-twins.ts usable`: enabled, a host-network row
+  only while the network is on) is off; a duplicate row the person turned off as a host never carries the machine,
+  so it refuses nothing (`old-machine-rows.ts candidates`, `old-machine-service.ts`, beside `host-follow-ready.ts` in
   `beforeHandoverRefusal`), and the handover looks again (`oldMachineServiceRefusal`, a row turned off between the
   two); the answer is a 409 with `code: 'old_machine_service_off'` and one sentence naming the machine, what would
   break and the control to turn on in the words of Settings > Remote Hosts ("turn on Run Walnut on <label>"; the
