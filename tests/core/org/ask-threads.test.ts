@@ -19,12 +19,16 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-threa
 
 import { setOneCard } from '../../../src/core/org/one-card.js'
 import { setAskThreads, _resetThreadsForEveryTaskForTesting } from '../../../src/core/org/keeps-threads.js'
-import { askPlacesOf, askScopeOf, askThreadsServed, closeEndedAskThreads, withStandingReportAsk } from '../../../src/core/org/ask-threads.js'
+import { askPlacesOf, askScopeOf, askThreadsServed, closeEndedAskThreads, standingAskId } from '../../../src/core/org/ask-threads.js'
 import { askThreadsPlaced } from '../../../src/core/org/threads-store.js'
-import { askThreadFor, placeAsk, withHeldAsk, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
+import { askThreadFor, closedOnHisWord, placeAsk, withHeldAsk, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
+import fs from 'node:fs'
+import path from 'node:path'
 import { enteredNeeds, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { withAskThreads } from '../../../src/core/user-status-sync.js'
 import type { StatusReport, UserStatus } from '../../../src/core/user-status.js'
+import { ownItemOf } from '../../../src/core/action-needed.js'
+import type { ThreadClosed } from '../../../src/core/org/threads-model.js'
 
 const T = (min: number) => new Date(Date.parse('2026-12-01T08:00:00Z') + min * 60_000).toISOString()
 const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'task-g', threads })
@@ -124,6 +128,29 @@ describe('one decision, one thread', () => {
   })
 })
 
+/**
+ * Every close Walnut writes, by the file that writes it, and whether it rests on his reaction or his
+ * words (thread-report-ask.ts closedOnHisWord). A card closed on his word keeps the standing ask's
+ * place, closed; any other close hands the ask on. A new file that writes a close fails the guard
+ * below until it is in this table.
+ */
+const CLOSERS: Array<{ file: string; what: string; closed: ThreadClosed; his: boolean }> = [
+  { file: 'threads-model.ts', what: 'his own close or Acknowledge (updateThread)', closed: { how: 'acked', at: T(3), by: 'human' }, his: true },
+  { file: 'threads-model.ts', what: 'a session\'s close with no word of his (updateThread)', closed: { how: 'dropped', at: T(3), by: 'agent' }, his: false },
+  { file: 'threads-model.ts', what: 'a session\'s close quoting his words, or covered by his Acknowledge (updateThread)', closed: { how: 'acked', at: T(3), by: 'agent', onHisWord: true }, his: true },
+  { file: 'threads-model.ts', what: 'a reaction of his closes a finished split source (ackReaction)', closed: { how: 'acked', at: T(3), by: 'agent', reacted: true }, his: true },
+  { file: 'thread-ack.ts', what: 'his Acknowledge the node filed as Closed (nodePlaced)', closed: { how: 'acked', at: T(3), by: 'agent', reacted: true }, his: true },
+  { file: 'thread-settle.ts', what: 'settled: he read it in the chat and went on', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'chat' }, his: true },
+  { file: 'thread-settle.ts', what: 'settled: a day passed, he did nothing', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'day' }, his: false },
+  { file: 'held-thread-model.ts', what: 'a held item ended by him', closed: { how: 'acked', at: T(3), by: 'human', reacted: true, told: true }, his: true },
+  { file: 'held-thread-model.ts', what: 'a held item moot by his act', closed: { how: 'dropped', at: T(3), by: 'human', told: true }, his: true },
+  { file: 'held-thread-model.ts', what: 'a held item moot, or its experiment off', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
+  { file: 'thread-ended.ts', what: 'its task ended or was replaced', closed: { how: 'dropped', at: T(3), by: 'agent' }, his: false },
+  { file: 'thread-merged-record.ts', what: 'merged into another thread', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
+  { file: 'thread-supersede.ts', what: 'stepped aside for a newer card', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
+  { file: 'ask-threads.ts', what: 'an ask thread with nothing left open', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
+]
+
 describe('a standing ask gets its thread', () => {
   it('a place on a thread closed by anyone but him moves: its own thread, or a new one; his own close keeps it', () => {
     const held = (by: 'agent' | 'human') => thread('th-gggg0001', { state: 'pending', closed: { how: 'acked', at: T(3), by }, reportAsk: { id: ASK.id, at: T(2) } })
@@ -137,16 +164,57 @@ describe('a standing ask gets its thread', () => {
     expect(place(his, ASK, keeper, T(10), T(9))).toBe(his)
   })
 
-  it('a report from before the phase moved still asks: the status keeps its decision id and its choices, so the item is that decision', () => {
+  it('every closer, as written: a close on his word keeps the place and its own ask thread stays closed; any other hands the ask on', () => {
+    for (const c of CLOSERS) {
+      const label = `${c.file}: ${c.what}`
+      expect(closedOnHisWord({ closed: c.closed }), label).toBe(c.his)
+      // A plain thread holding the place.
+      const holder = file(thread('th-gggg0002', { state: 'answered', closed: c.closed, reportAsk: { id: ASK.id, at: T(2) } }))
+      const a = place(holder, ASK, keeper, T(10), T(9))
+      if (c.his) expect(a, label).toBe(holder)
+      else expect(a.threads.find((t) => t.id === 'th-gggg0002')?.reportAsk, label).toBeUndefined()
+      // Its own ask thread, the place gone (a report that asked nothing in between), asked again.
+      const own = file(thread('th-gggg0003', { state: 'pending', messages: [], askThread: { id: ASK.id, at: T(1) }, closed: c.closed, updatedAt: T(3) }))
+      const b = place(own, ASK, keeper, T(10), T(9))
+      const t = b.threads.find((x) => x.id === 'th-gggg0003')!
+      expect(t.reportAsk?.id, label).toBe(ASK.id)
+      expect(b.threads, label).toHaveLength(1)
+      if (c.his) expect(t.closed, label).toEqual(c.closed)
+      else expect(t.closed, label).toBeUndefined()
+    }
+  })
+
+  it('every file that writes a close is in the table', () => {
+    const ROOT = path.resolve(__dirname, '../../..')
+    const CLOSE = /closed: \{ (?:\.\.\.[\w.]+, )?how:|\.closed = \{ how:/
+    const found = new Set<string>()
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(rel)
+        else if (/\.tsx?$/.test(e.name) && CLOSE.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) found.add(path.basename(rel))
+      }
+    }
+    walk('src')
+    expect([...found].sort(), 'a new closer: add its rows to CLOSERS (is it on his word?)').toEqual([...new Set(CLOSERS.map((c) => c.file))].sort())
+  })
+
+  it('a report from before the phase moved still asks: the status is the same, its item keeps its own id and finds the thread by the report\'s decision', () => {
     const report = { state: 'needs', at: T(0), ask: ASK.ask, ask_id: ASK.id, ask_kind: 'single', ask_options: [{ id: 'o1', label: 'This week' }, { id: 'o2', label: 'Next week' }], ask_more: ASK.more } as StatusReport
     const standing = { state: 'needs', source: 'session', ask: ASK.ask, at: T(5) } as UserStatus
-    const s = withStandingReportAsk(standing, report)
-    expect(s.decision?.id).toBe(ASK.id)
-    expect(s.askForm?.options?.map((o) => o.label)).toEqual(['This week', 'Next week'])
-    // Another ask, a close's hold, one with a decision already, or no report ask: the same status.
-    for (const other of [{ ...standing, ask: 'Water the beds?' }, { ...standing, heldAsk: true as const }, { ...standing, decision: { id: 'ask-garden07', key: 'k' } }]) expect(withStandingReportAsk(other, report)).toBe(other)
-    expect(withStandingReportAsk(standing, { ...report, ask_id: undefined })).toBe(standing)
-    expect(withStandingReportAsk(standing, { ...report, state: 'working' })).toBe(standing)
+    expect(standingAskId(standing, report)).toBe(ASK.id)
+    // Another ask, a close's hold, one with a decision already, or no report ask: none.
+    for (const other of [{ ...standing, ask: 'Water the beds?' }, { ...standing, heldAsk: true as const }, { ...standing, decision: { id: 'ask-garden07', key: 'k' } }]) expect(standingAskId(other, report)).toBeUndefined()
+    expect(standingAskId(standing, { ...report, ask_id: undefined })).toBeUndefined()
+    expect(standingAskId(standing, { ...report, state: 'working' })).toBeUndefined()
+    const item = ownItemOf(standing)!
+    expect(item.id).toMatch(/^ask:/)
+    const shown: UserStatus = { ...standing, actions: [item, { kind: 'approval', id: 'apr-1', summary: 'Run the sprinkler' }] }
+    const places = new Map([[ASK.id, 'th-gggg0004']])
+    const out = withAskThreads(shown, places, standingAskId(shown, report))
+    expect(out).toEqual({ ...shown, actions: [{ ...item, threadId: 'th-gggg0004' }, shown.actions![1]] })
+    // Without the standing id the item names nothing: the same status.
+    expect(withAskThreads(shown, places)).toBe(shown)
   })
 })
 

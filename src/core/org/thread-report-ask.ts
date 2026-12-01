@@ -45,10 +45,10 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, readDeclared, reportDecision, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { ownItemOf } from '../action-needed.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
-import { askNotPlaced, askScopeOf, askThreadsServed, closeEndedAskThreads, repliedSinceAsk, walnutsOwnAskThread, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
+import { askNotPlaced, askScopeOf, askThreadsServed, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
@@ -89,10 +89,20 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
 export function reportAskOf(r: StatusReport | null | undefined): TaskAsk | null {
-  const d = reportDecision(r);
-  if (!d || !r?.ask?.trim() || r.same_as || r.decision_owner || r.kindless_ask) return null;
+  const d = reportOwnDecision(r);
+  if (!d || !r) return null;
   const since = askBegan(r);
-  return { id: d.id, ask: r.ask.trim(), ...(since ? { since } : {}) };
+  return { ...d, ...(since ? { since } : {}) };
+}
+
+/**
+ * The id the task's shown ask is placed under: its item's own id when that is its report's decision,
+ * the report's decision for a standing ask (standingAskId, experiment on), else none. Pure.
+ */
+function placedAskId(task: AskingTask, now: TaskAsk | null, reported: TaskAsk | null): string | undefined {
+  if (!now || !reported) return undefined;
+  if (now.id === reported.id) return reported.id;
+  return askThreadsNow() && standingAskId(task.user_status, task.status_report) === reported.id ? reported.id : undefined;
 }
 
 /**
@@ -274,10 +284,12 @@ export function placeOnThreads(
   file: ThreadsFile, ask: TaskAsk | null, at: string, named: string | undefined, scope: AskScope | undefined,
   open: (file: ThreadsFile, ask: TaskAsk) => ThreadsFile,
 ): ThreadsFile {
-  if (!scope) return placeOff(file, ask, at, named);
-  // A place on a thread that is no longer open: one he closed himself keeps it (placeAsk: his close
-  // stands, the ask is not put on another thread); any other close, or a move, frees it, so the
-  // standing ask gets a thread again (2026-12-01, a copy of real data: an agent's close held one).
+  // Off, the write already reads the threads as readers see them then (ask-threads.ts
+  // askThreadsWriteView): the threads Walnut opened that nobody wrote on are not in `file`.
+  if (!scope) return placeAsk(file, ask, at, named);
+  // A place on a thread that is no longer open: one closed on his word keeps it (closedOnHisWord:
+  // his close stands, the ask is not put on another thread); any other close, or a move, frees it,
+  // so the standing ask gets a thread again (2026-12-01, a copy of real data: an agent's close held one).
   const base = ask ? freeClosedPlace(file, ask.id) : file;
   const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread) && (!t.askThread || t.askThread.id === ask?.id);
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
@@ -300,8 +312,24 @@ export function placeOnThreads(
   return closeEndedAskThreads(merged, scope.reportAt, at);
 }
 
-/** The thread holding a place that is no longer open, but not by his own close (placeOnThreads). */
-const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && (!!t.movedTo || (!!t.closed && t.closed.by !== 'human'));
+/**
+ * A close that rests on his reaction or his own words, whoever wrote it: his own close or
+ * Acknowledge (`by: 'human'`), his Acknowledge the node then filed as Closed and every close of a
+ * reaction of his (`reacted`, thread-ack.ts nodePlaced, threads-model.ts ackReaction,
+ * held-thread-model.ts), the settled rule's close after he read it in the chat (`settled: 'chat'`,
+ * thread-settle.ts), and a session's close quoting his words or covered by his Acknowledge
+ * (`onHisWord`, threads-model.ts updateThread). A card he closed so never comes back for the same ask: its place
+ * stays on it. Only a close Walnut or a session made with no word of his (an ended task, a
+ * superseded or merged card, a day passed, an ask thread with nothing left) hands the ask on.
+ * Table: tests/core/org/ask-threads.test.ts. Pure.
+ */
+export function closedOnHisWord(t: Pick<OrgThread, 'closed'>): boolean {
+  const c = t.closed;
+  return !!c && (c.by === 'human' || !!c.reacted || c.settled === 'chat' || !!c.onHisWord);
+}
+
+/** The thread holding a place that is no longer open, but not by a close on his word (placeOnThreads). */
+const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && (!!t.movedTo || (!!t.closed && !closedOnHisWord(t)));
 
 function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
   if (!file.threads.some((t) => placeFreed(t, id))) return file;
@@ -309,29 +337,18 @@ function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
 }
 
 /**
- * The place rule with the experiment off: placeAsk over the threads as readers see them then
- * (ask-threads.ts askThreadsView), so the threads Walnut opened that nobody wrote on neither take
- * the ask nor keep a place; they stay stored for the experiment turned on again. On data the
- * experiment never touched, placeAsk itself. Pure.
+ * The thread opened for this decision, its place given back: opened again if Walnut or a session
+ * closed it with no word of his; one closed on his word keeps its close and holds the place there
+ * (closedOnHisWord). Null when it has none. Pure.
  */
-function placeOff(file: ThreadsFile, ask: TaskAsk | null, at: string, named: string | undefined): ThreadsFile {
-  if (!file.threads.some(walnutsOwnAskThread)) return placeAsk(file, ask, at, named);
-  const pool: ThreadsFile = { ...file, threads: file.threads.filter((t) => !walnutsOwnAskThread(t)) };
-  const placed = placeAsk(pool, ask, at, named);
-  const held = file.threads.some((t) => walnutsOwnAskThread(t) && t.reportAsk);
-  if (placed === pool && !held) return file;
-  const byId = new Map(placed.threads.map((t) => [t.id, t] as const));
-  return { ...file, threads: file.threads.map((t) => (walnutsOwnAskThread(t) ? withoutPlace(t) : byId.get(t.id) ?? t)) };
-}
-
-/** The thread opened for this decision, its place given back (opened again if it closed); null when it has none. Pure. */
 function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): ThreadsFile | null {
   const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
   if (!own) return null;
   const words = askPlaceWords(ask);
+  const place = { reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
   const { closed: _closed, ...rest } = own;
   // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
-  const back: OrgThread = { ...(own.closed ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at } } : own), reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...own, ...place };
   return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };
 }
 
@@ -372,9 +389,11 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
   const ask = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task) ? taskAskNow(task) : null;
   if (!ask) return [...threads];
+  // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
+  const placedId = placedAskId(task!, ask, reportAskOf(task?.status_report)) ?? ask.id;
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
-    if (!openNotWaiting(t) || t.reportAsk?.id !== ask.id || snoozedNow(t)) return t;
+    if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozedNow(t)) return t;
     if (repliedSinceAsk(t, task?.user_status?.at ?? t.reportAsk?.at)) return t;
     const reply = t.reply?.trim() ? t.reply : undefined;
     // What the task's own card says under the question (the ask's detail) comes with it: the card that
@@ -396,7 +415,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   const now = taskAskNow(task);
   const reported = reportAskOf(task.status_report);
   // A status a step behind its report never places an older decision; none at all clears the places.
-  const ask = !reported ? null : now?.id === reported.id ? { ...now, ...(reported.since ? { since: reported.since } : {}) } : undefined;
+  const placedId = placedAskId(task, now, reported);
+  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(reported.since ? { since: reported.since } : {}) } : undefined;
   // ask_threads: an asking task whose ask no rule places says why, once (ask-threads.ts askNotPlaced).
   if (!now) askNotPlaced(task.id, null);
   else if (!reported) askNotPlaced(task.id, unplacedWhy(task));
@@ -504,5 +524,5 @@ function unplacedWhy(task: AskingTask): AskNotPlacedWhy {
 function placeMissing(threads: readonly OrgThread[], id: string): AskNotPlacedWhy | null {
   const holder = threads.find((t) => t.reportAsk?.id === id);
   if (holder && !holder.closed && !holder.movedTo) return null;
-  return holder?.closed?.by === 'human' ? 'closed_by_him' : 'write_failed';
+  return holder && closedOnHisWord(holder) ? 'closed_by_him' : 'write_failed';
 }

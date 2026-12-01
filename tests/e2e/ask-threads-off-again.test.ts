@@ -5,10 +5,12 @@
  *   1. off after on reads as before it was ever on: a task that keeps Threads lists the same threads,
  *      none of them in needs that was not, its status question names none of Walnut's, its status is
  *      the same; on again, the same thread takes the ask (no second one);
- *   2. a report from before the phase's last move that still asks: its item is the report's decision,
- *      with its choices, and a thread holds it;
+ *   2. a report from before the phase's last move that still asks: on changes nothing in the task's
+ *      status but the thread its item names (its item keeps its id, so a snooze of his still holds:
+ *      2026-12-01 review), and a thread holds it under the report's decision;
  *   3. a standing ask whose place sits on a thread an agent closed: an ask thread takes it; one he
- *      closed himself keeps it (the place rule's own reason) and says so in the log.
+ *      closed himself, or his Acknowledge the node filed as Closed, keeps it (the place rule's own
+ *      reason) and says so in the log.
  * Only the CLI is mocked (no session runs). Invented words (a bakery).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -115,49 +117,71 @@ describe('off after on reads as before it was ever on', () => {
   })
 })
 
+/** The status as stored, but for `checkedAt` and the thread its items name. */
+function beyondThread(t: Task | null): unknown {
+  const { checkedAt: _c, ...s } = structuredClone(t!.user_status!)
+  return { ...s, ...(s.actions ? { actions: s.actions.map(({ threadId: _t, ...i }) => i) } : {}) }
+}
+
 describe('a report from before the phase moved, still asking', () => {
-  it('its item is the report\'s decision with its choices, and a thread holds it', async () => {
+  it('on changes nothing in its status but the thread its item names; a snoozed one stays snoozed', async () => {
+    await setFlag(false)
+    const made: Array<{ id: string; askId: string; snoozed: boolean }> = []
+    for (const [n, snoozed] of [[2, false], [6, true]] as const) {
+      const sid = `ask-off-again-${n}`
+      const id = await keeper(`Sourdough ${n}`, sid)
+      expect((await api(`/tasks/${id}/report`, 'PUT', ask(`Feed starter ${n} tonight or at dawn?`), sid)).status).toBe(200)
+      const report = (await getTask(id))!.status_report!
+      // The report is ten minutes old and the phase moved since (a wake that ran no turn): it still asks.
+      await updateTaskRaw(id, { status_report: { ...report, at: ago(10), turn_ended_at: ago(10) }, phase: 'NEED_ACTION', phase_changed_at: ago(1) } as never, { source: 'test' })
+      await derive(id)
+      const item = askItem(await getTask(id))!
+      expect(item.id).toMatch(/^ask:/)
+      if (snoozed) {
+        await updateTaskRaw(id, { action_snoozes: [{ id: item.id, until: new Date(Date.now() + 3_600_000).toISOString(), at: new Date().toISOString() }] } as never, { source: 'test' })
+        await derive(id)
+      }
+      made.push({ id, askId: report.ask_id!, snoozed })
+    }
+    const off = new Map(await Promise.all(made.map(async (m) => [m.id, beyondThread(await getTask(m.id))] as const)))
+
     await setFlag(true)
-    const sid = 'ask-off-again-2'
-    const id = await keeper('Sourdough', sid)
-    expect((await api(`/tasks/${id}/report`, 'PUT', ask('Feed the starter tonight or at dawn?'), sid)).status).toBe(200)
-    const report = (await getTask(id))!.status_report!
-    // The report is ten minutes old and the phase moved since (a wake that ran no turn): it still asks.
-    await updateTaskRaw(id, { status_report: { ...report, at: ago(10), turn_ended_at: ago(10) }, phase: 'NEED_ACTION', phase_changed_at: ago(1) } as never, { source: 'test' })
+    const [open, put] = made
     // The place is written after the pass that derived the status; a later pass names it on the item.
-    await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.threadId).toBeTruthy() }, { timeout: 8000 })
-    const t = (await getTask(id))!
-    expect(t.user_status).toMatchObject({ state: 'needs', source: 'session' })
-    const item = askItem(t)!
-    expect(item.id).toBe(report.ask_id)
-    expect(item.options?.map((o) => o.label)).toEqual(['Early batch', 'Late batch'])
-    const holder = (await readThreads(id)).threads.find((x) => x.reportAsk?.id === report.ask_id)
+    await vi.waitFor(async () => { await derive(open.id); expect(askItem(await getTask(open.id))?.threadId).toBeTruthy() }, { timeout: 8000 })
+    await derive(put.id)
+    await derive(put.id)
+    for (const m of made) expect(beyondThread(await getTask(m.id)), m.snoozed ? 'snoozed' : 'open').toEqual(off.get(m.id))
+    const holder = (await readThreads(open.id)).threads.find((x) => x.reportAsk?.id === open.askId)
     expect(holder).toBeTruthy()
-    expect(item.threadId).toBe(holder!.id)
+    expect(askItem(await getTask(open.id))!.threadId).toBe(holder!.id)
+    await setFlag(false)
+    for (const m of made) expect(beyondThread(await getTask((await derive(m.id), m.id))), 'off again').toEqual(off.get(m.id))
   })
 })
 
 describe('a standing ask whose place sits on a closed thread', () => {
-  it('closed by an agent: an ask thread takes it; closed by him: it keeps it, and the log says why', async () => {
+  it('closed by an agent: an ask thread takes it; closed by him, or his Acknowledge filed as Closed: it keeps it, and the log says why', async () => {
     await setFlag(true)
     const info = vi.spyOn(log.task, 'info')
-    for (const [n, by] of [[3, 'agent'], [4, 'human']] as const) {
+    for (const [n, by, reacted] of [[3, 'agent', false], [4, 'human', false], [5, 'agent', true]] as const) {
       const sid = `ask-off-again-${n}`
       const id = await keeper(`Baguettes ${n}`, sid)
       expect((await api(`/tasks/${id}/report`, 'PUT', ask(`Shape baguettes ${n} by hand or by machine?`), sid)).status).toBe(200)
       const askId = (await getTask(id))!.status_report!.ask_id!
-      await writeThreads(id, [{ ...answered('th-5a5a000' + n, 'Crust', 40), state: 'pending', closed: { how: 'acked', at: ago(5), by }, reportAsk: { id: askId, at: ago(20) } }])
+      await writeThreads(id, [{ ...answered('th-5a5a000' + n, 'Crust', 40), state: 'pending', closed: { how: 'acked', at: ago(5), by, ...(reacted ? { reacted: true } : {}) }, reportAsk: { id: askId, at: ago(20) } }])
       await derive(id)
-      if (by === 'agent') await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.threadId).toBeTruthy() }, { timeout: 8000 })
+      const his = by === 'human' || reacted
+      if (!his) await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.threadId).toBeTruthy() }, { timeout: 8000 })
       else await derive(id)
       const threads = (await readThreads(id)).threads
       const holder = threads.find((x) => x.reportAsk?.id === askId)!
-      if (by === 'agent') {
+      if (!his) {
         expect(holder).toMatchObject({ askThread: { id: askId } })
         expect(holder.closed).toBeUndefined()
         expect(askItem(await getTask(id))?.threadId).toBe(holder.id)
       } else {
-        expect(holder.id).toBe('th-5a5a0004')
+        expect(holder.id).toBe('th-5a5a000' + n)
         expect(threads.filter((x) => x.askThread)).toEqual([])
         expect(info.mock.calls.some(([msg, data]) => msg === 'ask threads: an ask is not on a thread' && (data as { taskId?: string; why?: string })?.taskId === id && (data as { why?: string }).why === 'closed_by_him')).toBe(true)
       }

@@ -276,6 +276,13 @@ export interface ThreadClosed {
    * spreads the close) and reads an ordinary close by Walnut.
    */
   settled?: ThreadSettled;
+  /**
+   * A node's close that rests on his word: it quotes words of his (`user_words`), or his Acknowledge
+   * covered its result (threads-model.ts updateThread). It counts as his close (thread-report-ask.ts
+   * closedOnHisWord). An older build keeps it (normalizeThread spreads the close) and reads a close
+   * by the node.
+   */
+  onHisWord?: boolean;
 }
 
 /** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts). */
@@ -1613,7 +1620,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
-    next.closed = { how: patch.close, at, by };
+    // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
+    const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
+    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}) };
     delete next.snoozed;
   }
   // Reopening preserves read receipts: the view still requires news.

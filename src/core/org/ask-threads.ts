@@ -19,14 +19,23 @@
  * An ask thread whose place came off (a newer report asking nothing or another decision, a withdrawn
  * ask) and that holds nothing else open closes by itself (closeEndedAskThreads), in the same write.
  *
- * Off, nothing here runs: the places are kept as before, the threads opened stay hidden (a holder
- * only's routes refuse again), and the reports still hold the asks, so an older release reads them.
+ * Off, nothing here runs: the threads Walnut opened that nobody wrote on are out of sight of every
+ * reader (askThreadsView) and unknown to every write by id (askThreadsWriteView: their id answers as
+ * one that does not exist), and the reports still hold the asks, so an older release reads them.
+ * Such a thread keeps the place (`reportAsk`) it held when the experiment went off: harmless while
+ * off (no reader or writer sees it), and on again the same thread holds the same decision. An older
+ * release, which reads the file whole, reads that place as any other and shows the ask there, as it
+ * did while the experiment was on.
+ *
+ * On, the status of a task is the one it reads off, but for the thread its ask item names
+ * (user-status-sync.ts withAskThreads): its ask keeps its own id, a standing report ask included
+ * (standingAskId places it under its report's decision).
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { deliveryOpen } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
-import { askFormFrom, type StatusReport, type UserStatus } from '../user-status.js';
+import type { StatusReport, UserStatus } from '../user-status.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
@@ -170,19 +179,50 @@ export function askThreadsView(file: ThreadsFile, on = askThreadsNow()): Threads
 }
 
 /**
- * The status with its standing report ask read whole (experiment on): a report from before the
- * phase's last move still asks (user-status.ts askStands), and its words are the status's ask, but
- * only a current report gives the ask its decision id and its form, so the ask item's id was its
- * words' hash and no thread could hold it (2026-12-01, a measurement on a copy of real data: 3 of 21
- * waiting asks got no thread). The same status for any other. Pure.
+ * A write's copy of the stored file as the experiment sees it, and the way back to the stored file
+ * (threads-store.ts mutateThreads, the one write every write by id goes through): off, the threads
+ * askThreadsView leaves out are taken out before the write, so an update, a close, a merge, a split,
+ * a move, a message naming one, a card line or a place finds no such id, exactly as for an id that
+ * does not exist; `back` puts them again where they were, untouched. On, or nothing hidden: the file
+ * itself, and `back` returns what was written. Pure.
  */
-export function withStandingReportAsk(s: UserStatus, report: StatusReport | null | undefined, dueDate?: string | null): UserStatus {
-  if (s.state !== 'needs' || s.source !== 'session' || s.decision || s.heldAsk || !report || report.state !== 'needs' || !report.ask?.trim()) return s;
+export function askThreadsWriteView(stored: ThreadsFile, on = askThreadsNow()): { view: ThreadsFile; back: (written: ThreadsFile) => ThreadsFile } {
+  const view = askThreadsView(stored, on);
+  if (view === stored) return { view, back: (written) => written };
+  return {
+    view,
+    back: (written) => {
+      if (written === view) return stored;
+      const ids = new Set(written.threads.map((t) => t.id));
+      const threads = [...written.threads];
+      // Each hidden thread at its old place among the threads, unless the write made one of its id.
+      stored.threads.forEach((t, i) => { if (walnutsOwnAskThread(t) && !ids.has(t.id)) threads.splice(Math.min(i, threads.length), 0, t); });
+      return { ...written, threads };
+    },
+  };
+}
+
+/** The decision a stored report asks him, its id and words; null for none, or one another task holds (thread-report-ask.ts reportAskOf). Pure. */
+export function reportOwnDecision(r: StatusReport | null | undefined): { id: string; ask: string } | null {
+  const d = reportDecision(r);
+  if (!d || !r?.ask?.trim() || r.same_as || r.decision_owner || r.kindless_ask) return null;
+  return { id: d.id, ask: r.ask.trim() };
+}
+
+/**
+ * The decision a status's standing ask is placed under (experiment ask_threads): a report from before
+ * the phase's last move still asks (user-status.ts askStands), and the status shows its words, but
+ * only a current report gives the status its decision, so its ask item's id is its words' hash
+ * (action-needed.ts ownItemOf). The status stays exactly as it reads off (2026-12-01 review: a new
+ * item id brought back an ask he had snoozed, action_snoozes match by item id): the place goes under
+ * the report's decision id, and the item finds its thread by this id (user-status-sync.ts
+ * withAskThreads, thread-report-ask.ts placedAskId). Undefined for a status that has its decision, or asks other words. Pure.
+ */
+export function standingAskId(s: UserStatus | null | undefined, report: StatusReport | null | undefined): string | undefined {
+  if (!s || s.state !== 'needs' || s.source !== 'session' || s.decision || s.heldAsk || !s.ask || report?.state !== 'needs') return undefined;
   const flat = (x: string | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
-  if (flat(report.ask) !== flat(s.ask)) return s;
-  const decision = reportDecision(report, dueDate);
-  if (!decision) return s;
-  return { ...s, decision, ...(s.askForm ? {} : { askForm: askFormFrom(report.ask, report.ask_kind, report.ask_options, report.ask_more) }) };
+  const reported = reportOwnDecision(report);
+  return reported && flat(reported.ask) === flat(s.ask) ? reported.id : undefined;
 }
 
 /** Why an asking task's ask is not on a thread with the experiment on (askNotPlaced). */

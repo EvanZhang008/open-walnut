@@ -30,7 +30,7 @@ import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds 
 import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
 import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
 import { askPlaceWords, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
-import { askThreadsView, type AskScope } from './ask-threads.js';
+import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
@@ -66,7 +66,8 @@ export async function threadTaskIds(): Promise<string[]> {
  * the JSON mode by the file's stamp, json-kept.ts). A caller that changes threads builds new
  * objects or copies what it changes; the writes below get a copy of their own. Every reader sees
  * the view of ask_threads (ask-threads.ts askThreadsView: off, the threads Walnut opened that nobody
- * wrote on are out of sight); the writes below read the stored file whole. Guard:
+ * wrote on are out of sight); the writes below read the stored file through the same rule
+ * (mutateThreads: such a thread's id is unknown to them, and it is kept as stored). Guard:
  * tests/core/org/ask-threads-view-guard.test.ts.
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
@@ -197,15 +198,18 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   let out: R | undefined;
   let entered: OrgThread[] = [];
   const step = (read: ThreadsFile): ThreadsFile => {
+    // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
+    // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
+    const { view, back } = askThreadsWriteView(read);
     // A summary from before replyAt gets its time before anything else moves (stampLegacyReplyAt).
-    const cur = stampLegacyReplyAt(read);
+    const cur = stampLegacyReplyAt(view);
     const res = mutate(cur);
     out = res.out;
     entered = enteredNeeds(cur, res.file);
     // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts).
     const file = replyTagNow() ? keepThreadDecisions(cur, res.file) : res.file;
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    return threadsPopUpNow() ? stampAskIds(cur, file) : file;
+    return back(threadsPopUpNow() ? stampAskIds(cur, file) : file);
   };
   const file = threadsFile(taskId);
   // false: the experiment went off before the database write began, so the file takes it.

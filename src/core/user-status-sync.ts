@@ -48,13 +48,13 @@ import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
 import { allEndedAtMs, ownWorkInFlight, sessionWorkEndedAtMs, triggerWatchesOwnWork } from './task-wait-wake.js';
 import { askThreadsNow, keepsThreads, threadsForEveryTask } from './org/keeps-threads.js';
-import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, withStandingReportAsk } from './org/ask-threads.js';
+import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch, standingAskId } from './org/ask-threads.js';
 import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } from './human-inbox/letter-threads.js';
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { oneIdNow, setThreadsOneId } from './org/thread-one-id.js';
 import { isChoiceThread } from './boards/choice-threads.js';
-import { applyActions, type ActionItem } from './action-needed.js';
+import { applyActions, ownItemOf, type ActionItem } from './action-needed.js';
 import { taskLines } from './task-lines.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
 
@@ -1167,9 +1167,9 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
-  // ask_threads: a standing report ask keeps its decision and form, so its item is that decision (ask-threads.ts).
-  const shown = askThreadsNow() && !task.org_role ? withStandingReportAsk(status, task.status_report, task.due_date) : status;
-  const out = withAskThreads(applyActions(shown, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), facts.askPlaces?.get(task.id));
+  // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
+  const places = facts.askPlaces?.get(task.id);
+  const out = withAskThreads(applyActions(status, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.
@@ -1178,10 +1178,19 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   return lines.length > (threadsForEveryTask() && keepsThreads(task) ? 0 : 1) ? { ...out, lines } : out;
 }
 
-/** ask_threads: each `ask` item names the thread holding its place (org/ask-threads.ts), so a row draws that thread's card. Otherwise the same status. */
-export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string> | undefined): UserStatus {
-  if (!places?.size || !s.actions?.some((i) => i.kind === 'ask' && places.has(i.id))) return s;
-  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && places.has(i.id) ? { ...i, threadId: places.get(i.id)! } : i)) };
+/**
+ * ask_threads: each `ask` item names the thread holding its place (org/ask-threads.ts), so a row
+ * draws that thread's card; nothing else of the status changes (2026-12-01 review: the same status
+ * on and off but for `threadId`). `standing`: the decision the status's own standing ask is placed
+ * under (org/ask-threads.ts standingAskId), for its item, whose id is its words' hash. Otherwise
+ * the same status.
+ */
+export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string> | undefined, standing?: string): UserStatus {
+  if (!places?.size || !s.actions?.length) return s;
+  const own = standing && places.has(standing) && s.ask ? ownItemOf(s)?.id : undefined;
+  const threadOf = (i: ActionItem) => (i.kind !== 'ask' ? undefined : places.get(i.id) ?? (own && i.id === own ? places.get(standing!) : undefined));
+  if (!s.actions.some((i) => threadOf(i))) return s;
+  return { ...s, actions: s.actions.map((i) => { const threadId = threadOf(i); return threadId ? { ...i, threadId } : i; }) };
 }
 
 function explicitDecisionOwner(task: Task, facts: StatusFacts): RelativeAsk | undefined {
