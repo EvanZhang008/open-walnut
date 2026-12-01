@@ -26,7 +26,7 @@
  * stamps it).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { markHostRefusalRepeat } from '../middleware/handled-failure.js'
+import { markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
 import { isPersonAtThisMachine } from './expose.js'
 
@@ -67,6 +67,7 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
     const { CALLER_TRIGGER_HEADER, withTriggerCaller } = await import('../../core/hosts/trigger-caller.js')
     const body = await withCallerAnswerBy(req.headers, () => withTriggerCaller(req.headers[CALLER_TRIGGER_HEADER], work))
     const said = await note(false)
+    noteHostAnswered(req)
     res.json(said && body && typeof body === 'object' && !Array.isArray(body) ? { note: said, ...body } : body)
   } catch (err) {
     if (err instanceof HostExecError) {

@@ -16,7 +16,8 @@ import type { Request, Response } from 'express'
 import { EventEmitter } from 'node:events'
 import { noteFinalAnswer, resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
-import { markRepeatAnswerIf, markHostRefusalRepeat } from '../../../src/web/middleware/handled-failure.js'
+import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
+import { HOST_AWAY_CODES } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
 import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
@@ -160,6 +161,71 @@ describe('request log: the same request refused the same way again', () => {
       expect(fire(409, 'oc-x-0', url, code, { ...body, job_id: 'hx-x' }, 'sid-class'), code).toEqual({ warn: 1, info: 0 })
       expect(fire(409, 'oc-y-0', url, code, { ...body, job_id: 'hx-y' }, 'sid-class'), code).toEqual({ warn: 0, info: 1, repeats: 1 })
     }
+  })
+})
+
+/** A host call answered 503 with `code` through the request logger, its body sent with res.json as a route does. */
+function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_offline' } = {}): { warn: number; info: number } {
+  const warn = vi.spyOn(log.web, 'warn')
+  const info = vi.spyOn(log.web, 'info')
+  const url = `/api/v1/hosts/${host}/exec/${jobId}?offset=93&wait_ms=20000`
+  const res = new EventEmitter() as unknown as Response & EventEmitter
+  ;(res as unknown as { statusCode: number }).statusCode = 200
+  const sent: Record<string, string> = {}
+  ;(res as unknown as Record<string, unknown>).setHeader = (name: string, value: string) => { sent[name.toLowerCase()] = value; return res }
+  ;(res as unknown as Record<string, unknown>).getHeader = (name: string) => sent[name.toLowerCase()]
+  ;(res as unknown as Record<string, unknown>).status = (n: number) => { (res as unknown as { statusCode: number }).statusCode = n; return res }
+  ;(res as unknown as Record<string, unknown>).json = () => res
+  const req = { method: 'GET', originalUrl: url, path: url.split('?')[0], params: { host, jobId }, query: {}, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request
+  requestLogger(req, res, () => {})
+  const data: Record<string, unknown> = {}
+  markHostRefusalRepeat(req, res, { status: 503, code, data })
+  res.status(503).json({ error: `Walnut cannot reach ${host} now.`, code, ...data })
+  res.emit('finish')
+  const mine = (calls: unknown[][]) => calls.filter(([m]) => String(m).startsWith(`GET ${url} `)).length
+  const out = { warn: mine(warn.mock.calls), info: mine(info.mock.calls) }
+  vi.restoreAllMocks()
+  return out
+}
+
+describe('request log: a host that is away, polled through the outage', () => {
+  // 2026-12-01: while the Mac slept, a session's six job reads of clouddev answered 503 host_offline
+  // 31 times in an hour, a warn line each, until the log-spike alarm rang.
+  it('the first away answer is a warn line; every later one for that caller and host is info, whichever job it reads', () => {
+    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+    expect(away('hx-1')).toEqual({ warn: 0, info: 1 })
+    expect(away('hx-2')).toEqual({ warn: 0, info: 1 })
+    expect(away('hx-3')).toEqual({ warn: 0, info: 1 })
+  })
+
+  it('another host or another caller is its own signal', () => {
+    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+    expect(away('hx-1', { host: 'olddev' })).toEqual({ warn: 1, info: 0 })
+    expect(away('hx-1', { sid: 'sid-b' })).toEqual({ warn: 1, info: 0 })
+  })
+
+  it('once the host answers that caller again, its next outage warns again', () => {
+    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+    expect(away('hx-1')).toEqual({ warn: 0, info: 1 })
+    noteHostAnswered({ method: 'GET', path: '/hosts/clouddev/exec/hx-1', params: { host: 'clouddev' }, headers: { 'x-walnut-caller-sid': 'sid-a' } } as unknown as Request)
+    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+  })
+
+  it('every 503 code a host call throws in src/core/hosts that says its host is away is quieted on repeat (the class)', () => {
+    const codes = new Set<string>()
+    const dir = path.join(ROOT, 'src/core/hosts')
+    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/\b503\s*,\s*'([a-z_]+)'/g)) if (HOST_AWAY_CODES.has(m[1]!)) codes.add(m[1]!)
+    }
+    expect(codes).toContain('host_offline')
+    for (const code of codes) {
+      expect(away('hx-x', { code, sid: `sid-${code}` }), code).toEqual({ warn: 1, info: 0 })
+      expect(away('hx-y', { code, sid: `sid-${code}` }), code).toEqual({ warn: 0, info: 1 })
+    }
+  })
+
+  it('a route whose host call answers marks that its host answered', () => {
+    for (const r of ['host-exec-v1.ts', 'host-copy-v1.ts']) expect(read(`src/web/routes/${r}`), r).toMatch(/noteHostAnswered\(req\)\s*\n\s*res\.json\(/)
   })
 })
 

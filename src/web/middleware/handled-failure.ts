@@ -14,7 +14,8 @@
  */
 import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
-import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
+import { forgetFinalAnswer, noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
+import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 
@@ -97,11 +98,19 @@ function requestPrint(body: unknown): string {
  *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
  *    host_exec every minute to look at a file in ~/Downloads, a folder macOS guards; each call was
  *    refused may_prompt, a warn line each, until the log-spike alarm rang.
+ *  - a host away (a code in HOST_AWAY_CODES, host_offline): one outage is one signal for each caller
+ *    and host, whichever of its jobs or methods a call names, until that host answers it again
+ *    (noteHostAnswered). 2026-12-01: while the Mac slept, a session's six job reads of clouddev
+ *    answered host_offline 31 times in an hour, a warn line each, until the log-spike alarm rang.
  * The first answer is the signal (warn); its repeats within the hour log at info and carry
  * `repeats` (the refusals of it before this one), so a loop reading its answer can tell it is stuck.
  */
-export function markHostRefusalRepeat(req: Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown }, res: Response, err: { status?: number; code: string; data: Record<string, unknown> }): void {
+export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: { status?: number; code: string; data: Record<string, unknown> }): void {
   if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
+  if (HOST_AWAY_CODES.has(err.code)) {
+    if (noteFinalAnswer(hostAwayKey(req)) > 0) markRepeatAnswer(res)
+    return
+  }
   if (err.code === 'busy' || err.status === 429) {
     const opId = req.headers['x-walnut-op-id']
     if (err.code !== 'busy' || typeof opId !== 'string' || !opId) return
@@ -110,4 +119,21 @@ export function markHostRefusalRepeat(req: Pick<Request, 'method' | 'path' | 'he
   }
   const repeats = noteFinalAnswer(`refusal\u0000${req.method} ${req.path}\u0000${callerOf(req)}\u0000${err.code}\u0000${requestPrint(req.body)}`)
   if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
+}
+
+type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
+
+/** The host a host call names: the route's `:host`, else its body's `host`, else its path (a copy names no one host). */
+function hostOfCall(req: HostCallRequest): string {
+  const named = req.params?.host ?? (req.body && typeof req.body === 'object' ? (req.body as { host?: unknown }).host : undefined)
+  return typeof named === 'string' && named.trim() ? named.trim().slice(0, 120) : req.path
+}
+
+function hostAwayKey(req: HostCallRequest): string {
+  return `away\u0000${hostOfCall(req)}\u0000${callerOf(req)}`
+}
+
+/** This caller's call on its host was answered: the host's next away answer is a new outage's first (warn). */
+export function noteHostAnswered(req: HostCallRequest): void {
+  forgetFinalAnswer(hostAwayKey(req))
 }

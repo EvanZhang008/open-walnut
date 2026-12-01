@@ -5,6 +5,9 @@
  * one or the other (2026-11-26: GET /api/usage/sessions/:sid answered five 503s an hour while
  * clouddev was unreachable, code budget_unavailable, and rang as the route's server errors).
  * A 503 from a caught error's own status is guarded in tests/web/link-failure-answer.test.ts.
+ * A host call's 503 (a HostExecError thrown in src/core/hosts, answered by the host_exec-family
+ * routes with its own code) is a site here too: 2026-12-01 its `host_offline` was missing from
+ * HOST_AWAY_CODES, so while the Mac slept each job read of clouddev logged a warn line, 31 in an hour.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -32,6 +35,9 @@ const OWN_503_CODES: Record<string, string> = {
   browser_key_unavailable: "the browser's key is not unlocked",
   storage_unavailable: 'the voice archive storage is not set up',
   plugin_starting: 'a plugin on its way up after a restart, or its server closing for the next one (plugin-boot-wait.ts)',
+  server_restarting: 'this server began its own stop and cut a host call short: it says nothing about the host (host-exec-target.ts)',
+  exec_grants_unreadable: "Walnut's own grants file cannot be read whole",
+  not_permitted: "this machine's door refused the call before anything was sent",
 }
 
 /** A 503 with no code of its own, by file and words, with why it is not a machine away. */
@@ -76,9 +82,25 @@ for (const name of fs.readdirSync(path.join(ROOT, 'src/web/routes')).filter((n) 
   })
 }
 
+// A host call's own 503s: each HostExecError constructor in src/core/hosts that names 503, over
+// lines, with calls nested two deep in its arguments (the pattern of tests/core/hosts/host-away-error.test.ts).
+const CTOR = /new HostExecError\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g
+const coreDir = path.join(ROOT, 'src/core/hosts')
+for (const name of fs.readdirSync(coreDir).filter((n) => n.endsWith('.ts'))) {
+  const src = codeOnly(fs.readFileSync(path.join(coreDir, name), 'utf8')).join('\n')
+  for (const m of src.matchAll(CTOR)) {
+    const code = /,\s*503\s*,\s*'([a-z_]+)'/.exec(m[0])?.[1]
+    if (!/,\s*503\s*,/.test(m[0])) continue
+    const file = `core/hosts/${name}`
+    sites.push({ key: `${file}:${src.slice(0, m.index).split('\n').length}`, file, line: m[0].slice(0, 160), window: m[0], ...(code ? { code } : {}) })
+  }
+}
+
 describe('every 503 a route answers says whether its machine is away', () => {
   it('finds the sites', () => {
     expect(sites.length).toBeGreaterThanOrEqual(80)
+    // A host call's host_offline (hostAwayError) and its own 503s are read from src/core/hosts.
+    expect(sites.filter((s) => s.file.startsWith('core/hosts/')).map((s) => s.code)).toEqual(expect.arrayContaining(['host_offline', 'server_restarting', 'exec_grants_unreadable', 'not_permitted']))
   })
 
   it.each(sites.map((s) => [s.key, s]))('%s', (_key, site) => {

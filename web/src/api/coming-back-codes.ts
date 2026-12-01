@@ -8,7 +8,7 @@
  * tests/web/coming-back-codes.test.ts keeps this list equal to the server's.
  */
 export const COMING_BACK_CODES: ReadonlySet<string> = new Set([
-  'host_reconnecting', 'bridge_offline', 'bridge_unavailable', 'bridge_unconfirmed', 'primary_unreachable',
+  'host_reconnecting', 'host_offline', 'bridge_offline', 'bridge_unavailable', 'bridge_unconfirmed', 'primary_unreachable',
   'primary_unavailable', 'primary_only', 'leader_only', 'needs_leader', 'vault_not_here', 'not_here',
   'walnut_unreachable', 'plugin_starting',
 ])

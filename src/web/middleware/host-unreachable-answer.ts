@@ -16,11 +16,16 @@ type Marked = Response & { [HOST_UNREACHABLE]?: true }
 /**
  * Every 503 code that says the machine the answer lives on is not reachable now: this host's own
  * (HOST_RECONNECTING) and a replica's words for its Mac or its bridge being away. Each literal 503 a
- * route answers is either one of these or listed as the route's own (tests/web/host-away-503-ratchet.test.ts),
+ * route answers, and each 503 a host call throws in src/core/hosts, is either one of these or listed as the
+ * route's own (tests/web/host-away-503-ratchet.test.ts),
  * so a new route's host-away answer cannot ring as its server error (2026-11-26: the budget route).
  */
 export const HOST_AWAY_CODES: ReadonlySet<string> = new Set([
-  HOST_RECONNECTING, 'bridge_offline', 'bridge_unavailable', 'bridge_unconfirmed', 'primary_unreachable', 'primary_unavailable', 'primary_only',
+  // host_offline: a host call's (host_exec, host_http, host_mcp_call, host_copy) "the host is not
+  // reachable or was lost under the call" (core/hosts/host-exec-target.ts hostAwayError). 2026-12-01:
+  // while the Mac slept, six job reads polling clouddev answered it 31 times in an hour, each a warn
+  // line, because the code was missing here (tests/web/host-away-503-ratchet.test.ts now reads core's).
+  HOST_RECONNECTING, 'host_offline', 'bridge_offline', 'bridge_unavailable', 'bridge_unconfirmed', 'primary_unreachable', 'primary_unavailable', 'primary_only',
   'leader_only', 'needs_leader', 'vault_not_here', 'not_here',
 ])
 
