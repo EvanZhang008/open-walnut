@@ -58,9 +58,11 @@ describe('a node\'s thread_update over a composed card', () => {
   it('no mark: the same with the switch on or off, byte for byte', () => {
     setCardCheck(true)
     const { f, id } = card(false)
-    const off = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file
+    // One time for both writes: `at` reads the clock.
+    const when = at(10)
+    const off = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, when).file
     setLineWordsCurrent(true)
-    const on = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file
+    const on = updateThread(f, id, { state: 'answered', reply: NEWER }, BY, when).file
     expect(JSON.stringify(on)).toBe(JSON.stringify(off))
     expect(of(on, id).reply).toBe(`${NEWER}\n\n${HEAD} ${RESULT}`)
   })
