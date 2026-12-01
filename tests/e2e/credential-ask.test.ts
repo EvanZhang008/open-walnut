@@ -10,6 +10,8 @@ import { saveConfig, getConfig } from '../../src/core/config-manager.js'
 import path from 'node:path'
 import { addTask } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
+import { executeOp } from '../../src/ops/index.js'
+import { createPluginLetters } from '../../src/core/plugins/plugin-letters.js'
 
 let server: Server
 let root: string
@@ -19,13 +21,33 @@ beforeAll(async () => {
 })
 afterAll(async () => { await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-const ask = (host: string, kind = 'ssh-certificate') => ({
+const askAt = (host: string, kind = 'ssh-certificate') => ({
   subject: `Renew ${kind} on ${host}`, type: 'review', markdown: `Please renew ${kind} on ${host}.`,
   credential_ask: { host, kind, expiresAt: 3000 },
 })
+const ask = askAt
 const send = (body: unknown, sid: string) => fetch(`${root}/api/v1/human-inbox`, {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': sid }, body: JSON.stringify(body),
 })
+const senderOf = async (id: string) => (await fetch(`${root}/api/v1/human-inbox/${id}`).then(r => r.json()) as { letter: { sender: { taskId?: string } } }).letter.sender
+/**
+ * The class guard (core/human-inbox/joined-letter.ts): a send's answer never presents another
+ * sender's letter as the caller's. `letter` means the caller's own; `joined` says whose it is.
+ */
+async function landed(res: Response, callerTaskId: string): Promise<{ id: string; outcome: string; joined?: { yours: boolean; turnAdded: boolean; sentBy: string; sentByTaskId?: string }; message?: string }> {
+  expect(res.status).toBe(201)
+  const out = await res.json() as Awaited<ReturnType<typeof landed>>
+  const mine = (await senderOf(out.id)).taskId === callerTaskId
+  if (out.outcome === 'letter') expect(mine, `outcome 'letter' handed back ${out.id}, a letter the caller did not send`).toBe(true)
+  else { expect(out.outcome).toBe('joined'); expect(out.joined?.yours).toBe(mine) }
+  return out
+}
+const newTask = async (title: string) => {
+  const task = (await addTask({ title })).task
+  const sid = `credential-${task.id}`
+  await createSessionRecord(sid, task.id, '', WALNUT_HOME)
+  return { taskId: task.id, sid }
+}
 
 describe('credential identity through the real letter API', () => {
   it('a legacy remote cookie decision cannot block a local certificate request', async () => {
@@ -53,27 +75,67 @@ describe('credential identity through the real letter API', () => {
   it('a core warning and two unrelated task sends share one letter, another owner gets its own, and another part of that owner\'s sign-in folds into it', async () => {
     const core = await sendLetterOnce({ subject: 'Certificate on this computer expires', type: 'review', markdown: 'Renew the local certificate.',
       credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: 3000 }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'core-cert:2000' })
-    const tasks = await Promise.all(['Operations', 'Build checks'].map(async title => {
-      const task = (await addTask({ title })).task
-      const sid = `credential-${task.id}`
-      await createSessionRecord(sid, task.id, '', WALNUT_HOME)
-      return sid
-    }))
+    const owners = await Promise.all(['Operations', 'Build checks'].map(newTask))
+    const tasks = owners.map(o => o.sid)
     const repeated = await Promise.all(tasks.map(sid => send(ask('__local__'), sid)))
-    for (const res of repeated) {
-      expect(res.status).toBe(201)
-      expect((await res.json() as { id: string }).id).toBe(core.letter.id)
+    for (const [i, res] of repeated.entries()) {
+      const out = await landed(res, owners[i]!.taskId)
+      expect(out.id).toBe(core.letter.id)
+      expect(out.joined).toMatchObject({ yours: false, sentBy: 'Walnut itself' })
     }
-    const other = await send(ask('remote-box'), tasks[0]!)
-    expect(other.status).toBe(201)
-    const otherId = (await other.json() as { id: string }).id
+    const other = await landed(await send(ask('remote-box'), tasks[0]!), owners[0]!.taskId)
+    expect(other.outcome).toBe('letter')
+    const otherId = other.id
     expect(otherId).not.toBe(core.letter.id)
-    const cookie = await send(ask('remote-box', 'login-cookie'), tasks[1]!)
-    expect(cookie.status).toBe(201)
-    expect((await cookie.json() as { id: string }).id).toBe(otherId)
+    const cookie = await landed(await send(ask('remote-box', 'login-cookie'), tasks[1]!), owners[1]!.taskId)
+    expect(cookie.id).toBe(otherId)
+    expect(cookie.joined).toMatchObject({ yours: false, turnAdded: true, sentByTaskId: owners[0]!.taskId })
     expect((await listLetters()).letters).toHaveLength(2)
     const detail = await fetch(`${root}/api/v1/human-inbox/${core.letter.id}`).then(r => r.json()) as { letter: { credentialAsk: unknown; body: string } }
     expect(detail.letter.credentialAsk).toEqual({ host: '__local__', kind: 'ssh-certificate', expiresAt: 3000 })
     expect(detail.letter.body).toContain('local certificate')
+    for (const id of [core.letter.id, otherId]) await setArchived(id, true)
+  })
+
+  // 2026-12-01: a check's sign-in ask joined another task's open letter for the same machine; the
+  // op answered with that letter as `letterId` and "continue the thread with that letterId", and the
+  // caller took the other task's letter for its own.
+  it('a sign-in ask that joins another task\'s letter is never handed back as the caller\'s own', async () => {
+    const owner = await newTask('Asks first')
+    const later = await newTask('Asks second')
+    // A later expiry than the letters archived above, so none of them takes it.
+    const ask = (host: string, kind = 'ssh-certificate') => ({ ...askAt(host, kind), credential_ask: { host, kind, expiresAt: 4000 } })
+    const call = (sid: string, body: unknown) => executeOp('human_inbox_send', body as never, { apiBase: root, callerSid: sid })
+    type Sent = { letterId?: string; joinedLetter?: { id: string; yours: boolean; turnAdded: boolean; sentByTaskId?: string }; instruction: string }
+    const result = (r: Awaited<ReturnType<typeof call>>): Sent => { expect(r.ok, r.ok ? '' : r.message).toBe(true); return (r as { result: Sent }).result }
+
+    const first = result(await call(owner.sid, ask('remote-box')))
+    expect(first.joinedLetter).toBeUndefined()
+    expect((await senderOf(first.letterId!)).taskId).toBe(owner.taskId)
+
+    // Another task asks the same: no `letterId` of someone else's, the letter named as not its own.
+    const joined = result(await call(later.sid, ask('remote-box')))
+    expect(joined.letterId).toBeUndefined()
+    expect(joined.joinedLetter).toMatchObject({ id: first.letterId, yours: false, sentByTaskId: owner.taskId, turnAdded: false })
+    expect(joined.instruction).toContain('none of yours')
+    expect(joined.instruction).toContain(owner.taskId)
+    expect(joined.instruction).not.toContain('continue the thread')
+    // Another part of that sign-in is added as a turn, and says so.
+    const cookie = result(await call(later.sid, ask('remote-box', 'login-cookie')))
+    expect(cookie.letterId).toBeUndefined()
+    expect(cookie.joinedLetter).toMatchObject({ id: first.letterId, yours: false, turnAdded: true })
+    // The owner asking again lands in its own letter, named as its own.
+    const again = result(await call(owner.sid, ask('remote-box')))
+    expect(again.letterId).toBe(first.letterId)
+    expect(again.joinedLetter).toMatchObject({ yours: true })
+    expect(again.instruction).toContain('your own letter')
+
+    // A plugin's ask hears it joined another sender's letter.
+    const plugin = createPluginLetters({ pluginId: 'acme-signin', pluginName: 'Acme sign-in' } as never)
+    const sent = await plugin.send({ subject: 'Sign-in needed', markdown: 'Please run acmelogin on remote-box to refresh the cookie.', actions: [{ id: 'done', label: 'Done' }] } as never)
+    expect(sent.letterId).toBe(first.letterId)
+    expect(sent.joined).toMatchObject({ letterId: first.letterId, yours: false })
+    // Nothing above made a second letter.
+    expect((await listLetters()).letters.filter(l => !l.archived)).toHaveLength(1)
   })
 })

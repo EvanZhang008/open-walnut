@@ -38,6 +38,7 @@ import { OwnRefusalError, badInput } from './own-refusal.js'
 import { OUTSIDE_DATA_NOTE } from '../core/outside-content.js'
 import { agentReadsFramed } from './outside-api-routes.js'
 import { DEFERRED_READ_BYTES, compactEnvelope, envelope, readLetter, type LetterRow } from './letter-rows.js'
+import { joinedInstruction, type JoinedLetter } from '../core/human-inbox/joined-letter.js'
 
 /** The sender's open decision letter asking the same thing, from the send's answer (duplicate-letter.ts). */
 function openAskOf(body: unknown): { letterId: string; subject: string; sentAt: string; hint: string } | undefined {
@@ -45,6 +46,17 @@ function openAskOf(body: unknown): { letterId: string; subject: string; sentAt: 
   return o && typeof o.letterId === 'string' && typeof o.hint === 'string'
     ? { letterId: o.letterId, subject: String(o.subject ?? ''), sentAt: String(o.sentAt ?? ''), hint: o.hint }
     : undefined
+}
+
+/** The open letter a send joined instead of making one (core/human-inbox/joined-letter.ts). */
+function joinedOf(body: unknown): JoinedLetter | undefined {
+  const b = body as { outcome?: unknown; joined?: unknown } | undefined
+  const j = b?.joined as Record<string, unknown> | undefined
+  if (b?.outcome !== 'joined' || !j || typeof j.id !== 'string') return undefined
+  return {
+    id: j.id, why: 'same_sign_in', yours: j.yours === true, sentBy: String(j.sentBy ?? 'another sender'),
+    ...(typeof j.sentByTaskId === 'string' ? { sentByTaskId: j.sentByTaskId } : {}), turnAdded: j.turnAdded === true,
+  }
 }
 
 /** An update filed to a thread instead of a letter (core/human-inbox/letter-to-thread.ts). */
@@ -170,6 +182,16 @@ defineOp({
           + (filed.ignoredThread ? `${filed.ignoredThread} is not one of your open threads, so it went by its subject. ` : '')
           + (filed.clipped ? 'It was longer than a thread summary holds and was cut: keep updates short, link the rest by path. ' : '')
           + 'Keep that thread current with thread_update.',
+      }
+    }
+    // No new letter: the ask joined an open one, maybe another sender's (core/human-inbox/joined-letter.ts).
+    // Another's id is never handed back as `letterId`, the field a caller reads as its own letter.
+    const joined = joinedOf(body)
+    if (joined) {
+      return {
+        ...(joined.yours ? { letterId: joined.id } : {}),
+        joinedLetter: joined,
+        instruction: joinedInstruction(joined),
       }
     }
     const added = (body as { addedToThread?: unknown } | undefined)?.addedToThread === true

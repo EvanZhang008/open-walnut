@@ -751,6 +751,13 @@ export interface LetterSendResult {
   outcome?: 'letter' | 'notice'
   /** The notice's id, when it became one. */
   noticeId?: string
+  /**
+   * Set when no new letter was made: this ask joined an open letter asking the same thing (one
+   * machine's sign-in is asked in one letter). `letterId` is then that letter's id. When `yours` is
+   * false it is another sender's letter: its answer goes to that sender, not to your `onAnswered`.
+   * Absent on an older host.
+   */
+  joined?: { letterId: string; yours: boolean; sentBy: string; turnAdded: boolean }
 }
 
 export interface LetterAnswerRecord {

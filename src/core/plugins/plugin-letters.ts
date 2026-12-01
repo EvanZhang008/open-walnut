@@ -111,7 +111,7 @@ export function createPluginLetters(o: PluginLettersOptions) {
         requester: { host: (await import('node:os')).hostname() || 'this computer', process: `plugin ${pluginId}`, local: true },
       })
     },
-    async send(input: PluginLetterInput): Promise<{ letterId: string; outcome: 'letter' | 'notice'; noticeId?: string }> {
+    async send(input: PluginLetterInput): Promise<{ letterId: string; outcome: 'letter' | 'notice'; noticeId?: string; joined?: { letterId: string; yours: boolean; sentBy: string; turnAdded: boolean } }> {
       chargeLetterQuota(pluginId)
       // A letter with no buttons that the person did not ask for (a new-message count, a digest
       // nobody set up) is a notice of this plugin, not a letter (human-inbox/info-letter-rule.ts).
@@ -126,8 +126,8 @@ export function createPluginLetters(o: PluginLettersOptions) {
         )
         return { letterId: '', outcome: 'notice', noticeId: notice.id }
       }
-      const { sendLetter } = await import('../human-inbox/store.js')
-      const letter = await sendLetter({
+      const { sendLetterOnce } = await import('../human-inbox/store.js')
+      const { letter, joined } = await sendLetterOnce({
         subject: input.subject,
         // Buttons are what makes it a decision. Without them it is a document, and the store
         // refuses `action_required` with no actions precisely so a dead end cannot ship.
@@ -144,7 +144,8 @@ export function createPluginLetters(o: PluginLettersOptions) {
         // plugin runs inside THIS server process, which is the box the human is looking at.
         sender: { sessionId: 'external', host: 'local', pluginId, pluginName: o.pluginName },
       })
-      return { letterId: letter.id, outcome: 'letter' }
+      // A sign-in ask may join an open letter, maybe another sender's (human-inbox/joined-letter.ts).
+      return { letterId: letter.id, outcome: 'letter', ...(joined ? { joined: { letterId: joined.id, yours: joined.yours, sentBy: joined.sentBy, turnAdded: joined.turnAdded } } : {}) }
     },
     async reply(letterId: string, input: { markdown?: string; html?: string; text?: string; items?: import('../../../packages/plugin-api/src/inbox-items.js').InboxLetterItem[] }): Promise<void> {
       const { agentReply } = await import('../human-inbox/store.js')

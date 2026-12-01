@@ -238,7 +238,8 @@ function readBool(res: Response, value: unknown, field: string): boolean | null 
 // ─── Send ────────────────────────────────────────────────────────────────────
 
 // POST /api/v1/human-inbox { subject, type, html?|markdown?, text?, actions?, task_refs?, pin?, thread? }
-// -> { id, outcome: 'letter' } a letter, { threadId, filedToThread, outcome: 'thread' } an update filed to a thread
+// -> { id, outcome: 'letter' } a letter, { id, outcome: 'joined', joined, message } no new letter: the ask joined
+//    an open letter, maybe another sender's (joined-letter.ts), { threadId, filedToThread, outcome: 'thread' } an update filed to a thread
 //    (letter-to-thread.ts), or { outcome: 'notice', notice } a caller's info letter nobody asked for (info-letter-rule.ts)
 humanInboxV1Router.post('/human-inbox', async (req: Request, res: Response, next: NextFunction) => {
   await guard(req, res, next, 'POST /human-inbox', async () => {

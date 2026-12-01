@@ -24,6 +24,7 @@ import {
   duplicateLetterMessage, findDuplicateLetter, findOpenSameAsk, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
 } from './duplicate-letter.js';
 import { truncatePreview } from './preview.js';
+import { joinedInstruction } from './joined-letter.js';
 import { sendWithin } from '../../lib/send-deadline.js';
 import {
   INFO_NOT_INBOX, INFO_NOT_INBOX_MESSAGE, noticeSubjectKey, passesInfoRule, sendInfoNotice, type InfoNotice,
@@ -169,7 +170,8 @@ export async function refuseReplyInstead(input: Omit<NewLetter, 'sender'>, sende
 }
 
 /** A caller's letter that went in (or was already in) the inbox. */
-export interface CallerLetterSent { letter: LetterRecord; duplicate: boolean; addedToThread?: boolean; openAsk?: OpenAskHint; notice?: undefined }
+/** A letter sent for a caller: how it landed (store.ts LetterSent), with the away thread and an open ask it names. */
+export type CallerLetterSent = import('./store.js').LetterSent & { addedToThread?: boolean; openAsk?: OpenAskHint; notice?: undefined }
 /** A caller with no session sent an info letter nobody asked for: it became a notice (info-letter-rule.ts). */
 export interface CallerNoticeSent { notice: InfoNotice; letter?: undefined; duplicate: false }
 
@@ -194,7 +196,7 @@ export async function sendLetterAsCallerOnce(
 ): Promise<CallerLetterSent | CallerNoticeSent> {
   if (opts.opKey) {
     const first = await findLetterByOp(opts.opKey);
-    if (first) return { letter: first, duplicate: true };
+    if (first) return { letter: first, duplicate: true, sameOp: true };
   }
   // The thread an update names (letter-to-thread.ts) rides no letter.
   { const { thread: _t, ...rest } = input; input = rest; }
@@ -295,7 +297,7 @@ export async function sendLetterAsCallerOnce(
   }
   const { guardTriageLetter } = await import('./triage-quota.js');
   const charge = await guardTriageLetter(input, sender);
-  let out: { letter: LetterRecord; duplicate: boolean };
+  let out: import('./store.js').LetterSent;
   try {
     out = await sendLetterOnce({ ...input, sender }, opts);
   } catch (err) {
@@ -319,6 +321,9 @@ export function sentAnswer(out: CallerLetterSent | CallerNoticeSent): Record<str
   // No `id`, as for a thread update (letter-to-thread.ts filedAnswer): a notice id read as a letter's
   // would only meet a 404. A retry of the same notice is answered as already there (info-letter-rule.ts).
   if (out.notice) return { outcome: 'notice', notice: out.notice, message: INFO_NOTICE_ANSWER };
+  // Joined another letter (joined-letter.ts): `id` stays that letter's for older readers, and
+  // `outcome` and `joined` say it is not a new one, and whether it is the caller's at all.
+  if (out.joined) return { id: out.letter.id, outcome: 'joined', joined: out.joined, message: joinedInstruction(out.joined) };
   return {
     id: out.letter.id, outcome: 'letter',
     ...(out.addedToThread ? { addedToThread: true } : {}), ...(out.openAsk ? { openAsk: out.openAsk } : {}),

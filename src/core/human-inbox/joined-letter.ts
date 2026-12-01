@@ -1,0 +1,69 @@
+/**
+ * A send that made no new letter says so, and says whose letter it landed in.
+ *
+ * 2026-12-01: a sign-in ask from one task folded into another task's open sign-in letter for the
+ * same machine (credential-ask.ts findCredentialLetter: one letter per machine's sign-in, from any
+ * sender). The send answered `{ id: <that letter>, outcome: 'letter' }` and the op told the caller
+ * "The letter is in the human's inbox ... continue the thread with that letterId", so the caller
+ * took the other task's letter for its own (and settled it as its own). Now every send that lands
+ * in a letter it did not just create carries `joined`: the letter's id, whether the caller sent it
+ * itself, who did, and whether these words were added to it at all. The user's answer to that
+ * letter goes to its sender only (letter-ops.ts deliverLetterToOrigin), never to a joined caller,
+ * and the words say that too. Pure: the store and letter-ops.ts call it.
+ */
+import type { LetterRecord, LetterSender } from './types.js';
+import { senderKey } from './duplicate-letter.js';
+
+export interface JoinedLetter {
+  /** The letter the send landed in. Not a new letter. */
+  id: string;
+  /** Why it joined: the same machine's sign-in is asked in one letter (credential-ask.ts). */
+  why: 'same_sign_in';
+  /** The caller sent that letter itself (the same task, session or plugin). */
+  yours: boolean;
+  /** Who sent that letter, in words. */
+  sentBy: string;
+  sentByTaskId?: string;
+  /** These words were added to it as a new turn; false: it already asks this, nothing was added. */
+  turnAdded: boolean;
+}
+
+/** Proven the same sender: the same task or session, or the same plugin. A caller with no identity never is. */
+export function sameSender(a: LetterSender | undefined, b: LetterSender | undefined): boolean {
+  if (!a || !b) return false;
+  if (a.pluginId || b.pluginId) return !!a.pluginId && a.pluginId === b.pluginId;
+  const key = senderKey(a);
+  return key !== null && key === senderKey(b);
+}
+
+/** The sender of a letter, as a caller reads it. */
+export function senderWords(sender: LetterSender): string {
+  if (sender.pluginId) return `plugin ${sender.pluginName ?? sender.pluginId}`;
+  if (sender.taskId) return `task ${sender.taskId}${sender.taskTitle ? ` "${sender.taskTitle}"` : ''}`;
+  if (sender.via === 'api') return 'a script with no session';
+  if (!sender.sessionId || sender.sessionId === 'external') return 'Walnut itself';
+  return `session ${sender.sessionId}`;
+}
+
+export function joinedLetterOf(kept: Pick<LetterRecord, 'id' | 'sender'>, caller: LetterSender, turnAdded: boolean): JoinedLetter {
+  return {
+    id: kept.id, why: 'same_sign_in', yours: sameSender(kept.sender, caller), sentBy: senderWords(kept.sender),
+    ...(kept.sender.taskId ? { sentByTaskId: kept.sender.taskId } : {}), turnAdded,
+  };
+}
+
+/** What the caller of human_inbox_send reads when its letter joined another. */
+export function joinedInstruction(j: JoinedLetter): string {
+  const added = j.turnAdded
+    ? 'Your words were added to it as a new turn and the user was notified. '
+    : 'It already asks this, so nothing was added and the user was not notified again. ';
+  if (j.yours) {
+    return `No new letter: this machine's sign-in is asked in one letter, and that is your own letter ${j.id}. ${added}`
+      + 'If the user answers, the answer arrives in this session.';
+  }
+  return `No new letter, and none of yours: this machine's sign-in is already asked in letter ${j.id}, sent by ${j.sentBy}, `
+    + `so your ask joined it. ${added}`
+    + `It is not your letter: do not treat ${j.id} as one you sent, and do not reply in it, archive it or settle it as yours. `
+    + 'The user\'s answer goes to its sender, not to this session; to know when the sign-in is done, check the sign-in itself'
+    + (j.sentByTaskId ? ` or ask task ${j.sentByTaskId}.` : '.');
+}

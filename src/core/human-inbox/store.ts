@@ -47,6 +47,7 @@ import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold } from './credential-ask.js';
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
+import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import {
   LETTER_INLINE_BODY_MAX_BYTES,
   letterFieldMaxBytes,
@@ -639,13 +640,20 @@ export async function sendLetter(input: NewLetter, opts: SendLetterOptions = {})
 }
 
 /**
- * sendLetter, also saying whether `opts.opKey` named a letter already sent: then
- * nothing is written and no event goes out, so a drain that runs twice sends once.
+ * What a send made. Every way it can land is named, so a caller can never read a letter it did not
+ * just write as its own (joined-letter.ts): a new letter, the same op's letter again (`sameOp`, a
+ * drain that runs twice sends once: nothing written, no event), or another letter it joined.
  */
+export type LetterSent =
+  | { letter: LetterRecord; duplicate: false; sameOp?: undefined; joined?: undefined }
+  | { letter: LetterRecord; duplicate: true; sameOp: true; joined?: undefined }
+  | { letter: LetterRecord; duplicate: true; sameOp?: undefined; joined: JoinedLetter };
+
+/** sendLetter, also saying how it landed (LetterSent). */
 export async function sendLetterOnce(
   input: NewLetter,
   opts: SendLetterOptions = {},
-): Promise<{ letter: LetterRecord; duplicate: boolean }> {
+): Promise<LetterSent> {
   const checked = letterCheck.shape(input as unknown as Record<string, unknown>);
   if (!checked.ok) throw invalid(checked.message);
   const { subject, lane, format: bodyFormat } = checked.shape;
@@ -655,7 +663,7 @@ export async function sendLetterOnce(
   const opKey = typeof opts.opKey === 'string' && opts.opKey ? opts.opKey : undefined;
   if (opKey) {
     const first = await findLetterByOp(opKey);
-    if (first) return { letter: first, duplicate: true };
+    if (first) return { letter: first, duplicate: true, sameOp: true };
   }
   // The inbox takes an info letter only when the user asked for it (info-letter-rule.ts): the one
   // check every sender meets, whatever path it came by.
@@ -735,6 +743,8 @@ export async function sendLetterOnce(
   const bodyFile = path.join(BODIES_DIR, `${id}.${bodyExt(bodyFormat)}`);
   await commitBodySource(`${id}.${bodyExt(bodyFormat)}`, bodySource);
   let first: LetterRecord | null = null;
+  // Set when `first` is not this op's own letter but one this ask joined.
+  let joined: JoinedLetter | null = null;
   let credentialUpdated = false;
   try {
     await withWriteLock(() => withStore((store) => {
@@ -761,6 +771,7 @@ export async function sendLetterOnce(
           credentialUpdated = true;
         }
         first = { ...kept };
+        joined = joinedLetterOf(kept, record.sender, credentialUpdated);
         return;
       }
       if (opts.refuseDuplicate && !opKey) {
@@ -778,7 +789,16 @@ export async function sendLetterOnce(
     const kept: LetterRecord = first;
     if (kept.id !== id && !credentialUpdated) await fsp.rm(bodyFile, { force: true }).catch(() => {});
     if (credentialUpdated) emitLetterEvent(kept, 'reply', record.textPreview, opts.quiet === true);
-    return { letter: kept, duplicate: true };
+    // Assigned inside the locked callback, so read back through a cast (TS keeps its `null` narrowing).
+    const into = joined as JoinedLetter | null;
+    if (into) {
+      log.notif.info('human-inbox: a sign-in ask joined an open letter', {
+        letterId: kept.id, yours: into.yours, turnAdded: into.turnAdded,
+        senderTaskId: record.sender.taskId, senderSessionId: record.sender.sessionId, letterTaskId: kept.sender.taskId,
+      });
+      return { letter: kept, duplicate: true, joined: into };
+    }
+    return { letter: kept, duplicate: true, sameOp: true };
   }
 
   log.notif.info('human-inbox: letter sent', {
