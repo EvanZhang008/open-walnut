@@ -12,7 +12,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => {
   return { getDaemonConnection: async () => conn, getConnectedDaemonConnection: (host: string) => mocks.connected(host) ? conn : null };
 });
 import { resetPriceBookForTests } from '../../../src/core/usage/price-book.js';
-import { budgetLetterSettleReason, configureSessionBudget, getSessionBudget, pauseLetterMarkdown, resetBudgetSweepForTests, sweepSessionBudgets } from '../../../src/core/usage/session-budget.js';
+import { BUDGET_READ_DEADLINE_MS, budgetLetterSettleReason, configureSessionBudget, getSessionBudget, pauseLetterMarkdown, resetBudgetSweepForTests, sweepSessionBudgets } from '../../../src/core/usage/session-budget.js';
 
 const budget = { limitUsd: 10, spentUsd: 4, state: 'active', reason: null, revision: 1, updatedAt: null, responses: 3,
   unpricedResponses: 0, unpricedModel: null, pausedAt: null, pauseId: null, stopError: null, engine: 'claude' };
@@ -38,7 +38,9 @@ describe('session budget relay', () => {
     // The empty breakdown fields keep a window on the previous bundle from crashing when it opens the dialog.
     expect(await getSessionBudget('example-session')).toEqual({ sessionId: 'example-session', title: 'Example task', engine: 'claude', budget, checkedAt: null, checkEverySec: 2,
       verifiedCostUsd: null, verifiedCalls: 0, unverifiedCalls: 0, byModel: [], byAgent: [] });
-    expect(mocks.send).toHaveBeenCalledWith('usage.budget.get', expect.objectContaining({ sid: 'example-session', engine: 'claude' }), 10_000);
+    expect(mocks.send).toHaveBeenCalledWith('usage.budget.get', expect.objectContaining({ sid: 'example-session', engine: 'claude' }), BUDGET_READ_DEADLINE_MS);
+    // The panel polls this: a host that does not answer is said quickly, under the slow-read line.
+    expect(BUDGET_READ_DEADLINE_MS).toBe(4_500);
   });
 
   it('sends the limit with the session\'s engine, place and the cost line\'s prices', async () => {

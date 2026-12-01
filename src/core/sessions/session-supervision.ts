@@ -3,6 +3,7 @@ import { isSessionStopSuperseded, sessionStops } from './session-stop.js'
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { cliHostOf } from './session-row-owner.js'
+import { POLLED_HOST_READ_MS } from '../hosts/polled-read-wait.js'
 
 /**
  * The last state each session's host confirmed, so a read whose host did not
@@ -29,7 +30,7 @@ export function _resetSupervisionLastKnownForTesting(): void { lastKnown.clear()
  * around it went past 8 s on a loaded host (2026-11-23, 12 page timeouts in 6 h). The RPC goes on
  * behind, and a late answer is kept for the next poll.
  */
-export const SUPERVISION_READ_DEADLINE_MS = 4_500
+export const SUPERVISION_READ_DEADLINE_MS = POLLED_HOST_READ_MS
 let readDeadlineMs = SUPERVISION_READ_DEADLINE_MS
 export function _setSupervisionReadDeadlineForTesting(ms?: number): void { readDeadlineMs = ms ?? SUPERVISION_READ_DEADLINE_MS }
 

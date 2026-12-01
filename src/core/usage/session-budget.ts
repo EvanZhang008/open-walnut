@@ -26,6 +26,7 @@ import type { LetterRecord } from '../human-inbox/types.js';
 import { readHostOf } from '../sessions/session-row-owner.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
 import { sharedLoopBudget } from '../../providers/loop-budget.js';
+import { POLLED_HOST_READ_MS } from '../hosts/polled-read-wait.js';
 
 /** Engines whose per-request usage the host can price (session-cost-core.ts). */
 export { BUDGET_ENGINES };
@@ -113,12 +114,17 @@ async function deadline<T>(work: Promise<T>, milliseconds: number): Promise<T> {
   try { return await Promise.race([work, timeout]); } finally { clearTimeout(timer!); }
 }
 
+/**
+ * The budget panel polls this every few seconds: a host that does not answer makes the poll say so
+ * (host_reconnecting) within POLLED_HOST_READ_MS, and the panel keeps the budget it shows.
+ */
+export const BUDGET_READ_DEADLINE_MS = POLLED_HOST_READ_MS;
 export function getSessionBudget(sid: string) {
-  return deadline(readSessionBudget(sid), 10_000);
+  return deadline(readSessionBudget(sid), BUDGET_READ_DEADLINE_MS);
 }
 async function readSessionBudget(sid: string) {
   const { session, engine, conn } = await target(sid);
-  const result = await conn.send('usage.budget.get', { sid, engine, home: WALNUT_HOME }, 10_000);
+  const result = await conn.send('usage.budget.get', { sid, engine, home: WALNUT_HOME }, BUDGET_READ_DEADLINE_MS);
   if (!result.ok || !result.result) {
     const code = String(result.code ?? 'budget_unavailable');
     throw fail(code, String(result.error ?? 'The budget could not be read'), statusOf(code));
