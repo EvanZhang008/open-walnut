@@ -35,6 +35,10 @@ import type {
   // Erased at build time, so core keeps no runtime dependency on a plugin.
 } from '../../../integrations/calendar/types.js';
 import { followerName, isFollower } from '../../server-role.js';
+import { runsAsPlacedBackend } from '../../plugins/placed-here.js';
+
+/** A replica that runs Calendar as its placed backend is that Mac's own Calendar: its macOS calendars are reachable (plugins/placed-here.ts). */
+const withoutLocalMachine = (): boolean => isFollower() && !runsAsPlacedBackend('calendar');
 
 const execFileAsync = promisify(execFile);
 // v2: helper re-execs with TCC responsibility disclaimed and carries its own
@@ -297,7 +301,7 @@ async function standInWhileCurrentUnasked(current: CalendarCommand, currentIsApp
  * running the real Walnut.app would put the same dialog on the user's screen.
  */
 async function currentCommand(): Promise<CalendarCommand | null> {
-  if (process.platform === 'darwin' && !isFollower() && nativeHelpersAllowed()) {
+  if (process.platform === 'darwin' && !withoutLocalMachine() && nativeHelpersAllowed()) {
     const found = await findDesktopAppWith(CALENDAR_BRIDGE_FLAG);
     if (found) {
       currentRoute = { kind: 'app', app: found.app };
@@ -696,7 +700,7 @@ export function createEventKitSource(): CalendarSource {
     id: 'eventkit',
 
     available(): { ok: boolean; reason?: CalendarSourceReason; message?: string } {
-      if (isFollower()) {
+      if (withoutLocalMachine()) {
         return { ok: false, reason: 'cloud', message: `macOS calendars are not reachable from ${followerName().replace(/^The /, 'the ')}.` };
       }
       if (process.platform !== 'darwin') {
