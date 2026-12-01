@@ -52,10 +52,10 @@ function stub(name: string, mode = 'good'): string {
   return exe
 }
 
-function writeLauncher(seed: string, file = path.join(state, 'walnut-launcher.sh'), searchPath = '/usr/bin:/bin'): string {
+function writeLauncher(seed: string, file = path.join(state, 'walnut-launcher.sh'), searchPath = '/usr/bin:/bin', clocks: Partial<typeof CLOCKS> = {}): string {
   const text = renderLauncherScript({
     platform: 'linux', home, executable: seed, args: ['--service'], runtimeDir: path.join(dir, 'runtime'), stateDir: state, path: searchPath,
-  }, { backend: 'systemd', self: file, clocks: CLOCKS })
+  }, { backend: 'systemd', self: file, clocks: { ...CLOCKS, ...clocks } })
   fs.writeFileSync(`${file}.tmp`, text, { mode: 0o700 })
   fs.renameSync(`${file}.tmp`, file)
   return file
@@ -384,20 +384,23 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
 
   it('a switch cut off by a stop three times is the version\'s failure: put back and refused', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'noready')
-    const script = writeLauncher(v1)
+    // Only the stops may end these trials: with the 3 s trial a loaded machine (the deep test's
+    // parallel shards) let a trial run out between the test seeing it and its stop, so the launcher
+    // put v2 back on its own after one or two stops and the next trial never came (flaky 2026-12-01).
+    const script = writeLauncher(v1, undefined, undefined, { trial: 120 })
     let launcher = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 10_000, 'first start')
     const id = request(v2)
     for (let i = 1; i <= 3; i++) {
-      await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 6_000, `trial ${i} running`)
+      await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 15_000, `trial ${i} running`)
       process.kill(launcher.pid!, 'SIGTERM')
-      await until(() => !alive(launcher.pid!), 8_000, `launcher ${i} stopped`)
+      await until(() => !alive(launcher.pid!), 15_000, `launcher ${i} stopped`)
       if (i < 3) { expect(kv(path.join(L, 'request')).tries).toBe(String(i)); launcher = launch(script) }
     }
     expect(result()).toMatchObject({ id, outcome: 'rolledback' })
     expect(read(path.join(L, 'bad'))).toContain(v2)
     expect(fs.existsSync(path.join(L, 'request'))).toBe(false)
-  }, 40_000)
+  }, 90_000)
 
   it('drops a prepared switch asked over an hour ago', async () => {
     const v1 = stub('v1'); const v2 = stub('v2')
