@@ -15,6 +15,7 @@
  *
  * Harness: mock-session-harness.ts (mocked history, captured WebSocket; no daemon, no CLI).
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -61,15 +62,41 @@ async function layerRows(page: Page): Promise<LayerRow[]> {
 
 const MB = (b: number) => Math.round(b / 104857.6) / 10;
 
-async function report(page: Page, label: string, out: Record<string, unknown>) {
+/**
+ * What macOS itself charges the page processes, the number the Mac app's watchdog acts on: each
+ * WebContent process's footprint and its graphics and WebKit malloc rows, and how many IOSurfaces
+ * the browser's UI process maps. The inspector's layer memory leaves out surfaces a layer no longer
+ * uses but the UI process still holds (2026-12-01: 358 tiles mapped by the Mac app against 212 the
+ * page's layers had). Elsewhere than macOS: 'n/a'.
+ */
+function processMemory(): string {
+  if (process.platform !== 'darwin') return 'n/a';
+  const run = (cmd: string, args: string[]) => { try { return execFileSync(cmd, args, { encoding: 'utf8', timeout: 30_000 }); } catch { return ''; } };
+  const procs = run('ps', ['-ax', '-o', 'pid=', '-o', 'comm=']).split('\n').map((l) => l.trim().split(/\s+(.*)/)).filter((p) => p[1]);
+  const parts: string[] = [];
+  for (const [pid, comm] of procs) {
+    if (/WebContent/.test(comm)) {
+      const fp = run('footprint', ['-p', pid]);
+      const keep = fp.split('\n').filter((l) => /phys_footprint:|\(graphics\)|WebKit malloc/.test(l)).map((l) => l.trim().replace(/\s+/g, ' '));
+      if (keep.length) parts.push(`web ${pid}: ${keep.join(' | ')}`);
+    } else if (/Playwright|MiniBrowser|pw_run/.test(comm) && !/Networking|GPU|WebContent/.test(comm)) {
+      const n = run('footprint', ['-v', '-p', pid]).split('\n').filter((l) => /IOSurface/.test(l)).length;
+      if (n) parts.push(`ui ${pid}: ${n} IOSurfaces`);
+    }
+  }
+  return parts.join('\n  ') || 'none found';
+}
+
+async function report(page: Page, label: string, out: Record<string, unknown>, topN = 15) {
   const rows = await layerRows(page);
   const total = rows.reduce((a, r) => a + r.mem, 0);
   const byReason: Record<string, { n: number; mb: number }> = {};
   for (const r of rows) { const k = r.reasons; byReason[k] ??= { n: 0, mb: 0 }; byReason[k].n++; byReason[k].mb += MB(r.mem); }
-  const top = [...rows].sort((a, b) => b.mem - a.mem).slice(0, 15).map((r) => `${MB(r.mem)} MB ${r.w}x${r.h} ${r.reasons} ${r.node}`);
-  const entry = { layers: rows.length, totalMB: MB(total), byReason, top };
+  const top = [...rows].sort((a, b) => b.mem - a.mem).slice(0, topN).map((r) => `${MB(r.mem)} MB ${r.w}x${r.h} ${r.reasons} ${r.node}`);
+  const proc = processMemory();
+  const entry = { layers: rows.length, totalMB: MB(total), byReason, top, proc };
   out[label] = entry;
-  console.log(`[chat-layers] ${label}: ${rows.length} layers, ${MB(total)} MB\n  ${top.join('\n  ')}\n  by reason ${JSON.stringify(byReason)}`);
+  console.log(`[chat-layers] ${label}: ${rows.length} layers, ${MB(total)} MB\n  ${top.join('\n  ')}\n  by reason ${JSON.stringify(byReason)}\n  ${proc}`);
 }
 
 /** Registers the report in the spec that calls it (a WebKit spec, at a Retina scale). */
@@ -121,5 +148,54 @@ export function chatLayerMemoryReport(): void {
   await fs.writeFile(file, JSON.stringify(out, null, 2));
   expect(Object.keys(out).length).toBeGreaterThan(4);
 });
+    // 2026-12-01 on Evan's Mac: Home at 2560x1378 held 1.4 to 1.8 GB of graphics while its
+    // scrollers' content added up to 25 to 100 CSS megapixels, and each in-place reload added
+    // more (1565 -> 1848 MB). One chat at 1440x900 costs 79 MB (the test above). So this walks
+    // what he does that the test above does not: his window size, reading up a long chat with
+    // the wheel, moving the window to the laptop screen and back, a visit to Org, and the
+    // watchdog's reload in place, three times; each step prints the layers and what macOS charges.
+    test('Home at the Mac app window size: resize, a visit to Org and reloads in place', async ({ page, browserName }) => {
+      test.setTimeout(600_000);
+      expect(browserName).toBe('webkit');
+      const msgs: unknown[] = [];
+      for (let i = 0; i < 60; i++) {
+        msgs.push({ role: 'user', text: `Question ${i}: look at part ${i}.`, msgId: `u-${i}`, timestamp: at(i * 2) });
+        msgs.push({ role: 'assistant', text: longReply(i), msgId: `a-${i}`, timestamp: at(i * 2 + 1) });
+      }
+      await mockSession(page, msgs, 'idle');
+      await page.setViewportSize({ width: 2560, height: 1378 });
+      await page.goto(`/sessions?id=${MOCK_SESSION_ID}`);
+      const hist = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"] .session-history`);
+      const settled = async () => { await hist.waitFor({ timeout: 60_000 }); await page.getByText('End 59.').waitFor({ timeout: 60_000 }); await page.waitForTimeout(2500); };
+      await settled();
+      const out: Record<string, unknown> = {};
+      await report(page, 'home 2560x1378', out, 6);
+      await hist.hover();
+      for (let k = 0; k < 60; k++) { await page.mouse.wheel(0, -1200); await page.waitForTimeout(60); }
+      for (let k = 0; k < 70; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(60); }
+      await page.waitForTimeout(2000);
+      await report(page, 'read up and back with the wheel', out, 6);
+      await page.setViewportSize({ width: 1312, height: 790 });
+      await page.waitForTimeout(2500);
+      await report(page, 'window on the laptop screen 1312x790', out, 6);
+      await page.setViewportSize({ width: 2560, height: 1378 });
+      await page.waitForTimeout(2500);
+      await report(page, 'back on the big screen', out, 6);
+      await page.getByTestId('sidebar-org').click();
+      await page.waitForTimeout(3000);
+      await report(page, 'on Org', out, 6);
+      await page.getByTestId('sidebar-core-app-home').click();
+      await page.waitForTimeout(3000);
+      await report(page, 'back on Home', out, 6);
+      for (let r = 1; r <= 3; r++) {
+        await page.reload();
+        await settled();
+        await report(page, `reload in place ${r}`, out, 6);
+      }
+      const file = path.join('test-results', 'home-layer-memory.json');
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, JSON.stringify(out, null, 2));
+      expect(Object.keys(out).length).toBe(9);
+    });
   });
 }
