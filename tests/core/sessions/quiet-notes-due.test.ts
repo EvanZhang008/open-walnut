@@ -86,11 +86,12 @@ import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/cor
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { readDeliveryLines } from '../../../src/core/sessions/delivery-ledger.js';
 import path from 'node:path';
+import { log } from '../../../src/logging/index.js';
 import { DROP_WHY, _clearHeldNotices, heldNoteState, heldNoticeKeys, holdFoldedNotice } from '../../../src/core/sessions/held-notices.js';
 import { _resetHeldStoreForTesting, held, persist } from '../../../src/core/sessions/held-notices-store.js';
 import {
   DROP_TELL_KEY, HELD_NOTES_SOURCE, NEED_ACTION_WAIT_WHY, QUIET_DELIVERIES_PER_LAP, QUIET_WAITS, SNOOZED_WAIT_WHY, STOPPED_WAIT_WHY, _resetQuietDelivery,
-  flushDropTells, startHeldNotices, stopHeldNotices, waitWhy,
+  LONG_WAIT_LOG_HOURS, flushDropTells, longWaitStep, startHeldNotices, stopHeldNotices, waitWhy,
 } from '../../../src/core/sessions/held-notices-sweep.js';
 
 const TARGET = 'dddddddd-1111-4222-8333-555555555555';
@@ -262,6 +263,37 @@ describe('quiet notes past the max hold', () => {
     const row = await sendMessageToSession(TARGET, 'please pick the task up again', { source: 'ui' });
     expect(row.message).toContain('FYI: the base image moved.');
     expect(await heldNoteState('qm-x')).toMatchObject({ state: 'delivered', row: row.id });
+  });
+
+  it('a note that waits on for a stopped target says so in the log at 4 h, 12 h and 24 h, once each, with its age', async () => {
+    await target('stopped');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-long', t0, 'Reflection: three updates were written in English.');
+    const warn = vi.spyOn(log.session, 'warn');
+    const longWaits = () => warn.mock.calls.filter((c) => String(c[0]).startsWith('held quiet notes still not delivered'));
+    const lap = async (hours: number) => { await sweepColdHolds(t0 + hours * 60 * MIN); };
+    // Past the max hold but under 4 h: the sender is told, nothing is logged as long.
+    await lap(3);
+    expect(longWaits()).toHaveLength(0);
+    await lap(4.1);
+    await lap(4.2);
+    expect(longWaits()).toHaveLength(1);
+    expect(longWaits()[0]![1]).toMatchObject({ sessionId: TARGET, reason: 'stopped', why: STOPPED_WAIT_WHY, waitingMin: expect.any(Number) });
+    expect((longWaits()[0]![1] as { waitingMin: number }).waitingMin).toBeGreaterThanOrEqual(4 * 60);
+    await lap(12.1);
+    await lap(24.1);
+    await lap(24.2);
+    expect(longWaits()).toHaveLength(3);
+    // Still held, never lost: the next message to it carries the note.
+    const row = await sendMessageToSession(TARGET, 'start again', { source: 'ui' });
+    expect(row.message).toContain('three updates were written in English');
+    warn.mockRestore();
+  });
+
+  it('the long-wait steps: none before 4 h, one per listed hour, then one more each day', () => {
+    const H = 3_600_000;
+    expect(LONG_WAIT_LOG_HOURS).toEqual([4, 12, 24]);
+    expect([0, 3.9, 4, 11.9, 12, 24, 47.9, 48, 72].map((h) => longWaitStep(h * H))).toEqual([0, 0, 1, 1, 2, 3, 3, 4, 5]);
   });
 
   it('a stopped target: the sender is told ONCE (across laps and a restart) that the note is not delivered yet; it stays held and is delivered when the target runs', async () => {

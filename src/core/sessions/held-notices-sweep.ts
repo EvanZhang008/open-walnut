@@ -28,7 +28,8 @@
  * their senders told. One that waits on for a reason that does not clear by itself (QUIET_WAITS: a
  * stopped session, the org off, ...) tells its sender once that it is not delivered yet, and why
  * (2026-11-24, the user: never a message lost, and its sender always told: two notes waited 6 h
- * and 16 h for stopped sessions, their senders never told). It stays held all the same.
+ * and 16 h for stopped sessions, their senders never told). It stays held all the same, and the
+ * lap logs a warning with its age at each LONG_WAIT_LOG_HOURS (2026-12-01: 667 minutes, no log line).
  */
 import { log } from '../../logging/index.js';
 import {
@@ -428,6 +429,35 @@ export const QUIET_DELIVERIES_PER_LAP = 3;
 /** A target found unable to take them (or whose delivery failed) is looked at again after this. */
 const QUIET_RETRY_MS = SWEEP_MS;
 const quietRetryAt = new Map<string, number>();
+/**
+ * A quiet note that waits on for a reason that does not clear by itself (a stopped session) is
+ * never lost, and its sender is told once; but nobody read the age of what waited (2026-12-01: a
+ * reflection memo for a stopped VP waited 667 minutes with nothing in the log). The lap logs one
+ * warning when the oldest note held for a target passes each of these hours, then every
+ * LONG_WAIT_REPEAT_MS: `/api/delivery` shows the same age as `waitingMin`.
+ */
+export const LONG_WAIT_LOG_HOURS = [4, 12, 24] as const;
+const LONG_WAIT_REPEAT_MS = 24 * 3_600_000;
+const longWaitMark = new Map<string, number>();
+
+/** How many of the thresholds a wait of `ageMs` has passed (past the last: one more per day). */
+export function longWaitStep(ageMs: number): number {
+  const passed = LONG_WAIT_LOG_HOURS.filter((h) => ageMs >= h * 3_600_000).length;
+  const last = LONG_WAIT_LOG_HOURS[LONG_WAIT_LOG_HOURS.length - 1]! * 3_600_000;
+  return ageMs >= last + LONG_WAIT_REPEAT_MS ? passed + Math.floor((ageMs - last) / LONG_WAIT_REPEAT_MS) : passed;
+}
+
+function warnLongWait(sid: string, kind: QuietWaitKind, target: string, now: number): void {
+  const oldest = oldestQuietAt(sid);
+  if (oldest === null) { longWaitMark.delete(sid); return; }
+  const level = longWaitStep(now - oldest);
+  if (level <= (longWaitMark.get(sid) ?? 0)) return;
+  longWaitMark.set(sid, level);
+  log.session.warn('held quiet notes still not delivered: they wait on', {
+    sessionId: sid, target, waitingMin: Math.round((now - oldest) / 60_000), reason: kind, why: waitWhy(kind),
+  });
+}
+
 /** When a target's look or delivery first failed, in a row: past a max hold its senders are told (QUIET_WAITS.failing). */
 const failingSince = new Map<string, number>();
 
@@ -597,6 +627,7 @@ async function lookAtQuiet(
   if (v.act === 'wait') {
     named(v.target);
     const changed = waitOn(sid, v.wait, v.target, now, maxHoldMs);
+    warnLongWait(sid, v.wait, v.target, now);
     if (!(QUIET_WAITS[v.wait] as QuietWait).soon) quietRetryAt.set(sid, now + QUIET_RETRY_MS);
     return { changed, sent: false };
   }
@@ -622,6 +653,7 @@ async function lookAtQuiet(
   const holdFor: QuietWaitKind | undefined = quiet ? undefined : v.heldForUser ?? (onlyTells(sid) ? 'tellNoQuietTurn' : undefined);
   if (holdFor) {
     const changed = waitOn(sid, holdFor, v.target, now, maxHoldMs);
+    warnLongWait(sid, holdFor, v.target, now);
     quietRetryAt.set(sid, now + QUIET_RETRY_MS);
     return { changed, sent: false };
   }
@@ -702,6 +734,7 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
 
 /** Test seam: forget the delivery retries. */
 export function _resetQuietDelivery(): void {
+  longWaitMark.clear();
   quietRetryAt.clear();
   failingSince.clear();
 }
