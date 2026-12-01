@@ -160,6 +160,11 @@ export async function expectSameGeometry(panel: Locator, base: Geometry, step: s
     composer: [g.composer.x, g.composer.y, g.composer.width, g.composer.height].map(Math.round),
     lower: [g.lower.x, g.lower.y, g.lower.width, g.lower.height].map(Math.round),
   })
+  // The draft fits its body at the user's window: one that scrolls moved its composer by the
+  // overflow when the composer took the focus, and a classic scrollbar narrowed it (WebKit,
+  // 2026-12-01: 13 px, then 12 px).
+  const scroll = await panel.locator('.draft-v6-body').evaluate((b) => ({ over: b.scrollHeight - b.clientHeight, top: b.scrollTop }))
+  expect(scroll, `the draft scrolls: ${step}`).toEqual({ over: 0, top: 0 })
   expect(round(now), `the composer moved: ${step}`).toBe(round(base))
 }
 
