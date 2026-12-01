@@ -10,6 +10,7 @@
  */
 import { devices, test, expect } from '@playwright/test';
 import { expectNoOverlapWhenNarrowed, expectReservedTrackContract } from './code-block-hscroll-helpers';
+import { chatLayerMemoryReport } from './chat-layer-memory';
 
 test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent });
 
@@ -26,3 +27,7 @@ for (const rich of [false, true]) {
 test('every surface that re-declares code-block geometry keeps the reserved-track contract', async ({ page }) => {
   await expectReservedTrackContract(page);
 });
+
+// What a long chat of code blocks and tables costs in layers (chat-layer-memory.ts): a report the
+// macOS trial prints, since only macOS WebKit composites a chat as the Mac app does.
+chatLayerMemoryReport();
