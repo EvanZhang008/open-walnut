@@ -99,6 +99,9 @@ and `threads_merge_lossless` (Walnut's merge that loses nothing of his needs no 
 his decision is made by Walnut once that decision is over (below, under threads_one_matter).
 `threads_decision_one_card` (2026-12-01, its own switch too): a new decision about a card he was
 just answered on shows as one card (below, under threads_join_later).
+`threads_line_words_current` (2026-12-01, its own switch too): a status line's newer words go on a
+card above the result he has not read, and every line with new words that wrote nothing is told to
+its session (below).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").
@@ -192,7 +195,8 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   warning is logged), and the write still lands when it ends. The same bound caps how long one
   write holds the session's next one (`queueCardWrite`): a write past it is logged and the next goes
   on. In the log, `reply card lines applied`
-  names each turn's lines (`named`: every thread they named; `applied`: those written or settled),
+  names each turn's lines (`named`: every thread they named; `applied`: those written or settled;
+  `unwritten`: each state line that wrote nothing, with why, below under threads_line_words_current),
   `reply card lines: no stop check this turn` a turn whose lines came with no Stop check before its
   end (a hook the CLI cut off, an older hook), `reply card lines: threads kept current` the threads they changed, and
   `status question: threads their card line spoke for are left out` what the question skipped and
@@ -1172,6 +1176,45 @@ mark as it was and writes it back whole; with `threads_join_later` it makes the 
 It never brings a card back, so a decision card it closes or rewrites leaves the old card pending
 until a build with this code writes that node again. This release with the switch off brings every
 folded card back at the next write of its node.
+
+### threads_line_words_current: a line's newer words on a card he has not read
+
+2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written nor
+refused. The session heard nothing, and the card kept its old summary. 91 of them were one rule: the
+card is answered and holds a result he has not read (`hasThreadNews`, `cardHolds`), and the line
+says working or waiting with new words. The state stays answered (right: that answer stays in his
+sight), and the words were dropped so that progress never goes over the result; with the state
+unchanged too, nothing was written. One card took 13 such lines in 28 hours and showed a five-day-old
+summary the whole time. The rest: words that ask him to decide (named by the status question), a
+line on a card that waits on his decision, a card whose result he acknowledged, words that point
+elsewhere or say his words back, his message newer than the line. 19 were the same words again.
+
+The line-to-write rule is its own file, `src/core/sessions/status-thread-line.ts` (`lineOutcome`,
+`patchForLine`, `planThreadWrites`), for both callers: a reply's card lines and the status answer's
+lines. Every line comes back with an outcome (`LineOutcome`, reasons in `LINE_REASONS`), never a bare
+nothing.
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| Words above the result (switch on, off by default, its own switch) | Where the words were dropped, the card gets the line's words, then the unread result whole as its earlier note (`**Earlier on this card:**`, `thread-one-matter.ts` `withEarlierWhole`: never cut, its line breaks kept). State stays answered. Words that already hold the result are written alone. When words and result do not fit in the summary's 2,000 characters, nothing is written (`kept_result`, told). Once he has read the result, the ordinary write applies, with no note | `status-thread-line.ts` `linePatch`, `aboveResult` | `tests/core/sessions/status-thread-line.test.ts` |
+| The same result, every line | The write keeps the result on the thread (`wordsOver: { result, at }`, `thread-words-over.ts`), valid only while `at` is the card's `replyAt` and the card still shows it. The next line puts its words above that same result, so cards never nest. Any other write of the summary makes the mark stale by itself; a missing or stale mark means the card's summary is the result | `threads-model.ts` `updateThread` (`words_over`, only with `line`, never an op's) | the same |
+| Every line accounted | Each line's reason: `written`, `same`, `kept_result`, `acked`, `words_dropped`, `asks_him`, `waits_on_him`, `he_wrote_since`, `closed`, `own_question`, `no_thread`, `restated`. The rows `reply card lines applied` and `status question: threads kept current` carry `unwritten: [{ thread, why }]` (ids and reasons only), switch on or off | `status-thread-line.ts` `unwrittenOf`, `reply-card.ts`, `status-threads.ts` `applyThreadLines` | `tests/core/org/line-words-guard.test.ts` |
+| Told to the session (switch on) | A reply's card line with new words whose reason is in `LINE_TOLD` goes through the turn end's refusals (`reply-card-told.ts` `unwrittenRefusals`, `tellRefusals`): `kept_result` (write it answered with the whole result, by thread_update), `acked` (a done line closes it; news goes by thread_update), `words_dropped` (say where it stands in the summary itself), `waits_on_him` (its card changes only with a needs line). Told once per thread and reason while it stands, until a line writes that thread. `asks_him` is told as before, by the status question; `he_wrote_since` is not told (his message is answered next turn); `same` stays quiet | `reply-card.ts` `writeCards`, `cardLines` | `tests/core/org/line-words-guard.test.ts`, `tests/e2e/thread-line-words.test.ts` |
+
+What his views make of the new write: the card stays answered and `hasThreadNews` stays true, since
+its summary is newer than any reaction of his and no Acknowledge covers it (a card he acknowledged
+never takes this write: `acked`). So "the answer he has not read" is the whole card, the words and
+the result under them, until he reacts or acknowledges it, exactly as before. `lineReplyAt` equals the
+new `replyAt`, which only matters after an Acknowledge (`lineWordsSinceAck`), and there is none here.
+His phone buzzes only for a move into needs (`push/thread-push.ts`), and this write never leaves
+answered, so a turn's line rewording the summary buzzes nothing. The status answer's brakes stay
+(`withoutRestated`: more than three answered cards that hold, rewritten at once, are the list said
+again; those lines read `restated`). The cost: the card's words change each turn a line brings new
+words, the 2026-11-23 churn the question's rule `CARD_KEEPS_LINE` still asks the node to avoid.
+
+**Going back.** `wordsOver` is optional: an older build spreads what it does not know, keeps the mark
+and writes it back; any summary it writes moves `replyAt`, so the mark reads stale here after. Off,
+nothing reads the mark and the words are left out as before.
 
 ### threads_seen_check
 
