@@ -107,6 +107,10 @@
     "n": 1,
     "why": "machine: a macOS log query argument"
   },
+  "src/providers/proc-start-time.ts": {
+    "n": 1,
+    "why": "machine: a pid's start time written exactly as `ps -o lstart=` prints it under LANG=C, the daemon's process identity that older daemons recorded and compare against"
+  },
   "src/providers/session-cost-core.ts": {
     "n": 2,
     "why": "machine: session cost day buckets"
