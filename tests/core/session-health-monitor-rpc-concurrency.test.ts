@@ -69,6 +69,7 @@ const running = (n: number): SessionRecord[] => Array.from({ length: n }, (_, i)
 }) as SessionRecord)
 
 type Steps = {
+  reconcileTaskPhases(s: SessionRecord[], t: Map<string, unknown>, isAlive: (s: SessionRecord) => Promise<boolean>): Promise<void>
   checkSnapshotPull(s: SessionRecord[], c?: TickContext): Promise<void>
   reconcileStuckRunningSessions(s: SessionRecord[], t?: Map<string, never>, c?: TickContext): Promise<Set<string>>
 }
@@ -121,6 +122,25 @@ describe('daemon round trips of one tick overlap, within their caps', () => {
   })
 })
 
+describe('task phase reconcile asks liveness a few sessions at a time', () => {
+  it('probes every candidate, overlapping, within the liveness cap', async () => {
+    const { LIVENESS_PROBE_CONCURRENCY } = await import('../../src/core/session-health-monitor.js')
+    const sessions = running(12).map((s, i) => ({ ...s, taskId: `t-${i}` }))
+    const tasks = new Map(sessions.map((s) => [s.taskId, {
+      id: s.taskId, phase: 'IN_PROGRESS', session_id: s.claudeSessionId,
+      updated_at: OLD, phase_changed_at: OLD, last_session_update: OLD,
+    }]))
+    const probed: string[] = []
+    await steps(new SessionHealthMonitor()).reconcileTaskPhases(sessions, tasks, async (s) => {
+      probed.push(s.claudeSessionId)
+      return slowRoundTrip(true)
+    })
+    expect(probed.sort()).toEqual(sessions.map((s) => s.claudeSessionId).sort())
+    expect(maxInFlight).toBeGreaterThan(1)
+    expect(maxInFlight).toBeLessThanOrEqual(LIVENESS_PROBE_CONCURRENCY)
+  })
+})
+
 /**
  * The class guard: a `for ... of` loop in the health monitor that awaits a daemon
  * round trip per session costs the sum of every round trip in the tick. Each such
@@ -132,8 +152,11 @@ const SERIAL_RPC_LOOPS_ALLOWED: Record<string, string> = {
   checkHungSessions: 'probes only a running session already past the hung-warning threshold, after free in-memory gates',
   checkIdleTimeout: 'probes only a session already past its idle timeout',
   recoverInfraFailedSessions: 'probes only sessions in a connection-lost error',
+  checkInner: 'the liveness loop reads the cycle memo that prefetchLiveness warmed a few at a time',
 }
-const DAEMON_ROUND_TRIP = /await\s+(?:probeWithTimeout|probeDaemonSession|reconcileProcessStatus|fetchStreamTailFold|fetchDaemonSessionView|isSessionProcessAlive|conn\.send|stopThroughOwner)\s*\(/
+// A liveness read through the cycle's memo (cachedIsAlive) or a session manager (mgr.isAlive) is a
+// round trip too: the task phase reconcile awaited both one session at a time (9 to 21 s, 2026-11-30).
+const DAEMON_ROUND_TRIP = /await\s+(?:probeWithTimeout|probeDaemonSession|reconcileProcessStatus|fetchStreamTailFold|fetchDaemonSessionView|isSessionProcessAlive|cachedIsAlive|[\w.]+\??\.isAlive|conn\.send|stopThroughOwner)\s*\(/
 
 describe('no tick phase queues one daemon round trip per session', () => {
   it('every for-of loop that awaits a daemon round trip is a named, gated exception', () => {

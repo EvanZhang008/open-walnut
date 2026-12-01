@@ -2380,6 +2380,7 @@ export class SessionHealthMonitor {
     const RECONCILE_GRACE_MS = 10 * 60 * 1000
     const graceNow = Date.now()
 
+    const candidates: SessionRecord[] = []
     for (const session of sessions) {
       if (session.archived || !session.taskId) continue
       // Only consider primary sessions — skip subagents/triage
@@ -2396,12 +2397,25 @@ export class SessionHealthMonitor {
         Number.NEGATIVE_INFINITY,
       )
       if (Number.isFinite(updatedMs) && graceNow - updatedMs < RECONCILE_GRACE_MS) continue
+      candidates.push(session)
+    }
 
-      if (!taskSessions.has(session.taskId)) {
-        taskSessions.set(session.taskId, { alive: [], dead: [] })
+    // Each candidate's liveness can wait on its daemon or host (a status round trip of up to 5 s),
+    // so they are asked a few at once: one after another, a handful of slow hosts held this
+    // phase 9 to 21 s of a tick (2026-11-30, 10 ticks over 5 s). Read-only, so the order of the
+    // answers changes nothing; the buckets below are filled in the sessions' own order.
+    const probeStarted = Date.now()
+    const slowest = { sessionId: '', step: '', ms: 0 }
+    const timed = async <T>(sessionId: string, step: string, run: () => Promise<T>): Promise<T> => {
+      const t0 = Date.now()
+      try { return await run() } finally {
+        const ms = Date.now() - t0
+        if (ms > slowest.ms) Object.assign(slowest, { sessionId, step, ms })
       }
-      const bucket = taskSessions.get(session.taskId)!
-      let processAlive = await cachedIsAlive(session)
+    }
+    const verdicts = await mapLimit(candidates, LIVENESS_PROBE_CONCURRENCY, async (session) => {
+      const sid = session.claudeSessionId
+      let processAlive = await timed(sid, 'isAlive', () => cachedIsAlive(session))
       // See-through for a STALE stopped/error flag: isSessionProcessAlive
       // short-circuits on the record's process_status BEFORE consulting the
       // manager registry (that order is load-bearing for the orphan-kill
@@ -2413,8 +2427,8 @@ export class SessionHealthMonitor {
       if (!processAlive) {
         try {
           const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
-          const mgr = getRegisteredSessionManager(session.claudeSessionId)
-          if (mgr && await mgr.isAlive()) processAlive = true
+          const mgr = getRegisteredSessionManager(sid)
+          if (mgr && await timed(sid, 'manager', () => mgr.isAlive())) processAlive = true
         } catch { /* registry unavailable — keep the probe's verdict */ }
       }
       // A session Walnut continues by itself (sessions/turn-run.ts: killed by a restart with its resume
@@ -2422,11 +2436,23 @@ export class SessionHealthMonitor {
       // a dead end.
       if (!processAlive) {
         const { turnWaitOf, TURN_RETRY_TRAITS } = await import('./sessions/turn-run.js')
-        const wait = await turnWaitOf(session, { failed: true })
+        const wait = await timed(sid, 'turnWait', () => turnWaitOf(session, { failed: true }))
         if (wait && TURN_RETRY_TRAITS[wait.reason].keepsPhase) processAlive = true
       }
-      ;(processAlive ? bucket.alive : bucket.dead).push(session)
+      return processAlive
+    })
+    const probeMs = Date.now() - probeStarted
+    if (probeMs >= slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)) {
+      log.session.warn('health monitor: task phase probes slow', {
+        probeMs, probed: candidates.length,
+        slowestSessionId: slowest.sessionId, slowestStep: slowest.step, slowestMs: slowest.ms,
+      })
     }
+    candidates.forEach((session, i) => {
+      let bucket = taskSessions.get(session.taskId!)
+      if (!bucket) taskSessions.set(session.taskId!, bucket = { alive: [], dead: [] })
+      ;(verdicts[i] ? bucket.alive : bucket.dead).push(session)
+    })
 
     for (const [taskId, { alive, dead }] of taskSessions) {
       const task = taskMap.get(taskId)!
