@@ -32,6 +32,8 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/thread-follow.ts deliverMovedFollowUp fileThreadMessage': 'his words carried to the thread they follow: a thread named',
   'src/core/org/thread-capture.ts prepareThreadCapture fileMessage': 'his chat message, planned on a copy (the store files it)',
   'src/core/org/thread-capture.ts prepareThreadCapture fileThreadMessage': 'his chat message filed',
+  'src/core/org/thread-capture.ts askThreadCapture fileThreadMessage': 'his answer filed on the thread opened for the task\'s question (ask_threads): a thread named',
+  'src/core/org/threads-store.ts openAskThreadIn openThread': 'Walnut\'s own quiet thread for a task\'s question (ask_threads): pending, holding an ask its report door already checked',
   'src/core/org/threads-store.ts fileThreadMessage fileMessage': 'his own message (the store\'s filing)',
   'src/core/org/threads-store.ts fileThreadMessage fileThreadMessage': 'his own message, filed where its thread moved',
   'src/core/org/threads-store.ts splitThread splitMessageInto': 'a split: he, the node or a check took a message out as its own matter',

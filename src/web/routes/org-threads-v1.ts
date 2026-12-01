@@ -38,6 +38,12 @@
  * it: { tasks: [{ id, title, what?, waitingOn?, until? }], replies, letter } (projected; all additive).
  * PATCH takes the node's `place` and `place_why` on one (core/org/thread-ack.ts checkPlace).
  *
+ * Under the experiment ask_threads (core/org/ask-threads.ts) a task that keeps no Threads of its own
+ * is served only the threads Walnut opened for its questions (`askThread`): GET lists only those, GET
+ * of one reads one of them, POST files his words only on one of them (with `thread`), and POST open
+ * with state needs stores its ask as the task's report and answers the thread opened for it (any
+ * other state 409 threads_off). Every other route refuses it as before.
+ *
  * The caller comes from `x-walnut-caller-sid`: none = the user, only for his own request (person-caller.ts;
  * any other caller with none is an agent). Writes answer 501 on every replica.
  * The session that wrote a summary or a first post is the caller's own, read from its session
@@ -60,6 +66,7 @@ import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads } from '../../core/org/keeps-threads.js'
+import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedOne, poppedThreadsFor, threadsPopUpOn } from '../../core/org/thread-popup.js'
 import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
@@ -97,7 +104,21 @@ function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk
 }
 
 async function nodeTask(req: Request): Promise<Task> {
+  return keeperOnly(await resolveTask(param(req.params.id)))
+}
+
+/**
+ * The task, or with ask_threads one that keeps no Threads of its own (org/ask-threads.ts): `askOnly`,
+ * so the route serves its ask threads alone. Every other route still refuses such a task (nodeTask).
+ */
+async function nodeOrAskTask(req: Request): Promise<{ task: Task; askOnly: boolean }> {
   const task = await resolveTask(param(req.params.id))
+  if (holdsAskThreadsOnly(task, await askThreadsOn())) return { task, askOnly: true }
+  return { task: keeperOnly(task), askOnly: false }
+}
+
+/** A task that keeps Threads, or the refusal it gets (409 threads_off or not_org_node). */
+function keeperOnly(task: Task): Task {
   // He turned them off for this task: say so, and what to do instead (session-context.ts TASK_THREADS_OFF_LINE).
   // A leader too, under threads_modes (keeps-threads.ts: one that keeps them with the switch unread); a router's threads_on is never his switch.
   if (!keepsThreads(task) && task.threads_on === false && (!task.org_role || keepsThreads(task, undefined, false))) {
@@ -221,13 +242,15 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
 }))
 
 orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
-  const task = await nodeTask(req)
+  const { task, askOnly } = await nodeOrAskTask(req)
   // Only the primary keeps Threads. A replica asked for them (the Mac out of reach, or its answer
   // too large to carry back) has none to give, and an empty list read as "no open threads" on the
   // phone while its header counted four (2026-11-06): it says it cannot answer instead.
   if (isFollower()) throw primaryOnly('get the threads from')
-  await ownerReads(req, task.id, (await readThreads(task.id)).threads.filter((t) => !t.closed).map((t) => t.id))
-  const file = await readThreads(task.id)
+  // A task that keeps no Threads of its own: only the threads opened for its questions (org/ask-threads.ts).
+  const read = async () => { const f = await readThreads(task.id); return askOnly ? { ...f, threads: askThreadsServed(task, f.threads, true) } : f }
+  await ownerReads(req, task.id, (await read()).threads.filter((t) => !t.closed).map((t) => t.id))
+  const file = await read()
   // `awaits` on each thread he acknowledged (core/org/thread-ack.ts): what holds it, for its card.
   // threads_pop_up: the results of tasks below on the subjects of its own threads come with it (nodeView `carried`).
   const view = await nodeView(task.id, sortedThreads(file.threads))
@@ -239,7 +262,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // threads_one_id: a thread this node handed to a task reads here as that task's one record while it
   // has something for him, its pointer here stepping aside: one card, one id (core/org/thread-one-id.ts).
   // A copy left open here by a cut-off move is never a card or a count of its own.
-  const handedRead = closedOnly || !(await oneIdOn()) ? null : await handedRows(task.id, file.threads, { answerable: true })
+  const handedRead = closedOnly || askOnly || !(await oneIdOn()) ? null : await handedRows(task.id, file.threads, { answerable: true })
   const handed = handedRead?.rows ?? []
   const handedIds = new Set(handed.map((t) => t.id))
   const aside = (t: OrgThread) => handedIds.has(t.id) || (!t.closed && !!handedRead?.ids.has(t.id))
@@ -251,7 +274,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // phone's read fits what the companion carries back from the Mac; an answer his card shows (not
   // reacted to yet) stays whole, and `GET .../threads/:thread` gives one thread whole.
   const answerMax = positive(req.query.answer_max)
-  const popUp = !closedOnly && await threadsPopUpOn()
+  const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
   const popped = popUp ? await poppedThreadsFor(task.id, { answerable: true }) : []
   const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
   const below = handed.length ? [...listed.filter((t) => !handedIds.has(t.id)), ...handed] : listed
@@ -275,7 +298,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
     ...below.map((t) => ({ ...t, shown: true, counted: forHim.has(t) })),
-    ...(closedOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...t, shown: true })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...t, shown: true })),
   ]
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
@@ -326,9 +349,11 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>): OrgThread {
 
 /** One thread whole: what a phone opens a thread's Conversation with after a cut list read. */
 orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
-  const task = await nodeTask(req)
+  const { task, askOnly } = await nodeOrAskTask(req)
   if (isFollower()) throw primaryOnly('get the threads from')
   const raw = param(req.params.thread)
+  // A task that keeps no Threads of its own is served a thread opened for its question, and no other.
+  if (askOnly && !(await readThreads(task.id)).threads.some((t) => t.id === raw && isAskThread(t))) keeperOnly(task)
   if (isLineThreadId(raw)) {
     const line = ownLineThreads(task, await withTaskAsks(task.id, (await readThreads(task.id)).threads)).find((t) => t.id === raw)
     if (!line) throw new RouteError(404, 'no_thread', `No line ${raw} on this task now.`)
@@ -361,7 +386,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
-  const task = await nodeTask(req)
+  const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
   const text = str(b, 'text') ?? ''
   // Pictures: saved paths (a session's import), or his own uploads (`imageRefs`, the web) and inline
@@ -373,10 +398,12 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   if (!text.trim() && !images.length) throw new RouteError(400, 'bad_request', 'text (the user\'s words) is required')
   const thread = str(b, 'thread')
   if (thread && !THREAD_ID_RE.test(thread)) throw new RouteError(400, 'bad_request', `Not a thread id: ${thread}`)
+  // A task that keeps no Threads of its own files his words only on a thread opened for its question.
+  if (askOnly && !(thread && (await readThreads(task.id)).threads.some((t) => t.id === thread && isAskThread(t) && !t.closed))) keeperOnly(task)
   const at = str(b, 'at')
   const atIso = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString()
   // His reply on a task's thread below: filed on that one record and sent to its owner (core/org/thread-reply.ts).
-  const there = thread ? await elsewhereThread(task.id, thread) : null
+  const there = thread && !askOnly ? await elsewhereThread(task.id, thread) : null
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)
@@ -438,8 +465,9 @@ orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', route
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
-  const task = await nodeTask(req)
+  const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
+  if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
   const thread = await openNodeThread(task.id, {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
@@ -463,6 +491,27 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}) })
 }))
+
+/**
+ * A task that keeps no Threads of its own opens one only for a decision the user must make: stored as
+ * its report ask through the report door, whose thread Walnut opens (org/ask-thread-open.ts).
+ */
+async function openAskOnly(req: Request, res: Response, task: Task, b: Record<string, unknown>): Promise<void> {
+  const { ASK_THREAD_ONLY, AskThreadOpenError, openAskThreadAsReport } = await import('../../core/org/ask-thread-open.js')
+  if ((str(b, 'state') ?? 'needs') !== 'needs') throw new RouteError(409, 'threads_off', ASK_THREAD_ONLY)
+  const keys = ['reply', 'ask', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason'] as const
+  const input = { title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', ...Object.fromEntries(keys.flatMap((k) => (str(b, k) ? [[k, str(b, k)]] : []))), ...(b.options !== undefined ? { options: b.options } : {}) }
+  if (!input.title.trim()) throw new RouteError(400, 'bad_request', 'title must be a few words.')
+  try {
+    const out = await openAskThreadAsReport(task, input, await callerOf(req))
+    log.task.info('org thread opened for a task\'s question', { taskId: task.id, threadId: out.thread?.id })
+    if (!out.thread) { res.json({ task_id: task.id, opened: false, why: 'Stored as the task\'s report, but it asks the user nothing of its own (another task holds that decision): no thread was opened.' }); return }
+    res.status(201).json({ task_id: task.id, thread: await projected(task.id, out.thread), report: { state: out.task.status_report?.state, ask: out.task.status_report?.ask } })
+  } catch (err) {
+    if (err instanceof AskThreadOpenError) throw new RouteError(err.status, err.code, err.message)
+    throw err
+  }
+}
 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {

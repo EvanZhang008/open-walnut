@@ -96,7 +96,7 @@
  */
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
-import { keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
+import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST } from '../org/thread-rules.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -370,13 +370,16 @@ const TASK_ONLY_LINES_KINDS = { same: taskThreadLines('same', true, true), each:
  * running session is told this whole the moment he turns them off, and the rules whole again when
  * he turns them back on (instruction-diff.ts `task-threads`).
  */
-export const TASK_THREADS_OFF_LINE = (() => {
+function threadsOffLine(asks: boolean): string {
   const rules = 'Threads are off for this task: the user turned them off for it. Work as a plain '
     + 'Claude Code session: answer him in the chat, write no <walnut-card> lines and call no thread tools (they answer '
-    + '409 threads_off). His earlier threads are kept, not deleted, and come back when he turns Threads on.'
+    + `409 threads_off${asks ? '; only thread_create with state needs, for a decision only he can make, becomes your question to him' : ''}). His earlier threads are kept, not deleted, and come back when he turns Threads on.`
   const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads off for it.`, version, rules)
-})()
+}
+export const TASK_THREADS_OFF_LINE = threadsOffLine(false)
+/** The same with ask_threads on (org/ask-threads.ts): a decision only he can make may be opened as its question. */
+export const TASK_THREADS_OFF_ASK_LINE = threadsOffLine(true)
 export const TASK_THREADS_LINE = TASK_LINES.same.plain
 export const TASK_THREADS_KEPT_LINE = TASK_LINES.same.kept
 export const TASK_THREADS_TAG_LINE = TASK_LINES.same.tag
@@ -552,7 +555,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   const lines = (settleNow() ? (only ? TASK_ONLY_LINES_KINDS : TASK_LINES_KINDS) : (only ? TASK_ONLY_LINES : TASK_LINES))[modeNow()]
   if (keepsThreads(task)) return [['org-role', replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain]]
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
-  if (task.threads_on === false) return [['org-role', TASK_THREADS_OFF_LINE]]
+  if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
   return []
 }
 

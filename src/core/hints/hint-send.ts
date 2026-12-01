@@ -456,7 +456,8 @@ export async function prepareHintedSend(
       ...(opts.requested ? { requested: opts.requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
       ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
-      ...(thread ? { thread: thread.hint } : {}),
+      // A filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
+      ...(thread && !thread.silent ? { thread: thread.hint } : {}),
     });
     const carriesHints = plan.before.length + plan.after.length + (upstream ? upstream.before.length + upstream.after.length : 0) > 0;
     const body = carriesHints && !words.trim() ? (opts.emptyBodyLine ?? EMPTY_BODY_LINE) : words;

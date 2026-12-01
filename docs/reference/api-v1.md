@@ -194,7 +194,7 @@ path on the companion".
 | PUT | `/api/v1/tasks/:id/description` | Set the description |
 | PUT | `/api/v1/tasks/:id/summary` | Set the summary |
 | PUT | `/api/v1/tasks/:id/depends-on` | Replace dependencies |
-| PUT | `/api/v1/tasks/:id/actions/:item/snooze` | Snooze one thing the task asks of the user (additive, 2026-11): `{ until: ISO }` until then, `{ until: null }` back now; `item` is a `user_status.actions[].id`. Answers `{ task_id, item, snoozed_until, user_status }`; 404 `action_not_found` for an item it does not ask now, 400 for a time past or more than a year ahead, 501 on a replica. Additive `user_status.actions[]` (`kind`: `question`/`permission`/`approval`/`letter`/`choice`/`ask`, `id`, `summary`, optional `at`, `sessionId`, `blocking`, `options`, `multi`, `question`, `board`, `snoozedUntil`), `user_status.working` (its turn still runs) and `user_status.source: 'approval'`; an older client ignores them |
+| PUT | `/api/v1/tasks/:id/actions/:item/snooze` | Snooze one thing the task asks of the user (additive, 2026-11): `{ until: ISO }` until then, `{ until: null }` back now; `item` is a `user_status.actions[].id`. Answers `{ task_id, item, snoozed_until, user_status }`; 404 `action_not_found` for an item it does not ask now, 400 for a time past or more than a year ahead, 501 on a replica. Additive `user_status.actions[]` (`kind`: `question`/`permission`/`approval`/`letter`/`choice`/`ask`, `id`, `summary`, optional `at`, `sessionId`, `blocking`, `options`, `multi`, `question`, `board`, `snoozedUntil`, and with the experiment ask_threads an `ask` item's `threadId`: the thread of the task holding that question, whose card the web draws in its place; the phone answers the item as before), `user_status.working` (its turn still runs) and `user_status.source: 'approval'`; an older client ignores them |
 | PATCH | `/api/v1/tasks/reorder` | Reorder tasks within one project group |
 | POST | `/api/v1/tasks/batch/phase` | Set the phase of many tasks (partial success) |
 | POST | `/api/v1/tasks/batch/delete` | Delete many tasks (partial success) |
@@ -1270,6 +1270,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `GET /api/v1/tasks/:id/threads` and its thread routes answer as a lead's do; off, they
   answer `409 not_org_node`. A thread push for such a task carries
   `url: /tasks/<id>?view=threads` instead of `/org?node=...`.
+- A task's question is a thread (additive, 2026-12-01, experiment `ask_threads`): a thread Walnut
+  opened for a task's question carries `askThread: { id, at }` (the decision it was opened for). A
+  task that keeps no Threads of its own is served only those: `GET .../threads` lists them,
+  `GET .../threads/:thread` reads one, `POST .../threads` with `thread` files his words on one, and
+  `POST .../threads/open` with state needs stores its ask as the task's report (the report door's
+  refusals apply) and answers `201 { task_id, thread, report }`; any other state answers
+  `409 threads_off`, and every other route refuses as before. Off, all of them refuse again.
 - Thread check (additive, 2026-11-25, experiment `threads_audit`): `GET /api/v1/thread-audit[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }`, newest day first
   (N from 1 to 60, default 7), where counts = `{ passes, found, reported, fixed, calls, callMs }` and

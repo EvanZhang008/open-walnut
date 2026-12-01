@@ -99,6 +99,28 @@ and `threads_merge_lossless` (Walnut's merge that loses nothing of his needs no 
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").
 
+### ask_threads: a task's question is a thread
+
+`ask_threads` (2026-12-01, default off): whenever a task that is no Org node asks him something
+(its report ask: a turn-end status answer, `task_report_set`, `PUT /tasks/:id/report`), the
+question is on a thread of that task. The place rule picks the thread as before
+(`thread-report-ask.ts askThreadFor`); when none takes it, Walnut opens one for it
+(`threads-store.ts openAskThreadIn`): the question its title, the ask's detail its first post,
+stored `pending` and marked `askThread` with its decision id, so it never enters needs and buzzes
+nothing. One decision is one thread: the same decision asked again goes back on it, another gets
+its own, and one whose place came off and holds nothing else open closes by itself
+(`ask-threads.ts closeEndedAskThreads`). The ask stays the task's own (`source: 'session'`, its
+`ask` item, its re-check, answers_ask, the fold); the item names the thread (`threadId`), and the
+row, the lead's Tasks page and the strip above the chat draw that thread's card in its place. A
+task with Threads off holds only these threads: its routes serve and file on them alone, nothing
+else of his is filed, and it can open one itself only for a decision (thread_create with state
+needs, stored as its report ask). Live prompts, errors, his own mark, To read, letters, Board
+choices and approvals stay on the row as before. Off: the places stay kept and unread, the opened
+threads stay hidden, and the reports still hold the asks, so an older release reads them as before.
+Guards: `tests/core/org/keeps-threads-ratchet.test.ts` (holdsAskThreads and the mark),
+`tests/core/org/ask-threads-writers-guard.test.ts` (every report writer reaches the placement),
+`tests/e2e/ask-threads.test.ts`.
+
 ### threads_reply_tag
 
 A reply is its thread's reply (2026-11-25, the user, translated: "it can do two things at once: in

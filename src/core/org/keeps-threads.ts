@@ -60,6 +60,26 @@ export function hearsAway(task: ThreadKeeper | null | undefined, forEveryTask = 
   return keepsThreads(task, forEveryTask, false);
 }
 
+/**
+ * The experiment ask_threads (2026-12-01, the user: a task's question for him is a thread of that
+ * task): set from the config with the switches above (user-status-sync.ts, sessions/prompt-inputs.ts;
+ * org/ask-threads.ts reads it fresh for a route).
+ */
+let askThreads = false;
+export function setAskThreads(on: boolean): void { askThreads = on; }
+export function askThreadsNow(): boolean { return askThreads; }
+
+/**
+ * Whether a task's own question lives on one of its threads (org/thread-report-ask.ts): a task that
+ * is no Org node and keeps Threads, and with ask_threads on every such task, Threads off included.
+ * One that does not keep Threads holds only the threads Walnut opened for its questions (the mark,
+ * org/ask-threads.ts askThreadsServed); its other threads stay hidden.
+ */
+export function holdsAskThreads(task: ThreadKeeper | null | undefined, on = askThreads): boolean {
+  if (!task || task.org_role) return false;
+  return on || keepsThreads(task);
+}
+
 /** Main or a lead whose Threads the user turned off (threads_modes): its kept threads hold no subject open for its teams. */
 export function leaderThreadsOff(task: ThreadKeeper | null | undefined, modes = threadsModes): boolean {
   return !!task?.org_role && !keepsThreads(task, everyTask, modes) && keepsThreads(task, everyTask, false);

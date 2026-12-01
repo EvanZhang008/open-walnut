@@ -118,7 +118,12 @@ describe('Action needed covers every kind of ask', () => {
     const keys = /enum CodingKeys: String, CodingKey \{\s*case ([^}]*)\}/.exec(item)?.[1] ?? ''
     expect(keys, 'WalnutActionItem.CodingKeys').toBeTruthy()
     const read_ = new Set(keys.split(/[\s,]+/).filter(Boolean))
-    for (const f of fields) expect(read_.has(f), `the phone's WalnutActionItem drops ActionItem.${f}: decode it and show it`).toBe(true)
+    // A key the phone needs nothing from, with why (its decoder reads named keys only, so it skips them).
+    const WEB_ONLY: Record<string, string> = {
+      threadId: 'ask_threads: the web row draws that thread\'s card; the phone answers the same ask through this item, as before',
+    }
+    for (const f of Object.keys(WEB_ONLY)) expect(fields, `WEB_ONLY names ${f}, no longer an ActionItem field`).toContain(f)
+    for (const f of fields) if (!WEB_ONLY[f]) expect(read_.has(f), `the phone's WalnutActionItem drops ActionItem.${f}: decode it and show it`).toBe(true)
 
     // The question and its why: no line cap, and their own height (a List cell measures a Text
     // without it one line high, cut with an ellipsis).

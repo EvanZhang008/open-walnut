@@ -457,6 +457,8 @@ export interface OrgThread {
   ackPlaced?: AckPlaced;
   /** The task's own ask (its report's FOR_USER_ASK) lives on this thread: it reads needs while the task asks it (thread-report-ask.ts). */
   reportAsk?: ThreadReportAsk;
+  /** Walnut opened it for the task's question (experiment ask_threads, org/ask-threads.ts): the decision it was opened for. */
+  askThread?: ThreadAskMark;
   /** In needs: the choices he picks from with one click, 1 to ASK_OPTIONS_MAX (thread-options.ts); gone when it leaves needs. */
   options?: AskOption[];
 }
@@ -471,6 +473,16 @@ export interface ThreadReportAsk {
   at: string;
   /** The question when it was placed, for the record (the read shows the task's words now). */
   ask?: string;
+}
+
+/**
+ * The mark of a thread Walnut opened for a task's question (org/ask-threads.ts): the decision id it
+ * was opened for, and when. A task that does not keep Threads is served only threads with it. An
+ * older build keeps it unread (normalizeThread spreads unknown fields).
+ */
+export interface ThreadAskMark {
+  id: string;
+  at: string;
 }
 
 /**
@@ -691,6 +703,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
   if (choice) next.choice = choice; else delete next.choice;
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
+  if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
   if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
   return next;
 }

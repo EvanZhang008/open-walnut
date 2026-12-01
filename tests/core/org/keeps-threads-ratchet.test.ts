@@ -9,7 +9,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { hearsAway, keepsThreads, leaderThreadsOff } from '../../../src/core/org/keeps-threads.js'
+import { hearsAway, holdsAskThreads, keepsThreads, leaderThreadsOff } from '../../../src/core/org/keeps-threads.js'
+import { askThreadsServed, holdsAskThreadsOnly } from '../../../src/core/org/ask-threads.js'
 
 const SRC = path.resolve(__dirname, '../../../src')
 
@@ -81,6 +82,77 @@ describe('keepsThreads', () => {
     expect(leaderThreadsOff({ org_role: 'lead', threads_on: false }, false)).toBe(false)
     expect(leaderThreadsOff({ org_role: 'router', threads_on: false }, true)).toBe(false)
     expect(leaderThreadsOff({ threads_on: false }, true)).toBe(false)
+  })
+})
+
+// The experiment ask_threads (2026-12-01, the user: a task's question for him is a thread of that task).
+describe('holdsAskThreads', () => {
+  it('off: exactly the tasks that keep Threads and are no Org node', () => {
+    expect(holdsAskThreads({ threads_on: true }, false)).toBe(true)
+    expect(holdsAskThreads({}, false)).toBe(false)
+    expect(holdsAskThreads({ threads_on: false }, false)).toBe(false)
+    expect(holdsAskThreads({ org_role: 'lead' }, false)).toBe(false)
+    expect(holdsAskThreads({ org_role: 'main' }, false)).toBe(false)
+    expect(holdsAskThreads(null, false)).toBe(false)
+  })
+  it('on: every task that is no Org node, Threads off included; an Org node or a router never', () => {
+    expect(holdsAskThreads({}, true)).toBe(true)
+    expect(holdsAskThreads({ threads_on: false }, true)).toBe(true)
+    expect(holdsAskThreads({ threads_on: true }, true)).toBe(true)
+    expect(holdsAskThreads({ org_role: 'lead' }, true)).toBe(false)
+    expect(holdsAskThreads({ org_role: 'main', threads_on: true }, true)).toBe(false)
+    expect(holdsAskThreads({ org_role: 'router' }, true)).toBe(false)
+    expect(holdsAskThreads(undefined, true)).toBe(false)
+  })
+  it('a holder only (no Threads of its own) is served its ask threads alone; keepsThreads and hearsAway do not move', () => {
+    expect(holdsAskThreadsOnly({ threads_on: false }, true)).toBe(true)
+    expect(holdsAskThreadsOnly({}, true)).toBe(true)
+    expect(holdsAskThreadsOnly({ threads_on: true }, true)).toBe(false)
+    expect(holdsAskThreadsOnly({}, false)).toBe(false)
+    const rows = [{ id: 'a' }, { id: 'b', askThread: { id: 'ask-1', at: '2026-12-01T00:00:00Z' } }]
+    expect(askThreadsServed({}, rows, true).map((r) => r.id)).toEqual(['b'])
+    expect(askThreadsServed({ threads_on: true }, rows, true).map((r) => r.id)).toEqual(['a', 'b'])
+    expect(askThreadsServed({}, rows, false).map((r) => r.id)).toEqual(['a', 'b'])
+    expect(keepsThreads({ threads_on: false })).toBe(false)
+    expect(hearsAway({ threads_on: false })).toBe(false)
+  })
+})
+
+/**
+ * Who may be served or placed an ask thread is decided in one place too: holdsAskThreads plus the
+ * mark (org/ask-threads.ts). A file that read the mark or the predicate by hand would serve a task
+ * with Threads off its hidden threads, or place its ask where no route shows it.
+ */
+describe('every reader of ask threads goes through ask-threads.ts', () => {
+  const RAW_MARK = /\.askThread\b(?!s)|askThread\?\./
+  const MARK_READERS: Record<string, string> = {
+    'core/org/ask-threads.ts': 'the helpers themselves (isAskThread, askThreadsServed, the close)',
+    'core/org/thread-report-ask.ts': 'the placement: one decision, one thread (placeOnThreads)',
+    'core/org/threads-model.ts': 'its normalisation on read',
+  }
+  const PREDICATE_CALLERS: Record<string, string> = {
+    'core/org/keeps-threads.ts': 'its definition',
+    'core/org/ask-threads.ts': 'holdsAskThreadsOnly, askScopeOf',
+    'core/sessions/status-threads.ts': 'placesAskOnThread, the one name every placement reads',
+  }
+  const all = (): string[] => {
+    const out: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(p)) out.push(path.relative(SRC, p))
+      }
+    }
+    walk(SRC)
+    return out.sort()
+  }
+  const code = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  it('the mark is read only by the helpers, the placement and the model', () => {
+    expect(all().filter((f) => RAW_MARK.test(code(f)))).toEqual(Object.keys(MARK_READERS).sort())
+  })
+  it('holdsAskThreads is called only where its readers are built', () => {
+    expect(all().filter((f) => /\bholdsAskThreads\(/.test(code(f)))).toEqual(Object.keys(PREDICATE_CALLERS).sort())
   })
 })
 

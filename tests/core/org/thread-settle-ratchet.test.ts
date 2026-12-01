@@ -22,6 +22,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended or that a newer card replaced: no answer of his unread'],
   'src/core/org/thread-merged-record.ts': [2, 'a merge record: its messages and answers live on in the thread it went into'],
   'src/core/org/thread-ack.ts': [1, 'his Acknowledge, placed in Closed'],
+  'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
   'src/core/org/thread-supersede.ts': [2, 'an ask a newer ask of the same node replaced: the decision is asked there'],
   'web/src/components/org/useOrgThreads.ts': [1, 'his own click, drawn before the server answers'],
 }

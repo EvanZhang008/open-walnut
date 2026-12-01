@@ -1,0 +1,59 @@
+/**
+ * Every writer of a task's report ask reaches the placement that opens a thread for it (experiment
+ * ask_threads, src/core/org/ask-threads.ts): the writers are enumerated from the source (any object
+ * literal keyed status_report, as tests/core/same-ask-paths-guard.test.ts finds them), so a NEW
+ * writer fails here until it says how its ask is placed. And every placement carries the scope
+ * (askScopeOf), so none places the ask as if the experiment were off.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+function srcFiles(dir = 'src'): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) out.push(...srcFiles(rel))
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(rel)
+  }
+  return out
+}
+
+describe('every report ask reaches the placement that opens', () => {
+  it('each writer of status_report is listed with the way its ask is placed', () => {
+    const writers = srcFiles().filter((f) => /[{,]\s*status_report\s*:/.test(code(f))).sort()
+    const PLACED: Record<string, { why: string; file: string; re: RegExp }> = {
+      // The turn-end answer places its ask in the same call that writes its thread lines.
+      'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\.at\)\)/ },
+      // task_report_set and PUT /tasks/:id/report: the status sync places it when the status it derives changes (or stops asking).
+      'src/core/sessions/report-set.ts': { why: 'the status write runs keepAskOnThread', file: 'src/core/user-status-sync.ts', re: /askThreadsNow\(\) && prior\?\.state === 'needs'[^\n]*\n[^\n]*keepAskOnThread\(\{ \.\.\.task, user_status: next \}\)/ },
+      // It only takes an ask off (a thread in needs already asks it): its places go, with the scope, so an ask thread closes.
+      'src/core/org/thread-report-ask.ts': { why: 'askNowOnThread takes the places off with the scope', file: 'src/core/org/thread-report-ask.ts', re: /placeTaskAsk\(taskId, null, askScopeOf\(task, was\.at\)\)/ },
+    }
+    expect(writers, 'a new writer of task.status_report: say how its ask reaches the placement (ask-threads.ts), or route it through one listed here').toEqual(Object.keys(PLACED).sort())
+    for (const [f, p] of Object.entries(PLACED)) expect(code(p.file), `${f}: ${p.why}`).toMatch(p.re)
+  })
+
+  it('keepAskOnThread places with the scope, and the status sync reads its files on every path that may open', () => {
+    const ask = code('src/core/org/thread-report-ask.ts')
+    expect(ask).toMatch(/export async function keepAskOnThread[\s\S]*?askScopeOf\(task, task\.status_report\?\.at\)[\s\S]*?placeTaskAsk\(task\.id, placed, scope\)/)
+    const sync = code('src/core/user-status-sync.ts')
+    expect(sync).toMatch(/nodeThreadRows[\s\S]*?keepAskOnThread\(t, threads\)/)
+    expect(sync).toMatch(/holdsAskThreadsOnly\(x\) && asksNow\(x\)[\s\S]*?nodeThreadRows\(t\)/)
+  })
+
+  it('a Threads-off task\'s own thread_create goes through the report door', () => {
+    expect(code('src/core/org/ask-thread-open.ts')).toMatch(/setTaskReport\(task\.id, askChangeOf\(input\), setter\)[\s\S]*?placeTaskAsk\(task\.id, ask, askScopeOf\(/)
+    expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/threads\/open'[\s\S]*?if \(askOnly\) \{ await openAskOnly\(/)
+  })
+
+  it('every store write that places an ask runs the scoped placement, never placeAsk alone', () => {
+    const store = code('src/core/org/threads-store.ts')
+    expect(store).not.toMatch(/\bplaceAsk\(/)
+    expect(store.match(/askThreadsPlaced\(taskId, /g)?.length).toBe(2)
+    expect(code('src/core/sessions/status-threads.ts')).not.toMatch(/\bplaceAsk\(/)
+  })
+})

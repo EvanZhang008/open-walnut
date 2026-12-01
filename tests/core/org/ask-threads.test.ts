@@ -1,0 +1,207 @@
+/**
+ * A task's question is a thread (experiment ask_threads, src/core/org/ask-threads.ts; 2026-12-01,
+ * the user: whenever a task asks him something, it is on a thread of that task). Pure rules, in
+ * invented words (a garden):
+ *
+ *   - placement: with the experiment on, an ask no open thread takes gets a thread Walnut opens for
+ *     it (pending, marked, holding the place, never stored in needs so it buzzes nothing); off, never;
+ *   - a task with Threads off holds only those threads: an old thread of it never takes the ask;
+ *   - one decision, one thread: the same decision asked again (reworded, or after his answer and a
+ *     report that asked nothing) goes back on its thread; another decision gets its own;
+ *   - the close: an ask thread whose place came off closes when nothing else on it is open;
+ *   - the read: the held projection under ask_threads alone, threads_one_card alone, both, neither;
+ *   - the status: the ask item names the thread holding it, the rest of the status is the same.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-threads'))
+
+import { setOneCard } from '../../../src/core/org/one-card.js'
+import { setAskThreads, _resetThreadsForEveryTaskForTesting } from '../../../src/core/org/keeps-threads.js'
+import { askPlacesOf, askScopeOf, askThreadsServed, closeEndedAskThreads } from '../../../src/core/org/ask-threads.js'
+import { askThreadsPlaced } from '../../../src/core/org/threads-store.js'
+import { withHeldAsk, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
+import { enteredNeeds, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { withAskThreads } from '../../../src/core/user-status-sync.js'
+import type { UserStatus } from '../../../src/core/user-status.js'
+
+const T = (min: number) => new Date(Date.parse('2026-12-01T08:00:00Z') + min * 60_000).toISOString()
+const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'task-g', threads })
+function thread(id: string, over: Partial<OrgThread> = {}): OrgThread {
+  return { id, title: `Subject ${id}`, state: 'answered', createdAt: T(0), updatedAt: T(1), messages: [{ id: `tm-${id.slice(3)}`, at: T(0), text: 'A request', via: 'chat' }], ...over }
+}
+const ASK: TaskAsk = { id: 'ask-garden01', ask: 'Plant the tomatoes this week or next?', more: 'The soil is warm enough now. I recommend this week.' }
+const plain = { id: 'task-g' }
+const off = { id: 'task-g', threads_on: false }
+const keeper = { id: 'task-g', threads_on: true }
+const place = (f: ThreadsFile, ask: TaskAsk | null, task: object, at = T(10), reportAt?: string) => askThreadsPlaced('task-g', f, ask, at, undefined, askScopeOf(task, reportAt))
+
+beforeEach(() => { setAskThreads(true) })
+afterEach(() => { setAskThreads(false); setOneCard(false); _resetThreadsForEveryTaskForTesting() })
+
+describe('placement opens a thread for an ask none takes', () => {
+  it('flag on, a task with no threads: one marked thread, the question its title, the detail its first post, pending, holding the place', () => {
+    const before = file()
+    const after = place(before, ASK, plain)
+    expect(after.threads).toHaveLength(1)
+    const t = after.threads[0]
+    expect(t).toMatchObject({ title: ASK.ask, state: 'pending', askThread: { id: ASK.id }, reportAsk: { id: ASK.id, ask: ASK.ask }, opener: { text: ASK.more, from: 'task', by: 'task:task-g' } })
+    expect(t.reply).toBeUndefined()
+    // Never stored in needs: no phone buzz of its own.
+    expect(enteredNeeds(before, after)).toEqual([])
+    expect(after.threads.filter((x) => x.state === 'needs')).toEqual([])
+  })
+
+  it('flag off: no scope, nothing opens, the place rule as before', () => {
+    setAskThreads(false)
+    expect(askScopeOf(plain)).toBeUndefined()
+    expect(askScopeOf(keeper)).toBeUndefined()
+    const two = file(thread('th-aaaa0001', { messages: [], opener: { text: 'One', at: T(3), from: 'node', by: 'task:task-g' } }), thread('th-aaaa0002', { messages: [], opener: { text: 'Two', at: T(4), from: 'node', by: 'task:task-g' } }))
+    expect(place(two, ASK, keeper)).toBe(two)
+    expect(place(file(), ASK, plain)).toEqual(file())
+  })
+
+  it('an Org node never holds ask threads', () => {
+    expect(askScopeOf({ org_role: 'lead' })).toBeUndefined()
+    expect(askScopeOf({ org_role: 'main' })).toBeUndefined()
+  })
+
+  it('a task with Threads off: its old thread never takes the ask, and stays hidden from it', () => {
+    const old = thread('th-aaaa0003')
+    const after = place(file(old), ASK, off)
+    expect(after.threads).toHaveLength(2)
+    expect(after.threads[0]).toBe(old)
+    expect(askThreadsServed(off, after.threads).map((t) => t.id)).toEqual([after.threads[1].id])
+  })
+
+  it('a task that keeps Threads: the open thread that takes it takes it; with several and none taking it, a new one beside them', () => {
+    const only = file(thread('th-aaaa0004'))
+    const placed = place(only, ASK, keeper)
+    expect(placed.threads).toHaveLength(1)
+    expect(placed.threads[0].reportAsk?.id).toBe(ASK.id)
+    const two = file(thread('th-aaaa0005', { messages: [], opener: { text: 'One', at: T(3), from: 'node', by: 'task:task-g' } }), thread('th-aaaa0006', { messages: [], opener: { text: 'Two', at: T(4), from: 'node', by: 'task:task-g' } }))
+    const opened = place(two, ASK, keeper)
+    expect(opened.threads).toHaveLength(3)
+    expect(opened.threads[2]).toMatchObject({ askThread: { id: ASK.id }, reportAsk: { id: ASK.id } })
+  })
+})
+
+describe('one decision, one thread', () => {
+  it('a reworded ask of the same decision stays on its thread; nothing changes on a second pass', () => {
+    const first = place(file(), ASK, plain)
+    const again = place(first, { ...ASK, ask: 'Tomatoes: plant this week, or wait a week?' }, plain, T(20))
+    expect(again.threads).toHaveLength(1)
+    expect(again.threads[0].id).toBe(first.threads[0].id)
+    expect(place(first, ASK, plain, T(30))).toBe(first)
+  })
+
+  it('asked again after his answer and a report that asked nothing: the same thread opens again, never a second', () => {
+    const first = place(file(), ASK, plain)
+    const id = first.threads[0].id
+    // His answer on it (filed), then the report after it asks nothing: the place goes and it closes.
+    const answered = { ...first, threads: [{ ...first.threads[0], state: 'working' as const, messages: [{ id: 'tm-bbbb0001', at: T(12), text: 'This week', via: 'chat' as const }] }] }
+    const ended = place(answered, null, plain, T(15), T(14))
+    expect(ended.threads[0]).toMatchObject({ id, closed: { how: 'dropped', by: 'agent' } })
+    expect(ended.threads[0].reportAsk).toBeUndefined()
+    const back = place(ended, ASK, plain, T(40))
+    expect(back.threads).toHaveLength(1)
+    expect(back.threads[0]).toMatchObject({ id, reportAsk: { id: ASK.id } })
+    expect(back.threads[0].closed).toBeUndefined()
+  })
+
+  it('another decision gets a thread of its own; the first one loses its place and closes', () => {
+    const first = place(file(), ASK, plain)
+    const other: TaskAsk = { id: 'ask-garden02', ask: 'Which mulch for the beds?' }
+    const next = place(first, other, plain, T(20), T(19))
+    expect(next.threads).toHaveLength(2)
+    expect(next.threads[0]).toMatchObject({ id: first.threads[0].id, closed: { how: 'dropped' } })
+    expect(next.threads[0].reportAsk).toBeUndefined()
+    expect(next.threads[1]).toMatchObject({ askThread: { id: other.id }, reportAsk: { id: other.id } })
+    // A keeper too: another decision's ask thread never takes this one.
+    const k = place(first, other, keeper, T(20), T(19))
+    expect(k.threads.filter((t) => t.askThread?.id === other.id)).toHaveLength(1)
+  })
+})
+
+describe('an ask thread whose place came off closes when nothing else is open on it', () => {
+  const marked = (over: Partial<OrgThread> = {}) => thread('th-cccc0001', { state: 'pending', messages: [], opener: { text: 'Why', at: T(1), from: 'task', by: 'task:task-g' }, askThread: { id: ASK.id, at: T(1) }, ...over })
+  it('closes: no place, nothing of his unread', () => {
+    expect(closeEndedAskThreads(file(marked()), undefined, T(5)).threads[0].closed).toMatchObject({ how: 'dropped', by: 'agent', told: true })
+  })
+  it('stays: it still holds the place', () => {
+    const f = file(marked({ reportAsk: { id: ASK.id, at: T(1) } }))
+    expect(closeEndedAskThreads(f, undefined, T(5))).toBe(f)
+  })
+  it('stays: a word of his written after the report, unanswered', () => {
+    const f = file(marked({ state: 'working', messages: [{ id: 'tm-cccc0002', at: T(4), text: 'Wait', via: 'chat' }] }))
+    expect(closeEndedAskThreads(f, T(3), T(5))).toBe(f)
+    expect(closeEndedAskThreads(f, undefined, T(5))).toBe(f)
+    // Written before the report: the session read it.
+    expect(closeEndedAskThreads(f, T(4.5), T(5)).threads[0].closed).toBeDefined()
+    // Answered on the thread: read too.
+    const answered = file(marked({ state: 'answered', messages: [{ id: 'tm-cccc0002', at: T(4), text: 'Wait', via: 'chat', answer: { text: 'Ok', at: T(4.2) } }] }))
+    expect(closeEndedAskThreads(answered, undefined, T(5)).threads[0].closed).toBeDefined()
+  })
+  it('stays: a reply of his still on its way, stored needs, watched, or no ask thread at all', () => {
+    for (const f of [
+      file(marked({ messages: [{ id: 'tm-cccc0003', at: T(2), text: 'Yes', via: 'chat', delivery: { state: 'pending', at: T(2) } }] })),
+      file(marked({ state: 'needs' })),
+      file(marked({ watched: { at: T(2), by: 'human' } })),
+      file(thread('th-cccc0004', { state: 'pending' })),
+    ]) expect(closeEndedAskThreads(f, T(9), T(10))).toBe(f)
+  })
+})
+
+describe('the held read', () => {
+  const asking = (task: object): Parameters<typeof withHeldAsk>[0] => ({
+    id: 'task-g', phase: 'NEED_ACTION', status: 'todo', ...task,
+    user_status: { state: 'needs', source: 'session', ask: ASK.ask, decision: { id: ASK.id, key: ASK.id }, actions: [{ kind: 'ask', id: ASK.id, summary: ASK.ask, detail: ASK.more }] },
+  } as Parameters<typeof withHeldAsk>[0])
+  const placed = () => place(file(), ASK, plain).threads
+
+  it('ask_threads alone reads it, for a task with Threads off too', () => {
+    const [t] = withHeldAsk(asking(off), placed())
+    expect(t).toMatchObject({ state: 'needs', askId: ASK.id, heldAsk: { id: ASK.id, ask: ASK.ask, more: ASK.more } })
+  })
+  it('threads_one_card alone reads it for a keeper, never for a task with Threads off', () => {
+    const threads = placed()
+    setAskThreads(false)
+    setOneCard(true)
+    expect(withHeldAsk(asking(keeper), threads)[0].heldAsk?.id).toBe(ASK.id)
+    expect(withHeldAsk(asking(off), threads)[0].heldAsk).toBeUndefined()
+  })
+  it('both on: read once; both off: as stored', () => {
+    const threads = placed()
+    setOneCard(true)
+    expect(withHeldAsk(asking(off), threads)[0].heldAsk?.id).toBe(ASK.id)
+    setOneCard(false)
+    setAskThreads(false)
+    expect(withHeldAsk(asking(off), threads)[0]).toBe(threads[0])
+  })
+})
+
+describe('the status names the thread on its ask item', () => {
+  const status: UserStatus = { state: 'needs', source: 'session', ask: ASK.ask, actions: [{ kind: 'ask', id: ASK.id, summary: ASK.ask }, { kind: 'approval', id: 'apr-1', summary: 'Run the sprinkler' }] }
+  it('the ask item gains threadId; everything else is the same', () => {
+    const threads = place(file(), ASK, plain).threads
+    const places = askPlacesOf(plain, threads)
+    expect([...places]).toEqual([[ASK.id, threads[0].id]])
+    const out = withAskThreads(status, places)
+    expect(out.actions?.[0]).toEqual({ ...status.actions![0], threadId: threads[0].id })
+    const { actions: a, ...restOut } = out
+    const { actions: b, ...restIn } = status
+    expect(restOut).toEqual(restIn)
+    expect(a?.[1]).toBe(b?.[1])
+    // No place: the very same status.
+    expect(withAskThreads(status, new Map())).toBe(status)
+    expect(withAskThreads(status, undefined)).toBe(status)
+  })
+  it('a snoozed, closed or old unmarked thread names nothing for a task with Threads off', () => {
+    const t = place(file(), ASK, plain).threads[0]
+    expect(askPlacesOf(off, [{ ...t, snoozed: { until: T(10_000), at: T(15), by: 'human' } }], Date.parse(T(20))).size).toBe(0)
+    expect(askPlacesOf(off, [{ ...t, closed: { how: 'acked', at: T(2), by: 'human' } }]).size).toBe(0)
+    expect(askPlacesOf(off, [thread('th-dddd0001', { reportAsk: { id: ASK.id, at: T(1) } })]).size).toBe(0)
+    expect(askPlacesOf(keeper, [thread('th-dddd0001', { reportAsk: { id: ASK.id, at: T(1) } })]).size).toBe(1)
+  })
+})

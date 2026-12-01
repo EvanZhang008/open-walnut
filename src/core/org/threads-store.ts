@@ -29,7 +29,8 @@ import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
 import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
 import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
-import { placeAsk, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
+import { askPlaceWords, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
+import type { AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
@@ -795,7 +796,7 @@ export interface OwnThreadOpen { title: string; text: string; state: ThreadState
  */
 export async function writeOwnThreads(
   taskId: string, plan: (cur: ThreadsFile) => { writes: OwnThreadWrite[]; opens: OwnThreadOpen[] }, by: ThreadWriter,
-  ask?: { ask: TaskAsk | null; named?: string },
+  ask?: { ask: TaskAsk | null; named?: string; scope?: AskScope },
   /** Runs first under the same lock (the answer's splits, sessions/status-thread-split.ts): its threads, and the ids it changed. */
   pre?: (cur: ThreadsFile) => { file: ThreadsFile; out: string[] },
   /** The threads whose answer his words since were read as not being about (thread-seen-check.ts): a known mark or a close there is refused. */
@@ -816,10 +817,9 @@ export async function writeOwnThreads(
     if (!ask) return r;
     // The report's ask goes on its thread in the same write, after the lines (thread-report-ask.ts).
     // The thread it names as it is now: the merge above may have put it under another.
-    const placed = placeAsk(r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined);
+    const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
-    const moved = placed.threads.filter((t, i) => t.reportAsk?.id !== r.file.threads[i]?.reportAsk?.id).map((t) => t.id);
-    return { file: placed, out: [...new Set([...r.out, ...moved])] };
+    return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
   });
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
@@ -852,15 +852,45 @@ export async function writeOwnThreads(
 }
 
 /** The task's ask placed on its thread on its own, or (null) its places taken off (thread-report-ask.ts keepAskOnThread); true when it wrote. */
-export async function placeTaskAsk(taskId: string, ask: TaskAsk | null): Promise<boolean> {
+export async function placeTaskAsk(taskId: string, ask: TaskAsk | null, scope?: AskScope): Promise<boolean> {
   if (isFollower()) return false;
   const at = new Date().toISOString();
+  let opened = 0;
   const moved = await mutateThreads(taskId, (cur) => {
-    const placed = placeAsk(cur, ask, at);
-    return { file: placed, out: placed === cur ? [] : placed.threads.filter((t, i) => t.reportAsk?.id !== cur.threads[i]?.reportAsk?.id).map((t) => t.id) };
+    const placed = askThreadsPlaced(taskId, cur, ask, at, undefined, scope);
+    opened = placed.threads.length - placed.threads.filter((t) => cur.threads.some((c) => c.id === t.id)).length;
+    return { file: placed, out: placed === cur ? [] : threadsMoved(cur, placed) };
   });
-  if (moved.length) emit({ taskId, kind: 'updated', ...(moved.length === 1 ? { threadId: moved[0] } : {}) });
+  if (moved.length) emit({ taskId, kind: opened ? 'opened' : 'updated', ...(moved.length === 1 ? { threadId: moved[0] } : {}), ...(opened ? { opened } : {}) });
   return moved.length > 0;
+}
+
+/** The threads a placement changed (its place, an ask thread opened or closed), by id. */
+function threadsMoved(before: ThreadsFile, after: ThreadsFile): string[] {
+  const was = new Map(before.threads.map((t) => [t.id, t] as const));
+  return after.threads.filter((t) => was.get(t.id) !== t).map((t) => t.id);
+}
+
+/**
+ * The task's ask placed on `file` (thread-report-ask.ts placeOnThreads): with `scope` (experiment
+ * ask_threads, ask-threads.ts) a thread is opened for it when none takes it. Pure but for the new id.
+ */
+export function askThreadsPlaced(taskId: string, file: ThreadsFile, ask: TaskAsk | null, at: string, named: string | undefined, scope: AskScope | undefined): ThreadsFile {
+  return placeOnThreads(file, ask, at, named, scope, (f, a) => openAskThreadIn(f, a, taskId, at));
+}
+
+/**
+ * The thread Walnut opens for a task's question (ask-threads.ts): the question its title, the ask's
+ * detail its first post, written as the task's own words; stored pending with no summary (it shows
+ * nothing by itself, never in needs, so it buzzes nothing: enteredNeeds), marked for that decision,
+ * and holding its place. Walnut's own open: none of a node's open checks run (the ask passed its own door).
+ */
+function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: string): ThreadsFile {
+  const r = openThread(file, { title: ask.ask, text: ask.more?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask }, `task:${taskId}`, at);
+  const { reply: _r, replyAt: _a, reply_by: _b, reply_sid: _s, reply_host: _h, ...opened } = r.thread;
+  const words = askPlaceWords(ask);
+  const thread: OrgThread = { ...opened, askThread: { id: ask.id, at }, reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  return { ...r.file, threads: r.file.threads.map((t) => (t.id === r.thread.id ? thread : t)) };
 }
 
 /** The primary's sweep: every node's closed threads past their week are deleted for good. */

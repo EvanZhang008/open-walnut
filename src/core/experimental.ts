@@ -244,6 +244,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'ask_threads',
+    name: 'A task\'s question is a thread',
+    description: 'When a task asks you something (a question at the end of its turn, or one it sets itself), the question lives on a thread of that task: the open thread it belongs to, or a new one Walnut opens for it, with the question as its title, the background and recommendation under it, and its choices as buttons. The task\'s row on Home, the lead\'s Tasks page and the strip above its chat show that thread\'s card in place of the task\'s own question card. A task with Threads off gets only these threads: nothing else of yours is filed, and it has no Threads view. Live prompts, approvals, letters and Board choices stay as they are, your phone keeps its buttons, and nothing new buzzes it. Off: a task\'s question is its own card, as before.',
+    summary: 'A task\'s question for you lives on a thread of that task, which its row shows as one card.',
+    default: false,
+  },
+  {
     id: 'threads_kept_by_walnut',
     name: 'Walnut keeps your Threads',
     description: 'Main, every VP and lead, and every task with Threads answer you in the chat first and stop writing a thread on each of your messages. At the end of each turn Walnut already asks the agent where its work stands; with this on, the same question asks where each open thread stands, and Walnut writes the answer as the thread\'s state, summary and title, and marks an answer known only when the agent says you reacted to it. The agent writes a thread itself only for a decision you must make, a close you asked for, or a merge, split or move.',

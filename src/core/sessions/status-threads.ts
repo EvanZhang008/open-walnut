@@ -26,9 +26,10 @@ import type { Task } from '../types.js';
 import { OUTSIDE_WAIT_KINDS, waitWordsNameUser, type StatusReport } from '../user-status.js';
 import { cutEnd } from '../text-cut.js';
 import { spokenPart, type SpokenThread } from './status-thread-carded.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { holdsAskThreads, keepsThreads } from '../org/keeps-threads.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite } from '../org/threads-store.js';
+import type { AskScope } from '../org/ask-threads.js';
 import { exchangesOf, hasThreadNews } from '../org/thread-view.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settleNow } from '../org/thread-settle.js';
@@ -122,8 +123,17 @@ export function staleAskTitle(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 
 export const NEEDS_NO_LINE = 'waits on him: no line for it';
 export const NEEDS_JOIN_WORDS = 'waits on him: no line for it, only its message below';
 
-/** Whether its status answer's ask lives on one of its threads (org/thread-report-ask.ts): Main and the leads ask him with thread_update into needs. */
+/**
+ * Whether its status answer's ask lives on one of its threads (org/thread-report-ask.ts): Main and
+ * the leads ask him with thread_update into needs. With ask_threads on, every task that is no Org
+ * node, Threads off included (org/keeps-threads.ts holdsAskThreads).
+ */
 export function placesAskOnThread(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
+  return holdsAskThreads(task);
+}
+
+/** Whether its status answer's thread lines and new subjects are its own (a task that keeps Threads and is no Org node): its state may be settled from them. */
+export function linesAreOwn(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
   return !!task && !task.org_role && keepsThreads(task);
 }
 
@@ -516,7 +526,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
  * which the log then says, so a write is never read as the status question's. `sid`: the session
  * that answered, told what the new subjects' check read (org/thread-one-matter-check.ts tellSameOpened).
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
   // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
@@ -531,18 +541,20 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
   const marked = !!(marks.titles || marks.seen);
   const joins = report.joins_checked?.length ? report.joins_checked : null;
   const checks = !!(report.merges_checked?.length || report.threads_merge?.length);
-  const { reportAskOf, placeAsk } = await import('../org/thread-report-ask.js');
-  // `asks` given: the task places its ask (or, asking nothing now, takes its places off).
-  const ask = asks ? reportAskOf(asks) : undefined;
+  const { reportAskOf } = await import('../org/thread-report-ask.js');
+  // `asks` given: the task places its ask (or, asking nothing now, takes its places off). Its detail
+  // goes with it: a thread opened for it (`scope`, org/ask-threads.ts) opens with those words.
+  const reported = asks ? reportAskOf(asks) : undefined;
+  const ask = reported && asks?.ask_more?.trim() ? { ...reported, more: asks.ask_more.trim() } : reported;
   // The node spoke for these threads now: Walnut's own judges leave them alone for a reply no newer (org/lines-spoken.ts).
   if (lines.length) (await import('../org/lines-spoken.js')).noteLinesSpoken(taskId, lines.map((l) => l.id));
   if (!lines.length && !opened.length && !marked && !joins && !checks && ask === undefined) return [];
   try {
-    const { writeOwnThreads, readThreads } = await import('../org/threads-store.js');
+    const { askThreadsPlaced, writeOwnThreads, readThreads } = await import('../org/threads-store.js');
     // Only the ask, and its place would not move: no write.
     if (!lines.length && !opened.length && !marked && !joins && !checks) {
       const cur = await readThreads(taskId);
-      if (placeAsk(cur, ask ?? null, new Date().toISOString(), report.ask_thread) === cur) return [];
+      if (askThreadsPlaced(taskId, cur, ask ?? null, new Date().toISOString(), report.ask_thread, scope) === cur) return [];
     }
     // Its joins, held titles and new titles first, in the same write (status-thread-pre.ts): a line
     // then speaks for what each thread holds now.
@@ -569,7 +581,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       restated = p.restated;
       written = p.writes.map((w) => w.id);
       return p;
-    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}) } : undefined, steps.pre, unseen);
+    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen);
     const did = steps.done();
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
     if (did.merged.length || did.held.length) log.session.info('status question: repeated titles held or merged', { taskId, merged: did.merged, held: did.held });

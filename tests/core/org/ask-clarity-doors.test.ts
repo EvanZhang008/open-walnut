@@ -264,7 +264,10 @@ describe('class guard: every door that hands agent words to the user as an ask r
     // check reads that card later (thread-audit-whole.ts), as docs/reference/threads.md says.
     const fnOf = (at: number) => { const head = store.lastIndexOf('\nexport ', at); return /\nexport (?:async )?function (\w+)/.exec(store.slice(head, head + 200))?.[1] ?? '?' }
     const lockedWrites = [...store.matchAll(/\b(?:openThread|updateThread)\((?!await readThreads\()/g)].map((m) => fnOf(m.index!))
-    expect([...new Set(lockedWrites)].sort(), 'a new locked thread write: run its dry run with refuseNotWhole outside the lock and stillWhole inside it, or drop its needs writes, and name it here').toEqual(['openNodeThread', 'patchThread', 'writeOwnThreads'])
+    expect([...new Set(lockedWrites)].sort(), 'a new locked thread write: run its dry run with refuseNotWhole outside the lock and stillWhole inside it, or drop its needs writes, and name it here').toEqual(['askThreadsPlaced', 'openNodeThread', 'patchThread', 'writeOwnThreads'])
+    // askThreadsPlaced (ask_threads, ask-threads.ts): the thread Walnut opens for a task's question
+    // opens pending and is never written into needs; its ask passed its own door (report-set.ts).
+    expect(store.slice(store.indexOf('function openAskThreadIn('))).toMatch(/^[^\n]*\n\s*const r = openThread\(file, \{[^}]*state: 'pending'/)
     const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
     expect(own).toMatch(/const handsToUser = \(p: ThreadPatch\) => p\.state === 'needs'/)
     expect(own).toMatch(/if \(o\.state === 'needs' \|\| /)
@@ -292,6 +295,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
     const NEEDS_WRITERS: Record<string, string> = {
       'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
       'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
+      'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
       'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',
       'core/org/letter-thread-model.ts': 'a decision letter held by a thread: read at user-kind-letter.ts',
       'core/org/choice-thread-model.ts': 'a Board choice held by a thread: read at board-v1.ts (notWholeNewChoice)',

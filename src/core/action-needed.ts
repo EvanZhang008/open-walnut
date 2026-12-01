@@ -73,6 +73,8 @@ export interface ActionItem {
   board?: string;
   /** Snoozed by the user until this time (ISO); absent when it is not. */
   snoozedUntil?: string;
+  /** An ask whose place is a thread of the task (experiment ask_threads, org/ask-threads.ts): that thread's id, so a row draws its card. */
+  threadId?: string;
 }
 
 /** One snooze of one item (Task.action_snoozes). */

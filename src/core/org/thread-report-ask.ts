@@ -48,6 +48,10 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, readDeclared, reportDecision, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { ownItemOf } from '../action-needed.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
+import { askScopeOf, askThreadsServed, closeEndedAskThreads, repliedSinceAsk, type AskScope } from './ask-threads.js';
+
+export { repliedSinceAsk };
+import { askThreadsNow } from './keeps-threads.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
 import { OWN_ASK_FIELDS } from '../sessions/own-ask-write.js';
 import { log } from '../../logging/index.js';
@@ -175,7 +179,8 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
 export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): ThreadDecision[] {
   if (!replyTagNow() || !placesAskOnThread(task)) return [];
   const out: ThreadDecision[] = [];
-  for (const t of threads) {
+  // A task that keeps no Threads of its own reads only the threads Walnut opened for its questions (ask-threads.ts).
+  for (const t of askThreadsServed(task, threads)) {
     if (t.movedTo) continue;
     const open = asksHim(t);
     const id = isDecisionId(t.askId) ? t.askId : undefined;
@@ -252,6 +257,53 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   };
 }
 
+/**
+ * placeAsk with the experiment ask_threads (ask-threads.ts): `scope` undefined is placeAsk itself.
+ * With it, the place rule reads the threads the task may hold an ask on (a holder only, its ask
+ * threads alone; never an ask thread opened for another decision), and when none takes the ask its
+ * own ask thread takes it again (opened again if it closed) or `open` opens one for it. Another
+ * decision's ask thread loses its place, and an ask thread with nothing left open closes. The same
+ * file when nothing changes. Pure but for `open`'s new id.
+ */
+export function placeOnThreads(
+  file: ThreadsFile, ask: TaskAsk | null, at: string, named: string | undefined, scope: AskScope | undefined,
+  open: (file: ThreadsFile, ask: TaskAsk) => ThreadsFile,
+): ThreadsFile {
+  if (!scope) return placeAsk(file, ask, at, named);
+  const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread) && (!t.askThread || t.askThread.id === ask?.id);
+  const pool: ThreadsFile = { ...file, threads: file.threads.filter(takes) };
+  let placed = placeAsk(pool, ask, at, named);
+  const asked = ask && !needsThreadOf(pool.threads, taskAskWords(ask)) ? ask : null;
+  if (asked && !placed.threads.some((t) => t.reportAsk?.id === asked.id)) placed = ownAskThreadAgain(placed, asked, at) ?? open(placed, asked);
+  const inPool = new Set(pool.threads.map((t) => t.id));
+  const byId = new Map(placed.threads.map((t) => [t.id, t] as const));
+  let changed = placed !== pool;
+  const threads: OrgThread[] = [];
+  for (const t of file.threads) {
+    if (inPool.has(t.id)) { const n = byId.get(t.id); if (n) threads.push(n); continue; }
+    // Another decision's ask thread keeps no place for this one.
+    if (t.askThread && t.reportAsk && t.reportAsk.id !== ask?.id) { threads.push(withoutPlace(t)); changed = true; } else threads.push(t);
+  }
+  for (const t of placed.threads) if (!inPool.has(t.id)) threads.push(t);
+  const merged = changed ? { ...file, threads } : file;
+  return closeEndedAskThreads(merged, scope.reportAt, at);
+}
+
+/** The thread opened for this decision, its place given back (opened again if it closed); null when it has none. Pure. */
+function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): ThreadsFile | null {
+  const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
+  if (!own) return null;
+  const words = askPlaceWords(ask);
+  const { closed: _closed, ...rest } = own;
+  const back: OrgThread = { ...(own.closed ? { ...rest, state: 'pending' as const, updatedAt: at } : own), reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };
+}
+
+/** The question kept on an ask thread's place, as placeAsk keeps it. */
+export function askPlaceWords(ask: TaskAsk): string {
+  return ask.ask.replace(/\s+/g, ' ').trim().slice(0, ASK_KEPT_MAX);
+}
+
 /** The task's shown ask as the threads compare it. */
 const taskAskWords = (a: TaskAsk): DecisionWords => ({ id: a.id, ask: a.ask, ...(a.options?.length ? { options: a.options.map((o) => o.label) } : {}) });
 
@@ -259,17 +311,6 @@ function withoutPlace(t: OrgThread): OrgThread {
   if (!t.reportAsk) return t;
   const { reportAsk: _gone, ...rest } = t;
   return rest as OrgThread;
-}
-
-/**
- * He wrote on the thread after the task asked (his reply on its card, a Follow up, a choice he
- * clicked): he answered, and the task has yet to read it (2026-11-20, the user, on a card that
- * stayed in Needs you after his reply: "why this even keep showing after I replied?"). An agent's
- * reply on his behalf and one that never went (dropped) are not his answer. Pure.
- */
-export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string | undefined): boolean {
-  if (!askedAt) return false;
-  return t.messages.some((m) => m.at > askedAt && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
 /**
@@ -281,7 +322,8 @@ export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string 
  * again. With threads_one_card off (one-card.ts) every thread reads as stored: the places are kept, unread.
  */
 export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[]): Array<T & { heldAsk?: ThreadHeldAsk }> {
-  const ask = oneCardNow() && placesAskOnThread(task) ? taskAskNow(task) : null;
+  // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
+  const ask = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task) ? taskAskNow(task) : null;
   if (!ask) return [...threads];
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
@@ -314,6 +356,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const list = threads ?? (await store.readThreads(task.id)).threads;
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const placed = ask && !needsThreadOf(list, taskAskWords(ask)) ? ask : null;
+    // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
+    const scope = askScopeOf(task, task.status_report?.at);
+    if (scope) {
+      const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...list] };
+      if (store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope) === file) return false;
+      return await store.placeTaskAsk(task.id, placed, scope);
+    }
     if (placed ? list.some((t) => t.reportAsk?.id === placed.id) || !askThreadFor(list, undefined, placed.since) : !list.some((t) => t.reportAsk)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {
@@ -385,7 +434,7 @@ export async function askNowOnThread(taskId: string): Promise<boolean> {
     // The thread carries the report's decision from now on, under the report's id: the one a
     // teammate's fold or pointer named (thread-held-decision.ts).
     if (isDecisionId(was.ask_id) && held.askId !== was.ask_id) await markThreadDecision(taskId, held.id, was.ask_id);
-    await store.placeTaskAsk(taskId, null);
+    await store.placeTaskAsk(taskId, null, askScopeOf(task, was.at));
     return true;
   } catch {
     return false;

@@ -47,7 +47,8 @@ import { workspaceHoldAsk } from './workspaces/decisions.js';
 import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
 import { allEndedAtMs, ownWorkInFlight, sessionWorkEndedAtMs, triggerWatchesOwnWork } from './task-wait-wake.js';
-import { keepsThreads, threadsForEveryTask } from './org/keeps-threads.js';
+import { askThreadsNow, keepsThreads, threadsForEveryTask } from './org/keeps-threads.js';
+import { askPlacesOf, holdsAskThreadsOnly, setAskThreadsSwitch } from './org/ask-threads.js';
 import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } from './human-inbox/letter-threads.js';
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
@@ -195,6 +196,8 @@ export interface StatusFacts {
   threads?: Map<string, ThreadCounts>;
   /** threads_reply_tag: what a fold's holder's threads carry (org/thread-held-decision.ts; readFoldEvidence). */
   holderThreads?: Map<string, HolderThreads>;
+  /** ask_threads: task id -> the thread holding each of its asks now, by decision id (org/ask-threads.ts askPlacesOf). */
+  askPlaces?: Map<string, Map<string, string>>;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -311,9 +314,18 @@ async function nodeThreadRows(t: Task): Promise<NodeThreadRows | null> {
   return read;
 }
 
-async function readNodeThreads(tasks: readonly Task[], everything?: readonly Task[]): Promise<Map<string, ThreadCounts>> {
+async function readNodeThreads(tasks: readonly Task[], everything?: readonly Task[], places?: Map<string, Map<string, string>>): Promise<Map<string, ThreadCounts>> {
   const out = new Map<string, ThreadCounts>();
   const nodes = tasks.filter((t) => keepsThreads(t) && t.phase !== 'COMPLETE');
+  // ask_threads (org/ask-threads.ts): a task that keeps no Threads but asks him now has its file read
+  // only to keep its ask on its thread (nodeThreadRows) and name that thread on its item; its
+  // threads never count here (no Needs you of `source: 'thread'` for it).
+  const asks = askThreadsNow();
+  for (const t of asks ? tasks.filter((x) => x.phase !== 'COMPLETE' && x.status !== 'done' && holdsAskThreadsOnly(x) && asksNow(x)) : []) {
+    const rows = await nodeThreadRows(t);
+    const held = rows ? askPlacesOf(t, rows) : null;
+    if (held?.size) places?.set(t.id, held);
+  }
   if (!nodes.length) return out;
   const { threadCounts } = await import('./org/thread-groups.js');
   const { carriedRows, poppedIndex } = await import('./org/thread-popup.js');
@@ -330,6 +342,8 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
     const rows = await nodeThreadRows(t);
     if (!rows) continue;
     const threads = rows;
+    const held = asks && !t.org_role ? askPlacesOf(t, rows) : null;
+    if (held?.size) places?.set(t.id, held);
     const counts = await safely('threads', async () => {
       // The tasks as they are now: one read a pass, shared by every node.
       all ??= await (await import('./task-manager.js')).taskStoreSnapshot();
@@ -352,6 +366,11 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
     if (counts && counts.shown > 0) out.set(t.id, counts);
   }
   return out;
+}
+
+/** It asks him now, by its status or its report (a status a step behind its report too). */
+function asksNow(t: Task): boolean {
+  return (t.user_status?.state === 'needs' && t.user_status.source === 'session') || (t.status_report?.state === 'needs' && !!t.status_report.ask?.trim());
 }
 
 export interface ChoiceFact { title: string; board: string; id: string; at?: string }
@@ -715,10 +734,11 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
     for (const sid of t.session_ids ?? []) link(t.id, sid);
   }
   for (const [sid, s] of sessions) if (s.taskId && taskIds.has(s.taskId)) link(s.taskId, sid);
-  const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything));
+  const askPlaces: NonNullable<StatusFacts['askPlaces']> = new Map();
+  const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces));
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
-  return { readMs: took, followWorkers, sessions, letters, letterItems, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads };
+  return { readMs: took, followWorkers, sessions, letters, letterItems, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces };
 }
 
 /**
@@ -1147,13 +1167,19 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
-  const out = applyActions(status, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs });
+  const out = withAskThreads(applyActions(status, actionItemsOf(task, facts), task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), facts.askPlaces?.get(task.id));
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.
   if (task.org_role) return out;
   const lines = taskLines(input, out, nowMs);
   return lines.length > (threadsForEveryTask() && keepsThreads(task) ? 0 : 1) ? { ...out, lines } : out;
+}
+
+/** ask_threads: each `ask` item names the thread holding its place (org/ask-threads.ts), so a row draws that thread's card. Otherwise the same status. */
+export function withAskThreads(s: UserStatus, places: ReadonlyMap<string, string> | undefined): UserStatus {
+  if (!places?.size || !s.actions?.some((i) => i.kind === 'ask' && places.has(i.id))) return s;
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && places.has(i.id) ? { ...i, threadId: places.get(i.id)! } : i)) };
 }
 
 function explicitDecisionOwner(task: Task, facts: StatusFacts): RelativeAsk | undefined {
@@ -1374,7 +1400,8 @@ async function derivePass(
       changed += 1;
       ownerThreadsChanged(task.id, follow);
       // Its ask, newly shown, goes on its thread when no thread holds it yet (org/thread-report-ask.ts).
-      if (next.state === 'needs' || next.actions?.length) {
+      // ask_threads: one that stopped asking too, so the thread opened for it closes (org/ask-threads.ts).
+      if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && prior?.state === 'needs' && !task.org_role)) {
         void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
       }
       // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.
@@ -1513,6 +1540,7 @@ let lettersAsThreadsSeen: boolean | undefined;
 let oneCardSeen: boolean | undefined;
 let briefOffSeen: boolean | undefined;
 let oneIdSeen: boolean | undefined;
+let askThreadsSeen: boolean | undefined;
 
 async function experimentSwitched(): Promise<boolean> {
   const { getConfig } = await import('./config-manager.js');
@@ -1543,6 +1571,12 @@ async function experimentSwitched(): Promise<boolean> {
   oneCardSeen = oneCard;
   setOneCard(oneCard);
   if (oneCardMoved) threadsChanged();
+  // A task's question is a thread (org/ask-threads.ts): a switch moves which tasks' files are read, and every waiting ask is placed in one pass.
+  const askThreads = experimentalEnabled(flags, 'ask_threads');
+  const askThreadsMoved = askThreadsSeen !== undefined && askThreadsSeen !== askThreads;
+  askThreadsSeen = askThreads;
+  setAskThreadsSwitch(askThreads);
+  if (askThreadsMoved) threadsChanged();
   // One thread across a hand-off (org/thread-one-id.ts): a switch moves which handed threads count on the node that handed them.
   const oneId = experimentalEnabled(flags, 'threads_one_id');
   const oneIdMoved = oneIdSeen !== undefined && oneIdSeen !== oneId;
@@ -1575,7 +1609,7 @@ async function experimentSwitched(): Promise<boolean> {
   briefOffSeen = briefOff;
   setBriefOff(briefOff);
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
-  return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved;
+  return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }
 
 /**

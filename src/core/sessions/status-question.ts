@@ -123,7 +123,7 @@ async function saveStatusAnswer(
   }
   // Its thread lines set its state when its own words did not (status-threads.ts), and go to its
   // threads once the report is stored: they are never part of it.
-  const { settleStateFromThreads, applyThreadLines, placesAskOnThread, takeThreadFields } = await import('./status-threads.js');
+  const { settleStateFromThreads, applyThreadLines, linesAreOwn, placesAskOnThread, takeThreadFields } = await import('./status-threads.js');
   // Whether this turn answered a person's message: such a turn never parks the task (report-phase.ts).
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const { turnAnsweredPerson } = await import('./report-phase.js');
@@ -135,16 +135,18 @@ async function saveStatusAnswer(
   // answered_person is kept beside a state its threads set: the answer is his to read first.
   // Main and the leads say their own state (their teams run the work) and open no subject from a
   // line: only a task that is no Org node is settled from its lines, or opens threads (review round 1).
-  const taskLike = placesAskOnThread(current);
+  const taskLike = linesAreOwn(current);
   const { lines: threadFields, rest: settled } = takeThreadFields(taskLike ? settleStateFromThreads(report) : report);
   if (!taskLike) delete threadFields.threads_new;
+  // Whether its ask lives on a thread: with ask_threads on, a task with Threads off too (org/ask-threads.ts).
+  const holdsAsk = placesAskOnThread(current);
   report = settled;
   // The ask the session wrote itself this turn (task_report_set) stays its ask (own-ask-write.ts).
   const { keepOwnAskWrite } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
   // A decision one of its threads already carries in needs (its card line put it up) is that
   // thread's: said again here, it is no second ask (org/thread-report-ask.ts askOnNeedsThread).
-  if (taskLike) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
+  if (holdsAsk) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
   const endedAt = opts.midTurn ? prev?.turn_ended_at : new Date(turnEndedMs).toISOString();
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
   report = { ...report, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId };
@@ -186,12 +188,14 @@ async function saveStatusAnswer(
   });
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
-  // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread).
-  await applyThreadLines(taskId, threadFields, taskLike ? report : null, undefined, sessionId);
+  // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
+  // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
+  const { askScopeOf } = await import('../org/ask-threads.js');
+  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at));
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).
-  if (taskLike) await (await import('../org/thread-report-ask.js')).askNowOnThread(taskId);
+  if (holdsAsk) await (await import('../org/thread-report-ask.js')).askNowOnThread(taskId);
   // The turn's reply may have answered a question of his whose thread still reads working (a turn
   // he did not start among them): judged after the lines, never awaited (org/thread-answered-check.ts).
   // `storedAt`: a summary written after this answer was stored is newer than the check, even one that waited in line.

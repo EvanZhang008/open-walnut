@@ -46,7 +46,8 @@ const WRITERS: Record<string, string> = {
 }
 // openNodeThreadChecks: openNodeThread's refusals alone, nothing written.
 // ThreadChangedError: the refusal of a merge decided on an earlier read (mergeThread's `when`), nothing written.
-const READERS = ['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError']
+// askThreadsPlaced: the task's ask placed on a copy of its own file (ask_threads, ask-threads.ts), nothing written.
+const READERS = ['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {

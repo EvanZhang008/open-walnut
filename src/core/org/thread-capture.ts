@@ -21,6 +21,7 @@ import {
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
+import { askThreadsOn, holdsAskThreadsOnly, isAskThread } from './ask-threads.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { eachQuestionOn, isQuestionThread } from './thread-question.js';
@@ -114,6 +115,8 @@ export interface ThreadHintState {
 
 export interface ThreadCapture {
   hint: ThreadHintState;
+  /** Filed with no threads hint to the session (a task that keeps no Threads of its own: ask-threads.ts). */
+  silent?: true;
   /** Store the message. Call after the text is safely queued. `told`: the threads hint went out
    *  with it, so the closes it named are told. Never throws. */
   commit(opts: { told: boolean }): Promise<void>;
@@ -124,6 +127,37 @@ export interface ThreadCapture {
  * (exactly as the store will), and hand back what to tell the node plus the write. Null when the
  * task is not an Org node or the message holds none of the user's words.
  */
+/**
+ * His reply to a task that keeps no Threads of its own (ask_threads, ask-threads.ts): filed only on a
+ * thread opened for its question, the one his Follow up names or the one his card answer quotes
+ * (card-answer-thread.ts); every other word of his stays unfiled. Silent: the session reads his words
+ * as any chat message, with no threads hint. Null when no ask thread takes it.
+ */
+async function askThreadCapture(taskId: string, input: CaptureInput, words: NonNullable<ReturnType<typeof userWordsOf>>): Promise<ThreadCapture | null> {
+  const { isFollower } = await import('../server-role.js');
+  if (isFollower()) return null;
+  const store = await import('./threads-store.js');
+  const open = (await store.readThreads(taskId)).threads.filter((t) => isAskThread(t) && !t.closed && !t.movedTo);
+  const target = input.threadId ? open.find((t) => t.id === input.threadId) : words.via === 'chat' ? cardAnswerThread(open, words.text) : null;
+  if (!target) return null;
+  const at = new Date(input.now ?? Date.now()).toISOString();
+  const messageId = newThreadMessageId();
+  const draft: FileMessageInput = {
+    text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via, threadId: target.id,
+    key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
+    newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
+  };
+  return {
+    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [] },
+    silent: true,
+    async commit() {
+      await store.fileThreadMessage(taskId, draft).catch((err) => log.session.warn('org threads: reply on an ask thread not filed', { taskId, threadId: target.id, error: err instanceof Error ? err.message : String(err) }));
+    },
+  };
+}
+
+type CaptureInput = Parameters<typeof prepareThreadCapture>[0];
+
 export async function prepareThreadCapture(input: {
   task: (Pick<Task, 'id' | 'org_role'> & { threads_on?: boolean }) | null | undefined;
   message: string;
@@ -143,10 +177,12 @@ export async function prepareThreadCapture(input: {
   // "别回 thread" turns this task's Threads off, "开回 thread" back on: only his own chat words,
   // only a task that is no Org node (Main's and a lead's Threads are the org's).
   const keeps = keepsThreads(task);
-  const words = keeps || task.threads_on === false ? userWordsOf(input.message, { inChat: input.inChat }) : null;
+  // ask_threads: a task with no Threads of its own holds the threads opened for its questions (ask-threads.ts).
+  const holder = !keeps && !task.org_role && holdsAskThreadsOnly(task, await askThreadsOn());
+  const words = keeps || holder || task.threads_on === false ? userWordsOf(input.message, { inChat: input.inChat }) : null;
   if (!words) return null;
   const turn = !task.org_role && words.via === 'chat' && !input.threadId ? threadsSwitchIn(words.text) : null;
-  if (!keeps && turn !== 'on') return null;
+  if (!keeps && turn !== 'on') return holder ? askThreadCapture(task.id, input, words) : null;
   // Every replica keeps no Threads: the leader files his message when it gets it.
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
