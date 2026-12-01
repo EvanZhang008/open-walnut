@@ -84,6 +84,8 @@ export interface SessionData<W = unknown> {
   cronMetadataLoading?: boolean
   cronMetadataOrigin?: CronMetadataOrigin
   startTime: string | null  // /proc/<pid>/stat start_time snapshot (Linux)
+  /** The start-time read still in flight for a session just spawned (see CoreSessionData.startTimeRead). */
+  startTimeRead?: Promise<string | null> | null
   cwd: string
   args: string[]
   orphanPollTimer: ReturnType<typeof setInterval> | null

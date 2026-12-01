@@ -91,6 +91,10 @@ export interface CoreSessionData {
   exitedAt: number | null
   parented: boolean
   startTime: string | null
+  /** A session just spawned: the start-time read still in flight (the async `ps` where libproc cannot
+   *  answer), while `startTime` is null. The reap's group signals wait for it, so a CLI that fails fast
+   *  never has its group signalled on an unproven identity. Cleared once `startTime` is filled. */
+  startTimeRead?: Promise<string | null> | null
   cwd: string
   args: string[]
   orphanPollTimer: ReturnType<typeof setInterval> | null
@@ -978,7 +982,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // Kill any residual process group members (MCP servers outliving claude).
     // Re-verify identity before every signal: SIGKILL waits 2s, and by then the sid may have been replaced and the pid recycled.
     const groupPid = session.pid ?? 0
-    const groupStartTime = session.startTime
+    const groupStartRead = session.startTimeRead
+    let groupStartTime = session.startTime
     const groupBootId = session.bootId
     // Identity is read async (a `ps` on macOS held the server's loop for seconds under load, 2026-12-01):
     // the sync checks run at once, the start time after, and the signal follows the proof.
@@ -986,15 +991,22 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       if (unownedReap || groupExited || session.budgetGracefulStop) return false
       if (!Number.isSafeInteger(groupPid) || groupPid <= 1) return false
       if (sessions.get(sid) !== session) return false
+      // A session reaped inside its start-time window: the identity it will have is what that read answers.
+      if (!groupStartTime && groupStartRead) {
+        groupStartTime = await groupStartRead.catch(() => null) ?? session.startTime
+        if (sessions.get(sid) !== session) return false
+      }
       const currentBoot = deps.bootId
       if (currentBoot) {
         // Supervised mode: both the boot and the start identity must be proven; if either is missing, send no signal.
         if (!groupBootId || groupBootId !== currentBoot) return false
         if (!groupStartTime) return false
-        return (await readStartTimeAsync(groupPid)) === groupStartTime
+        const current = await readStartTimeAsync(groupPid)
+        return sessions.get(sid) === session && current === groupStartTime
       }
       if (groupStartTime) {
         const current = await readStartTimeAsync(groupPid)
+        if (sessions.get(sid) !== session) return false
         if (current && current !== groupStartTime) return false
       }
       return true

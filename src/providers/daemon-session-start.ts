@@ -118,6 +118,22 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   logMsg: DaemonLog
 }
 
+/**
+ * A new session's start time, once its async read has landed: filled in (and committed to the owner
+ * record) only on the record that is still this one, still running, and still this pid. A record that
+ * was replaced or has ended meanwhile keeps its own identity and never re-commits an owner for a dead CLI.
+ */
+export function landStartTime<W extends object>(
+  sessions: Map<string, SessionData<W>>, sid: string, session: SessionData<W>, pid: number, startTime: string | null,
+  commit: (pid: number, startTime: string) => void,
+): boolean {
+  session.startTimeRead = null
+  if (!startTime || sessions.get(sid) !== session || session.state !== 'running' || session.pid !== pid || session.startTime) return false
+  session.startTime = startTime
+  commit(pid, startTime)
+  return true
+}
+
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
   const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
@@ -644,6 +660,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       exitedAt: null,
       parented: true,
       startTime: null,
+      startTimeRead: startTimeRead,
       bootId: daemonBootId(),
       cwd,
       args,
@@ -686,11 +703,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     cronMetadata.state(sid, cronProcess(sessionData), false, !resume)
     // Its start time lands before the write-ahead below, so the registry and the owner record
     // carry the identity as they did. A record that was replaced or ended meanwhile keeps its own.
-    const startTime = await startTimeRead
-    if (startTime && sessions.get(sid) === sessionData && sessionData.pid === pid && !sessionData.startTime) {
-      sessionData.startTime = startTime
-      ownerClaim?.commit(pid, startTime)
-    }
+    landStartTime(sessions, sid, sessionData, pid, await startTimeRead, (p, t) => ownerClaim?.commit(p, t))
     // Write-ahead: flush registry before returning ok to caller so a crash-after-
     // spawn doesn't orphan the CLI without daemon knowledge. Awaited: the write
     // runs off the thread, the answer waits for it.

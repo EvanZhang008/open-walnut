@@ -138,6 +138,61 @@ describe('L1.1 daemon-reaper: idempotent cleanup + broadcast', () => {
     expect(ctx.spies.killProcessGroupFn).toHaveBeenNthCalledWith(2, 1006, 'SIGKILL')
   })
 
+  // A CLI that fails fast while its start time is still being read (the async ps where libproc cannot answer).
+  describe('reaped inside the start-time window', () => {
+    function pendingRead() {
+      let settle: (v: string | null) => void = () => {}
+      const read = new Promise<string | null>((resolve) => { settle = resolve })
+      return { read, settle }
+    }
+
+    it('signals nothing until the pending read lands, then signals on the proven identity, SIGKILL included', async () => {
+      const core = createDaemonCore(ctx.deps)
+      const { read, settle } = pendingRead()
+      const session = makeTestSession({ pid: 1010, startTime: null, startTimeRead: read })
+      ctx.sessions.set('sid-w1', session)
+      ctx.spies.readStartTimeFn.mockImplementation(() => 'Mon Dec  1 01:04:04 2026')
+
+      core.reapSession('sid-w1', 1, 'fast-fail')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ctx.spies.killProcessGroupFn).not.toHaveBeenCalled()
+
+      settle('Mon Dec  1 01:04:04 2026')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ctx.spies.killProcessGroupFn).toHaveBeenNthCalledWith(1, 1010, 'SIGTERM')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(ctx.spies.killProcessGroupFn).toHaveBeenNthCalledWith(2, 1010, 'SIGKILL')
+    })
+
+    it('a pid that now has another start time (a reused group) is never signalled, and neither is the SIGKILL', async () => {
+      const core = createDaemonCore(ctx.deps)
+      const { read, settle } = pendingRead()
+      const session = makeTestSession({ pid: 1011, startTime: null, startTimeRead: read })
+      ctx.sessions.set('sid-w2', session)
+      // The read answered the CLI's own start time; the pid is read again later and belongs to another process.
+      ctx.spies.readStartTimeFn.mockImplementation(() => 'Mon Dec  1 02:00:00 2026')
+
+      core.reapSession('sid-w2', 1, 'fast-fail')
+      settle('Mon Dec  1 01:04:04 2026')
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(ctx.spies.killProcessGroupFn).not.toHaveBeenCalled()
+    })
+
+    it('a record replaced while its start time was pending is left alone', async () => {
+      const core = createDaemonCore(ctx.deps)
+      const { read, settle } = pendingRead()
+      const session = makeTestSession({ pid: 1012, startTime: null, startTimeRead: read })
+      ctx.sessions.set('sid-w3', session)
+      ctx.spies.readStartTimeFn.mockImplementation(() => 'Mon Dec  1 01:04:04 2026')
+
+      core.reapSession('sid-w3', 1, 'fast-fail')
+      ctx.sessions.set('sid-w3', makeTestSession({ pid: 1013 }))
+      settle('Mon Dec  1 01:04:04 2026')
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(ctx.spies.killProcessGroupFn).not.toHaveBeenCalled()
+    })
+  })
+
   // R8 — session stays in Map after reap (for follow-up cmdStatus queries)
   it('session record remains in sessions Map after reap', () => {
     const core = createDaemonCore(ctx.deps)

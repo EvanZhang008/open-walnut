@@ -524,13 +524,18 @@ export function createCodeServer(use: CodeServerUse = {}) {
     if (!rec) return false
     // A dead pid's record is dropped now: kept, it would name whoever gets that pid next.
     if (!pidAlive(rec.pid)) { removeRecordIf(rec.token); return false }
-    let lastAlive = rec.startedAt
-    try {
-      lastAlive = Math.max(lastAlive, fs.statSync(heartbeatFile()).mtimeMs)
-    } catch { /* no heartbeat yet — judge from start time */ }
-    if (now - lastAlive < VSCODE_IDLE_KILL_MS) return false
+    const idle = (): boolean => {
+      let lastAlive = rec!.startedAt
+      try {
+        lastAlive = Math.max(lastAlive, fs.statSync(heartbeatFile()).mtimeMs)
+      } catch { /* no heartbeat yet — judge from start time */ }
+      return now - lastAlive >= VSCODE_IDLE_KILL_MS
+    }
+    if (!idle()) return false
     const id = await procIdentity(rec.pid)
     if (!id) return false  // ps could not answer: ask again next scan, never guess
+    // The identity read took a while: a browser that connected meanwhile touched the heartbeat.
+    if (!idle()) return false
     const ours = isRecordedInstance(rec, id)
     if (ours) killInstance(rec.pid)
     // Not ours: the record outlived its server, drop it so the next scan stops asking.

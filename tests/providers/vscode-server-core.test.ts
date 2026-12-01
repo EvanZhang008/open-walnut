@@ -219,6 +219,33 @@ describe('idle reaping', () => {
   })
 })
 
+describe('idle reaping reads the heartbeat again after the identity read', () => {
+  it('a browser that connected while ps was answering keeps the editor', async () => {
+    await plantFakeCodeServer('4.98.2')
+    const base = await loadCore()
+    const { execFile } = await import('node:child_process')
+    const hb = path.join(tempHome, '.open-walnut', 'code-server', 'data', 'heartbeat')
+    let future = 0
+    // The editor's own owner, whose ps answers only after a client touched the heartbeat file.
+    const core = base.createCodeServer({
+      execFile: ((file: string, args: string[], options: object, callback: (...a: unknown[]) => void) => (
+        execFile(file, args, options, (...answer: unknown[]) => {
+          fss.mkdirSync(path.dirname(hb), { recursive: true })
+          fss.writeFileSync(hb, '')
+          fss.utimesSync(hb, new Date(future - 1000), new Date(future - 1000))
+          callback(...answer)
+        })
+      )) as never,
+    })
+    const res = await core.ensureCodeServer()
+    future = Date.now() + base.VSCODE_IDLE_KILL_MS + 60_000
+    expect(await core.reapIdleCodeServer(future)).toBe(false)
+    // Still serving: nothing was signalled, and its record is kept.
+    expect(await httpGet(res.port!, '/healthz')).toBe(200)
+    expect(fss.existsSync(path.join(tempHome, '.open-walnut', 'code-server', 'instance.json'))).toBe(true)
+  })
+})
+
 describe('stopCodeServer', () => {
   it('kills the instance and clears the record', async () => {
     await plantFakeCodeServer('4.98.2')

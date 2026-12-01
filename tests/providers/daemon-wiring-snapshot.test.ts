@@ -448,7 +448,9 @@ describe('one CLI per session id (cli-owner-v1)', () => {
     expect(claim).toBeLessThan(body.indexOf('appendSpawnJournal('))
     // Committed at the spawn (no start time yet), and again with the start time once it is read off the loop.
     expect(body.indexOf('commit(pid, null)')).toBeGreaterThan(body.indexOf('const sessionData'))
-    expect(body.indexOf('commit(pid, startTime)')).toBeGreaterThan(body.indexOf('commit(pid, null)'))
+    // The late commit goes through landStartTime (daemon-session-start-time-landing.test.ts holds its guards).
+    expect(body.indexOf('landStartTime(')).toBeGreaterThan(body.indexOf('commit(pid, null)'))
+    expect(body).toMatch(/landStartTime\([^\n]*ownerClaim\?\.commit\(p, t\)/)
     expect(body).toMatch(/if \(!ownerCommitted( && ownerClaim\) await ownerClaim\.release\(\)|\) await ownerClaim\?\.release\(\))/)
     // The replaced process is waited out before the new one starts.
     expect(body.indexOf('waitForStoppedProcess(stoppedPid)')).toBeLessThan(Math.max(body.indexOf('mkfifo'), body.indexOf('prepareSpawnFiles(')))
