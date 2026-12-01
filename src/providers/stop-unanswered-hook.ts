@@ -131,44 +131,58 @@ export const TMP_PATHS_SCRIPT =
   + '[ -n "$p" ] && q="$q,\\"tmp_paths\\":\\"${p%|}\\""; ;; esac; fi; '
 
 /**
+ * The card tags of the turn's final text, by the server's own rule (src/lib/card-tag.ts cardSpans),
+ * for both awk programs below. `spans(n)` reads the lines `a[1..n]` (still JSON-escaped: a line ends
+ * at the two characters backslash and n, a quote is backslash and quote) and sets, per line: `pf`
+ * the code fence still open before it, `fm` its fence mark when it is a fence line ("x" after it
+ * when it names a language), `ins` whether it stands outside any fence, and `ts` the first line of
+ * the card tag it belongs to (0: none). A tag starts at a line outside a fence that `opens` one and
+ * ends at the first line where its quotes are even and it ends with ">", within 60 lines, before a
+ * fence or another tag; a start that never closes is a tag of its start line alone. POSIX awk, no
+ * single quote inside (it rides a single-quoted shell word); \140 is a backtick.
+ */
+const CARD_SPANS_AWK = String.raw`function opens(l,   v, p) { if (l ~ /^ ? ? ?<walnut-card([^A-Za-z0-9_-].*)?>( |\\[rt])*$/ || l ~ /^ ? ? ?<walnut-card( |\\[rt])*$/) return 1
+if (l !~ /^ ? ? ?<walnut-card( |\\t)+[a-z_]+=\\"/) return 0
+v = l; gsub(/\\"([^\\]|\\[^"])*\\"/, "", v); p = index(v, "\\\""); if (p) v = substr(v, 1, p - 1); return !index(v, ">") }
+function spans(n,   i, j, l, m, r, b, fo, q, e, tq) { fo = ""
+for (i = 1; i <= n; i++) { l = a[i]; pf[i] = fo; ins[i] = 0; ts[i] = 0; fm[i] = ""
+if (match(l, /^ ? ? ?(\140\140\140+|~~~+)/)) { m = substr(l, RSTART, RLENGTH); sub(/^ +/, "", m); r = substr(l, RLENGTH + 1); b = (r ~ /^( |\\[rt])*$/)
+if (fo == "") fo = m; else if (substr(m, 1, 1) == substr(fo, 1, 1) && length(m) >= length(fo) && b) fo = ""
+fm[i] = m (b ? "" : "x") } else ins[i] = (fo == "") }
+for (i = 1; i <= n; i++) { if (!ins[i] || !opens(a[i])) continue; q = 0; e = 0
+for (j = i; j <= n && j < i + 60; j++) { if (j > i && (!ins[j] || opens(a[j]))) break
+tq = a[j]; q += gsub(/\\"/, "", tq); if (q % 2 == 0 && a[j] ~ />( |\\[rt])*$/) { e = j; break } }
+if (!e) e = i; for (j = i; j <= e; j++) ts[j] = i; i = e } }`
+
+/**
  * The shape of the turn's final text (`last_assistant_message`), for its thread card lines
  * (src/lib/card-tag.ts, src/core/org/reply-card-stop.ts): its last 16 lines, each as "x" (words), ""
- * (blank), its fence mark (a code fence, "x" after it when it names a language), or the line itself
- * when it holds a card tag; and the fence still open before them, as a first line, so a tag inside a
- * code block reads as code. A tag that runs over lines (card-tag.ts cardSpans: from a line that opens
- * one, outside a fence, to the first line where its quotes are even and it ends with ">", within 60
- * lines) is kept whole, every line of it, and the 16 lines reach back to its start, so it is never
- * cut in half. Never his words: only what the server needs to tell whether the reply ends with its
- * card lines (a start that never closes is kept alone). The text is still JSON-escaped, so a line ends
- * at the two characters backslash and n, a quote is backslash and quote, and what is printed is a
- * valid JSON string again (a kept line is whole). A line over 1,500 bytes is words (so is every line
- * of a tag that holds one), and a shape over 4,000 is not sent (then nothing is checked).
+ * (blank), its fence mark, or the line itself when it is part of a card tag (CARD_SPANS_AWK: every
+ * line of a tag over lines, and the 16 lines reach back to its start, so it is never cut in half) or
+ * holds the tag's name; and the fence still open before them, as a first line, so a tag inside a code
+ * block reads as code. Never his words: only what the server needs to tell whether the reply ends
+ * with its card lines. What is printed is a valid JSON string again (a kept line is whole). A line of
+ * words over 1,500 bytes is "x"; a card tag in the shape that holds such a line sends no shape at
+ * all, nor does a shape over 4,000 (then nothing is checked at the Stop: the turn's end reads the
+ * whole reply; a tag turned into words would read as a missing line).
  *
  * Nor is one that would make the request too large: open_items is a GET, so the shape and the
  * lists in `$q` (WQ here) ride the request line, where a character outside A-Z a-z 0-9 _ . ~ - is
  * three bytes and one of another script nine, and a server refuses a request whose line and headers
  * pass 16 KB (431, which names no field). `enc` is an upper bound of what a text weighs there (a
  * backslash counts one more: an escape is at most that long once read); the two together stay
- * under 9,000. No single quote inside: it rides a single-quoted shell word; \140 is a backtick.
+ * under 9,000.
  */
 const LAST_LINES_AWK = String.raw`function enc(s,   t, g) { t = s; g = gsub(/[^A-Za-z0-9_.~-]/, "", t); t = s; return length(s) + 2 * g + gsub(/\\/, "", t) }
-function opens(l,   v, p) { if (l ~ /^ ? ? ?<walnut-card([^A-Za-z0-9_-].*)?>( |\\[rt])*$/ || l ~ /^ ? ? ?<walnut-card( |\\[rt])*$/) return 1
-if (l !~ /^ ? ? ?<walnut-card( |\\t)+[a-z_]+=\\"/) return 0
-v = l; gsub(/\\"([^\\]|\\[^"])*\\"/, "", v); p = index(v, "\\\""); if (p) v = substr(v, 1, p - 1); return !index(v, ">") }
-{ n = split($0, a, /\\n/); fo = ""; out = ""
-for (i = 1; i <= n; i++) { l = a[i]; pf[i] = fo; ins[i] = 0; ts[i] = 0; k = "x"
-if (match(l, /^ ? ? ?(\140\140\140+|~~~+)/)) { m = substr(l, RSTART, RLENGTH); sub(/^ +/, "", m); r = substr(l, RLENGTH + 1); b = (r ~ /^( |\\[rt])*$/)
-if (fo == "") fo = m; else if (substr(m, 1, 1) == substr(fo, 1, 1) && length(m) >= length(fo) && b) fo = ""
-k = m (b ? "" : "x") } else { ins[i] = (fo == ""); if (l ~ /^( |\\[rt])*$/) k = ""; else if (index(l, "<walnut-card") && length(l) <= 1500) k = l }
-sh[i] = k }
-for (i = 1; i <= n; i++) { if (!ins[i] || !opens(a[i])) continue; q = 0; e = 0; w = 1
-for (j = i; j <= n && j < i + 60; j++) { if (j > i && (!ins[j] || opens(a[j]))) break
-tq = a[j]; q += gsub(/\\"/, "", tq); if (length(a[j]) > 1500) w = 0; if (q % 2 == 0 && a[j] ~ />( |\\[rt])*$/) { e = j; break } }
-if (e > i) { for (j = i; j <= e; j++) { sh[j] = (w ? a[j] : "x"); ts[j] = i }; i = e } }
+${CARD_SPANS_AWK}
+{ n = split($0, a, /\\n/); spans(n); out = ""; big = 0
 from = n - 15; if (from < 1) from = 1; if (ts[from] && ts[from] < from) from = ts[from]
+for (i = 1; i <= n; i++) { l = a[i]; k = "x"
+if (fm[i] != "") k = fm[i]; else if (ts[i]) { k = l; if (length(l) > 1500 && i >= from) big = 1 } else if (l ~ /^( |\\[rt])*$/) k = ""; else if (index(l, "<walnut-card") && length(l) <= 1500) k = l
+sh[i] = k }
 for (i = from; i <= n; i++) out = out (i > from ? "\\n" : "") sh[i]
 if (pf[from] != "") out = pf[from] "\\n" out
-if (length(out) <= 4000 && enc(out) + enc(ENVIRON["WQ"]) <= 9000) print out }`
+if (!big && length(out) <= 4000 && enc(out) + enc(ENVIRON["WQ"]) <= 9000) print out }`
 
 /**
  * Sets `$c` to `,"last_lines":"<shape>"`, or to nothing when the hook input holds no final text (an
@@ -185,14 +199,15 @@ export const LAST_LINES_SCRIPT =
  * Counts the turn's final text (`last_assistant_message`) for the reply-language rewrite
  * (core/sessions/reply-language-stop.ts): its Chinese characters (a UTF-8 sequence of U+4E00 to
  * U+9FFF, raw or as a JSON \u escape) and its words of two or more Latin letters, outside code
- * fences, inline code and Walnut's own tag lines (card lines, which no chat shows), as "<han>:<latin>".
+ * fences, inline code and Walnut's own tag lines (every line of a card tag, by CARD_SPANS_AWK: no chat
+ * shows them; a start that never closes skips its start line only), as "<han>:<latin>".
  * A path, a link or a file name (a word with a slash or colon in it, a name.ext) is no word. Only the two numbers leave the host, never the text.
  * No single quote inside: it rides a single-quoted shell word; \140 is a backtick.
  */
-const REPLY_LANG_AWK = String.raw`{ n = split($0, a, /\\n/); f = 0; h = 0; w = 0
+const REPLY_LANG_AWK = String.raw`${CARD_SPANS_AWK}
+{ n = split($0, a, /\\n/); spans(n); h = 0; w = 0
 for (i = 1; i <= n; i++) { l = a[i]
-if (l ~ /^ ? ? ?(\140\140\140|~~~)/) { f = !f; continue }
-if (f) continue
+if (!ins[i] || ts[i]) continue
 gsub(/\140[^\140]*\140/, " ", l)
 if (index(l, "<walnut-")) continue
 gsub(/<[A-Za-z\/][^>]*>/, " ", l); gsub(/\\"[^"]*\\"/, " ", l); gsub(/\342\200\234[^\342]*\342\200\235/, " ", l); gsub(/\343\200\214[^\343]*\343\200\215/, " ", l)

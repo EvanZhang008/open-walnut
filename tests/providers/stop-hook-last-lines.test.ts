@@ -116,11 +116,19 @@ describe('the Stop hook sends the shape of the reply\'s last lines', () => {
     expect(readCardTags(tail).cards).toEqual([{ thread: FENCE, state: 'answered' }])
   })
 
-  it('a shape that would be large is not sent at all, and a very long line is only a line of words', () => {
+  it('a shape that would be large is not sent at all, and a very long line of words is only a line of words', () => {
     const big = (id: string) => `<walnut-card thread="${id}" state="working" summary="${'seed '.repeat(240)}"/>`
     expect(stop(['Done.', big(FENCE), big(SEEDS), big('th-2c3d4e5f6071'), big('th-3d4e5f607182')].join('\n'))!.last_lines).toBeUndefined()
+    expect(stop(`${'Seeds are sown. '.repeat(100)}\n${cardTagLine(FENCE)}`)!.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
+  })
+
+  // A tag turned into words would read as no line at all, and a missing one could be sent back.
+  it('a card tag that holds a line over 1,500 bytes sends no shape at all, on one line or over lines', () => {
     const huge = `<walnut-card thread="${FENCE}" state="working" summary="${'seed '.repeat(400)}"/>`
-    expect(stop(`Done.\n${huge}`)!.last_lines).toBe('x\nx')
+    const args = stop(`Done.\n${huge}`)!
+    expect(args.hook).toBe('stop')
+    expect(args.last_lines).toBeUndefined()
+    expect(stop(`Done.\n<walnut-card thread="${FENCE}" state="working" summary="Seeds.\n${'seed '.repeat(400)}"/>`)!.last_lines).toBeUndefined()
   })
 
   // 2026-12-01: a decision's summary held a draft over several lines; the shape kept only the tag's
@@ -153,11 +161,6 @@ describe('the Stop hook sends the shape of the reply\'s last lines', () => {
     const fenced = stop(`Like this:\n\`\`\`\n<walnut-card thread="${FENCE}"\nstate="answered"/>\n\`\`\``)!.last_lines!
     expect(fenced).toBe(`x\n\`\`\`\n<walnut-card thread="${FENCE}"\nx\n\`\`\``)
     expect(readCardTags(fenced).tagged).toBe(false)
-  })
-
-  it('a tag over lines with a very long line is only lines of words', () => {
-    const tag = `<walnut-card thread="${FENCE}" state="working" summary="Seeds.\n${'seed '.repeat(400)}"/>`
-    expect(stop(`Done.\n${tag}`)!.last_lines).toBe('x\nx\nx')
   })
 
   it('no final text in the hook input (an older CLI): nothing is sent, so nothing is checked', () => {

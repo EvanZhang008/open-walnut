@@ -396,15 +396,26 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
  */
 describe('6. every reader of card lines goes through the one span rule: a tag may run over lines', () => {
   const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => f !== 'src/lib/card-tag.ts')
-  /** A code line that looks for the card tag by a pattern of its own: a regex, an awk match, a string test. */
-  const OWN_PATTERN = /(?:~\s*\/|\.test\(|\.replace\(|\.match\(|\.exec\(|\.includes\(|\.startsWith\(|\bindex\(|new RegExp\(|=\s*\/|\(\s*\/)[^\n]*<walnut-card/
+  /**
+   * A code line that looks for the card tag by a pattern of its own: a regex, an awk match, a string
+   * test, naming the tag or any Walnut tag by its prefix alone ("<walnut-": a card tag is one of them).
+   */
+  const OWN_PATTERN = /(?:~\s*\/|\.test\(|\.replace\(|\.match\(|\.exec\(|\.includes\(|\.startsWith\(|\bindex\(|new RegExp\(|=\s*\/|\(\s*\/)[^\n]*<walnut-(?:card|["'`])/
   /** Each file with one, and why it still reads a tag over lines whole. */
   const PATTERNS: Record<string, { how: string; proof: string }> = {
     'src/lib/walnut-control-text.ts': { how: 'asks only whether the text names the tag; its lines go to cardLinesOf', proof: 'cardLinesOf(lines)' },
     'src/core/peers/envelope-kit.ts': { how: 'a notice\'s quote, inlined (the kit references nothing outside): a tag ends at the first ">" ending a line outside its values', proof: '|\\n)*>' },
-    'src/providers/stop-unanswered-hook.ts': { how: 'the Stop hook\'s shape of the last lines (awk on the session\'s host): keeps a tag over lines whole, reaching back to its start', proof: 'function opens(l,' },
+    'src/providers/stop-unanswered-hook.ts': { how: 'the Stop hook\'s two awk programs on the session\'s host share one span scan (CARD_SPANS_AWK): the shape keeps a tag over lines whole, reaching back to its start, and the reply-language count skips every line of one', proof: '{ n = split($0, a, /\\\\n/); spans(n); h = 0; w = 0' },
   }
   const found = files.filter((f) => codeLines(f).some(([, l]) => OWN_PATTERN.test(l)))
+  const hook = read('src/providers/stop-unanswered-hook.ts')
+
+  it('the prefix alone counts as a card pattern, and both awk programs scan tags by the one span rule', () => {
+    expect(codeLines('src/providers/stop-unanswered-hook.ts').some(([, l]) => OWN_PATTERN.test(l) && l.includes('index(l, "<walnut-")') && !l.includes('<walnut-card'))).toBe(true)
+    expect(hook.match(/\$\{CARD_SPANS_AWK\}/g)).toHaveLength(2)
+    expect(hook.match(/function opens\(/g)).toHaveLength(1)
+    expect(hook.match(/function spans\(/g)).toHaveLength(1)
+  })
 
   it('every file with a card pattern of its own is known, and still handles a tag over lines', () => {
     expect(found.sort()).toEqual(Object.keys(PATTERNS).sort())

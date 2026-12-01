@@ -108,7 +108,11 @@ export interface CardTag {
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
-export interface CardUnread { thread: string; needs: boolean; error: string }
+export interface CardUnread {
+  thread: string; needs: boolean; error: string;
+  /** A start with no end: read off a shape that may have cut the tag (the Stop hook's), it is no fault of the line. */
+  unclosed?: true;
+}
 
 export interface CardRead {
   /** The text without its card lines. */
@@ -129,6 +133,12 @@ export interface CardRead {
   unnamed: string[];
   /** The reply held a card line, read or not. */
   tagged: boolean;
+  /**
+   * The errors (each also in `errors`) of starts with no end within CARD_SPAN_MAX lines: the whole
+   * reply holds a tag that never closes, while a shape of it (the Stop hook's last lines: an older
+   * hook, the 16-line window, a line over its byte limit) may only have cut one. Absent when none.
+   */
+  unclosed?: string[];
 }
 
 /** The line as a session writes it. */
@@ -304,14 +314,16 @@ export function readCardTags(text: string | undefined): CardRead {
   const unnamed: string[] = [];
   const read: CardTag[] = [];
   const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
-  const notRead = (raw: string, error: string) => {
+  const unclosed: string[] = [];
+  const notRead = (raw: string, error: string, open = false) => {
     errors.push(error);
+    if (open) unclosed.push(error);
     const u = unreadOf(raw, error);
-    if (u) unread.push(u);
+    if (u) unread.push(open ? { ...u, unclosed: true } : u);
   };
   for (const n of tail) {
     const s = spans[n];
-    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start])); continue; }
+    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); continue; }
     const raw = tagOf(s);
     const r = parseCardLine(raw);
     if ('card' in r) { read.push(r.card); continue; }
@@ -337,7 +349,7 @@ export function readCardTags(text: string | undefined): CardRead {
   const named = new Set(read.map((c) => c.thread));
   spans.forEach((s, n) => {
     if (inTail.has(n)) return;
-    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start])); return; }
+    if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); return; }
     const r = parseCardLine(tagOf(s));
     if ('card' in r && !named.has(r.card.thread)) {
       named.add(r.card.thread);
@@ -345,7 +357,7 @@ export function readCardTags(text: string | undefined): CardRead {
     }
   });
   const card = owner.map((n) => n >= 0);
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

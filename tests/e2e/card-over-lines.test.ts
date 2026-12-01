@@ -9,8 +9,10 @@
  * reads. Here, with only the CLI faked (tests/helpers/reply-card-flow.ts):
  *   - a reply that is only a decision tag over several lines puts the decision on his card, the
  *     card's summary holds the draft's lines, and the reply he reads holds no part of the tag;
- *   - at the Stop hook, such a tag that never closes is sent back with its reason, and a readable one
- *     passes and is written right then.
+ *   - at the Stop hook a readable one passes and is written right then; a start with no end in the
+ *     hook's shape is never sent back, since the shape may have cut a right tag (an older hook keeps
+ *     only its first line); the turn's end, which reads the whole reply, writes the card or tells a
+ *     tag that truly never closes.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -20,6 +22,10 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-over-li
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { applyReplyCards } from '../../src/core/org/reply-card.js'
+import { linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
+import { getTask } from '../../src/core/task-manager.js'
+import type { Task } from '../../src/core/types.js'
 import { CARD_SPAN_MAX } from '../../src/lib/card-tag.js'
 import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -66,23 +72,54 @@ describe('a card tag over several lines', () => {
     for (const l of DRAFT.slice(1)) expect(shown).not.toContain(l)
   }, 60_000)
 
-  it('at the Stop hook a decision over lines that never closes is sent back with its reason; a readable one passes and is written', async () => {
+  // Review 2026-12-01: a session started before the deploy keeps the older hook, whose shape keeps a
+  // tag's first line only and the rest as words; the server read that as a start with no end.
+  it('at the Stop hook a start with no end in the shape is never sent back nor noted; the whole reply at the turn end writes the card', async () => {
     await say('And ask the mill about the spelt flour, as a decision for me.')
     const rows = await cliTakes()
     const flour = filedUnder(rows[0])
-    const start = `<walnut-card thread="${flour}" state="needs" ask="Order spelt from the mill?" summary="The mill has spelt."`
-    // The shape the hook sends: a line of words, then the tag's lines (its last one without "/>").
-    const held = await stopHook(`x\n\n${start}\noptions="Order; Wait" kind="spending" why="it costs more than the usual flour"`)
-    expect(held.decision).toBe('block')
-    expect(held.reason).toContain(`the card line that starts "${start.slice(0, 40)}" has no closing "/>" within ${CARD_SPAN_MAX} lines`)
-    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === flour)?.state).not.toBe('needs')
-
-    const good = `${start}\n  options="Order; Wait"\n  kind="spending" why="it costs more than the usual flour"/>`
-    const passed = await stopHook(`x\n\n${good}`)
-    expect(JSON.stringify(passed)).not.toContain('card line')
-    expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?' })
+    const start = `<walnut-card thread="${flour}" state="needs" ask="Order spelt from the mill?" summary="The mill has spelt.`
+    const good = `${start}\nIt costs more than the usual flour."\n  options="Order; Wait"\n  kind="spending" why="it costs more than the usual flour"/>`
+    // The older hook's shape of that reply: the tag's first line, the rest as words.
+    const held = await stopHook(`x\n\n${start}\nx\nx\nx`)
+    expect(held.decision).toBeUndefined()
+    expect(JSON.stringify(held)).not.toContain('card line')
+    expect(linesThatAsked(flow.taskId).has(flour)).toBe(false)
+    expect(of((await readThreads(flow.taskId)).threads, flour)?.state).not.toBe('needs')
+    // The turn's end reads the whole reply.
     const endedAt = await turnEnds(rows, `The mill has it.\n\n${good}`)
     await questionAfter(endedAt)
-    expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?' })
+    expect(of((await readThreads(flow.taskId)).threads, flour)).toMatchObject({ state: 'needs', ask: 'Order spelt from the mill?', reply: 'The mill has spelt.\nIt costs more than the usual flour.' })
+  }, 60_000)
+
+  it('at the Stop hook a readable decision over lines passes and is written right then', async () => {
+    await say('And the oat delivery, as a decision for me too.')
+    const rows = await cliTakes()
+    const oats = filedUnder(rows[0])
+    const good = `<walnut-card thread="${oats}" state="needs" ask="Take the oat delivery on Friday?"\n  summary="The farm can come on Friday."\n  options="Friday; Next week" kind="spending" why="it is a bigger order than usual"/>`
+    expect(JSON.stringify(await stopHook(`x\n\n${good}`))).not.toContain('card line')
+    expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })
+    const endedAt = await turnEnds(rows, `The farm can come.\n\n${good}`)
+    await questionAfter(endedAt)
+    expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })
+  }, 60_000)
+
+  it('a tag that truly never closes is hidden from him and told at the turn end', async () => {
+    await say('And the barley, as a decision for me.')
+    const rows = await cliTakes()
+    const barley = filedUnder(rows[0])
+    const start = `<walnut-card thread="${barley}" state="needs" ask="Order barley?" summary="Two sacks are left.`
+    const reply = `Barley is low.\n${start}\nOne is opened.`
+    // The shape is not sent back for it...
+    expect(JSON.stringify(await stopHook(`x\n${start}\nx`))).not.toContain('card line')
+    const endedAt = await turnEnds(rows, reply)
+    await questionAfter(endedAt)
+    // ...the turn's end tells it, and he never reads the tag.
+    const told = await applyReplyCards({ task: (await getTask(flow.taskId)) as Task, sessionId: SID, reply })
+    expect(told.refused.map((r) => r.reason)).toContain(`the card line that starts "${start.slice(0, 40)}" has no closing "/>" within ${CARD_SPAN_MAX} lines: write the whole tag, ending in "/>", with &quot; for a quote inside a value`)
+    expect(of((await readThreads(flow.taskId)).threads, barley)?.state).not.toBe('needs')
+    const shown = (await shownReplies()).join('\n')
+    expect(shown).toContain('Barley is low.')
+    expect(shown).not.toContain('Order barley?')
   }, 60_000)
 })

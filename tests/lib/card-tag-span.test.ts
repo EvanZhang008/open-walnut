@@ -109,8 +109,14 @@ describe('a start that never closes is hidden and sent back, never text', () => 
     const read = readCardTags(`${WORDS}\n${start}\nstock this week.`)
     expect(read.cards).toEqual([])
     expect(read.errors).toEqual([unclosed(start)])
-    expect(read.unread).toEqual([{ thread: BREAD, needs: true, error: unclosed(start) }])
+    // Typed as a start with no end, so a reader of a shape that may have cut a tag (the Stop check) can leave it to the whole reply.
+    expect(read.unread).toEqual([{ thread: BREAD, needs: true, error: unclosed(start), unclosed: true }])
+    expect(read.unclosed).toEqual([unclosed(start)])
     expect(read.tagged).toBe(true)
+    // A line refused for another reason is no start with no end.
+    const other = readCardTags(`${WORDS}\n<walnut-card thread="${BREAD}" state="finished"/>`)
+    expect(other.unclosed).toBeUndefined()
+    expect(other.unread[0].unclosed).toBeUndefined()
     expect(read.text).toBe(`${WORDS}\nstock this week.`)
   })
 
@@ -118,7 +124,7 @@ describe('a start that never closes is hidden and sent back, never text', () => 
     const start = `<walnut-card thread="${BREAD}" state="answered" summary="the "rye" is "in"/>`
     const read = readCardTags(`${WORDS}\n${start}`)
     expect(read.errors).toEqual([unclosed(start)])
-    expect(read.unread).toEqual([{ thread: BREAD, needs: false, error: unclosed(start) }])
+    expect(read.unread).toEqual([{ thread: BREAD, needs: false, error: unclosed(start), unclosed: true }])
     expect(read.text).toBe(WORDS)
   })
 

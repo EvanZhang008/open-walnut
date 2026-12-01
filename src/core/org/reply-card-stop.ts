@@ -176,8 +176,14 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const read = readCardTags(tail);
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);
-  noteUnreadDecisions(taskId, file, read.unread);
-  const things: Array<{ key: string; kind: CardStopKind; line: string; thread?: string }> = read.errors.map((e) => ({ key: `unread:${e}`, kind: 'unread', line: CARD_STOP_LINES.unread(e) }));
+  // The shape is lossy by nature (an older hook keeps only a tag's first line, the 16-line window,
+  // a line over its byte limit): a start with no end in it may be a whole tag in the reply. Never
+  // sent back nor noted from here; the turn's end reads the whole reply and tells one that is truly
+  // unclosed (reply-card.ts applyReplyCards). 2026-12-01: an older hook's shape of a right tag over
+  // lines was sent back as unclosed.
+  const cut = new Set(read.unclosed ?? []);
+  noteUnreadDecisions(taskId, file, read.unread.filter((u) => !u.unclosed));
+  const things: Array<{ key: string; kind: CardStopKind; line: string; thread?: string }> = read.errors.filter((e) => !cut.has(e)).map((e) => ({ key: `unread:${e}`, kind: 'unread', line: CARD_STOP_LINES.unread(e) }));
   for (const value of new Set(read.unnamed)) things.push({ key: `unnamed:${value}`, kind: 'unnamed', line: CARD_STOP_LINES.unnamed(value) });
   const good: CardTag[] = [];
   const asked: string[] = [];

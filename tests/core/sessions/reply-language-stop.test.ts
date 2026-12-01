@@ -65,9 +65,18 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted('The PR and CR and API are ready for QA review.')).toBe('0:7')
   })
 
-  it('a reply in a code block only has no words to judge', () => {
-    expect(counted('```\nnpm run build && npm test -- --watch false\n```')).toBe('0:0')
+  // 2026-12-01: a tag over lines with an English draft in its summary counted the draft as the reply's words.
+  it('every line of a card tag over lines is no words; words outside it still count, and an unclosed start skips only its own line', () => {
+    const tag = '<walnut-card thread="th-0a1b2c3d" state="needs" ask="Send the note?" summary="Booked for Monday.\nSuggested note:\nHello neighbour,\nThe loaves are ready at nine.\nThe bakery" options="Send; Not yet"\n  kind="outward" why="it goes to a neighbour"/>'
+    expect(counted(tag)).toBe('0:0')
+    expect(counted(`${ZH}\n\n${tag}`)).toBe('15:0')
+    expect(counted(`ok then\n${tag}\nsee you`)).toBe('0:4')
+    expect(counted('<walnut-card thread="th-0a1b2c3d" state="answered" summary="Rye is\nbaked today')).toBe('0:2')
   })
+
+  it('a reply in a code block only has no words to judge', () => {
+  expect(counted('```\nnpm run build && npm test -- --watch false\n```')).toBe('0:0')
+})
 
   it('Chinese the CLI wrote as JSON escapes counts too', () => {
     const raw = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: `${ZH} ok` }).replace(/[\u4e00-\u9fff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16)}`)
