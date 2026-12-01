@@ -673,6 +673,95 @@ const isSourceTreeDist = (b: string): boolean => {
   try { return fs.statSync(path.join(p, 'package.json')).isFile() && fs.statSync(path.join(p, 'src')).isDirectory() } catch { return false }
 }
 
+/** What a build-output pass in one directory needs from its caller (pruneTaskDirs, pruneWorkspaceBuilds). */
+interface BuildPruneCtx {
+  git: GitRunner
+  /** Keep a build folder changed at or after this time (ms). */
+  idleBefore?: number
+  /** A directory a process may work in: only build output idle LIVE_MIN_IDLE_MS that nothing has open goes. */
+  live: boolean
+  inUse: boolean
+  openPaths?: () => Promise<string[] | null>
+  dryRun?: boolean
+  /** Asked again before each removal: false stops the pass (a session started meanwhile). */
+  unused: () => boolean
+  /** Dry runs: folders a repo removal would have taken already. */
+  skipUnder?: string[]
+}
+
+/**
+ * The rebuildable build output under `dir` (node_modules, Xcode's rebuildable folders, ignored
+ * dist and test reports): never a tracked file, a folder holding a repo, or one written lately.
+ * `deferred`: something was left for a later pass, so the caller does not stamp it done.
+ */
+async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise<{ removed: string[]; deferred: boolean }> {
+  const live = ctx.live
+  const removed: string[] = []
+  const builds: string[] = []
+  const derived = new Set<string>()
+  // Each build folder's repo is read from its own ancestors, so a tree too big or too deep
+  // for the repo walk (a copied source tree, a test data home) still has its build output
+  // judged (2026-11-08: every large directory on the Mac had `sawAll` false and kept all of it).
+  const budget: { dirs: number; partial?: boolean } = { dirs: MAX_DIRS }
+  await findBuildDirs(dir, 0, builds, budget, derived)
+  // A round that left something for later is not a finished one: the marker is not stamped.
+  // A directory in use is never stamped done: its next round looks again.
+  let deferred = budget.dirs < 0 || budget.partial === true || (live && ctx.inUse)
+  const idleBefore = live ? Math.min(ctx.idleBefore ?? Date.now(), Date.now() - LIVE_MIN_IDLE_MS) : ctx.idleBefore
+  // Read anew right before each removal: a process may start in another copy while the checks run.
+  const realDir = real(dir)
+  const openNear = async (b: string): Promise<boolean> => {
+    if (!live) return false
+    const open = (await ctx.openPaths!().catch(() => null))?.map(real) ?? null
+    if (open === null) return true
+    const project = real(derived.has(b) ? path.dirname(path.dirname(b)) : path.dirname(b))
+    // Inside the project, or a folder above it inside the task directory: a server working
+    // from there reads the build lazily and holds no file of it open between requests.
+    return open.some((o) => within(o, project) || (within(project, o) && within(o, realDir)))
+  }
+  // The folder holding a build folder (a clone, a copied tree, a derived data folder) counts too:
+  // tests writing their reports beside node_modules mean someone works there.
+  // `fresh` also reads the time of everything inside the folder (the walk below): a build
+  // something wrote into lately is someone's.
+  const fresh = (b: string, newest = 0) => idleBefore !== undefined
+    && Math.max(newest, newestMtime(b), newestMtime(path.dirname(b))) >= idleBefore
+  for (const b of builds) {
+    if (!fs.existsSync(b) || !ctx.unused()) continue
+    if (fresh(b)) { deferred = true; continue }
+    const holder = repoHolding(b, dir)
+    // Could not tell: try again next round.
+    if (holder === 'unsure') { deferred = true; continue }
+    if (holder) {
+      const rel = path.relative(holder, b)
+      try { if ((await ctx.git(holder, ['ls-files', '-z', '--', rel])).length > 0) continue } catch { deferred = true; continue }
+      if (IGNORED_BUILD_DIRS.has(path.basename(b))) {
+        // check-ignore exits 1 for "not ignored" (kept for good) and 128 on an error (asked again).
+        try { await ctx.git(holder, ['check-ignore', '-q', '--', rel]) } catch (err) { if ((err as { code?: unknown }).code !== 1) deferred = true; continue }
+      }
+    } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !isSourceTreeDist(b)) continue
+    if (ctx.dryRun && (ctx.skipUnder ?? []).some((r) => within(b, r))) continue
+    const scan = await scanBuild(b)
+    if (scan.repo) continue
+    if (!scan.complete) { deferred = true; continue }
+    // The checks above awaited git and a walk: a session that started meanwhile, or a write into the folder, wins.
+    if (!ctx.unused()) { deferred = true; break }
+    if (fresh(b, scan.newest)) { deferred = true; continue }
+    // Last, so the open files are read right before the removal.
+    if (await openNear(b)) { deferred = true; continue }
+    try {
+      if (!ctx.dryRun) {
+        // Put the parent's time back: a removal is not a use, and a sibling build folder judged next must not read new.
+        let parent: fs.Stats | null = null
+        try { parent = fs.statSync(path.dirname(b)) } catch { /* gone */ }
+        await fsp.rm(b, { recursive: true, force: true })
+        if (parent) try { fs.utimesSync(path.dirname(b), parent.atime, parent.mtime) } catch { /* left new: the next round waits */ }
+      }
+      removed.push(path.relative(dir, b))
+    } catch { deferred = true }
+  }
+  return { removed, deferred }
+}
+
 /**
  * Prune the named task directories. Never the directory itself, never a repo
  * the removal rule keeps, never a repo another repo under the root borrows
@@ -732,68 +821,12 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
         for (const owner of worktreeOwners) await git(path.dirname(owner), ['--git-dir', owner, 'worktree', 'prune']).catch(() => {})
       } catch { /* left for the whole-directory removal */ }
     }
-    const builds: string[] = []
-    const derived = new Set<string>()
-    // Each build folder's repo is read from its own ancestors, so a tree too big or too deep
-    // for the repo walk (a copied source tree, a test data home) still has its build output
-    // judged (2026-11-08: every large directory on the Mac had `sawAll` false and kept all of it).
-    const budget: { dirs: number; partial?: boolean } = { dirs: MAX_DIRS }
-    await findBuildDirs(dir, 0, builds, budget, derived)
-    // A round that left something for later is not a finished one: the marker is not stamped.
-    // A directory in use is never stamped done: its next round looks again.
-    let deferred = budget.dirs < 0 || budget.partial === true || (live && inUse)
-    const idleBefore = live ? Math.min(opts.idleBefore ?? Date.now(), Date.now() - LIVE_MIN_IDLE_MS) : opts.idleBefore
-    // Read anew right before each removal: a process may start in another copy while the checks run.
-    const realDir = real(dir)
-    const openNear = async (b: string): Promise<boolean> => {
-      if (!live) return false
-      const open = (await opts.openPaths!().catch(() => null))?.map(real) ?? null
-      if (open === null) return true
-      const project = real(derived.has(b) ? path.dirname(path.dirname(b)) : path.dirname(b))
-      // Inside the project, or a folder above it inside the task directory: a server working
-      // from there reads the build lazily and holds no file of it open between requests.
-      return open.some((o) => within(o, project) || (within(project, o) && within(o, realDir)))
-    }
-    // The folder holding a build folder (a clone, a copied tree, a derived data folder) counts too:
-    // tests writing their reports beside node_modules mean someone works there.
-    // `fresh` also reads the time of everything inside the folder (the walk below): a build
-    // something wrote into lately is someone's.
-    const fresh = (b: string, newest = 0) => idleBefore !== undefined
-      && Math.max(newest, newestMtime(b), newestMtime(path.dirname(b))) >= idleBefore
-    for (const b of builds) {
-      if (!fs.existsSync(b) || !unused()) continue
-      if (fresh(b)) { deferred = true; continue }
-      const holder = repoHolding(b, dir)
-      // Could not tell: try again next round.
-      if (holder === 'unsure') { deferred = true; continue }
-      if (holder) {
-        const rel = path.relative(holder, b)
-        try { if ((await git(holder, ['ls-files', '-z', '--', rel])).length > 0) continue } catch { deferred = true; continue }
-        if (IGNORED_BUILD_DIRS.has(path.basename(b))) {
-          // check-ignore exits 1 for "not ignored" (kept for good) and 128 on an error (asked again).
-          try { await git(holder, ['check-ignore', '-q', '--', rel]) } catch (err) { if ((err as { code?: unknown }).code !== 1) deferred = true; continue }
-        }
-      } else if (!BUILD_DIRS.has(path.basename(b)) && !derived.has(b) && !isSourceTreeDist(b)) continue
-      if (opts.dryRun && done.repos.some((r) => within(b, path.join(dir, r)))) continue
-      const scan = await scanBuild(b)
-      if (scan.repo) continue
-      if (!scan.complete) { deferred = true; continue }
-      // The checks above awaited git and a walk: a session that started meanwhile, or a write into the folder, wins.
-      if (!unused()) { deferred = true; break }
-      if (fresh(b, scan.newest)) { deferred = true; continue }
-      // Last, so the open files are read right before the removal.
-      if (await openNear(b)) { deferred = true; continue }
-      try {
-        if (!opts.dryRun) {
-          // Put the parent's time back: a removal is not a use, and a sibling build folder judged next must not read new.
-          let parent: fs.Stats | null = null
-          try { parent = fs.statSync(path.dirname(b)) } catch { /* gone */ }
-          await fsp.rm(b, { recursive: true, force: true })
-          if (parent) try { fs.utimesSync(path.dirname(b), parent.atime, parent.mtime) } catch { /* left new: the next round waits */ }
-        }
-        done.builds.push(path.relative(dir, b))
-      } catch { deferred = true }
-    }
+    const pass = await pruneBuildsUnder(dir, {
+      git, idleBefore: opts.idleBefore, live, inUse, openPaths: opts.openPaths, dryRun: opts.dryRun, unused,
+      skipUnder: done.repos.map((r) => path.join(dir, r)),
+    })
+    done.builds.push(...pass.removed)
+    const deferred = pass.deferred
     if (!opts.dryRun) try {
       const m = readMarker(dir)
       const at = (opts.now ?? new Date()).toISOString()
@@ -815,4 +848,58 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
  */
 export function pruneTaskBuilds(root: string, items: unknown[], opts: Omit<PruneOptions, 'buildsOnly'> = {}): Promise<PruneResult> {
   return pruneTaskDirs(root, items, { ...opts, buildsOnly: true })
+}
+
+export interface WorkspaceBuildPrune {
+  pruned: Array<{ root: string; builds: string[]; complete: boolean }>
+  refused: Array<{ root: string; reason: string }>
+}
+
+/**
+ * The build output alone of kept task workspaces (workspace-prune-builds-v1): git worktrees under
+ * this host's worktrees folder (kept for their commits or changes, or of an open task). Their
+ * source, branch and every tracked file stay; by the same rules as a task directory's,
+ * untracked node_modules, .build, .next, .turbo and Xcode's rebuildable folders go, and dist,
+ * test-results and playwright-report when git ignores them. A worktree a process or this
+ * daemon works in is skipped whole, and each removal is checked against the open files again. A root outside the folder, the folder itself, or
+ * a folder that is not a worktree (no `.git` file) is refused. 2026-12-01: four kept workspaces of
+ * finished tasks held about 8 GB of node_modules and derived data on the Mac.
+ */
+export async function pruneWorkspaceBuilds(worktreesRoot: string, roots: unknown[], opts: {
+  idleBefore: number
+  /** Every path a process has open (cwd, open or mapped file); null = could not tell, so nothing goes. */
+  openPaths: () => Promise<string[] | null>
+  /** Work this daemon knows of in a folder (a session, a command it runs) that lsof may not show yet. */
+  busy?: (root: string) => boolean
+  git?: GitRunner
+  dryRun?: boolean
+}): Promise<WorkspaceBuildPrune> {
+  const res: WorkspaceBuildPrune = { pruned: [], refused: [] }
+  const base = real(worktreesRoot)
+  // One read of the open files per pass (a whole-system lsof), fresh enough for a minute; a
+  // worktree anything works in is skipped before its build folders are walked.
+  let open: { at: number; paths: Promise<string[] | null> } | null = null
+  const openPaths = (): Promise<string[] | null> => {
+    if (!open || Date.now() - open.at > 60_000) open = { at: Date.now(), paths: opts.openPaths().then((p) => p?.map(real) ?? null, () => null) }
+    return open.paths
+  }
+  if (base.split(path.sep).filter(Boolean).length < 2) return res
+  for (const raw of roots.slice(0, 100)) {
+    if (typeof raw !== 'string' || !path.isAbsolute(raw)) { res.refused.push({ root: String(raw), reason: 'not an absolute path' }); continue }
+    const root = real(raw)
+    const rel = path.relative(base, root)
+    if (!within(root, base) || root === base || rel.split(path.sep).length < 2) { res.refused.push({ root: raw, reason: `not inside the worktrees folder ${base}` }); continue }
+    let dotGit: fs.Stats
+    try { dotGit = fs.lstatSync(path.join(root, '.git')) } catch { res.refused.push({ root: raw, reason: 'gone or not a worktree' }); continue }
+    if (!dotGit.isFile()) { res.refused.push({ root: raw, reason: 'not a git worktree' }); continue }
+    const busy = (): boolean => opts.busy?.(root) === true || opts.busy?.(raw) === true
+    const before = await openPaths()
+    if (busy() || before === null || before.some((o) => within(o, root))) { res.pruned.push({ root: raw, builds: [], complete: false }); continue }
+    const pass = await pruneBuildsUnder(root, {
+      git: opts.git ?? defaultGitRunner, idleBefore: opts.idleBefore, live: true, inUse: false,
+      openPaths, dryRun: opts.dryRun, unused: () => !busy(),
+    })
+    res.pruned.push({ root: raw, builds: pass.removed, complete: !pass.deferred })
+  }
+  return res
 }

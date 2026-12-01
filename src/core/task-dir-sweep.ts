@@ -284,7 +284,8 @@ export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<Swee
   if (cur && (cur.lowDisk || !lowDisk)) return cur.rows
   // Transfer packs ride the same rounds: their own prune ran only when a new transfer started.
   // So do the data home's ad-hoc copies, compressed (data-copy-compact.ts).
-  const round = () => Promise.all([sweepTaskDirsOnce(lowDisk ? { lowDisk } : undefined), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly()]).then(([rows]) => rows)
+  // And kept workspaces' build output (workspaces/build-prune.ts): task directories are not the only place it piles up.
+  const round = () => Promise.all([sweepTaskDirsOnce(lowDisk ? { lowDisk } : undefined), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(lowDisk)]).then(([rows]) => rows)
   const rows: Promise<SweepRow[]> = (cur ? cur.rows.catch(() => []).then(round) : round())
     .finally(() => { if (sweepInFlight?.rows === rows) sweepInFlight = null })
   sweepInFlight = { rows, lowDisk }
@@ -296,6 +297,17 @@ async function pruneTransfersQuietly(): Promise<void> {
     const { pruneLocalTransfers } = await import('./transfer/workspace.js')
     const removed = await pruneLocalTransfers()
     if (removed) log.session.info('task-dir sweep: removed old transfer packs', { removed })
+  } catch { /* next round */ }
+}
+
+/** Kept workspaces' rebuildable build output, on every host (workspaces/build-prune.ts). */
+async function pruneKeptWorkspaceBuildsQuietly(lowDisk: boolean): Promise<void> {
+  try {
+    const { IS_EPHEMERAL } = await import('../constants.js')
+    if (IS_EPHEMERAL) return
+    const { pruneKeptWorkspaceBuilds } = await import('./workspaces/build-prune.js')
+    const low = lowDisk || await localDiskLow()
+    await pruneKeptWorkspaceBuilds({ idleDays: taskDirBuildIdleDays(process.env, false), localIdleDays: taskDirBuildIdleDays(process.env, low) })
   } catch { /* next round */ }
 }
 

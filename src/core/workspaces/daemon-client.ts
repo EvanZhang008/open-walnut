@@ -24,6 +24,7 @@ export const WORKSPACE_SCRIPTS_CAPABILITY = 'workspace-scripts-v1'
 const SCRIPT_COMMANDS = new Set(['workspace.scriptsFile', 'workspace.runScript'])
 /** A kept workspace's re-check: `recheck: true` on workspace.status / .remove (merge-recheck.ts). */
 export const WORKSPACE_RECHECK_CAPABILITY = 'workspace-recheck-v1'
+export const WORKSPACE_PRUNE_BUILDS_CAPABILITY = 'workspace-prune-builds-v1'
 const DIAL_MS = 20_000
 const CONFIGURE_MS = 30_000
 
@@ -109,6 +110,10 @@ export async function workspaceRpc(host: string, cmd: string, params: Record<str
   // An older daemon ignores `recheck` and would answer by ancestry alone: never send it there.
   if (params.recheck === true && !needCapability(conn, WORKSPACE_RECHECK_CAPABILITY)) {
     throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can check again whether a kept workspace was merged.`, 409, 'daemon-upgrade')
+  }
+  // An older daemon has no such command: say so before sending it.
+  if (cmd === 'workspace.pruneBuilds' && !needCapability(conn, WORKSPACE_PRUNE_BUILDS_CAPABILITY)) {
+    throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can clear a kept workspace's build output.`, 409, 'daemon-upgrade')
   }
   const provider = typeof params.provider === 'string' ? params.provider : undefined
   // detect needs the allowlist whenever plugins exist; other commands only for a plugin provider.

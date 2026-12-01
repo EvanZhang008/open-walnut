@@ -143,7 +143,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunTranspilerCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { archiveTranscripts, bunTranspilerCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -1872,6 +1872,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'taskdir.remove': return cmdTaskDirRemove(ws, id as number, cmd)
     case 'taskdir.prune': return cmdTaskDirPrune(ws, id as number, cmd)
     case 'taskdir.pruneBuilds': return cmdTaskDirPrune(ws, id as number, cmd, true)
+    case 'workspace.pruneBuilds': return cmdWorkspacePruneBuilds(ws, id as number, cmd)
     case 'taskdir.sizes': return cmdTaskDirSizes(ws, id as number, cmd)
     case 'transcript.archive': return cmdTranscriptArchive(ws, id as number, cmd)
     case 'taskdir.pruneCaches': return cmdTaskDirPruneCaches(ws, id as number, cmd)
@@ -5827,6 +5828,31 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
     sendOk(ws, id, result)
   } catch (err) {
     sendError(ws, id, 'taskdir.prune failed: ' + (err as Error).message)
+  }
+}
+
+/**
+ * `workspace.pruneBuilds {roots, idleBefore}` (workspace-prune-builds-v1): the build output of
+ * task workspaces under this host's worktrees folder (task-dir-core.ts pruneWorkspaceBuilds). A
+ * worktree a session, a host command or any open file is in is skipped whole. A new command, so
+ * an older daemon refuses it and the server leaves its workspaces as they are.
+ */
+async function cmdWorkspacePruneBuilds(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  const roots = Array.isArray(cmd.roots) ? cmd.roots : []
+  const idleBefore = typeof cmd.idleBefore === 'number' && Number.isFinite(cmd.idleBefore) ? cmd.idleBefore : Date.now()
+  try {
+    const base = hostServices.worktreesRoot()
+    const within = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : root + '/')
+    const busy = (root: string) => hostWorkNow().some((w) => typeof w.cwd === 'string' && !!w.cwd && (within(w.cwd, root) || within(root, w.cwd)))
+    const result = await pruneWorkspaceBuilds(base, roots, {
+      idleBefore, busy, git: taskDirGit, openPaths: () => readOpenPaths(base, childUse),
+    })
+    const pruned = result.pruned.filter((p) => p.builds.length > 0)
+    if (pruned.length > 0) logMsg('info', 'workspace builds pruned', { pruned })
+    if (result.refused.length > 0) logMsg('warn', 'workspace build prune refused roots', { refused: result.refused })
+    sendOk(ws, id, { pruned: result.pruned, refused: result.refused })
+  } catch (err) {
+    sendError(ws, id, 'workspace.pruneBuilds failed: ' + (err as Error).message)
   }
 }
 

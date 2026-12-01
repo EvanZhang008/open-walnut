@@ -225,5 +225,7 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
   return {
     answers, daemonPorts, DAEMON_MACHINE_ID, netSupervisor, hubForwards, hubLinksChanged,
     SECRETS_ROOT, secretStore, secretsSessionEnv, WORKSPACE_STATE_DIR,
+    /** The git worktrees folder workspaces are made in (workspace.pruneBuilds checks roots against it). */
+    worktreesRoot: () => workspaceCore.worktreesRoot(),
   }
 }

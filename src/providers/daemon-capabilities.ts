@@ -625,6 +625,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // pruneTaskBuilds). A new command, never a flag on taskdir.prune: an older
   // daemon refuses it instead of reading it as a full prune of an open task.
   'task-dir-prune-builds-v1',
+  // 'workspace-prune-builds-v1' — `workspace.pruneBuilds {roots, idleBefore}`: the build output
+  // alone of kept task workspaces (git worktrees under this host's worktrees folder that a cleanup
+  // kept for their commits or changes), by the task directory's rules and always behind the
+  // open-file check; a root outside that folder or not a worktree is refused (task-dir-core.ts
+  // pruneWorkspaceBuilds). Optional: without it a kept workspace keeps its node_modules.
+  'workspace-prune-builds-v1',
   // 'task-dir-sizes-v1' — `taskdir.sizes {taskIds}`: read only, the bytes each task
   // directory takes and its largest top-level folders, walked within a file and a
   // time budget (`partial` when cut short; task-dir-sizes.ts). The server asks it

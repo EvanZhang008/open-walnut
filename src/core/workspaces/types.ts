@@ -89,6 +89,8 @@ export interface TaskWorkspace {
   kept_reason?: string
   /** When a cleanup kept it (an older Walnut ignores it). */
   kept_at?: string
+  /** When its build output was last cleared while kept (build-prune.ts); a later `kept_at` asks again. */
+  builds_pruned_at?: string
   /**
    * Kept only for commits not merged or pushed yet: Walnut fetches and checks again every
    * few hours (merge-recheck.ts) and removes it once they are merged, by content too, until
