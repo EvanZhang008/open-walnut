@@ -68,6 +68,39 @@ describe('a host row on this server\'s own machine', () => {
     }
   })
 
+  it('a daemon that says it is another process is another machine, even when its hello names this machine\'s id', async () => {
+    // A container that shares this HOME, a disk image that carried ~/.local/state: the same id, another daemon.
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps({ ownMachineId: async () => 'mid-a' }))
+    const h = hostOn('mid-a')
+    Object.assign(h, { daemonInstanceId: 'inst-2', reachesThisComputer: async () => false })
+    await m.connected(h)
+    expect(m.view('machine-a').phase).toBe('running')
+    expect(h.specs.length).toBe(1)
+    m.stop()
+  })
+
+  it('the daemon\'s own word that it is this computer\'s daemon decides first; not known (or no process named), the id does', async () => {
+    b.settings = TURNED_ON
+    for (const [said, reaches, instance, here] of [
+      [null, true, 'inst-1', true], ['mid-b', true, 'inst-1', true], ['mid-a', null, 'inst-1', true], ['mid-a', false, null, true], ['mid-b', null, 'inst-1', false],
+    ] as const) {
+      const m = createHostServerManager(b.deps({ ownMachineId: async () => 'mid-a' }))
+      const h = hostOn(said)
+      Object.assign(h, { daemonInstanceId: instance, reachesThisComputer: async () => reaches })
+      await m.connected(h)
+      const what = JSON.stringify({ said, reaches, instance })
+      if (here) expect(m.view('machine-a'), what).toMatchObject({ phase: 'not-eligible', gate: { reason: 'this-computer' } })
+      else expect(m.view('machine-a').phase, what).toBe('running')
+      m.stop()
+    }
+  })
+
+  it('a switch never carries the old id seed (local/machine-id is this machine\'s, never copied by a standby)', async () => {
+    const { homePathClass } = await import('../../src/core/home-manifest/index.js')
+    expect(homePathClass('local/machine-id')).toBe('machine')
+  })
+
   it('another machine\'s row, and a hello that names no machine, are set up as before', async () => {
     b.settings = TURNED_ON
     for (const machine of ['mid-b', null]) {

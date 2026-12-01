@@ -182,10 +182,13 @@ tries again by itself, later and later, and goes to Walnut Health.
   again every 6 hours. A host row whose link reaches this computer's own daemon process (the hello's
   instance id, `sameDaemonHosts`) is this computer and gets none by default; while this computer's own
   daemon is not linked yet, that is not known, so the host reads `checking`, nothing is installed, and it is
-  looked at again soon. A row whose daemon's hello names this server's own machine id gets none whatever its
-  switch says (a leader switch carries such a row: after a switch back, the row the other leader kept for this
-  machine as its host), and its switch turned off takes down only a follower of this Walnut there, never this
-  machine's own one service.
+  looked at again soon. A row that is this computer gets none whatever its switch says (a leader switch carries
+  such a row: after a switch back, the row the other leader kept for this machine as its host), and its switch
+  turned off takes down only a follower of this Walnut there, never this machine's own one service. This computer
+  is the daemon's own word first (`__local__`, or the same daemon process); only when that cannot be told (this
+  computer's own daemon not linked yet, a daemon that names no process) does the hello's machine id decide. A daemon
+  that says it is another process is another machine even when it names this machine's id (a container sharing this
+  HOME, a disk image that carried `~/.local/state`): logged once (`manager.ts onThisMachine`).
 - **Nothing happens on a host that is not connected**: its follower starts on the connect the host gets
   anyway (a follower on by default dials nothing; `hostRunsServer` counts only the person's switch and the
   tunnel). The upload is the resumable one on connections of its own, with no deadline, and hosts on by

@@ -563,14 +563,34 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   let ownMachine: Promise<string | null> | null = null
-  /** The row's daemon runs on this server's own machine: its hello names this machine's id (an older daemon names none). */
-  async function onThisMachine(host: HostServerHost): Promise<boolean> {
+  /** The row's daemon's hello names this server's own machine id (an older daemon names none). */
+  async function namesThisMachine(host: HostServerHost): Promise<boolean> {
     const said = host.helloMachineId
     if (!said || !deps.ownMachineId) return false
     ownMachine ??= deps.ownMachineId().catch(() => null)
     const own = await ownMachine
     if (!own) ownMachine = null
     return said === own
+  }
+
+  const sameIdOtherDaemon = new Set<string>()
+  /**
+   * The row is this computer: its daemon is this server's own (`__local__`, or reachesThisComputer: the daemon's word,
+   * one process). Only when that cannot be told (this computer's own daemon not linked yet, a link or a daemon that names
+   * no process) does its hello's machine id decide. A daemon that says it is another process is another machine even
+   * when it names this machine's id: an id can come along in a shared HOME (a container that mounts it, a disk image
+   * that carries ~/.local/state) or seeded from a copied data dir (machine-id-core.ts); logged once, worth a look.
+   */
+  async function onThisMachine(host: HostServerHost): Promise<boolean> {
+    if (host.hostKey === '__local__') return true
+    const reaches = host.reachesThisComputer && host.daemonInstanceId ? await host.reachesThisComputer().catch(() => null) : null
+    if (reaches === true) return true
+    const sameId = await namesThisMachine(host)
+    if (reaches === false && sameId && !sameIdOtherDaemon.has(host.hostKey)) {
+      sameIdOtherDaemon.add(host.hostKey)
+      log.session.warn('host server: a host names this machine\'s id but its daemon is another process; it is read as another machine', { host: host.hostKey, machineId: host.helloMachineId, daemon: host.daemonInstanceId })
+    }
+    return reaches === false ? false : sameId
   }
 
   /**
