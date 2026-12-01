@@ -246,10 +246,12 @@ describe('a boot\'s replayed checks share the routine write', () => {
 describe('the writers of the routines store are enumerated', () => {
   const ROOT = path.resolve(__dirname, '../../..')
   const PERSIST_CALLS: Record<string, number> = {
-    // persistRoutineCheck's flush, a check that is no routine record, persistRecord on a stopped
-    // engine, and the fire paths; a quiet check, live or replayed, and a replay's history row or
-    // re-armed next run wait (persistRoutineCheck).
-    'src/core/cron/trigger-apply.ts': 8,
+    // persistRoutineCheck's flush, persistRecord on a stopped engine, and the fire paths; a quiet
+    // check, live or replayed, and a replay's history row or re-armed next run wait (persistRoutineCheck).
+    'src/core/cron/trigger-apply.ts': 7,
+    // A batch of trigger checks with one that writes at once (an error, a notice, a disable): one
+    // write for the batch, the quiet ones in it carried too.
+    'src/core/cron/trigger-check-batch.ts': 1,
     // Adds, edits (one, or many at once in updateMany: one write for all), removals, runs, boot
     // catch-up, recomputes that changed a next run.
     'src/core/cron/ops.ts': 17,

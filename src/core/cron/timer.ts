@@ -97,6 +97,7 @@ function errorBackoffMs(consecutiveErrors: number): number {
  */
 export async function locked<T>(state: CronServiceState, fn: () => Promise<T>): Promise<T> {
   const prev = state.op;
+  state.lockSeq = (state.lockSeq ?? 0) + 1;
   let resolve!: () => void;
   state.op = new Promise<void>((r) => { resolve = r; });
   await prev.catch(() => {});

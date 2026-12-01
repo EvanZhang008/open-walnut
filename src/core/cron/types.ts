@@ -669,6 +669,8 @@ export type CronServiceState = {
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
   op: Promise<unknown>;
+  /** Counts locked() calls as they queue: a batch of trigger checks takes no check queued after another op (trigger-check-batch.ts). */
+  lockSeq?: number;
   warnedDisabled: boolean;
   /**
    * In-memory replay guard: jobId → earliest ms a subsequent run may start

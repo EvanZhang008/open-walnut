@@ -13,7 +13,8 @@
 
 import { MAX_CONSECUTIVE_CHECK_ERRORS, isHostDelivery, isMachineFaultKind } from '../../providers/trigger-check-core.js';
 import type { MachineFaultKind, TriggerCheckedEvent, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
-import type { CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
+import type { CronEvent, CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
+import { recordCheckBatched, type CheckRecord } from './trigger-check-batch.js';
 import { sendWithin } from '../../lib/send-deadline.js';
 import { diskStampOf, ensureLoaded, persist } from './store.js';
 import { isHostReplicaProgram } from '../server-role.js';
@@ -242,180 +243,184 @@ export function recordFireSeq(
  * contrast, goes through applyJobResult so the history line, the backoff and the
  * error count behave exactly like every other routine's failure.
  */
-export async function applyTriggerChecked(
+export function applyTriggerChecked(
   state: CronServiceState,
   event: TriggerCheckedEvent,
 ): Promise<TriggerCheckedApplied> {
-  return await locked(state, async () => {
-    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
-    const job = state.store?.jobs.find((j) => j.id === event.id);
-    if (!job || !job.check) return { found: false, disabled: false };
-    if (!job.state) job.state = {};
+  // The checks queued together share one locked section (trigger-check-batch.ts).
+  return recordCheckBatched(state, event, { record: recordTriggerCheck, routineWrite: persistRecord });
+}
 
-    const atMs = Number.isFinite(event.atMs) ? event.atMs : state.deps.nowMs();
-    const durationMs = Number.isFinite(event.durationMs) ? event.durationMs : 0;
-    const lastAt = job.state.lastCheck?.atMs;
-    if (typeof lastAt === 'number' && atMs <= lastAt) {
-      // A check its host ran while no server took it, reported after a later one: its row goes in the
-      // history in its place; the latest check stays (providers/trigger-unsent-checks.ts).
-      if (event.replay && atMs < lastAt) {
-        const limitS = timeLimitSeconds(job.check);
-        const error = checkErrorText(event.error, limitS);
-        const before = job.state.checkLog;
-        job.state.checkLog = insertAuditByTime(before, checkedAuditEntry({
-          atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS,
-          ...(isMachineFaultKind(event.fault) ? { fault: event.fault } : {}),
-        }), TRIGGER_CHECK_LOG_MAX);
-        if (job.state.checkLog !== before) await persistRecord(state);
-        return { found: true, disabled: false, ignored: true };
-      }
-      // A restart re-arms the clock even when its latest check was already recorded.
-      if (event.replay && atMs === lastAt && job.enabled && Number.isFinite(event.nextRunAtMs)
-        && event.nextRunAtMs > state.deps.nowMs() && event.nextRunAtMs !== job.state.nextRunAtMs) {
-        job.state.nextRunAtMs = event.nextRunAtMs;
-        await persistRecord(state);
-        emit(state, { jobId: job.id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs });
-      }
-      return { found: true, disabled: false, ignored: true };
-    }
-    // What a routine check must not change for its write to wait (persistRoutineCheck).
-    const before = { errors: job.state.consecutiveErrors ?? 0, lastError: job.state.lastError, faultSince: job.state.machineFaultSinceMs };
-    // A deadline kill is said as one, with the limit, whichever daemon version worded it.
-    const limitS = timeLimitSeconds(job.check);
-    const killedAtLimit = event.outcome === 'error' && isTimeLimitError(event.error);
-    const error = checkErrorText(event.error, limitS);
-    // The machine failed this check, not its script (a full disk, no server, a host's link down):
-    // the machine's own alarm has it, so it neither counts toward the stop nor tells anyone. The
-    // daemon kept the trigger's cursor and unseen items, so the next good check reports them.
-    const fault = event.outcome === 'error' && isMachineFaultKind(event.fault) ? event.fault : undefined;
-    // A run of them starts at its first; any other new outcome ends it (a replay changes nothing).
-    if (!event.replay) {
-      if (!fault) job.state.machineFaultSinceMs = undefined;
-      else if (typeof job.state.machineFaultSinceMs !== 'number') job.state.machineFaultSinceMs = atMs;
-    }
-    // Past the quiet window, told once per run of them (trigger-health.ts), and still not counted.
-    const faultSince = job.state.machineFaultSinceMs;
-    let tellMachineFault: TriggerCheckedApplied['tellMachineFault'];
-    if (fault && !event.replay && job.enabled && typeof faultSince === 'number' && atMs - faultSince >= MACHINE_FAULT_QUIET_MAX_MS
-      && job.state.machineFaultToldSinceMs !== faultSince) {
-      job.state.machineFaultToldSinceMs = faultSince;
-      tellMachineFault = { sinceMs: faultSince };
-    }
-    // An error that is no strike against the script: one replayed from before (it may be the outage
-    // itself), or the machine's.
-    const notCounted = event.outcome === 'error' && (event.replay === true || fault !== undefined);
+/** One check on the loaded store, in memory: the batch holds the lock, writes and sends the events. */
+function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent): CheckRecord {
+  const job = state.store?.jobs.find((j) => j.id === event.id);
+  if (!job || !job.check) return { result: { found: false, disabled: false }, write: 'none', events: [] };
+  if (!job.state) job.state = {};
 
-    if (event.outcome === 'error') {
-      if (notCounted) {
-        // Shown on the card; the error count and the run history are left as they were.
-        job.state.lastError = error;
-      } else {
-        applyJobResult(state, job, {
-          status: 'error',
-          error: error ?? 'check failed',
-          startedAt: atMs,
-          endedAt: atMs + durationMs,
-        });
-      }
-    } else {
-      job.state.consecutiveErrors = 0;
-      job.state.lastError = undefined;
-      // No updatedAtMs: a good check changes no definition. It once moved the definitions file
-      // (cron-jobs.json, 0.9 MB, git-synced) on every check of every trigger, about once a second
-      // on the Mac (2026-11-22), and nothing reads it (the routines copy and the revision leave it out).
+  const atMs = Number.isFinite(event.atMs) ? event.atMs : state.deps.nowMs();
+  const durationMs = Number.isFinite(event.durationMs) ? event.durationMs : 0;
+  const lastAt = job.state.lastCheck?.atMs;
+  if (typeof lastAt === 'number' && atMs <= lastAt) {
+    // A check its host ran while no server took it, reported after a later one: its row goes in the
+    // history in its place; the latest check stays (providers/trigger-unsent-checks.ts).
+    if (event.replay && atMs < lastAt) {
+      const limitS = timeLimitSeconds(job.check);
+      const error = checkErrorText(event.error, limitS);
+      const before = job.state.checkLog;
+      job.state.checkLog = insertAuditByTime(before, checkedAuditEntry({
+        atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS,
+        ...(isMachineFaultKind(event.fault) ? { fault: event.fault } : {}),
+      }), TRIGGER_CHECK_LOG_MAX);
+      return { result: { found: true, disabled: false, ignored: true }, write: job.state.checkLog !== before ? 'routine' : 'none', events: [] };
     }
-    const health = notCounted ? {} : checkHealth(job, event.outcome, atMs);
-
-    job.state.lastCheck = {
-      atMs,
-      outcome: event.outcome,
-      ...(event.reason ? { reason: event.reason } : {}),
-      ...(error ? { error } : {}),
-      durationMs,
-      ...(killedAtLimit ? { killedAtLimit: true } : {}),
-      limitSeconds: limitS,
-      ...(fault ? { fault } : {}),
-      // Nothing it watches is in flight (trigger-check-core.ts checkIdleOf); only a quiet run says so.
-      ...(event.outcome === 'quiet' && event.idle === true ? { idle: true as const } : {}),
-    };
-    // The audit line rides the write lastCheck already does, so recent activity
-    // costs no extra persist. Fires are appended in applyTriggerFired instead:
-    // the daemon reports a fire through that path, never through checked.
-    job.state.checkLog = appendAudit(
-      job.state.checkLog,
-      checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...(fault ? { fault } : {}) }),
-      TRIGGER_CHECK_LOG_MAX,
-    );
-    const warnings = event.outcome === 'quiet' ? auditWarnings(event.warnings) : undefined;
-    let warningsToTell: string[] | undefined;
-    if (job.enabled && warnings && atMs - (job.state.warningNoticeAtMs ?? 0) >= WARNING_NOTICE_EVERY_MS) {
-      job.state.warningNoticeAtMs = atMs;
-      warningsToTell = warnings;
-    }
-    // AFTER applyJobResult: its error backoff computes a server-side next run,
-    // which for a trigger is always a guess. The daemon's report wins.
-    // A check that was already running when the trigger was paused still
-    // reports; the daemon has disarmed it, so there is no next run to show.
-    job.state.nextRunAtMs = job.enabled && Number.isFinite(event.nextRunAtMs) ? event.nextRunAtMs : undefined;
-
-    // The first held check in a day tells the owning task; the rest only show on the card.
-    let budgetHeld: TriggerCheckedApplied['budgetHeld'];
-    if (job.enabled && event.outcome === 'quiet' && event.reason === 'rate-limited'
-      && atMs - (job.state.fireBudgetNoticeAtMs ?? 0) >= FIRE_BUDGET_NOTICE_EVERY_MS) {
-      job.state.fireBudgetNoticeAtMs = atMs;
-      budgetHeld = {
-        ...(typeof job.check.maxFiresPerDay === 'number' ? { maxFiresPerDay: job.check.maxFiresPerDay } : {}),
-        ...(job.schedule.kind === 'every' ? { everyMs: job.schedule.everyMs } : {}),
+    // A restart re-arms the clock even when its latest check was already recorded.
+    if (event.replay && atMs === lastAt && job.enabled && Number.isFinite(event.nextRunAtMs)
+      && event.nextRunAtMs > state.deps.nowMs() && event.nextRunAtMs !== job.state.nextRunAtMs) {
+      job.state.nextRunAtMs = event.nextRunAtMs;
+      return {
+        result: { found: true, disabled: false, ignored: true }, write: 'routine',
+        events: [{ jobId: job.id, action: 'updated', nextRunAtMs: job.state.nextRunAtMs }],
       };
     }
+    return { result: { found: true, disabled: false, ignored: true }, write: 'none', events: [] };
+  }
+  // What a routine check must not change for its write to wait (persistRoutineCheck).
+  const before = { errors: job.state.consecutiveErrors ?? 0, lastError: job.state.lastError, faultSince: job.state.machineFaultSinceMs };
+  // A deadline kill is said as one, with the limit, whichever daemon version worded it.
+  const limitS = timeLimitSeconds(job.check);
+  const killedAtLimit = event.outcome === 'error' && isTimeLimitError(event.error);
+  const error = checkErrorText(event.error, limitS);
+  // The machine failed this check, not its script (a full disk, no server, a host's link down):
+  // the machine's own alarm has it, so it neither counts toward the stop nor tells anyone. The
+  // daemon kept the trigger's cursor and unseen items, so the next good check reports them.
+  const fault = event.outcome === 'error' && isMachineFaultKind(event.fault) ? event.fault : undefined;
+  // A run of them starts at its first; any other new outcome ends it (a replay changes nothing).
+  if (!event.replay) {
+    if (!fault) job.state.machineFaultSinceMs = undefined;
+    else if (typeof job.state.machineFaultSinceMs !== 'number') job.state.machineFaultSinceMs = atMs;
+  }
+  // Past the quiet window, told once per run of them (trigger-health.ts), and still not counted.
+  const faultSince = job.state.machineFaultSinceMs;
+  let tellMachineFault: TriggerCheckedApplied['tellMachineFault'];
+  if (fault && !event.replay && job.enabled && typeof faultSince === 'number' && atMs - faultSince >= MACHINE_FAULT_QUIET_MAX_MS
+    && job.state.machineFaultToldSinceMs !== faultSince) {
+    job.state.machineFaultToldSinceMs = faultSince;
+    tellMachineFault = { sinceMs: faultSince };
+  }
+  // An error that is no strike against the script: one replayed from before (it may be the outage
+  // itself), or the machine's.
+  const notCounted = event.outcome === 'error' && (event.replay === true || fault !== undefined);
 
-    let disabled = false;
-    // Only a polling trigger can be stopped: a late error from a check that was
-    // running when someone paused it leaves the pause as it is, with no notice.
-    if (job.enabled && !notCounted && event.outcome === 'error' && (job.state.consecutiveErrors ?? 0) >= MAX_CONSECUTIVE_CHECK_ERRORS) {
-      job.enabled = false;
-      job.state.nextRunAtMs = undefined;
-      job.state.runningAtMs = undefined;
-      disabled = true;
+  if (event.outcome === 'error') {
+    if (notCounted) {
+      // Shown on the card; the error count and the run history are left as they were.
+      job.state.lastError = error;
+    } else {
+      applyJobResult(state, job, {
+        status: 'error',
+        error: error ?? 'check failed',
+        startedAt: atMs,
+        endedAt: atMs + durationMs,
+      });
     }
+  } else {
+    job.state.consecutiveErrors = 0;
+    job.state.lastError = undefined;
+    // No updatedAtMs: a good check changes no definition. It once moved the definitions file
+    // (cron-jobs.json, 0.9 MB, git-synced) on every check of every trigger, about once a second
+    // on the Mac (2026-11-22), and nothing reads it (the routines copy and the revision leave it out).
+  }
+  const health = notCounted ? {} : checkHealth(job, event.outcome, atMs);
 
-    // A replayed quiet check (one its host ran while no server was here) is as routine as a live one.
-    const routine = event.outcome === 'quiet' && !disabled && !warningsToTell && !budgetHeld
-      && Object.keys(health).length === 0 && before.errors === 0 && before.lastError === undefined && before.faultSince === undefined;
-    if (routine) await persistRecord(state);
-    else await persist(state);
-    // 'updated' is what the Routines card listens to (cron:job-updated): without
-    // it a quiet check only shows up after a manual reload. A quiet check carries the
-    // job as stored, so a page puts it in place without reading it back: every page
-    // read GET /api/routines/:id for each push, about 50 a minute on the Mac, each a
-    // reload of the whole store under this lock (2026-11-16, task 9bceb9f2). An error
-    // goes through applyJobResult (its run history, its missed slots): pages read it.
-    emit(state, {
-      jobId: job.id,
-      action: 'updated',
-      ...(event.outcome === 'error' ? { status: 'error' as const, error } : { job }),
-      nextRunAtMs: job.state.nextRunAtMs,
-    });
+  job.state.lastCheck = {
+    atMs,
+    outcome: event.outcome,
+    ...(event.reason ? { reason: event.reason } : {}),
+    ...(error ? { error } : {}),
+    durationMs,
+    ...(killedAtLimit ? { killedAtLimit: true } : {}),
+    limitSeconds: limitS,
+    ...(fault ? { fault } : {}),
+    // Nothing it watches is in flight (trigger-check-core.ts checkIdleOf); only a quiet run says so.
+    ...(event.outcome === 'quiet' && event.idle === true ? { idle: true as const } : {}),
+  };
+  // The audit line rides the write lastCheck already does, so recent activity
+  // costs no extra persist. Fires are appended in applyTriggerFired instead:
+  // the daemon reports a fire through that path, never through checked.
+  job.state.checkLog = appendAudit(
+    job.state.checkLog,
+    checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...(fault ? { fault } : {}) }),
+    TRIGGER_CHECK_LOG_MAX,
+  );
+  const warnings = event.outcome === 'quiet' ? auditWarnings(event.warnings) : undefined;
+  let warningsToTell: string[] | undefined;
+  if (job.enabled && warnings && atMs - (job.state.warningNoticeAtMs ?? 0) >= WARNING_NOTICE_EVERY_MS) {
+    job.state.warningNoticeAtMs = atMs;
+    warningsToTell = warnings;
+  }
+  // AFTER applyJobResult: its error backoff computes a server-side next run,
+  // which for a trigger is always a guess. The daemon's report wins.
+  // A check that was already running when the trigger was paused still
+  // reports; the daemon has disarmed it, so there is no next run to show.
+  job.state.nextRunAtMs = job.enabled && Number.isFinite(event.nextRunAtMs) ? event.nextRunAtMs : undefined;
 
-    return {
-      found: true,
-      disabled,
-      jobName: job.name,
-      host: job.check.host,
-      consecutiveErrors: job.state.consecutiveErrors ?? 0,
-      ...(error ? { error } : {}),
-      timeLimitSeconds: limitS,
-      ...(killedAtLimit ? { killedAtLimit } : {}),
-      ...(budgetHeld ? { budgetHeld } : {}),
-      ...(routineTargetTask(job) ? { targetTaskId: routineTargetTask(job) } : {}),
-      checkRun: job.check.run,
+  // The first held check in a day tells the owning task; the rest only show on the card.
+  let budgetHeld: TriggerCheckedApplied['budgetHeld'];
+  if (job.enabled && event.outcome === 'quiet' && event.reason === 'rate-limited'
+    && atMs - (job.state.fireBudgetNoticeAtMs ?? 0) >= FIRE_BUDGET_NOTICE_EVERY_MS) {
+    job.state.fireBudgetNoticeAtMs = atMs;
+    budgetHeld = {
+      ...(typeof job.check.maxFiresPerDay === 'number' ? { maxFiresPerDay: job.check.maxFiresPerDay } : {}),
       ...(job.schedule.kind === 'every' ? { everyMs: job.schedule.everyMs } : {}),
-      ...(warningsToTell ? { warningsToTell } : {}),
-      ...(fault ? { fault } : {}),
-      ...(tellMachineFault ? { tellMachineFault } : {}),
-      ...health,
     };
-  });
+  }
+
+  let disabled = false;
+  // Only a polling trigger can be stopped: a late error from a check that was
+  // running when someone paused it leaves the pause as it is, with no notice.
+  if (job.enabled && !notCounted && event.outcome === 'error' && (job.state.consecutiveErrors ?? 0) >= MAX_CONSECUTIVE_CHECK_ERRORS) {
+    job.enabled = false;
+    job.state.nextRunAtMs = undefined;
+    job.state.runningAtMs = undefined;
+    disabled = true;
+  }
+
+  // A replayed quiet check (one its host ran while no server was here) is as routine as a live one.
+  const routine = event.outcome === 'quiet' && !disabled && !warningsToTell && !budgetHeld
+    && Object.keys(health).length === 0 && before.errors === 0 && before.lastError === undefined && before.faultSince === undefined;
+  const write = routine ? 'routine' : 'now';
+  // 'updated' is what the Routines card listens to (cron:job-updated): without
+  // it a quiet check only shows up after a manual reload. A quiet check carries the
+  // job as stored, so a page puts it in place without reading it back: every page
+  // read GET /api/routines/:id for each push, about 50 a minute on the Mac, each a
+  // reload of the whole store under this lock (2026-11-16, task 9bceb9f2). An error
+  // goes through applyJobResult (its run history, its missed slots): pages read it.
+  const updated: CronEvent = {
+    jobId: job.id,
+    action: 'updated',
+    ...(event.outcome === 'error' ? { status: 'error' as const, error } : { job }),
+    nextRunAtMs: job.state.nextRunAtMs,
+  };
+
+  const result: TriggerCheckedApplied = {
+    found: true,
+    disabled,
+    jobName: job.name,
+    host: job.check.host,
+    consecutiveErrors: job.state.consecutiveErrors ?? 0,
+    ...(error ? { error } : {}),
+    timeLimitSeconds: limitS,
+    ...(killedAtLimit ? { killedAtLimit } : {}),
+    ...(budgetHeld ? { budgetHeld } : {}),
+    ...(routineTargetTask(job) ? { targetTaskId: routineTargetTask(job) } : {}),
+    checkRun: job.check.run,
+    ...(job.schedule.kind === 'every' ? { everyMs: job.schedule.everyMs } : {}),
+    ...(warningsToTell ? { warningsToTell } : {}),
+    ...(fault ? { fault } : {}),
+    ...(tellMachineFault ? { tellMachineFault } : {}),
+    ...health,
+  };
+  return { result, write, events: [updated] };
 }
 
 /**
