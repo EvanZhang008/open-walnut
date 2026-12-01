@@ -575,7 +575,9 @@ close goes, its messages and known marks stay): his message in it (a Follow up, 
 join of its subject (`mergeThreads`; for a day it is one of the join's candidates,
 `thread-for-now.ts` `joinCandidates`), or a node's news on it opens it again: a `thread_update` with
 a new state or new words, and, with `threads_line_words_current` on, a status line (a card line or a
-line of the status answer) with a new state or new words. The line write (`threads-store.ts`
+line of the status answer) with words the card does not say (a line with no words, or the card's
+own words again, leaves it closed whatever its state: a bare working line after he said "ok thanks"
+is no news; `status-thread-line.ts` `lineOutcome`). The line write (`threads-store.ts`
 `writeOwnThreads`) makes no other reopen and no needs: until 2026-12-01 it dropped this one too, so a
 line on such a card wrote nothing (with the switch off it still does, counted as `store_refused`). An
 answered line puts it back in his sight with its words; a working or waiting line opens it hidden,

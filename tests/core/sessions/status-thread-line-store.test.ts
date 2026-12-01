@@ -55,7 +55,7 @@ beforeEach(async () => {
 })
 afterEach(() => setLineWordsCurrent(false))
 
-const lineOf = (id: string, state: StatusThreadLine['state'], progress: string): StatusThreadLine => ({ id, title: 'x', state, progress })
+const lineOf = (id: string, state: StatusThreadLine['state'], progress?: string): StatusThreadLine => ({ id, title: 'x', state, ...(progress ? { progress } : {}) })
 async function apply(...lines: StatusThreadLine[]): Promise<{ changed: string[]; outcomes: LineOutcome[] }> {
   const out: { outcomes?: LineOutcome[] } = {}
   const changed = await applyThreadLines(TASK, { threads: lines }, undefined, 'reply card lines', undefined, undefined, out)
@@ -88,6 +88,19 @@ describe('with the switch on, a line with news opens again a card Walnut closed 
     expect(t).toMatchObject({ state: 'pending', reply: words })
     expect(t.lineState).toBeTruthy()
     expect(shownToHim(t)).toBe(false)
+  })
+
+  // Review r1, item 3: he answered "ok thanks", Walnut settled the card, and a bare working line opened it again.
+  it('a line with no words, or the card\'s own words again, leaves it closed: same, nothing written', async () => {
+    setLineWordsCurrent(true)
+    for (const state of ['working', 'waiting', 'answered'] as const) {
+      for (const words of [undefined, RESULT, ` ${RESULT}\n`]) {
+        const r = await apply(lineOf(SETTLED, state, words))
+        expect(r.changed, `${state} ${words}`).toEqual([])
+        expect(r.outcomes).toEqual([{ id: SETTLED, why: 'same', news: false }])
+        expect((await get(SETTLED))).toMatchObject({ reply: RESULT, closed: { settled: 'chat' } })
+      }
+    }
   })
 
   it('a card he closed himself stays closed, and the line is accounted', async () => {

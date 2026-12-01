@@ -140,15 +140,17 @@ export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: stri
  * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
  */
 export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string): LinePlan {
-  // A thread Walnut closed by itself (org/thread-settle.ts) opens again for a line with news on it:
-  // a new state or new words. A done line, or the same again, leaves it closed.
+  // A thread Walnut closed by itself (org/thread-settle.ts) opens again only for a line whose words
+  // the card does not say, and only when they go on it. A done line, no words, or the card's own
+  // words again leave it closed, whatever the state (review r1: he answered "ok thanks", Walnut
+  // settled it, and a bare working line opened it again).
   if (settledByWalnut(t)) {
-    if (line.state === 'done') return { patch: null, why: 'same' };
+    if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
     const { closed: _c, ...open } = t;
     const p = lineOutcome(open, line, taskId);
     if (!p.patch) return p;
-    const news = (p.patch.state !== undefined && p.patch.state !== t.state) || (p.patch.reply !== undefined && p.patch.reply !== t.reply);
-    return news ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
+    const onCard = p.patch.reply !== undefined && p.patch.reply !== t.reply;
+    return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
   const plan = linePatch(t, line, taskId);
   if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
