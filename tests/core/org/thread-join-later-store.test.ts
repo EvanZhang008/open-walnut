@@ -117,8 +117,23 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a j
     expect(await openIds()).toEqual([his, dec])
     expect((await one(his)).joinAfter).toEqual(mark)
     expect((await one(dec)).state).toBe('working')
+    // On again within the mark's 72 hours: the next write of any kind joins.
     setJoinLater(true)
     await store.markNeedsBuzzed(NODE, dec, new Date().toISOString())
     expect(await openIds()).toEqual([dec])
+  })
+
+  it('switch off, days pass, on again: a mark older than 72 hours is given up, the cards stay apart', async () => {
+    const { his, dec } = await setUp()
+    await expect(store.mergeThread(NODE, his, dec, BY())).rejects.toThrow(/Walnut joins them by itself/)
+    setJoinLater(false)
+    await answer(dec)
+    // The mark as an earlier run wrote it, four days ago (written with the switch off, so as stored).
+    const old = new Date(Date.now() - 96 * 3600_000).toISOString()
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === his ? { ...t, joinAfter: { ...t.joinAfter!, at: old } } : t)) }, out: undefined }))
+    setJoinLater(true)
+    await store.markNeedsBuzzed(NODE, dec, new Date().toISOString())
+    expect(await openIds()).toEqual([his, dec])
+    expect((await one(his)).joinAfter).toBeUndefined()
   })
 })

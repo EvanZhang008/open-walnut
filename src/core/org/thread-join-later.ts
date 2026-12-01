@@ -61,6 +61,6 @@ export function refusedJoinOf(err: unknown): RefusedJoin | null {
 
 /** The refusal's words once the join is remembered: it is refused now, Walnut makes it later, nothing to ask again. */
 export function joinLaterWords(from: string, into: string): string {
-  return `Thread ${into} waits on his decision, so his words in ${from} do not join it now: Walnut joins them by itself once that decision is made. `
+  return `Thread ${into} waits on his decision, so his words in ${from} do not join it now: Walnut joins them by itself once that decision is made, unless either thread is closed or ${from} is placed apart by then. `
     + `Give ${from} its own line for now and do not ask the join again; if his words answer that decision, say so on ${into}.`;
 }

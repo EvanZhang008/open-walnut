@@ -2,23 +2,33 @@
  * The joins that waited on his decision (experiment threads_join_later, thread-join-later.ts), as
  * the store's locked write runs them (threads-store.ts mutateThreads): every write passes here, so
  * whoever ends the decision (his button or Follow up, the node's line, a letter or Board choice
- * settled, an ask superseded) makes the join in that same write. Pure, no I/O: the whole pass is
+ * answered for him) makes the join in that same write. Pure, no I/O: the whole pass is
  * in memory, inside the write that already holds the file.
  *
- *  - markJoinLater: a refusal carrying its join (carryJoin) puts the mark on the moving thread.
+ *  - markJoinLater: a refusal carrying its join (carryJoin) puts the mark on the moving thread, for a
+ *    node's own join only (a writer `task:<id>`): Walnut's own merges and his never leave one.
  *  - joinsDue: each marked thread whose target no longer waits joins it, through mergeThreads with
- *    the writer and turn of the join that was asked, so the kept card reads exactly as a join made in
- *    the reply; the mark is given up when the target closed or is gone (a target merged on is
- *    followed), when the node placed the moving thread apart since, or when the moving thread closed
- *    or joined another. While either side waits on his decision nothing moves.
+ *    the writer and turn of the join that was asked. The mark is given up when the target closed, is
+ *    gone (a target merged on is followed) or was set aside without his decision (a newer ask
+ *    superseded it: pending, or another state out of his sight with no word of his on it since);
+ *    when the node placed the moving thread apart since, he followed it up on that card himself, or
+ *    it closed or joined another; and when it is older than JOIN_LATER_MAX_MS (the thread check's
+ *    reading by meaning takes over). While either side waits on his decision nothing moves, and so
+ *    it does while the join would take a card he sees out of his sight (the merged card one his
+ *    view would not show yet: he tapped a button and the node is acting on it): the next write
+ *    after the node answers makes it.
  */
-import { mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { HIDDEN_STATES, mergeThreads, movedAway, threadIdNow, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { shownToHim } from './thread-view.js';
 import { mergedAway } from './thread-merged-record.js';
 import { joinLaterNow, waitsOnHisDecision } from './thread-one-matter.js';
 import { joinLaterWords, refusedJoinOf, type RefusedJoin, type ThreadJoinAfter } from './thread-join-later.js';
 
 /** Why a remembered join was given up (one log row each). */
-export type JoinGivenUp = 'moving_closed' | 'apart' | 'target_gone' | 'target_closed' | 'refused';
+export type JoinGivenUp = 'moving_closed' | 'apart' | 'his_follow_up' | 'stale' | 'target_gone' | 'target_closed' | 'target_set_aside' | 'refused';
+
+/** A mark older than this is given up: a join read one turn that long ago is no reading of the cards now. */
+export const JOIN_LATER_MAX_MS = 72 * 3600_000;
 
 export interface JoinMade { from: string; into: string; waitedMs: number }
 export interface JoinDropped { from: string; into: string; reason: JoinGivenUp; detail?: string; waitedMs: number }
@@ -35,10 +45,13 @@ function withoutMark(file: ThreadsFile, id: string): ThreadsFile {
 
 /**
  * `file` with the refused join kept on its moving thread, or null when that thread is not here and
- * open (a thread made in the refused write only, a merged record). A mark already there for the same
- * target keeps its first time (how long it waited counts from the first refusal). Pure.
+ * open (a thread made in the refused write only, a merged record), or the join was not a node's own
+ * (Walnut's merges by 'agent' are read again by the thread check; his are never refused). A mark
+ * already there for the same target keeps its first time (how long it waited counts from the first
+ * refusal). Pure.
  */
 export function markJoinLater(file: ThreadsFile, join: RefusedJoin, at: string): ThreadsFile | null {
+  if (!join.by.startsWith('task:')) return null;
   const t = file.threads.find((x) => x.id === join.from);
   if (!t || !here(t)) return null;
   const at0 = t.joinAfter && t.joinAfter.into === join.into ? t.joinAfter.at : at;
@@ -62,11 +75,11 @@ export interface HeldRefusal { err: ThreadError; words: string }
  * thread, the refusal held in `later` for after the write (laterOnRefusal). Any other throw, or the
  * switch off: thrown, nothing written, as before.
  */
-export function mutateOrMark<R>(cur: ThreadsFile, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, later: { refused: HeldRefusal | null }): { file: ThreadsFile; out: R | undefined } {
+export function mutateOrMark<R>(cur: ThreadsFile, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, later: { refused: HeldRefusal | null }, at = new Date().toISOString()): { file: ThreadsFile; out: R | undefined } {
   try {
     return mutate(cur);
   } catch (err) {
-    const kept = joinLaterNow() && err instanceof ThreadError ? laterOnRefusal(cur, err, new Date().toISOString()) : null;
+    const kept = joinLaterNow() && err instanceof ThreadError ? laterOnRefusal(cur, err, at) : null;
     if (!kept) throw err;
     later.refused = { err: err as ThreadError, words: kept.words };
     return { file: kept.file, out: undefined };
@@ -117,6 +130,8 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
     };
     if (!here(t)) { drop('moving_closed'); continue; }
     if (placedApart(t, mark)) { drop('apart'); continue; }
+    if (t.messages.some((m) => m.via === 'follow-up' && m.at > mark.at)) { drop('his_follow_up'); continue; }
+    if (waitedMs > JOIN_LATER_MAX_MS) { drop('stale'); continue; }
     // A target merged on since names the thread it went into.
     const intoId = threadIdNow(cur, mark.into);
     const into = cur.threads.find((x) => x.id === intoId);
@@ -124,13 +139,22 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
     if (into.closed) { drop('target_closed'); continue; }
     // A decision card is never merged away, and his words never join one still waiting: it waits on.
     if (waitsOnHisDecision(into) || waitsOnHisDecision(t)) continue;
+    // Out of his sight with no word of his on it since: set aside (superseded), not decided. The matter moved on elsewhere.
+    if (HIDDEN_STATES.has(into.state) && !into.messages.some((m) => m.at > mark.at)) { drop('target_set_aside'); continue; }
+    let next: ThreadsFile;
     try {
-      cur = mergeThreads(withoutMark(cur, id), id, intoId, mark.by, at, mark.turn ? { replyTurn: mark.turn } : {}).file;
-      made.push({ from: id, into: intoId, waitedMs });
+      next = mergeThreads(withoutMark(cur, id), id, intoId, mark.by, at, mark.turn ? { replyTurn: mark.turn } : {}).file;
     } catch (err) {
       // Refused by another rule of the merge (his question still unanswered, his ask over the node's post): apart, as the merge says.
       drop('refused', err instanceof Error ? err.message : String(err));
+      continue;
     }
+    // A card he sees never goes into one his view would not show (thread-view.ts shownToHim): it waits for the node's answer.
+    const nowMs = Date.parse(at);
+    const kept = next.threads.find((x) => x.id === intoId);
+    if (shownToHim(t, undefined, nowMs) && !(kept && shownToHim(kept, undefined, nowMs))) continue;
+    cur = next;
+    made.push({ from: id, into: intoId, waitedMs });
   }
   return { file: cur, made, dropped };
 }

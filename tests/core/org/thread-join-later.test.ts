@@ -5,20 +5,24 @@
  * decision ends, enumerated from the source (thread-one-matter.ts waitsOnHisDecision reads state,
  * options, letter and choice):
  *   - his answer from the card (a button or his Follow up: fileMessage files it on the thread, which
- *     leaves needs and drops its options) -> joined;
+ *     leaves needs for working and drops its options) -> joined while his card is out of his sight;
+ *     an answered card of his he sees waits until the node answers the decision card, then joins;
  *   - the node settles it (updateThread state answered) -> joined;
  *   - a decision letter answered for him (settleLetterThread for_him: answered, letter done) -> joined;
  *     answered by him (kind his: the thread closes as acked) -> given up, the target closed;
  *   - a Board choice answered for him (settleChoiceThread for_him) -> joined;
  *   - superseded by a newer ask of its node (thread-supersede.ts: pending with a line naming where it
- *     is asked now, or setAsideNamed) -> joined; closed by it (closeReplaced) -> given up.
- * Invented bakery data.
+ *     is asked now) -> given up, set aside; taken off by another node (setAsideNamed, closed) -> given up.
+ * Each with his card as it is in real use: unanswered (working), and answered by the reply that asked
+ * the join (the node gave his words their own line). Invented bakery data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { fileMessage, mergeThreads, normalizeThreads, threadIdNow, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { joinLaterNow, joinRefusal, setJoinLater, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { joinLaterWords, normalizeJoinAfter, refusedJoinOf } from '../../../src/core/org/thread-join-later.js'
-import { joinsDue, markJoinLater, mutateOrMark, type HeldRefusal } from '../../../src/core/org/thread-join-due.js'
+import { joinsDue, JOIN_LATER_MAX_MS, markJoinLater, mutateOrMark, type HeldRefusal } from '../../../src/core/org/thread-join-due.js'
+import { shownToHim } from '../../../src/core/org/thread-view.js'
+import { settleHeldTitles } from '../../../src/core/sessions/status-thread-title.js'
 import { openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { openChoiceThread, settleChoiceThread } from '../../../src/core/org/choice-thread-model.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
@@ -39,6 +43,11 @@ const ASK = 'Rye or spelt for the Saturday loaf?'
 const msg = (id: string, at: string, text: string) => ({ id, at, text, via: 'chat' as const, sid: SID })
 /** His chat words, a thread of their own for now. */
 const his = (extra: Partial<OrgThread> = {}): OrgThread => ({ id: HIS, title: 'Starter feeding', state: 'working', createdAt: T0, updatedAt: T0, messages: [msg('tm-a1a1a1a1a1a1', T0, 'Does the rye starter need feeding twice a day?')], ...extra } as OrgThread)
+/** His chat words with the reply's answer under them and its summary: the card he sees. */
+const answered = (extra: Partial<OrgThread> = {}): OrgThread => his({
+  state: 'answered', reply: 'Once a day is enough for a rye starter.', replyAt: T1, reply_by: NODE, updatedAt: T1,
+  messages: [{ ...msg('tm-a1a1a1a1a1a1', T0, 'Does the rye starter need feeding twice a day?'), answer: { text: 'Once a day is enough for a rye starter.', at: T1 } }], ...extra,
+})
 /** The node's decision card, waiting on him. */
 const decision = (extra: Partial<OrgThread> = {}): OrgThread => ({
   id: DEC, title: 'Saturday loaf flour', titled: true, state: 'needs', ask: ASK, reply: 'Rye keeps longer; I recommend it.', replyAt: T0, reply_by: NODE,
@@ -52,11 +61,13 @@ const on = () => { setOneMatter(true); setJoinLater(true) }
 /** The reply's join, refused inside a write: the file that write keeps. */
 function refusedIn(f: ThreadsFile, into = DEC): ThreadsFile {
   const later: { refused: HeldRefusal | null } = { refused: null }
-  const r = mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, into, NODE, T1, { replyTurn: turn }).file, out: null }), later)
+  const r = mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, into, NODE, T1, { replyTurn: turn }).file, out: null }), later, T1)
   expect(later.refused?.words).toBe(joinLaterWords(HIS, into))
   return r.file
 }
 const answerFromCard = (f: ThreadsFile, at = T2) => fileMessage(f, { text: `Answer to "${ASK}": Rye`, via: 'follow-up', threadId: DEC, at }).file
+const nodeAnswers = (f: ThreadsFile, at = T2) => updateThread(f, DEC, { state: 'answered', reply: 'Rye it is: ordered two sacks for Saturday.' }, NODE, at).file
+const T3 = '2026-12-01T09:20:00.000Z'
 
 afterEach(() => { setOneMatter(false); setJoinLater(false); setEachQuestion(false) })
 
@@ -104,23 +115,40 @@ describe('the refused join is kept on the moving thread', () => {
 })
 
 describe('the join is made when the decision ends, by each way it ends', () => {
-  const ended: Array<[string, (f: ThreadsFile) => ThreadsFile]> = [
-    ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f)],
-    ['the node settles it', (f) => updateThread(f, DEC, { state: 'answered', reply: 'He chose rye on the phone: rye it is.' }, NODE, T2).file],
-    ['superseded by a newer ask of its node (pending, with the line naming where it is asked now)', (f) => updateThread(f, DEC, { state: 'pending', reply: `Asked now in ${OTHER}.` }, NODE, T2).file],
+  type Outcome = 'joined' | 'waits' | 'target_set_aside'
+  const ended: Array<[string, (f: ThreadsFile) => ThreadsFile, Outcome, Outcome]> = [
+    // [way, the write that ends it, outcome with his card unanswered, outcome with his card answered]
+    ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f), 'joined', 'waits'],
+    ['the node settles it', (f) => nodeAnswers(f), 'joined', 'joined'],
+    ['superseded by a newer ask of its node (pending, with the line naming where it is asked now)', (f) => updateThread(f, DEC, { state: 'pending', reply: `Asked now in ${OTHER}.` }, NODE, T2).file, 'target_set_aside', 'target_set_aside'],
   ]
-  for (const [name, end] of ended) {
-    it(name, () => {
-      on()
-      const kept = end(refusedIn(file([his(), decision(), decision({ id: OTHER, title: 'Oven temperature', state: 'answered', options: undefined, ask: undefined })])))
-      expect(waitsOnHisDecision(find(kept, DEC))).toBe(false)
-      const due = joinsDue(kept, T2)!
-      expect(due.made).toEqual([{ from: HIS, into: DEC, waitedMs: expect.any(Number) }])
-      expect(due.dropped).toEqual([])
-      expect(find(due.file, DEC).messages.map((m) => m.text)).toContain('Does the rye starter need feeding twice a day?')
-      expect(threadIdNow(due.file, HIS)).toBe(DEC)
-      expect(find(due.file, HIS).mergedInto?.id).toBe(DEC)
-    })
+  for (const [name, end, plain, seen] of ended) {
+    for (const [card, mover, outcome] of [['unanswered', his, plain], ['answered', answered, seen]] as const) {
+      it(`${name}, his card ${card}: ${outcome}`, () => {
+        on()
+        const kept = end(refusedIn(file([mover(), decision()])))
+        expect(waitsOnHisDecision(find(kept, DEC))).toBe(false)
+        const due = joinsDue(kept, T2)!
+        if (outcome === 'joined') {
+          expect(due.made).toEqual([{ from: HIS, into: DEC, waitedMs: expect.any(Number) }])
+          expect(find(due.file, DEC).messages.map((m) => m.text)).toContain('Does the rye starter need feeding twice a day?')
+          expect(threadIdNow(due.file, HIS)).toBe(DEC)
+          // A card he saw is still in his sight, merged.
+          if (card === 'answered') expect(shownToHim(find(due.file, DEC), undefined, Date.parse(T2))).toBe(true)
+        } else if (outcome === 'waits') {
+          // His card stays in sight and keeps the mark; the node's answer on the decision card makes the join.
+          expect(due).toEqual({ file: kept, made: [], dropped: [] })
+          expect(shownToHim(find(kept, HIS), undefined, Date.parse(T2))).toBe(true)
+          const after = joinsDue(nodeAnswers(kept, T3), T3)!
+          expect(after.made).toEqual([{ from: HIS, into: DEC, waitedMs: expect.any(Number) }])
+          expect(shownToHim(find(after.file, DEC), undefined, Date.parse(T3))).toBe(true)
+        } else {
+          expect(due.made).toEqual([])
+          expect(due.dropped).toMatchObject([{ from: HIS, into: DEC, reason: outcome }])
+          expect(find(due.file, HIS).joinAfter).toBeUndefined()
+        }
+      })
+    }
   }
 
   it('a decision letter answered for him: joined; answered by him: its thread closes, so the join is given up', () => {
@@ -206,9 +234,9 @@ describe('nothing moves while either side waits, and the join is given up when i
   it('the deferred join keeps his question its own: one still waiting for its answer is not merged', () => {
     on()
     setEachQuestion(true)
-    // His question, asked in no turn the mark knows (a join Walnut's judge asked), still unanswered.
+    // His question, asked in no turn the mark knows (an op's join after a restart), still unanswered.
     const q = his({ messages: [msg('tm-a1a1a1a1a1a1', T0, 'Does the rye starter need feeding twice a day?')] })
-    const kept = answerFromCard(markJoinLater(file([q, decision()]), { from: HIS, into: DEC, by: 'agent' }, T1)!)
+    const kept = answerFromCard(markJoinLater(file([q, decision()]), { from: HIS, into: DEC, by: NODE }, T1)!)
     const due = joinsDue(kept, T2)!
     expect(due.made).toEqual([])
     expect(due.dropped).toMatchObject([{ from: HIS, into: DEC, reason: 'refused', detail: expect.stringMatching(/his own question and still waits for its answer/) }])
@@ -223,6 +251,46 @@ describe('nothing moves while either side waits, and the join is given up when i
     // Joined elsewhere: the merged record carries no mark, so nothing is left to make.
     const elsewhere = mergeThreads(kept, HIS, OTHER, NODE, T2).file
     expect(joinsDue(answerFromCard(elsewhere), T2)).toBeNull()
+  })
+})
+
+describe('only a node\'s own join is kept, and only while it still reads the cards as they are', () => {
+  it('Walnut\'s own merge (by agent) leaves no mark and keeps today\'s words; his own is never refused', () => {
+    on()
+    const f = file([his(), decision()])
+    const later: { refused: HeldRefusal | null } = { refused: null }
+    expect(() => mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, DEC, 'agent', T1).file, out: null }), later, T1)).toThrow(/do not join it: leave them apart/)
+    expect(later.refused).toBeNull()
+    expect(markJoinLater(f, { from: HIS, into: DEC, by: 'agent' }, T1)).toBeNull()
+    expect(markJoinLater(f, { from: HIS, into: DEC, by: 'human' }, T1)).toBeNull()
+    expect(() => mergeThreads(f, HIS, DEC, 'human', T1)).not.toThrow()
+  })
+
+  it('a mark older than 72 hours is given up as stale', () => {
+    on()
+    const kept = nodeAnswers(refusedIn(file([his(), decision()])))
+    const late = new Date(Date.parse(T1) + JOIN_LATER_MAX_MS + 60_000).toISOString()
+    expect(joinsDue(kept, late)!.dropped).toMatchObject([{ from: HIS, reason: 'stale' }])
+    const inTime = new Date(Date.parse(T1) + JOIN_LATER_MAX_MS - 60_000).toISOString()
+    expect(joinsDue(kept, inTime)!.made).toHaveLength(1)
+  })
+
+  it('he followed up on his card himself since: given up; chat words filed there: still joined', () => {
+    on()
+    const kept = refusedIn(file([his(), decision()]))
+    const followed = nodeAnswers(fileMessage(kept, { text: 'And what about the wheat starter?', via: 'follow-up', threadId: HIS, at: T2 }).file, T3)
+    expect(joinsDue(followed, T3)!.dropped).toMatchObject([{ from: HIS, reason: 'his_follow_up' }])
+    const filed = nodeAnswers(fileMessage(kept, { text: 'And what about the wheat starter?', via: 'chat', threadId: HIS, at: T2 }).file, T3)
+    expect(joinsDue(filed, T3)!.made).toHaveLength(1)
+  })
+
+  it('the status answer\'s merge line refused for his waiting decision is kept in its own write', () => {
+    on()
+    const out = settleHeldTitles(file([answered(), decision()]), [], [{ id: HIS, into: DEC }], NODE, T1)
+    expect(out.merged).toEqual([])
+    expect(find(out.file, HIS).joinAfter).toMatchObject({ into: DEC, by: NODE })
+    setJoinLater(false)
+    expect(find(settleHeldTitles(file([answered(), decision()]), [], [{ id: HIS, into: DEC }], NODE, T1).file, HIS).joinAfter).toBeUndefined()
   })
 })
 
