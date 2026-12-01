@@ -385,7 +385,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     let restated: string[] = [];
     let written: string[] = [];
     let outcomes: LineOutcome[] = [];
-    // The writes the store did not make (threads-store.ts applyOwnWrites): their lines say so.
+    // The writes the store did not make (threads-store.ts writeOwnThreads): their lines say so.
     const stored: { refused: OwnWriteRefused[] } = { refused: [] };
     const changed = await writeOwnThreads(taskId, (cur) => {
       const said = steps.after(lines, marks);

@@ -63,7 +63,7 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   own_question   a done line on the task's own question while it asks: its report's ask settles it
  *   no_thread      no thread has that id now
  *   restated       the status answer said its cards again: none of those words is written (status-thread-card.ts)
- *   store_refused  planned, and the store did not make it (threads-store.ts applyOwnWrites: a refusal of
+ *   store_refused  planned, and the store did not make it (threads-store.ts writeOwnThreads: a refusal of
  *                  its thread, or a reopen a line does not make); its reason rides on the outcome (withStoreRefusals)
  */
 export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused'] as const;
@@ -98,7 +98,7 @@ export function unwrittenOf(outcomes: readonly LineOutcome[]): LineUnwritten[] {
 const lineWrite = (p: ThreadPatch): boolean => p.title === undefined && p.known === undefined;
 
 /**
- * The outcomes once the store wrote (threads-store.ts applyOwnWrites): a line planned as written
+ * The outcomes once the store wrote (threads-store.ts writeOwnThreads): a line planned as written
  * whose own write the store did not make is `store_refused`, with the store's reason. Pure.
  */
 export function withStoreRefusals(outcomes: readonly LineOutcome[], refused: readonly OwnWriteRefused[]): LineOutcome[] {

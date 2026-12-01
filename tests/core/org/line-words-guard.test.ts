@@ -19,8 +19,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-words-guard'))
 
-import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { applyOwnWrites } from '../../../src/core/org/threads-store.js'
+import { emptyThreads, fileMessage, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadState, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import type { OwnThreadWrite, OwnWriteRefused } from '../../../src/core/org/threads-store.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { refusal, refusalText, resetToldRefusals, tellRefusals, unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
@@ -94,6 +94,25 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   'he wrote since': (f, id) => fileMessage(f, { text: 'and the mint?', via: 'follow-up', at: at(6), threadId: id }).file,
 }
 const ENDED = at(5)
+
+/**
+ * The planned writes run the way threads-store.ts writeOwnThreads runs them, saying each it left out
+ * (its loop, checked against the source below; the store itself: status-thread-line-store.test.ts).
+ */
+function apply(file: ThreadsFile, writes: readonly OwnThreadWrite[]): { file: ThreadsFile; refused: OwnWriteRefused[] } {
+  const refused: OwnWriteRefused[] = []
+  for (const w of writes) {
+    let why: Pick<OwnWriteRefused, 'code' | 'text'> | null = null
+    let made = false
+    for (const p of [w.patch, w.fallback]) {
+      if (!p) continue
+      if (p.state === 'needs' || p.reopen) { why ??= { code: 'hands_to_user', text: 'reopen' }; continue }
+      try { file = updateThread(file, w.id, p, NODE, at(7), undefined, { line: true }).file; made = true; break } catch (err) { if (!(err instanceof ThreadError)) throw err; why = { code: err.code, text: err.message } }
+    }
+    if (!made && why) refused.push({ id: w.id, patch: w.patch, ...why })
+  }
+  return { file, refused }
+}
 const LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const
 
 
@@ -120,7 +139,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     // (c) every line given comes back with its outcome.
     expect(plan.outcomes.map((o) => o.id)).toEqual(lines.map((l) => l.id))
     // The store's own write loop (threads-store.ts writeOwnThreads), and the outcomes after it (applyThreadLines).
-    const made = applyOwnWrites(f, plan.writes, NODE, at(7))
+    const made = apply(f, plan.writes)
     const outcomes = withStoreRefusals(plan.outcomes, made.refused)
     const o = outcomes[0]
     seen.add(o.why)
@@ -172,6 +191,15 @@ describe('(c) the planner always says what became of a line', () => {
     const lines = card.slice(card.indexOf('export function cardLines('), card.indexOf('\n}\n', card.indexOf('export function cardLines(')))
     expect(lines).toMatch(/refused\.push\(refusal\.unwritten\(t\.id, 'waits_on_him'\)\)/)
     expect(card).toMatch(/'reply card lines applied'[^\n]*\bunwritten\b/)
+    // The store's loop says every write it leaves out, the skipped reopen or needs and the refused one alike.
+    const store = fs.readFileSync('src/core/org/threads-store.ts', 'utf8')
+    const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
+    expect(own).toMatch(/if \(handsToUser\(p\)\) \{ why \?\?= \{ code: 'hands_to_user'/)
+    expect(own).toMatch(/why = \{ code: err\.code, text: err\.message \}/)
+    expect(own).toMatch(/if \(!made && why\) refused\.push\(/)
+    // And applyThreadLines turns them into the lines' outcomes.
+    const lines2 = fs.readFileSync('src/core/sessions/status-threads.ts', 'utf8')
+    expect(lines2).toMatch(/outcomes = withStoreRefusals\(outcomes, stored\.refused\)/)
   })
 })
 

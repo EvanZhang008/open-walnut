@@ -1,6 +1,6 @@
 /**
  * A line write the store does not make is accounted too (src/core/sessions/status-thread-line.ts
- * withStoreRefusals, threads-store.ts applyOwnWrites; status-threads.ts applyThreadLines). The
+ * withStoreRefusals, threads-store.ts writeOwnThreads; status-threads.ts applyThreadLines). The
  * planner says `written`, and the store may still refuse it: here a line with news on a thread Walnut
  * closed by itself plans a reopen, which a status line's write never makes. Its outcome is
  * `store_refused` with the store's reason, it is listed as unwritten, and (switch on) it is told.
