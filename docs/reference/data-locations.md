@@ -156,6 +156,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/leader-permit-number.json` | leader-data | no | The highest write-permission number this Walnut told its hosts, so a permit turned off after it was on never tells them 0 |
 | `~/.open-walnut/cache/plugin-backend-record.json` | leader-data | no | Plugins whose backend ran on the machine that led before, and those that wrote a credential of their own there, so their sends are counted once and the leader never runs those itself |
 | `~/.open-walnut/cache/leader-deferred-work.json` | leader-data | no | Outward work a closed door held back (a list rename, a moved copy, a remote delete, an unsubscribe answer), done once the doors open |
+| `~/.open-walnut/cache/solo-send-ledger.json` | leader-data | no | Sends of plugins placed on another machine that a leader with no leader switch counted (sending, sent, not-sent, unknown), so none goes out twice |
 | `~/.open-walnut/cache/status-riding.json` | leader-data | no | Status lines and turn notices waiting to ride a session's next message |
 | `~/.open-walnut/cache/held-notices.json` | leader-data | no | Notes and notices waiting to ride a session's next message, and what became of each note |
 | `~/.open-walnut/cache/status-reconcile.json` | leader-data | no | Status asks already made per session and turn, so none is asked again |

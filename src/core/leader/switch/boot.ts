@@ -27,6 +27,7 @@
  * boot touches the home, so the marker's refusal here is the backstop.
  */
 import type { PermitRuntime } from './runtime.js'
+import type { SendCounter } from './local-sends.js'
 import type { HandedOverStandby } from './handed-over.js'
 
 let current: { runtime: PermitRuntime; machine: string; trial: boolean; takeover?: boolean } | null = null
@@ -34,6 +35,34 @@ let current: { runtime: PermitRuntime; machine: string; trial: boolean; takeover
 /** The running permit of this server (for its status route); null with the experiment off. */
 export function currentLeaderPermit(): { runtime: PermitRuntime; machine: string; trial: boolean } | null {
   return current
+}
+
+/**
+ * What counts the sends of a plugin placed on another machine (plugins/backend-leader-sends.ts), whichever this server has: the
+ * permit's runtime when the leader switch is set up, else the solo send ledger (local-sends.ts), mounted here the first time a
+ * placed plugin asks, so a Walnut that never places a plugin elsewhere writes nothing. Null where nothing may count: a restore
+ * drill's trial server (its checker has no sender) and a server on a copy of the person's data (its account doors are closed).
+ */
+export async function currentSendCounter(home?: string): Promise<{ runtime: SendCounter; trial: boolean; open?: () => boolean } | null> {
+  const doors = await import('./doors.js')
+  if (current) return { runtime: current.runtime, trial: current.trial, open: () => doors.outwardDoorsOpen() }
+  if (doors.leaderPermitActive() || doors.accountDoorsClosedWhy() !== null) return null
+  const where = home ?? (await import('../../../constants.js')).WALNUT_HOME
+  let open = solo.get(where)
+  if (!open) {
+    open = import('./local-sends.js').then((m) => m.SoloSendLedger.open(where))
+    solo.set(where, open)
+    // A ledger that could not be read is not kept: the next ask reads it again, and no send passes meanwhile.
+    open.catch(() => { if (solo.get(where) === open) solo.delete(where) })
+  }
+  return { runtime: await open, trial: false }
+}
+
+const solo = new Map<string, Promise<import('./local-sends.js').SoloSendLedger>>()
+
+/** Tests: forget the ledgers opened in this process. */
+export function _forgetSoloSendLedgersForTest(): void {
+  solo.clear()
 }
 
 /**

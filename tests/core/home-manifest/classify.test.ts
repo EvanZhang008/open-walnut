@@ -243,6 +243,7 @@ describe('the manifest against the backup\'s excluded dirs (src/core/backup/scan
    */
   const KNOWN: Record<string, string> = {
     'cache.applied-ops': 'the offline-merge ledger: in cache/ so git sync skips it',
+    'cache.solo-send-ledger': 'sends of placed plugins a leader with no switch counted: in cache/ so git sync skips it',
     'cache.leader-op-outcomes': 'outcomes of outward ops the witnesses reported: in cache/ so git sync skips it',
     'cache.leader-permit-number': 'the highest permit number this Walnut told its hosts: in cache/ so git sync skips it',
     'cache.leader-progress': 'the leader\'s last write progress stamp, which a takeover\'s proof reads: in cache/ so git sync skips it',

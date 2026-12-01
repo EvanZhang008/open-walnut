@@ -551,6 +551,15 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
 
 
+  // What a leader with no switch counted before this one was set up (local-sends.ts): its outcomes into the data, its ops with no outcome
+  // as unknown ones, so none is sent again. Before the checker and the sender are registered, so no door passes while the book lacks them.
+  try {
+    const adopted = await (await import('./local-sends.js')).adoptSoloLedger(home, { recordOutcomes: (e) => { recordOpOutcomes(home, e) }, learnUnknown: (e) => h.client.learnUnknown(e) })
+    if (adopted.outcomes || adopted.unknown) { log('info', 'leader permit: took in the sends this leader counted before the switch was set up', adopted); learn() }
+  } catch (err) {
+    log('warn', 'leader permit: could not read the sends this leader counted before the switch was set up', { error: (err as Error).message })
+  }
+
   setOutwardDoorChecker((kind: OutwardDoorKind, opId: string) => {
     observe()
     try {
