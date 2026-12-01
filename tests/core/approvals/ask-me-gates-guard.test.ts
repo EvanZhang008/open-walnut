@@ -4,7 +4,7 @@
  * to be off by default don't need my approval for anything").
  *
  * The asks are found from the source: an approval card (`createApproval(`), a plugin's or Walnut's
- * letter (`letters.send(`, `sendLetter(`) and a refusal that wants the person's yes on screen
+ * letter (`letters.send(`, `sendLetter(`, `sendLetterOnce(`) and a refusal that wants the person's yes on screen
  * (`'human-approval-required'`). Each file holding one is listed below with how many it holds and
  * either reads the switch itself, has the file that calls it read it first, or is kept with why.
  * A new ask fails this test until it reads the switch or says why it stays.
@@ -18,7 +18,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const SRC = path.join(ROOT, 'src');
 
 /** Where an ask is made, in code (comments left out). */
-const ASK = /\.createApproval\(|[^.\w]createApproval\(|letters\.send\(|sendLetter\(|'human-approval-required'/g;
+const ASK = /\.createApproval\(|[^.\w]createApproval\(|letters\.send\(|sendLetter(?:Once)?\(|'human-approval-required'/g;
 
 /** Where the asks live and the files that define them, not asks of their own. */
 const NOT_ASKS = new Set(['src/core/approvals/store.ts']);
@@ -51,6 +51,14 @@ const GATES: Record<string, Gate> = {
   'src/integrations/mail/routes.ts': { asks: 1, kept: 'removing a mail account deletes its stored password, its cache and its links: credentials and deleting data stay the person\'s whatever the switch says, and an agent is refused at once' },
   'src/core/approvals/ask-me.ts': { asks: 1, kept: 'the off path itself (records an approved approval nobody was asked)' },
   'src/core/plugins/plugin-letters.ts': { asks: 1, kept: 'a plugin\'s letters.send; the plugin reads letters.asksPerson() itself' },
+  'src/core/hosts/host-auth-alert.ts': { asks: 1, kept: 'Walnut\'s sign-in letter: a step only the person can take (a sign-in), not an agent\'s step waiting for a yes' },
+  'src/core/hosts/ssh-cert-expiry-alert.ts': { asks: 1, kept: 'Walnut\'s certificate letter: the same, a renewal only the person can do' },
+  'src/core/hosts/local-network-alert.ts': { asks: 1, kept: 'Walnut\'s local network letter: a macOS permission only the person grants' },
+  'src/core/leader/switch/takeover-settle.ts': { asks: 1, kept: 'Walnut\'s takeover letter: a report of what changed, not an ask' },
+  'src/core/org/morning-report.ts': { asks: 1, kept: 'the scheduled report the person set up: a report, not an ask' },
+  'src/core/router/account-intake.ts': { asks: 1, kept: 'Walnut\'s letter that a mailbox has no router: a setup step only the person takes' },
+  'src/core/router/service.ts': { asks: 1, kept: 'a router\'s for_user letter: mail for the person to read, not an agent\'s step waiting' },
+  'src/core/usage/session-budget.ts': { asks: 1, kept: 'the budget notice: a spending limit the person set, so it always tells them' },
   'src/integrations/mail/digest.ts': { asks: 1, kept: 'the mail digest the person set up: a report, not an ask' },
   'src/core/offline-merge/letter.ts': { asks: 1, kept: 'a review of what two Walnuts wrote while apart: a report, not an ask' },
   'src/web/routes/human-inbox-v1.ts': { asks: 1, kept: 'answering a plugin\'s letter is the person\'s own act' },
