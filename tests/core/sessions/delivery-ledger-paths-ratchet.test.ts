@@ -78,17 +78,18 @@ describe('every way into a session records its row in the delivery ledger', () =
     }
   })
 
-  it('a Threads reply its task read there is read in the ledger', () => {
+  // 2026-11-30: a thread_list of one thread marked his reply on another thread read and withdrew its
+  // row; the session never saw it. A read now only marks it seen: the row goes, the ledger reads it
+  // as the CLI reads it.
+  it('a Threads reply its task read there keeps its row and is never recorded read by the pull', () => {
     const reply = read('src/core/org/thread-reply.ts')
-    const body = reply.slice(reply.indexOf('export async function repliesReadByOwner('))
-    expect(body).toMatch(/recordDelivery\(\{\s*step: 'read', ids: \[qm\], via: 'threads', taskId: owner/)
-    // ...and leaves every queue: one the host that runs the session holds too, asked again at the
-    // sweep while that host cannot be asked (2026-11-25: a read reply waited 8 hours on clouddev).
-    // Every row the reply went under (rowsOf: a reply sent again keeps its earlier ids, 2026-11-29).
-    expect(body).toMatch(/const rows = new Set\(read\.flatMap\(\(r\) => rowsOf\(r\.message\.delivery\)\)\)/)
-    expect(body).toMatch(/await takeBackSpent\(owner, read, rows\)/)
+    const start = reply.indexOf('export async function repliesSeenByOwner(')
+    const body = reply.slice(start, reply.indexOf('\n}\n', start))
+    expect(body).not.toMatch(/recordDelivery|takeBack|deleteMessage|state: 'delivered'/)
+    // A reply settled by another of its rows still takes back every newer row it went under, on the
+    // host too (2026-11-25), asked again at the sweep while that host cannot be asked.
     const spent = reply.slice(reply.indexOf('async function takeBackSpent('))
-    expect(spent).toMatch(/const \{ row, asked \} = await takeBackRow\(qm, sid\);\s*taken\.set\(qm, row\);\s*if \(!asked\) unasked\.add\(qm\)/)
+    expect(spent).toMatch(/const \{ asked \} = await takeBackRow\(qm, sid\);\s*if \(!asked\) unasked\.add\(qm\)/)
     const rows = read('src/core/org/thread-reply-rows.ts')
     const back = rows.slice(rows.indexOf('export async function takeBackRow('))
     expect(back).toMatch(/const host = sid \? await withdrawOnHost\(sid, qm, of\) : 'none';/)

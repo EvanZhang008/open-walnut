@@ -14,8 +14,8 @@
  *      no second row, and the host's delivered event delivers it once;
  *   2. a restart missed that event: the ledger's `written` delivers it at the sweep, never sent again;
  *   3. the ledger says the row left unsent on the host: sent again only once the host answers that
- *      it holds none, under a new row that keeps the old id; the task reading its Threads then takes
- *      back both rows;
+ *      it holds none, under a new row that keeps the old id; the task reading its Threads leaves
+ *      that row to go (a read never takes his words back);
  *   4. a Stop handed the row back (ledger `cancelled`): dropped, as the live event does, never sent again;
  *   5. the row is parked in the host session S1 while the owner's current session is S2 (a new session,
  *      a move): taken back on S1's host first, then it reaches S2 exactly once (review M1).
@@ -189,7 +189,7 @@ describe('a reply whose row waits on the host that runs the session is sent once
     expect(replyRowsSince(from)).toEqual([])
   })
 
-  it('left unsent on the host: sent again only once the host answers, under a new row that keeps the old id; read in Threads, both are taken back', async () => {
+  it('left unsent on the host: sent again only once the host answers, under a new row that keeps the old id; read in Threads, that row still goes', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const from = queuedIds.length
     const message = await claimedOnHost('Stack the trays in the barn or the shed?', 'In the barn', qm, 15, [
@@ -216,12 +216,14 @@ describe('a reply whose row waits on the host that runs the session is sent once
       const d = (await deliveryOf(message))!
       expect(d.earlierRows).toEqual([qm])
       expect(replyRowsSince(from)).toEqual([d.queued])
-      // The task reads its Threads: delivered, the new row taken back here, the old one asked on the host.
+      // The task reads its Threads, the list and then the thread whole: his words still go as his own
+      // message under the new row (2026-11-30: a read that took the row back left one unread 9.5 h).
       hostDiscard.calls.length = 0
       expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
-      expect(await deliveryOf(message)).toMatchObject({ state: 'delivered', read: 'threads' })
-      expect(await findQueuedMessage(d.queued!)).toBeNull()
-      expect(hostDiscard.calls).toEqual([[trays.sid, qm]])
+      expect((await api('GET', `/tasks/${trays.taskId}/threads/${(await readThreads(trays.taskId)).threads.find((t) => t.messages.some((m) => m.id === message))!.id}`, undefined, trays.sid)).status).toBe(200)
+      expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: d.queued, seen: expect.any(String) })
+      expect(await findQueuedMessage(d.queued!)).not.toBeNull()
+      expect(hostDiscard.calls).toEqual([])
     } finally {
       hostDiscard.fn = null
     }

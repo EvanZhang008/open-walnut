@@ -135,12 +135,16 @@ async function callerOf(req: Request): Promise<ThreadCaller> {
   return resolveThreadCaller(callerSidOrOutside(req))
 }
 
-/** The node's own session reads these threads of its own: his replies on them are in its hands now (thread-reply.ts repliesReadByOwner). */
-async function ownerReads(req: Request, taskId: string, threadIds: string[]): Promise<void> {
-  if (!header(req, 'x-walnut-caller-sid') || !threadIds.length) return
+/**
+ * The node's own session read one thread of its own whole: his replies on it may be marked answered
+ * now (thread-reply.ts repliesSeenByOwner). Only the one-thread read: a list shows a line of each
+ * thread, and no read takes his words out of the queue.
+ */
+async function ownerSees(req: Request, taskId: string, threadId: string): Promise<void> {
+  if (!header(req, 'x-walnut-caller-sid')) return
   if ((await callerOf(req)).by !== `task:${taskId}`) return
-  const { repliesReadByOwner } = await import('../../core/org/thread-reply.js')
-  await repliesReadByOwner(taskId, threadIds).catch((err) => log.task.warn('org thread replies: owner read not recorded', { taskId, error: err instanceof Error ? err.message : String(err) }))
+  const { repliesSeenByOwner } = await import('../../core/org/thread-reply.js')
+  await repliesSeenByOwner(taskId, [threadId]).catch((err) => log.task.warn('org thread replies: owner read not recorded', { taskId, error: err instanceof Error ? err.message : String(err) }))
 }
 
 /**
@@ -248,9 +252,9 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // phone while its header counted four (2026-11-06): it says it cannot answer instead.
   if (isFollower()) throw primaryOnly('get the threads from')
   // A task that keeps no Threads of its own: only the threads opened for its questions (org/ask-threads.ts).
-  const read = async () => { const f = await readThreads(task.id); return askOnly ? { ...f, threads: askThreadsServed(task, f.threads, true) } : f }
-  await ownerReads(req, task.id, (await read()).threads.filter((t) => !t.closed).map((t) => t.id))
-  const file = await read()
+  // A list read changes nothing of his replies on their way (ownerSees): it shows a line of each.
+  const f = await readThreads(task.id)
+  const file = askOnly ? { ...f, threads: askThreadsServed(task, f.threads, true) } : f
   // `awaits` on each thread he acknowledged (core/org/thread-ack.ts): what holds it, for its card.
   // threads_pop_up: the results of tasks below on the subjects of its own threads come with it (nodeView `carried`).
   const view = await nodeView(task.id, sortedThreads(file.threads))
@@ -361,7 +365,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     return
   }
   const id = await threadNowOf(req, task.id)
-  await ownerReads(req, task.id, [id])
+  await ownerSees(req, task.id, id)
   // A merged thread's id reads the thread it went into, with what happened to it (core/org/thread-merged-record.ts):
   // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
   const record = (await readThreads(task.id)).threads.find((t) => t.id === raw && mergedAway(t))

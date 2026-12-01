@@ -179,8 +179,14 @@ export interface ThreadDelivery {
   by?: ThreadWriter;
   /** Dropped because he took it back from the queue before the task read it (thread-reply.ts markWithdrawn). */
   withdrawn?: true;
-  /** Delivered because the task read it in its own Threads before its queue row went (thread-reply.ts repliesReadByOwner). */
+  /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */
   read?: 'threads';
+  /**
+   * When the task read the thread whole (thread_get) while this reply was still on its way: its
+   * thread_update is no longer refused with reply_pending. The reply stays open and still goes as
+   * his own message (thread-reply.ts repliesSeenByOwner). Additive: older builds ignore it.
+   */
+  seen?: string;
   /**
    * Read there while its row waited in the queue of the host that runs the session, and that host
    * could not be asked to take it back: the sweep asks again until it answers (thread-reply.ts).
@@ -1544,8 +1550,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
-  if ((threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') && cur.messages.some(deliveryOpen)) {
-    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it first (thread_list shows it now; it also comes with your next message).`);
+  if ((threadsPopUpNow() || oneIdNow()) && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') && cur.messages.some((m) => deliveryOpen(m) && !m.delivery?.seen)) {
+    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it first with thread_get {"id":"${id}"} (it also comes as his message after this turn).`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
   const next: OrgThread = { ...cur, updatedAt: at, by };

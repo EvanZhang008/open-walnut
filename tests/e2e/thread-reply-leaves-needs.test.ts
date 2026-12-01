@@ -309,28 +309,56 @@ describe('a reply on its way is sent once, across a restart too', () => {
 
   // 2026-11-20: the owner read his reply in its own Threads while its queue row was held, and
   // every thread_update it made was refused with reply_pending while its stop hook asked for it.
-  it('the owner reading its Threads takes his reply: delivered, its waiting row withdrawn, its update no longer refused', async () => {
+  // 2026-11-30: a read that took his row back left "re-cut the video ending" unread for 9.5 hours,
+  // so a read now only lets the update through: his row still goes as his own message.
+  it('the owner reading the thread whole may answer it; his row still goes, and a list read changes nothing', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const { thread, message } = await claimed('Stack the trays in the barn or the shed?', 'In the barn', qm)
     const update = () => api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Stacked in the barn.' }, trays.sid)
     const refused = await update()
     expect(refused.status).toBe(409)
     expect(JSON.stringify(refused.json)).toContain('reply_pending')
-    // The owner's thread_list: its own session reads its Threads.
+    expect(JSON.stringify(refused.json)).toContain(`thread_get {\\"id\\":\\"${thread}\\"}`)
+    // The owner's thread_list shows a line of each thread: nothing changes.
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
-    expect(await deliveryOf(message)).toMatchObject({ state: 'delivered', read: 'threads' })
-    expect(await findQueuedMessage(qm)).toBeNull()
+    expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
+    expect((await deliveryOf(message))?.seen).toBeUndefined()
+    expect((await update()).status).toBe(409)
+    // Its thread_get reads the thread whole: seen, so the update goes; the row still waits to go.
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${thread}`, undefined, trays.sid)).status).toBe(200)
+    expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm, seen: expect.any(String) })
+    expect(await findQueuedMessage(qm)).not.toBeNull()
     expect((await update()).status).toBe(200)
-    // A read by anyone else (the user, another task) takes nothing.
+    expect(await findQueuedMessage(qm)).not.toBeNull()
+    // A read by anyone else (the user, another task) marks nothing.
     const other = await claimed('Mark the trays with chalk or tape?', 'Chalk', `qm-reply-${randomUUID()}`)
-    expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`)).status).toBe(200)
-    expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, plan.sid)).status).toBe(200)
-    expect((await deliveryOf(other.message))?.state).toBe('claimed')
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`)).status).toBe(200)
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`, undefined, plan.sid)).status).toBe(200)
+    expect(await deliveryOf(other.message)).toMatchObject({ state: 'claimed' })
+    expect((await deliveryOf(other.message))?.seen).toBeUndefined()
+    await deleteMessage(trays.sid, qm)
   })
 
-  // 2026-11-25: his reply read in Threads waited 8 hours in the queue of the host that runs the
-  // session (a row handed with its after-turn hold), to go again at that turn's end.
-  it('read in Threads while its row waits on the host that runs the session: taken back there, asked again until the host answers', async () => {
+  // 2026-11-30 (the report): his reply on one card was held for the running turn; the owner's
+  // thread_list of ANOTHER thread marked it read and withdrew its row, and the session never saw it.
+  it('the owner reading another thread leaves his reply on this one queued and unseen', async () => {
+    const qm = `qm-reply-${randomUUID()}`
+    // A thread that asks him nothing: one open ask per task, and the card he answers is that one.
+    const read = await openNodeThread(trays.taskId, { title: 'Commit the tray labels and push them', text: 'The labels are printed.', from: 'task', state: 'answered' }, `task:${trays.taskId}`)
+    const { thread, message } = await claimed('Re-cut the ending of the tray video?', 'Re-cut the ending', qm)
+    for (const p of [`/tasks/${trays.taskId}/threads`, `/tasks/${trays.taskId}/threads?open=1`, `/tasks/${trays.taskId}/threads/${read.id}`]) {
+      expect((await api('GET', p, undefined, trays.sid)).status).toBe(200)
+    }
+    expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
+    expect((await deliveryOf(message))?.seen).toBeUndefined()
+    expect((await getQueue(trays.sid)).filter((m) => m.id === qm)).toHaveLength(1)
+    expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Re-cut.' }, trays.sid)).status).toBe(409)
+    await deleteMessage(trays.sid, qm)
+  })
+
+  // 2026-11-25: a read in Threads used to take his row back from the host that runs the session; a
+  // read now asks no host anything, and the row goes at that turn's end.
+  it('read in Threads while its row waits on the host that runs the session: the host is not asked, the reply stays on its way', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const t = await ask(trays.taskId, 'Rake the beds before or after the rain?')
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: 'After the rain', thread: t.id })
@@ -339,22 +367,10 @@ describe('a reply on its way is sent once, across a restart too', () => {
     await updateReplyDeliveries(trays.taskId, (_t, m) => (m.id === r.json.message.id ? { ...m.delivery!, state: 'claimed', at: new Date().toISOString(), queued: qm } : undefined))
     expect(await findQueuedMessage(qm)).toBeNull()
     hostDiscard.calls.length = 0
-    const { HostUnreachableError } = await import('../../src/core/sessions/host-queue-rows.js')
-    hostDiscard.fn = async () => { throw new HostUnreachableError('devbox', 'link down') }
-    try {
-      expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
-      expect(await deliveryOf(r.json.message.id)).toMatchObject({ state: 'delivered', read: 'threads', hostRow: true })
-      expect(hostDiscard.calls).toEqual([[trays.sid, qm]])
-      // The host answers at the sweep: taken back, and not asked again.
-      hostDiscard.fn = async () => true
-      await sweepThreadReplies()
-      expect(hostDiscard.calls).toEqual([[trays.sid, qm], [trays.sid, qm]])
-      expect((await deliveryOf(r.json.message.id))?.hostRow).toBeUndefined()
-      await sweepThreadReplies()
-      expect(hostDiscard.calls).toHaveLength(2)
-    } finally {
-      hostDiscard.fn = null
-    }
+    expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${t.id}`, undefined, trays.sid)).status).toBe(200)
+    expect(await deliveryOf(r.json.message.id)).toMatchObject({ state: 'claimed', queued: qm, seen: expect.any(String) })
+    expect(hostDiscard.calls).toEqual([])
   })
 
   it('a claimed reply whose row is still in the owner\'s queue stays claimed: it goes when that row goes, once', async () => {
