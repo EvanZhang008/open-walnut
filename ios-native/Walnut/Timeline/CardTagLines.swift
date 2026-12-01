@@ -14,6 +14,13 @@ import Foundation
 /// A line is one only as a line of its own outside a code fence; a quote of it in a
 /// sentence or a code block stays text. The server reads only the ones among the reply's
 /// last lines; the screen leaves every one out.
+///
+/// A tag may run over several lines (a summary holding a draft, attributes on lines of their
+/// own; 2026-12-01: the phone showed such a tag as text while a reply streamed). `spans` is the
+/// server's `cardSpans`, the one rule that says which lines a tag holds: from a start line outside
+/// a code fence to the first line where its quotes are even and the line ends with ">", within
+/// `spanMax` lines. A start that never closes is its start line alone; while a reply streams, one
+/// that may still close hides everything from its start line on.
 enum CardTagLines {
     static let name = "walnut-card"
     private static let head = "<\(name)"
@@ -26,10 +33,38 @@ enum CardTagLines {
     /// How a card line may start: at most three spaces before its first character.
     private static let cardLead = InternalLines.js(#"^ {0,3}\S"#)
     private static let trailingSpace = InternalLines.js(#"\s+\z"#)
+    /// A line that starts a tag running over lines: the name, then an attribute's start or nothing
+    /// more (a sentence that begins with the name stays text).
+    private static let cardOpen = InternalLines.js(#"^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*\z)"#)
+    /// The line that ends a tag, once the quotes so far are even.
+    private static let cardClose = InternalLines.js(#">\s*\z"#)
+    /// A quoted value, or one still open at the end of the line: a ">" inside it ends no tag.
+    private static let quotedValue = InternalLines.js(#""[^"]*(?:"|\z)"#)
+    /// The most lines one tag may hold (the server's `CARD_SPAN_MAX`).
+    static let spanMax = 60
+
+    /// One card tag in a reply's lines (the server's `CardSpan`): from its start line to its end
+    /// line. `closed` false: no end within `spanMax` lines, before another tag starts or a code
+    /// fence; then the start line alone is the tag (`end` is `start`). `open`: no end yet, and the
+    /// text ended within `spanMax` lines of the start, so more of a reply that streams may close it.
+    struct Span: Equatable {
+        let start: Int
+        let end: Int
+        let closed: Bool
+        let open: Bool
+    }
 
     /// The text as the screen shows it: never a card line. `streaming`: a last line that is
     /// so far the start of one stays out too.
     static func strip(_ text: String, streaming: Bool = false) -> String {
+        var text = text
+        // A tag that started and may still close as more comes: nothing from its start line on shows yet.
+        if streaming, InternalLines.has(text, head) {
+            let lines = InternalLines.lines(text)
+            if let open = spans(lines).first(where: { $0.open }) {
+                text = lines.prefix(open.start).joined(separator: "\n")
+            }
+        }
         let out = withoutCardLines(text)
         guard streaming else { return out }
         // In UTF-16, as the server cuts: a Swift "\r\n" is one Character.
@@ -45,24 +80,71 @@ enum CardTagLines {
         return cut == NSNotFound ? "" : ns.substring(to: cut)
     }
 
-    /// The text without its card lines, wherever they stand (one further up would flash up while
-    /// the reply streams), or as it is when it holds none. One blank line stays where a card
-    /// line left the middle of the text.
+    /// The card tags of these lines, in order (the server's `cardSpans`): a tag starts at a line of
+    /// its own outside a code fence and ends at the first line from there on where its quotes are
+    /// even and the line ends with ">". Pure.
+    static func spans(_ lines: [String]) -> [Span] {
+        let outside = MessageAboutTag.outsideFence(lines.map(InternalLines.bare))
+        var found: [Span] = []
+        var i = 0
+        while i < lines.count {
+            guard outside[i], startsTag(lines[i]) else { i += 1; continue }
+            var quotes = 0
+            var end = -1
+            var j = i
+            while j < lines.count, j < i + spanMax {
+                if j > i, !outside[j] || startsTag(lines[j]) { break }
+                quotes += quotesIn(lines[j])
+                if quotes % 2 == 0, InternalLines.test(cardClose, lines[j]) { end = j; break }
+                j += 1
+            }
+            if end >= 0 {
+                found.append(Span(start: i, end: end, closed: true, open: false))
+                i = end + 1
+            } else {
+                found.append(Span(start: i, end: i, closed: false, open: j == lines.count && j < i + spanMax))
+                i += 1
+            }
+        }
+        return found
+    }
+
+    /// Whether a line may start a card tag: a whole one, or one that opens and does not close on
+    /// this line (a ">" outside its values closed it, so words after it make a sentence, which
+    /// stays text).
+    private static func startsTag(_ line: String) -> Bool {
+        if InternalLines.test(cardLine, line) { return true }
+        guard InternalLines.test(cardOpen, InternalLines.bare(line)) else { return false }
+        let range = NSRange(location: 0, length: (line as NSString).length)
+        let unquoted = quotedValue.stringByReplacingMatches(in: line, range: range, withTemplate: "")
+        return !InternalLines.has(unquoted, ">")
+    }
+
+    /// The double quotes on a line, in UTF-16 units as the server counts them.
+    private static func quotesIn(_ line: String) -> Int {
+        line.utf16.reduce(0) { $1 == 34 ? $0 + 1 : $0 }
+    }
+
+    /// The text without its card tags, every line of each, wherever they stand (one further up
+    /// would flash up while the reply streams), or as it is when it holds none. One blank line
+    /// stays where a tag left the middle of the text.
     private static func withoutCardLines(_ src: String) -> String {
         guard InternalLines.has(src, head) else { return src }
         let lines = InternalLines.lines(src)
-        // The tasks line's fence rule, as on the server (message-about.ts outsideFence): one for both.
-        let outside = MessageAboutTag.outsideFence(lines.map(InternalLines.bare))
+        let tags = spans(lines)
+        guard !tags.isEmpty else { return src }
+        var card = [Bool](repeating: false, count: lines.count)
+        for tag in tags {
+            for i in tag.start...tag.end { card[i] = true }
+        }
         var kept: [String] = []
         var after = false
-        var found = false
         for (i, line) in lines.enumerated() {
-            if outside[i], InternalLines.test(cardLine, line) { after = true; found = true; continue }
+            if card[i] { after = true; continue }
             if after, InternalLines.trimmed(line).isEmpty, InternalLines.trimmed(kept.last ?? "").isEmpty { continue }
             after = false
             kept.append(line)
         }
-        guard found else { return src }
         let text = kept.joined(separator: "\n")
         let ns = text as NSString
         guard let m = trailingSpace.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return text }
