@@ -291,7 +291,7 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
         waitStill(tabs)
         let page = tabs.frame
         print("[touch] org.node.tabs frame \(page)")
-        XCTAssertLessThan(page.height, 44, "the switch draws 44 pt tall already")
+        XCTAssertLessThan(drawnPoints(page.height), 44, "the switch draws 44 pt tall already")
         let tasks = segment("Tasks")
         XCTAssertFalse(tasks.isSelected, "Tasks is already the open tab")
         tap(CGVector(dx: tasks.frame.midX, dy: page.maxY + 4))
@@ -308,7 +308,7 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
         waitStill(drawer)
         let f = drawer.frame
         print("[touch] chat.drawer.viewSwitch frame \(f)")
-        XCTAssertLessThan(f.height, 44, "the drawer's switch draws 44 pt tall already")
+        XCTAssertLessThan(drawnPoints(f.height), 44, "the drawer's switch draws 44 pt tall already")
         let other = drawer.buttons["Org"].isSelected ? drawer.buttons["Chats"] : drawer.buttons["Org"]
         let name = other.label
         tap(CGVector(dx: other.frame.midX, dy: f.minY - 4))
