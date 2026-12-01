@@ -2,6 +2,7 @@ import { USERS_OWN_YES_RULE } from './approval-kinds.js'
 import { ANSWERED_THERE_RULE } from './answered-there.js'
 import { NOT_DONE_BY_NAME, SCOPE_KEPT_RULE } from './scope-kept.js'
 import { DELEGATE_WORDS_RULE, DELEGATE_WORDS_SHORT } from './delegate-words.js'
+import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
 
 /**
  * How the user's org of agents works: one charter, the same text for Main, a
@@ -52,6 +53,8 @@ import { DELEGATE_WORDS_RULE, DELEGATE_WORDS_SHORT } from './delegate-words.js'
  * 2026-11-21: SCOPE_KEPT_RULE and NOT_DONE_BY_NAME (scope-kept.ts): a task skipped three of four phases the user
  * set on its own, its summaries kept the cut as a fact, and it reported done with the gap only in its third paragraph.
  * 2026-11-21: DELEGATE_WORDS_RULE (delegate-words.ts): a relay adds only checked context and never steers the task.
+ * 2026-12-01: MISPLACED_MESSAGE_RULE (misplaced-message.ts): the wrong-chat line covered only a message the user
+ * SAID was in the wrong chat; one that named another task and answered its question was lost.
  */
 export const TEAM_CHARTER = `## How we work
 
@@ -66,7 +69,7 @@ We are a startup: everyone has real power and we move fast. No approval chains, 
 - A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong. Main sets direction with the user; it does not review implementation details.
 - A message costs every reader's context: send one only when the receiver must act on it. An answer someone is waiting for is always sent: a reply to a request, an answer in a board thread, a letter the user asked for. No progress reports, acknowledgements, or relays of what the reader can read itself. Explain a code name before you use it. Write for a reader who has not seen the thread: the conclusion first in plain, full sentences, then the decision needed or the next owner; long evidence goes in a file by its path. Never leave out a failure, a safety limit or a risk to save space.
 - ${DELEGATE_WORDS_RULE}
-- When the user says a message reached the wrong chat, forward their exact words and screenshots to the task that owns them and tell them where it went; never ask them to resend it.
+- ${MISPLACED_MESSAGE_RULE}
 - ${ANSWERED_THERE_RULE}
 - What the user reads is short: what needs their action or changes their picture of the work, the answer first, a few lines, a picture, table or GIF over a block of text, long detail in a file by its path.
 - None of this permits an outward step, a public push, a destructive action or a way around a safety limit that was not already allowed. Never use a broader role (an infrastructure or admin credential) to get past an application's own access control; stop and tell its owner. Standing rules you were given still apply: asking the user before splitting an ask into several tasks, the inbox rule, permission prompts.`

@@ -214,8 +214,8 @@ describe('review round cap and wrong-chat forwarding', () => {
     expect(TEAM_CHARTER).toMatch(/Review stops after 3 rounds on one change, then fix what it found once and land; no brief or lead's rule raises that cap, only the user's own words\./)
   })
 
-  it('the charter forwards a wrong-chat message instead of asking the user to resend it', () => {
-    expect(TEAM_CHARTER).toMatch(/When the user says a message reached the wrong chat, forward their exact words and screenshots to the task that owns them and tell them where it went; never ask them to resend it\./)
+  it('the charter forwards a misplaced message instead of asking the user to resend it (tests/core/misplaced-message-rule.test.ts)', () => {
+    expect(TEAM_CHARTER).toContain('A message of the user\'s that belongs to another task is yours to forward')
   })
 
   it('no other shipped default text names a review round limit', () => {
