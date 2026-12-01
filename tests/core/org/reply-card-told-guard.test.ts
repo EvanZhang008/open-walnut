@@ -59,6 +59,14 @@ describe('every refusal of a turn\'s end goes through the one function that logs
     expect(tells[0]).toBeGreaterThan(apply0)
     expect(tells[0]).toBeLessThan(apply1)
     expect(code[tells[0]]).toMatch(/refusals: refused\b/)
+    // 2026-12-01: a decision refused after the turn's status question went on was told only on a
+    // next message that never came. The call hands on the write's own mark (whether the question went
+    // on without it), and the turn end's queued write is where that mark comes from.
+    expect(code[tells[0]]).toMatch(/\blate: input\.questionWentOn\b/)
+    const queued = lines(/\bqueueCardWrite\(sessionId, async \(questionWentOn\) =>/)
+    expect(queued.map(at)).toHaveLength(1)
+    const applies = lines(/\bawait applyReplyCards\(/).filter((i) => i > queued[0])
+    expect(code[applies[0]], at(applies[0])).toMatch(/\bquestionWentOn \}\)/)
   })
 
   it('every catch of a line\'s write refuses it', () => {

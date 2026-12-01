@@ -349,8 +349,12 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * `source`: the writer's own session, verified by the caller (the route reads it from the caller's
  * session record, never from the body); absent = an unknown writer (or the user, by 'human').
  */
-/** How a node's open is checked: its own door's reads (`sameSubject`), the author's (ThreadDoor), and a matter read already made (openNodeThreadChecks). */
-export type OpenChecksOpts = { sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null } & ThreadDoor;
+/**
+ * How a node's open is checked: its own door's reads (`sameSubject`), the author's (ThreadDoor), and
+ * the reads an earlier run of the checks made for the same card (openNodeThreadChecks): `matter`, and
+ * `whole`, the signature of the card its whole-card read let through.
+ */
+export type OpenChecksOpts = { sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null; whole?: string } & ThreadDoor;
 
 /**
  * `sameSubject`: thread_create's own door (and a card line opening a new decision) reads its first
@@ -385,6 +389,9 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
  * half done (review 2026-11-25: the old thread read answered while its new decision was refused).
  * `matter`: what an earlier run of these checks for the same card read of its matter, so the open
  * that follows asks the model no second time (a read that timed out is no memo: up to two deadlines).
+ * `whole`: the signature an earlier run's whole-card read answered (`judged`): the same card is not
+ * read again, whatever that read said (2026-12-01: a read that timed out let the card through, the
+ * second read of it refused it after the old thread was answered; 16 s of reads for one hand-in).
  */
 export async function openNodeThreadChecks(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}) {
   // The needs_options check below reads the switch as it is now (one-card.ts).
@@ -409,7 +416,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: string | undefined;
-  if (dry) judged = await refuseNotWhole(taskId, dry, opts, true);
+  if (dry) judged = opts.whole && opts.whole === wholeSig(threadFace(dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true);
   const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));

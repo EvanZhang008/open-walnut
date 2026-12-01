@@ -112,4 +112,29 @@ describe('every thread made for him asks the one-matter check or says why not', 
     // writeOwnThreads opens only what its one caller planned from those sorted subjects.
     expect(calls().filter((k) => k.endsWith(' writeOwnThreads'))).toEqual(['src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads'])
   })
+
+  // 2026-12-01: a new decision's open ran the checks again, and its whole-card read was not passed on:
+  // the model read one hand-in twice (16 s), and the second answer could refuse what the first let through.
+  it('every function that runs the open\'s checks and then opens hands the open both reads: matter and whole', () => {
+    const pairs: string[] = []
+    for (const file of files(SRC)) {
+      const text = code(file)
+      for (const m of text.matchAll(/(?<![\w.]function\s)\b(?:store\.)?openNodeThreadChecks\(/g)) {
+        if (/function\s$/.test(text.slice(Math.max(0, m.index! - 9), m.index!))) continue
+        const fn = enclosing(text, m.index!)
+        const rel = path.relative(ROOT, file)
+        const body = bodyOf(rel, fn)
+        const from = body.search(/\b(?:store\.)?openNodeThreadChecks\(/)
+        const open = body.slice(from).search(/\b(?:store\.)?openNodeThread\(/)
+        if (open < 0) continue
+        pairs.push(`${rel} ${fn}`)
+        const first = /const (\w+) = await (?:store\.)?openNodeThreadChecks\(/.exec(body)?.[1]
+        expect(first, `${rel} ${fn}: keep what the checks answered`).toBeTruthy()
+        const call = body.slice(from + open, from + open + 400)
+        expect(call, `${rel} ${fn}`).toMatch(new RegExp(`matter: ${first}\\.matter\\b`))
+        expect(call, `${rel} ${fn}`).toMatch(new RegExp(`whole: ${first}\\.judged\\b`))
+      }
+    }
+    expect(pairs).toContain('src/core/org/reply-card-decision.ts openNewDecision')
+  })
 })

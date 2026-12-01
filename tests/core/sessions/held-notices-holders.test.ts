@@ -44,6 +44,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/status-riding.ts#toldDecisions': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldNotices': { 'no-text': 'when each notice was told, so a later status line does not say it again; at worst one line repeats after a restart' },
   'src/core/org/thread-one-matter-check.ts#memoCache': { 'restart-ok': 'the card check\'s verdicts for a card being made, kept a few minutes so one card is read once; after a restart the next card is read again, and what was read is in the thread check\'s store (recordMadeCard)' },
+  'src/core/org/reply-card-told.ts#lateSent': { 'no-text': 'when each session and thread last got its note for a decision refused late, to keep it to one in ten minutes; the note itself went into the queue, and a restart may send one more' },
   'src/core/org/reply-card-told.ts#said': { 'no-text': 'the keys of the card-line refusals each session was told, so none is told twice; the refusals themselves ride in status-riding.json, and a restart may tell one once more' },
   'src/core/org/thread-answered-notes.ts#held': { 'no-text': 'a parsed copy of the answered-threads line, which itself rides in status-riding.json and is read back from there (readBack)' },
   'src/core/sessions/status-push.ts#baseline': { 'no-text': 'each task\'s last seen status; read again from the task store at boot (startStatusPush)' },

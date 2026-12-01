@@ -176,8 +176,76 @@ describe('the question waits for the turn\'s card write', () => {
     const next = queueCardWrite(SID, async () => { ran = true })
     await Promise.race([next, later(3_000)])
     expect(ran).toBe(true)
-    expect(await cardsWritten(SID, 5)).toBe(true)
+    // The hung write still runs: the question does not read it as written (2026-12-01).
+    expect(await cardsWritten(SID, 5)).toBe(false)
     finish()
+    await later(5)
+    expect(await cardsWritten(SID, 5)).toBe(true)
+  })
+
+  // 2026-12-01, production: the write held its chain its bound, the chain went on, and the question
+  // read the write as done while its decision line was still being read; what the write then refused
+  // reached the session only on a next message that never came.
+  it('a write past its hold bound is still waited for; the question that goes on without it leaves a mark the write reads once', async () => {
+    let finish = () => {}
+    let heard: boolean[] = []
+    void queueCardWrite(SID, async (wentOn) => {
+      await new Promise<void>((r) => { finish = r })
+      heard = [wentOn(), wentOn()]
+    }, 20)
+    await later(60)
+    // Past its hold bound, still running: not written, and the mark is set.
+    expect(await cardsWritten(SID, 20)).toBe(false)
+    finish()
+    await later(5)
+    expect(heard).toEqual([true, false])
+    expect(await cardsWritten(SID, 5)).toBe(true)
+  })
+
+  // Review 2026-12-01: the mark was kept per session, so another turn's write that ended first read
+  // the mark left for the slow one, and the slow one then heard nothing.
+  it('the mark is the write\'s own: a later write the question never went on without reads none, the slow one still reads its own', async () => {
+    let finish = () => {}
+    const heard: Record<string, boolean> = {}
+    void queueCardWrite(SID, async (wentOn) => {
+      await new Promise<void>((r) => { finish = r })
+      heard.slow = wentOn()
+    }, 20)
+    expect(await cardsWritten(SID, 30)).toBe(false)
+    // The next turn's write, queued after that question went on: it runs once the slow one's hold ends, and ends first.
+    await queueCardWrite(SID, async (wentOn) => { heard.next = wentOn() })
+    expect(heard).toEqual({ next: false })
+    finish()
+    await later(5)
+    expect(heard).toEqual({ next: false, slow: true })
+  })
+
+  it('a write the question waited for to its end has no mark, and no write means no wait', async () => {
+    let heard: boolean | undefined
+    void queueCardWrite(SID, async (wentOn) => { await later(30); heard = wentOn() })
+    expect(await cardsWritten(SID)).toBe(true)
+    expect(heard).toBe(false)
+    expect(await cardsWritten('sess-none', 5)).toBe(true)
+  })
+
+  it('a write that hangs is waited for at most its hung bound: a later question does not wait for it, and its mark goes', async () => {
+    let finish!: () => void
+    let heard: boolean | undefined
+    void queueCardWrite(SID, async (wentOn) => {
+      await new Promise<void>((r) => { finish = r })
+      heard = wentOn()
+    }, 20, 80)
+    // Still running: this question goes on without it and leaves its mark.
+    expect(await cardsWritten(SID, 40)).toBe(false)
+    await later(120)
+    // Past its hung bound: nothing waits for it any more.
+    const from = Date.now()
+    expect(await cardsWritten(SID, 500)).toBe(true)
+    expect(Date.now() - from).toBeLessThan(200)
+    // When it ends at last, long after its turn, it tells nothing late: what it refused rides as before.
+    finish()
+    await later(5)
+    expect(heard).toBe(false)
   })
 
   it('no write, another session\'s write, or no session named: no wait', async () => {

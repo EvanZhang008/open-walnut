@@ -8,11 +8,19 @@
  * built by `refusal` with the Stop check's own key for the same thing. Each is logged, and told:
  *  - on its thread's row of the status question asked right after the turn (the first choice:
  *    sessions/status-thread-asked.ts noteRefusedRow, status-threads.ts threadQuestionBlock);
- *  - on the session's next message (sessions/status-riding.ts rideLine), never a wake of its own.
+ *  - on the session's next message (sessions/status-riding.ts rideLine).
  * Both hold one item: it rides the next message from the turn's end on, and the question that lists
  * its thread takes it off (toldOnRows), so whichever comes first tells it and the other says nothing.
  * A thread the question does not list (closed, moved, waiting on him, left out), a session that is
  * not asked, or a question that is off: the next message tells it.
+ *
+ * The one wake of its own: a decision for him (`needs`, `returned`) refused after the turn's status
+ * question went on without the write (`late`, sessions/status-thread-carded.ts queueCardWrite) is
+ * sent to the session as ONE note now, in place of its riding item (2026-12-01, production: the
+ * whole-card read answered after the question, the session waited idle on him, no next message
+ * came, and the node believed it had asked him). Only to the task's delivery session, never to a
+ * finished task or a session he stopped himself, at most once per session and thread in
+ * LATE_GAP_MS; otherwise, or when the send fails, it rides as above.
  *
  * Said once per turn end: one refusal is told once for the turn end that refused it, and the same
  * mistake in a later turn's lines is told again (review 2026-11-30: what the Stop check sent back
@@ -22,6 +30,7 @@
  * a line that yields to the turn's own thread_update has its own (yieldedText). Kept in memory.
  */
 import { log } from '../../logging/index.js';
+import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import type { DoneKind } from './done-has-result.js';
@@ -135,10 +144,12 @@ const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}`;
 /**
  * Tell `sessionId` every refusal of its turn's end, once (see the header): logs each with how it was
  * told. `turnEnd`: when that turn ended (the same end announced again tells nothing new). `written`:
- * the threads the turn's lines wrote, whose earlier refusals still riding are dropped first. Answers
- * the refusals with `told` set where they were told now. Never throws.
+ * the threads the turn's lines wrote, whose earlier refusals still riding are dropped first. `late`:
+ * whether the turn's status question went on before this write ended (see the header), asked once
+ * the rows are noted, so a question that goes on from then lists them itself. Answers the refusals
+ * with `told` set where they were told now. Never throws.
  */
-export async function tellRefusals(input: { taskId: string; sessionId: string; refusals: readonly LineRefusal[]; turnEnd: string; written?: readonly string[]; now?: number }): Promise<Array<LineRefusal & { told?: boolean }>> {
+export async function tellRefusals(input: { taskId: string; sessionId: string; refusals: readonly LineRefusal[]; turnEnd: string; written?: readonly string[]; late?: () => boolean; now?: number }): Promise<Array<LineRefusal & { told?: boolean }>> {
   const { taskId, sessionId, turnEnd } = input;
   const now = input.now ?? Date.now();
   const out: Array<LineRefusal & { told?: boolean }> = [];
@@ -154,16 +165,19 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
     // A thread this turn wrote a line for: what an earlier turn's refusal of it still says is no news.
     if (input.written?.length) forgetRefusedRows(taskId, sessionId, input.written);
     if (!out.length) return out;
+    const decisions: LateItem[] = [];
     for (const r of out) {
       if (saidBefore(sessionId, saidKey(r, turnEnd), now)) continue;
       const text = await refusalText(r);
       const ride = rideKey(r);
-      if (!rideLine(sessionId, ride, `- On the card lines of your last reply: ${text}`, now)) continue;
+      if (!rideLine(sessionId, ride, rideText(text), now)) continue;
       // A thread the question lists says it on its row instead (a closed or moved one is never listed).
       if (r.thread && r.kind !== 'gone' && r.kind !== 'unnamed') noteRefusedRow(taskId, r.thread, sessionId, { ride, text }, now);
       r.told = true;
+      if (r.thread && (r.kind === 'needs' || r.kind === 'returned')) decisions.push({ thread: r.thread, text, ride });
     }
     noteSaid(sessionId, out.filter((r) => r.told).map((r) => saidKey(r, turnEnd)), now);
+    if (decisions.length && input.late?.()) await tellLateNow(taskId, sessionId, decisions, now);
   } catch (err) {
     log.task.warn('reply card lines: refused lines not told', { taskId, sessionId, error: errorText(err) });
   }
@@ -171,7 +185,64 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
   return out;
 }
 
+/** A decision refused late: its thread, the words told for it, and its riding item. */
+interface LateItem { thread: string; text: string; ride: string }
+
+/** The riding line of a refusal. */
+const rideText = (text: string): string => `- On the card lines of your last reply: ${text}`;
+
+/** Per session and thread, when a late decision refusal was last sent as a note of its own. */
+const lateSent = new Map<string, number>();
+export const LATE_GAP_MS = 10 * 60_000;
+const LATE_MAX = 500;
+
+/** The note for decisions refused late: Walnut's notification, each refusal's own words once. Pure. */
+export function lateRefusalMessage(texts: readonly string[]): string {
+  const one = texts.length === 1;
+  return buildWalnutMessage({
+    kind: 'notification',
+    attrs: { from: 'Walnut: threads', outcome: 'card-line-late', note: `${one ? 'a decision line' : 'decision lines'} of your last reply not written` },
+    body: [
+      `${one ? 'A decision line' : `${texts.length} decision lines`} of your last reply ${one ? 'was' : 'were'} not written. The check answered after that turn's status question, so this is the first time you hear it. He does not see ${one ? 'the decision' : 'these decisions'} until a line for ${one ? 'it' : 'each'} is written:`,
+      ...texts.map((t) => `- ${t}`),
+    ].join('\n'),
+  });
+}
+
+/**
+ * Send the session one note now for these decisions (see the header), in place of their riding
+ * items, so each is said once. Anything that fails leaves them riding, logged. Never throws.
+ */
+async function tellLateNow(taskId: string, sessionId: string, items: readonly LateItem[], now: number): Promise<void> {
+  const key = (i: LateItem) => `${sessionId}:${i.thread}`;
+  const due = items.filter((i) => { const at = lateSent.get(key(i)); return at === undefined || now - at > LATE_GAP_MS; });
+  if (!due.length) return;
+  const { rideLine, unrideLine } = await import('../sessions/status-riding.js');
+  let told: LateItem[] = [];
+  try {
+    const [{ getTask }, { getSessionsForTask }, { pickDeliverySession }, { personStopped, sendThreadNote }] = await Promise.all([
+      import('../task-manager.js'), import('../session-tracker.js'), import('../routines/session-target.js'), import('./thread-recheck.js'),
+    ]);
+    if ((await getTask(taskId).catch(() => null))?.phase === 'COMPLETE') return;
+    const target = pickDeliverySession(await getSessionsForTask(taskId));
+    if (!target || target.claudeSessionId !== sessionId || personStopped(target)) return;
+    // The note says them, so their riding items come off: they would say them again in front of it.
+    // One that rides no more was told meanwhile (a question's row took it, a message carried it).
+    told = due.filter((i) => unrideLine(sessionId, i.ride));
+    if (!told.length) return;
+    // `afterTurn`: a turn that runs is never interrupted; an idle session starts one now.
+    await sendThreadNote(sessionId, lateRefusalMessage(told.map((i) => i.text)), taskId, { afterTurn: true });
+    for (const i of told) { lateSent.delete(key(i)); lateSent.set(key(i), now); }
+    while (lateSent.size > LATE_MAX) lateSent.delete(lateSent.keys().next().value!);
+    log.task.info('reply card lines: a decision line refused late, its node is told now', { taskId, sessionId, threads: told.map((i) => i.thread) });
+  } catch (err) {
+    for (const i of told) rideLine(sessionId, i.ride, rideText(i.text), now);
+    log.task.warn('reply card lines: the note of a decision line refused late was not sent, it rides', { taskId, sessionId, error: errorText(err) });
+  }
+}
+
 /** Tests only. */
 export function resetToldRefusals(): void {
   said.clear();
+  lateSent.clear();
 }

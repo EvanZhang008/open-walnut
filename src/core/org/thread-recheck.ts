@@ -192,6 +192,17 @@ async function workFacts(
   return { outliving, triggers };
 }
 
+/**
+ * One note of the threads' own into a node's session, under the re-check's source (the org's off
+ * switch blocks it, a wait it interrupts comes back): this pass's, and a decision line the turn's end
+ * refused after its status question (reply-card-told.ts). `afterTurn`: a turn that runs keeps it in
+ * the queue until it ends. Throws what the send throws.
+ */
+export async function sendThreadNote(sessionId: string, message: string, taskId: string, opts: { afterTurn?: boolean } = {}): Promise<void> {
+  const { sendMessageToSession } = await import('../session-message-queue.js');
+  await sendMessageToSession(sessionId, message, { source: THREAD_RECHECK_SOURCE, taskId, ...(opts.afterTurn ? { afterTurn: true } : {}) });
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let passRunning = false;
 
@@ -245,9 +256,8 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // Recorded first, as on its way: a pass after a failed send (or a restart before it went in)
       // tries again once RETRY_MS passed, never every pass, and the card says "reminded" only once it went in.
       await store.noteThreadsRechecked(node.id, mark(true)).catch(() => {});
-      const { sendMessageToSession } = await import('../session-message-queue.js');
       try {
-        await sendMessageToSession(target.claudeSessionId, threadRecheckMessage(due, nowMs), { source: THREAD_RECHECK_SOURCE, taskId: node.id });
+        await sendThreadNote(target.claudeSessionId, threadRecheckMessage(due, nowMs), node.id);
         await store.noteThreadsRechecked(node.id, mark(false)).catch(() => {});
         woken.push(node.id);
         log.task.info('org threads: overdue threads re-check sent', { taskId: node.id, sessionId: target.claudeSessionId, threads: due.map((d) => d.thread.id) });

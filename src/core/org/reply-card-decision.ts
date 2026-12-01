@@ -215,7 +215,8 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   // never an answered card with no decision behind it (review 2026-11-25).
   const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source);
-  // The open reuses that matter read: the model is asked once for this card (two 6 s waits otherwise, when the first timed out).
-  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, matter: first.matter });
+  // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
+  // card (two waits each otherwise, and a second answer that could refuse what the first let through).
+  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, matter: first.matter, whole: first.judged });
   return opened.id;
 }

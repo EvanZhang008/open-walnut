@@ -298,9 +298,11 @@ export function resetHeldCards(): void {
  * written goes to `refuse`, and all of them to tellRefusals at the end, which logs and tells each to
  * the session (reply-card-told.ts; tests/core/org/reply-card-told-guard.test.ts). A write that throws
  * part way loses none of it: what was collected is told and logged all the same, with the error on
- * the row (review 2026-11-30). Never throws; answers what was written and what was not, with why.
+ * the row (review 2026-11-30). `questionWentOn`: the queued write's own mark, read once when its
+ * refusals are told (status-thread-carded.ts queueCardWrite). Never throws; answers what was written and what was not,
+ * with why.
  */
-export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn; prevEndedAt?: string }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
+export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn; prevEndedAt?: string; questionWentOn?: () => boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
   const refused: LineRefusal[] = [];
   const refuse = (...rs: LineRefusal[]): void => { refused.push(...rs); };
@@ -352,7 +354,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   } finally {
     if (read) {
       const turnEnd = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
-      const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.now !== undefined ? { now: input.now } : {}) });
+      // `late`: the session's status question went on before this write ended, so it never named these (status-thread-carded.ts).
+      const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);
       // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
       if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(error ? { error } : {}) });
@@ -470,12 +473,12 @@ export function turnEndedWith(input: { task: Task | null | undefined; sessionId:
   const settle = () => import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {});
   let noted!: (turn: ReplyTurn | undefined) => void;
   const ended = new Promise<ReplyTurn | undefined>((r) => { noted = r; });
-  void queueCardWrite(sessionId, async () => {
+  void queueCardWrite(sessionId, async (questionWentOn) => {
     // Read in the write, after the turn before it noted what it read (readBefore).
     const turn = notes ? replyTurnOf(sessionId, task, Date.parse(endedAt)) : undefined;
     noted(turn);
     try {
-      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
+      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), questionWentOn });
     } finally {
       if (asks) await settle();
     }
