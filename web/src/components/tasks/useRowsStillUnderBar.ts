@@ -11,6 +11,7 @@
  * events rather than read back after the bar left.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 
 /** The space the bar takes in its column: its box and its vertical margins. */
 function takenBy(bar: HTMLElement): number {
@@ -44,6 +45,7 @@ export function useRowsStillUnderBar(
     const s = state.current;
     if (!shown) {
       // The bar has left this commit (layout effects run after the DOM changed): scroll back.
+      markProgrammaticScroll();
       for (const [box, top] of s.boxes) if (box.isConnected) box.scrollTop = Math.max(0, top - s.taken);
       s.taken = 0;
       s.boxes.clear();
@@ -63,6 +65,7 @@ export function useRowsStillUnderBar(
           box.addEventListener('scroll', follow, { passive: true });
         }
       }
+      markProgrammaticScroll();
       for (const [box, top] of s.boxes) { box.scrollTop = top + d; s.boxes.set(box, box.scrollTop); }
       s.taken = next;
     };

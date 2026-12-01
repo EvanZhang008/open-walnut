@@ -170,6 +170,7 @@ import { foldedId, isFoldedAt, pruneFolds, readFolds, saveFolds, toggleFold, unf
 import { ancestorHeadings, buildFolderParents, folderAncestors, folderDepth, nestFolderUnits } from './folder-tree';
 import { ancestorChain, foldersHolding, fromPanelGesture, locatePlaceSig, type LocateHold } from './locate-hold';
 import { keepHeldRowInView } from './locate-hold-in-view';
+import { markProgrammaticScroll, SMOOTH_SCROLL_MS } from '@/utils/programmatic-scroll';
 import { TaskDatePills } from './TaskDatePills';
 import { useVerticalSplitter } from '@/hooks/useVerticalSplitter';
 import { useFoldAnchor } from '@/hooks/useFoldAnchor';
@@ -2930,6 +2931,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       const outOfView = elRect.top < containerRect.top + covered || elRect.bottom > containerRect.bottom;
       if (outOfView) {
         const elTopInContainer = elRect.top - containerRect.top + scroller.scrollTop;
+        markProgrammaticScroll();
         scroller.scrollTop = elTopInContainer - Math.max(containerRect.height / 3, covered);
         scrollLog('focus-scroll-done', { taskId, scrollTo: Math.round(scroller.scrollTop) });
       } else {
@@ -2960,6 +2962,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  the list's bottom scroll padding, as out of view. The card's scroll margin is how much the headings cover; Chromium ignores it for a card
    *  that is already on screen, and would leave it hidden under them. */
   const revealBelowHeadings = useLeanCallback((el: Element) => {
+    // A smooth scroll sends scroll events for its whole run (a held locate must not read them as the person's).
+    markProgrammaticScroll(SMOOTH_SCROLL_MS);
     const covered = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
     let scroller = el.parentElement;
     while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
@@ -3444,7 +3448,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     const scroller = el?.closest('.home-navigation-scroll');
     if (!el || !scroller) return;
     const delta = anchorTop(el) - anchor.top;
-    if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+    if (Math.abs(delta) >= 1) { markProgrammaticScroll(); scroller.scrollTop += delta; }
   }, [activeDragPinnedId]);
   // The tier REGISTRY freezes too: a cross-client tier create/delete mid-drag
   // (config:changed{focus_tiers} → refetch) would otherwise swap DROP_ZONE_TIERS,
@@ -8012,7 +8016,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       const stopFit = observeRowFit(el);
       const stopLines = observeMetaLineFit(el);
       // A held locate's row stays in view while rows land above it (locate-hold-in-view.ts).
-      const stopHeld = keepHeldRowInView(el, () => locateHoldRef.current?.id ?? null);
+      const stopHeld = keepHeldRowInView(el, () => locateHoldRef.current?.id ?? null, () => { locateHoldRef.current = null; });
       stopRowFit.current = () => { stopFit(); stopLines(); stopHeld(); };
     } else stopRowFit.current = null;
   }, [listScrollRef]);

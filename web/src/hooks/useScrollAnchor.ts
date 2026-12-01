@@ -22,6 +22,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, releaseScrollTop, roomBelow, slackStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 
 export interface Anchor extends AnchorMark {
   el: Element;
@@ -208,6 +209,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top));
     if (Math.abs(to - box.scrollTop) < 0.5) return;
     own.current = to;
+    markProgrammaticScroll();
     box.scrollTop = to;
   };
   // The box's true end: its range without the room at the bottom.

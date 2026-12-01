@@ -10,21 +10,42 @@
  * person has not touched the panel), every change of the rows in the box and every scroll that
  * comes to rest checks the held row, and puts it back where a locate puts it once it is out of view.
  * Nothing runs while no hold is on.
+ *
+ * It never fights the person: a scroll that neither the locate nor the page's own anchoring made
+ * (a scrollbar drag, keyboard scrolling with focus outside the panel, assistive tech: none of them
+ * send the pointer, key, wheel or touch events that end the hold in TodoPanel) ends the hold too.
  */
+import { isProgrammaticScroll, markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { heldRowShift } from './locate-hold';
 
 /** A scroll at rest: no scroll event for this long (a smooth scroll sends one every frame). */
 const SCROLL_REST_MS = 120;
 
-/** Watches `box` (the panel's scroll box) for the held task (`heldId`, null: no hold); returns the stop. */
-export function keepHeldRowInView(box: HTMLElement, heldId: () => string | null): () => void {
+const ROW = '[data-task-id], [data-fold-task-id]';
+
+/** The node is a task row or holds one: a change of the rows is a change of where the held row sits. */
+function touchesRow(n: Node): boolean {
+  return n.nodeType === 1 && ((n as Element).matches(ROW) || (n as Element).querySelector(ROW) !== null);
+}
+
+/**
+ * Watches `box` (the panel's scroll box) for the held task (`heldId`, null: no hold); returns the stop.
+ * `endHold` is called on a scroll the person made (no mark from programmatic-scroll.ts).
+ */
+export function keepHeldRowInView(box: HTMLElement, heldId: () => string | null, endHold: () => void): () => void {
   let frame = 0;
   let rest: ReturnType<typeof setTimeout> | undefined;
+  // The held row's element, looked for again only when it left the page or the held task changed.
+  let held: { id: string; el: HTMLElement } | null = null;
   const check = () => {
     frame = 0;
     const id = heldId();
-    const row = id ? heldRow(box, id) : null;
-    if (row) showInScrollers(row, box);
+    if (!id) { held = null; return; }
+    if (!held || held.id !== id || !held.el.isConnected || held.el.getClientRects().length === 0) {
+      const el = heldRow(box, id);
+      held = el ? { id, el } : null;
+    }
+    if (held) showInScrollers(held.el, box);
   };
   const soon = () => { if (!frame && heldId()) frame = requestAnimationFrame(check); };
   const atRest = () => {
@@ -32,13 +53,26 @@ export function keepHeldRowInView(box: HTMLElement, heldId: () => string | null)
     clearTimeout(rest);
     rest = setTimeout(soon, SCROLL_REST_MS);
   };
-  const rows = new MutationObserver(soon);
+  // Only rows coming or going move the held row (a text or icon change inside a row does not).
+  const rows = new MutationObserver((records) => {
+    if (records.some((r) => [...r.addedNodes, ...r.removedNodes].some(touchesRow))) soon();
+  });
   rows.observe(box, { childList: true, subtree: true });
+  const onScroll = () => {
+    if (!heldId()) return;
+    if (!isProgrammaticScroll()) {
+      // The person's scroll: they steer from here, so nothing snaps the list back.
+      clearTimeout(rest);
+      endHold();
+      return;
+    }
+    atRest();
+  };
   // Scroll events do not bubble: a capture listener on the box hears the inner lists too.
-  box.addEventListener('scroll', atRest, { capture: true, passive: true });
+  box.addEventListener('scroll', onScroll, { capture: true, passive: true });
   return () => {
     rows.disconnect();
-    box.removeEventListener('scroll', atRest, { capture: true });
+    box.removeEventListener('scroll', onScroll, { capture: true });
     cancelAnimationFrame(frame);
     clearTimeout(rest);
   };
@@ -64,6 +98,6 @@ function showInScrollers(row: HTMLElement, box: HTMLElement): void {
       { top: r.top - b.top, bottom: r.bottom - b.top },
       { height: s.clientHeight, covered, padBottom: parseFloat(cs.scrollPaddingBottom) || 0 },
     );
-    if (shift !== 0) s.scrollTop += shift;
+    if (shift !== 0) { markProgrammaticScroll(); s.scrollTop += shift; }
   }
 }

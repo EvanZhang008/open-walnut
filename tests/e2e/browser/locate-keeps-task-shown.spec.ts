@@ -184,6 +184,49 @@ test.describe('Flat', () => {
     await expectShownAndSelected(page, id)
   })
 
+  test('a scroll the person makes without a pointer, key, wheel or touch event ends the hold: rows landing above never pull the list back', async ({ page, request }) => {
+    const stamp = Date.now()
+    const project = `LocateOwnScroll${stamp}`
+    const id = await seed(request, `locate own scroll ${stamp}`, { project })
+    // Needs you is taller than the box before the locate, so the locate scrolls down to the task.
+    for (let i = 0; i < 18; i++) await seed(request, `locate own scroll ask ${i} ${stamp}`, { project }, { phase: 'NEED_ACTION' })
+    await page.addInitScript((name) => {
+      localStorage.setItem('walnut-todo-filters', JSON.stringify({
+        v: 1, status: ['TODO', 'IN_PROGRESS', 'NEED_ACTION'], projects: [name], date: 'now',
+        sources: [], priorities: [], tagsAny: [], sprints: [],
+        time: { basis: 'updated', preset: null, customValue: 24, customUnit: 'hours' },
+      }))
+    }, project)
+    await openHome(page)
+    await locate(page, id)
+    await expectShownAndSelected(page, id)
+    const row = page.locator(`#home-task-navigation [data-task-id="${id}"]`).first()
+    // The list's scroller: the nearest ancestor of the row that scrolls.
+    const scroller = await row.evaluateHandle((el) => {
+      let s = el.parentElement
+      while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement
+      return s as HTMLElement
+    })
+    expect(await scroller.evaluate((s) => (s as HTMLElement).scrollTop), 'the locate scrolled the list down to the task').toBeGreaterThan(100)
+    // Let the locate's own scrolls end: only a scroll after them is the person's.
+    await page.waitForTimeout(1_500)
+
+    // A scrollbar drag (or keyboard scrolling with focus outside the panel, or assistive tech)
+    // moves the scroller and sends no pointer, key, wheel or touch event to the panel.
+    await scroller.evaluate((s) => { (s as HTMLElement).scrollTop = 0 })
+    await page.waitForTimeout(600)
+    expect(await scroller.evaluate((s) => (s as HTMLElement).scrollTop), 'the held locate did not snap the list back').toBe(0)
+    await expect(row).not.toBeInViewport()
+
+    // Rows land above the task: the person is steering, so the list stays where they put it.
+    const above: string[] = []
+    for (let i = 0; i < 4; i++) above.push(await seed(request, `locate own scroll late ${i} ${stamp}`, { project }, { phase: 'NEED_ACTION' }))
+    await expect(page.locator(`[data-testid="status-section-needs-rows"] [data-task-id="${above.at(-1)}"]`)).toHaveCount(1, { timeout: 30_000 })
+    await page.waitForTimeout(600)
+    expect(await scroller.evaluate((s) => (s as HTMLElement).scrollTop)).toBe(0)
+    await expect(row).not.toBeInViewport()
+  })
+
   test('a task that reaches the browser after the locate, already folded, opens and is selected', async ({ page, request }) => {
     const stamp = Date.now()
     await openHome(page)

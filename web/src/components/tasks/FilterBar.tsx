@@ -17,6 +17,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import '@/styles/filter-bar-row.css';
 import type { FilterBarController, FilterChip, FilterDim } from './filter-bar-types';
 import { FilterChipMenu } from './FilterChipMenu';
@@ -176,7 +177,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
     const delta = h - inFlowHeight.current;
     inFlowHeight.current = h;
     const el = scrollerRef.current;
-    if (el?.isConnected && Math.abs(delta) >= 1 && el.scrollTop > 0) el.scrollTop += delta;
+    if (el?.isConnected && Math.abs(delta) >= 1 && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }
   });
   useEffect(() => {
     if (routeShown) scrollerRef.current = listScroller(c.listScrollRef.current) ?? scrollerRef.current;

@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from './scroll-anchor';
 
 /**
@@ -158,6 +159,7 @@ export function useFoldAnchor(rootRef: RefObject<HTMLElement | null>): void {
         const want = now + drift;
         const short = want - (scroller.scrollHeight - scroller.clientHeight);
         if (short > 0 && !hold.noRoom) addEndRoom(scroller, short);
+        markProgrammaticScroll();
         scroller.scrollTop = want;
       }
       // A fold that grew the content may have pushed earlier room off screen.
