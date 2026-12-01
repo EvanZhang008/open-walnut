@@ -7,7 +7,9 @@
  *   - a node's thread_update with a new summary over it (threads_card_check): the result is the note;
  *   - Walnut's merge carrying a summary (threads-model.ts carrySummary), either way round;
  *   - a decision fold (thread-decision-fold.ts foldable, backWhy).
- * With the switch off, or no mark, each is today's, byte for byte. Invented garden data.
+ * A valid mark is read whatever the switch says (only a line composing needs it, review r1): a card
+ * composed while it was on keeps its result after it goes off. With no mark (a user who never turned
+ * it on has none), each is today's, byte for byte. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -49,10 +51,12 @@ describe('a node\'s thread_update over a composed card', () => {
     expect(t.wordsOver).toBeUndefined()
   })
 
-  it('switch off: today\'s, the summary without its note is the earlier result', () => {
+  it('the switch turned off after the card was composed: the mark still reads, the result is kept (review r1)', () => {
     setCardCheck(true)
     const { f, id } = card(true)
-    expect(of(updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file, id).reply).toBe(withEarlier(NEWER, WORDS, 2000))
+    const t = of(updateThread(f, id, { state: 'answered', reply: NEWER }, BY, at(10)).file, id)
+    expect(t.reply).toBe(`${NEWER}\n\n${HEAD} ${RESULT}`)
+    expect(t.reply).not.toBe(withEarlier(NEWER, WORDS, 2000))
   })
 
   it('no mark: the same with the switch on or off, byte for byte', () => {
@@ -95,10 +99,22 @@ describe('a merge that carries a composed card', () => {
     expect(losesNothing(of(f, plain), of(f, composed), Date.parse(at(20)))).toBe(false)
   })
 
-  it('switch off: today\'s, the summaries without their notes, byte for byte', () => {
+  it('the switch turned off after the card was composed: the merge carries its result, never its line\'s words (review r1)', () => {
     const { f, plain, composed } = pair()
     const t = mergeThreads(f, composed, plain, 'agent', at(20), { carry: true }).thread
-    expect(t.reply).toBe(withEarlier(WORDS, 'Clay pots with a drain hole.', 2000))
+    expect(t.reply).toBe(`${RESULT}\n\n${HEAD} Clay pots with a drain hole.`)
+    expect(mergeThreads(f, plain, composed, 'agent', at(20), { carry: true }).thread.reply).toBe(`${RESULT}\n\n${HEAD} Clay pots with a drain hole.`)
+  })
+
+  it('no mark: a merge is the same with the switch on or off, byte for byte', () => {
+    const a = card(false, 'which pots for the herbs?', 0)
+    const b = card(false, 'what grows on the balcony?', 10)
+    const f = { ...b.f, threads: [{ ...of(a.f, a.id), reply: 'Clay pots with a drain hole.' }, ...b.f.threads] }
+    const when = at(20)
+    const off = mergeThreads(f, b.id, a.id, 'agent', when, { carry: true })
+    setLineWordsCurrent(true)
+    const on = mergeThreads(f, b.id, a.id, 'agent', when, { carry: true })
+    expect(JSON.stringify(on)).toBe(JSON.stringify(off))
   })
 
   it('a merge without carry keeps the kept card and its mark as they are: still its own write', () => {
@@ -138,12 +154,23 @@ describe('a decision fold of a composed card', () => {
     expect(foldsKept(r.file, new Date().toISOString())).toBeNull()
   })
 
-  it('switch off: today\'s, a card with an earlier note does not fold', () => {
+  it('the switch turned off after the card was composed: it folds with its result, never its line\'s words (review r1)', () => {
     setDecisionOneCard(true)
     setJoinLater(true)
     const { f, id, opened } = withDecision()
-    expect(foldable(of(f, id), NODE, BY, Date.now())).toBeNull()
-    expect(foldSuperseded(f, opened, [id], BY, new Date().toISOString()).folded).toBeNull()
+    expect(foldable(of(f, id), NODE, BY, Date.now())).toBe(RESULT)
+    const r = foldSuperseded(f, opened, [id], BY, new Date().toISOString())
+    expect(of(r.file, opened).reply).toBe(`${SUMMARY}\n\n${HEAD} ${RESULT}`)
+  })
+
+  it('no mark: a card with an earlier note does not fold, switch on or off', () => {
+    setDecisionOneCard(true)
+    setJoinLater(true)
+    const { f, id } = withDecision()
+    const noted = { ...of(f, id), wordsOver: undefined }
+    expect(foldable(noted, NODE, BY, Date.now())).toBeNull()
+    setLineWordsCurrent(true)
+    expect(foldable(noted, NODE, BY, Date.now())).toBeNull()
   })
 })
 

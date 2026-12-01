@@ -12,7 +12,8 @@
  * Every rule that keeps a card's earlier result when it rewrites the card (a node's thread_update
  * over a result he has not read, a merge carrying a summary, a decision fold) reads that result
  * through heldResult: on a card this rule composed, the result is the mark's, never the line's
- * progress words above it. Off, or with no valid mark: undefined, and each rule reads the card as before.
+ * progress words above it, with the switch on or off. With no valid mark: undefined, and each rule
+ * reads the card as before.
  */
 import { experimentCache } from '../experimental-cache.js';
 
@@ -45,7 +46,12 @@ export function wordsOverResult(t: { reply?: string; replyAt?: string; wordsOver
   return flat(t.reply ?? '').includes(flat(m.result)) ? m.result : undefined;
 }
 
-/** The result a card this rule composed holds under the line's words, with the switch on and the mark valid; undefined otherwise. Pure but for the switch. */
+/**
+ * The result a card this rule composed holds under the line's words, while the mark is valid;
+ * undefined otherwise. Read whatever the switch says (review r1): only composing needs it, and a card
+ * composed while it was on keeps its result after it goes off. A user who never turned it on has no
+ * mark, so every reader is today's for them. An older release reads no mark and still loses it. Pure.
+ */
 export function heldResult(t: { reply?: string; replyAt?: string; wordsOver?: ThreadWordsOver }): string | undefined {
-  return lineWordsCurrentNow() ? wordsOverResult(t) : undefined;
+  return wordsOverResult(t);
 }

@@ -1201,7 +1201,7 @@ nothing.
 
 | Part | What happens | Where | Tests |
 |---|---|---|---|
-| Words above the result (switch on, off by default, its own switch) | Where the words were dropped, the card gets the line's words, then the unread result whole as its earlier note (`**Earlier on this card:**`, `thread-one-matter.ts` `withEarlierWhole`: never cut, its line breaks kept). State stays answered. Words that already hold the result are written alone. When words and result do not fit in the summary's 2,000 characters, nothing is written (`kept_result`, told). Once he has read the result, the ordinary write applies, with no note | `status-thread-line.ts` `linePatch`, `aboveResult` | `tests/core/sessions/status-thread-line.test.ts` |
+| Words above the result (switch on, off by default, its own switch) | Where the words were dropped, the card gets the line's words, then all he has not read whole as its earlier note (`**Earlier on this card:**`, `thread-one-matter.ts` `withEarlierWhole`: never cut, its line breaks kept). With no valid mark that is the card's whole summary, its own earlier note included as paragraphs under it (`earlierInline`: one note, never a note in a note), so an older result a thread_update, merge or fold kept there is not lost. State stays answered. Words that already hold the result are written alone. When words and result do not fit in the summary's 2,000 characters, nothing is written (`kept_result`, told). Once he has read the result, the ordinary write applies, with no note | `status-thread-line.ts` `linePatch`, `aboveResult` | `tests/core/sessions/status-thread-line.test.ts` |
 | The same result, every line | The write keeps the result on the thread (`wordsOver: { result, at }`, `thread-words-over.ts`), valid only while `at` is the card's `replyAt` and the card still shows it. The next line puts its words above that same result, so cards never nest. Any other write of the summary makes the mark stale by itself; a missing or stale mark means the card's summary is the result | `threads-model.ts` `updateThread` (`words_over`, only with `line`, never an op's) | the same |
 | Every line accounted | Each line's reason: `written`, `same`, `kept_result`, `acked`, `words_dropped`, `asks_him`, `waits_on_him`, `he_wrote_since`, `closed`, `own_question`, `no_thread`, `restated`, `store_refused` (planned, and the store's write loop did not make it: `threads-store.ts` `writeOwnThreads` says each write it left out with the store's reason, and `withStoreRefusals` turns that line's `written` into it; with the switch off, a line with news on a card Walnut closed by itself, whose reopen the line write makes only with the switch on; a reopen or needs it never makes is told in words of its own, never "give its line again"). The rows `reply card lines applied` and `status question: threads kept current` carry `unwritten: [{ thread, why }]` (ids and reasons only; `store` the store's code), switch on or off | `status-thread-line.ts` `unwrittenOf`, `reply-card.ts`, `status-threads.ts` `applyThreadLines` | `tests/core/org/line-words-guard.test.ts` |
 | Told to the session (switch on) | A reply's card line with new words whose reason is in `LINE_TOLD` goes through the turn end's refusals (`reply-card-told.ts` `unwrittenRefusals`, `tellRefusals`): `kept_result` (write it answered with the whole result, by thread_update), `store_refused` (the store's own words, then: its line again with that fixed, or thread_update), `acked` (a done line closes it; news goes by thread_update), `words_dropped` (say where it stands in the summary itself), `waits_on_him` (its card changes only with a needs line). Told once per thread and reason while it stands, until a line writes that thread. `asks_him` is told as before, by the status question; `he_wrote_since` is not told (his message is answered next turn); `same` stays quiet | `reply-card.ts` `writeCards`, `cardLines` | `tests/core/org/line-words-guard.test.ts`, `tests/e2e/thread-line-words.test.ts` |
@@ -1224,16 +1224,21 @@ node's thread_update over a result he has not read (`threads_card_check`) keeps 
 note, whole when it fits; Walnut's merge carrying a summary (`threads-model.ts` `carrySummary`) carries
 it, either way round, and Walnut's lossless merge (`thread-audit-merge.ts` `losesNothing`) asks its
 second read for a composed card, since the line's words do not travel; a decision fold
-(`thread-decision-fold.ts` `foldable`, `backWhy`) folds such a card with its result. With the switch
-off, or no valid mark, each is as before, byte for byte (`tests/core/org/thread-words-over-keep.test.ts`).
+(`thread-decision-fold.ts` `foldable`, `backWhy`) folds such a card with its result. A valid mark is
+read whatever the switch says: only a line composing a card needs the switch, so a card composed while
+it was on keeps its result after it goes off. With no valid mark (a user who never turned it on has
+none), each is as before, byte for byte (`tests/core/org/thread-words-over-keep.test.ts`).
 A card merged into another leaves its mark on its closed record; the kept card keeps its own mark only
 while its summary is untouched (a carrying merge drops it). A card moved to another node goes with its
 summary, `replyAt` and mark, which stay true there; any write there makes the mark stale. A mark that
 does not match its card's `replyAt`, or whose result the card no longer shows, reads as none.
 
 **Going back.** `wordsOver` is optional: an older build spreads what it does not know, keeps the mark
-and writes it back; any summary it writes moves `replyAt`, so the mark reads stale here after. Off,
-nothing reads the mark and the words are left out as before.
+and writes it back, but reads nothing of it: its own thread_update, merge or fold over a composed card
+takes the line's words for the result, and the result under them is lost from the card (it stays in
+the chat answer). Any summary it writes moves `replyAt`, so the mark reads stale here after. Turned
+off in this release, a line composes no card and the words are left out as before; the marks already
+written are still read.
 
 ### threads_seen_check
 
