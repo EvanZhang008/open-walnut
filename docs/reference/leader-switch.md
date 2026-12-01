@@ -2291,7 +2291,8 @@ there over one ssh channel, and every read of B's files (`readTargetState`, `rea
 `snapshotHome`, the server log, `sessions.json`, the CLI transcripts, `/proc/<pid>/environ`, the leader relay socket,
 git) runs there, through the same operations (`scripts/leader-switch/machine-ops.ts`) rehearsal (a) runs in its own
 process: a path names its machine (`machine-io.ts` `ioAt`). Every link between the two machines is an ssh tunnel at
-the same port on both ends (`transport.ts`), and every cut or slowdown is the same proxy on the clouddev end. The ssh
+the same port on both ends, on 127.0.0.1 here and there, and a unix socket between the host's ssh master and the run
+container (`transport.ts`), and every cut or slowdown is the same proxy on the clouddev end. The ssh
 connection is ONE master a person opens on the clouddev host with the account's own key and known_hosts
 (`scripts/leader-switch/real/ssh-master.sh open`, `StrictHostKeyChecking=yes`: a host whose key is not there stops it,
 and nothing ever adds one); the driver's clients only use its control socket (`ProxyCommand=/bin/false`: a client that
@@ -3077,9 +3078,14 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   dir such as `/tmp/x`, since one under a task folder gives a 187-byte path).
 - **The copy link to another machine** is [built](#the-copy-link-to-another-machine) and rehearsed on one computer with
   real daemons ([Rehearsal](#rehearsal), `--remote`) and run between the two dev boxes (rehearsal (b),
-  `--remote --real <host>`: four runs from 2026-11-29 to 2026-12-01, the times in [Downtime](#downtime)). Not built yet
-  for real data: rehearsal (b)'s ssh `-L` tunnels listen on this computer's docker bridge address, which has to be
-  narrowed before a switch of a real home. The old leader's
+  `--remote --real <host>`: four runs from 2026-11-29 to 2026-12-01, the times in [Downtime](#downtime)). Its ssh
+  tunnels listen on no TCP address but 127.0.0.1: `forward(P)` is the ssh master's `-L <dir>/f-P.sock:127.0.0.1:P` (a
+  unix socket) with a relay from the run container's 127.0.0.1:P to that socket, and `reverse(P)` is a relay the
+  container listens on at `<dir>/r-P.sock` with the master's `-R 127.0.0.1:P:<dir>/r-P.sock`; `<dir>` is the folder
+  of the master's control socket (mode 0700, checked, path of at most 103 bytes per socket), so nothing of a run is
+  reachable from the docker bridge or the network. Not built yet: a run of rehearsal (b) with the unix-socket
+  tunnels against the other machine (they were proved against a stand-in master only; OpenSSH 7.4 on the host
+  accepts both specs). The old leader's
   own sessions follow by their host key ([Paths](#paths), where a session runs); a subagent run's or a detached record's host
   is not moved.
 - **The command on the machine that will lead** is [built](#running-the-command-on-either-machine) and rehearsed with real

@@ -432,7 +432,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       kind: 'two-machines', label: t.label, wayC: false, b, io,
       basePath: agentEnv.PATH!,
       // Every server of B listens on its loopback only (a server's default is every interface: web/bind-address.ts).
-      // A listens on its loopback too: its door's reverse tunnel holds its port on the container's bridge address.
+      // A listens on its loopback too: nothing of a run listens on a non-loopback address (its door's reverse tunnel is a unix socket).
       envExtraA: { WALNUT_BIND_ADDRESS: '127.0.0.1' },
       envExtra: { WALNUT_BIND_ADDRESS: '127.0.0.1', TMPDIR: agentEnv.TMPDIR!, XDG_STATE_HOME: agentEnv.XDG_STATE_HOME!, XDG_DATA_HOME: agentEnv.XDG_DATA_HOME!, XDG_CONFIG_HOME: agentEnv.XDG_CONFIG_HOME!, XDG_CACHE_HOME: agentEnv.XDG_CACHE_HOME! },
       certOnB: async (cert) => { const f = `${R}/tls/cert.pem`; await io.op('write', f, fs.readFileSync(cert.certFile, 'utf8')); return f },

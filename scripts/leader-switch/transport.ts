@@ -8,10 +8,19 @@
  *
  * SshTransport: every command is an ssh client of ONE master connection a person opened on the clouddev host
  * (real/ssh-master.sh), through its control socket. The clients never authenticate and never connect on their own
- * (ProxyCommand=/bin/false: a client that finds no master fails at once). The dev container has its own network,
- * so a link is two hops: forward(P) is a relay on the container's 127.0.0.1:P to the host's docker bridge
- * address, where the master's `-L <bridge>:P:127.0.0.1:P` listens; reverse(P) is the master's
- * `-R 127.0.0.1:P:<container>:P` to a relay on the container's own address, which passes to 127.0.0.1:P.
+ * (ProxyCommand=/bin/false: a client that finds no master fails at once). The dev container has its own network, so
+ * a link is two hops, and nothing of it listens on a TCP address other than 127.0.0.1 (the docker bridge included):
+ * the hop between the master (on the host) and the container is a unix socket in the folder of the master's control
+ * socket, which both see at the same path and which only its owner can enter (mode 0700, checked):
+ *
+ *   forward(P)   the master's `-L <dir>/f-P.sock:127.0.0.1:P` (the socket the master listens on, and the other
+ *                machine's 127.0.0.1:P behind it) and a relay on the container's 127.0.0.1:P to that socket
+ *   reverse(P)   a relay the container listens on at <dir>/r-P.sock to its 127.0.0.1:P, and the master's
+ *                `-R 127.0.0.1:P:<dir>/r-P.sock` (the other machine's 127.0.0.1:P, passed to that socket)
+ *
+ * A socket path is at most 103 bytes (sun_path is 104 on some systems): a longer one is refused, by name, before
+ * anything is asked of the master. A closed link cancels the exact spec it asked for and removes its socket file.
+ * startRelay refuses to listen on any TCP address but 127.0.0.1.
  *
  * FakeTransport: the driver's own test of itself, with no other machine: a command runs here in a shell (env
  * cleared, cwd /), and the "other machine" is a folder of this computer. Its loopback IS this loopback, so a link
@@ -19,7 +28,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import net from 'node:net'
-import os from 'node:os'
+import path from 'node:path'
 import fs from 'node:fs'
 import type { Readable } from 'node:stream'
 
@@ -61,14 +70,25 @@ function collect(child: ChildProcessWithoutNullStreams, o: { input?: Readable | 
   })
 }
 
+/** One end of a relay: a TCP address, or a unix socket path. */
+export type Endpoint = { host: string; port: number } | { path: string }
+
+/** A socket path is at most this many bytes (sun_path is 104 on some systems, with its end byte). */
+export const MAX_SOCKET_PATH = 103
+
 /**
- * A TCP relay: listen on `host:port`, each connection piped to `toHost:toPort`. Half open both ways, as ssh's own
- * forward is: one side's end is passed on, and the other side may still answer.
+ * A relay: listen on `listen`, each connection piped to `to`. Half open both ways, as ssh's own forward is: one
+ * side's end is passed on, and the other side may still answer. A TCP listener is on 127.0.0.1 only (refused
+ * otherwise: nothing of rehearsal (b) may listen on an address the docker bridge or the network can reach); a unix
+ * listener's file is removed when it closes.
  */
-export async function startRelay(host: string, port: number, toHost: string, toPort: number): Promise<{ close: () => Promise<void> }> {
+export async function startEndpointRelay(listen: Endpoint, to: Endpoint): Promise<{ close: () => Promise<void> }> {
+  if ('host' in listen && listen.host !== '127.0.0.1') throw new Error(`relay: refusing to listen on ${listen.host}:${listen.port}: only 127.0.0.1 (or a unix socket) is allowed`)
+  for (const e of [listen, to]) if ('path' in e && Buffer.byteLength(e.path) > MAX_SOCKET_PATH) throw new Error(`relay: the socket path ${e.path} is ${Buffer.byteLength(e.path)} bytes: use a folder with a shorter path (at most ${MAX_SOCKET_PATH})`)
+  if ('path' in listen) fs.rmSync(listen.path, { force: true })
   const socks = new Set<net.Socket>()
   const server = net.createServer({ allowHalfOpen: true }, (a) => {
-    const b = net.connect({ port: toPort, host: toHost, allowHalfOpen: true })
+    const b = net.connect({ ...('path' in to ? { path: to.path } : { port: to.port, host: to.host }), allowHalfOpen: true })
     socks.add(a); socks.add(b)
     const kill = () => { a.destroy(); b.destroy() }
     a.on('error', kill); b.on('error', kill)
@@ -77,8 +97,22 @@ export async function startRelay(host: string, port: number, toHost: string, toP
     b.on('close', () => { a.destroy(); socks.delete(b) })
     a.pipe(b); b.pipe(a)
   })
-  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => resolve()) })
-  return { close: () => new Promise<void>((r) => { for (const s of socks) s.destroy(); server.close(() => r()) }) }
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    if ('path' in listen) server.listen({ path: listen.path }, () => resolve())
+    else server.listen(listen.port, listen.host, () => resolve())
+  })
+  return {
+    close: () => new Promise<void>((r) => {
+      for (const s of socks) s.destroy()
+      server.close(() => { if ('path' in listen) fs.rmSync(listen.path, { force: true }); r() })
+    }),
+  }
+}
+
+/** A TCP relay on 127.0.0.1:port to `toHost:toPort`. */
+export function startRelay(host: string, port: number, toHost: string, toPort: number): Promise<{ close: () => Promise<void> }> {
+  return startEndpointRelay({ host, port }, { host: toHost, port: toPort })
 }
 
 export class FakeTransport implements Transport {
@@ -97,22 +131,10 @@ export class FakeTransport implements Transport {
   async close(): Promise<void> {}
 }
 
-/** The container's address on the docker bridge, and the host's (its default gateway), read here. */
-export function bridgeAddresses(): { container: string; host: string } {
-  const container = Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal)?.address
-  // /proc/net/route: the default route's gateway, little-endian hex.
-  const gw = fs.readFileSync('/proc/net/route', 'utf8').split('\n').slice(1).map((l) => l.trim().split(/\s+/)).find((f) => f[1] === '00000000')?.[2]
-  const host = gw ? [6, 4, 2, 0].map((i) => parseInt(gw.slice(i, i + 2), 16)).join('.') : undefined
-  if (!container || !host) throw new Error(`no docker bridge here (container ${container ?? 'none'}, gateway ${host ?? 'none'}): rehearsal (b) runs in the dev container (walnut-dev run)`)
-  return { container, host }
-}
-
 export interface SshOptions {
   host: string
   /** The master's control socket (real/ssh-master.sh open). */
   socket: string
-  /** Defaults: bridgeAddresses(). */
-  bridge?: { container: string; host: string }
   /** Tests: the ssh program and how it is run (default `ssh`, spawned). */
   spawnSsh?: (args: string[]) => ChildProcessWithoutNullStreams
 }
@@ -122,10 +144,13 @@ export class SshTransport implements Transport {
   readonly label: string
   private readonly relays: Array<{ kind: 'L' | 'R'; port: number; close: () => Promise<void> }> = []
   private readonly forwards: string[][] = []
-  private readonly bridge: { container: string; host: string }
+  /** Where the link sockets live: the folder of the master's control socket. */
+  private readonly dir: string
+  private dirChecked = false
+  private readonly sockFiles: string[] = []
   constructor(private readonly o: SshOptions) {
     this.label = `ssh ${o.host}`
-    this.bridge = o.bridge ?? bridgeAddresses()
+    this.dir = path.dirname(path.resolve(o.socket))
   }
 
   /** Every client: the master's socket only, never a connection of its own, never a prompt. */
@@ -161,24 +186,49 @@ export class SshTransport implements Transport {
     if (r.code !== 0) throw new Error(`ssh -O ${op} ${spec.join(' ')} ${this.o.host}: ${(r.err || r.out).trim() || `exit ${r.code}`}`)
   }
 
+  /** The socket files' folder is the control socket's: only its owner may enter it (a socket's file mode is not the guard). */
+  private checkDir(): void {
+    if (this.dirChecked) return
+    const st = fs.statSync(this.dir)
+    if (!st.isDirectory() || (st.mode & 0o077) !== 0) throw new Error(`${this.dir} (the folder of the master's control socket) is open to other users (mode ${(st.mode & 0o777).toString(8)}): the link sockets go in it, so it must be 0700 (chmod 700 ${this.dir})`)
+    this.dirChecked = true
+  }
+
+  private sockPath(kind: 'f' | 'r', port: number): string {
+    const p = path.join(this.dir, `${kind}-${port}.sock`)
+    if (Buffer.byteLength(p) > MAX_SOCKET_PATH) throw new Error(`the link socket path ${p} is ${Buffer.byteLength(p)} bytes (at most ${MAX_SOCKET_PATH}): open the master's control socket in a shorter folder`)
+    return p
+  }
+
+  private forwardSpec(port: number): string[] { return ['-L', `${this.sockPath('f', port)}:127.0.0.1:${port}`] }
+
   async forward(port: number): Promise<void> {
-    const spec = ['-L', `${this.bridge.host}:${port}:127.0.0.1:${port}`]
+    this.checkDir()
+    const spec = this.forwardSpec(port)
+    const sock = this.sockPath('f', port)
+    // A file of an earlier run that ended without cancelling: the master would not replace it (StreamLocalBindUnlink is off).
+    fs.rmSync(sock, { force: true })
+    this.sockFiles.push(sock)
     await this.control('forward', spec)
     this.forwards.push(spec)
-    this.relays.push({ kind: 'L', port, ...(await startRelay('127.0.0.1', port, this.bridge.host, port)) })
+    this.relays.push({ kind: 'L', port, ...(await startEndpointRelay({ host: '127.0.0.1', port }, { path: sock })) })
   }
 
   async unforward(port: number): Promise<void> {
-    const spec = ['-L', `${this.bridge.host}:${port}:127.0.0.1:${port}`]
+    const spec = this.forwardSpec(port)
     const i = this.forwards.findIndex((f) => f.join(' ') === spec.join(' '))
     if (i >= 0) { this.forwards.splice(i, 1); await this.control('cancel', spec) }
+    fs.rmSync(this.sockPath('f', port), { force: true })
     const j = this.relays.findIndex((r) => r.kind === 'L' && r.port === port)
     if (j >= 0) await this.relays.splice(j, 1)[0]!.close()
   }
 
   async reverse(port: number): Promise<void> {
-    this.relays.push({ kind: 'R', port, ...(await startRelay(this.bridge.container, port, '127.0.0.1', port)) })
-    const spec = ['-R', `127.0.0.1:${port}:${this.bridge.container}:${port}`]
+    this.checkDir()
+    const sock = this.sockPath('r', port)
+    this.sockFiles.push(sock)
+    this.relays.push({ kind: 'R', port, ...(await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port })) })
+    const spec = ['-R', `127.0.0.1:${port}:${sock}`]
     await this.control('forward', spec)
     this.forwards.push(spec)
   }
@@ -186,6 +236,8 @@ export class SshTransport implements Transport {
   async close(o: { master?: boolean } = {}): Promise<void> {
     for (const spec of this.forwards.splice(0)) await this.control('cancel', spec).catch(() => {})
     for (const r of this.relays.splice(0)) await r.close().catch(() => {})
+    // Only the files this transport made.
+    for (const p of this.sockFiles.splice(0)) fs.rmSync(p, { force: true })
     if (o.master) await collect(this.ssh([...this.clientArgs(), '-O', 'exit', this.o.host]), { timeoutMs: 15_000 }).catch(() => null)
   }
 }
