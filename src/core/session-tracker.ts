@@ -976,23 +976,49 @@ export async function listRecentSessionsOnHost(host: string, sinceIso: string): 
 export interface HostSessionLine { claudeSessionId: string; cwd: string; title: string; overview: string; lastActiveAt: string }
 
 /**
+ * A row's self-reported overview, or ''. The instr test first: it skips the JSON parse of every
+ * payload that names no overview (json_valid then json_extract parsed each payload twice, 2026-11-30:
+ * 255 to 1,226 ms a read of the 4.7k clouddev rows under memory pressure). json_valid still guards
+ * the rest: one malformed payload must not fail the whole read.
+ */
+const OVERVIEW_SQL = `CASE WHEN instr(payload, '"overview"') > 0 AND json_valid(payload) THEN coalesce(json_extract(payload, '$.overview'), '') ELSE '' END`;
+const hostOverviewReads = { counts: 0, lines: 0 };
+/** Tests: how many overview counts and line reads ran (host learning reads lines only when it regenerates). */
+export function _hostOverviewReadsForTesting(): Readonly<typeof hostOverviewReads> { return { ...hostOverviewReads }; }
+
+function hostWhere(host: string): { where: string; params: Record<string, string> } {
+  return host === '__local__'
+    ? { where: "(host IS NULL OR host IN ('', '__local__'))", params: {} }
+    : { where: 'host = @host', params: { host } };
+}
+
+/** How many sessions on one host reported an overview (`__local__` = this Mac's). One pass. */
+export async function hostSessionOverviewCount(host: string): Promise<number> {
+  await ensureSessionInit();
+  const db = getDb();
+  if (!db) return 0;
+  const { where, params } = hostWhere(host);
+  hostOverviewReads.counts += 1;
+  const { n } = db.prepare(`SELECT count(*) AS n FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> ''`).get(params) as { n: number };
+  return n;
+}
+
+/**
  * The sessions on one host that reported an overview: how many there are and
  * the newest `limit` of them, a few columns each (host-learning.ts). Index-backed
- * on host; this Mac's rows carry no host.
+ * on host; this Mac's rows carry no host. `count` skips the count pass (the caller has it).
  */
-export async function hostSessionsWithOverview(host: string, limit: number): Promise<{ count: number; sessions: HostSessionLine[] }> {
+export async function hostSessionsWithOverview(host: string, limit: number, count?: number): Promise<{ count: number; sessions: HostSessionLine[] }> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return { count: 0, sessions: [] };
-  const where = host === '__local__' ? "(host IS NULL OR host IN ('', '__local__'))" : 'host = @host';
-  // json_valid first: one malformed payload must not fail the whole read.
-  const overview = "coalesce(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.overview') END, '')";
-  const params = host === '__local__' ? {} : { host };
-  const { n } = db.prepare(`SELECT count(*) AS n FROM sessions WHERE ${where} AND ${overview} <> ''`).get(params) as { n: number };
+  const n = count ?? await hostSessionOverviewCount(host);
+  const { where, params } = hostWhere(host);
+  hostOverviewReads.lines += 1;
   const rows = db.prepare(
     `SELECT claude_session_id AS claudeSessionId, coalesce(cwd, '') AS cwd, coalesce(title, '') AS title,
-            ${overview} AS overview, coalesce(last_active_at, '') AS lastActiveAt
-       FROM sessions WHERE ${where} AND ${overview} <> '' ORDER BY last_active_at DESC LIMIT @limit`,
+            ${OVERVIEW_SQL} AS overview, coalesce(last_active_at, '') AS lastActiveAt
+       FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> '' ORDER BY last_active_at DESC LIMIT @limit`,
   ).all({ ...params, limit: Math.max(1, Math.min(Math.floor(limit), 200)) }) as HostSessionLine[];
   return { count: n, sessions: rows };
 }
@@ -1003,7 +1029,7 @@ export async function hostsWithSessionOverviews(): Promise<string[]> {
   const db = getDb();
   if (!db) return [];
   const rows = db.prepare(
-    "SELECT DISTINCT coalesce(nullif(host, ''), '__local__') AS host FROM sessions WHERE coalesce(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.overview') END, '') <> ''",
+    `SELECT DISTINCT coalesce(nullif(host, ''), '__local__') AS host FROM sessions WHERE ${OVERVIEW_SQL} <> ''`,
   ).all() as { host: string }[];
   return rows.map((r) => r.host);
 }

@@ -131,12 +131,15 @@ let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
 export async function maybeLearnHost(host: string, opts: { force?: boolean } = {}): Promise<boolean> {
   // A debounced refresh writes hosts/<alias>.json (leader data): none in a leader switch's stop (lib/leader-clocks.ts).
   if (homeWritesStopped()) return false;
-  const { hostSessionsWithOverview } = await import('../session-tracker.js');
-  const found = await hostSessionsWithOverview(host, MAX_SESSIONS_IN_PROMPT);
-  if (found.count === 0) return false;
+  const { hostSessionOverviewCount, hostSessionsWithOverview } = await import('../session-tracker.js');
+  // The count alone decides; the lines are read only for a regeneration (every recap asks, and
+  // each read parses the payloads of the host's rows).
+  const count = await hostSessionOverviewCount(host);
+  if (count === 0) return false;
   const profile = await readHostProfile(host);
   const last = profile.learned?.sessionCount ?? 0;
-  if (!opts.force && !hasCrossedThreshold(last, found.count)) return false;
+  if (!opts.force && !hasCrossedThreshold(last, count)) return false;
+  const found = await hostSessionsWithOverview(host, MAX_SESSIONS_IN_PROMPT, count);
   const { getConfig } = await import('../config-manager.js');
   const { hostDisplayName } = await import('./host-display-name.js');
   const row = ((await getConfig()).hosts ?? {})[host] as { label?: unknown } | undefined;

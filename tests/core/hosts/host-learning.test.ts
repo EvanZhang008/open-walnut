@@ -31,9 +31,10 @@ import { maybeLearnHost, runHostLearningCatchUp, startHostLearning, stopHostLear
 import { readHostProfile, updateHostProfile } from '../../../src/core/hosts/host-profile.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import {
-  createSessionRecord, updateSessionRecordConditionally, hostSessionsWithOverview, _resetSessionTrackerForTesting,
+  createSessionRecord, updateSessionRecordConditionally, hostSessionsWithOverview, hostSessionOverviewCount, _resetSessionTrackerForTesting,
+  _hostOverviewReadsForTesting,
 } from '../../../src/core/session-tracker.js';
-import { closeDb } from '../../../src/core/session-db.js';
+import { closeDb, getDb } from '../../../src/core/session-db.js';
 
 /** One session row; `overview: ''` is a session that never reported. */
 async function session(i: number, host: string | undefined, overview = `Worked on part ${i} of the marina build.`): Promise<void> {
@@ -77,6 +78,18 @@ describe('which sessions teach Walnut about a host', () => {
     // The limit bounds the lines, never the count.
     expect(await hostSessionsWithOverview('devbox', 1)).toMatchObject({ count: 2, sessions: [{ claudeSessionId: 's-devbox-5' }] });
   });
+
+  it('the word "overview" elsewhere in a payload, a non-object payload or a malformed one never counts', async () => {
+    await sessions([1, 'devbox'], [2, 'devbox', '']);
+    await createSessionRecord('s-devbox-named', '', 'marina', '/w', { title: 'Write the overview doc', host: 'devbox' });
+    const db = getDb()!;
+    db.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run('{"meta":{"overview":"nested"}}', 's-devbox-2');
+    db.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run('["overview"]', 's-devbox-named');
+    await createSessionRecord('s-devbox-cut', '', 'marina', '/w', { host: 'devbox' });
+    db.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run('{"overview":"cut off', 's-devbox-cut');
+    expect(await hostSessionOverviewCount('devbox')).toBe(1);
+    expect((await hostSessionsWithOverview('devbox', 30)).sessions.map((s) => s.claudeSessionId)).toEqual(['s-devbox-1']);
+  });
 });
 
 describe('maybeLearnHost', () => {
@@ -102,10 +115,14 @@ describe('maybeLearnHost', () => {
     expect(p.userNote).toBe('Use the build cache in /data');
   });
 
-  it('between thresholds the model is not called', async () => {
+  it('between thresholds the model is not called, and only the count is read', async () => {
     await updateHostProfile('devbox', (p) => { p.learned = { summary: 'x', sessionCount: 4, at: 'x' }; });
     for (const i of [1, 2, 3, 4, 5, 6, 7]) await session(i, 'devbox');
+    // Every recap asks: a check that decides nothing reads one count pass, never the lines
+    // (each pass parses the payloads of the host's rows; 2026-11-30 they held the loop up to 1.2 s).
+    const before = _hostOverviewReadsForTesting();
     expect(await maybeLearnHost('devbox')).toBe(false);
+    expect(_hostOverviewReadsForTesting()).toEqual({ counts: before.counts + 1, lines: before.lines });
     await session(8, 'devbox');
     expect(await maybeLearnHost('devbox')).toBe(true);
     expect(sendMessageMock).toHaveBeenCalledTimes(1);

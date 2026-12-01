@@ -274,7 +274,7 @@ function openShared(): DatabaseType {
     const copy = isHostReplica();
     ensureSessionStatusColumns(handle, undefined, { backfill: !copy });
     // After the column it names (an older file gets it just above).
-    if (!copy) ensureLateIndexes(handle, [TEXT_ROWS_LATE_INDEX], { report: lateIndexReport(SESSION_DB_PATH) });
+    if (!copy) ensureLateIndexes(handle, [TEXT_ROWS_LATE_INDEX, STATUS_BACKFILL_LATE_INDEX], { report: lateIndexReport(SESSION_DB_PATH) });
 
     // Truncate the WAL on open (see task-db.ts:128 — same rationale).
     let checkpoint: unknown = null;
@@ -1010,6 +1010,12 @@ export function ensureSessionStatusColumns(
       handle.exec(`ALTER TABLE sessions ADD COLUMN ${PROMPT_TEXT_REFS_COLUMN} TEXT`);
     }
     if (opts.backfill === false) return;
+    // The added columns sit after the payload in each record, so a scan for them reads every
+    // payload: two full scans on every start (170 to 360 ms each on the Mac's 7.9k rows under
+    // memory pressure, 2026-11-30, about 48 starts a day). The partial index lists the rows that
+    // need the backfill (a build before the columns wrote them since): none, and nothing is read.
+    if (!statusBackfillNeeded(handle)) return;
+    statusBackfillStats.runs += 1;
     handle.prepare(`
       UPDATE sessions
       SET status_revision = 1
@@ -1028,6 +1034,35 @@ export function ensureSessionStatusColumns(
     `).run(now);
   });
   migrate();
+}
+
+/**
+ * The rows the status backfill fixes; its partial index lists them without reading a payload.
+ * coalesce, not IS NULL: the planner drops `IS NULL` on the NOT NULL column, and the query would
+ * then no longer match the index's own expression (INDEXED BY finds no plan).
+ */
+const STATUS_BACKFILL_ROW = "coalesce(status_revision, 0) < 1 OR coalesce(status_updated_at, '') = ''";
+export const STATUS_BACKFILL_INDEX = 'sessions_status_backfill_rows';
+const STATUS_BACKFILL_LATE_INDEX: LateIndex = {
+  name: STATUS_BACKFILL_INDEX,
+  table: 'sessions',
+  sql: `CREATE INDEX IF NOT EXISTS ${STATUS_BACKFILL_INDEX} ON sessions(claude_session_id) WHERE ${STATUS_BACKFILL_ROW}`,
+  warm: `SELECT count(*) FROM sessions WHERE ${STATUS_BACKFILL_ROW}`,
+};
+const statusBackfillStats = { runs: 0, skipped: 0 };
+/** How often the open's status backfill ran its UPDATEs, and how often its index said none was due. */
+export function statusBackfillRuns(): Readonly<typeof statusBackfillStats> { return { ...statusBackfillStats }; }
+
+/** Whether a row needs the status backfill: true when the index is not there yet (the old full pass). */
+function statusBackfillNeeded(handle: DatabaseType): boolean {
+  if (!hasIndex(handle, STATUS_BACKFILL_INDEX)) return true;
+  try {
+    const due = handle.prepare(`SELECT 1 FROM sessions INDEXED BY ${STATUS_BACKFILL_INDEX} WHERE ${STATUS_BACKFILL_ROW} LIMIT 1`).get();
+    if (!due) statusBackfillStats.skipped += 1;
+    return !!due;
+  } catch {
+    return true; // dropped by hand since hasIndex saw it: the full pass is always right
+  }
 }
 
 // ── (De)serialization ──────────────────────────────────────────────────────
