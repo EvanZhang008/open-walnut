@@ -3,7 +3,8 @@
  * daemon it asks, which ids name the session, what stays out of reach, and how the
  * daemon's answers become HTTP statuses.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { log } from '../../src/logging/index.js'
 import {
   listSessionServers,
   serverUrl,
@@ -57,6 +58,31 @@ describe('listSessionServers', () => {
     const res = await listSessionServers(session({ claudeSessionId: 'thread-1', acpRuntimeId: 'rt-1' }), { connection: async () => conn, serverPid: 4321 })
     expect(res.servers.map((s) => s.port)).toEqual([9000, 9001])
     expect(sent[0]!.params).toEqual({ sids: ['rt-1', 'thread-1'], guardPids: [4321] })
+  })
+
+  // 2026-12-01: each poll answered from the last good look while a fresh one ran past the 1 s
+  // wait logged "session servers list slow" (about 20 an hour on one Mac), though that answer
+  // is the designed one and the slow look itself is told once, as slowLook.
+  it('logs a slow read, a slow look and an incomplete one, never the designed answer from the last good look', async () => {
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    try {
+      const cases: Array<[Record<string, unknown>, boolean]> = [
+        [{ stale: true, staleWhy: 'running' }, false],
+        [{}, false],
+        [{ stale: true, staleWhy: 'incomplete' }, true],
+        // A daemon older than staleWhy: as before.
+        [{ stale: true }, true],
+        [{ stale: true, staleWhy: 'running', slowLook: 'ps -A 5004ms failed; look 5100ms' }, true],
+      ]
+      for (const [reply, logged] of cases) {
+        warn.mockClear()
+        const { conn } = fakeConn(() => ({ servers: [], ...reply }))
+        await listSessionServers(session(), { connection: async () => conn })
+        expect(warn.mock.calls.length, JSON.stringify(reply)).toBe(logged ? 1 : 0)
+      }
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('says offline, unsupported or error instead of throwing', async () => {

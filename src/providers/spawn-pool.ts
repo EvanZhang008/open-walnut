@@ -126,7 +126,84 @@ const guard = (id, child) => {
   if (child.stdout) child.stdout.on('error', () => {})
   if (child.stderr) child.stderr.on('error', () => {})
 }
+// Starts wait in a line per program and go one per turn of this thread, taking the programs in
+// turn: a start holds the thread (tens of ms on a loaded Mac), so a burst of one program (a change
+// view's git calls) would otherwise hold every other start behind it, and leave the pipes of the
+// children already running undrained until their timeouts fired (2026-12-01: a 60 ms ps took 5 s
+// and timed out behind such a burst). Between two starts the thread reads its children's output.
+const lines = new Map()
+const queued = new Map()
+let turn = null
+const keyOf = (file) => String(file || '').split('/').pop() || '?'
+const enqueue = (m) => {
+  const key = keyOf(m.op === 'execFile' ? m.file : m.command)
+  const entry = { m, stdin: [] }
+  queued.set(m.id, entry)
+  const line = lines.get(key)
+  if (line) line.push(entry)
+  else lines.set(key, [entry])
+  if (!turn) turn = setImmediate(next)
+}
+const next = () => {
+  turn = null
+  let key, line
+  // A line a cancel emptied leaves the map then, so none is empty here; skip one all the same.
+  for (const [k, l] of lines) { if (l.length) { key = k; line = l; break } lines.delete(k) }
+  if (!line) return
+  const entry = line.shift()
+  // The program goes to the back of the turn order; an emptied line leaves it.
+  lines.delete(key)
+  if (line.length) lines.set(key, line)
+  queued.delete(entry.m.id)
+  if (lines.size) turn = setImmediate(next)
+  try { start(entry.m) } catch (err) { postMessage({ op: 'fault', id: entry.m.id, error: errorOf(err) }); return }
+  // What was written to its stdin before it started reaches it now, in order.
+  for (const w of entry.stdin) handle(w)
+}
+const SIGNAL_NAMES = { 1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 9: 'SIGKILL', 15: 'SIGTERM' }
+/** A queued start that is signalled never runs: answered as a child killed by that signal. */
+const cancelQueued = (m) => {
+  const entry = queued.get(m.id)
+  queued.delete(m.id)
+  const key = keyOf(entry.m.op === 'execFile' ? entry.m.file : entry.m.command)
+  const line = lines.get(key)
+  if (line) {
+    const i = line.indexOf(entry)
+    if (i >= 0) line.splice(i, 1)
+    if (!line.length) lines.delete(key)
+  }
+  const signal = typeof m.signal === 'string' ? m.signal : (SIGNAL_NAMES[m.signal] || 'SIGTERM')
+  if (entry.m.op === 'execFile') {
+    const cmd = [entry.m.file, ...(entry.m.args || [])].join(' ')
+    postMessage({ op: 'done', id: m.id, error: { message: 'Command failed: ' + cmd, killed: true, signal, code: null, cmd }, stdout: '', stderr: '', exitCode: null, signalCode: signal, spawnFailed: false })
+  } else {
+    // A detached start is reachable only by its abort signal before it starts.
+    postMessage({ op: 'failed', id: m.id, error: { name: 'AbortError', code: 'ABORT_ERR', message: 'The operation was aborted' } })
+  }
+}
 const handle = (m) => {
+  if (m.op === 'execFile' || m.op === 'spawnDetached') {
+    if (retiring) return
+    enqueue(m)
+  } else if (queued.has(m.id)) {
+    // Signal 0 only asks whether it is there: a queued start is, and stays queued.
+    if (m.op === 'signal') { if (m.signal !== 0) cancelQueued(m) }
+    else if (m.op === 'stdin' || m.op === 'stdin-end') queued.get(m.id).stdin.push(m)
+  } else if (m.op === 'signal') {
+    try { children.get(m.id)?.kill(m.signal) } catch {}
+  } else if (m.op === 'stdin') {
+    try { children.get(m.id)?.stdin?.write(m.data) } catch {}
+  } else if (m.op === 'stdin-end') {
+    try { children.get(m.id)?.stdin?.end() } catch {}
+  } else if (m.op === 'retire') {
+    // What still waits was answered POOL_CLOSED by the pool: it never starts.
+    retiring = true
+    lines.clear()
+    queued.clear()
+    retireIfIdle()
+  }
+}
+const start = (m) => {
   if (m.op === 'execFile') {
     let child
     try {
@@ -157,15 +234,6 @@ const handle = (m) => {
     child.on('error', (err) => postMessage({ op: 'error', id: m.id, error: errorOf(err) }))
     child.on('exit', (code, signal) => { children.delete(m.id); postMessage({ op: 'exit', id: m.id, code, signal }); retireIfIdle() })
     child.unref()
-  } else if (m.op === 'signal') {
-    try { children.get(m.id)?.kill(m.signal) } catch {}
-  } else if (m.op === 'stdin') {
-    try { children.get(m.id)?.stdin?.write(m.data) } catch {}
-  } else if (m.op === 'stdin-end') {
-    try { children.get(m.id)?.stdin?.end() } catch {}
-  } else if (m.op === 'retire') {
-    retiring = true
-    retireIfIdle()
   }
 }
 self.onmessage = (event) => {

@@ -121,6 +121,9 @@ export interface ScanResult {
   ms: number
   /** Answered from the last good look at the host because this one ran long or came back incomplete. */
   stale?: boolean
+  /** Why it is stale: `running`, the look under way ran past the poll's wait (FRESH_WAIT_MS) and
+   *  goes on; `incomplete`, it came back incomplete or failed. Absent from older daemons. */
+  staleWhy?: 'running' | 'incomplete'
   /** The slowest host command of the look this answer came from, e.g. `lsof 5004ms failed`. */
   slowest?: string
   /** A recent look that ran long, told once: its slowest command and its time. */
@@ -997,12 +1000,12 @@ export function createDaemonPorts(deps: DaemonPortsDeps) {
     const sids = sidList(cmd.sids)
     const key = guardPids.join(',')
     // A stale answer drops the slowest command of the look it reuses: that is not this read's.
-    const answer = (d: Discovery, stale: boolean) =>
+    const answer = (d: Discovery, staleWhy: ScanResult['staleWhy'] | null) =>
       scanner.finish(d, sids ? { sids } : {}).then((r): ScanResult => {
         const note = slowNote.get(key)
         slowNote.delete(key)
         const { slowest, ...rest } = r
-        return { ...rest, ...(stale ? { stale: true } : slowest ? { slowest } : {}), ...(note ? { slowLook: note } : {}) }
+        return { ...rest, ...(staleWhy ? { stale: true, staleWhy } : slowest ? { slowest } : {}), ...(note ? { slowLook: note } : {}) }
       })
     const hit = scans.get(key)
     const look = hit && hit.epoch === epoch && (hit.done === null || Date.now() - hit.done < LIST_CACHE_MS) ? hit : start(key, guardPids)
@@ -1011,7 +1014,7 @@ export function createDaemonPorts(deps: DaemonPortsDeps) {
       if (look.epoch !== epoch) return list(cmd)
       // A look that came back incomplete answers only when nothing better is at hand.
       const prev = d.reliable ? null : lastGood(key)
-      return prev ? answer(prev, true) : answer(d, false)
+      return prev ? answer(prev, 'incomplete') : answer(d, null)
     }
     if (look.done !== null || !lastGood(key)) return look.result.then(settle)
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -1021,11 +1024,11 @@ export function createDaemonPorts(deps: DaemonPortsDeps) {
         if (d !== 'late') return settle(d)
         // Read again now: a Stop that began during the wait voids the good look.
         const prev = lastGood(key)
-        return prev ? answer(prev, true) : look.result.then(settle)
+        return prev ? answer(prev, 'running') : look.result.then(settle)
       },
       (err: unknown) => {
         const prev = lastGood(key)
-        return prev ? answer(prev, true) : Promise.reject(err)
+        return prev ? answer(prev, 'incomplete') : Promise.reject(err)
       },
     ).finally(() => clearTimeout(timer))
   }

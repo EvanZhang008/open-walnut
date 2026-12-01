@@ -155,9 +155,13 @@ export async function listSessionServers(session: SessionRecord, deps: SessionSe
     const res = await conn.send('ports.list', { sids: ids, guardPids: guardPids(host, deps) }, LIST_TIMEOUT_MS)
     const ms = Date.now() - t0
     // Which host and which of its commands held a slow read (the usage alarm counts reads only).
-    if (ms >= SLOW_LIST_MS || res.stale === true || typeof res.slowLook === 'string') {
+    // An answer from the last good look because the one under way ran past the poll's short wait
+    // (staleWhy 'running') is the designed answer, not a slow read: that look is told once, as a
+    // later answer's slowLook, when it is slow. One that came back incomplete is told each time.
+    const staleIncomplete = res.stale === true && res.staleWhy !== 'running'
+    if (ms >= SLOW_LIST_MS || staleIncomplete || typeof res.slowLook === 'string') {
       log.session.warn('session servers list slow', {
-        sessionId: session.claudeSessionId, host, ms, scanMs: res.ms, stale: res.stale === true, slowest: res.slowest, slowLook: res.slowLook,
+        sessionId: session.claudeSessionId, host, ms, scanMs: res.ms, stale: res.stale === true, staleWhy: res.staleWhy, slowest: res.slowest, slowLook: res.slowLook,
       })
     }
     if (!res.ok) return { state: 'error', host, servers: [], error: res.error ?? 'the host did not answer' }

@@ -818,6 +818,7 @@ describe('review round 1', () => {
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
       const second = await ports.list({ sids: ['S1'] })
       expect(second.stale).toBe(true)
+      expect(second.staleWhy).toBe('running')
       expect(second.servers).toEqual(first.servers)
       // The look it left running lands, and the next poll inside the window takes it fresh.
       release()
@@ -837,6 +838,7 @@ describe('review round 1', () => {
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
       const failed = await ports.list({ sids: ['S1'] })
       expect(failed.stale).toBe(true)
+      expect(failed.staleWhy).toBe('incomplete')
       expect(failed.servers).toEqual(first.servers)
       host.failPs(false)
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
@@ -863,6 +865,7 @@ describe('review round 1', () => {
       vi.setSystemTime(Date.now() + LIST_CACHE_MS + 1)
       const res = await ports.list({ sids: ['S1'] })
       expect(res.stale).toBe(true)
+      expect(res.staleWhy).toBe('incomplete')
       expect(res.servers).toEqual(first.servers)
     } finally {
       vi.useRealTimers()

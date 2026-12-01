@@ -302,6 +302,65 @@ describe.skipIf(!isBun)('createSpawnPool', () => {
     await vi.waitFor(() => expect(state()).toBe('gone'), { timeout: 5000, interval: 50 })
   })
 
+  // 2026-12-01: a burst of one program's starts (a change view's git calls) held a port scan's
+  // ps behind all of them on the pool's one thread, and a 60 ms ps timed out at 5 s.
+  it('a burst of one program never holds another program\'s start: programs take turns', async () => {
+    pool = createSpawnPool({ umask: null })
+    const order: string[] = []
+    const answers: Promise<unknown>[] = []
+    const start = (file: string, args: string[]) => {
+      answers.push(new Promise((resolve) => {
+        const child = pool!.execFile(file, args, {}, resolve)
+        child.once('spawn', () => order.push(file))
+      }))
+    }
+    for (let i = 0; i < 40; i++) start('true', [])
+    start('echo', ['quick'])
+    await Promise.all(answers)
+    expect(order).toHaveLength(41)
+    // Round robin: the quick one starts within the first turns, not after the burst.
+    expect(order.indexOf('echo')).toBeLessThan(4)
+  })
+
+  it('a start still waiting its turn that is killed never runs, and answers as a killed child', async () => {
+    pool = createSpawnPool({ umask: null })
+    const burst = Array.from({ length: 20 }, () => run(pool!, 'true', []))
+    let ran = false
+    const answer = new Promise<{ error: (Error & Record<string, unknown>) | null; stdout: unknown }>((resolve) => {
+      const child = pool!.execFile('true', ['never'], { encoding: 'utf8' }, (error, stdout) => resolve({ error: error as (Error & Record<string, unknown>) | null, stdout }))
+      child.once('spawn', () => { ran = true })
+      expect(child.kill('SIGKILL')).toBe(true)
+    })
+    const { error, stdout } = await answer
+    await Promise.all(burst)
+    expect(ran).toBe(false)
+    expect(error?.killed).toBe(true)
+    expect(error?.signal).toBe('SIGKILL')
+    expect(stdout).toBe('')
+  })
+
+  // Review 2026-12-01: cancelling a program's only queued start left its line empty, the next turn
+  // threw, and the other programs' queued starts waited until some later call came.
+  it('killing the only queued start of a program leaves the other programs\' starts going', async () => {
+    const faults: unknown[] = []
+    pool = createSpawnPool({ umask: null, onError: (e) => faults.push(e) })
+    const a = run(pool, 'true', [])
+    const b = pool.execFile('echo', ['never'], {}, () => {})
+    b.kill()
+    const c = run(pool, 'true', ['after'])
+    const answered = await Promise.race([Promise.all([a, c]).then(() => true), new Promise((r) => setTimeout(() => r(false), 3000))])
+    expect(answered).toBe(true)
+    expect(faults).toEqual([])
+  })
+
+  it('close() answers the starts still waiting their turn', async () => {
+    pool = createSpawnPool({ umask: null })
+    const answers = Array.from({ length: 30 }, () => run(pool!, 'true', []))
+    pool.close()
+    pool = null
+    expect((await Promise.all(answers)).map((a) => a.error?.code)).toEqual(Array(30).fill('POOL_CLOSED'))
+  })
+
   it('close() answers what still waits', async () => {
     pool = createSpawnPool({ umask: null })
     const waiting = runStarted(pool, 'sleep', ['5'])
