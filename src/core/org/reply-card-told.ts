@@ -202,9 +202,10 @@ const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}`;
  * the threads the turn's lines wrote, whose earlier refusals still riding are dropped first. `late`:
  * whether the turn's status question went on before this write ended (see the header), asked once
  * the rows are noted, so a question that goes on from then lists them itself. Answers the refusals
- * with `told` set where they were told now. Never throws.
+ * with `told` set where they were told now. `via`: the lines were the status answer's, not a reply's
+ * card lines (sessions/status-threads.ts), which their riding words then name. Never throws.
  */
-export async function tellRefusals(input: { taskId: string; sessionId: string; refusals: readonly LineRefusal[]; turnEnd: string; written?: readonly string[]; late?: () => boolean; now?: number }): Promise<Array<LineRefusal & { told?: boolean }>> {
+export async function tellRefusals(input: { taskId: string; sessionId: string; refusals: readonly LineRefusal[]; turnEnd: string; written?: readonly string[]; late?: () => boolean; now?: number; via?: 'status answer' }): Promise<Array<LineRefusal & { told?: boolean }>> {
   const { taskId, sessionId, turnEnd } = input;
   const now = input.now ?? Date.now();
   const out: Array<LineRefusal & { told?: boolean }> = [];
@@ -218,14 +219,15 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
     const { rideLine } = await import('../sessions/status-riding.js');
     const { forgetRefusedRows, noteRefusedRow } = await import('../sessions/status-thread-asked.js');
     // A thread this turn wrote a line for: what an earlier turn's refusal of it still says is no news.
-    if (input.written?.length) { forgetRefusedRows(taskId, sessionId, input.written); forgetStanding(sessionId, input.written); }
+    // The status answer's writes end only what was told of its own unwritten words: a reply's refusal still riding is the reply's to end.
+    if (input.written?.length) { if (!input.via) forgetRefusedRows(taskId, sessionId, input.written); forgetStanding(sessionId, input.written); }
     if (!out.length) return out;
     const decisions: LateItem[] = [];
     for (const r of out) {
       if (saidBefore(sessionId, saidKey(r, turnEnd), now)) continue;
       const text = await refusalText(r);
       const ride = rideKey(r);
-      if (!rideLine(sessionId, ride, rideText(text), now)) continue;
+      if (!rideLine(sessionId, ride, rideText(text, input.via), now)) continue;
       // A thread the question lists says it on its row instead (a closed or moved one is never listed).
       if (r.thread && r.kind !== 'gone' && r.kind !== 'unnamed') noteRefusedRow(taskId, r.thread, sessionId, { ride, text }, now);
       r.told = true;
@@ -236,7 +238,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
   } catch (err) {
     log.task.warn('reply card lines: refused lines not told', { taskId, sessionId, error: errorText(err) });
   }
-  log.task.info('reply card lines: refused', { taskId, sessionId, refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, told: r.told ? 'now' : 'before' })) });
+  log.task.info('reply card lines: refused', { taskId, sessionId, ...(input.via ? { via: input.via } : {}), refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, told: r.told ? 'now' : 'before' })) });
   return out;
 }
 
@@ -244,7 +246,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
 interface LateItem { thread: string; text: string; ride: string }
 
 /** The riding line of a refusal. */
-const rideText = (text: string): string => `- On the card lines of your last reply: ${text}`;
+const rideText = (text: string, via?: 'status answer'): string => `- On the ${via === 'status answer' ? 'thread lines of your last status answer' : 'card lines of your last reply'}: ${text}`;
 
 /** Per session and thread, when a late decision refusal was last sent as a note of its own. */
 const lateSent = new Map<string, number>();

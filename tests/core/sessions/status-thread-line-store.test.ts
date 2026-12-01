@@ -23,7 +23,9 @@ import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
 import { setLineWordsCurrent, unwrittenOf, type LineOutcome, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
-import { refusal, refusalText, unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
+import { refusal, refusalText, resetToldRefusals, unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
+import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
+import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const TASK = 'garden-line-store-task'
@@ -31,7 +33,10 @@ const HOUR_AGO = new Date(Date.now() - 3600_000).toISOString()
 const HALF_HOUR_AGO = new Date(Date.now() - 1800_000).toISOString()
 const SETTLED = 'th-a1b2c3e1'
 const HIS = 'th-a1b2c3e3'
+const UNREAD = 'th-a1b2c3e5'
 const RESULT = 'Basil and thyme are on the rail.'
+/** A result he has not read, too long to keep whole under a line's words. */
+const LONG = `${'The rail planter holds basil, thyme and chives in a row. '.repeat(34)}End.`
 
 /** His question, answered and read in the chat, then closed by Walnut (settled), or by him. */
 function closed(id: string, title: string, close: OrgThread['closed']): OrgThread {
@@ -50,10 +55,11 @@ beforeEach(async () => {
   const file: ThreadsFile = { version: 1, taskId: TASK, threads: [
     closed(SETTLED, 'Balcony herbs', { how: 'acked', at: HALF_HOUR_AGO, by: 'agent', settled: 'chat' }),
     closed(HIS, 'Rail planter', { how: 'acked', at: HALF_HOUR_AGO, by: 'human' }),
+    (() => { const { closed: _c, known: _k, ...t } = closed(UNREAD, 'Planter rows', undefined); return { ...t, reply: LONG } })(),
   ] }
   await fs.writeFile(path.join(dir, `${TASK}.json`), JSON.stringify(file))
 })
-afterEach(() => setLineWordsCurrent(false))
+afterEach(() => { setLineWordsCurrent(false); clearRiding(); resetLineAsks(); resetToldRefusals() })
 
 const lineOf = (id: string, state: StatusThreadLine['state'], progress?: string): StatusThreadLine => ({ id, title: 'x', state, ...(progress ? { progress } : {}) })
 async function apply(...lines: StatusThreadLine[]): Promise<{ changed: string[]; outcomes: LineOutcome[] }> {
@@ -120,6 +126,43 @@ describe('with the switch off', () => {
     expect((await get(SETTLED))).toMatchObject({ reply: RESULT, closed: { settled: 'chat' } })
     expect(unwrittenOf(r.outcomes)).toEqual([{ thread: SETTLED, why: 'store_refused', store: 'hands_to_user' }])
     expect(unwrittenRefusals(r.outcomes)).toEqual([])
+  })
+})
+
+// Review r1, item 5: the status answer's lines are told too, through the session that answered.
+describe('the status answer\'s lines that wrote nothing', () => {
+  const SID = 'garden-status-session'
+  const status = async (l: StatusThreadLine) => {
+    const out: { outcomes?: LineOutcome[] } = {}
+    await applyThreadLines(TASK, { threads: [l] }, undefined, undefined, SID, undefined, out)
+    return out.outcomes ?? []
+  }
+  const WORDS = 'Potting the chives now; the second planter comes on Friday, and the soil is already in.'
+
+  it('with the switch on: told to its session once per thread and reason, with the room its words may take', async () => {
+    setLineWordsCurrent(true)
+    const o = await status(lineOf(UNREAD, 'working', WORDS))
+    expect(o).toEqual([{ id: UNREAD, why: 'kept_result', news: true, room: expect.any(Number) }])
+    const ride = pendingRiding(SID)
+    expect(ride?.text).toContain(UNREAD)
+    expect(ride?.text).toContain(`at most ${o[0].room} characters`)
+    expect(ride?.text).toContain('status answer')
+    ride!.markTold()
+    // The same line next time: the reason still stands, so it is not said again.
+    await status(lineOf(UNREAD, 'working', WORDS))
+    expect(pendingRiding(SID)).toBeNull()
+    expect((await get(UNREAD)).reply).toBe(LONG)
+    // Words that fit are written above the result; that write ends the reason, so the next one is told again.
+    expect((await status(lineOf(UNREAD, 'working', 'Chives in.'))).map((x) => x.why)).toEqual(['written'])
+    expect((await get(UNREAD)).reply).toContain(LONG)
+    await status(lineOf(UNREAD, 'waiting', WORDS))
+    expect(pendingRiding(SID)?.text).toContain(UNREAD)
+  })
+
+  it('with the switch off: nothing rides, as before', async () => {
+    const o = await status(lineOf(UNREAD, 'working', WORDS))
+    expect(o.map((x) => x.why)).toEqual(['kept_result'])
+    expect(pendingRiding(SID)).toBeNull()
   })
 })
 

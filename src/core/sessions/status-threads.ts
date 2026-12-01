@@ -43,7 +43,7 @@ import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refu
 import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
 import type { OwnWriteRefused } from '../org/threads-store.js';
-import { planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
+import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
 
@@ -415,6 +415,13 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     if (restated.length) log.session.info('status question: an answer that said its cards again, those words not written', { taskId, restated });
     noteLineAsks(taskId, asked, written);
     if (asked.length) log.session.info('status question: lines that asked the user to decide, not written', { taskId, asked });
+    // The status answer's lines that wrote nothing are told to the session that answered, as a
+    // reply's are (review r1: they were only logged), once per thread and reason while it stands.
+    if (!from && sid && lineWordsCurrentNow()) {
+      const told = await import('../org/reply-card-told.js');
+      const refusals = told.unwrittenRefusals(outcomes);
+      if (refusals.length || written.length) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), written: changed, via: 'status answer' });
+    }
     if (sorted?.same.length) await (await import('../org/thread-one-matter-check.js')).tellSameOpened(taskId, sid, sorted.same, (await readThreads(taskId)).threads.filter((t) => changed.includes(t.id)));
     return changed;
   } catch (err) {
