@@ -1710,8 +1710,9 @@ lists every "this Mac" still written in the source and why it stays.
 ## Between two machines, end to end
 
 A leads, B will lead; H is any other host. Everything below is the sections above in the order a switch meets
-them, with the machine and the process that does each step. Built and rehearsed on one computer with real servers
-and daemons (`--remote`); not yet run on two real machines ([Not built yet](#not-built-yet)).
+them, with the machine and the process that does each step. Rehearsed on one computer with real servers and daemons
+(`--remote`) and between clouddev and the other dev box (rehearsal (b), [Downtime](#downtime)); never yet between the
+Mac and a cloud machine ([Not built yet](#not-built-yet)).
 
 | # | On | Process | What happens | What crosses between A and B |
 |---|---|---|---|---|
@@ -2063,6 +2064,45 @@ At a load of about 30 (one rehearsal, 2026-11-24, `false`) the tracked group too
 | ddeacdea67 (the lead's run), 2026-11-25 | tracked | 35.2 s (catch-up 35.9 s) | not measured: the standby was not caught up (below) | 1,101.0 s | 1,091.2 s, 29.7 GB |
 
 Every host was connected to the new leader 6.0 to 8.4 s after the switch was done in these runs.
+
+**Between two real machines (rehearsal (b)).** A on clouddev (a container, a load of 30 to 90 on 48 cores), B on the
+other dev box (a load under 1 on 16 cores), the copy link and every witness way over ssh tunnels between them (a
+round trip of about 48 ms for an ssh command, under 1 ms for the agent), under the default `in_process_daemon: true`.
+Small home (`--remote` and `--only measure`):
+
+| Run | Commit, date | Downtime A -> B | Downtime back B -> A | Measure unslowed / at 20 Mbit/s | Every host connected after |
+|---|---|---|---|---|---|
+| 2 | 8ee22c3e28 and 49bf07d0e1, 2026-11-29 | 10.7 s, 10.9 s | 8.5 s, 7.1 s | 14.5 s / 13.9 s, 14.1 s / 11.8 s, 9.2 s / 11.9 s | 1.1 to 5.4 s |
+| 3 | 713a3bcf33, 2026-11-30 | 11.3 s | 15.6 s | 12.9 s / 19.2 s | 1.8 to 5.7 s |
+| 4 | 0652b6ffa88, 2026-12-01 | 11.0 s | 16.0 s | 28.9 s / 22.3 s | 0.4 to 4.7 s |
+
+20 GB of filler (`--only measure --gb 20`, tracked by git), the first leg unslowed from A to B, the second at 20 Mbit/s
+from B back to A:
+
+| Run | Downtime unslowed | Downtime at 20 Mbit/s | First batch | The whole home back (most of it unslowed) | Every host connected after |
+|---|---|---|---|---|---|
+| 2, 49bf07d0e1 | 19.0 s | 23.5 s | 883.3 s | 946.2 s | 6.4 s, 6.6 s |
+| 4, 0652b6ffa88 | 18.6 s | 42.0 s | 901.1 s | 1,130.9 s | 6.0 s, 6.5 s |
+| 4 again, 0652b6ffa88 | 28.9 s | 28.3 s | 931.4 s | 1,103.2 s | 6.6 s, 5.8 s |
+
+The same switch varies by about 10 s from run to run. The last run kept every record and split its downtime into steps
+(from the old leader's stop to the new one serving):
+
+| Step | A -> B, unslowed | B -> A, 20 Mbit/s |
+|---|---|---|
+| Old leader: doors closed, final batch, final mark | 16.3 s (on clouddev) | 6.7 s (on the other box) |
+| The new leader sees the mark | 0.6 s | 0.8 s |
+| Promotion (on a switch back it first stops the old home's standby server) | 3.7 s | 7.6 s (on clouddev) |
+| Offline check (the path scan) | 2.5 s | 3.3 s |
+| Trial server: start, online check, stop | 3.1 s | 3.3 s |
+| Commit at the witnesses, then the real server serving | 2.8 s | 6.6 s |
+| **Downtime** | **28.9 s** | **28.3 s** |
+
+The slow link set nothing at the stop: the catch-up just before it sent 0.1 to 0.2 MB. The loaded machine is the
+slow half in both directions (clouddev's final batch 16.3 s against 6.7 s; its promotion, trial and commit 21.6 s
+against 12.6 s). The old leader also stops acting 2.8 to 3.4 s before the stop begins, during the stop's last
+catch-up look; that time is not in the downtime. The 42.0 s run kept no records, so which step took its extra time
+is not known.
 
 **A switch back after a switch waits for a whole copy.** After a switch, the switch back has to wait until the new
 leader has copied the whole home back to the old machine (the copy the other way is a new one): 12 to 20 minutes unslowed (20.5 GB of leader data git does not take: 12 to 13 minutes; a home whose filler git tracks, 28 to 33 GB with its git objects: 16 to 20 minutes), and hours on a slow link. The runs above measured 718 to 802 s (20.5 GB) and 983 to 1,198 s (28.4 to 33.3 GB)
@@ -3036,13 +3076,15 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   the command on that machine reports it. Use a shorter daemon dir (`WALNUT_DAEMON_DIR`; in the rehearsal a short work
   dir such as `/tmp/x`, since one under a task folder gives a 187-byte path).
 - **The copy link to another machine** is [built](#the-copy-link-to-another-machine) and rehearsed on one computer with
-  real daemons ([Rehearsal](#rehearsal), `--remote`); not yet run between the two dev boxes. Rehearsal (b)'s driver is
-  built (`--remote --real <host>`) and tested only against a folder of this computer (`--real-fake`); its first run on
-  the other box waits for the lead's approval of its command list. The old leader's
+  real daemons ([Rehearsal](#rehearsal), `--remote`) and run between the two dev boxes (rehearsal (b),
+  `--remote --real <host>`: four runs from 2026-11-29 to 2026-12-01, the times in [Downtime](#downtime)). Not built yet
+  for real data: rehearsal (b)'s ssh `-L` tunnels listen on this computer's docker bridge address, which has to be
+  narrowed before a switch of a real home. The old leader's
   own sessions follow by their host key ([Paths](#paths), where a session runs); a subagent run's or a detached record's host
   is not moved.
 - **The command on the machine that will lead** is [built](#running-the-command-on-either-machine) and rehearsed with real
-  daemons and a real host service on one computer (`--remote`, scenario `forwarded`); not run between two real machines.
+  daemons and a real host service on one computer (`--remote`, scenario `forwarded`), and in the full `--remote` of
+  rehearsal (b) between the two dev boxes.
 - **The old leader can be without the permission for a long time after a failed trial** (found by review round 3 of
   step 4, a known availability gap, not fixed here): its boot waits for its own handover to run out at the witnesses,
   which needs the majority it reaches to agree; with the failed machine's witness door down (its server not started)
