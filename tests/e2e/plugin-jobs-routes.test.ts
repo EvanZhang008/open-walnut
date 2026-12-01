@@ -14,6 +14,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { CLOUD_BOX_HOST_ALIAS, setCloudBoxState } from '../../src/core/hosts/cloud-box-host.js';
 import { _setLeaderSendPermitForTest } from '../../src/core/plugins/backend-leader-sends.js';
+import * as doors from '../../src/core/leader/switch/doors.js';
 
 /** A write permission that counts every send (the placements below need one: review round 3, N2). */
 const COUNTING = { trial: false, runtime: { beginSend: async () => {}, reportSend: () => {}, sendStatus: () => 'free' as const } };
@@ -101,9 +102,10 @@ describe('plugin jobs routes', () => {
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
       // The placement says, at once, what a sign-in there does (review round 2, N1). Jira does not run
       // in this test server (nothing set up for it), so nothing runs it until oldmac does: the words
-      // follow where it really stands (plugin-jobs-routes.ts runsHere; Calendar, which runs here, below).
+      // follow where it really stands. A leader with no leader switch hands every plugin over strictly (stop here, confirm, then
+      // start there), so the words say that (plugin-jobs-routes.ts runsHere; Calendar, which runs here, below).
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
-      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Jira waits for oldmac, which is not answering.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Jira stops here first, then starts on oldmac once it answers.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\. Jira stops where it runs now before it starts on oldmac, so it never runs on two machines at once\.$/) } })
       // Its sign-in changed on the old machine (that machine's report said so): moving it back here
       // is refused, and nothing is copied.
       const record = await import('../../src/core/plugins/backend-record.js')
@@ -175,7 +177,7 @@ describe('plugin jobs routes', () => {
       _setReceiptFactsReaderForTest(async () => 'late')
       try {
         const late = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: 'oldmac' })
-        expect(late).toMatchObject({ status: 200, data: { pluginId: 'calendar', runOn: 'oldmac', backend: 'Saved.' } })
+        expect(late).toMatchObject({ status: 200, data: { pluginId: 'calendar', runOn: 'oldmac', backend: 'Saved. Calendar stops here first, then starts on Old Mac once it answers.' } })
         const lateHere = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
         expect(lateHere.data.backend).toBe('Saved as Automatic: this machine lacks what it needs.')
       } finally {
@@ -194,10 +196,14 @@ describe('plugin jobs routes', () => {
     await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}plugins:\n  jira:\n    base_url: https://tracker.example.test\n    auth:\n      type: pat\n      token: fake-token-a\n`)
     const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
     const { answerBackendLeader } = await import('../../src/core/plugins/backend-leader-door.js')
-    // The experiment was on in the test before: a save tells the runner, which stops and clears the
-    // loader's answers. Wait for it to be gone, so the answers set here stay.
-    expect((await api('PUT', '/api/config', { user: { name: 'Tester' } })).status).toBe(200)
-    await vi.waitFor(async () => expect((await answerBackendLeader({ hostKey: 'oldmac', machineId: null }, 'POST', '/plugin-backend/write', async () => ({}))).status).toBe(404), { timeout: 30_000, interval: 100 })
+    // The experiment was on in the test before: a save tells the runner, which stops and clears the loader's answers. Wait for
+    // it to be gone, so the answers set here stay. A leader with no leader switch hands every plugin over strictly, so a
+    // placement an earlier test made and took back waits for its machine to confirm the stop (at most a lease long), and the
+    // runner stays for that: it is no longer clearing anything then, so the answers set below stay either way.
+    await vi.waitFor(async () => {
+      expect((await api('PUT', '/api/config', { user: { name: 'Tester' } })).status).toBe(200);
+      expect((await answerBackendLeader({ hostKey: 'oldmac', machineId: null }, 'POST', '/plugin-backend/write', async () => ({}))).status).toBe(404);
+    }, { timeout: 8_000, interval: 200 }).catch(() => {});
     setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? 'Its backend runs on oldmac.' : null), heldOn: (id) => (id === 'jira' ? 'oldmac' : null) })
     try {
       const saved = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
@@ -216,6 +222,10 @@ describe('plugin jobs routes', () => {
     await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
     try {
       _setLeaderSendPermitForTest(async () => null)
+      // No counter and the doors not closed: a real leader's permit starting or stopping for a moment says it waits, never "a test copy".
+      const moment = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(moment.data.error).toBe('Mail cannot run on Dev box yet. Waiting for Walnut to reach the machines that confirm it can send, then try again.');
+      doors.closeAccountDoors('a copy of the data');
       const none = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
       expect(none.status).toBe(400)
       expect(none.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box yet. This Walnut is a test copy of your data and never changes your real accounts, so it cannot count a send from another machine.' })
@@ -242,6 +252,7 @@ describe('plugin jobs routes', () => {
       const pinned = await api('GET', '/api/plugin-runtime/mail/runs-on')
       expect(pinned.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: true, picked: true })
     } finally {
+      doors.closeAccountDoors(null)
       _setLeaderSendPermitForTest(async () => COUNTING)
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
     }
