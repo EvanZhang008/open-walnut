@@ -680,8 +680,10 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         }
 
         if (!isMountedRef.current) {
-          // Nobody is left to send the clip: the server stops hearing it ahead.
+          // Nobody is left to send the clip: the server stops hearing it ahead, and the
+          // clip goes to the recordings history with the newest preview, so no word is lost.
           takeAhead?.drop();
+          await persistRecording(draft ?? '');
           return;
         }
         setIsTranscribing(true);
@@ -977,6 +979,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
             }
             if (!liveSourceRef.current) {
               liveSourceRef.current = 'recorder';
+              // The side capture is never read again in this take: it keeps counting, not samples.
+              pcmRef.current?.forgetBefore(Number.POSITIVE_INFINITY);
               log.info('stt', 'live draft reads the recorder\'s own audio');
             }
             return rec;
@@ -1144,6 +1148,17 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     const waiters = finishWaitersRef.current;
     finishWaitersRef.current = [];
     for (const resolve of waiters) resolve({ error: DICTATION_CLOSED_ERROR });
+  }, []);
+  // A take ends with the box it records for. Nothing else can stop it: on 2026-11-30 a
+  // take begun in a composer on the Org page went on after the user moved to Home, the
+  // mic open and its audio growing in the page, for 13 hours, until the page process
+  // was recycled at 9.5 GB. The stop's handler keeps the clip in the recordings history.
+  useEffect(() => () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    log.info('stt', 'the box a take records for closed: the take ends with it');
+    draftAbortRef.current?.abort();
+    recorder.stop();
   }, []);
 
   const isBusy = useCallback(() => {

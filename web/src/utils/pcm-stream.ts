@@ -19,6 +19,14 @@ import { findSilenceCommitPoint, type PcmBlockInfo, type CommitPointOptions } fr
 const TARGET_SAMPLE_RATE = 16000;
 /** ~85ms at 48kHz: fine enough silence resolution, few enough blocks. */
 const PROCESSOR_BUFFER = 4096;
+/**
+ * Audio the side capture keeps, newest last. The draft never reads more than its
+ * open window (DRAFT_MAX_WINDOW_MS, 20 s, in useSpeechToText.ts) and committed audio
+ * is never sliced again, so older blocks go. It used to keep every block of the
+ * take at the context's rate (48 kHz Float32: 690 MB an hour): on 2026-11-30 a take
+ * the Mac app's page never stopped held 9.5 GB of it after 13 hours.
+ */
+export const SIDE_CAPTURE_KEEP_MS = 60_000;
 
 interface PcmBlock extends PcmBlockInfo {
   samples: Float32Array;
@@ -70,6 +78,8 @@ export class PcmCapture implements PcmSource {
   private node: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private total = 0;
+  /** Blocks that end at or before this sample are not kept. */
+  private keepFrom = 0;
   readonly sampleRate: number;
 
   private constructor(sampleRate: number) {
@@ -82,19 +92,7 @@ export class PcmCapture implements PcmSource {
       const cap = new PcmCapture(ctx.sampleRate);
       cap.source = ctx.createMediaStreamSource(stream);
       cap.node = ctx.createScriptProcessor(PROCESSOR_BUFFER, 1, 1);
-      cap.node.onaudioprocess = (e) => {
-        const input = e.inputBuffer.getChannelData(0);
-        const samples = new Float32Array(input); // the buffer is reused; copy
-        let sumSq = 0;
-        for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
-        cap.blocks.push({
-          startSample: cap.total,
-          length: samples.length,
-          rms: Math.sqrt(sumSq / samples.length),
-          samples,
-        });
-        cap.total += samples.length;
-      };
+      cap.node.onaudioprocess = (e) => cap.take(e.inputBuffer.getChannelData(0));
       cap.source.connect(cap.node);
       // A ScriptProcessor only fires when connected to a destination; route it
       // there via a zero-gain node so nothing is audible.
@@ -106,6 +104,38 @@ export class PcmCapture implements PcmSource {
     } catch {
       return null;
     }
+  }
+
+  /** One processor buffer of the mic: counted always, kept only while the draft may read it. */
+  private take(input: Float32Array): void {
+    const start = this.total;
+    this.total += input.length;
+    this.forgetBefore(this.total - Math.floor(SIDE_CAPTURE_KEEP_MS * (this.sampleRate / 1000)));
+    if (this.total <= this.keepFrom) return;
+    const samples = new Float32Array(input); // the buffer is reused; copy
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    this.blocks.push({ startSample: start, length: samples.length, rms: Math.sqrt(sumSq / samples.length), samples });
+  }
+
+  /**
+   * The draft reads nothing before `sample` again (its window moved past it, or
+   * with Infinity, it reads the recorder's own audio): those blocks go, and later
+   * ones that end before it are not kept. The sample count goes on.
+   */
+  forgetBefore(sample: number): void {
+    if (sample <= this.keepFrom) return;
+    this.keepFrom = sample;
+    let drop = 0;
+    while (drop < this.blocks.length && this.blocks[drop].startSample + this.blocks[drop].length <= sample) drop++;
+    if (drop > 0) this.blocks.splice(0, drop);
+  }
+
+  /** Samples the capture holds now (what its memory grows with). */
+  get keptSamples(): number {
+    let n = 0;
+    for (const b of this.blocks) n += b.length;
+    return n;
   }
 
   detach(): void {
