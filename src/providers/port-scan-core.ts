@@ -489,7 +489,26 @@ function attribute(
 
 export interface PortScanner {
   scan: (ctx: ScanContext, opts?: { sids?: string[] }) => Promise<ScanResult>
+  /** The host's side of a scan, for every session, with no server dialled (shared by every poll). */
+  discover: (ctx: ScanContext) => Promise<Discovery>
+  /** One question's answer from a discovery: its sessions' servers, each probed (cached per pid and port). */
+  finish: (found: Discovery, opts?: { sids?: string[] }) => Promise<ScanResult>
   stop: (ctx: ScanContext, req: { sids: string[]; pid: number; port: number }) => Promise<StopResult>
+}
+
+/** A server as the host's tables show it, before anything connects to it. */
+interface FoundServer {
+  server: Omit<DiscoveredServer, 'kind' | 'title'>
+  /** Whether a probe may connect: never one Walnut will not stop or that may take a single connection. */
+  probe: boolean
+}
+
+export interface Discovery {
+  found: FoundServer[]
+  source: ScanResult['source']
+  /** The sessions that hold more servers than MAX_SERVERS (the rest of theirs are left out). */
+  truncatedSids: Set<string>
+  ms: number
 }
 
 export type StopResult =
@@ -545,18 +564,31 @@ export function mayBeOneShot(port: number, ageSec: number | null, command = ''):
 export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortScanner {
   // A probe's answer per (pid, port), so a poll every few seconds does not reconnect to every server.
   const probes = new Map<string, ProbeResult & { at: number }>()
+  // A probe on its way, so two polls asking at once (a panel and its menu, a phone and a
+  // browser) connect to a server once.
+  const probing = new Map<string, Promise<ProbeResult>>()
 
-  async function kindOf(addresses: string[], port: number, pid: number): Promise<ProbeResult> {
+  function kindOf(addresses: string[], port: number, pid: number): Promise<ProbeResult> {
     const key = `${pid}:${port}`
     const hit = probes.get(key)
     // A port that did not answer is asked again sooner: it may have been still starting.
-    if (hit && io.now() - hit.at < (hit.kind === 'unknown' ? PROBE_RETRY_MS : PROBE_CACHE_MS)) return hit
+    if (hit && io.now() - hit.at < (hit.kind === 'unknown' ? PROBE_RETRY_MS : PROBE_CACHE_MS)) return Promise.resolve(hit)
+    const going = probing.get(key)
+    if (going) return going
     const target = addresses.some((a) => isWildcardAddress(a) || a.startsWith('127.')) ? '127.0.0.1'
       : addresses.includes('::1') ? '::1' : addresses[0]!
-    const raw = await io.probe(target, port, PROBE_TIMEOUT_MS)
-    const res: ProbeResult = typeof raw === 'string' ? { kind: raw } : raw
-    probes.set(key, { ...res, at: io.now() })
-    return res
+    const run = (async () => {
+      try {
+        const raw = await io.probe(target, port, PROBE_TIMEOUT_MS)
+        const res: ProbeResult = typeof raw === 'string' ? { kind: raw } : raw
+        probes.set(key, { ...res, at: io.now() })
+        return res
+      } finally {
+        probing.delete(key)
+      }
+    })()
+    probing.set(key, run)
+    return run
   }
 
   async function snapshot(ctx: ScanContext) {
@@ -582,7 +614,7 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
     return { listeners, source, table, guarded, shielded, env, learnGroups, owner: attribute(table, env, ctx) }
   }
 
-  async function scan(ctx: ScanContext, opts: { sids?: string[] } = {}): Promise<ScanResult> {
+  async function discover(ctx: ScanContext): Promise<Discovery> {
     const t0 = io.now()
     const snap = await snapshot(ctx)
     // One server per port: its IPv4 and IPv6 sockets, and every worker a pre-fork server
@@ -591,13 +623,13 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
     for (const l of snap.listeners) {
       if (snap.guarded.has(l.pid) || snap.shielded.has(l.pid)) continue
       const who = snap.owner(l.pid)
-      if (!who || (opts.sids && !opts.sids.includes(who.sid))) continue
+      if (!who) continue
       const cur = byPort.get(l.port)
       if (cur) { cur.pids.add(l.pid); if (!cur.addresses.includes(l.address)) cur.addresses.push(l.address) }
       else byPort.set(l.port, { pids: new Set([l.pid]), port: l.port, addresses: [l.address], ...who })
     }
     // The server is the topmost of the pids holding it: the one no other holder is an ancestor of.
-    const found = [...byPort.values()].map((s) => {
+    const all = [...byPort.values()].map((s) => {
       const holders = [...s.pids].sort((a, b) => a - b)
       const top = holders.find((p) => {
         for (let cur = snap.table.get(p)?.ppid, hops = 0; cur !== undefined && cur > 1 && hops < 64; cur = snap.table.get(cur)?.ppid, hops++) {
@@ -607,41 +639,67 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
       }) ?? holders[0]!
       return { pid: top, port: s.port, addresses: s.addresses, sid: s.sid, via: s.via }
     }).sort((a, b) => a.port - b.port)
-    const truncated = found.length > MAX_SERVERS
-    const picked = found.slice(0, MAX_SERVERS)
+    // The cap holds per session: one session's runaway test opening hundreds of ports must not
+    // push another session's servers out of the list.
+    const perSid = new Map<string, number>()
+    const truncatedSids = new Set<string>()
+    const picked = all.filter((s) => {
+      const n = (perSid.get(s.sid) ?? 0) + 1
+      perSid.set(s.sid, n)
+      if (n <= MAX_SERVERS) return true
+      truncatedSids.add(s.sid)
+      return false
+    })
     const pids = [...new Set(picked.map((s) => s.pid))]
     const [commands] = await Promise.all([readCommands(io, pids), snap.learnGroups(pids)])
     const sidOf = (p: number) => snap.owner(p)?.sid ?? null
-    const servers = await mapBounded(picked, 8, async (s): Promise<DiscoveredServer> => {
+    const found = picked.map((s): FoundServer => {
       const row = snap.table.get(s.pid)
       const target = stopTarget(snap.table, s.pid, snap.guarded, sidOf, s.sid, snap.shielded)
       // As the shell would run it (a copy pastes and runs): an inline script (`python3 -c
       // '...'`) keeps its newlines inside its quotes; the page draws it on one line.
       const full = (commands.get(s.pid) ?? row?.comm ?? '').trim()
       const command = full.length > COMMAND_MAX ? `${full.slice(0, COMMAND_MAX)}…` : full
-      // A listener inside an agent's own group is not probed: it may be one that takes a
-      // single connection (a login's loopback callback), and the probe would use it up.
-      const probed = target && !mayBeOneShot(s.port, row?.ageSec ?? null, full) ? await kindOf(s.addresses, s.port, s.pid) : null
       return {
-        sid: s.sid,
-        port: s.port,
-        addresses: s.addresses,
-        loopbackOnly: s.addresses.every(isLoopbackAddress),
-        pid: s.pid,
-        pgid: row?.pgid ?? 0,
-        name: row?.comm ?? (command.split(/\s+/)[0] ?? '').split('/').pop() ?? '',
-        command,
-        ageSec: row?.ageSec ?? null,
-        via: s.via,
-        ...(probed ? { kind: probed.kind, ...(probed.title ? { title: probed.title } : {}) } : { kind: 'unknown' as const }),
-        stopScope: target?.scope ?? 'none',
+        server: {
+          sid: s.sid,
+          port: s.port,
+          addresses: s.addresses,
+          loopbackOnly: s.addresses.every(isLoopbackAddress),
+          pid: s.pid,
+          pgid: row?.pgid ?? 0,
+          name: row?.comm ?? (command.split(/\s+/)[0] ?? '').split('/').pop() ?? '',
+          command,
+          ageSec: row?.ageSec ?? null,
+          via: s.via,
+          stopScope: target?.scope ?? 'none',
+        },
+        // A listener inside an agent's own group is not probed: it may be one that takes a
+        // single connection (a login's loopback callback), and the probe would use it up.
+        probe: !!target && !mayBeOneShot(s.port, row?.ageSec ?? null, full),
       }
     })
     // Every listener on the host, not only the asked sessions': two panels polling two
     // sessions must not evict each other's answers.
     const live = new Set(snap.listeners.map((l) => `${l.pid}:${l.port}`))
     for (const key of probes.keys()) if (!live.has(key)) probes.delete(key)
-    return { servers, source: snap.source, truncated, ms: io.now() - t0 }
+    return { found, source: snap.source, truncatedSids, ms: io.now() - t0 }
+  }
+
+  async function finish(d: Discovery, opts: { sids?: string[] } = {}): Promise<ScanResult> {
+    const t0 = io.now()
+    // Only the asked sessions' servers are dialled: a probe is a connection to someone's server.
+    const mine = opts.sids ? d.found.filter((f) => opts.sids!.includes(f.server.sid)) : d.found
+    const servers = await mapBounded(mine, 8, async (f): Promise<DiscoveredServer> => {
+      const probed = f.probe ? await kindOf(f.server.addresses, f.server.port, f.server.pid) : null
+      return { ...f.server, ...(probed ? { kind: probed.kind, ...(probed.title ? { title: probed.title } : {}) } : { kind: 'unknown' as const }) }
+    })
+    const truncated = opts.sids ? opts.sids.some((sid) => d.truncatedSids.has(sid)) : d.truncatedSids.size > 0
+    return { servers, source: d.source, truncated, ms: d.ms + io.now() - t0 }
+  }
+
+  async function scan(ctx: ScanContext, opts: { sids?: string[] } = {}): Promise<ScanResult> {
+    return finish(await discover(ctx), opts)
   }
 
   async function stop(ctx: ScanContext, req: { sids: string[]; pid: number; port: number }): Promise<StopResult> {
@@ -702,7 +760,7 @@ export function createPortScanner(io: PortScanIo = defaultPortScanIo()): PortSca
     return { stopped: true, scope: target.scope, signal: 'SIGKILL', confirmed: true }
   }
 
-  return { scan, stop }
+  return { scan, discover, finish, stop }
 }
 
 /** Signals the process group `pgid`. Refuses 0 and 1: group 0 is the caller's own, and -1 reaches every process the user owns. */
@@ -828,8 +886,11 @@ export interface DaemonPortsDeps {
   io?: PortScanIo
 }
 
-/** A poll inside this long after a scan finished gets that scan's answer. */
-const LIST_CACHE_MS = 1_500
+/**
+ * A poll inside this long after a scan finished gets that scan's answer, whichever session it
+ * asks for: at most one host scan per window however many panels poll (a fast poll is 4 s).
+ */
+export const LIST_CACHE_MS = 3_000
 
 function pidList(v: unknown): number[] {
   return Array.isArray(v) ? v.filter((p): p is number => Number.isSafeInteger(p) && (p as number) > 1).slice(0, 16) : []
@@ -847,9 +908,12 @@ function sidList(v: unknown): string[] | undefined {
  */
 export function createDaemonPorts(deps: DaemonPortsDeps) {
   const scanner = createPortScanner(deps.io)
-  // One scan per question at a time: a poll that arrives while it runs, or shortly after,
-  // shares it (several panels on one host poll every few seconds).
-  const scans = new Map<string, { done: number | null; result: Promise<ScanResult> }>()
+  // One look at the host at a time, shared by every session's poll: its sockets, processes and
+  // environments are the same whichever session asks, so a poll that arrives while one runs,
+  // or shortly after, takes it and probes only its own sessions' servers. Keyed only by
+  // the pids to hide (2026-12-01: twelve open sessions on one Mac each ran a scan of their own,
+  // queued behind each other, and reads took 2 to 5 s).
+  const scans = new Map<string, { done: number | null; result: Promise<Discovery> }>()
   const ctxOf = (guardPids: number[]): ScanContext => ({
     resolveSid: deps.resolveSid,
     agentPids: deps.agentPids(),
@@ -860,14 +924,15 @@ export function createDaemonPorts(deps: DaemonPortsDeps) {
     list(cmd: Record<string, unknown>): Promise<ScanResult> {
       const guardPids = pidList(cmd.guardPids)
       const sids = sidList(cmd.sids)
-      const key = `${guardPids.join(',')}|${sids?.join(',') ?? '*'}`
+      const key = guardPids.join(',')
+      const finish = (d: Discovery) => scanner.finish(d, sids ? { sids } : {})
       const hit = scans.get(key)
-      if (hit && (hit.done === null || Date.now() - hit.done < LIST_CACHE_MS)) return hit.result
+      if (hit && (hit.done === null || Date.now() - hit.done < LIST_CACHE_MS)) return hit.result.then(finish)
       for (const [k, v] of scans) if (v.done !== null && Date.now() - v.done >= LIST_CACHE_MS) scans.delete(k)
-      const entry: { done: number | null; result: Promise<ScanResult> } = { done: null, result: scanner.scan(ctxOf(guardPids), sids ? { sids } : {}) }
+      const entry: { done: number | null; result: Promise<Discovery> } = { done: null, result: scanner.discover(ctxOf(guardPids)) }
       scans.set(key, entry)
       entry.result.then(() => { entry.done = Date.now() }, () => { if (scans.get(key) === entry) scans.delete(key) })
-      return entry.result
+      return entry.result.then(finish)
     },
     async stop(cmd: Record<string, unknown>): Promise<StopResult> {
       const sids = sidList(cmd.sids) ?? []

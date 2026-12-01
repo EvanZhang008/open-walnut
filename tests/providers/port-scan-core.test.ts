@@ -4,7 +4,7 @@
  * and Stop's process-group rules. The host is a fake (PortScanIo) except for the
  * probe tests, which talk to real sockets on loopback.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -16,6 +16,7 @@ import {
   agentChildren,
   commandFromCmdline,
   createDaemonPorts,
+  MAX_SERVERS,
   createPortScanner,
   guardedPids,
   injectionRoots,
@@ -692,8 +693,110 @@ describe('review round 1', () => {
     await Promise.all([a, b])
     await ports.list({ sids: ['S1'] })
     expect(scans).toBe(1)
+    // Another session's poll inside the window reads the same scan of the host.
     await ports.list({ sids: ['S2'] })
-    expect(scans).toBe(2)
+    expect(scans).toBe(1)
+  })
+
+  // 2026-12-01: twelve open sessions on one Mac each ran a host scan of their own, queued
+  // behind each other, and reads of their servers took 2 to 5 s. However many sessions poll,
+  // the host is scanned once, and each answer holds only its own sessions' servers.
+  it('every session polling one host shares a single scan and gets only its own servers', async () => {
+    const sids = Array.from({ length: 12 }, (_, i) => `S${i + 1}`)
+    const procs = [
+      ...baseProcs(),
+      { pid: 255, ppid: 250, pgid: 255, comm: 'bash', env: 'S2' },
+      { pid: 251, ppid: 255, pgid: 255, comm: 'node', env: 'S2', cmd: 'node server.js --port 3000' },
+      ...sids.slice(2).map((sid, i) => ({ pid: 700 + i, ppid: 100, pgid: 700 + i, comm: 'claude', env: sid })),
+    ]
+    const host = fakeHost({ procs, listeners: [
+      { pid: 301, port: 5173, address: '0.0.0.0' },
+      { pid: 402, port: 8000, address: '0.0.0.0' },
+      { pid: 251, port: 3000, address: '127.0.0.1' },
+    ] })
+    const reads: string[] = []
+    const probed: number[] = []
+    host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const run = host.io.run
+    host.io.run = async (cmd, args, t) => {
+      if (cmd === 'ss' || cmd === 'ps') { reads.push(cmd); await gate }
+      return run(cmd, args, t)
+    }
+    const agents = new Map<number, string>([[200, 'S1'], [250, 'S2'], ...sids.slice(2).map((sid, i) => [700 + i, sid] as [number, string])])
+    const ports = createDaemonPorts({ io: host.io, agentPids: () => agents, resolveSid: (r) => r, daemonPid: 100 })
+    const answers = sids.map((sid) => ports.list({ sids: [sid], guardPids: [4242] }))
+    release()
+    const res = await Promise.all(answers)
+    expect(reads.filter((c) => c === 'ss')).toHaveLength(1)
+    expect(res[0]!.servers.map((s) => s.port).sort()).toEqual([5173, 8000])
+    expect(res[1]!.servers.map((s) => s.port)).toEqual([3000])
+    for (const r of res.slice(2)) expect(r.servers).toEqual([])
+    for (const [i, r] of res.entries()) for (const sv of r.servers) expect(sv.sid).toBe(sids[i])
+    expect(probed.sort((a, b) => a - b)).toEqual([3000, 5173, 8000])
+  })
+
+  it('a poll dials only its own sessions\' servers, even from a look at the host it shares', async () => {
+    const procs = [
+      ...baseProcs(),
+      { pid: 255, ppid: 250, pgid: 255, comm: 'bash', env: 'S2' },
+      { pid: 251, ppid: 255, pgid: 255, comm: 'node', env: 'S2', cmd: 'node server.js --port 3000' },
+    ]
+    const host = fakeHost({ procs, listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }, { pid: 251, port: 3000, address: '127.0.0.1' }] })
+    const probed: number[] = []
+    host.io.probe = async (_a, port) => { probed.push(port); return 'http' }
+    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
+    let scans = 0
+    const run = host.io.run
+    host.io.run = async (cmd, args, t) => { if (cmd === 'ss') scans++; return run(cmd, args, t) }
+    const s1 = await ports.list({ sids: ['S1'] })
+    expect(s1.servers.map((s) => [s.port, s.kind])).toEqual([[5173, 'http']])
+    // A connection is a visit to someone's server (a sign-in callback takes only one).
+    expect(probed).toEqual([5173])
+    // S2's poll inside the window reads the same look at the host, and only now dials S2's server.
+    const s2 = await ports.list({ sids: ['S2'] })
+    expect(scans).toBe(1)
+    expect(s2.servers.map((s) => [s.port, s.kind])).toEqual([[3000, 'http']])
+    expect(probed).toEqual([5173, 3000])
+  })
+
+  it('two polls of one session at once connect to its server once', async () => {
+    const host = fakeHost({ listeners: [{ pid: 301, port: 5173, address: '0.0.0.0' }] })
+    let dials = 0
+    let answer!: () => void
+    const held = new Promise<void>((r) => { answer = r })
+    host.io.probe = async () => { dials++; await held; return 'http' }
+    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1']]), resolveSid: (r) => r, daemonPid: 100 })
+    const a = ports.list({ sids: ['S1'] })
+    const b = ports.list({ sids: ['S1'] })
+    // Both polls are in before the probe answers: the first one's probe is on its way.
+    await vi.waitFor(() => expect(dials).toBe(1))
+    answer()
+    const [ra, rb] = await Promise.all([a, b])
+    expect(dials).toBe(1)
+    expect(ra.servers[0]!.kind).toBe('http')
+    expect(rb.servers[0]!.kind).toBe('http')
+  })
+
+  it('one session holding more than the cap leaves every other session its servers', async () => {
+    const many = MAX_SERVERS + 5
+    const procs = [
+      ...baseProcs(),
+      { pid: 255, ppid: 250, pgid: 255, comm: 'bash', env: 'S2' },
+      { pid: 251, ppid: 255, pgid: 255, comm: 'node', env: 'S2', cmd: 'node server.js --port 9000' },
+    ]
+    const host = fakeHost({ procs, listeners: [
+      ...Array.from({ length: many }, (_, i) => ({ pid: 301, port: 3000 + i, address: '127.0.0.1' })),
+      { pid: 251, port: 9000, address: '127.0.0.1' },
+    ] })
+    const ports = createDaemonPorts({ io: host.io, agentPids: () => new Map([[200, 'S1'], [250, 'S2']]), resolveSid: (r) => r, daemonPid: 100 })
+    const s2 = await ports.list({ sids: ['S2'] })
+    expect(s2.servers.map((s) => s.port)).toEqual([9000])
+    expect(s2.truncated).toBe(false)
+    const s1 = await ports.list({ sids: ['S1'] })
+    expect(s1.servers).toHaveLength(MAX_SERVERS)
+    expect(s1.truncated).toBe(true)
   })
 })
 
