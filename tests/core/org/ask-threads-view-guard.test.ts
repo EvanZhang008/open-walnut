@@ -186,9 +186,13 @@ describe('every write by id with the flag off: a hidden thread is an id that doe
       expect(before).toBeTruthy()
 
       setAskThreads(false)
-      // Readers share one value per version, the view too (the JSON store past its racy window: json-kept.ts).
-      await new Promise((r) => setTimeout(r, 150))
-      const r1 = await readThreads(NODE)
+      // Readers share one value per version, the view too (the JSON store once past its racy window,
+      // json-kept.ts: waited for on the shared read itself, not on a clock).
+      const r1 = await vi.waitFor(async () => {
+        const read = await readThreads(NODE)
+        expect(await readThreads(NODE)).toBe(read)
+        return read
+      }, { timeout: 5000, interval: 25 })
       expect(r1.threads.map((t) => t.id)).toEqual([keep.id])
       expect(await readThreads(NODE)).toBe(r1)
 
