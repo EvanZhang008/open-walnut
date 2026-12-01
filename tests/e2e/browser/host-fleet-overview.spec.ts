@@ -1030,8 +1030,9 @@ test('opening a host\'s Details reads it again, What Walnut knows inside them; c
 })
 
 test('the fixture server answers its own fleet: this computer first', async ({ page }) => {
-  // The fixture server names its own machine as the app does: This Mac on macOS, else This computer.
-  const here = process.platform === 'darwin' ? 'This Mac' : 'This computer'
+  // The fixture server names its own machine as the app does: This Mac on macOS, else This computer,
+  // by the platform it is pinned to (test-server.ts WALNUT_LEADER_PLATFORM, a Mac unless set).
+  const here = (process.env.WALNUT_LEADER_PLATFORM?.trim() || 'darwin') === 'darwin' ? 'This Mac' : 'This computer'
   await openRemoteHosts(page)
   // A fresh fixture has no cache: the page reads each host once, and This Mac's row lands when its read ends.
   await expect(row(page, '__local__')).toBeVisible({ timeout: 30_000 })
