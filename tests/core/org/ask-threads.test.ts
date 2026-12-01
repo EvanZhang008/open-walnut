@@ -114,6 +114,25 @@ describe('one decision, one thread', () => {
     expect(back.threads[0].closed).toBeUndefined()
   })
 
+  // 2026-12-01 review: off, the place moved to a thread of the task's own while the thread Walnut
+  // opened stayed out of sight holding it; on again both held it and both read as the ask's card.
+  it('a place that moved while the experiment was off: on again one thread holds it, the task\'s own, and Walnut\'s closes', () => {
+    const first = place(file(), ASK, keeper)
+    const walnuts = first.threads[0]
+    expect(walnuts).toMatchObject({ reportAsk: { id: ASK.id }, askThread: { id: ASK.id } })
+    // Off: the write sees no thread of Walnut's, and the place rule puts the ask on the task's own thread.
+    const own = thread('th-aaaa0001', { state: 'working', reportAsk: { id: ASK.id, at: T(20) } })
+    const both = file(walnuts, own)
+    const again = place(both, ASK, keeper, T(30), T(9))
+    expect(again.threads.filter((t) => t.reportAsk?.id === ASK.id).map((t) => t.id)).toEqual(['th-aaaa0001'])
+    expect(again.threads.find((t) => t.id === walnuts.id)).toMatchObject({ closed: { how: 'dropped', by: 'agent' } })
+    expect([...askPlacesOf(keeper, again.threads)]).toEqual([[ASK.id, 'th-aaaa0001']])
+    setOneCard(true)
+    expect(withHeldAsk({ ...keeper, user_status: { state: 'needs', source: 'session', ask: ASK.ask, at: T(9), decision: { id: ASK.id } } as never, status_report: { state: 'needs', ask: ASK.ask, ask_id: ASK.id, at: T(9) } as never }, again.threads).filter((t) => t.heldAsk)).toHaveLength(1)
+    // Nothing moves on the next pass.
+    expect(place(again, ASK, keeper, T(40), T(9))).toBe(again)
+  })
+
   it('another decision gets a thread of its own; the first one loses its place and closes', () => {
     const first = place(file(), ASK, plain)
     const other: TaskAsk = { id: 'ask-garden02', ask: 'Which mulch for the beds?' }

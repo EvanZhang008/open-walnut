@@ -290,7 +290,7 @@ export function placeOnThreads(
   // A place on a thread that is no longer open: one closed on his word keeps it (closedOnHisWord:
   // his close stands, the ask is not put on another thread); any other close, or a move, frees it,
   // so the standing ask gets a thread again (2026-12-01, a copy of real data: an agent's close held one).
-  const base = ask ? freeClosedPlace(file, ask.id) : file;
+  const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id) : file;
   const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread) && (!t.askThread || t.askThread.id === ask?.id);
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
   const asked = ask && !needsThreadOf(pool.threads, taskAskWords(ask)) ? ask : null;
@@ -330,6 +330,20 @@ export function closedOnHisWord(t: Pick<OrgThread, 'closed'>): boolean {
 
 /** The thread holding a place that is no longer open, but not by a close on his word (placeOnThreads). */
 const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && (!!t.movedTo || (!!t.closed && !closedOnHisWord(t)));
+
+/**
+ * One holder per decision (2026-12-01 review: with the experiment off the place moved to a thread
+ * of the task's own, the thread Walnut had opened stayed out of sight still holding it, and turned
+ * on again both read as the ask's card): a thread Walnut did not open for it before the one it
+ * opened, the first among equals; the others lose the place, and an ask thread left with nothing
+ * closes (closeEndedAskThreads). The same file when at most one holds it. Pure.
+ */
+function onePlace(file: ThreadsFile, id: string): ThreadsFile {
+  const holders = file.threads.filter((t) => t.reportAsk?.id === id);
+  if (holders.length < 2) return file;
+  const keep = holders.find((t) => !t.askThread) ?? holders[0];
+  return { ...file, threads: file.threads.map((t) => (t.reportAsk?.id === id && t !== keep ? withoutPlace(t) : t)) };
+}
 
 function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
   if (!file.threads.some((t) => placeFreed(t, id))) return file;
