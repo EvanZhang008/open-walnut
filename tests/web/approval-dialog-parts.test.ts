@@ -16,8 +16,8 @@ vi.mock('../../web/src/components/approvals/approvals-store', () => ({ closeAppr
 vi.mock('@/utils/open-session', () => ({ openTaskHere: vi.fn() }));
 
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom');
-const { ApprovalContextRows, detailText, gitOperation, prettyJson, shortPath, summaryOf } = await import('../../web/src/components/approvals/approval-context');
-const { ApprovalDetail } = await import('../../web/src/components/approvals/ApprovalPrompts');
+const { ApprovalContextRows, approvalAskWords, detailText, gitOperation, leadLines, prettyJson, shortPath, summaryOf } = await import('../../web/src/components/approvals/approval-context');
+const { ApprovalDetail, ApprovalLeadText } = await import('../../web/src/components/approvals/ApprovalPrompts');
 
 function approval(over: Partial<Approval> = {}, requester: Partial<Approval['requester']> = {}): Approval {
   return {
@@ -210,6 +210,24 @@ describe('the exact detail reads one field per line', () => {
 // (2026-11-14, the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的"). Every kind of
 // approval, in every state its summary can be in: each case names the words the person must read
 // without a click, and none of them may sit inside the Details fold.
+describe('leadLines: what sits above every Approve', () => {
+  it('leads with Walnut\'s summary, the approved line under it; the asker\'s why under its own line', () => {
+    expect(leadLines(gitPush({ context: { summary: 'Pushes the report commits.' } }))).toEqual({ text: 'Pushes the report commits.', request: 'Push commit da21d9c to origin mainline in meta-fresh' });
+    expect(leadLines(approval({ what: 'Publish?', context: { why: 'The launch links to it.', whyFrom: 'asker' } }))).toEqual({ text: 'Publish?', why: 'The launch links to it.' });
+    expect(leadLines(gitPush())).toEqual({ text: 'Push commit da21d9c to origin mainline in meta-fresh' });
+  });
+  it('a summary that says the same as the request line does not say it twice', () => {
+    expect(leadLines(approval({ what: 'Publish?', context: { summary: 'Publish?' } }))).toEqual({ text: 'Publish?' });
+  });
+  it('the Action needed card says the words once, never again when they repeat a line above', () => {
+    const same = approval({ what: 'Let "Notes" click "Send" on mail.example.test?', singleUse: false, detailRole: 'summary', detail: 'Let "Notes" click "Send" on mail.example.test.', context: undefined });
+    expect(approvalAskWords(same, { summary: same.what })).toEqual({ question: same.what });
+  });
+  it('the Action needed card says the item\'s own words until the store holds the approval', () => {
+    expect(approvalAskWords(undefined, { summary: 'Push commit da21d9c', detail: 'more' })).toEqual({ question: 'Push commit da21d9c', detail: 'more' });
+  });
+});
+
 describe('the summary never lands inside Details', () => {
   const words = (a: Approval) => [a.what, a.context?.whyFrom === 'asker' ? a.context.why : '', a.context?.summary, a.detailRole === 'summary' ? a.detail : ''].filter(Boolean) as string[];
   const browserStep = 'The task "Notes" wants to click "Send" in your browser, which would send something in your name (a reply).\nPage: https://mail.example.test/inbox\nMessage it sends: Thanks, see you Friday.\nApprove to let it take this one step; deny and it stops there.';
@@ -236,6 +254,19 @@ describe('the summary never lands inside Details', () => {
         expect(card).not.toContain('<details');
         expect(card).toContain(a.detail!.split('\n').at(-1)!);
       }
+      // The browser panel's and its Tasks view's cards (ApprovalLeadText, then ApprovalDetail) say
+      // the same above Details, beside their own Approve.
+      const panel = plain(renderToStaticMarkup(createElement('div', null, createElement(ApprovalLeadText, { a, className: 'ext-approval' }), createElement(ApprovalDetail, { a }))));
+      const [panelTop, panelFold = ''] = panel.split('<details');
+      for (const w of mustRead) {
+        expect(panelTop, `the panel card: ${w}`).toContain(w.split('\n')[0]!);
+        expect(panelFold, `the panel card: ${w} is inside Details`).not.toContain(w.split('\n')[0]!);
+      }
+      // A task's Action needed card (approvalAskWords), with Approve beside it and no fold at all.
+      const ask = approvalAskWords(a, { summary: a.what });
+      const asked = `${ask.question}\n${ask.detail ?? ''}`;
+      for (const w of mustRead) expect(asked, `the Action needed card: ${w}`).toContain(w.split('\n')[0]!);
+      expect(asked).not.toContain('walnut-single-use-v1');
     });
   }
 });

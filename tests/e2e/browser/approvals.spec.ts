@@ -774,6 +774,11 @@ test('every kind of approval shows its summary whole, with Details holding only 
     const kicker = card.locator('.approval-kicker').first()
     expect(await kicker.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(40)
     await page.waitForTimeout(500)
+    // Made smaller to its line, it still leads with the same words beside its Approve.
+    await card.getByTestId('approval-minimize').click()
+    await expect(card).toHaveClass(/approval-card-line/)
+    await expect(card.locator('.approval-line-what')).toHaveText(cardReads[0]!)
+    await page.waitForTimeout(500)
     await card.getByTestId('approval-what').click()
     const dialog = page.locator(`.approval-dialog[data-approval-id="${id}"]`)
     await expect(dialog).toBeVisible({ timeout: 15_000 })

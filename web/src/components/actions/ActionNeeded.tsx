@@ -30,6 +30,8 @@ import { ACTION_KIND_LABELS, type ActionItem, type ActionKind } from '@open-waln
 import { apiPut } from '@/api/client';
 import { ApprovalButtons } from '@/components/approvals/ApprovalPrompts';
 import { openApproval, useApprovals } from '@/components/approvals/approvals-store';
+import { approvalAskWords } from '@/components/approvals/approval-context';
+import type { Approval } from '@/api/approvals';
 import { ApprovalReply, OrgInlineAnswer, type AnswerFailure, type AnswerSettle } from '@/components/org/OrgInlineAnswer';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { AgentText } from '@/components/common/AgentText';
@@ -165,6 +167,16 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
   // On the minute clock: a snooze ends by itself, with no new read of the item.
   const until = useMinuteValue((now) => (own && Date.parse(own) > now ? own : null));
   const label = ACTION_KIND_LABELS[item.kind];
+  // An approval says what its dialog leads with, whole, beside its Approve (2026-11-14, the user:
+  // "summayr一直都显示不需要点detail"): Walnut's summary, from the store's live copy, the moment it is written.
+  const approvals = useApprovals();
+  const live = item.kind === 'approval' ? approvals.items.get(item.id) ?? approvals.done[item.id] : undefined;
+  // An answered page keeps the words it showed once the store lets its approval go.
+  const [seen, setSeen] = useState<{ id: string; a: Approval } | null>(null);
+  useEffect(() => { if (live) setSeen((s) => (s?.a === live ? s : { id: item.id, a: live })); }, [live, item.id]);
+  const words = item.kind === 'approval'
+    ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
+    : { question: item.summary, detail: item.detail };
   const write = (next: string | null) => {
     setSnoozing({ until: next, from: server });
     setNote('');
@@ -206,8 +218,8 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
       testId="action-item"
       className={`action-needed-item${answered ? ' is-answered' : until ? ' is-snoozed' : ''}`}
       data={{ 'data-kind': item.kind, 'data-item-id': item.id, 'data-answered': answered ? 'true' : undefined }}
-      question={says && !questionAbove ? <AgentText compact inline {...source} text={item.summary} shortLinks testId="action-summary" /> : undefined}
-      detail={says && item.detail ? <AgentText compact inline {...source} text={item.detail} shortLinks testId="action-detail" /> : undefined}
+      question={says && !questionAbove ? <AgentText compact inline {...source} text={words.question} shortLinks testId="action-summary" /> : undefined}
+      detail={says && words.detail ? <AgentText compact inline {...source} text={words.detail} shortLinks testId="action-detail" /> : undefined}
       status={<>
         {until ? (
           <div className="ask-card-status" data-testid="action-snoozed-until">

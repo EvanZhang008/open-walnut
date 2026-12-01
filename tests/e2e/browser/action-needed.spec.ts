@@ -142,6 +142,28 @@ test('an approval asked while the task works: Needs you, still Working, approved
   await expect.poll(async () => (await statusOf(request, ids.approval)).state, { timeout: 30_000 }).toBe('working')
 })
 
+// The row leads with what the dialog leads with, whole, beside its Approve (2026-11-14, the user:
+// "summayr一直都显示不需要点detail detail只是xommend detail啥的"): the summary Walnut writes, in place
+// once written, with the line it approves under it; the command waits in the dialog's Details.
+test('an approval\'s row leads with the summary Walnut writes, the line it approves under it', async ({ page, request }) => {
+  await openHome(page)
+  const summary = `Pushes the release commit so the team can tag it today (${STAMP}).`
+  const made = await post<{ approval: { id: string } }>(request, '/api/test/host-fixture',
+    { action: 'git-push-approval', taskId: ids.approval, taskTitle: `Push the release ${STAMP}`, summary, summaryAfterMs: 1_500 })
+  await expect.poll(() => kinds(request, ids.approval), { timeout: 30_000 }).toBe('approval')
+  const card = await showSectionCard(page, 'needs', ids.approval)
+  const item = line(card, 'approval')
+  await expect(item.getByTestId('action-summary')).toHaveText(summary, { timeout: 20_000 })
+  await expect(item.getByTestId('action-detail')).toHaveText('Push commit da21d9c to origin mainline in meta-fresh')
+  await expect(item).not.toContainText('git -C')
+  await expect(item).not.toContainText('walnut-single-use-v1')
+  await item.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  if (process.env.APR_SHOTS) await item.screenshot({ path: `${process.env.APR_SHOTS}/${test.info().project.name}-action-needed-summary.png` })
+  await page.waitForTimeout(process.env.PW_VIDEO ? 1_500 : 0)
+  await item.getByRole('button', { name: 'Deny' }).click()
+  await expect.poll(async () => (await (await request.get(`/api/v1/approvals/${made.approval.id}`)).json()).approval.status).toBe('denied')
+})
+
 test('a live question: its options on the row, a pick answers the session', async ({ page, request }) => {
   await openHome(page)
   const card = await showSectionCard(page, 'needs', ids.question)

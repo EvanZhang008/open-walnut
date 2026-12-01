@@ -113,6 +113,35 @@ export function summaryOf(a: Approval): { text: string; by: 'walnut' | 'asker'; 
   return { text: a.what, by: 'asker', ...(c.why && c.whyFrom === 'asker' ? { why: c.why } : {}), ...(words ? { words } : {}) };
 }
 
+/**
+ * What every place with Approve and Deny shows above them, whole (2026-11-14, the user:
+ * "summayr一直都显示不需要点detail detail只是xommend detail啥的"): the lead (summaryOf), the asker's
+ * own why, and under Walnut's summary the request's own line, the one approved. The request in
+ * words (wordsOf) is read whole too, by ApprovalDetail; only a technical detail waits in Details.
+ * tests/web/approval-lead-guard.test.ts fails on a place that answers without it.
+ */
+export function leadLines(a: Approval): { text: string; why?: string; request?: string } {
+  const lead = summaryOf(a);
+  const request = lead.by === 'walnut' && a.what.trim() && a.what.trim() !== lead.text.trim() ? a.what : undefined;
+  return { text: lead.text, ...(lead.why ? { why: lead.why } : {}), ...(request ? { request } : {}) };
+}
+
+/**
+ * An approval's words on a task's Action needed card (ActionNeeded.tsx), where Approve and Deny sit
+ * beside them: the lead as its question, and under it the asker's why or the request's own line,
+ * then the request in words, whole. Until the store holds the approval, the item's own words.
+ */
+export function approvalAskWords(a: Approval | undefined, item: { summary: string; detail?: string }): { question: string; detail?: string } {
+  if (!a) return { question: item.summary, ...(item.detail ? { detail: item.detail } : {}) };
+  const lead = leadLines(a);
+  const same = (x: string) => x.replace(/\s+/g, ' ').replace(/[\s.。!！?？]+$/g, '').trim();
+  // The words once: never again when they say what a line above says.
+  const words = wordsOf(a);
+  const said = words && ![lead.text, lead.request ?? ''].some((x) => same(x) === same(words)) ? words : undefined;
+  const under = [lead.why, lead.request, said].filter((x): x is string => !!x?.trim());
+  return { question: lead.text, ...(under.length ? { detail: under.join('\n') } : {}) };
+}
+
 /** The detail when it is the request in words (shown whole with the summary), else undefined. */
 export function wordsOf(a: Approval): string | undefined {
   return a.detailRole === 'summary' && !a.singleUse && a.detail?.trim() ? a.detail : undefined;

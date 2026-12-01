@@ -62,6 +62,16 @@ command and its folder) and **Session**. A part Walnut does not know says so (`S
 `Task: unknown`, `Why: not given`); it is never left blank and never guessed
 (`src/core/approvals/asker-context.ts`, `web/src/components/approvals/approval-context.tsx`).
 
+Above every Approve the lead is the same and read whole, with no click: the asker's own line and
+its `--why`, else the summary Walnut writes from the asking session (`src/core/approvals/summary.ts`)
+with the request's own line, the one approved, under it; until that summary arrives, the request's
+line, replaced where it stands when it comes. The request in words (a browser step, a password
+ask) is read whole too. Only a technical detail (a command's context, a single-use envelope) waits
+in Details. That holds on Home's card, the dialog, a thread's card, the browser panel and its Tasks
+view, a task's Action needed card, and on the phone's sheet, thread card and Action needed line
+(`leadLines`, `Approval.underLead`); `tests/web/approval-lead-guard.test.ts` fails on a place with
+Approve that leads with anything else.
+
 A session id is a name: any process of the account could put one in `WALNUT_SESSION_ID`. So
 Walnut checks the process on the other end of the request itself
 (`src/core/approvals/caller-proof.ts`): `lsof` (macOS) or `ss`, else `lsof` (Linux) names the process holding

@@ -65,6 +65,10 @@
 .ext-approval { display: flex; flex-direction: column; gap: 4px; margin: 0 6px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); }
 .ext-approval-what { font-weight: 600; overflow-wrap: anywhere; }
 .ext-approval-who { font-size: var(--font-size-sm); color: var(--fg-muted); }
+/* Under the summary, whole: the asker's why, or the request's own line (Home's card has both). */
+.ext-approval-why, .ext-approval-request { font-size: var(--font-size-sm); line-height: 1.4; color: var(--fg-secondary); overflow-wrap: anywhere; }
+.ext-approval-request { color: var(--fg-muted); }
+.ext-approval > .approval-detail { margin-top: 0; min-width: 0; }
 .ext-approval .approval-actions { justify-content: flex-end; }
 .ext-tasks-note { font-size: var(--font-size-sm); color: var(--fg-muted); }
 .ext-tasks-lists { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 12px; }
@@ -221,6 +225,8 @@
 .ext-ask-approval { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 6px; padding: 8px 8px 8px 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-secondary); }
 .ext-ask-approval.is-mine { background: var(--hover-bg); }
 .ext-ask-approval-what { grid-column: 1 / -1; font-size: var(--font-size-md); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ext-ask-approval-why, .ext-ask-approval-request { grid-column: 1 / -1; font-size: var(--font-size-sm); line-height: 1.4; color: var(--fg-secondary); overflow-wrap: anywhere; }
+.ext-ask-approval-request { color: var(--fg-muted); }
 .ext-ask-approval-who { min-width: 0; font-size: var(--font-size-xs); color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ext-ask-approval .approval-actions { margin-top: 0; gap: 6px; flex-wrap: nowrap; justify-self: end; }
 /* The whole request under the title's row, across the card. */

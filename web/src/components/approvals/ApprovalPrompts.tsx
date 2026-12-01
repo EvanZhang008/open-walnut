@@ -37,7 +37,7 @@ import {
   useApprovals, type ApprovalsState,
 } from './approvals-store';
 import { askNoticePermission, nativeNoticeStatus, noticeAccess, openNoticeSettings, OPEN_APPROVAL_EVENT, takeClickedApproval, type NoticeAccess } from './approval-notify';
-import { ApprovalContextRows, AskerLink, hostWords, summaryOf, technicalDetail, wordsOf } from './approval-context';
+import { ApprovalContextRows, AskerLink, hostWords, leadLines, technicalDetail, wordsOf } from './approval-context';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import './approvals.css';
@@ -140,13 +140,30 @@ export function ApprovalDetail({ a, open = false }: { a: Approval; open?: boolea
   );
 }
 
+/**
+ * The words above a list's own Approve and Deny (the browser side panel, its popup, its Tasks
+ * view), whole, as Home's card has them (leadLines): Walnut's summary with the request's own line
+ * under it, or the asker's line and why. `className` names the place's own classes (`-what`,
+ * `-why`, `-request`).
+ */
+export function ApprovalLeadText({ a, className }: { a: Approval; className: string }) {
+  const lead = leadLines(a);
+  return (
+    <>
+      <span className={`${className}-what`} data-testid="approval-lead">{lead.text}</span>
+      {lead.why ? <span className={`${className}-why`} data-testid="approval-lead-why">{lead.why}</span> : null}
+      {lead.request ? <span className={`${className}-request`} data-testid="approval-lead-request" title="The request itself: what you approve">{lead.request}</span> : null}
+    </>
+  );
+}
+
 /** What the request is, who asks, the detail, and the answer: the card's, the dialog's and a thread's (ThreadApprovals.tsx) body. */
 export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0 }: { a: Approval; s: ApprovalsState; now: number; onOpen?: () => void; onMinimize?: () => void; onClose?: () => void; total?: number }) {
   const hostName = useHostDisplayLabel(a.requester.host);
   const asker = a.requester.taskId;
   // The card leads with what the step does and why, whole, as the dialog does (2026-11-14, the user:
   // "summayr一直都显示不需要点detail"); under Walnut's summary, the request's own line.
-  const lead = summaryOf(a);
+  const lead = leadLines(a);
   return (
     <>
       <div className="approval-head">
@@ -171,7 +188,7 @@ export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0
         ? <button type="button" className="approval-what approval-what-open" title="Open the request" data-testid="approval-what" onClick={onOpen}><span className="approval-what-text">{lead.text}</span></button>
         : null}
       {onOpen && lead.why ? <div className="approval-card-why" data-testid="approval-card-why">{lead.why}</div> : null}
-      {onOpen && lead.by === 'walnut' ? <div className="approval-card-request" data-testid="approval-card-request" title="The request itself: what you approve">{a.what}</div> : null}
+      {onOpen && lead.request ? <div className="approval-card-request" data-testid="approval-card-request" title="The request itself: what you approve">{lead.request}</div> : null}
       {onOpen ? (<>
         <div className="approval-who">
           <span className="approval-who-text">{asker
@@ -538,10 +555,11 @@ export function ApprovalPrompts() {
                 // On a phone the whole line is one tap target (it has no buttons of its own).
                 <NoticeCard key={card.id} className={`approval-card approval-card-line${phone ? ' approval-card-tap' : ''}${armedId === card.id ? '' : ' approval-card-arming'}`} data={{ 'approval-id': card.id }} testId="approval-card"
                   onClick={phone ? () => openApproval(card.id) : undefined}>
+                  {/* It leads with what the whole card leads with (leadLines): Walnut's summary once written. */}
                   <button type="button" className="approval-line-open" data-testid="approval-what" onClick={() => openApproval(card.id)}
-                    title={`${card.what}${waiting.length > 1 ? ` (${waitingWords(waiting.length)})` : ''}: open the request`}>
+                    title={`${leadLines(card).text}${waiting.length > 1 ? ` (${waitingWords(waiting.length)})` : ''}: open the request`}>
                     <NoticeStatus tone="ask" className="approval-kicker">Approve?</NoticeStatus>
-                    <span className="approval-line-what">{card.what}</span>
+                    <span className="approval-line-what">{leadLines(card).text}</span>
                     {phone && <span className="approval-row-open" aria-hidden="true">Open<span className="wn-dir-mark">{ICON_CHEVRON_RIGHT}</span></span>}
                   </button>
                   {/* "+" where the whole card has its "–": the top right corner. */}

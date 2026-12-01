@@ -15,7 +15,7 @@ import { apiPatch } from '@/api/client';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import { createTask } from '@/api/tasks';
 import { sendSessionMessage } from '@/api/session-send';
-import { ApprovalButtons, requesterText } from '@/components/approvals/ApprovalPrompts';
+import { ApprovalButtons, ApprovalDetail, ApprovalLeadText, requesterText } from '@/components/approvals/ApprovalPrompts';
 import { useApprovals } from '@/components/approvals/approvals-store';
 import { AgentText } from '@/components/common/AgentText';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
@@ -169,14 +169,17 @@ type Replies = { replies: Record<string, ReplyState>; setReplies: Dispatch<SetSt
 
 /**
  * One approval, answered here. Home lists approvals as one line and answers them on its corner
- * card; the panel has no corner, so each request shows what it is, who asks, and its buttons.
+ * card; the panel has no corner, so each request shows what it is (Walnut's summary whole, as
+ * Home's card leads with it), who asks, its detail and its buttons.
  */
 function PanelApproval({ a, alike }: { a: Approval; alike?: string }) {
   const s = useApprovals();
   const host = useHostDisplayLabel(a.requester.host);
   return <div className="ext-approval" data-testid="approval-row" data-approval-id={a.id}>
-    <span className="ext-approval-what">{a.what}</span>
+    <ApprovalLeadText a={a} className="ext-approval" />
     <span className="ext-approval-who">{requesterText(a, host)}<AlikeLine line={alike} /></span>
+    {/* The request in words read whole, a command's detail folded, as on Home's card: above the buttons. */}
+    <ApprovalDetail a={a} />
     <ApprovalButtons a={a} s={s} />
     <ApprovalLines a={a} s={s} />
   </div>;
