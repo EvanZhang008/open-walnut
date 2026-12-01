@@ -10,6 +10,7 @@ import {
   ancestorChain,
   foldersHolding,
   fromPanelGesture,
+  heldRowShift,
   locatePlaceSig,
   type PlaceFacts,
 } from '../../web/src/components/tasks/locate-hold';
@@ -91,5 +92,25 @@ describe('fromPanelGesture', () => {
   it('a focus long after, or with no gesture at all, came from outside', () => {
     expect(fromPanelGesture(10_000, 10_000 - PANEL_GESTURE_MS)).toBe(false);
     expect(fromPanelGesture(10_000, 0)).toBe(false);
+  });
+});
+
+describe('heldRowShift', () => {
+  const view = { height: 600, covered: 40, padBottom: 16 };
+  it('leaves a row in view where it is', () => {
+    expect(heldRowShift({ top: 40, bottom: 84 }, view)).toBe(0);
+    expect(heldRowShift({ top: 540, bottom: 584 }, view)).toBe(0);
+  });
+  it('brings a row pushed below the view to a third of the way down', () => {
+    // 2026-11-30: rows landed above the located row after its scroll and pushed it out.
+    expect(heldRowShift({ top: 1118, bottom: 1162 }, view)).toBe(1118 - 200);
+    expect(heldRowShift({ top: 560, bottom: 604 }, view)).toBe(360);
+  });
+  it('brings a row under the stuck headings or above the view down, never under the headings', () => {
+    expect(heldRowShift({ top: 10, bottom: 54 }, view)).toBe(10 - 200);
+    expect(heldRowShift({ top: -300, bottom: -256 }, { height: 90, covered: 60, padBottom: 0 })).toBe(-360);
+  });
+  it('stops once a row taller than the view sits at its place', () => {
+    expect(heldRowShift({ top: 200, bottom: 1400 }, view)).toBe(0);
   });
 });

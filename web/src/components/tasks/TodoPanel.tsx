@@ -169,6 +169,7 @@ import { orderPinnedTier } from '@/utils/pinned-tier-order';
 import { foldedId, isFoldedAt, pruneFolds, readFolds, saveFolds, toggleFold, unfold } from './place-folds';
 import { ancestorHeadings, buildFolderParents, folderAncestors, folderDepth, nestFolderUnits } from './folder-tree';
 import { ancestorChain, foldersHolding, fromPanelGesture, locatePlaceSig, type LocateHold } from './locate-hold';
+import { keepHeldRowInView } from './locate-hold-in-view';
 import { TaskDatePills } from './TaskDatePills';
 import { useVerticalSplitter } from '@/hooks/useVerticalSplitter';
 import { useFoldAnchor } from '@/hooks/useFoldAnchor';
@@ -8010,7 +8011,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     if (el) {
       const stopFit = observeRowFit(el);
       const stopLines = observeMetaLineFit(el);
-      stopRowFit.current = () => { stopFit(); stopLines(); };
+      // A held locate's row stays in view while rows land above it (locate-hold-in-view.ts).
+      const stopHeld = keepHeldRowInView(el, () => locateHoldRef.current?.id ?? null);
+      stopRowFit.current = () => { stopFit(); stopLines(); stopHeld(); };
     } else stopRowFit.current = null;
   }, [listScrollRef]);
   // The row a person reads stays in place when tasks arrive or leave above it, in WebKit (the Mac

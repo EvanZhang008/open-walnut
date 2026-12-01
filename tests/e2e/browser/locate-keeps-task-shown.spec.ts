@@ -156,6 +156,34 @@ test.describe('Flat', () => {
     }
   })
 
+  test('rows that land above a located task after the locate leave it shown', async ({ page, request }) => {
+    const stamp = Date.now()
+    const project = `LocateAbove${stamp}`
+    const id = await seed(request, `locate above ${stamp}`, { project })
+    // The board draws this project only: the box sits at its top, where the scroll anchor holds
+    // nothing, and the task's row is in view there before anything lands above it.
+    await page.addInitScript((name) => {
+      localStorage.setItem('walnut-todo-filters', JSON.stringify({
+        v: 1, status: ['TODO', 'IN_PROGRESS', 'NEED_ACTION'], projects: [name], date: 'now',
+        sources: [], priorities: [], tagsAny: [], sprints: [],
+        time: { basis: 'updated', preset: null, customValue: 24, customUnit: 'hours' },
+      }))
+    }, project)
+    await openHome(page)
+    await locate(page, id)
+    await expectShownAndSelected(page, id)
+    const section = await page.locator(`#home-task-navigation [data-task-id="${id}"]`).first()
+      .evaluate((el) => el.closest('[data-testid$="-rows"]')?.getAttribute('data-testid'))
+    expect(section).not.toBe('status-section-needs-rows')
+    // A screenful of tasks asks for the person: Needs you, above the task's section, grows.
+    const above: string[] = []
+    for (let i = 0; i < 18; i++) above.push(await seed(request, `locate above ask ${i} ${stamp}`, { project }, { phase: 'NEED_ACTION' }))
+    await expect(page.locator(`[data-testid="status-section-needs-rows"] [data-task-id="${above.at(-1)}"]`)).toHaveCount(1, { timeout: 30_000 })
+    const pushed = await page.locator('[data-testid="status-section-needs-rows"]').evaluate((el) => el.getBoundingClientRect().height)
+    expect(pushed, 'Needs you is taller than the box: without the hold the row would sit below the view').toBeGreaterThan(720)
+    await expectShownAndSelected(page, id)
+  })
+
   test('a task that reaches the browser after the locate, already folded, opens and is selected', async ({ page, request }) => {
     const stamp = Date.now()
     await openHome(page)

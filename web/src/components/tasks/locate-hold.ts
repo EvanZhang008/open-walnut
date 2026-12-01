@@ -13,6 +13,9 @@
  * hold: from then on the person steers, and their own folds stay as they leave them. A page-load
  * restore never holds, so a fold the person saved is kept on a reload.
  *
+ * And rows that land above the held row after the locate scrolled (a board still filling) put
+ * it back in view: locate-hold-in-view.ts.
+ *
  * Pure helpers here; the wiring is in TodoPanel.
  */
 import type { Task } from '@open-walnut/core';
@@ -88,4 +91,19 @@ export function foldersHolding(
     for (const a of folderAncestorsOf(gid)) out.add(a);
   }
   return [...out];
+}
+
+/**
+ * How far a scroller moves to show a held row again (0: it is in view): the row's top and bottom
+ * are measured from the scroller's top edge; the stuck headings cover `covered` px at the top, the
+ * list's bottom scroll padding `padBottom` px at the bottom. A row out of view goes where a locate
+ * puts it (TodoPanel's scrollToTask): a third of the way down, never under the headings.
+ */
+export function heldRowShift(
+  row: { top: number; bottom: number },
+  view: { height: number; covered: number; padBottom: number },
+): number {
+  const inView = row.top >= view.covered - 0.5 && row.bottom <= view.height - view.padBottom + 0.5;
+  if (inView) return 0;
+  return Math.round(row.top - Math.max(view.height / 3, view.covered));
 }
