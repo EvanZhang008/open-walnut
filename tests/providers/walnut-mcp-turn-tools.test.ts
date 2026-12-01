@@ -132,23 +132,49 @@ describe('a turn that starts without its Walnut tools', () => {
     expect(info.mock.calls.find(([m]) => m === 'walnut MCP server restarted')?.[1]).toEqual(expect.objectContaining({ ok: true }))
     info.mockRestore()
     expect(gone()).toEqual([expect.objectContaining({ sid: session.sessionId, code: 'tools_gone' })])
-    // Still none: the first turn after the restart is the new server's first, left to its turn end.
+    // Still none after the turn end saw them back: a turn without them again, counted, but the first
+    // turn after a restart is the new server's first, which asks for no second restart.
+    await waitUntil(() => sent('mcp_status') >= 2 && !(session as unknown as { _mountAsking: boolean })._mountAsking, 8000, 'turn 2 end judged')
     await turn(session, 3, 0)
+    await waitUntil(() => gone().length >= 2, 8000, 'second row')
+    expect(sent('mcp_reconnect')).toBe(1)
     // Back, then gone again: a drop of its own.
     await turn(session, 4, 3)
     await turn(session, 5, 0)
     await waitUntil(() => sent('mcp_reconnect') >= 2, 8000, 'second drop mended')
-    expect(gone()).toHaveLength(2)
+    await waitUntil(() => gone().length >= 3, 8000, 'third row')
+    expect(gone()).toHaveLength(3)
     expect(sent('mcp_reconnect')).toBe(2)
     await session.gracefulStop(true).catch(() => {})
   }, 60_000)
 
-  it('a process\'s first turn without them is left to its turn end (its first list may come within the turn)', async () => {
+  it('a process\'s first turn that starts without them and has them back by its end is one row, and no restart', async () => {
+    // 2026-11-28: a resumed process's first turn began with walnut connected and none of its tools
+    // (Claude Code's first list timed out at a wake) and got them back 16 min later; nothing counted.
     const session = await begin('t-turn-first', 0)
+    // The turn end's ask says connected with its tools (the mock's default): back within the turn.
     await waitUntil(() => sent('mcp_status') >= 1, 8000, 'turn end asked')
+    await waitUntil(() => gone().length >= 1, 8000, 'tools_gone row')
+    expect(gone()).toEqual([expect.objectContaining({ sid: session.sessionId, code: 'tools_gone' })])
     expect(sent('mcp_reconnect')).toBe(0)
-    expect(gone()).toEqual([])
+    // The next turn starts with them, its end asked again: still the one row.
+    await turn(session, 2, 3)
+    await waitUntil(() => sent('mcp_status') >= 2, 8000, 'second turn end asked')
+    expect(gone()).toHaveLength(1)
     await session.gracefulStop(true).catch(() => {})
+  }, 30_000)
+
+  it('a first turn whose mount is still starting (pending) and has its tools by the turn end counts nothing', async () => {
+    process.env.MOCK_CLAUDE_MCP_INIT_PENDING = '1'
+    try {
+      const session = await begin('t-turn-pending', 0)
+      await waitUntil(() => sent('mcp_status') >= 1, 8000, 'turn end asked')
+      // The turn end's answer is judged before the check below.
+      await waitUntil(() => (session as unknown as { _mountAskedPid: number | null })._mountAskedPid !== null, 8000, 'turn end judged')
+      expect(gone()).toEqual([])
+      expect(sent('mcp_reconnect')).toBe(0)
+      await session.gracefulStop(true).catch(() => {})
+    } finally { delete process.env.MOCK_CLAUDE_MCP_INIT_PENDING }
   }, 30_000)
 
   type Bg = Map<string, { status: string; isBackgrounded?: boolean; taskType?: string; startedAt?: number }>

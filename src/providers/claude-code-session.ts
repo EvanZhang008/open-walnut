@@ -11043,32 +11043,39 @@ export class ClaudeCodeSession {
    * list (at a wake: 2026-11-28 and 29, 4 h 08 min and 54 min with none) ran the whole turn without
    * them. Counted once per drop, and the server is restarted at once (`mcp_reconnect`): its tools
    * reach the running turn, which loads them with ToolSearch (Claude Code 2.1.322, tested against a
-   * server that let its first list time out). A process's first turn and the first after a restart
-   * are left to the turn end, since their first list may come within the turn. A background agent that
+   * server that let its first list time out). Every turn that starts without them is counted; a
+   * process's first turn and the first after a restart are not restarted, since their first list may
+   * come within the turn. A background agent that
    * may be calling the server puts the restart off until it ends (reconnectDueWalnutServer). Never throws.
    */
   private checkTurnWalnutTools(sys: Record<string, unknown>): void {
     const pid = this.pid
     const sid = this.claudeSessionId
     if (pid === null || !sid) return
-    void import('../core/usage-watch/mount-watch.js').then(({ initMountReply, judgeTurnTools, judgeWalnutMount, recordToolsGone }) => {
+    void import('../core/usage-watch/mount-watch.js').then(({ initMountReply, judgeTurnTools, judgeWalnutMount, recordToolsGone, walnutMountStatus }) => {
       if (this.pid !== pid) return
       // A turn that starts while its server restarts, or right after, is that server's first.
       if (this._walnutReconnecting) { this._walnutTurnTools = { pid, had: false }; return }
       const { next, dropped } = judgeTurnTools(this._walnutTurnTools, pid, sys)
       this._walnutTurnTools = next
-      if (next.had) {
-        // The drop is over: the next one counts, whenever it comes (not only after a turn end's ask).
-        this._walnutReconnectDue = null
-        this._walnutMountSeen = judgeWalnutMount(this._walnutMountSeen, pid, initMountReply(sys)).seen
+      // The drop is over when a turn starts with them: the next one counts, whenever it comes.
+      if (next.had) this._walnutReconnectDue = null
+      // Every turn start is judged, whether or not it asks for a restart: a turn that starts without
+      // them is a turn without them even when they come back before it ends, a process's first turn
+      // too (2026-11-28: a resumed process's first turn began with walnut connected and none of its
+      // 96 tools, got them back 16 min later, and no row said so). A mount still starting (pending:
+      // init fires before the server answers) is left to the turn end's ask, which tells a mount that
+      // never started from a drop. Once per drop, so at most once per turn: the turn end's ask of the
+      // same drop finds it told.
+      const reply = initMountReply(sys)
+      if (walnutMountStatus(reply)?.status !== 'pending') {
+        const fresh = this._walnutMountSeen === undefined
+        const { seen, gone } = judgeWalnutMount(this._walnutMountSeen, pid, reply)
+        this._walnutMountSeen = seen
+        if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: `turn_${gone}`, fresh })
       }
       // A restart still waiting (for background agents) is tried at each turn start without the tools too.
       if (!dropped) { if (this._walnutReconnectDue) void this.reconnectDueWalnutServer(); return }
-      const fresh = this._walnutMountSeen === undefined
-      const { seen, gone } = judgeWalnutMount(this._walnutMountSeen, pid, initMountReply(sys))
-      this._walnutMountSeen = seen
-      // The turn end may have counted this drop already; the turn still needs its tools.
-      if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: `turn_${gone}`, fresh })
       this._walnutReconnectDue = { pid, at: Date.now() }
       void this.reconnectDueWalnutServer()
     }).catch(() => {})

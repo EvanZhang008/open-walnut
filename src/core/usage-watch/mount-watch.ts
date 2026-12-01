@@ -91,11 +91,11 @@ export interface TurnTools { pid: number; had: boolean }
 /**
  * A turn's start (its init line) against the last one of the same process: `dropped` when the last
  * turn started with Walnut's tools and this one starts with none, its server connected or failed
- * (2026-11-29: 96 to 0 at a wake, for 4 h 08 min and 54 min). A process's first turn, and the first
- * after its server (re)started (pending), are never judged: a new server's first list may come within
- * the turn (2026-11-29, 64 of 1,394 process starts began with 0 and got them mid-turn); their turn end
- * judges them (judgeWalnutMount). So a session whose tools never come back is restarted once, not at
- * every turn.
+ * (2026-11-29: 96 to 0 at a wake, for 4 h 08 min and 54 min). This decides the restart only: a
+ * process's first turn, and the first after its server (re)started (pending), never ask for one, since
+ * a new server's first list may come within the turn (2026-11-29, 64 of 1,394 process starts began with
+ * 0 and got them mid-turn). Whether a turn counts as without its tools is judgeWalnutMount's, at every
+ * turn start. So a session whose tools never come back is restarted once, not at every turn.
  */
 export function judgeTurnTools(prev: TurnTools | undefined, pid: number, sys: { tools?: unknown; mcp_servers?: unknown }): { next: TurnTools; dropped: boolean } {
   const had = prev?.pid === pid && prev.had
