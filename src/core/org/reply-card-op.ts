@@ -13,6 +13,7 @@
  * summary is a line's only while `lineReplyAt` equals its `replyAt` (as thread-ended.ts reads it).
  */
 import type { OrgThread } from './threads-model.js';
+import { descriptionOf, type Described } from './thread-reply-view.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
 
@@ -45,8 +46,9 @@ export function answerBound(sid: string, rec: Pick<SessionRecord, 'turnEnds'> | 
 }
 
 /** A line that says what the op left standing: its state, and its words if it gives any (`waiting` is pending). Pure. */
-export function saysWhatStands(t: Pick<OrgThread, 'state' | 'reply'>, state: string, words: string | undefined): boolean {
-  return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === t.reply);
+export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: string, words: string | undefined): boolean {
+  // A long reply's part reads as the same words as the whole it stands as (thread-reply-view.ts descriptionOf).
+  return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === descriptionOf(t));
 }
 
 /**

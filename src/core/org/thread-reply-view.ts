@@ -37,6 +37,17 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /**
+ * A card's description whole: the reply's part kept whole (`replyWhole`, threads_reply_is_card) when
+ * it is longer than `reply` holds, else `reply`. `reply` stays what every other reader knows (at
+ * most THREAD_REPLY_MAX); only the readers that need the reply itself ask here
+ * (tests/core/org/reply-whole-readers-guard.test.ts). Pure.
+ */
+export interface Described { reply?: string; replyWhole?: string }
+export function descriptionOf(t: Described): string | undefined {
+  return t.replyWhole ?? t.reply;
+}
+
+/**
  * The description: the newest answer under a message of his (never one reply shared with another
  * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
  * when neither holds words. A stored part of a reply (`replyIs`) wins over the newer answer it is a
@@ -44,8 +55,8 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
  * message, that thread shows its own part, not both. `storedAt`: when the stored one was written
  * (thread-reply-standing.ts summaryAt). Pure.
  */
-export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'>, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
-  const stored = t.reply?.trim() ?? '';
+export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'> & Described, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
+  const stored = descriptionOf(t)?.trim() ?? '';
   const said = exchanges.filter((x) => !!x.answer?.text.trim() && !x.messages.some((m) => shared.has(m.id)));
   const newest = said[said.length - 1];
   const partOfIt = !!newest && !!stored && t.replyIs === 'reply' && answerIsDescription(newest.answer!.text, stored, true);

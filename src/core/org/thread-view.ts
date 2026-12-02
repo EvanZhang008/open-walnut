@@ -93,6 +93,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   reply_by?: string;
   /** `reply` is the node's chat reply itself (threads-model.ts OrgThread.replyIs; threads_reply_is_card). */
   replyIs?: string;
+  /** That reply whole, when `reply` holds only its head (OrgThread.replyWhole): read through descriptionOf. */
+  replyWhole?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;

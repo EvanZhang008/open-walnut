@@ -13,6 +13,7 @@
  * Off: nothing here writes, and every title goes on as before. Pure but for the switch.
  */
 import { cutToWidth, LATEST_MAX } from '../../lib/thread-latest.js';
+import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 
@@ -26,6 +27,24 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
   // The same line again (a new description took it off: setReply): it stays, with its own time.
   if (line === (cur.latest ?? '')) { if (line) { next.latest = line; if (cur.latest_at) next.latest_at = cur.latest_at; } return; }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
+}
+
+/** Where a head may end: a line's end, or a sentence's (a CJK full stop too). */
+const HEAD_END = /\n|[.!?](?=\s)|\u3002/g;
+
+/**
+ * The head of a reply's part that `reply` holds (threads_reply_is_card): the part itself when it
+ * fits `max`, else its opening (never half a character, a tag or a code fence: text-cut.ts) cut at
+ * the last line or sentence end in reach, or a word's end when none is past half of it, with an
+ * ellipsis; at most `max` UTF-16 units, as `reply` counts. Pure.
+ */
+export function replyHead(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = headOutOfMarkup(text.slice(0, cutEnd(text, max - 1)));
+  let end = -1;
+  for (const m of room.matchAll(HEAD_END)) end = m.index! + (m[0] === '\n' ? 0 : 1);
+  if (end < room.length / 2) { const space = Math.max(room.lastIndexOf(' '), room.lastIndexOf('\n')); end = space > room.length / 2 ? space : room.length; }
+  return `${room.slice(0, end).trimEnd()}\u2026`;
 }
 
 /** A session's title for this thread is not written: the switch is on and the thread's subject was taken already. Pure but for the switch. */

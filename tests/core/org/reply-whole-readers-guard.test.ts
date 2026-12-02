@@ -1,0 +1,62 @@
+/**
+ * Guard, the class (threads_reply_is_card, fix pass 1 F6): a thread's `reply` stays what every
+ * reader knows, at most THREAD_REPLY_MAX; a reply's part longer than that is kept whole beside it
+ * (`replyWhole`). About 40 files read `reply` (the thread check and audit rules, settle, the decision
+ * fold, the one-matter check, related pairs, the answered check, the status question's rows,
+ * thread_get and thread_list, the push body, reflection...): each would hand a small model, a
+ * session answer or a push eight times what it gets today if `reply` held the whole.
+ *
+ * Read from the source: every place under src/ and web/src/ that names `replyWhole` is listed here
+ * with why; a new one fails until it is, so a new reader gets the bounded `reply` unless it asks for
+ * the whole on purpose, through thread-reply-view.ts descriptionOf.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel, out) } else if (/\.tsx?$/.test(e.name)) out.push(rel)
+  }
+  return out
+}
+
+/** Each code line that names the field, by file, with what it does. */
+const NAMED: Record<string, string> = {
+  'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader; the view thread type names it for that reader',
+  'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
+  'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part) and setReply, which drops it on any other write',
+  'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out: the phone draws the head',
+}
+
+const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+describe('a reply whole is read only through descriptionOf', () => {
+  it('every file that names replyWhole is listed, and none listed is gone', () => {
+    const found = [...walk('src'), ...walk('web/src')].filter((f) => /\breplyWhole\b/.test(code(f))).sort()
+    expect(found, 'a new reader of replyWhole: read the bounded reply, or the whole through descriptionOf (thread-reply-view.ts)').toEqual(Object.keys(NAMED).sort())
+  })
+
+  it('the readers that need the reply itself ask descriptionOf; the store writes it in one place and drops it in setReply', () => {
+    const view = code('src/core/org/thread-reply-view.ts')
+    expect(view.match(/\breplyWhole\b/g)?.length).toBe(2)
+    expect(view).toMatch(/return t\.replyWhole \?\? t\.reply;/)
+    expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
+    const model = code('src/core/org/threads-model.ts')
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(3)
+    expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
+    expect(model).toMatch(/if \(full!\.length > text\.length\) next\.replyWhole = full;/)
+    expect(code('src/web/routes/org-threads-v1.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
+    // The readers named in the design: the card view, the one-reply merge, the line pipeline's compares.
+    for (const [f, re] of [
+      ['src/core/org/thread-reply-view.ts', /const stored = descriptionOf\(t\)/],
+      ['src/core/org/thread-one-reply.ts', /flat\(descriptionOf\(t\) \?\? ''\) === flat\(answer\)/],
+      ['src/core/org/reply-card-op.ts', /words === descriptionOf\(t\)/],
+      ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionOf\(t\) : undefined\) \?\? ''/],
+      ['src/core/sessions/status-thread-line.ts', /\(descriptionOf\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
+    ] as const) expect(code(f), f).toMatch(re)
+  })
+})

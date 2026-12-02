@@ -64,3 +64,15 @@ export function cutStart(text: string, index: number): number {
   const i = clamp(text, index)
   return splitsPair(text, i) ? i + 1 : i
 }
+
+/**
+ * A head made for a reader, backed off out of a tag (`<...` with no `>`) or a code fence it would
+ * split, so what is drawn never opens markup it does not close. Used by every head a client draws in
+ * place of a whole text (an answer cut for a list read, a reply's head on its card). Pure.
+ */
+export function headOutOfMarkup(head: string): string {
+  const open = head.lastIndexOf('<')
+  if (open >= 0 && open > head.lastIndexOf('>')) head = head.slice(0, open)
+  if ((head.match(/```/g) ?? []).length % 2 === 1) head = head.slice(0, head.lastIndexOf('```'))
+  return head
+}

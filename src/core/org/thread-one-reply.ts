@@ -31,6 +31,7 @@
  */
 import { eachQuestionNow, ownQuestionOf } from './thread-question.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { descriptionOf, type Described } from './thread-reply-view.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
 const TITLE_JOIN = ' \u00b7 ';
@@ -91,8 +92,8 @@ function saysReply(t: OrgThread): SaysReply | null {
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** Its description is the chat reply itself and says that whole reply (threads_reply_is_card). Pure but for the switch. */
-function isTheReply(t: Pick<OrgThread, 'reply' | 'replyIs'>, answer: string): boolean {
-  return replyIsCardNow() && t.replyIs === 'reply' && flat(t.reply ?? '') === flat(answer);
+function isTheReply(t: Pick<OrgThread, 'replyIs'> & Described, answer: string): boolean {
+  return replyIsCardNow() && t.replyIs === 'reply' && flat(descriptionOf(t) ?? '') === flat(answer);
 }
 
 export interface OneReplyMerge { into: string; from: string[] }

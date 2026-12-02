@@ -5,9 +5,11 @@
  *   1. he types in a lead's chat: Walnut files his message under a thread;
  *   2. the Stop check holds no turn for an over-long latest line (fix pass 1, F1): it is written cut
  *      and told once after the turn, riding the session's next message;
- *   3. the reply (a table and prose, over 2,000 characters) ends with the thread's card line: when
- *      the turn ends, `GET /api/v1/tasks/:id/threads` shows that reply as the thread's description,
- *      whole, marked as the reply, with the latest line cut to its cap and its time;
+ *   3. the reply (a table and prose, about 10,000 characters) ends with the thread's card line: when
+ *      the turn ends, `GET /api/v1/tasks/:id/threads` carries that reply whole (`replyWhole`), marked
+ *      as the reply, `reply` its head within today's cap, the latest line cut to its cap with its
+ *      time; the card view's description is the reply whole; thread_get and thread_list answer an
+ *      agent within today's sizes (fix pass 1, F6);
  *   4. the answer kept under his message is that same reply, and the card lists it once;
  *   5. a later turn he did not start reports a result, is held by the Stop check and ends on a
  *      message of lines only: the result's words, read from the turn's last message with words, are
@@ -48,6 +50,9 @@ import { cardView } from '../../src/core/org/thread-view.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { LATEST_MAX, widthUnits } from '../../src/lib/thread-latest.js'
+import { THREAD_REPLY_MAX } from '../../src/core/org/threads-model.js'
+import { agentAnswer, ANSWER_CEILING_CHARS } from '../../src/ops/answer.js'
+import { getOp } from '../../src/ops/index.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import '../../src/ops/index.js'
 
@@ -56,7 +61,7 @@ let base = ''
 let leadId = ''
 
 const TABLE = '| Case | Height | Wire |\n|---|---|---|\n| Deer | 2 m | welded mesh |\n| Rabbits | 1 m, 20 cm buried | chicken wire |\n| Both | 2 m, the lowest metre doubled | both |'
-const REPLY = `The height depends on what the fence keeps out:\n\n${TABLE}\n\n${'The posts go in on Monday and the wire on Tuesday, from the yard by the station. '.repeat(30).trim()}`
+const REPLY = `The height depends on what the fence keeps out:\n\n${TABLE}\n\n${'The posts go in on Monday and the wire on Tuesday, from the yard by the station. '.repeat(120).trim()} The gate swings east.`
 const LATEST = 'Result: 2 m for deer, 1 m for rabbits, both at once with the lowest metre doubled, posts Monday'
 
 async function setSwitches(): Promise<void> {
@@ -149,12 +154,14 @@ describe('the reply is the card', () => {
 
     await vi.waitFor(async () => {
       const t = (await threads()).find((x) => x.id === fence)!
-      expect(t).toMatchObject({ state: 'answered', title: 'Orchard fence', reply: REPLY, replyIs: 'reply' })
+      expect(t).toMatchObject({ state: 'answered', title: 'Orchard fence', replyWhole: REPLY, replyIs: 'reply' })
       expect(t.latest).toBeTruthy()
       expect(t.latest_at).toBeTruthy()
     }, { timeout: 20_000, interval: 300 })
     const t = (await threads()).find((x) => x.id === fence)!
-    expect(REPLY.length).toBeGreaterThan(2_000)
+    expect(REPLY.length).toBeGreaterThan(9_500)
+    expect(t.reply!.length).toBeLessThanOrEqual(THREAD_REPLY_MAX)
+    expect(REPLY.startsWith(t.reply!.slice(0, -1))).toBe(true)
     expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
     expect(t.latest!.endsWith('\u2026')).toBe(true)
     expect(JSON.stringify(t)).not.toContain('walnut-card')
@@ -166,6 +173,20 @@ describe('the reply is the card', () => {
     const card = cardView((await threads()).find((x) => x.id === fence)!, undefined, { reply: true })
     expect(card.summary).toMatchObject({ text: REPLY, whole: true })
     expect(card.unread).toEqual([])
+
+    // An agent's reads stay within today's sizes: the bounded head, never the whole.
+    const tail = 'The gate swings east.'
+    for (const [name, args] of [['thread_get', { id: fence }], ['thread_list', {}], ['thread_list', { bodies: true }]] as const) {
+      const r = await executeOp(name, { task: leadId, ...args }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      const said = JSON.stringify(agentAnswer(getOp(name)!, args, (r as { result: unknown }).result, false, 'mcp'))
+      expect(said, name).not.toContain('replyWhole')
+      expect(said, name).not.toContain(tail)
+      expect(said.length, name).toBeLessThanOrEqual(ANSWER_CEILING_CHARS)
+    }
+    // The phone's read (answers cut) draws `reply`, the head: the whole stays home.
+    const phone = await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1&answer_max=600`)
+    expect(JSON.stringify(((await phone.json()) as { threads: OrgThread[] }).threads.find((x) => x.id === fence))).not.toContain('replyWhole')
   }, 60_000)
 
   it('a turn he did not start, ended on a message of lines only: the result above them in that turn is the description', async () => {

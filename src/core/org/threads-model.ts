@@ -82,7 +82,8 @@ import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type 
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
+import { applyLatest, noteTitleTaken, onlyLatestMoved, replyHead, titleKept } from './thread-latest-write.js';
+import { descriptionOf } from './thread-reply-view.js';
 
 export { isPlainReaction };
 
@@ -410,6 +411,13 @@ export interface OrgThread {
    */
   replyIs?: 'reply';
   /**
+   * The reply's part whole (up to THREAD_ANSWER_MAX), only when it is longer than `reply` holds:
+   * `reply` then holds its head (at most THREAD_REPLY_MAX, cut at a line or sentence end), the
+   * bounded text every other reader knows. Read only through thread-reply-view.ts descriptionOf;
+   * any other write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.
+   */
+  replyWhole?: string;
+  /**
    * One line under the subject: what is newest on it (his newest question while it waits for an
    * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
    * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
@@ -686,6 +694,7 @@ function normalizeReplySource(t: OrgThread): void {
 function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
   // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
   delete next.replyIs;
+  delete next.replyWhole;
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
   delete next.latest;
   delete next.latest_at;
@@ -1278,7 +1287,8 @@ export interface ThreadPatch {
   options?: unknown;
   /**
    * `reply` is the node's chat reply itself (its part above a card line, reply-part.ts; experiment
-   * threads_reply_is_card): kept up to THREAD_ANSWER_MAX and marked `replyIs`. Only Walnut's own
+   * threads_reply_is_card): kept whole up to THREAD_ANSWER_MAX (`replyWhole` when longer than `reply`
+   * holds, `reply` its head) and marked `replyIs`. Only Walnut's own
    * writes from a reply give it (never an op's or a route's input).
    */
   reply_is?: 'reply';
@@ -1681,11 +1691,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Repeating the same words is not news and never advances the summary receipt.
   if (patch.reply !== undefined) {
     const whole = patch.reply_is === 'reply';
-    const text = patch.reply.trim() ? clip(patch.reply, whole ? THREAD_ANSWER_MAX : THREAD_REPLY_MAX) : undefined;
-    if (text !== cur.reply) {
+    // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
+    const full = patch.reply.trim() ? clip(patch.reply, whole ? THREAD_ANSWER_MAX : THREAD_REPLY_MAX) : undefined;
+    const text = full && whole ? replyHead(full, THREAD_REPLY_MAX) : full;
+    if (full !== descriptionOf(cur)) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
-      if (text && whole) next.replyIs = 'reply';
+      if (text && whole) { next.replyIs = 'reply'; if (full!.length > text.length) next.replyWhole = full; }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;

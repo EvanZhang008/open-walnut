@@ -53,6 +53,7 @@
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
 import { Router, type Request, type Response } from 'express'
+import { headOutOfMarkup } from '../../core/text-cut.js'
 import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
@@ -348,10 +349,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
 export function clipAnswerText(text: string, max: number): string {
   const points = Array.from(text)
   if (points.length <= max) return text
-  let head = points.slice(0, max).join('')
-  const open = head.lastIndexOf('<')
-  if (open >= 0 && open > head.lastIndexOf('>')) head = head.slice(0, open)
-  if ((head.match(/```/g) ?? []).length % 2 === 1) head = head.slice(0, head.lastIndexOf('```'))
+  let head = headOutOfMarkup(points.slice(0, max).join(''))
   const space = Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n'))
   if (space > head.length / 2) head = head.slice(0, space)
   return `${head.trimEnd()}\u2026`
@@ -361,8 +359,10 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, rep
   // threads_reply_is_card: the answer that is the card's description is on the card too, whole.
   const card = cardView(t, shared, { reply })
   const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : [])].flatMap((x) => x.messages.map((m) => m.id)))
+  // A read that cuts answers (the phone's) draws `reply`, the reply's bounded head: its whole stays home.
+  const { replyWhole: _whole, ...head } = t
   return {
-    ...t,
+    ...head,
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
       ? { ...m, answer: { ...m.answer, text: clipAnswerText(m.answer.text, max), clipped: true as const } }
       : m)),

@@ -20,7 +20,7 @@ import { readCardTags } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { partWords, statusLineWords } from '../../../src/core/org/reply-part.js'
-import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { widthUnits, LATEST_MAX } from '../../../src/lib/thread-latest.js'
 import { TITLE_KEPT } from '../../../src/core/org/thread-latest-write.js'
 
@@ -73,7 +73,18 @@ describe('with the switch on, the reply is the card', () => {
     const out = lines(f, `${LONG_REPLY}\n\n<walnut-card thread="${seeds}" state="answered" latest="Result: 2 m for deer"/>`)
     expect(out.refused).toEqual([])
     const t = writeLines(f, out).threads.find((x) => x.id === seeds)!
-    expect(t).toMatchObject({ state: 'answered', reply: LONG_REPLY, replyIs: 'reply', latest: 'Result: 2 m for deer', latest_at: at(7) })
+    expect(t).toMatchObject({ state: 'answered', replyWhole: LONG_REPLY, replyIs: 'reply', latest: 'Result: 2 m for deer', latest_at: at(7) })
+    // `reply` keeps what every other reader knows: the reply's head, within today's cap, at a sentence's end.
+    expect(t.reply!.length).toBeLessThanOrEqual(THREAD_REPLY_MAX)
+    expect(t.reply!.endsWith('.\u2026')).toBe(true)
+    expect(LONG_REPLY.startsWith(t.reply!.slice(0, -1))).toBe(true)
+    // The same long part again is the same words: nothing is written (the line pipeline compares it whole).
+    const again = planThreadWrites(writeLines(f, out), lines(writeLines(f, out), `${LONG_REPLY}\n\n<walnut-card thread="${seeds}" state="answered" latest="Result: 2 m for deer"/>`).fields.threads ?? [], [], {})
+    expect(again.writes).toEqual([])
+    // Any other write of the summary drops the whole: no whole text beside words it does not belong to.
+    const other = updateThread(writeLines(f, out), seeds, { reply: 'Larch Seeds, Friday.' }, BY, at(8)).thread
+    expect(other.replyWhole).toBeUndefined()
+    expect(other.replyIs).toBeUndefined()
   })
 
   it('a reply with two parts and a line under each: each thread\'s description is its own part', () => {
