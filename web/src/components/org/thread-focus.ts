@@ -15,7 +15,45 @@ const asks = new Map<string, { thread: string; at: number; seq: number; until: n
 const listeners = new Set<() => void>();
 let tick = 0;
 
+/**
+ * The one destination marked now (2026-12-02 review: two jumps in a row left two outlines). Every
+ * jump starts a new one: a thread line's ask (askThreadFocus), a parent card's jump (markDestination);
+ * the mark of the one before goes at once, in every view (useFocusedThread drops its own).
+ */
+let destination = 0;
+const destinationListeners = new Set<() => void>();
+let marked: HTMLElement | null = null;
+let markTimer: number | undefined;
+
+function unmark(): void {
+  if (marked) { delete marked.dataset.focused; marked.classList.remove('is-focused'); marked = null; }
+  if (markTimer !== undefined) { window.clearTimeout(markTimer); markTimer = undefined; }
+}
+
+function nextDestination(): void {
+  destination += 1;
+  unmark();
+  for (const l of destinationListeners) l();
+}
+
+/** Mark one element as the destination of a jump a moment (FOCUS_MARK_MS), clearing every mark before it. */
+export function markDestination(el: HTMLElement): void {
+  nextDestination();
+  marked = el;
+  el.dataset.focused = 'true';
+  el.classList.add('is-focused');
+  markTimer = window.setTimeout(unmark, FOCUS_MARK_MS);
+}
+
+function useDestination(): number {
+  return useSyncExternalStore(
+    (l) => { destinationListeners.add(l); return () => { destinationListeners.delete(l); }; },
+    () => destination,
+  );
+}
+
 export function askThreadFocus(node: string, thread: string, now = Date.now()): void {
+  nextDestination();
   tick += 1;
   asks.set(node, { thread, at: now, seq: tick, until: now + ASK_MS });
   for (const l of listeners) l();
@@ -110,7 +148,8 @@ export function scrollToTop(root: HTMLElement, selector: string): () => void {
  */
 export function useFocusedThread<T extends { id: string }>(node: string | undefined, list: readonly T[] | null, root: RefObject<HTMLElement | null>, reveal: (t: T) => void): string | null {
   const askTick = useThreadFocusTick();
-  const [focused, setFocused] = useState<{ id: string; seq: number } | null>(null);
+  const dest = useDestination();
+  const [focused, setFocused] = useState<{ id: string; seq: number; dest: number } | null>(null);
   const handled = useRef(0);
   useEffect(() => {
     const ask = askOf(node);
@@ -121,9 +160,11 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     handled.current = ask.seq;
     takeThreadFocus(node, ask.thread);
     reveal(t);
-    setFocused({ id: ask.thread, seq: ask.seq });
+    setFocused({ id: ask.thread, seq: ask.seq, dest: destination });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the list as it is then
   }, [askTick, node, list]);
+  // A later jump (another thread, a parent card) takes the mark: this one goes at once.
+  useEffect(() => { if (focused && dest > focused.dest) setFocused(null); }, [dest, focused]);
   useEffect(() => {
     if (!focused) return;
     const el = root.current;

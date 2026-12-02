@@ -9,7 +9,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { UnderMark } from '@open-walnut/thread-groups';
 import type { OrgThreadsState } from './useOrgThreads';
-import { FOCUS_MARK_MS, scrollToTop } from './thread-focus';
+import { markDestination, scrollToTop } from './thread-focus';
 
 export interface ThreadLayers {
   /** The node's threads, every one (a parent's name is read from them, never from a filtered list). */
@@ -49,8 +49,7 @@ export function jumpToParent(root: HTMLElement | null, key: string, reveal?: (ke
     const el = root.querySelector<HTMLElement>(parentSelector(key));
     if (!el) return;
     scrollToTop(root, parentSelector(key));
-    el.dataset.focused = 'true';
-    el.classList.add('is-focused');
-    window.setTimeout(() => { delete el.dataset.focused; el.classList.remove('is-focused'); }, FOCUS_MARK_MS);
+    // The one destination marked: a thread's mark before it goes now (thread-focus.ts).
+    markDestination(el);
   });
 }
