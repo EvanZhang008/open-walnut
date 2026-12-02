@@ -265,20 +265,21 @@
    a fill: the box's mic and attach, a card's tools) stays without one, which on it would only mean the
    pointer. So the off rule swaps the plain fill's token, never the background itself. Its parts that
    carry a colour of their own (a bold value) take the off words too. A key in a part of the page that
-   is off as a whole (aria-disabled and inert together: an off settings group) is off with it; inert
-   alone is not off (a phone's page behind its open drawer, an overlay's exit copy).
+   is off as a whole is off with it: an off settings row or group (aria-disabled; a group is inert
+   too) or any part that is aria-disabled and inert together; inert alone is not off (a phone's page
+   behind its open drawer, an overlay's exit copy).
    A key at work (aria-busy, its words say so: Saving...) is busy, not off: it keeps its rest look, a
    main action its blue and white words, and only its cursor says to wait (2026-11-29 review: a busy
    Build it and Create vault turned grey, a busy Check now read as off). ── */
-:is(.btn:is(:disabled, [aria-disabled='true']), [aria-disabled='true'][inert] .btn):not([aria-busy='true']) {
+:is(.btn:is(:disabled, [aria-disabled='true']), :is([aria-disabled='true'][inert], :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true']) .btn):not([aria-busy='true']) {
   --btn-fill: var(--btn-off-fill);
   color: var(--btn-off-text);
   cursor: default;
 }
-:is(.btn-primary:is(:disabled, [aria-disabled='true']), [aria-disabled='true'][inert] .btn-primary):not([aria-busy='true']) {
+:is(.btn-primary:is(:disabled, [aria-disabled='true']), :is([aria-disabled='true'][inert], :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true']) .btn-primary):not([aria-busy='true']) {
   background: var(--btn-off-fill);
 }
-:is(.btn:is(:disabled, [aria-disabled='true']), [aria-disabled='true'][inert] .btn):not([aria-busy='true']) .btn-value { color: inherit; }
+:is(.btn:is(:disabled, [aria-disabled='true']), :is([aria-disabled='true'][inert], :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true']) .btn):not([aria-busy='true']) .btn-value { color: inherit; }
 .btn[aria-busy='true'] { cursor: progress; }
 
 /* ── Compound trigger slots: "Cost $2077 v" is .btn > label, .btn-value, .btn-caret ── */

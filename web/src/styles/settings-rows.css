@@ -46,8 +46,8 @@
 /* A row or a group that is off (aria-disabled; a group is inert too, so its keys are not :disabled):
    never faded, since a container's opacity cannot be undone on a key inside it (2026-11-29, the
    user: every key that cannot be pressed loses its translucency). Its words take the off words; its
-   keys are the off key from the family's own rule (styles/buttons.css: their own disabled, or the
-   group's aria-disabled with its inert), its switches and boxes their own off fade. */
+   keys are the off key from the family's own rule (styles/buttons.css: their own disabled, the
+   group's aria-disabled with its inert, or the row's aria-disabled), its switches and boxes their own off fade. */
 :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true']
   :is(.settings-row-label, .settings-row-value, .settings-group-title) {
   color: var(--btn-off-text); /* the help and the footer are already the quieter grey: they keep it */
