@@ -257,7 +257,7 @@ describe('the cursor never gets in the way', () => {
     const s = read('content.ts')
     expect(s).toMatch(/case 'agent-mask':[\s\S]{0,300}cursorMask\(msg\.on === true\)/)
     expect(s).toMatch(/if \(mode === 'driving'\) cursorOff\(\)/)
-    expect(s).toMatch(/type: 'agent-stop' \}\)\.then\(\(\) => \{ cursorOff\(\)/)
+    expect(s).toMatch(/await ask\(\{ type: 'agent-stop' \}\); cursorOff\(\)/)
     expect(s).toMatch(/\nlistenCursor\(\)\n/)
   })
 })

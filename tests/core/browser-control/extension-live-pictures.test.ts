@@ -747,7 +747,8 @@ describe('real input: on while the permission is held, until the person chooses 
     const src = readFileSync('packages/browser-extension/src/grant.ts', 'utf8')
     expect(src).not.toMatch(/debuggerGranted|setLivePictures|heldBefore/)
     const click = src.slice(src.indexOf('allow.onclick'), src.indexOf('root.append'))
-    expect(click).toMatch(/void grantLivePictures\(\)/)
+    // whileBusy runs its work in the click's own turn, so the permission request is still the first thing awaited.
+    expect(click).toMatch(/whileBusy\(allow, [^\n]*async \(\) => \{[\s\S]*?await grantLivePictures\(\)/)
     expect(click.slice(0, click.indexOf('grantLivePictures'))).not.toMatch(/\bawait\b/)
   })
 

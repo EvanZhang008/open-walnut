@@ -496,6 +496,7 @@ for (const mode of ['pass', 'fail'] as const) {
       try { made = (await resp.json()).task?.id ?? '' } catch { /* not a task answer */ }
       await route.fulfill({ response: resp })
     })
+    await settle(save)
     const restLook = await lookOf(save)
     const rest = await shoot(panel, save, 'panel-save', 'rest')
     await save.click()
