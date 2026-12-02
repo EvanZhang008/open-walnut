@@ -28,7 +28,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-project
 let mockTasks: Task[] = []
 
 vi.mock('../../src/core/task-manager.js', () => ({
-  listTasks: async () => mockTasks,
+  // The store's own rows, read only (buildTaskProjection never copies the store).
+  taskStoreSnapshot: async () => mockTasks,
   getCustomTiers: async () => [],
 }))
 
@@ -168,6 +169,25 @@ describe('task projection budget', () => {
     for (let i = 0; i < 8_000; i++) mockTasks.push(task(`plain-${i}`, { updatedDaysAgo: i * 0.001, fat: true }))
     const projection = await build()
     expect(pushBytes(projection)).toBeLessThan(PROJECTION_PUSH_MAX_BYTES)
+  })
+
+  it('projects and measures a row once per row object: an unchanged row is the same object, a changed one is new', async () => {
+    mockTasks = [task('a'), task('b')]
+    const first = (await build()).tasks
+    const stringify = vi.spyOn(JSON, 'stringify')
+    try {
+      const second = (await build()).tasks
+      // No row serialized again for its size: both rows are the same store objects as before.
+      expect(stringify).not.toHaveBeenCalled()
+      expect(second[0]).toBe(first[0])
+      expect(second[1]).toBe(first[1])
+    } finally { stringify.mockRestore() }
+    // A row write hands out a new object for that row only: it alone is projected again.
+    mockTasks = [{ ...mockTasks[0], title: 'a renamed' }, mockTasks[1]]
+    const third = (await build()).tasks
+    expect(third[0]).not.toBe(first[0])
+    expect(third[0].title).toBe('a renamed')
+    expect(third[1]).toBe(first[1])
   })
 
   it('emits rows in the store\'s own order — the priority sort must not leak into the contract', async () => {

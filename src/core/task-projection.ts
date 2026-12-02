@@ -273,6 +273,33 @@ export function projectTask(t: Task): ProjectedTask {
 }
 
 /**
+ * Each store row's projection and its serialized size (+1 for its comma in the array), kept by
+ * the row object: the store hands out a new object for a row only when the row changed (a row
+ * write, or a whole-store write that wrote it), so an unchanged row costs no new projection and
+ * no JSON.stringify. 2026-12-02: about six exports a minute each projected and serialized every
+ * eligible row again (about 9 MB a build). The rows are shared by every build: read only.
+ */
+const projectedRows = new WeakMap<object, { row: ProjectedTask; bytes: number }>()
+const rowBytes = new WeakMap<object, number>()
+function projectedRowOf(t: Task): { row: ProjectedTask; bytes: number } {
+  let hit = projectedRows.get(t)
+  if (!hit) {
+    const row = projectTask(t)
+    hit = { row, bytes: rowBytesOf(row) }
+    projectedRows.set(t, hit)
+  }
+  return hit
+}
+function rowBytesOf(row: ProjectedTask): number {
+  let n = rowBytes.get(row)
+  if (n === undefined) {
+    n = Buffer.byteLength(JSON.stringify(row), 'utf8') + 1
+    rowBytes.set(row, n)
+  }
+  return n
+}
+
+/**
  * Build the projection in memory. Shared by the file export below and the
  * mobile events feed's snapshot frame (events-v1), which needs the same rows
  * without a disk round trip. Works on both boxes (the replica has a real
@@ -294,8 +321,10 @@ export function projectTask(t: Task): ProjectedTask {
  */
 export async function buildTaskProjection(): Promise<TaskProjection> {
   // Lazy import breaks the task-manager ↔ projection cycle risk.
-  const { listTasks, getCustomTiers } = await import('./task-manager.js')
-  const all = await listTasks()
+  const { taskStoreSnapshot, getCustomTiers } = await import('./task-manager.js')
+  // The store's own rows, read only: projectTask copies what it keeps, and a copy of every
+  // task per export (about six a minute in active hours) was garbage for nothing.
+  const all = await taskStoreSnapshot()
   const customTiers = await getCustomTiers().catch(() => [])
   const cutoff = Date.now() - DONE_RETENTION_DAYS * 24 * 60 * 60 * 1000
   // Done-retention applies to pinned rows too, DELIBERATELY: with completion
@@ -326,9 +355,13 @@ export async function buildTaskProjection(): Promise<TaskProjection> {
   // wrapper object per row, a priority sort and a re-sort (0.54ms of a 3.14ms
   // selection at 3,079 rows, p90 0.85ms). The accounting uses the same per-row
   // formula as the fill below, so both paths agree on the budget boundary.
-  const rows = eligible.map(projectTask)
+  const rows: ProjectedTask[] = []
   let fastBytes = 0
-  for (const row of rows) fastBytes += Buffer.byteLength(JSON.stringify(row), 'utf8') + 1
+  for (const t of eligible) {
+    const p = projectedRowOf(t)
+    rows.push(p.row)
+    fastBytes += p.bytes
+  }
   if (fastBytes <= PROJECTION_BYTE_BUDGET) {
     return envelope(rows, false)
   }
@@ -355,7 +388,7 @@ export async function buildTaskProjection(): Promise<TaskProjection> {
   let droppedPinned = 0
   for (const entry of ordered) {
     // +1 for the comma this row costs inside the serialized array.
-    const rowBytes = Buffer.byteLength(JSON.stringify(entry.row), 'utf8') + 1
+    const rowBytes = rowBytesOf(entry.row)
     if (bytes + rowBytes > PROJECTION_BYTE_BUDGET) {
       // Keep counting instead of breaking — the warn is only useful if it says
       // how much of the list was actually lost.
