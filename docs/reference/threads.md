@@ -686,7 +686,7 @@ duplicate record shows them.
 | 1. A status answer's new subject | Opened as given, always: a wrong `same` must cost him nothing (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done line closed a card the node opened as dropped; on another task's card it opened nothing). One the model reads as an open card's matter is recorded (`recordMadeCard`, so Walnut's own merge judges the pair with its guards) and the node is told on its next message which card it read and the call that merges them (`thread_update` `merge_into`) | `thread-one-matter-check.ts` `sortByMatter`, `tellSameOpened`, in `status-threads.ts` `applyThreadLines`; words `thread-dup-words.ts` `sameMatterOpenedWords` | `tests/e2e/thread-one-matter-made.test.ts`, `tests/core/org/thread-creators-one-matter-guard.test.ts` |
 | 1. A decision about a matter that has a card | Asked on that card when that card never asked him a decision: the card's earlier result stays under the new question as one note, `**Earlier on this card:**` (`thread-one-matter.ts` `withEarlier`), unless an answer there still says it. A card that asked him before takes no new decision (`decision: "new"` is refused there, `thread-return.ts` `returnLack`): his words since may be only a follow-up, so the decision may still wait on him, and it is never written over (review 2026-11-30) | `threads-model.ts` `updateThread`, `reply-card-stop.ts` (the card line's words) | `tests/core/org/thread-one-matter.test.ts`, `tests/core/org/thread-return.test.ts` |
 | 2. His own message | The reply that answers it judges and joins it (threads_one_matter: his own messages, below) | `thread-one-matter.ts`, `thread-rules.ts` `oneMatterRule` | `tests/e2e/thread-one-matter-join.test.ts` |
-| 3. Whatever slips through | The clocked and soon checks stay. With `threads_merge_lossless` and `threads_auto_merge` on, Walnut's merge carries the moving card's summary onto the kept one (newer first, the other as the earlier note; `MergeOptions.carry`) and asks no second read when the merge loses nothing (`thread-audit-merge.ts` `losesNothing`: no decision, every word of his answered, every summary and unread answer of both still on the card). Where it would lose something (a summary too long to carry whole, an unread answer that would read as known), the second read still decides, and a second read's KEEP stored for cards that read the same since always stands (the rule never overrules it) | `threads-model.ts` `mergeThreads` `carrySummary`, `thread-audit-merge.ts` | `tests/core/org/thread-one-matter.test.ts`, the e2e above |
+| 3. Whatever slips through | The clocked and soon checks stay. With `threads_merge_lossless` on, every merge but his own carries the moving card's summary (a node's merge line or merge_into too, since 2026-12-02); with `threads_auto_merge` on as well, Walnut's merge carries the moving card's summary onto the kept one (newer first, the other as the earlier note; `MergeOptions.carry`) and asks no second read when the merge loses nothing (`thread-audit-merge.ts` `losesNothing`: no decision, every word of his answered, every summary and unread answer of both still on the card). Where it would lose something (a summary too long to carry whole, an unread answer that would read as known), the second read still decides, and a second read's KEEP stored for cards that read the same since always stands (the rule never overrules it) | `threads-model.ts` `mergeThreads` `carrySummary`, `thread-audit-merge.ts` | `tests/core/org/thread-one-matter.test.ts`, the e2e above |
 
 The refusal itself names the card and the call to make, so the always-loaded rules say nothing
 more about it (their block may not grow).
@@ -1187,6 +1187,40 @@ mark as it was and writes it back whole; with `threads_join_later` it makes the 
 It never brings a card back, so a decision card it closes or rewrites leaves the old card pending
 until a build with this code writes that node again. This release with the switch off brings every
 folded card back at the next write of its node.
+
+#### threads_layers: another question of the same matter, at every door
+
+Until 2026-12-02 every door that handled a thread sharing a matter with an open one knew two words:
+merge (one card) or apart (two cards). A day of real use, read by meaning: of the cards his messages
+opened that were merged after their turn or never placed, 30 were another question of an open
+card's matter, and each became a second card or was merged away; 14 of 15 node merges by
+thread_update came within 90 s of a thread check notice that said only "Merge", and 7 of 10 node
+merges of a card with a summary lost it. With `threads_layers` on every door has three outcomes
+(`src/core/org/thread-under.ts`): the same question again joins (merge), another question of that
+thread's matter hangs under it as a row of its card (a card line's `under="th-..."`, or `branch_of`
+on thread_create and thread_update), another matter stays apart. Off, every door is exactly as before.
+
+| Door | With `threads_layers` on | Where |
+|---|---|---|
+| The card line | `under="th-..."` beside the line's state (never with merge or apart). The Stop check tries it on the store's own rules (`underRefusal`: no such thread, closed, one of its own branches, the switch off) and holds the turn with the store's words; the turn end writes it through thread_update's own write (`patchThread`), and a refusal there is told as every other line's | `lib/card-tag.ts`, `reply-card-stop.ts`, `reply-card.ts` `writeCards`, `reply-card-told.ts` |
+| The Stop hold | Names three outcomes, the candidates being the threads it could join and those it could go under: a thread waiting on his decision is one ("under only"), since a branch keeps the decision on its card where a merge would read his chat words as his answer. A line's `under` places the thread, as a merge or an apart does | `thread-for-now.ts` `forNowAtStop`, `CARD_STOP_LINES.forNow` |
+| The turn end | A thread put under a parent loses its `forNow` mark in that write (`patchThread`). The judge is asked a fourth word, BRANCH; that verdict neither merges nor keeps apart: the mark goes and Walnut's own grouping reads it (`threads_layers_auto`, unanimous), never a placement on one read | `thread-for-now.ts` `judgeJoin`, `thread-audit-rules.ts` `judgeInput` |
+| Refusal words | A merge into his decision (`joinRefusal`), thread_create refused as an open card's matter (`sameMatterWords`: send it again with `branch_of` and `separate_reason`), a status answer's subject read as one (`sameMatterOpenedWords`), the note on his message, the create answer, his own question still waiting (`ownQuestionRefusal`), a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-dup-words.ts`, `thread-capture.ts`, `threads-held.ts`, `thread-question.ts`, `reply-card-stop.ts` |
+| The always-loaded rule | One paragraph (op form 311 bytes, tag form 299, was 128): of asks serving an open thread's work, only its same question again joins it; another question of it goes under it, one waiting on his decision too | `thread-rules.ts` `THREADS_BRANCH_RULE`, `THREADS_BRANCH_TAG_RULE` |
+| The thread check | Never pairs a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and its judge reads one subject, not one question. Its repeat notice on one node names both calls and which is for what. Walnut's own merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `findingLine`, `thread-audit-merge.ts` `mergePair` |
+| Join later | A remembered join is given up (`branched`) once its thread sits in one layer with its target | `thread-join-due.ts` `joinsDue` |
+| Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch word at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
+
+A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now
+and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). With
+`threads_merge_lossless` on, every merge that is not his own carries the moving card's summary (newer
+first, the other as the earlier note: `threads-model.ts` `mergeThreads`); before, only Walnut's auto
+merge did. A merged record keeps who opened the thread (`opened`: the node, or his message and how it
+came, never the words) and the node's `apart`; each placement of a thread his message opened writes
+one row `one matter: placed` (a session's or his join and branch from the store's own write, with
+`how` joined or branch). The guard for the class reads every merge call and every merge word from the
+source: `tests/core/org/thread-under-doors-guard.test.ts`; the flow on a server:
+`tests/e2e/thread-under-doors.test.ts`.
 
 ### threads_line_words_current: a line's newer words on a card he has not read
 
