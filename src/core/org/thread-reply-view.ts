@@ -24,13 +24,17 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /**
  * The description: the newest answer under a message of his (never one reply shared with another
  * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
- * when neither holds words. `storedAt`: when the stored one was written (thread-reply-standing.ts summaryAt). Pure.
+ * when neither holds words. A stored part of a reply (`replyIs`) wins over the newer answer it is a
+ * part of, whatever the two times say: of a reply in two parts where only one thread holds his
+ * message, that thread shows its own part, not both. `storedAt`: when the stored one was written
+ * (thread-reply-standing.ts summaryAt). Pure.
  */
-export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply'>, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
+export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'>, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
   const stored = t.reply?.trim() ?? '';
   const said = exchanges.filter((x) => !!x.answer?.text.trim() && !x.messages.some((m) => shared.has(m.id)));
   const newest = said[said.length - 1];
-  if (newest && (!stored || (!!storedAt && newest.answer!.at > storedAt && flat(newest.answer!.text) !== flat(stored)))) {
+  const partOfIt = !!newest && !!stored && t.replyIs === 'reply' && answerIsDescription(newest.answer!.text, stored, true);
+  if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt && flat(newest.answer!.text) !== flat(stored)))) {
     return { text: newest.answer!.text.trim(), exchange: newest, at: newest.answer!.at };
   }
   return stored ? { text: stored, ...(storedAt ? { at: storedAt } : {}) } : undefined;

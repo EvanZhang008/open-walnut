@@ -50,6 +50,20 @@ describe('the card with the switch on', () => {
     expect(cardView(t, undefined, { reply: true }).unread).toEqual([])
   })
 
+  it('a stored part wins over the newer answer it is a part of: the thread shows its own part, not both', () => {
+    const part = `The fence height by case:\n\n${TABLE}`
+    const both = `${part}\n\nSeeds: Larch Seeds delivers on Friday.`
+    // The answer under his message was kept after the part was written (a later read of the chat).
+    const t = thread({ reply: part, replyIs: 'reply', replyAt: at(1), reply_by: 'task:lead-1', messages: [
+      { id: 'tm-aaaaaaaaaaaa', text: 'how tall should the fence be?', via: 'chat', at: at(0), answer: { text: both, at: at(3) } },
+    ] })
+    const v = cardView(t, undefined, { reply: true })
+    expect(v.summary).toMatchObject({ text: part, whole: true })
+    expect(v.unread).toEqual([])
+    // Not marked as a reply's part: the newer answer is the description, as before.
+    expect(cardView({ ...t, replyIs: undefined }, undefined, { reply: true }).summary.text).toBe(both)
+  })
+
   it('an answer newer than the stored description is the description', () => {
     const t = thread({ reply: 'Two metres.', replyAt: at(1), reply_by: 'task:lead-1', messages: [
       { id: 'tm-aaaaaaaaaaaa', text: 'how tall?', via: 'chat', at: at(0), answer: { text: 'Two metres.', at: at(1) } },
