@@ -113,24 +113,18 @@ export function TodoSearchBar({
   // Keyboard shortcut: Cmd+K or / to focus
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      const main = inputRef.current?.closest('.main-page');
-      if (!main?.getClientRects().length) return;
-      const ensureVisible = () => {
-        if (inputRef.current?.closest('[inert]')) window.dispatchEvent(new CustomEvent('sidebar:toggle-todo'));
-        reveal();
-      };
-      // Cmd+K (Mac) or Ctrl+K (Windows), or the key the person gave it (keyboard/commands.ts)
-      if (isCommand(e, 'task.search')) {
-        e.preventDefault();
-        ensureVisible();
-        return;
-      }
+      // Its own keys first: every other key (an Enter that just sent and redrew a card) must not pay
+      // the layout the visibility read below forces (2026-12-02: 45 to 84 ms in WebKit, before the frame).
+      const search = isCommand(e, 'task.search');
       // / key alone when no editable element is focused (mod+/ is the shortcuts sheet's), and
       // never while a sheet, an editor or a menu has the reader (utils/page-shortcut.ts).
-      if (e.key === '/' && !pageShortcutBlocked(e, inputRef.current)) {
-        e.preventDefault();
-        ensureVisible();
-      }
+      if (!search && !(e.key === '/' && !pageShortcutBlocked(e, inputRef.current))) return;
+      const main = inputRef.current?.closest('.main-page');
+      if (!main?.getClientRects().length) return;
+      // Cmd+K (Mac) or Ctrl+K (Windows), or the key the person gave it (keyboard/commands.ts)
+      e.preventDefault();
+      if (inputRef.current?.closest('[inert]')) window.dispatchEvent(new CustomEvent('sidebar:toggle-todo'));
+      reveal();
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
