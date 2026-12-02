@@ -118,6 +118,12 @@ export interface MenuPlacementOptions {
    */
   edgeOverflow?: 'flip' | 'clamp';
   /**
+   * The most the menu is ever tall (px), whatever its content and the room: a long list of choices
+   * stops here and scrolls inside itself. The placement reads the capped height too, so a menu opened
+   * upward still hangs against its anchor (a cap applied only to the style left it at the window's edge).
+   */
+  heightCap?: number;
+  /**
    * Take the anchor's TOP and BOTTOM from this element instead of the trigger
    * (left/right still come from the trigger). For a menu that belongs to one
    * button of a toolbar but must clear the whole toolbar: the session engine
@@ -205,6 +211,8 @@ export interface PlacementInput {
   naturalHeight: number;
   /** The menu's rendered width (0 before it has mounted). */
   menuWidth: number;
+  /** The most the menu is ever tall (see MenuPlacementOptions.heightCap). */
+  heightCap?: number;
   viewportWidth: number;
   viewportHeight: number;
   gap: number;
@@ -241,7 +249,9 @@ export interface PlacementInput {
  * bottom", "cap equals the space available") are unit-testable without a DOM.
  */
 export function computePlacement(input: PlacementInput): MenuPlacement & { side: 'up' | 'down' } {
-  const { anchor, naturalHeight, menuWidth, viewportWidth, viewportHeight, gap, margin, minHeight, forceSide } = input;
+  const { anchor, menuWidth, viewportWidth, viewportHeight, gap, margin, minHeight, forceSide } = input;
+  const heightCap = input.heightCap ?? Infinity;
+  const naturalHeight = Math.min(input.naturalHeight, heightCap);
 
   const topInset = input.topInset ?? 0;
   const spaceBelow = viewportHeight - anchor.bottom - gap - margin;
@@ -268,7 +278,7 @@ export function computePlacement(input: PlacementInput): MenuPlacement & { side:
   // the margins before giving up the menu.
   const ABSOLUTE_MIN = 48;   // ~1 row + padding: still usable, still scrollable
   const viewportCap = Math.max(viewportHeight - topInset - margin * 2, Math.min(viewportHeight, ABSOLUTE_MIN));
-  const sideCap = Math.min(Math.max(available, minHeight), viewportCap);
+  const sideCap = Math.min(Math.max(available, minHeight), viewportCap, heightCap);
   // The height the menu renders at, for the clamp and an upward menu's top.
   const height = Math.min(naturalHeight || sideCap, sideCap);
 
@@ -367,7 +377,7 @@ export function useMenuPlacement(
 ): MenuPlacement | null {
   const {
     gap = 2, margin = 8, minHeight = 180, anchorPoint = null, align = 'right', preferSide = 'down',
-    edgeOverflow = 'flip', verticalAnchorRef, onAnchorLost, boundsRef, beside = false, anchorKey,
+    edgeOverflow = 'flip', verticalAnchorRef, onAnchorLost, boundsRef, beside = false, anchorKey, heightCap,
   } = options;
   const bounds = options.bounds ?? (isPhoneLayout() ? 'visual' : 'layout');
   const [placement, setPlacement] = useState<MenuPlacement | null>(null);
@@ -521,6 +531,7 @@ export function useMenuPlacement(
         gap, margin, minHeight: bounds === 'visual' ? Math.min(minHeight, 132) : minHeight,
         align: beside ? 'center' : sideOfHost?.align ?? align, preferSide, edgeOverflow: sideOfHost ? 'clamp' : edgeOverflow,
         forceSide: sideRef.current,
+        ...(heightCap ? { heightCap } : {}),
       });
       const next: MenuPlacement = besideAt
         ?? (beside

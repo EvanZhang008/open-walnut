@@ -5,6 +5,9 @@
  * and the record of who hung it there (`branch_was`), never his Undo as a move of his.
  * The toast is the Undo of a change that takes the card out of his sight (it folds into a parent
  * card's rows, or leaves one): tests/web/toast-reason-ratchet.test.ts.
+ * One such toast at a time: a new move takes the place of the one before it (as the undo line's
+ * `sayUndoneLine` does), so its Undo is the latest move's; the earlier move stays undoable through
+ * the card's Take out.
  */
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOptionalNotifications } from '@/contexts/notifications/notification-context';
@@ -19,6 +22,10 @@ export function moveWords(to: LayerTarget | null, from: string | undefined): str
   return to ? `Moved under “${to.title}”` : `Taken out of “${from ?? 'its parent'}”`;
 }
 
+/** The id of the move toast now up (the cards each hold their own hook, so it is the page's one). */
+let moveToast = '';
+let moveSeq = 0;
+
 export function useThreadLayerMove(state: OrgThreadsState | undefined) {
   const notifications = useOptionalNotifications();
   return useLeanCallback(async (t: OrgThread, to: LayerTarget | null, fromTitle?: string): Promise<boolean> => {
@@ -27,7 +34,10 @@ export function useThreadLayerMove(state: OrgThreadsState | undefined) {
     const ok = await state.update(t.id, { branch_of: to?.id ?? '' });
     log.info('org-threads', 'thread moved under a parent', { threadId: t.id, to: to?.id ?? null, from: was?.id ?? null, ok });
     if (!ok) return false;
-    const id = `thread-layer-${t.id}-${Date.now()}`;
+    // Its own id each time: a toast's dedup would drop a second one while the first is up.
+    if (moveToast) notifications?.dismissToast(moveToast);
+    const id = `thread-layer-${t.id}-${++moveSeq}`;
+    moveToast = id;
     notifications?.notify({
       id, kind: 'hint', severity: 'info', toastReason: 'undo-of-hidden', persistent: false, dedupKey: id,
       title: moveWords(to, fromTitle),

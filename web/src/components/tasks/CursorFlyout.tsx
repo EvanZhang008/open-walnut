@@ -16,9 +16,12 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { MicInput } from '@/components/common/BoxMic';
+import { EmptyState } from '@/components/common/EmptyState';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
 
-export interface CursorPoint { x: number; y: number }
+/** A viewport point; `bottom` when the anchor is a line (a button): `y` is its top and a flyout flipped up clears it. */
+export interface CursorPoint { x: number; y: number; bottom?: number }
 
 export interface CursorFlyoutHandle<T> {
   /** The open picker's target and anchor, or null. The point is stable while open (it is state). */
@@ -89,8 +92,18 @@ export function useCursorFlyout<T>(): CursorFlyoutHandle<T> {
 
 export interface FlyoutOption<V extends string> { value: V; label: string }
 
-/** A short, fixed list (no filter box): the current option carries a check and holds the focus. */
-export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, options, current, ariaLabel, onPick, onClose, footer }: {
+/** What one row of a capped list measures (a one-line option), for the height a `maxRows` list stops at. */
+const OPTION_ROW_PX = 30;
+/** The filter box and its margins above the rows. */
+const FILTER_PX = 44;
+
+/**
+ * A pick-one list: the current option carries a check and holds the focus. A short list (Sort) is
+ * only its rows. A long one passes `filterFrom` (a filter box above the rows once there are more than
+ * that, as the project picker has) and `maxRows` (the height it stops at, then it scrolls inside
+ * itself); a long title wraps in full.
+ */
+export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, options, current, ariaLabel, onPick, onClose, footer, maxRows, filterFrom }: {
   anchorPoint: CursorPoint;
   anchorRef: RefObject<HTMLElement | null>;
   options: ReadonlyArray<FlyoutOption<V>>;
@@ -100,20 +113,29 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
   onClose: () => void;
   /** More actions under the options (the board's Move menu: its snooze and done rows). */
   footer?: ReactNode;
+  /** The most rows it shows at once; more scroll inside the list. */
+  maxRows?: number;
+  /** A filter box above the rows when there are more options than this. */
+  filterFrom?: number;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState('');
+  const filtering = filterFrom !== undefined && options.length > filterFrom;
+  const q = filter.trim().toLowerCase();
+  const shown = q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
   const placement = useMenuPlacement(true, anchorRef, listRef, {
     minHeight: 120,
     anchorPoint,
     align: 'left',
     onAnchorLost: onClose,
+    ...(maxRows ? { heightCap: maxRows * OPTION_ROW_PX + (filtering ? FILTER_PX : 0) + 8 } : {}),
   });
   // Keyboard reaches the list the way it reached the row: focus lands on the current option, the
   // arrows walk the rest. Without it the menu's close dropped focus on <body> and the picker it had
-  // just opened was unreachable without a mouse.
+  // just opened was unreachable without a mouse. A filtered list opens on its filter box instead.
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    if (!list || filtering) return;
     (list.querySelector<HTMLElement>('[aria-selected="true"]') ?? list.querySelector<HTMLElement>('button'))
       ?.focus({ preventScroll: true });
   }, [placement !== null]);
@@ -123,7 +145,14 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
     e.preventDefault();
     const buttons = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button') ?? []);
     const at = buttons.indexOf(document.activeElement as HTMLElement);
-    buttons[(at + step + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+    // From the filter box (not a row): down goes to the first row, up to the last.
+    const to = at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length;
+    buttons[to]?.focus({ preventScroll: true });
+  };
+  const pick = (option: FlyoutOption<V>) => {
+    // Re-picking the current option is a dismiss, not a write.
+    if (option.value !== current) onPick(option.value);
+    onClose();
   };
   return createPortal(
     <div
@@ -137,7 +166,18 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
       // Portal events bubble through the React tree into the sortable row's drag sensors.
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {options.map((option) => (
+      {filtering && (
+        <MicInput fieldClassName="task-kebab-project-filter-field mic-field-compact" data-no-draft="search"
+          className="task-kebab-project-filter is-sm"
+          placeholder="Filter…"
+          aria-label={`Filter: ${ariaLabel}`}
+          value={filter}
+          setText={setFilter}
+          onEnter={() => { if (shown[0]) pick(shown[0]); }}
+          autoFocus
+        />
+      )}
+      {shown.map((option) => (
         <button
           key={option.value}
           type="button"
@@ -145,16 +185,12 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
           aria-selected={current === option.value}
           data-option={option.value}
           className={`task-kebab-project-opt${current === option.value ? ' active' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            // Re-picking the current option is a dismiss, not a write.
-            if (option.value !== current) onPick(option.value);
-            onClose();
-          }}
+          onClick={(e) => { e.stopPropagation(); pick(option); }}
         >
           <span className="task-kebab-project-opt-name wn-title">{option.label}</span>
         </button>
       ))}
+      {filtering && q && shown.length === 0 && <EmptyState size="row" title="Nothing matches" />}
       {footer && <div className="task-kebab-flyout-footer">{footer}</div>}
     </div>,
     document.body,

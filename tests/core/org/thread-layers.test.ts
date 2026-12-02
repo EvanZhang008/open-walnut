@@ -289,6 +289,16 @@ describe('the store', () => {
     expect(moveTargets([beds, soil, lawn, done], soil.id).map((t) => t.id).sort()).toEqual([beds.id, lawn.id].sort())
   })
 
+  it('Move under lists the parents first, then the other threads newest change first', () => {
+    const beds = thread('Raised beds', 'working', 300)
+    const soil = thread('Soil', 'answered', 290, { branchOf: under(beds) })
+    const old = thread('Fence paint', 'working', 200)
+    const fresh = thread('Rain barrel', 'working', 5)
+    const mid = thread('Seed order', 'working', 60)
+    const me = thread('Lawn', 'working', 1)
+    expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint'])
+  })
+
   it('the flat layout draws the same rule', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil', 'answered', 20, { branchOf: under(beds) })

@@ -12784,7 +12784,7 @@ html .task-kebab-section-label.wn-menu-heading {
   font-size: var(--font-size-md);
 }
 /* The filter with its mic (MicInput): the wrapper sticks, the box fills it. */
-.mic-field.task-kebab-project-filter-field { position: sticky; top: 0; margin: 6px 6px 4px; }
+.mic-field.task-kebab-project-filter-field { position: sticky; top: 0; margin: 6px 6px 4px; z-index: 1; background: var(--bg-elevated, var(--card-bg)); box-shadow: 0 0 0 6px var(--bg-elevated, var(--card-bg)); } /* opaque, so rows scrolling under it never show through */
 .task-kebab-project-filter-field > .task-kebab-project-filter { position: static; margin: 0; }
 .task-kebab-project-opt {
   display: flex;
@@ -12798,6 +12798,8 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg);
   cursor: pointer;
 }
+/* A row keeps its own height in the scrolling flyout (a long name wraps; a shrunk row overprinted its neighbours). */
+.task-kebab-project-flyout > .task-kebab-project-opt { flex: none; }
 .task-kebab-project-opt:hover { background: var(--accent-subtle); }
 .task-kebab-project-opt.active { font-weight: 600; color: var(--accent); }
 /* An option's name wraps, never cut (.wn-title on the element, text-fit.css). */

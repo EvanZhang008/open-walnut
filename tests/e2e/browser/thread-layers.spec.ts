@@ -157,11 +157,28 @@ async function viewShot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize()?.width ?? 0}.png` })
 }
 
-async function menuPick(page: Page, threadId: string, label: string): Promise<void> {
+/** The card's menu open on its Move under... list (a listbox of its own, with a filter box once long). */
+async function openPlaces(page: Page, threadId: string) {
   const card = page.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`).first()
   await card.scrollIntoViewIfNeeded()
   await card.getByTestId('org-thread-layer-menu-btn').click()
-  await page.getByTestId('org-thread-layer-menu').locator('[role^="menuitem"]', { hasText: label }).click()
+  await page.getByTestId('org-thread-layer-menu').locator('[role^="menuitem"]', { hasText: 'Move under' }).click()
+  const list = page.getByRole('listbox', { name: /^Put ".*" under$/ })
+  await expect(list).toBeVisible()
+  return list
+}
+
+/** Pick `label` from the card's menu: a place from the Move under... list, or the Take out row. */
+async function menuPick(page: Page, threadId: string, label: string): Promise<void> {
+  if (label === 'Take out') {
+    const card = page.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`).first()
+    await card.scrollIntoViewIfNeeded()
+    await card.getByTestId('org-thread-layer-menu-btn').click()
+    await page.getByTestId('org-thread-layer-menu').locator('[role^="menuitem"]', { hasText: label }).click()
+    return
+  }
+  const list = await openPlaces(page, threadId)
+  await list.getByRole('option', { name: label }).click()
 }
 
 async function walk(page: Page, request: APIRequestContext, project: string, lead: string, full: boolean): Promise<void> {
@@ -333,13 +350,27 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   expect(errors).toEqual([])
 }
 
-const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}` }
-const leads = { wide: '', narrow: '', flat: '' }
+/** A node with 30 open threads, long titles, each answered (so each is a card in To review). */
+const MANY = Array.from({ length: 30 }, (_, i) => `th-00000000f${hex(i).slice(1)}`)
+const manyTitle = (i: number) => `Order batch ${i + 1}: confirm the delivery window with the supplier and check the invoice against the quote`
+function manyFile(lead: string) {
+  const t0 = Date.now() - 3 * 60 * 60_000
+  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
+  return { version: 1, taskId: lead, threads: MANY.map((id, i) => ({
+    id, title: manyTitle(i), titled: true, state: 'answered', reply: `Batch ${i + 1}: where it stands now.`, createdAt: at(0), updatedAt: at(10 + i),
+    messages: [{ id: id.replace('th-', 'tm-'), at: at(9 + i), text: `Batch ${i + 1}?`, via: 'chat', answer: { at: at(10 + i), text: `Batch ${i + 1}: the answer is in.` } }],
+  })) }
+}
+
+const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
+const leads = { wide: '', narrow: '', flat: '', many: '', moves: '' }
 
 test.beforeAll(async ({ request }) => {
   leads.wide = await seedLead(request, PROJECTS.wide)
   leads.narrow = await seedLead(request, PROJECTS.narrow)
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
+  leads.many = await seedLead(request, PROJECTS.many, manyFile)
+  leads.moves = await seedLead(request, PROJECTS.moves, manyFile)
   await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
 })
 
@@ -384,3 +415,59 @@ test('the flat layout (the Brief on): Show on the Needs you card opens the folde
     await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
   }
 })
+
+test('two moves in a row leave one Undo toast, and its Undo puts the latest move back', async ({ page, request }) => {
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page, PROJECTS.moves)
+  // The newest cards first: batch 30 under batch 29, then batch 28 under batch 27.
+  await menuPick(page, MANY[29], manyTitle(28))
+  await expect(page.getByText(/^Moved under /)).toHaveCount(1)
+  await menuPick(page, MANY[27], manyTitle(26))
+  await expect.poll(async () => (await stored(request, leads.moves)).find((t) => t.id === MANY[27])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[26])
+  // One toast, naming the latest move, with one Undo.
+  await expect(page.getByText(/^Moved under /)).toHaveCount(1)
+  await expect(page.getByText(`Moved under “${manyTitle(26)}”`)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  // The latest move is back; the earlier one stays (it has its Take out).
+  await expect.poll(async () => (await stored(request, leads.moves)).find((t) => t.id === MANY[27])?.branchOf, { timeout: 15_000 }).toBeUndefined()
+  expect((await stored(request, leads.moves)).find((t) => t.id === MANY[29])?.branchOf?.id).toBe(MANY[28])
+})
+
+for (const width of [1440, 1100, 800]) {
+  test(`the Move under list holds at most 8 rows and scrolls inside itself at ${width} wide`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await isolateUiPrefs(page)
+    await loadHome(page)
+    await openLead(page, PROJECTS.many)
+    const list = await openPlaces(page, MANY[0])
+    const view = page.viewportSize()!
+    const box = (await list.boundingBox())!
+    // 29 places, a filter box above them: never taller than 8 rows and the box, inside the window.
+    expect(box.height).toBeLessThanOrEqual(8 * 30 + 44 + 8 + 2)
+    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height).toBe(true)
+    // It hangs against the card's ⋯ button (below it, or above it near the window's foot), not at the window's edge.
+    const btn = (await page.locator(`[data-testid="org-thread"][data-thread-id="${MANY[0]}"]`).first().getByTestId('org-thread-layer-menu-btn').boundingBox())!
+    expect(Math.min(Math.abs(box.y - (btn.y + btn.height)), Math.abs(btn.y - (box.y + box.height)))).toBeLessThanOrEqual(16)
+    await expect(list.getByRole('option')).toHaveCount(29)
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await expect(list.getByRole('textbox')).toBeVisible()
+    // The newest first, its full title readable (it wraps, never cut), and the last one reached by scrolling.
+    await expect(list.getByRole('option').first()).toHaveText(manyTitle(29))
+    const first = list.getByRole('option').first()
+    expect(await first.locator('.wn-title').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const last = list.getByRole('option').last()
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).toHaveText(manyTitle(1))
+    await expect(last).toBeInViewport()
+    expect(await list.evaluate((el) => el.scrollTop > 0)).toBe(true)
+    await viewShot(page, 'places')
+    if (width !== 800) { await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); return }
+    // Typing narrows it; Enter takes the first match.
+    await list.getByRole('textbox').fill('batch 7:')
+    await expect(list.getByRole('option')).toHaveCount(1)
+    await list.getByRole('textbox').press('Enter')
+    await expect.poll(async () => (await stored(request, leads.many)).find((t) => t.id === MANY[0])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[6])
+  })
+}

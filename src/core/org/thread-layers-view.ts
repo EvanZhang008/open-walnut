@@ -264,15 +264,21 @@ export function plainLists<G extends string, T extends { id: string }>(lists: Re
   return out;
 }
 
-/** The parents a thread may move under (the card menu's Move under...): the open top-level threads and the parents of the list, never itself or its own branches. Pure. */
+/**
+ * The parents a thread may move under (the card menu's Move under...): the open top-level threads and the parents of the list,
+ * never itself or its own branches. The parents come first (they already carry branches), then the other threads, newest change first. Pure.
+ */
 export function moveTargets<T extends LayerThread>(all: readonly T[], threadId: string): Array<{ id: string; title: string; named: boolean }> {
   const parents = threadParents(all);
   const out = new Map<string, { id: string; title: string; named: boolean }>();
   for (const p of parents.values()) if (p.id !== threadId) out.set(p.id, p);
+  const others: T[] = [];
   for (const t of all) {
     if (t.owner || t.closed || t.id === threadId || parents.has(t.id) || out.has(t.id)) continue;
-    out.set(t.id, { id: t.id, title: t.title, named: false });
+    others.push(t);
   }
+  others.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  for (const t of others) out.set(t.id, { id: t.id, title: t.title, named: false });
   // Its own branches are never listed (they have a parent), so no pick makes a cycle.
   return [...out.values()];
 }

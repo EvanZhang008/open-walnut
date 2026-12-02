@@ -428,3 +428,22 @@ describe('flyoutBesideHost', () => {
     expect(flyoutBesideHost(host, trigger, 0, 1280, 2, 8)).toBeNull();
   });
 });
+
+describe('heightCap: a long list stops at its cap and still hangs against its anchor', () => {
+  it('a 5000px list opened near the window bottom is capped, and sits against the anchor, not the window edge', () => {
+    const { out } = place({ anchor: { top: 800, bottom: 820, right: 900 }, naturalHeight: 5000, heightCap: 292 });
+    expect(out.side).toBe('up');
+    expect(out.maxHeight).toBeLessThanOrEqual(292);
+    // Its bottom edge is the anchor's top less the gap: top + the capped height.
+    expect(out.top + 292).toBe(800 - GAP);
+  });
+  it('without the cap the same list fills the window (the reason for the option)', () => {
+    const { out } = place({ anchor: { top: 800, bottom: 820, right: 900 }, naturalHeight: 5000 });
+    expect(out.top).toBe(MARGIN);
+  });
+  it('a list shorter than the cap keeps its own height', () => {
+    const { out } = place({ naturalHeight: 150, heightCap: 292 });
+    expect(out.maxHeight).toBeLessThanOrEqual(292);
+    expect(out.top).toBe(120 + GAP);
+  });
+});
