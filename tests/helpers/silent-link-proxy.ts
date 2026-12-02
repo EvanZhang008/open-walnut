@@ -61,6 +61,8 @@ export interface SilentLinkProxy {
   drain: () => void
   /** Connections accepted so far (a reconnect is a new one). */
   accepted: () => number
+  /** Bytes the link took in all, toward the target (`up`) and back (`down`), counted as they arrive, whatever the mode. */
+  carried: () => { up: number; down: number }
   /** Far-end sockets a severed link left open after their near end went away. */
   orphans: () => number
   /** Close every connection that has carried more than `bytes` toward the target (null: no cap). */
@@ -184,6 +186,8 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
   }
 
   /** Forward a connection (or hold it silent, by the mode); `head`: its first chunk, already read. */
+  let carriedUp = 0
+  let carriedDown = 0
   const start = (pair: Pair, head: Buffer | null) => {
     const client = pair.client
     if (!pair.exempt && silent(mode)) { client.on('data', () => {}); return }
@@ -195,12 +199,13 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     const toClient = writer(client, 'down', up, pair)
     const fromClient = (b: Buffer) => {
       pair.upBytes += b.length
+      carriedUp += b.length
       if (cap !== null && pair.upBytes > cap) { capped++; client.destroy(); up.destroy(); return }
       toUp(b)
     }
     if (head) fromClient(head)
     client.on('data', fromClient)
-    up.on('data', (b: Buffer) => toClient(b))
+    up.on('data', (b: Buffer) => { carriedDown += b.length; toClient(b) })
   }
 
   const server = net.createServer((client) => {
@@ -237,6 +242,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     },
     drain: () => { drains++; for (const release of [...held]) release() },
     accepted: () => accepted,
+    carried: () => ({ up: carriedUp, down: carriedDown }),
     orphans: () => orphaned.size,
     closeOrphans,
     capUpBytes: (bytes) => { cap = bytes },

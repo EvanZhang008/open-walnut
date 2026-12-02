@@ -2277,12 +2277,17 @@ batch carries the git objects of the whole filler).
 `--slow-copy-back` (with `--remote --only measure`) slows the link the copy goes back by to 20 Mbit/s before the
 first switch of `measure`, so the whole home the new leader copies back, the first batch after a switch, runs at
 20 Mbit/s too (without it that batch is waited for unslowed and only the final catch-up is slowed). The first batch
-is waited for apart from the switch's own budget (`untilFirstBatchLanded`), within `catchUpBoundSlowCopyBackMs`: the
-whole home as payload (1.65 times the filler, 33.7 GB for 20 GB tracked, measured), 4/3 of it on the wire (file parts
-go base64 over the link: `remote-transport.ts`), at 2.5 MB/s with a quarter on top: 22 000 s (6.1 h) for `--gb 20`,
-4400 s for `--gb 4`, 10 minutes with no filler. The link carries 1.875 MB/s of payload, so the whole 20 GB home takes
-about 5 hours to come back at 20 Mbit/s. Its TIME line gives the batch's duration, payload bytes, MB/s (payload and
-wire) and the bound. A run of `--gb 20 --slow-copy-back` takes about 5.5 hours.
+is waited for apart from the switch's own budget (`untilFirstBatchLanded`), and the wait rests on no estimate of size
+or rate: it goes on while the copy grows (the chunks landed at the old leader's standby folder and the apply after
+them, read every minute) and fails only after 10 minutes with no progress ("stalled", naming the bytes so far and the
+last progress time) or past a cap of 3 times what the home's real size, measured at the start, needs at the measured
+wire factor (`slowCopyBackCapMs`, never under 30 minutes). The TIME line, on a pass and on a failure alike, gives the
+duration, the payload bytes (so far, on a failure), payload MB/s, the wire bytes the slowed link carried (up and back,
+from the proxy's `carried()` counters), the wire MB/s and the overhead factor, wire bytes per payload byte. The
+payload sent is base64 (4/3, `remote-transport.ts` fs.writePart, 1 MiB parts, one request at a time); measured on one
+box 1.33, between two machines 1.52 (the rest is one round trip and the receiver's write per part). The 20 GB home is
+33.7 GB of payload (1.65 times the filler) and takes about 5 hours to come back at 20 Mbit/s on one box, about 7
+hours between machines. A run of `--gb 20 --slow-copy-back` takes about 5.5 hours on one box.
 The main scenario and `measure` end with TIME lines `witness renew round trip ...`: per machine and witness, the last,
 median, 95th percentile and maximum of the time from the permit client's renew to that witness's first answer, over
 the last 64 renews, and the way the answer came by (here, direct = the door, link, relay). They come from the leader

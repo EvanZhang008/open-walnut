@@ -19,7 +19,7 @@ import type { MayActLine } from '../../src/core/leader/switch/records.js'
 import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow.js'
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, catchUpBoundSlowCopyBackMs, SLOW_COPY_BYTES_PER_SEC, WIRE_PER_PAYLOAD_BYTE, untilFirstBatchLanded, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, slowCopyBackCapMs, SLOW_COPY_BACK_STALL_MS, SLOW_COPY_BYTES_PER_SEC, untilFirstBatchLanded, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -294,7 +294,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     if (!booted) return { checks: c, times, inProcessDaemon, notes }
     const { walnutId, s } = booted
     const catchUpMs = catchUpBoundMs(fillerGb)
-    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null, inProcess: setting !== 'off', ...(opts.slowCopyBack ? { slowCopyBack: { boundMs: catchUpBoundSlowCopyBackMs(fillerGb) } } : {}) }
+    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null, inProcess: setting !== 'off', ...(opts.slowCopyBack ? { slowCopyBack: { stallMs: SLOW_COPY_BACK_STALL_MS } } : {}) }
     // The command run on B while B is no host of A yet (no host service of this Walnut there): refused, naming A.
     if (want('forwarded')) await forwardNoLink(ctx)
     if (want('main')) {
@@ -556,8 +556,8 @@ interface Ctx {
   seen: Extract<CaughtUp, { ok: true }> | null
   /** Whether each machine's servers run its session daemon in their own process (experiment in_process_daemon). */
   inProcess: boolean
-  /** `--slow-copy-back`: the copy link back is slowed before the switch that starts it; the bound for the whole home to land. */
-  slowCopyBack?: { boundMs: number }
+  /** `--slow-copy-back`: the copy link back is slowed before the switch that starts it; how long it may go without progress. */
+  slowCopyBack?: { stallMs: number }
 }
 
 /** The kill points in the target job (on the new leader's machine): resumed there by hand; the rest in the source job, resumed with --resume. */
@@ -1195,6 +1195,8 @@ async function measure(x: Ctx): Promise<void> {
   let firstLegAt = 0
   /** `--slow-copy-back`: the link the copy goes back by, slowed before the first switch and let go at the end. */
   let reverse: typeof w.links.copy | null = null
+  /** What the slowed link had carried when it was slowed (its counters), to say what the first batch cost on the wire. */
+  let wireAtStart: { up: number; down: number } | null = null
   try {
     for (const slow of [false, true]) {
       const from = roles.leader
@@ -1206,12 +1208,13 @@ async function measure(x: Ctx): Promise<void> {
         reverse = from === w.a ? w.links.bToA : w.links.copy
         reverse.setMode('slow', { delayMs: 0, bytesPerSec: SLOW_COPY_BYTES_PER_SEC })
         firstLegAt = Date.now()
+        wireAtStart = reverse.carried?.() ?? null
       }
       const label = `${from.id} -> ${to.id}, copy link ${how}`
       const t0 = Date.now()
       let sw: Awaited<ReturnType<typeof switchWhenCaughtUp>>
       try {
-        if (slow && x.slowCopyBack) await firstBatchBack(x, from, to, firstLegAt)
+        if (slow && x.slowCopyBack) await firstBatchBack(x, from, to, firstLegAt, reverse, wireAtStart)
         await writeAndBatch(x, slow ? 'measure-slow' : 'measure')
         if (slow) {
           copy.setMode('slow', { delayMs: 0, bytesPerSec: SLOW_COPY_BYTES_PER_SEC })
@@ -1258,19 +1261,30 @@ async function measure(x: Ctx): Promise<void> {
 
 /**
  * `--slow-copy-back`: the first batch the new leader `from` sent back to `to` after the switch (the whole home), over the
- * copy link at 20 Mbit/s: how long it took (its own run, and the wait since the switch began), its bytes and the rate.
- * A batch that does not land within the bound is the standby not catching up (no switch back is tried).
+ * copy link at 20 Mbit/s. The wait rests on no estimate: it goes on while the copy grows and ends on a stall of
+ * `stallMs` with no progress, or past a cap of 3 times what the home's real size (measured now, where the new leader's
+ * home is) needs (rehearsal.ts untilFirstBatchLanded). The TIME line says, whatever the end: the duration, the
+ * payload bytes (landed so far on a failure), payload MB/s, the wire bytes the link carried and its MB/s, and the
+ * overhead factor (wire per payload byte). A batch that does not land is the standby not catching up (no switch back).
  */
-async function firstBatchBack(x: Ctx, from: Machine, to: Machine, since: number): Promise<void> {
-  const bound = x.slowCopyBack!.boundMs
-  const fb = await untilFirstBatchLanded(from, to.standbyDir, { since, boundMs: bound })
+async function firstBatchBack(x: Ctx, from: Machine, to: Machine, since: number, link: { carried?: () => { up: number; down: number } } | null, wireAtStart: { up: number; down: number } | null): Promise<void> {
+  const homeBytes = await ioAt(from.home).op('treeBytes', from.home)
+  const cap = slowCopyBackCapMs(homeBytes)
+  const started = Date.now()
+  const fb = await untilFirstBatchLanded(from, to.standbyDir, { since, stallMs: x.slowCopyBack!.stallMs, capMs: cap })
   const key = `whole home copied back ${from.id} -> ${to.id} at 20 Mbit/s (first batch after the switch)`
-  if (!fb.ok) {
-    x.times[key] = `not landed within ${(bound / 1000).toFixed(0)} s (bound)`
-    throw new StandbyNotCaughtUp(`the whole home back at 20 Mbit/s: ${fb.why}`)
-  }
-  const mb = fb.sentBytes / 1_000_000
-  x.times[key] = `${(fb.batchMs / 1000).toFixed(1)} s for the batch (${(fb.batchMs / 3_600_000).toFixed(2)} h), ${mb.toFixed(0)} MB sent, ${(mb / (fb.batchMs / 1000)).toFixed(2)} MB/s payload, ${(mb * WIRE_PER_PAYLOAD_BYTE / (fb.batchMs / 1000)).toFixed(2)} MB/s on the wire (base64; the link allows ${(SLOW_COPY_BYTES_PER_SEC / 1e6).toFixed(1)} MB/s); landed ${((Date.now() - since) / 1000).toFixed(0)} s after the switch began; bound ${(bound / 1000).toFixed(0)} s (${(bound / 3_600_000).toFixed(2)} h)`
+  const took = (Date.now() - started) / 1000
+  const carried = link?.carried?.()
+  // The link's bytes up (toward the standby: the parts) over the wait, with the replies down apart.
+  const wireUp = carried && wireAtStart ? carried.up - wireAtStart.up : null
+  const wireDown = carried && wireAtStart ? carried.down - wireAtStart.down : null
+  const payload = fb.ok ? fb.sentBytes : fb.bytesSoFar
+  const seconds = fb.ok ? fb.batchMs / 1000 : took
+  const mbps = (b: number, s: number) => (s > 0 ? (b / 1e6 / s).toFixed(2) : 'n/a')
+  const wire = wireUp === null ? 'wire bytes not counted on this link' : `${(wireUp / 1e6).toFixed(0)} MB up and ${(wireDown! / 1e6).toFixed(0)} MB back on the link since it was slowed (the switch's own traffic included) = ${mbps(wireUp, (Date.now() - since) / 1000)} MB/s up (the link allows ${(SLOW_COPY_BYTES_PER_SEC / 1e6).toFixed(1)} MB/s), overhead ${payload > 0 ? (wireUp / payload).toFixed(2) : 'n/a'} wire bytes per payload byte (base64 alone is 1.33)`
+  const sizing = `the home measured ${(homeBytes / 1e9).toFixed(2)} GB, cap ${(cap / 1000).toFixed(0)} s, stall bound ${(x.slowCopyBack!.stallMs / 1000).toFixed(0)} s`
+  x.times[key] = `${fb.ok ? 'landed' : `NOT landed (${fb.kind})`}: ${seconds.toFixed(1)} s for ${fb.ok ? 'the batch' : 'the wait'} (${(seconds / 3600).toFixed(2)} h), ${(payload / 1e6).toFixed(0)} MB payload${fb.ok ? '' : ' so far'}, ${mbps(payload, seconds)} MB/s payload; ${wire}; ${sizing}`
+  if (!fb.ok) throw new StandbyNotCaughtUp(`the whole home back at 20 Mbit/s: ${fb.why}`)
 }
 
 /**

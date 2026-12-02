@@ -328,6 +328,21 @@ export const OPS = {
   /** The processes of this account whose cwd is one of `roots` or under it (src/lib/home-processes.ts): pid, name, cwd. */
   processesIn: async (roots: string[]) => (await import('../../src/lib/home-processes.js')).processesInFolders(roots),
   /** A file's size in bytes, or null. */
+  /** Bytes of every file under `dir` (lstat sizes, symlinks not followed): the home a standby copy has to carry. */
+  treeBytes: (dir: string): number => {
+    let total = 0
+    const walk = (d: string): void => {
+      let entries: fs.Dirent[] = []
+      try { entries = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
+      for (const e of entries) {
+        const f = path.join(d, e.name)
+        if (e.isDirectory()) walk(f)
+        else { try { total += fs.lstatSync(f).size } catch { /* gone meanwhile */ } }
+      }
+    }
+    walk(dir)
+    return total
+  },
   size: (p: string): number | null => { try { return fs.statSync(p).size } catch { return null } },
   /** The door port a machine's daemon publishes now (daemon.port), or null. */
   daemonPort: (daemonDir: string): number | null => {

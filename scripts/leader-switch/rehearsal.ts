@@ -68,19 +68,23 @@ export function catchUpBoundMs(gb = 0): number {
 /** The copy link slowed to 20 Mbit/s (bytes a second), as every rehearsal slows it (`slow {bytesPerSec}`). */
 export const SLOW_COPY_BYTES_PER_SEC = 2_500_000
 
-/** The standby copy sends file parts base64 (remote-transport.ts fs.writePart): the wire carries this much per payload byte. */
-export const WIRE_PER_PAYLOAD_BYTE = 4 / 3
+/**
+ * Wire bytes per payload byte of the standby copy over a slow link, as measured: base64 is 4/3 (remote-transport.ts
+ * fs.writePart), and a link with a round trip adds the stop-and-wait of one 1 MiB part at a time (the two-machine run of
+ * 2026-12-02: 1.52, the one-box run: 1.33). Used only to size the cap of the wait for the first batch back.
+ */
+export const WIRE_PER_PAYLOAD_BYTE_MEASURED = 1.52
+
+/** How long the first batch back may go without any progress (a chunk landing, an apply step) before it is a stall. */
+export const SLOW_COPY_BACK_STALL_MS = 600_000
 
 /**
- * How long the whole home may take to come back at 20 Mbit/s after a switch (`--slow-copy-back`): a tracked home of
- * `gb` GB is 1.65 times that as payload with its git objects (33.7 GB for 20 GB, measured 2026-12-02), and the wire
- * carries 4/3 of the payload (base64), so 44 GB at 2.5 MB/s (4.9 h for 20 GB), with a quarter on top for load. A home
- * with no filler: 10 minutes. Follows the filler size; never below the unslowed bound. (The first version forgot the
- * base64 factor: 3300 s for 4 GB, and the two-machine run's batch needed 3520 s.)
+ * The most the first batch back may take at 20 Mbit/s: 3 times what the home's real size (measured where the new
+ * leader's home is, when the copy starts) needs at the measured wire factor, never under 30 minutes. A cap only: the
+ * wait ends on a stall, or on the batch landing.
  */
-export function catchUpBoundSlowCopyBackMs(gb = 0): number {
-  if (gb <= 0) return Math.max(catchUpBoundMs(0), 600_000)
-  return Math.max(catchUpBoundMs(gb), Math.ceil(gb * 1.65e9 * WIRE_PER_PAYLOAD_BYTE / SLOW_COPY_BYTES_PER_SEC * 1.25) * 1000)
+export function slowCopyBackCapMs(homeBytes: number): number {
+  return Math.max(1_800_000, Math.ceil(3 * homeBytes * WIRE_PER_PAYLOAD_BYTE_MEASURED / SLOW_COPY_BYTES_PER_SEC) * 1000)
 }
 
 /** The standby was not caught up when a switch was to start: the switch was not tried, so this is no failed switch. */
@@ -190,24 +194,48 @@ export async function untilCaughtUp(leader: Machine, standbyDir: string, o: { si
 
 export type FirstBatch =
   | { ok: true; batch: number; batchMs: number; sentBytes: number; waitedMs: number }
-  | { ok: false; why: string; waitedMs: number }
+  | { ok: false; kind: 'stalled' | 'cap'; why: string; waitedMs: number; bytesSoFar: number; lastProgressAt: string | null }
 
 /**
- * Wait, at most `boundMs`, until the first batch `leader`'s runner committed after `since` has landed at `standbyDir`,
- * whatever its size or duration (untilCaughtUp wants a batch that fits the switch's budget, which the first batch
- * after a switch, the whole home, never does over a slow link). Gives that batch's duration and bytes (the leader's log).
+ * Wait until the first batch `leader`'s runner committed after `since` has landed at `standbyDir`, whatever its size or
+ * duration (untilCaughtUp wants a batch that fits the switch's budget, which the first batch after a switch, the whole
+ * home, never does over a slow link). It rests on no estimate of size or rate: it goes on while the copy grows (the
+ * chunks landed at `standbyDir` since the last batch, and the apply that follows, read each `sampleMs`) and ends in
+ * 'stalled' when `stallMs` passed with no progress, or in 'cap' at `capMs`. Gives that batch's duration and bytes
+ * (the leader's log), or what was landed so far and when it last moved.
  */
-export async function untilFirstBatchLanded(leader: Machine, standbyDir: string, o: { since: number; boundMs: number }): Promise<FirstBatch> {
+export async function untilFirstBatchLanded(leader: Machine, standbyDir: string, o: { since: number; stallMs: number; capMs: number; sampleMs?: number }): Promise<FirstBatch> {
   const t0 = Date.now()
   const logDir = logDirOf(leader)
+  const sampleMs = o.sampleMs ?? 60_000
+  let sampledAt = 0
+  let bytes = 0
+  let progressKey = ''
+  let movedAt = t0
+  let lastProgressAt: string | null = null
   for (;;) {
     const st = await ioAt(standbyDir).op('standbyStatus', standbyDir).catch(() => null)
     const first = (await ioAt(logDir).op('committedBatches', logDir)).filter((b) => b.start >= o.since)[0]
     if (first && st?.batch != null && st.batch >= first.batch) return { ok: true, batch: first.batch, batchMs: first.ms, sentBytes: first.sentBytes, waitedMs: Date.now() - t0 }
-    if (Date.now() - t0 >= o.boundMs) {
-      return { ok: false, waitedMs: Date.now() - t0, why: `the first batch of ${leader.id} begun after ${new Date(o.since).toISOString()} had not landed at ${standbyDir} within ${secs(o.boundMs)} (the copy holds ${st?.batch != null ? `batch ${st.batch}, landed ${st.committedAt}` : 'no batch'}; ${first ? `its first batch ${first.batch} took ${secs(first.ms)}` : 'no batch of its committed yet'})` }
+    if (Date.now() - sampledAt >= sampleMs) {
+      sampledAt = Date.now()
+      const under = await ioAt(standbyDir).op('batchUnderWay', standbyDir, st?.committedAt ?? st?.takenAt ?? null).catch(() => null)
+      if (under) {
+        const key = `${under.bytes}|${under.progressAt}|${under.applyingSince}`
+        bytes = under.bytes
+        lastProgressAt = under.progressAt
+        if (key !== progressKey) { progressKey = key; movedAt = Date.now() }
+      }
     }
-    await sleep(2_000)
+    const waited = Date.now() - t0
+    const where = `landed at ${standbyDir}: ${(bytes / 1_000_000).toFixed(0)} MB so far, ${lastProgressAt ? `last progress ${lastProgressAt}` : 'no progress seen'}; the copy holds ${st?.batch != null ? `batch ${st.batch}, landed ${st.committedAt}` : 'no batch'}; ${first ? `its first batch ${first.batch} took ${secs(first.ms)}` : 'no batch of its committed yet'}`
+    if (Date.now() - movedAt >= o.stallMs) {
+      return { ok: false, kind: 'stalled', waitedMs: waited, bytesSoFar: bytes, lastProgressAt, why: `the first batch of ${leader.id} begun after ${new Date(o.since).toISOString()} made no progress for ${secs(Date.now() - movedAt)} (the stall bound ${secs(o.stallMs)}), ${where}` }
+    }
+    if (waited >= o.capMs) {
+      return { ok: false, kind: 'cap', waitedMs: waited, bytesSoFar: bytes, lastProgressAt, why: `the first batch of ${leader.id} begun after ${new Date(o.since).toISOString()} had not landed within the cap of ${secs(o.capMs)} (3 times the estimate from the home's size), ${where}` }
+    }
+    await sleep(Math.min(2_000, sampleMs))
   }
 }
 
