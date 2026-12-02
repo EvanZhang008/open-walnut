@@ -34,6 +34,7 @@ import { withDoneKinds } from '../org/thread-done-kind.js';
 import { linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
+import { replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { markerRe } from './status-marker.js';
 import { JOINS_ASKED_MAX, readSplitLines, splitQuestionPart, type JoinedMessage } from './status-thread-split.js';
 import { MERGE_UNTITLED_LINE, MERGES_ASKED_MAX, mergeQuestionPart, readMergeLines, type HeldTitle } from './status-thread-title.js';
@@ -94,6 +95,13 @@ export function asksThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null |
   if (!task || !keepsThreads(task)) return false;
   return !task.org_role || threadsKeptNow();
 }
+
+/**
+ * The line's format with threads_reply_is_card on (org/reply-part.ts statusLineWords): the card is
+ * the reply itself, so the line's words are its one line of what is newest, never the description.
+ */
+const LATEST_LINE_FORMAT = 'One line per thread, which Walnut writes as its state and the one line under its subject on his card (your reply is the card itself): '
+  + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <what is newest for him, at most 60 width units (a CJK character counts 2): his open question, else the result or what he must decide>'
 
 /** How the question marks a thread whose title still asks him (staleAskTitle). */
 export const RETITLE_WORDS = 'its title still asks him, though nothing on it waits on him now';
@@ -185,7 +193,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     ...(listed.length ? [`This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`] : []),
     ...(said ? [said] : []),
     ...(remind ? [remind] : []),
-    `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>${words}.`
+    (replyIsCardNow() ? LATEST_LINE_FORMAT : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>`) + `${words}.`
       + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
   ];
   // A thread his own question opened is never offered for a merge (threads_each_question).

@@ -19,6 +19,8 @@
  *  - a merge the task's own Threads refuse, and a line's under="..." (threads_layers) the store would refuse;
  *  - a close on his own words (state done with words) the store refuses: written here like a
  *    decision line, so a session never needs a thread_update to close what he asked to close;
+ *  - with threads_reply_is_card on, a line whose latest line is over its cap (lib/thread-latest.ts):
+ *    sent back once (CARD_STOP_ONCE); given again too long, the turn's end writes it cut;
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
  *    holding nothing new for him (done-has-result.ts; one read for all such lines, begun before the
  *    other checks so it runs beside them). The line stays held as written: if the session gives none
@@ -48,6 +50,8 @@ import { endsDecision, holdCards, noteStopCheck, queuedThreads, readBefore, repl
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
+import { LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
@@ -63,6 +67,10 @@ const OWED_MS = 6 * 3600_000;
 /** The hook waits five seconds for all its checks: this one gives up well before. */
 const CHECK_MS = 3000;
 const nudged = new Map<string, number>();
+/** How many of the reply's last lines the Stop hook's shape holds (providers/stop-unanswered-hook.ts LAST_LINES_AWK). */
+const SHAPE_LINES = 16;
+/** A held line's part when the shape shows words above it (the words themselves are not in the shape). */
+const WORDS_ABOVE = 'x';
 
 /** For tests. */
 export function resetCardNudges(): void { nudged.clear(); }
@@ -142,6 +150,8 @@ export const CARD_STOP_LINES = {
   },
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
+  /** A line's latest line (or, under words of the reply, its summary) over the card's cap (threads_reply_is_card): sent back once, then written cut. */
+  latest: (thread: string, units: number) => `the latest line for ${thread} is ${units} width units, and his card shows ${LATEST_MAX} under the subject (a CJK character counts 2): its line again with a shorter latest="<what is newest>"; the rest belongs in the reply above it. Longer, it is cut with an ellipsis.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it serves the work of another open thread, its line with merge="th-..."; if a separate question of it, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
@@ -149,6 +159,9 @@ export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
 /** The kinds with nothing to write in their place: named beside another thing, never holding a turn by themselves. */
 export const CARD_STOP_NO_HOLD: readonly CardStopKind[] = ['gone', 'unnamed'];
+
+/** The kinds named once only, never twice: a second line gets its way (a latest line too long is written cut). */
+export const CARD_STOP_ONCE: readonly CardStopKind[] = ['latest'];
 
 /** The kinds that ask for a call, not a line: what a line cannot carry (the end of a decision he was asked). */
 export const CARD_STOP_CALLS: readonly CardStopKind[] = ['waits'];
@@ -201,7 +214,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([taskId]).catch(() => []))[0];
   if (!task || task.phase === 'COMPLETE' || !asksThreads(task)) return null;
-  const read = readCardTags(tail, { under: underNow() });
+  // threads_reply_is_card: lines are read wherever they stand; the shape holds no words, so no part is kept (the turn's end reads them).
+  const replyIsCard = replyIsCardNow();
+  const shaped = readCardTags(tail, { under: underNow(), reply: replyIsCard });
+  const read = replyIsCard ? { ...shaped, cards: shaped.cards.map(({ part, ...c }) => ({ ...c, ...(part ? { part: WORDS_ABOVE } : {}) })) } : shaped;
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);
   // The shape is lossy by nature (an older hook keeps only a tag's first line, the 16-line window,
@@ -220,7 +236,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const named = new Set<string>();
   const now = cardsNow(file, read.cards);
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
-  const doneRead = startDoneRead(taskId, sid, file.threads, now, turn);
+  // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it.
+  const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now, turn);
   for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
@@ -258,6 +275,11 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
+    // threads_reply_is_card: a latest line over the cap goes back once (the line stays held as written).
+    const latest = replyIsCard ? c.latest ?? (c.part ? c.summary : undefined) : undefined;
+    if (latest && !latestFits(latest)) things.push({ key: `latest:${c.thread}`, kind: 'latest', thread: c.thread, line: CARD_STOP_LINES.latest(c.thread, widthUnits(oneLineOf(latest))) });
+    // threads_reply_is_card: a decision whose description is the reply's words above it is written at the turn's end, which reads them.
+    if (replyIsCard && c.state === 'needs' && !c.summary?.trim() && c.part) { good.push(c); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
     if (c.state === 'needs' && !upAlready(file.threads, c)) {
       // The turn's end stopped waiting for this check: it writes nothing more, the turn's end writes it.
@@ -279,11 +301,16 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     }
     good.push(c);
   }
-  holdCards(sid, good, asked, nowMs, turn, refusedNeeds);
+  // A held line never carries the shape's stand-in for its part: the turn's end has the words, or none.
+  holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds);
   // Held once each: one this check already named goes to the turn end's judge (thread-for-now.ts).
   for (const h of forNowAtStop(file, now, sid, readBefore(sid, task.status_report))) if (!nudged.has(`${taskId}:fornow:${h.thread.id}`)) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
   const queued = await queuedThreads(sid);
+  // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,
+  // so a line owed is asked only when the shape is the whole reply (the status question asks the rest).
+  const owedKnown = !replyIsCard || tail.split('\n').length < SHAPE_LINES;
   for (const t of file.threads) {
+    if (!owedKnown) break;
     // A line for it that was not read is named above already.
     if (t.closed || t.movedTo || named.has(t.id) || queued.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
     const m = owedMessage(t, sid, nowMs, readBefore(sid, task.status_report));
@@ -299,7 +326,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   }
   // Nobody waits for this answer any more, so nothing goes back: nothing counts as named, and the turn's end tells the verdict.
   if (turn.gaveUp) { sentAtStop(done, []); return null; }
-  const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
+  const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < (CARD_STOP_ONCE.includes(x.kind) ? 1 : MAX_CARD_NUDGES)).slice(0, 8);
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);

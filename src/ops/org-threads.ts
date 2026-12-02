@@ -311,7 +311,8 @@ defineOp({
 /** A type, not an interface: withOutcome takes it as a Record. */
 /** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
 type CardRead = { card_note?: string; card_whole?: true }
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string } } & CardRead
+/** `title_kept`: the title was not written, the thread's subject was taken already (threads_reply_is_card; core/org/thread-latest-write.ts). */
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string } & CardRead
 
 /** What the op says next: what the card leaves unsaid first; a card read whole is never asked to be cut short. */
 const cardNext = (body: CardRead, long: string | null): string | null => body.card_note ?? (body.card_whole ? null : long)
@@ -390,7 +391,7 @@ defineOp({
     try {
       body = await patchThreadCall(call, id, String(threadId), patch)
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
-    const long = cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))
+    const long = [body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`

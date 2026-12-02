@@ -82,6 +82,7 @@ import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type 
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
+import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 
 export { isPlainReaction };
 
@@ -683,6 +684,8 @@ function normalizeReplySource(t: OrgThread): void {
 /** The summary written: its writer goes with it. Called only when the words change. */
 /** `by` null: a word whose writer was never recorded stays unknown (mergeThreads), never guessed. */
 function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
+  // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
+  delete next.replyIs;
   delete next.reply_by;
   delete next.reply_sid;
   delete next.reply_host;
@@ -1270,6 +1273,14 @@ export interface ThreadPatch {
   place_why?: string;
   /** With state needs: the choices he picks from (thread-options.ts); [] clears them. */
   options?: unknown;
+  /**
+   * `reply` is the node's chat reply itself (its part above a card line, reply-part.ts; experiment
+   * threads_reply_is_card): kept up to THREAD_ANSWER_MAX and marked `replyIs`. Only Walnut's own
+   * writes from a reply give it (never an op's or a route's input).
+   */
+  reply_is?: 'reply';
+  /** One short line of what is newest on it (thread-latest-write.ts): written cut to its cap; "" clears it. */
+  latest?: string;
   /** A message of his (tm-...) whose answer Walnut put there wrongly: it comes off and its question waits again (thread-answer-off.ts). */
   answer_off?: string;
   /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
@@ -1569,7 +1580,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A status line's words are judged where the line is read (status-threads.ts lineWords).
   if (by !== 'human' && !opts.line && isStr(patch.reply)) {
     const was = find(file, id);
-    const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs', holdsChoices: holdsChoices(patch.options ?? was.options) }) ?? summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text));
+    // A chat reply itself (reply_is) may quote him: he read it so in the chat already.
+    const empty = summaryPointsElsewhere(patch.reply, { needs: (patch.state ?? was.state) === 'needs', holdsChoices: holdsChoices(patch.options ?? was.options) }) ?? (patch.reply_is === 'reply' ? null : summaryRepeatsHim(patch.reply, was.messages.map((m) => m.text)));
     if (empty) throw new ThreadError('bad_input', 422, empty);
     // A decision of his asked from a thread out of his Needs you reads as a result with no buttons.
     if ((patch.state ?? was.state) !== 'needs' && asksHimNow(patch.reply)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
@@ -1658,16 +1670,19 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);
     next.messages = off;
   }
-  if (patch.title !== undefined) { next.title = clip(patch.title, THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; }
+  // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); its caller tells a second one.
+  if (patch.title !== undefined && !titleKept(cur, by)) { next.title = clip(patch.title, THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
   if (patch.ask !== undefined) { if (patch.ask.trim()) next.ask = clip(patch.ask, THREAD_ASK_MAX); else delete next.ask; }
   // The summary's writer moves only with its words: the same words sent again (a state move that
   // repeats the reply) keep the writer they had, so a path in them still opens where it was written.
   // Repeating the same words is not news and never advances the summary receipt.
   if (patch.reply !== undefined) {
-    const text = patch.reply.trim() ? clip(patch.reply, THREAD_REPLY_MAX) : undefined;
+    const whole = patch.reply_is === 'reply';
+    const text = patch.reply.trim() ? clip(patch.reply, whole ? THREAD_ANSWER_MAX : THREAD_REPLY_MAX) : undefined;
     if (text !== cur.reply) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
+      if (text && whole) next.replyIs = 'reply';
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;
@@ -1675,6 +1690,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = wordsOverMark(cur, patch.words_over, at); else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
+  applyLatest(next, cur, patch.latest, at);
   if (patch.state !== undefined) next.state = patch.state;
   // Its answer taken off: the question waits again, on the node.
   else if (patch.answer_off !== undefined) next.state = 'working';
@@ -1747,7 +1763,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
-  if (onlyAskReworded(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
+  // Nor its latest line alone (thread-latest-write.ts): his list does not re-sort for it.
+  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
   return { file: replace(file, next, at), thread: next };
 }
 

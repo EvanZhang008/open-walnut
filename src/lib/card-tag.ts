@@ -42,6 +42,12 @@
  *            thread as a row of its card, with its own state (org/thread-under.ts); the store's own
  *            layer rules write it. Read only when the caller says the switch is on (CardReadOptions):
  *            otherwise it is no attribute, refused in the words it was before the switch existed
+ *   latest   one short line under the subject: what is newest on it (threads_reply_is_card, lib/thread-latest.ts).
+ *            Read only when the caller says the switch is on (CardReadOptions `reply`), as `under` is
+ * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
+ * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
+ * text between the line before it (or the reply's start) and it, so a reply for several threads puts
+ * each line under its own part; lines with nothing between them share the part above the first of them.
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
@@ -74,12 +80,17 @@ const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
 const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
-/** What a reader that was not told threads_layers is on reads: every attribute but `under`, refused as before the switch existed. */
-const ATTRIBUTES_NO_UNDER: readonly Attribute[] = ATTRIBUTES.filter((a) => a !== 'under');
-/** How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under another (the server says; a page reading lines only to hide them says yes). */
-export interface CardReadOptions { under?: boolean }
+/** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
+const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply' };
+/**
+ * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
+ * another (the server says; a page reading lines only to hide them says yes). `reply`:
+ * threads_reply_is_card is on, so a line is read wherever it stands, carries its part of the reply,
+ * and may give `latest`.
+ */
+export interface CardReadOptions { under?: boolean; reply?: boolean }
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -115,6 +126,14 @@ export interface CardTag {
   apart?: string;
   /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */
   under?: string;
+  /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
+  latest?: string;
+  /**
+   * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
+   * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a
+   * line with no words above it.
+   */
+  part?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
@@ -176,7 +195,7 @@ function unreadOf(raw: string, error: string): CardUnread | null {
 
 /** One card line as its tag, or why it is none. Pure. */
 function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag } | { error: string; unnamed?: string } {
-  const known = opts.under ? ATTRIBUTES : ATTRIBUTES_NO_UNDER;
+  const known = ATTRIBUTES.filter((a) => { const on = SWITCHED[a]; return !on || !!opts[on]; });
   const line = raw.trim();
   if (!line.endsWith('/>')) return { error: `a card line is one self-closing tag, written ${CARD_TAG_FORM}` };
   const body = line.slice(HEAD.length, -2);
@@ -234,7 +253,7 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
   const card: CardTag = { thread, state: state as CardState };
-  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under'] as const) {
+  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
   }
@@ -287,6 +306,24 @@ export function cardSpans(lines: readonly string[]): CardSpan[] {
 /** Why a start with no end is not read, as the reply gets it. */
 const unclosedError = (startLine: string) => `the card line that starts "${startLine.trim().slice(0, 40)}" has no closing "/>" within ${CARD_SPAN_MAX} lines: write the whole tag, ending in "/>", with &quot; for a quote inside a value`;
 
+/**
+ * Each tag's part of the reply (CardReadOptions `reply`): the lines between the tag before it (or the
+ * reply's start) and it, trimmed; a tag with nothing but blank lines above it since the tag before
+ * shares that tag's part. Pure.
+ */
+function partsOf(lines: readonly string[], spans: readonly CardSpan[]): string[] {
+  const out: string[] = [];
+  let from = 0;
+  let last = '';
+  for (const s of spans) {
+    const text = lines.slice(from, s.start).map(bare).join('\n').trim();
+    if (text) last = text;
+    out.push(last);
+    from = s.end + 1;
+  }
+  return out;
+}
+
 /** The lines without the card ones. One blank line stays where a card line left the middle of the text. Pure. */
 function withoutCards(lines: readonly string[], card: readonly boolean[]): string {
   const kept: string[] = [];
@@ -316,13 +353,15 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   if (!spans.length) return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false };
   const owner = new Array<number>(lines.length).fill(-1);
   spans.forEach((s, n) => { for (let i = s.start; i <= s.end; i++) owner[i] = n; });
-  const tail: number[] = [];
+  // threads_reply_is_card: every line counts wherever it stands; else only the reply's last lines do.
+  const tail: number[] = opts.reply ? spans.map((_s, n) => n) : [];
   let others = 0;
-  for (let i = lines.length - 1; i >= 0; i--) {
+  for (let i = lines.length - 1; i >= 0 && !opts.reply; i--) {
     if (owner[i] >= 0) { tail.unshift(owner[i]); i = spans[owner[i]].start; continue; }
     if (!lines[i].trim()) continue;
     if (++others > CARD_TAIL_LINES) break;
   }
+  const parts = opts.reply ? partsOf(lines, spans) : null;
   const errors: string[] = [];
   const unread: CardUnread[] = [];
   const unnamed: string[] = [];
@@ -340,7 +379,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); continue; }
     const raw = tagOf(s);
     const r = parseCardLine(raw, opts);
-    if ('card' in r) { read.push(r.card); continue; }
+    if ('card' in r) { read.push(parts ? { ...r.card, part: parts[n] } : r.card); continue; }
     if (r.unnamed !== undefined) { unnamed.push(r.unnamed); continue; }
     notRead(raw, r.error);
   }

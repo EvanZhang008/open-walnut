@@ -22,6 +22,8 @@ import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from '.
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { settledByWalnut } from './thread-settle.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
+import { replyPartText } from './reply-part.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -60,7 +62,7 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
 }
 
 /** What a decision line reads of its thread. */
-type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter'>>;
+type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'titleTaken'>>;
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -96,14 +98,18 @@ export function summaryIsTheDecisions(t: DecisionThread): boolean {
  */
 export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
+  // threads_reply_is_card: with no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
+  const replyIsCard = replyIsCardNow();
+  const part = replyIsCard && !c.summary?.trim() ? replyPartText(c.part) : '';
   const stored = t.options ?? [];
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
-    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : summaryIsTheDecisions(t) ? {} : { reply: '' }),
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : summaryIsTheDecisions(t) ? {} : { reply: '' }),
+    ...(replyIsCard && c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
-    ...(c.title && (!t.titled || staleAskTitle(t)) ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
+    ...(c.title && (replyIsCard ? !t.titleTaken : !t.titled || staleAskTitle(t)) ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
   };
 }
 

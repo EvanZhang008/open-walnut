@@ -37,10 +37,11 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
+import { TITLE_KEPT } from './thread-latest-write.js';
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -101,6 +102,8 @@ export const refusal = {
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
+  /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
+  titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),
   cut: (name: string, length: number, max: number, thread?: string): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
     reason: `${name}: its summary is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; `
@@ -179,7 +182,8 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'thin':
-    case 'cut': return r.reason;
+    case 'cut':
+    case 'titled': return r.reason;
   }
 }
 

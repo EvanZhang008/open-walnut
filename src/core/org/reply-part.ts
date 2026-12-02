@@ -1,0 +1,93 @@
+/**
+ * The reply is the card (experiment threads_reply_is_card, reply-is-card-switch.ts): what a line
+ * writes on its thread when the session's chat reply is that thread's description.
+ *
+ * A card line's part (lib/card-tag.ts CardTag `part`: the reply's text between the line before it and
+ * it) is the description, whole, with its internal lines out (as the chat shows it:
+ * stripTurnMarker), up to REPLY_PART_MAX, when:
+ *  - the turn answered a message of his in that thread (hisInTurn), or
+ *  - the line says the matter's result is in (answered, done);
+ * a decision line's part is its description when it gives no summary (reply-card.ts withPartSummary).
+ * A working or waiting line in a turn with no message of his there moves only the state and the
+ * latest line: a reply about something else never becomes that thread's description.
+ *
+ * A line's `summary` (a session that still holds the older rule) becomes the latest line when the
+ * line gives none, with a part; with no part (a reply made of lines only) the summary is the
+ * description, as before.
+ *
+ * The status answer after a turn (sessions/status-threads.ts) writes its words to the latest line,
+ * never over the description; only an answered or done line for a thread whose card holds no
+ * description and no answer since his last message writes them as the description, as before
+ * (statusLineWords), so a card never shows nothing.
+ * Pure but for the switch.
+ */
+import type { CardTag } from '../../lib/card-tag.js';
+import { stripTurnMarker } from '../../lib/turn-end-marker.js';
+import { cutEnd } from '../text-cut.js';
+import { THREAD_ANSWER_MAX, type OrgThread, type ThreadMessage } from './threads-model.js';
+import type { StatusThreadLine } from '../sessions/status-thread-line.js';
+
+/** The most of a reply one description holds: the cap an answer under his message has. */
+export const REPLY_PART_MAX = THREAD_ANSWER_MAX;
+
+/** A part as the chat shows it: Walnut's own lines out (status report, tasks line, turn marker), trimmed. Pure. */
+export function replyPartText(part: string | undefined): string {
+  return part ? stripTurnMarker(part).trim() : '';
+}
+
+/** What one line writes with the switch on: its description (`progress`, marked `part` when it is the reply), its latest line, and the length of a part over the cap (`cut`). */
+export interface PartWords { progress?: string; part?: true; latest?: string; cut?: number }
+
+/** The line's result is in (answered, done): its part is the description whatever the turn answered. */
+const endsMatter = (state: string | undefined): boolean => state === 'answered' || state === 'done';
+
+/**
+ * What a state line writes with the switch on. `hisTurn`: the turn answered a message of his in this
+ * thread (hisInTurn). `max`: the cap of a summary as the description (a lines-only reply). Pure.
+ */
+export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'part'>, hisTurn: boolean, max: number): PartWords {
+  const part = replyPartText(c.part);
+  const summary = c.summary?.trim() || undefined;
+  if (!part) {
+    // A reply made of lines only: the summary is the description, as before.
+    const progress = summary ? summary.slice(0, cutEnd(summary, max)) : undefined;
+    return { ...(progress ? { progress } : {}), ...(c.latest ? { latest: c.latest } : {}), ...(summary && progress && progress.length < summary.length ? { cut: summary.length } : {}) };
+  }
+  const latest = c.latest ?? summary;
+  if (!hisTurn && !endsMatter(c.state)) return latest ? { latest } : {};
+  const progress = part.slice(0, cutEnd(part, REPLY_PART_MAX));
+  return { progress, part: true, ...(latest ? { latest } : {}), ...(progress.length < part.length ? { cut: part.length } : {}) };
+}
+
+/**
+ * The turn answered a message of his in this thread: one the reply saw (`saw`), within the turn
+ * (after what the last ended turn read, up to its end); with no earlier turn's end known, one with
+ * no answer filed yet (the answer to this turn's message is filed after it ends). Pure.
+ */
+export function hisInTurn(t: Pick<OrgThread, 'messages'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): boolean {
+  if (!turn) return false;
+  return t.messages.some((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo && (turn.after ? m.at > turn.after : !m.answer));
+}
+
+/** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */
+export function doneLines<C extends Pick<CardTag, 'part' | 'summary'>>(cards: readonly C[]): C[] {
+  return cards.map((c) => { const part = replyPartText(c.part); return part ? { ...c, summary: part } : c; });
+}
+
+/**
+ * A line of the status answer with the switch on: its words are the latest line, never the
+ * description, except an answered or done line on a card that holds no description and no answer
+ * since his last message (its words are then the description, as before). Pure.
+ */
+export function statusLineWords(t: Pick<OrgThread, 'reply' | 'messages'>, line: StatusThreadLine): StatusThreadLine {
+  if (!line.progress || line.part) return line;
+  if (endsMatter(line.state) && !t.reply?.trim() && !answeredSinceHim(t)) return line;
+  const { progress, ...rest } = line;
+  return { ...rest, latest: progress };
+}
+
+/** An answer came after his last message (or he wrote nothing and an answer is there). Pure. */
+function answeredSinceHim(t: Pick<OrgThread, 'messages'>): boolean {
+  const last = t.messages[t.messages.length - 1];
+  return !!last?.answer;
+}
