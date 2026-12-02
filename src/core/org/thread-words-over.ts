@@ -71,6 +71,19 @@ export function wordsOverOrigin(t: MarkedCard): { at: string; line: boolean } | 
   return { at: t.wordsOver!.resultAt ?? '', line: !!t.wordsOver!.resultLine };
 }
 
+/**
+ * The card's standing result is the node's own answer, never a status line's summary: the result a
+ * line's words went above (a valid mark, by its origin), else the summary itself while no line
+ * wrote it (`lineReplyAt` other than its `replyAt`). Answers its time (undefined for a mark that
+ * does not know it), or undefined for none. thread-ended.ts reads an answer of the node by it, and
+ * sessions/status-thread-line.ts puts a later line's words above it. Pure.
+ */
+export function ownResult(t: MarkedCard): { at?: string } | undefined {
+  const kept = wordsOverOrigin(t);
+  if (kept) return kept.line ? undefined : kept.at ? { at: kept.at } : {};
+  return t.reply?.trim() && t.replyAt && t.lineReplyAt !== t.replyAt ? { at: t.replyAt } : undefined;
+}
+
 /** The result the mark keeps, while it holds (see the header); undefined when it is missing or stale. Pure. */
 export function wordsOverResult(t: { reply?: string; replyAt?: string; wordsOver?: ThreadWordsOver }): string | undefined {
   const m = t.wordsOver;
