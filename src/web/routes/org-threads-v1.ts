@@ -325,8 +325,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...t, shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
-    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...t, shown: true })),
+    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
   ]
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
@@ -355,14 +355,18 @@ export function clipAnswerText(text: string, max: number): string {
   return `${head.trimEnd()}\u2026`
 }
 
+/** A read that cuts answers (the phone's) draws `reply`, the reply's bounded head: its whole stays home, on every row it lists. */
+function withoutWhole<T extends { replyWhole?: string }>(t: T): Omit<T, 'replyWhole'> {
+  const { replyWhole: _whole, ...head } = t
+  return head
+}
+
 function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, reply = false): OrgThread {
   // threads_reply_is_card: the answer that is the card's description is on the card too, whole.
   const card = cardView(t, shared, { reply })
   const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : [])].flatMap((x) => x.messages.map((m) => m.id)))
-  // A read that cuts answers (the phone's) draws `reply`, the reply's bounded head: its whole stays home.
-  const { replyWhole: _whole, ...head } = t
   return {
-    ...head,
+    ...withoutWhole(t),
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
       ? { ...m, answer: { ...m.answer, text: clipAnswerText(m.answer.text, max), clipped: true as const } }
       : m)),

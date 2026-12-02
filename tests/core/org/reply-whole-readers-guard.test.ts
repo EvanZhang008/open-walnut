@@ -29,7 +29,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
-  'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out: the phone draws the head',
+  'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
 }
 
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -51,7 +51,11 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
     expect(model).toMatch(/if \(next\.replyWhole !== undefined \|\| next\.replyEarlier\) next\.replyKey = replyKeyOf\(text\);/)
     expect(model).toMatch(/if \(asideStale\(next\)\) \{ delete next\.replyWhole; delete next\.replyEarlier; delete next\.replyKey; \}/)
-    expect(code('src/web/routes/org-threads-v1.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
+    // One helper leaves it out, and every row a read with answer_max lists goes through it (review round 1, S6).
+    const route = code('src/web/routes/org-threads-v1.ts')
+    expect(route.match(/\breplyWhole\b/g)?.length).toBe(3)
+    expect(route).toMatch(/\.\.\.withoutWhole\(t\),/)
+    expect(route.match(/\(answerMax === undefined \? t : withoutWhole\(t\)\)/g)?.length).toBe(2)
     // The readers named in the design: the card view, the one-reply merge, the line pipeline's compares.
     for (const [f, re] of [
       ['src/core/org/thread-reply-view.ts', /const stored = descriptionOf\(t\)/],

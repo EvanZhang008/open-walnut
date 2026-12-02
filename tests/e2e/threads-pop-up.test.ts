@@ -299,4 +299,20 @@ describe('threads pop up', () => {
     // A thread that is on no node above or below is still refused.
     expect((await api('PUT', `/tasks/${vp.taskId}/threads/th-0000000000ff/follow-ups/qm-mobile-popped-follow-2`)).status).toBe(404)
   }, 60_000)
+
+  // threads_reply_is_card (review round 1, S6): a read that cuts answers (the phone's) draws the bounded
+  // `reply` on every row, the rows that pop up from below too; the reply whole stays home.
+  it('a popped-up row read with answer_max never carries the reply whole', async () => {
+    const t = await ask(trays.taskId, 'Buy the blue watering can or the green one?')
+    const long = `The cans compared:\n\n${'The blue can holds ten litres and has a brass rose; the green one holds eight and is lighter. '.repeat(40).trim()}`
+    await patchThread(trays.taskId, t.id, { reply: long, reply_is: 'reply' }, `task:${trays.taskId}`)
+    const stored = (await readThreads(trays.taskId)).threads.find((x) => x.id === t.id)!
+    expect(stored.replyWhole).toBe(long)
+    await vi.waitFor(async () => expect((await listOf(plan.taskId)).threads.find((x) => x.id === t.id)?.replyWhole).toBe(long), { timeout: 10_000, interval: 200 })
+    const phone = await api<{ threads: Listed[] }>('GET', `/tasks/${plan.taskId}/threads?answer_max=600`)
+    const row = phone.json.threads.find((x) => x.id === t.id)!
+    expect(row.owner?.task_id).toBe(trays.taskId)
+    expect(row.reply).toBe(stored.reply)
+    expect(JSON.stringify(phone.json.threads)).not.toContain('replyWhole')
+  }, 60_000)
 })
