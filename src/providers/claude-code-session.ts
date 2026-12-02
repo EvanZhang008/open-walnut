@@ -1354,6 +1354,9 @@ export class ClaudeCodeSession {
           }
         }
       } else {
+        // Main-lane tool results: the CLI sends the next model call now (its window's start
+        // when the answer then arrives whole).
+        if (!lateTurn && content.some((b) => (b as { type?: string }).type === 'tool_result')) this._speed.mainInput(now)
         for (const block of content) {
           const b = block as { type?: string; tool_use_id?: string; is_error?: boolean }
           if (b.type !== 'tool_result' || !b.tool_use_id || !this._speed.hasLane(b.tool_use_id)) continue

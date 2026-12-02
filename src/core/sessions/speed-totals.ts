@@ -26,10 +26,12 @@ type TurnFacts = Pick<SessionTurnSpeed, 'final' | 'model' | 'outputTokens' | 'ge
 /**
  * The counting rule the sums follow. Rule 2 (2026-12-01) counts only turns measured whole; sums
  * made by rule 1 carry its bad turns (one long session read 86 tok/s against the proxy's 123), so
- * a model's sums from an older rule start over at its next counted turn. The watermark (`lastAt`)
+ * a model's sums from an older rule start over at its next counted turn. Rule 3 (2026-12-02)
+ * times a call whose answer arrived whole from its request (turn-speed.ts arrivedWhole): rule 2
+ * read GPT-6.2 Sol through a Converse proxy at over 1,000 tok/s. The watermark (`lastAt`)
  * carries over, so no turn counts twice.
  */
-export const SPEED_TOTALS_RULE = 2;
+export const SPEED_TOTALS_RULE = 3;
 
 /** Clock slack between the CLI's turn time and Walnut's message windows. */
 const WALL_SLACK_MS = 1_000;

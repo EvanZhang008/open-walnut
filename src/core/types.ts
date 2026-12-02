@@ -3769,6 +3769,9 @@ export interface SessionTurnSpeed {
   /** Walnut did not observe every message of the turn (attached mid-turn or
    *  replayed stream), so tok/s covers only what it saw. */
   partial?: boolean;
+  /** Model calls whose answer arrived whole (the backend streamed nothing while
+   *  decoding), so their time runs from the request (sessions/turn-speed.ts arrivedWhole). */
+  wholeCalls?: number;
   /** Epoch ms when the final snapshot was taken. */
   endedAt?: number;
   /** The subagents (Claude Code's Agent tool) that worked in this turn, one

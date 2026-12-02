@@ -99,6 +99,9 @@ function useTurnReadout(sessionId: string, session: SessionSpeedReadoutProps['se
 const AVERAGE_NOTE = 'Output tokens per second of model generation, averaged over this session\'s turns on this model '
   + '(thinking counted; tool waits and time to first token not).';
 
+/** Said when an answer came whole (turn-speed.ts arrivedWhole): its time runs from the request. */
+const WHOLE_NOTE = 'This model\'s answers arrived whole, not streamed, so each such call is timed from its request';
+
 /**
  * The session's average on the model it runs on now (an ACP id without its effort, as the meter
  * keys it), with a final this page holds live folded into a record read before it landed, by the
@@ -130,7 +133,7 @@ export function SessionSpeedHeadline({ sessionId, session }: Pick<SessionSpeedRe
   if (average) {
     const { tps, turns } = average.avg;
     return (
-      <span data-testid="speed-headline" title={`${AVERAGE_NOTE} ${turns} turn${turns === 1 ? '' : 's'} counted.`}>
+      <span data-testid="speed-headline" title={`${AVERAGE_NOTE} ${turns} turn${turns === 1 ? '' : 's'} counted.${t.speed.wholeCalls ? ` ${WHOLE_NOTE}.` : ''}`}>
         {tps} <span className="model-picker-fold-unit">avg</span>
       </span>
     );
@@ -184,6 +187,7 @@ export function SessionSpeedReadout({ sessionId, session, modelLabel }: SessionS
     speed.models && speed.models.length > 1 ? 'The model was switched during this turn: the row names each model it ran on, in order; the numbers cover all of them.' : '',
     slot.next ? `Switched to ${slot.next}: it takes over from this turn's next model call.` : '',
     'First token: your message to the first visible token (a fresh session includes its startup). Speed: CLI output tokens, thinking included, over the time the model spent generating (tool runs excluded).',
+    speed.wholeCalls ? `${WHOLE_NOTE} (${speed.wholeCalls} of ${speed.messages} calls).` : '',
     r.partial ? 'This turn was only partly observed (server attached mid-turn), so tok/s covers what it saw.' : '',
     lastCall ? `The engine reports usage for its last model call only: tokens and tok/s describe that call (1 of ${speed.messages}).` : '',
     usageBreakdown(speed),

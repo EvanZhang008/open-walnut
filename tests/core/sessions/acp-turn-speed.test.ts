@@ -36,6 +36,18 @@ describe('AcpTurnSpeedMeter', () => {
     expect(speed.costEstimated).toBe(true);
   });
 
+  it('times an answer that arrived whole from its call start, not from its first chunk', () => {
+    const m = new AcpTurnSpeedMeter();
+    m.start(0, 'openai.gpt-6.2-sol');
+    // No reasoning reported, and 700 tokens of chunks within 10 ms, 7.8 s after the request.
+    m.chunk(7_800, 1_400);
+    m.chunk(7_810, 1_400);
+    m.usage();
+    const speed = m.finish(7_810, { outputTokens: 700 }, false);
+    expect(speed.generationMs).toBe(7_810);
+    expect(speed.wholeCalls).toBe(1);
+  });
+
   it('scopes a several-call turn to its last call and shows no cost', () => {
     const m = new AcpTurnSpeedMeter();
     m.start(0, 'openai.gpt-6.1-sol');

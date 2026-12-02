@@ -792,3 +792,63 @@ describe('TurnSpeedMeter: a turn that ran on two models', () => {
     }
   });
 });
+
+describe('TurnSpeedMeter: answers that arrive whole', () => {
+  const SOL = 'global.openai.gpt-6-2-sol';
+  // Real shape of GPT-6.2 Sol through a Converse proxy (2026-12-01): the first byte came 7,762 ms
+  // after the request and the whole answer within 7 ms of it.
+  it('times a call whose answer arrived whole from its request, and says so', () => {
+    const m = new TurnSpeedMeter();
+    m.startTurn(0);
+    m.messageStart(7_762, SOL, {});
+    m.delta(7_763, 2_000);
+    m.messageUsage({ output_tokens: 696 });
+    m.messageStop(7_769);
+    // A tool ran; its result sends the next call, which also arrives whole.
+    m.mainInput(9_000);
+    m.messageStart(15_596, SOL, {});
+    m.delta(15_597, 2_000);
+    m.messageUsage({ output_tokens: 678 });
+    m.messageStop(15_613);
+    const s = m.finish(15_700, { turnOutputTokens: 1_374 });
+    expect(s.generationMs).toBe(7_769 + (15_613 - 9_000));
+    expect(s.wholeCalls).toBe(2);
+    expect(s.partial).toBeUndefined();
+    const tps = tokensPerSecond(s)!;
+    expect(tps).toBeGreaterThan(80);
+    expect(tps).toBeLessThan(110);
+  });
+
+  it('never reads a whole answer as a stream: no turn of these calls passes the fastest streamed rate', () => {
+    const m = new TurnSpeedMeter();
+    m.startTurn(0);
+    m.messageStart(4_200, SOL, {});
+    m.messageUsage({ output_tokens: 5_990 });
+    m.messageStop(4_210);
+    expect(tokensPerSecond(m.snapshot(4_300))!).toBeLessThan(1_500);
+  });
+
+  it('marks partial a whole answer whose request it never saw (attached mid-turn)', () => {
+    const m = new TurnSpeedMeter();
+    m.messageStart(100, SOL, {});
+    m.messageUsage({ output_tokens: 600 });
+    m.messageStop(105);
+    expect(m.finish(200, {}).partial).toBe(true);
+  });
+
+  it('leaves a streamed call and a short burst alone', () => {
+    const m = new TurnSpeedMeter();
+    m.startTurn(0);
+    m.messageStart(1_000, MODEL, {});
+    m.messageUsage({ output_tokens: 1_000 });
+    m.messageStop(9_000);
+    m.mainInput(9_500);
+    // 30 tokens of a tool call in 5 ms: an ordinary burst, not a whole answer.
+    m.messageStart(10_000, MODEL, {});
+    m.messageUsage({ output_tokens: 30 });
+    m.messageStop(10_005);
+    const s = m.finish(10_100, {});
+    expect(s.generationMs).toBe(8_005);
+    expect(s.wholeCalls).toBeUndefined();
+  });
+});

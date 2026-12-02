@@ -43,6 +43,24 @@ import { computeCost } from '../usage/pricing.js';
 /** Same heuristic as the client's interim estimate and the streaming block's count. */
 const CHARS_PER_TOKEN = 4;
 
+/**
+ * Faster than any streamed decode: a call whose tokens came quicker than this arrived whole.
+ * Some backends answer only once the model finished (GPT-6.2 Sol through a Bedrock Converse
+ * proxy, 2026-12-01: the first byte came 7.8 s after the request and the last 7 ms later), so
+ * message_start and message_stop land together and their window says nothing about decoding
+ * (5,990 tokens read as 1,165 tok/s). Such a call is timed from its request instead, the same
+ * window the proxy itself can measure for it. The fastest streamed rate the proxy saw on a day
+ * of real traffic was under 400 tok/s at p95.
+ */
+export const MAX_STREAMED_TPS = 1_000;
+/** Below this many tokens a burst is ordinary (a short tool call), not a whole answer. */
+const WHOLE_ANSWER_MIN_TOKENS = 50;
+
+/** Did `tokens` over `windowMs` arrive faster than any stream? */
+export function arrivedWhole(tokens: number | undefined, windowMs: number): boolean {
+  return typeof tokens === 'number' && tokens >= WHOLE_ANSWER_MIN_TOKENS && tokens * 1000 > windowMs * MAX_STREAMED_TPS;
+}
+
 interface MessageUsage {
   input_tokens?: number;
   cache_creation_input_tokens?: number;
@@ -65,6 +83,8 @@ interface OpenMessage {
   usage: MessageUsage;
   /** Filled by message_delta (arrives right before message_stop). */
   outputTokens?: number;
+  /** When the CLI sent this call's input (the turn start, or the tool results before it). */
+  inputAt?: number;
 }
 
 /** A lane's bookkeeping beyond its public snapshot: message ids seen (one
@@ -114,6 +134,10 @@ export class TurnSpeedMeter {
   /** The model of the turn's latest main-lane call: the one it runs on now. */
   private lastModel: string | undefined;
   private open: OpenMessage | undefined;
+  /** When the next model call's input went out: the turn start, then each main-lane tool result. */
+  private callInputAt: number | undefined;
+  /** Calls that arrived whole (arrivedWhole), timed from their input. */
+  private wholeCalls = 0;
   private costUsd = 0;
   /** Set when the turn began before this meter saw it (attach mid-turn), a
    *  message closed without a usage count, or a message opened while another
@@ -127,6 +151,7 @@ export class TurnSpeedMeter {
   startTurn(now: number): void {
     this.reset();
     this.startedAt = now;
+    this.callInputAt = now;
   }
 
   /** Forget everything (spawn of a fresh process, session id change). */
@@ -140,6 +165,8 @@ export class TurnSpeedMeter {
     this.models = [];
     this.lastModel = undefined;
     this.open = undefined;
+    this.callInputAt = undefined;
+    this.wholeCalls = 0;
     this.costUsd = 0;
     this.partial = false;
     this.finalSnapshot = undefined;
@@ -178,7 +205,11 @@ export class TurnSpeedMeter {
     // Only a string can name a model: the estimate prices by name, and a stray
     // shape here must not throw inside the stream handler.
     const name = typeof model === 'string' && model ? model : undefined;
-    this.open = { model: name, startedAt: now, chars: 0, usage: usage && typeof usage === 'object' ? usage : {} };
+    this.open = {
+      model: name, startedAt: now, chars: 0, usage: usage && typeof usage === 'object' ? usage : {},
+      ...(this.callInputAt !== undefined ? { inputAt: this.callInputAt } : {}),
+    };
+    this.callInputAt = undefined;
     // A run of calls on one model is one entry; a switch back is a new one, so the
     // list reads in time order and always ends on the model the turn runs on now.
     if (name && this.models[this.models.length - 1] !== name) this.models.push(name);
@@ -209,6 +240,12 @@ export class TurnSpeedMeter {
     this.open.usage = { ...usage, ...this.open.usage, output_tokens: usage.output_tokens };
   }
 
+  /** A main-lane tool result: the CLI sends the next model call's input now. */
+  mainInput(now: number): void {
+    if (this.finalSnapshot || this.open) return;
+    this.callInputAt = now;
+  }
+
   messageStop(now: number): void {
     if (this.finalSnapshot || !this.open) return;
     this.closeOpen(now);
@@ -219,7 +256,14 @@ export class TurnSpeedMeter {
     if (!open) return;
     this.open = undefined;
     this.messages += 1;
-    this.generationMs += Math.max(0, now - open.startedAt);
+    const window = Math.max(0, now - open.startedAt);
+    if (arrivedWhole(open.outputTokens, window)) {
+      // The answer came whole: time it from its request, or, unseen, leave the turn's rate partial.
+      if (open.inputAt !== undefined) { this.generationMs += Math.max(window, now - open.inputAt); this.wholeCalls += 1; }
+      else { this.generationMs += window; this.partial = true; }
+    } else {
+      this.generationMs += window;
+    }
     if (typeof open.outputTokens === 'number') {
       this.outputTokens += open.outputTokens;
     } else {
@@ -263,6 +307,7 @@ export class TurnSpeedMeter {
       inFlightVisibleMs: open?.firstDeltaAt !== undefined ? Math.max(0, now - open.firstDeltaAt) : 0,
       ...(this.messages > 0 && Number.isFinite(this.costUsd) ? { costUsd: this.costUsd, costEstimated: true } : {}),
       final: false,
+      ...(this.wholeCalls > 0 ? { wholeCalls: this.wholeCalls } : {}),
       ...(this.partial ? { partial: true } : {}),
       ...this.lanesField(),
     };

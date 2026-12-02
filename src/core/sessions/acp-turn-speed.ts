@@ -28,6 +28,7 @@
  */
 
 import type { SessionTurnSpeed } from '../types.js';
+import { arrivedWhole } from './turn-speed.js';
 import { computeCost, findPricing } from '../usage/pricing.js';
 
 export interface AcpUsageCounts {
@@ -138,7 +139,11 @@ export class AcpTurnSpeedMeter {
     const calls = Math.max(this.calls, this.usageUpdates);
     const output = usage?.outputTokens;
     const hiddenReasoning = (usage?.thoughtTokens ?? 0) > 0;
-    const windowStart = hiddenReasoning ? this.lastCallStartedAt : (this.lastCallFirstChunkAt ?? this.lastCallStartedAt);
+    let windowStart = hiddenReasoning ? this.lastCallStartedAt : (this.lastCallFirstChunkAt ?? this.lastCallStartedAt);
+    // Chunks that came faster than any stream were one whole answer: time it from the call's start.
+    const whole = windowStart !== undefined && this.lastCallEndedAt !== undefined && windowStart !== this.lastCallStartedAt
+      && arrivedWhole(output, this.lastCallEndedAt - windowStart);
+    if (whole) windowStart = this.lastCallStartedAt;
     const lastCallMs = windowStart !== undefined && this.lastCallEndedAt !== undefined
       ? Math.max(0, this.lastCallEndedAt - windowStart)
       : 0;
@@ -160,6 +165,7 @@ export class AcpTurnSpeedMeter {
       outputTokens: counted ? output : 0,
       ...(counted ? { turnOutputTokens: output } : {}),
       ...(counted && calls > 1 ? { tokenScope: 'last-call' as const } : {}),
+      ...(whole ? { wholeCalls: 1 } : {}),
       ...(typeof usage?.inputTokens === 'number' ? { inputTokens: usage.inputTokens } : {}),
       ...(typeof usage?.cachedReadTokens === 'number' ? { cachedInputTokens: usage.cachedReadTokens } : {}),
       ...(typeof usage?.thoughtTokens === 'number' && usage.thoughtTokens > 0 ? { reasoningTokens: usage.thoughtTokens } : {}),
