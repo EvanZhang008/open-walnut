@@ -693,17 +693,25 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // What this process writes starts here (reapSession reads only that).
     sessionData.outputStartOffset = cronStartOffset
     sessionData.stderrStartOffset = stderrStartOffset
-    sessionData.cronMetadataOrigin = { identity: cronProcess(sessionData).identity, offset: cronStartOffset, startedAt: cronStartedAt, fresh: !resume }
+    // The cron bookkeeping keys on the process identity, which includes the start time: set here so
+    // an exit during the read below finds it, and set again once the start time has landed.
+    const armCronMetadata = () => {
+      sessionData.cronMetadataOrigin = { identity: cronProcess(sessionData).identity, offset: cronStartOffset, startedAt: cronStartedAt, fresh: !resume }
+      cronMetadata.configure(sid, cronProcess(sessionData), cronMetadataConfig())
+      cronMetadata.state(sid, cronProcess(sessionData), false, !resume)
+    }
     sessions.set(sid, sessionData)
     // The command to start it again with, for a host resume (host-resume-core.ts).
     hostResume.remember(sid, { args, cwd, mode: sessionData.mode, home: spawnInfo.home, task: spawnInfo.task })
     // The tree before this session's first recorded turn, when it has none yet.
     try { turnSnapshots.onTurnStart(sid, cwd) } catch { /* never the spawn's problem */ }
-    cronMetadata.configure(sid, cronProcess(sessionData), cronMetadataConfig())
-    cronMetadata.state(sid, cronProcess(sessionData), false, !resume)
+    armCronMetadata()
     // Its start time lands before the write-ahead below, so the registry and the owner record
     // carry the identity as they did. A record that was replaced or ended meanwhile keeps its own.
-    landStartTime(sessions, sid, sessionData, pid, await startTimeRead, (p, t) => ownerClaim?.commit(p, t))
+    // The cron origin is stamped again with the full identity (2026-12-02: stamped with a null start
+    // time it never matched the live process, and every job the CLI armed read as another process's).
+    // Nothing reads the stream yet (ensureWatcher runs below), so no line is lost by the reset.
+    if (landStartTime(sessions, sid, sessionData, pid, await startTimeRead, (p, t) => ownerClaim?.commit(p, t))) armCronMetadata()
     // Write-ahead: flush registry before returning ok to caller so a crash-after-
     // spawn doesn't orphan the CLI without daemon knowledge. Awaited: the write
     // runs off the thread, the answer waits for it.

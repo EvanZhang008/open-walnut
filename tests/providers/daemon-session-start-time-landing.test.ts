@@ -39,3 +39,22 @@ describe('landStartTime', () => {
     expect(commit).not.toHaveBeenCalled()
   })
 })
+
+// The cron bookkeeping keys on the process identity, start time included (cronProcess). Taken while
+// the start time is still being read, it never matched the live process and every job the CLI armed
+// read as another process's (2026-12-02, session-cron-metadata-wire and session-cron-supervision).
+// So every identity-keyed cron call in cmdStart lives in armCronMetadata, which runs again once the
+// start time lands.
+describe('cmdStart takes the cron identity again once the start time lands', () => {
+  it('every cronProcess(sessionData) call is inside armCronMetadata, re-run after landStartTime', async () => {
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync(new URL('../../src/providers/daemon-session-start.ts', import.meta.url), 'utf8')
+    const arm = src.match(/const armCronMetadata = \(\) => \{\n([\s\S]*?)\n    \}\n/)
+    expect(arm, 'armCronMetadata is defined in cmdStart').toBeTruthy()
+    const inside = (arm![1].match(/cronProcess\(sessionData\)/g) ?? []).length
+    const all = (src.match(/cronProcess\(sessionData\)/g) ?? []).length
+    expect(inside).toBeGreaterThan(0)
+    expect(all, 'a cronProcess(sessionData) call outside armCronMetadata keys on a start time that may not have landed').toBe(inside)
+    expect(src).toMatch(/if \(landStartTime\([^\n]*\)\) armCronMetadata\(\)/)
+  })
+})
