@@ -686,6 +686,9 @@ function normalizeReplySource(t: OrgThread): void {
 function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
   // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
   delete next.replyIs;
+  // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
+  delete next.latest;
+  delete next.latest_at;
   delete next.reply_by;
   delete next.reply_sid;
   delete next.reply_host;

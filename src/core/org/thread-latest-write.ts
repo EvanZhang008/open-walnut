@@ -5,7 +5,8 @@
  *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (a card
  *    line's own over-long one is told so after the turn: reply-card-told.ts `latest`), with its time; a
  *    write that only moves it is no news (its change time and its writer stay, so his list does not
- *    re-sort each turn);
+ *    re-sort each turn); a write that changes the description and gives none removes it (threads-model.ts
+ *    setReply), so the card falls back on the new description's first sentence, never an old line over new words;
  *  - the subject (`title`) a session gives is taken once per thread (`titleTaken`); later ones are
  *    not written (their caller tells the session to put what is new in `latest`). His own rename,
  *    a split and a merge change it as before.
@@ -22,7 +23,8 @@ export const TITLE_KEPT = 'Walnut keeps the subject a thread was first given, so
 export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | undefined, at: string): void {
   if (latest === undefined) return;
   const line = latest.trim() ? cutToWidth(latest, LATEST_MAX) : '';
-  if (line === (cur.latest ?? '')) return;
+  // The same line again (a new description took it off: setReply): it stays, with its own time.
+  if (line === (cur.latest ?? '')) { if (line) { next.latest = line; if (cur.latest_at) next.latest_at = cur.latest_at; } return; }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
 }
 

@@ -179,6 +179,25 @@ describe('the two titles', () => {
     expect(t.latest!.endsWith('\u2026')).toBe(true)
   })
 
+  it('a new description with no latest line clears the old one; a write that gives both keeps both', () => {
+    replyIsCard()
+    let f = twoThreads()
+    const fence = f.threads[0].id
+    f = updateThread(f, fence, { latest: 'Result: two metres' }, BY, at(6), undefined, { line: true }).file
+    // Only the latest line again, or a write of the same description: it stays, with its time.
+    const same = updateThread(f, fence, { reply: 'Two metres keeps the deer out.', latest: 'Result: two metres' }, BY, at(7)).thread
+    expect(same).toMatchObject({ latest: 'Result: two metres', latest_at: at(6) })
+    // New words with the same latest line: both stay, the line with its own time.
+    const kept = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.', latest: 'Result: two metres' }, BY, at(7)).thread
+    expect(kept).toMatchObject({ reply: 'Two and a half metres: the deer jump.', latest: 'Result: two metres', latest_at: at(6) })
+    const both = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.', latest: 'Result: 2.5 m' }, BY, at(7)).thread
+    expect(both).toMatchObject({ latest: 'Result: 2.5 m', latest_at: at(7) })
+    // New words alone (any door: an op's summary here): the old line goes, the card reads the new words' first sentence.
+    const cleared = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.' }, BY, at(7)).thread
+    expect(cleared.latest).toBeUndefined()
+    expect(cleared.latest_at).toBeUndefined()
+  })
+
   it('a card line\'s own latest line over the cap is written and told after the turn; a summary standing in for it is never told', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
