@@ -4,7 +4,7 @@
  * `walnut leader switch` command. Prints one line per check; exits 1 when one fails.
  *
  *   bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N] [--kills] [--stops] [--trials] [--flag-off (also: on with no witnesses)] [--restarts] [--paths] [--console [--as-installed] [--away-seconds N]] [--takeover [kill,cut,sleep,off]] [--all] [--keep]
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
+ *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored] [--slow-copy-back]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *
@@ -34,6 +34,11 @@
  * (leader-switch/remote-takeover.ts: `takeover-kill`, `takeover-cut`, `takeover-sleep`; `--only takeover` runs the three
  * alone; with `--real` only when `--only` names them). `--git-watch <log>` (diagnostics) puts a git shim first on every
  * machine's PATH and logs each git on a machine's home there, and who wrote a home's empty tree object (leader-switch/git-watch.ts).
+ * `--slow-copy-back` (with `--remote`, for `--only measure`): the copy link back is slowed to 20 Mbit/s before the first
+ * switch of the measure, so the whole home the new leader copies back (the first batch after a switch) runs at 20 Mbit/s;
+ * its TIME line gives the batch's duration, bytes and MB/s, and the bound used (the whole home at 2.5 MB/s, by the filler size).
+ * Without it the whole home is waited for unslowed and only the final catch-up is slowed. The main scenario and the measure
+ * also print each witness's renew round trip per machine (TIME `witness renew round trip ...`; the leader status's `permit.renewRtt`).
  * `--real-known-written <file>` names the other machine's own host components' files (globs under /tmp, one a line,
  * real-world.ts knownWrittenPatterns): listed apart in written-since.txt; every other file it lists fails the run.
  * `--real-production-update <file>` gives the shape of the production's own update there (production-watch.ts
@@ -59,7 +64,7 @@ import { KILL_POINTS, TRIAL_FAILURES, rehearseCancel, rehearseCancelAfterCommit,
 const args = process.argv.slice(2)
 const root = args[0]
 if (!root || root.startsWith('--')) {
-  console.error('usage: bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N [--filler tracked|ignored]] [--kills] [--stops] [--trials] [--flag-off] [--restarts] [--paths] [--console] [--plugin-backend] [--all] [--no-back] [--port-base N] [--keep]')
+  console.error('usage: bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N [--filler tracked|ignored] [--slow-copy-back (with --remote)]] [--kills] [--stops] [--trials] [--flag-off] [--restarts] [--paths] [--console] [--plugin-backend] [--all] [--no-back] [--port-base N] [--keep]')
   process.exit(2)
 }
 const has = (f: string) => args.includes(f)
@@ -91,6 +96,7 @@ const baseAt = args.indexOf('--port-base')
 let port = baseAt >= 0 ? Number(args[baseAt + 1]) : 4800
 const ports = () => { port += 2; return { portA: port, portB: port + 1 } }
 
+if (has('--slow-copy-back') && !has('--remote')) { console.error('--slow-copy-back needs --remote'); process.exit(2) }
 if (has('--remote')) {
   const { rehearseRemote } = await import('./leader-switch/remote-rehearsal.js')
   const real = await realWorld()
@@ -101,7 +107,7 @@ if (has('--remote')) {
   const { inProcessDaemonLabel } = await import('./leader-switch/remote-world.js')
   // Every result of this run is under this setting: the header says it, and so does every measured line.
   console.log(`REMOTE  under ${inProcessDaemonLabel(ipd)}`)
-  const r = await rehearseRemote(path.join(work, 'remote'), print, { portA: port + 2, portB: port + 3, fillerGb: gb, filler, log, inProcessDaemon: ipd, ...(args.includes('--git-watch') ? { gitWatch: path.resolve(String(args[args.indexOf('--git-watch') + 1])) } : {}), ...(onlyAt >= 0 ? { only: String(args[onlyAt + 1]).split(',') } : {}), ...(real ? { world: real.make, onWorld: real.onWorld } : {}) })
+  const r = await rehearseRemote(path.join(work, 'remote'), print, { portA: port + 2, portB: port + 3, fillerGb: gb, filler, log, inProcessDaemon: ipd, ...(has('--slow-copy-back') ? { slowCopyBack: true } : {}), ...(args.includes('--git-watch') ? { gitWatch: path.resolve(String(args[args.indexOf('--git-watch') + 1])) } : {}), ...(onlyAt >= 0 ? { only: String(args[onlyAt + 1]).split(',') } : {}), ...(real ? { world: real.make, onWorld: real.onWorld } : {}) })
   for (const n of r.notes) console.log(`NOTE  ${n}`)
   for (const [k, v] of Object.entries(r.times)) console.log(`TIME  ${k}: ${v} (under ${r.inProcessDaemon})`)
   real?.after()

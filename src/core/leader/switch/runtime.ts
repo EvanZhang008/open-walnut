@@ -61,7 +61,7 @@ export interface PermitRuntime {
   decision: BootDecision
   mayAct(): boolean
   /** What Settings and the switch read: the state, the record held, the time left. */
-  status(): { state: RuntimeState; mayAct: boolean; remainingMs: number; record: ReturnType<typeof summarize>; why?: string; handover?: number }
+  status(): { state: RuntimeState; mayAct: boolean; remainingMs: number; record: ReturnType<typeof summarize>; why?: string; handover?: number; renewRtt?: ReturnType<PermitClient['renewTimings']> }
   /**
    * The witnesses' record as THIS process reads it over its own links (read only, proposes nothing):
    * the one way a command reads remote witnesses (witness-reader.ts). `standing` is the record a majority
@@ -868,6 +868,11 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }, 'cancel')
 
 
+  // The witnesses' answer times (permit/rtt-stats.ts), once a renew was answered: a measurement the rehearsals print.
+  const withRtt = <T extends object>(st: T): T & { renewRtt?: ReturnType<PermitClient['renewTimings']> } => {
+    const renewRtt = h.client.renewTimings()
+    return renewRtt.length ? { ...st, renewRtt } : st
+  }
   return {
     decision,
     beginSend,
@@ -885,7 +890,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     settleUnknownOp,
     mayAct: () => h.client.mayAct(),
     holderOnlyRefusals: () => h.client.holderOnlyRefusals(),
-    status: () => ({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),
+    status: () => withRtt({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),
     handover,
     cancel,
     readWitnesses: (waitMs) => serial(async () => {

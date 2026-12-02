@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto'
 import { HOLDER_ONLY_REFUSAL, backoffDelayMs, holderLeaseMs } from './rules.js'
 import { OpBook, type OpStatus } from './ops.js'
 import { PairEvidence, planRepair, type PairView, type RepairPlan } from './repair.js'
+import { RttWindow, type RttSummary } from './rtt-stats.js'
 
 export interface ClientOptions {
   id: string
@@ -35,6 +36,12 @@ export interface ClientOptions {
   params: PermitParams
   /** Checked on every mayAct(): false stops acting at once (InstanceLock.held). */
   guard?: () => boolean
+  /**
+   * Milliseconds for the witnesses' answer times (renewTimings), read apart from `clock`: the holder clock steps its
+   * elapsed time on every read, so a read added for a measurement would move the permission's own count. Default
+   * performance.now(); tests give their own.
+   */
+  rttClock?: () => number
 }
 
 export class PermitNotHeld extends Error {
@@ -50,6 +57,9 @@ interface Pending {
   acks: Set<string>
   refusals: Map<string, string>
 }
+
+/** Renews whose answer times are still taken (an answer later than the next few renews is not timed). */
+const RENEWS_TIMED = 8
 
 export type ProposalOutcome = 'chosen' | 'short' | 'open'
 
@@ -109,6 +119,13 @@ export class PermitClient {
   private refusedWhy = new Map<string, string>()
   /** Per witness whose last answer to a proposal refused it by the experiment-off rule (rules.ts holderOnlyAnswer): whom it takes proposals from. */
   private holderOnlyFor = new Map<string, string[]>()
+  /**
+   * Measurement only (no decision reads it): when each of the last few renews was first sent (this clock) and which
+   * witnesses answered it, the answer times per witness, and the way each witness last answered by (noteWay).
+   */
+  private renewSent = new Map<number, { at: number; answered: Set<string> }>()
+  private renewRtt = new Map<string, RttWindow>()
+  private answerWay = new Map<string, string>()
 
   constructor(private readonly opts: ClientOptions) {
     if (!opts.id) throw new Error('permit client: a machine id cannot be empty (the empty holder means nobody)')
@@ -530,6 +547,9 @@ export class PermitClient {
       else this.holderOnlyFor.delete(reply.witness)
     }
     this.ops.learn(reply.ops)
+    if (reply.re !== 'read') {
+      try { this.timeRenewAnswer(reply) } catch { /* a measurement never stops an answer being taken */ }
+    }
     if (reply.re === 'read') {
       this.reads.set(reply.witness, reply)
       this.learnFromRead()
@@ -549,6 +569,34 @@ export class PermitClient {
     if (this.chosen(p)) this.onChosen(p)
   }
 
+  /** The first answer of a witness to a renew: its time since the renew was first sent (retransmits included), kept. */
+  private timeRenewAnswer(reply: PermitReply): void {
+    const sent = this.renewSent.get(reply.re as number)
+    if (!sent || sent.answered.has(reply.witness)) return
+    sent.answered.add(reply.witness)
+    const w = this.renewRtt.get(reply.witness) ?? new RttWindow()
+    w.add((this.opts.rttClock ?? performance.now.bind(performance))() - sent.at)
+    this.renewRtt.set(reply.witness, w)
+  }
+
+  /** The way `witness` last answered by (the transport says it just before it hands the answer on): shown with its timing. */
+  noteWay(witness: string, way: string): void {
+    this.answerWay.set(witness, way)
+  }
+
+  /**
+   * How long each witness took to answer this process's renews, send to answer (a measurement: nothing decides by it).
+   * Empty until a renew was answered.
+   */
+  renewTimings(): Array<{ witness: string; way?: string } & RttSummary> {
+    const out: Array<{ witness: string; way?: string } & RttSummary> = []
+    for (const [witness, w] of [...this.renewRtt].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const s = w.summary()
+      if (s) out.push({ witness, ...(this.answerWay.has(witness) ? { way: this.answerWay.get(witness)! } : {}), ...s })
+    }
+    return out
+  }
+
   private propose(fields: Omit<PermitRecord, 'number' | 'by' | 'nonce' | 'validMs' | 'list' | 'joint' | 'cfg' | 'epoch'>, joint: string[] | null = this.joint): PermitRecord {
     if (this.stopped) throw new Error(`permit client stopped: ${this.stopped}`)
     if (this.releasing && fields.kind !== 'release') throw new Error(RELEASED)
@@ -566,6 +614,12 @@ export class PermitClient {
     }
     this.top = record.number
     this.pending = { record, sentAt: this.opts.clock.now(), acks: new Set(), refusals: new Map() }
+    if (record.kind === 'renew') {
+      try {
+        this.renewSent.set(record.number, { at: (this.opts.rttClock ?? performance.now.bind(performance))(), answered: new Set() })
+        if (this.renewSent.size > RENEWS_TIMED) this.renewSent.delete(this.renewSent.keys().next().value!)
+      } catch { /* a measurement never stops a proposal */ }
+    }
     for (const w of this.targets(record)) this.opts.transport.send(w, { type: 'propose', record })
     return record
   }

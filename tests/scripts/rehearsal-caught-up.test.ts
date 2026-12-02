@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Checks, caughtUpBeforeSwitch, catchUpBoundMs, switchOnCaughtUp, untilCaughtUp, type CaughtUp } from '../../scripts/leader-switch/rehearsal.js'
+import { Checks, caughtUpBeforeSwitch, catchUpBoundMs, catchUpBoundSlowCopyBackMs, switchOnCaughtUp, untilCaughtUp, untilFirstBatchLanded, type CaughtUp } from '../../scripts/leader-switch/rehearsal.js'
 import type { Machine } from '../../scripts/leader-switch/world.js'
 import { snapshotTo } from '../../src/core/standby/index.js'
 
@@ -156,5 +156,38 @@ describe('the rehearsal waits until the standby caught up before a switch', () =
     expect(catchUpBoundMs()).toBe(180_000)
     expect(catchUpBoundMs(1)).toBe(1_800_000)
     expect(catchUpBoundMs(20)).toBe(3_600_000)
+  })
+})
+
+describe('--slow-copy-back: the whole home back at 20 Mbit/s', () => {
+  it('the bound follows the filler size: the whole home on the wire (1.65 x the filler) at 2.5 MB/s, a quarter more', () => {
+    expect(catchUpBoundSlowCopyBackMs()).toBe(600_000)
+    // 20 GB tracked: 33 GB at 2.5 MB/s is 13 200 s (3.7 h); the bound is 16 500 s, above the 3.1 to 3.7 h measured.
+    expect(catchUpBoundSlowCopyBackMs(20)).toBe(16_500_000)
+    expect(catchUpBoundSlowCopyBackMs(20)).toBeGreaterThan(3.7 * 3_600_000)
+    expect(catchUpBoundSlowCopyBackMs(2)).toBe(1_800_000)
+    expect(catchUpBoundSlowCopyBackMs(1)).toBeGreaterThanOrEqual(catchUpBoundMs(1))
+  })
+
+  it('the first batch after the switch is waited for whatever its duration (untilCaughtUp wants one within the budget)', async () => {
+    const { m, standby, log } = await world()
+    const since = Date.now() - 60_000
+    // Five hours long: no fit for the switch's budget, but the first batch back, and it landed (the copy holds batch 1).
+    log(1, Date.now() - 1_000, 18_000_000)
+    expect((await untilCaughtUp(m, standby, { since: Date.now() - 20_000_000, boundMs: 0 })).ok).toBe(false)
+    const r = await untilFirstBatchLanded(m, standby, { since: Date.now() - 20_000_000, boundMs: 0 })
+    expect(r).toMatchObject({ ok: true, batch: 1, batchMs: 18_000_000, sentBytes: 2 * 1_048_576 })
+    expect(since).toBeLessThan(Date.now())
+  })
+
+  it('a batch begun before the switch is not the first batch back; one not landed yet ends in the bound with what it saw', async () => {
+    const { m, standby, log } = await world()
+    const since = Date.now() - 10_000
+    log(1, since + 1_000, 60_000)
+    expect((await untilFirstBatchLanded(m, standby, { since, boundMs: 0 })).ok).toBe(false)
+    log(2, Date.now(), 2_000)
+    const r = await untilFirstBatchLanded(m, standby, { since, boundMs: 0 })
+    expect(r.ok).toBe(false)
+    expect(r.ok ? '' : r.why).toMatch(/had not landed .* \(the copy holds batch 1, landed .*; its first batch 2 took 2\.0 s\)/)
   })
 })

@@ -65,6 +65,19 @@ export function catchUpBoundMs(gb = 0): number {
   return gb > 0 ? Math.max(1_800_000, gb * 180_000) : 180_000
 }
 
+/** The copy link slowed to 20 Mbit/s (bytes a second), as every rehearsal slows it (`slow {bytesPerSec}`). */
+export const SLOW_COPY_BYTES_PER_SEC = 2_500_000
+
+/**
+ * How long the whole home may take to come back at 20 Mbit/s after a switch (`--slow-copy-back`): a tracked home of
+ * `gb` GB is 1.65 times that on the wire with its git objects (28 to 33 GB for 20 GB, measured), at 2.5 MB/s, with a
+ * quarter on top for load; a home with no filler, 10 minutes. Follows the filler size; never below the unslowed bound.
+ */
+export function catchUpBoundSlowCopyBackMs(gb = 0): number {
+  if (gb <= 0) return Math.max(catchUpBoundMs(0), 600_000)
+  return Math.max(catchUpBoundMs(gb), Math.ceil(gb * 1.65e9 / SLOW_COPY_BYTES_PER_SEC * 1.25) * 1000)
+}
+
 /** The standby was not caught up when a switch was to start: the switch was not tried, so this is no failed switch. */
 export class StandbyNotCaughtUp extends Error {}
 
@@ -165,6 +178,29 @@ export async function untilCaughtUp(leader: Machine, standbyDir: string, o: { si
         ? `a batch under way there since ${under.since} (${under.chunks} chunk(s), ${(under.bytes / 1_048_576).toFixed(1)} MB, the last ${secs(Date.now() - Date.parse(under.lastAt))} ago)`
         : 'nothing under way there'
       return { ok: false, waitedMs: Date.now() - t0, why: `standby not caught up: within ${secs(o.boundMs)} no batch of ${leader.id} begun after ${new Date(since).toISOString()} took at most ${secs(budgetMs)} (the budget the switch's catch-up asks of one) and landed at ${standbyDir}; its batches since: ${lastOnes}; the copy holds ${st?.batch != null ? `batch ${st.batch}, landed ${st.committedAt}` : 'no batch'}; ${there}` }
+    }
+    await sleep(2_000)
+  }
+}
+
+export type FirstBatch =
+  | { ok: true; batch: number; batchMs: number; sentBytes: number; waitedMs: number }
+  | { ok: false; why: string; waitedMs: number }
+
+/**
+ * Wait, at most `boundMs`, until the first batch `leader`'s runner committed after `since` has landed at `standbyDir`,
+ * whatever its size or duration (untilCaughtUp wants a batch that fits the switch's budget, which the first batch
+ * after a switch, the whole home, never does over a slow link). Gives that batch's duration and bytes (the leader's log).
+ */
+export async function untilFirstBatchLanded(leader: Machine, standbyDir: string, o: { since: number; boundMs: number }): Promise<FirstBatch> {
+  const t0 = Date.now()
+  const logDir = logDirOf(leader)
+  for (;;) {
+    const st = await ioAt(standbyDir).op('standbyStatus', standbyDir).catch(() => null)
+    const first = (await ioAt(logDir).op('committedBatches', logDir)).filter((b) => b.start >= o.since)[0]
+    if (first && st?.batch != null && st.batch >= first.batch) return { ok: true, batch: first.batch, batchMs: first.ms, sentBytes: first.sentBytes, waitedMs: Date.now() - t0 }
+    if (Date.now() - t0 >= o.boundMs) {
+      return { ok: false, waitedMs: Date.now() - t0, why: `the first batch of ${leader.id} begun after ${new Date(o.since).toISOString()} had not landed at ${standbyDir} within ${secs(o.boundMs)} (the copy holds ${st?.batch != null ? `batch ${st.batch}, landed ${st.committedAt}` : 'no batch'}; ${first ? `its first batch ${first.batch} took ${secs(first.ms)}` : 'no batch of its committed yet'})` }
     }
     await sleep(2_000)
   }

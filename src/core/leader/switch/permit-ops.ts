@@ -56,6 +56,7 @@ export function openPermitClient(id: string, places: WitnessPlace[], params: Per
     // without its field, and this machine's identity is read only when a witness names a machine.
     remote: hostLinkCall({ daemonLink }), direct: directWitnessCall({ walnutId: thisWalnutId }), here: lazyMachine(),
     ...transportOpts,
+    onAnswer: (witness, way) => { client?.noteWay(witness, way); transportOpts.onAnswer?.(witness, way) },
     onDrop: (why, d) => {
       // Only the witness's own "nothing here" (it looked at its directory) is absent; any other 404 is not reached. Over
       // the relay it is not reached either: no key proves an absence, and the companion (or a host parking under that

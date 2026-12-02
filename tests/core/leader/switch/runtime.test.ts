@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setUpLocalWitnesses, forgetLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { lagWindowMsOf, startPermitRuntime, type PermitRuntime, type WitnessHealth } from '../../../../src/core/leader/switch/runtime.js'
-import { leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/leader/switch/boot.js'
+import { currentLeaderPermit, leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/leader/switch/boot.js'
 import { assertOutwardDoor, leaderPermitActive, outwardDoorsOpen, setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/core/leader/switch/permit-ops.js'
 import { readMayAct, readOpOutcomes, readUnresolvedOps, writeMarker, writePromoted } from '../../../../src/core/leader/switch/records.js'
@@ -65,6 +65,19 @@ describe('boot decisions', () => {
     expect(() => assertOutwardDoor('mail-send', 'op-1')).not.toThrow()
     const lines = readMayAct(home('machine-a'))
     expect(lines.some((l) => l.event === 'door' && l.opId === 'op-1' && l.mayAct)).toBe(true)
+  })
+
+  it('its status carries each witness\'s renew answer times once a renew was answered, and no field before', async () => {
+    const r = await start('machine-a')
+    expect(r.status().renewRtt).toBeUndefined()
+    await until('a renew to be answered by every witness', () => (r.status().renewRtt?.length ?? 0) === 3, 15_000)
+    const rtt = r.status().renewRtt!
+    expect(rtt.map((x) => x.witness)).toEqual(['w1', 'w2', 'w3'])
+    for (const x of rtt) {
+      expect(x.count).toBeGreaterThan(0)
+      expect(x.max).toBeGreaterThanOrEqual(x.p95)
+      expect(x.p95).toBeGreaterThanOrEqual(x.median)
+    }
   })
 
   it('a planned restart gives the permission back: the next process of the machine leads at once', async () => {
@@ -461,6 +474,8 @@ describe('leaderPermitAtBoot', () => {
   it('with the experiment off returns null and registers nothing', async () => {
     const r = await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env: {} })
     expect(r).toBeNull()
+    // The leader status route answers `permit: currentLeaderPermit()?.runtime.status() ?? null`: with no runtime, no field at all.
+    expect(currentLeaderPermit()).toBeNull()
     expect(leaderPermitActive()).toBe(false)
     expect(outwardDoorsOpen()).toBe(true)
   })

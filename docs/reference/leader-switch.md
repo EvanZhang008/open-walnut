@@ -2271,6 +2271,18 @@ waits for the standby again and tries once more, and a second refusal after it w
 (`switchOnCaughtUp`). `standby-behind` waits the same
 way before it writes its 1.2 GB (its earlier 180 s wait for one batch failed on a 20 GB tracked home, whose second
 batch carries the git objects of the whole filler).
+`--slow-copy-back` (with `--remote --only measure`) slows the link the copy goes back by to 20 Mbit/s before the
+first switch of `measure`, so the whole home the new leader copies back, the first batch after a switch, runs at
+20 Mbit/s too (without it that batch is waited for unslowed and only the final catch-up is slowed). The first batch
+is waited for apart from the switch's own budget (`untilFirstBatchLanded`), within `catchUpBoundSlowCopyBackMs`: the
+whole home on the wire (1.65 times the filler, 28 to 33 GB for 20 GB tracked) at 2.5 MB/s with a quarter on top,
+16 500 s (4.6 h) for `--gb 20`, 10 minutes with no filler. Its TIME line gives the batch's duration, bytes, MB/s
+and the bound. A run of `--gb 20 --slow-copy-back` takes about 4 hours.
+The main scenario and `measure` end with TIME lines `witness renew round trip ...`: per machine and witness, the last,
+median, 95th percentile and maximum of the time from the permit client's renew to that witness's first answer, over
+the last 64 renews, and the way the answer came by (here, direct = the door, link, relay). They come from the leader
+status (`GET /api/leader/status`, `permit.renewRtt`, in memory in the permit client: nothing is logged per renew, no
+decision of the client reads it, and the field is absent until a renew was answered and when the permit does not run).
 `--gb N` puts the large filler under `artifacts/` (`--filler tracked`, the default: the leader's own git writes
 about as much again into `.git`, the pressure case) or under `voice-archive/` (`--filler ignored`: leader data git
 never takes, as a real home's recordings).

@@ -19,7 +19,7 @@ import type { MayActLine } from '../../src/core/leader/switch/records.js'
 import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow.js'
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, catchUpBoundSlowCopyBackMs, SLOW_COPY_BYTES_PER_SEC, untilFirstBatchLanded, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -221,7 +221,7 @@ function builtDaemon(): { ok: boolean; why: string } {
 /** Which world a run builds: rehearsal (a)'s (makeRemoteWorld) unless another is given (real-world.ts, rehearsal (b)). */
 export type MakeWorld = (root: string, opts: WorldOptions) => Promise<RemoteWorld>
 
-export async function rehearseRemote(root: string, print: (c: Check) => void, opts: { portA: number; portB: number; fillerGb?: number; filler?: FillerPlace; log?: (s: string) => void; only?: string[]; inProcessDaemon?: InProcessDaemonSetting; world?: MakeWorld; onWorld?: (w: RemoteWorld) => void; gitWatch?: string }): Promise<RemoteResult> {
+export async function rehearseRemote(root: string, print: (c: Check) => void, opts: { portA: number; portB: number; fillerGb?: number; filler?: FillerPlace; log?: (s: string) => void; only?: string[]; slowCopyBack?: boolean; inProcessDaemon?: InProcessDaemonSetting; world?: MakeWorld; onWorld?: (w: RemoteWorld) => void; gitWatch?: string }): Promise<RemoteResult> {
   const log = opts.log ?? (() => {})
   const c = new Checks(print)
   const times: Record<string, string> = {}
@@ -288,12 +288,13 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     if (!booted) return { checks: c, times, inProcessDaemon, notes }
     const { walnutId, s } = booted
     const catchUpMs = catchUpBoundMs(fillerGb)
-    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null, inProcess: setting !== 'off' }
+    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null, inProcess: setting !== 'off', ...(opts.slowCopyBack ? { slowCopyBack: { boundMs: catchUpBoundSlowCopyBackMs(fillerGb) } } : {}) }
     // The command run on B while B is no host of A yet (no host service of this Walnut there): refused, naming A.
     if (want('forwarded')) await forwardNoLink(ctx)
     if (want('main')) {
       await mainScenario(c, w, roles, s, times, log, setting, catchUpMs)
       await everyWitnessHoldsLeader(ctx, 'main', walnutId)
+      await renewTimeLines(ctx, 'after main')
     }
     for (const [name, run] of SCENARIOS) {
       if (!want(name)) continue
@@ -305,6 +306,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
         else c.add(`${name}: ran to its end`, false, err instanceof Error ? err.stack ?? err.message : String(err))
       })
       await everyWitnessHoldsLeader(ctx, name, walnutId)
+      if (name === 'measure') await renewTimeLines(ctx, 'after measure')
     }
   } catch (err) {
     c.add('the rehearsal ran to its end', false, err instanceof Error ? err.stack ?? err.message : String(err))
@@ -548,6 +550,8 @@ interface Ctx {
   seen: Extract<CaughtUp, { ok: true }> | null
   /** Whether each machine's servers run its session daemon in their own process (experiment in_process_daemon). */
   inProcess: boolean
+  /** `--slow-copy-back`: the copy link back is slowed before the switch that starts it; the bound for the whole home to land. */
+  slowCopyBack?: { boundMs: number }
 }
 
 /** The kill points in the target job (on the new leader's machine): resumed there by hand; the rest in the source job, resumed with --resume. */
@@ -1181,51 +1185,100 @@ export async function everyWitnessHoldsLeader(x: { c: Checks; w: RemoteWorld; ro
  */
 async function measure(x: Ctx): Promise<void> {
   const { c, w, roles, times } = x
-  for (const slow of [false, true]) {
-    const from = roles.leader
-    const to = roles.other
-    const how = slow ? 'at 20 Mbit/s' : 'unslowed'
-    const copy = from === w.a ? w.links.copy : w.links.bToA
-    const label = `${from.id} -> ${to.id}, copy link ${how}`
-    const t0 = Date.now()
-    let sw: Awaited<ReturnType<typeof switchWhenCaughtUp>>
-    try {
-      await writeAndBatch(x, slow ? 'measure-slow' : 'measure')
-      if (slow) {
-        copy.setMode('slow', { delayMs: 0, bytesPerSec: 2_500_000 })
-        const cu = await untilCaughtUp(from, to.standbyDir, { boundMs: x.catchUpMs })
-        if (!cu.ok) throw new StandbyNotCaughtUp(`with the copy link at 20 Mbit/s: ${cu.why}`)
-        x.seen = cu
+  /** `--slow-copy-back`: when the first leg began (the first batch back is the first batch of the new leader after it). */
+  let firstLegAt = 0
+  /** `--slow-copy-back`: the link the copy goes back by, slowed before the first switch and let go at the end. */
+  let reverse: typeof w.links.copy | null = null
+  try {
+    for (const slow of [false, true]) {
+      const from = roles.leader
+      const to = roles.other
+      const how = slow ? 'at 20 Mbit/s' : 'unslowed'
+      const copy = from === w.a ? w.links.copy : w.links.bToA
+      if (x.slowCopyBack && !slow) {
+        // The switch of this leg starts the copy back: its first batch there is the whole home, over the slowed link.
+        reverse = from === w.a ? w.links.bToA : w.links.copy
+        reverse.setMode('slow', { delayMs: 0, bytesPerSec: SLOW_COPY_BYTES_PER_SEC })
+        firstLegAt = Date.now()
       }
-      times[`standby caught up before ${label}`] = `after ${((Date.now() - t0) / 1000).toFixed(1)} s (bound ${(x.catchUpMs / 1000).toFixed(0)} s)`
-      sw = await switchWhenCaughtUp(x, `measure ${how}`, x.seen!)
-    } catch (err) {
-      if (!(err instanceof StandbyNotCaughtUp)) throw err
-      sw = { kind: 'not-caught-up', why: err.message, refused: 0 }
-    } finally {
-      copy.setMode('pass')
+      const label = `${from.id} -> ${to.id}, copy link ${how}`
+      const t0 = Date.now()
+      let sw: Awaited<ReturnType<typeof switchWhenCaughtUp>>
+      try {
+        if (slow && x.slowCopyBack) await firstBatchBack(x, from, to, firstLegAt)
+        await writeAndBatch(x, slow ? 'measure-slow' : 'measure')
+        if (slow) {
+          copy.setMode('slow', { delayMs: 0, bytesPerSec: SLOW_COPY_BYTES_PER_SEC })
+          const cu = await untilCaughtUp(from, to.standbyDir, { boundMs: x.catchUpMs })
+          if (!cu.ok) throw new StandbyNotCaughtUp(`with the copy link at 20 Mbit/s: ${cu.why}`)
+          x.seen = cu
+        }
+        times[`standby caught up before ${label}`] = `after ${((Date.now() - t0) / 1000).toFixed(1)} s (bound ${(x.catchUpMs / 1000).toFixed(0)} s)`
+        // The leader's own permit client has renewed all through the wait: its answer times, before the switch ends its process.
+        await renewTimeLines(x, `before the switch ${label}`)
+        sw = await switchWhenCaughtUp(x, `measure ${how}`, x.seen!)
+      } catch (err) {
+        if (!(err instanceof StandbyNotCaughtUp)) throw err
+        sw = { kind: 'not-caught-up', why: err.message, refused: 0 }
+      } finally {
+        copy.setMode('pass')
+      }
+      if (sw.kind === 'not-caught-up') {
+        times[`standby caught up before ${label}`] = `not within ${(x.catchUpMs / 1000).toFixed(0)} s`
+        c.add(`measure ${label}: the standby caught up before the switch (no switch was tried, or refused and never caught up again)`, false, sw.why)
+        continue
+      }
+      if (sw.kind === 'refused-after-caught-up') {
+        c.add(`measure: switch ${label} completes (its preflight takes the standby the rehearsal saw caught up)`, false, sw.why)
+        continue
+      }
+      const { r, refused } = sw
+      const done = `${from.id} -> ${r.state?.to ?? to.id}, copy link ${how}`
+      c.add(`measure: switch ${done} completes`, r.state?.step === 'done' && r.target?.step === 'done', `source ${r.state?.step}; target ${r.target?.step}; ${refused} refusal(s) before (not caught up); ${(r.state?.rollbackWhy ?? '').slice(0, 300)}`)
+      times[`downtime ${done}`] = `${((r.target?.downtimeMs ?? NaN) / 1000).toFixed(1)} s`
+      times[`catch-up before ${done}`] = (await catchUps(from, t0)).join(' | ') || 'none logged'
+      await checkNoOwnWritesInStop(c, `measure ${done}`, from, r.state?.id)
+      const N = roles.leader
+      const t1 = Date.now()
+      const followed = await waitFor('every host connected', async () => hostsConnected(w, N, [w.h.id, roles.other.id]), 180_000, 500).then(() => true).catch(() => false)
+      const since = r.target?.readyAt ? Date.now() - Date.parse(r.target.readyAt) : NaN
+      times[`every host connected to the new leader after done (${done})`] = followed ? `${(since / 1000).toFixed(1)} s` : `not within ${((Date.now() - t1) / 1000).toFixed(0)} s`
+      await checkIgnoresKept(c, `measure ${done}`, N)
     }
-    if (sw.kind === 'not-caught-up') {
-      times[`standby caught up before ${label}`] = `not within ${(x.catchUpMs / 1000).toFixed(0)} s`
-      c.add(`measure ${label}: the standby caught up before the switch (no switch was tried, or refused and never caught up again)`, false, sw.why)
-      continue
+  } finally {
+    reverse?.setMode('pass')
+  }
+}
+
+/**
+ * `--slow-copy-back`: the first batch the new leader `from` sent back to `to` after the switch (the whole home), over the
+ * copy link at 20 Mbit/s: how long it took (its own run, and the wait since the switch began), its bytes and the rate.
+ * A batch that does not land within the bound is the standby not catching up (no switch back is tried).
+ */
+async function firstBatchBack(x: Ctx, from: Machine, to: Machine, since: number): Promise<void> {
+  const bound = x.slowCopyBack!.boundMs
+  const fb = await untilFirstBatchLanded(from, to.standbyDir, { since, boundMs: bound })
+  const key = `whole home copied back ${from.id} -> ${to.id} at 20 Mbit/s (first batch after the switch)`
+  if (!fb.ok) {
+    x.times[key] = `not landed within ${(bound / 1000).toFixed(0)} s (bound)`
+    throw new StandbyNotCaughtUp(`the whole home back at 20 Mbit/s: ${fb.why}`)
+  }
+  const mb = fb.sentBytes / 1_000_000
+  x.times[key] = `${(fb.batchMs / 1000).toFixed(1)} s for the batch (${(fb.batchMs / 3_600_000).toFixed(2)} h), ${mb.toFixed(0)} MB sent, ${(mb / (fb.batchMs / 1000)).toFixed(2)} MB/s (the link allows ${(SLOW_COPY_BYTES_PER_SEC / 1e6).toFixed(1)} MB/s); landed ${((Date.now() - since) / 1000).toFixed(0)} s after the switch began; bound ${(bound / 1000).toFixed(0)} s (${(bound / 3_600_000).toFixed(2)} h)`
+}
+
+/**
+ * How long each witness took to answer the renews of the machines' permit clients (permit/rtt-stats.ts, in the leader
+ * status): per machine that renewed, per witness, and the way the answer came by (here, host-link, direct = the door,
+ * link, relay). Read where each machine's server runs: a machine with no permit runtime or no answered renew prints nothing.
+ */
+async function renewTimeLines(x: { w: RemoteWorld; times: Record<string, string> }, when: string): Promise<void> {
+  for (const m of [x.w.a, x.w.b]) {
+    const j = (await x.w.api(m, 'GET', '/api/leader/status').catch(() => null))?.json as { machine?: string | null; permit?: { renewRtt?: Array<{ witness: string; way?: string; last: number; count: number; median: number; p95: number; max: number }> } } | null
+    if (j?.machine && j.machine !== m.id) continue
+    for (const r of j?.permit?.renewRtt ?? []) {
+      x.times[`witness renew round trip ${when}: ${m.id} -> ${r.witness} (${r.way ?? 'local dir'})`] = `last ${r.last} ms, median ${r.median} ms, p95 ${r.p95} ms, max ${r.max} ms over the last ${Math.min(r.count, 64)} of ${r.count} renews`
     }
-    if (sw.kind === 'refused-after-caught-up') {
-      c.add(`measure: switch ${label} completes (its preflight takes the standby the rehearsal saw caught up)`, false, sw.why)
-      continue
-    }
-    const { r, refused } = sw
-    const done = `${from.id} -> ${r.state?.to ?? to.id}, copy link ${how}`
-    c.add(`measure: switch ${done} completes`, r.state?.step === 'done' && r.target?.step === 'done', `source ${r.state?.step}; target ${r.target?.step}; ${refused} refusal(s) before (not caught up); ${(r.state?.rollbackWhy ?? '').slice(0, 300)}`)
-    times[`downtime ${done}`] = `${((r.target?.downtimeMs ?? NaN) / 1000).toFixed(1)} s`
-    times[`catch-up before ${done}`] = (await catchUps(from, t0)).join(' | ') || 'none logged'
-    await checkNoOwnWritesInStop(c, `measure ${done}`, from, r.state?.id)
-    const N = roles.leader
-    const t1 = Date.now()
-    const followed = await waitFor('every host connected', async () => hostsConnected(w, N, [w.h.id, roles.other.id]), 180_000, 500).then(() => true).catch(() => false)
-    const since = r.target?.readyAt ? Date.now() - Date.parse(r.target.readyAt) : NaN
-    times[`every host connected to the new leader after done (${done})`] = followed ? `${(since / 1000).toFixed(1)} s` : `not within ${((Date.now() - t1) / 1000).toFixed(0)} s`
-    await checkIgnoresKept(c, `measure ${done}`, N)
   }
 }
 
