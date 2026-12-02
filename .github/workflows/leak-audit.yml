@@ -12,15 +12,34 @@ name: Leak audit
 # tells nobody which of their words is on the list. A hit fails the run, which mails the
 # owner. It never blocks a release.
 
+# A run the workflow token dispatched (CI on main, the flake hunt, the release check and the
+# release archives) ends with no `workflow_run` event, as GitHub starts no workflow for that
+# token's events but a dispatch: scripts/ci-start.mjs dispatches this for each such finished
+# run with its id and attempt (`auditsDue`), and the run name carries them, so it dispatches one
+# scan per run attempt. A release run's audit also scans the release assets, as its
+# workflow_run event did (input assets).
+run-name: ${{ inputs.run_id && format('Leak audit of run {0} attempt {1}', inputs.run_id, inputs.run_attempt) || github.workflow }}
+
 on:
   workflow_run:
-    workflows: [CI, CI start, CI runner retry, Leak gate, Release, Components, Mac app, Release archives, Binary matrix, Speech runtime, Host network connector, Flake hunt, Push gate, Push gate sweep, Update star history, Fresh Mac join, Windows join, Windows app, macOS WebKit trial, Nightly extra tests]
+    workflows: [CI, CI start, Leak gate, Release, Components, Mac app, Release archives, Binary matrix, Speech runtime, Host network connector, Flake hunt, Push gate, Push gate sweep, Update star history, Fresh Mac join, Windows join, Windows app, macOS WebKit trial, Nightly extra tests]
     types: [completed]
   release:
     types: [published, prereleased]
   schedule:
     - cron: '23 7 * * *'
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Scan this run's logs and artifacts only (scripts/ci-start.mjs sets it for a run of main); empty runs the daily scans
+        required: false
+      run_attempt:
+        description: The attempt of that run, whose logs are scanned
+        required: false
+      assets:
+        description: Also scan the assets of releases that changed in the last day (a release run's audit)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,7 +48,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: leak-audit-${{ github.event_name }}-${{ github.event.workflow_run.id || github.ref }}
+  group: leak-audit-${{ github.event_name }}-${{ github.event.workflow_run.id || inputs.run_id || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -38,8 +57,8 @@ env:
 
 jobs:
   run-logs:
-    name: The logs and artifacts of run ${{ github.event.workflow_run.id }}
-    if: github.event_name == 'workflow_run' && github.repository == 'EvanZhang008/open-walnut'
+    name: The logs and artifacts of run ${{ github.event.workflow_run.id || inputs.run_id }}
+    if: (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.run_id != '')) && github.repository == 'EvanZhang008/open-walnut'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,20 +74,28 @@ jobs:
       - name: Download the run's logs and its artifacts under 1 GB
         id: fetch
         env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/run"; mkdir -p "$d/artifacts"
           . scripts/lib/gh-retry.sh
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run id '$RUN_ID' is not a number"; exit 1; }
+          [[ -z "${RUN_ATTEMPT:-}" || "${RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]] || { echo "::error::run attempt '$RUN_ATTEMPT' is not a number"; exit 1; }
+          # A dispatched audit reads its attempt's own logs: a later attempt of the run may be
+          # going while this one is scanned (ci-start.mjs dispatches this, then may run a leg of
+          # the run again). A workflow_run event reads the run as it ended, as before.
+          at=""; q="filter=all&per_page=1"
+          if [ -n "${RUN_ATTEMPT:-}" ]; then at="/attempts/$RUN_ATTEMPT"; q="per_page=1"; fi
           # A run that started no job (a fork's pull request nobody approved) has no logs:
           # GitHub answers 404 for them, so there is nothing of it to scan.
-          jobs=$(gh_retry gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=1" --jq .total_count)
+          jobs=$(gh_retry gh api "repos/$REPO/actions/runs/$RUN_ID$at/jobs?$q" --jq .total_count)
           if [ "$jobs" = 0 ]; then
             echo "::notice::run $RUN_ID started no job, so it has no logs or artifacts to scan"
             echo "ran=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -H "Authorization: Bearer $GH_TOKEN" -o "$d/logs.zip" "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/logs"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -H "Authorization: Bearer $GH_TOKEN" -o "$d/logs.zip" "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID$at/logs"
           gh_retry gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
             --jq '.artifacts[] | select(.expired | not) | select(.size_in_bytes < 1073741824) | "\(.id) \(.name)"' |
           while read -r id name; do
@@ -86,7 +113,7 @@ jobs:
     name: The assets of releases that changed in the last day
     if: >-
       github.repository == 'EvanZhang008/open-walnut' && (
-        github.event_name == 'release' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_id == '' || inputs.assets)) ||
         (github.event_name == 'workflow_run' && contains(fromJSON('["Release", "Release archives", "Mac app", "Components", "Speech runtime", "Host network connector"]'), github.event.workflow_run.name)))
     # Linux: the scan unpacks the Mac app's .dmg with 7-Zip (the same files as a mount, byte
     # for byte), so the audit never waits on a macOS runner (2026-11-16: it failed three times
@@ -133,7 +160,7 @@ jobs:
 
   daily:
     name: npm packages, the site, the source tree, issue and PR text
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == 'EvanZhang008/open-walnut'
+    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_id == '')) && github.repository == 'EvanZhang008/open-walnut'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

@@ -148,8 +148,8 @@ describe('ci.yml: no run of main is ever cancelled or replaced', () => {
     expect(raw).not.toMatch(/event_name\s*==\s*'push'/)
   })
 
-  it('is still read by the workflows that follow a run of main', () => {
-    for (const file of ['release.yml', 'ci-runner-retry.yml', 'flake-hunt.yml', 'ci-start.yml']) {
+  it('is still read by the workflows that follow a pull request\'s run (a run of main reaches them another way: ci-followers.test.ts)', () => {
+    for (const file of ['release.yml', 'flake-hunt.yml']) {
       const w = workflow(file)
       expect(w.on.workflow_run, file).toMatchObject({ workflows: ['CI'], types: ['completed'], branches: ['main'] })
       const raw = fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')
@@ -162,8 +162,8 @@ describe('ci.yml: no run of main is ever cancelled or replaced', () => {
 describe('ci-start.yml', () => {
   const start = workflow('ci-start.yml')
 
-  it('asks on every push to main, when a run of main ends, on a schedule and by hand', () => {
-    expect(Object.keys(start.on).sort()).toEqual(['push', 'schedule', 'workflow_dispatch', 'workflow_run'])
+  it('asks on every push to main, on a schedule and by hand; not when a run of main ends, an event GitHub never sends for a dispatched run', () => {
+    expect(Object.keys(start.on).sort()).toEqual(['push', 'schedule', 'workflow_dispatch'])
     expect(start.on.push).toEqual({ branches: ['main'] })
     expect((start.on.schedule as Array<{ cron: string }>).length).toBeGreaterThan(0)
   })
@@ -176,21 +176,15 @@ describe('ci-start.yml', () => {
     expect(start.permissions).toEqual({ contents: 'read', actions: 'write' })
   })
 
-  it('lets ci-runner-retry start its rerun of a failed run first, so two runs of main never go at once', () => {
-    const steps = start.jobs.start!.steps! as Array<{ run?: string; if?: string }>
-    const wait = steps.findIndex((x) => x.if?.includes("workflow_run.conclusion == 'failure'"))
-    expect(wait).toBeGreaterThan(-1)
-    expect(steps[wait]!.run).toMatch(/^sleep \d+$/)
-    expect(wait).toBeLessThan(steps.findIndex((x) => x.run === 'bun scripts/ci-start.mjs'))
-  })
-
   it('runs scripts/ci-start.mjs with the files it imports checked out', () => {
     const steps = start.jobs.start!.steps!
     expect(steps.some((s) => s.run === 'bun scripts/ci-start.mjs')).toBe(true)
     const sparse = steps.find((s) => s.uses?.startsWith('actions/checkout'))!.with!['sparse-checkout']!
     const src = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
-    for (const m of src.matchAll(/from '\.\/(lib\/[\w.-]+\.mjs)'/g)) expect(sparse).toContain(`scripts/${m[1]}`)
+    for (const m of src.matchAll(/from '\.\/((?:lib\/)?[\w.-]+\.mjs)'/g)) expect(sparse).toContain(`scripts/${m[1]}`)
     expect(sparse).toContain('scripts/ci-start.mjs')
+    // The runner retry reads the legs CI OK needs from ci.yml itself.
+    expect(sparse).toContain('.github/workflows/ci.yml')
     expect(start.jobs.start!['timeout-minutes']).toBeLessThanOrEqual(10)
   })
 })
@@ -207,6 +201,14 @@ describe('scripts/ci-start.mjs against a fake gh', () => {
     byId?: Record<string, Run>
     /** the run a dispatch makes, listed on the head once dispatched (null: never listed) */
     dispatched?: Run | null
+    /** what `actions/workflows/<file>/runs?per_page=` answers, per workflow file */
+    lists?: Record<string, unknown[]>
+    /** a run's jobs, by run id */
+    jobs?: Record<string, unknown[]>
+    /** what `actions/runs/<id>` answers once a leg of it was asked to run again */
+    rerun?: Run
+    /** a POST whose endpoint holds this is refused (HTTP 422) */
+    refuse?: string
   }
   /** A fake `gh` answering from `state.json` in `dir`, refusing every branch or status list. */
   function fakeGh(dir: string) {
@@ -222,7 +224,9 @@ const out = (o) => process.stdout.write(JSON.stringify(o))
 const ep = args.find((a) => a.startsWith('repos/'))
 let m
 if (args.includes('POST')) {
-  if (state.dispatched) { (state.bySha[state.head] ??= []).push(state.dispatched); fs.writeFileSync(file, JSON.stringify(state)) }
+  if (state.refuse && ep.includes(state.refuse)) { process.stderr.write('gh: Unprocessable Entity (HTTP 422)'); process.exit(1) }
+  if (/workflows\\/ci\\.yml\\/dispatches$/.test(ep) && state.dispatched) { (state.bySha[state.head] ??= []).push(state.dispatched); fs.writeFileSync(file, JSON.stringify(state)) }
+  if (/\\/rerun(-failed-jobs)?$/.test(ep) && state.rerun) { state.byId = { ...(state.byId ?? {}), [state.rerun.id]: state.rerun }; fs.writeFileSync(file, JSON.stringify(state)) }
   process.exit(0)
 }
 // The branch and status lists come from the stale index: the script must never need them.
@@ -230,6 +234,8 @@ if (/[?&](branch|status|event)=/.test(ep)) { process.stderr.write('a list from t
 if (/commits\\/main$/.test(ep)) out({ sha: state.head })
 else if (/commits\\?sha=main/.test(ep)) out(state.chain.map((sha, i) => ({ sha, parents: state.chain[i + 1] ? [{ sha: state.chain[i + 1] }] : [] })))
 else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(ep))) out({ workflow_runs: state.bySha[m[1]] ?? [] })
+else if ((m = /actions\\/workflows\\/([\\w.-]+)\\/runs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ workflow_runs: m[2] === '1' ? ((state.lists ?? {})[m[1]] ?? []) : [] })
+else if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?per_page=100&page=(\\d+)$/.exec(ep))) out({ total_count: ((state.jobs ?? {})[m[1]] ?? []).length, jobs: m[2] === '1' ? ((state.jobs ?? {})[m[1]] ?? []) : [] })
 else if ((m = /actions\\/runs\\/(\\d+)$/.exec(ep))) {
   const r = (state.byId ?? {})[m[1]] ?? Object.values(state.bySha).flat().find((x) => String(x.id) === m[1])
   if (!r) { process.stderr.write('no run ' + m[1]); process.exit(1) }
@@ -255,7 +261,8 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   }
-  const dispatches = (calls: string[]) => calls.filter((c) => c.includes('POST'))
+  /** The dispatches of CI itself: a follower's dispatch and a rerun are ci-followers.test.ts's. */
+  const dispatches = (calls: string[]) => calls.filter((c) => c.includes('POST') && c.includes('workflows/ci.yml/dispatches'))
   const fresh = () => run(9, HEAD, 'queued', { created_at: new Date(Date.now() + 60_000).toISOString() })
 
   it('walks back to the last run, dispatches once when it ended, and waits until the head lists the new run', () => {
@@ -297,6 +304,86 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     withState({ head: HEAD, chain: [HEAD], bySha: { [HEAD]: [run(3, HEAD, 'completed', { conclusion: 'cancelled' })] }, dispatched: fresh() }, (go, calls) => {
       expect(go().code).toBe(0)
       expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
+  const bot = { triggering_actor: { login: 'github-actions[bot]' } }
+  const posts = (calls: string[]) => calls.filter((c) => c.includes('POST'))
+
+  it('runs again a leg of the ended run that never got a machine, beside a red one, and starts nothing new', () => {
+    // CI run 46841840074: Test (slow) ran red, two iOS UI shards never got a runner.
+    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    const leg = (id: number, name: string, conclusion: string, runner = `GitHub Actions ${id}`) => ({ id, name, conclusion, runner_name: runner, steps: runner ? [{ name: 'Set up job', conclusion: 'success' }] : [] })
+    const jobs = [leg(10, 'CI OK', 'failure'), leg(11, 'Test (slow)', 'failure'), leg(12, 'iOS app (ui 9/9)', 'cancelled', ''), leg(13, 'iOS app (ui 8/9)', 'cancelled', '')]
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobs: { 1: jobs }, rerun: { ...ended, status: 'queued', conclusion: null }, dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain('runs again (queued)')
+      expect(posts(calls()).filter((c) => c.includes('/rerun'))).toEqual(['-X POST repos/{owner}/{repo}/actions/jobs/12/rerun'])
+      expect(dispatches(calls())).toEqual([])
+      // The next ask finds the run going again and waits for it.
+      expect(go().out).toContain('is queued')
+      expect(dispatches(calls())).toEqual([])
+    })
+  })
+
+  it('dispatches a leak audit of each finished run it dispatched and a flake hunt after a green one, once each', () => {
+    const green = run(1, HEAD, 'completed', bot)
+    const hunt = { ...run(50, HEAD, 'completed', { ...bot, created_at: '2026-11-26T05:00:00Z' }), display_title: 'Flake hunt after CI run 0' }
+    // The release archives release.yml dispatched with the token: audited with the release assets.
+    const archives = { ...run(60, HEAD, 'completed', { ...bot, created_at: '2026-11-26T06:00:00Z' }), display_title: 'Release archives' }
+    const state = { head: HEAD, chain: [HEAD], bySha: { [HEAD]: [green] }, lists: { 'ci.yml': [green, run(2, OLD, 'completed', { event: 'pull_request' })], 'flake-hunt.yml': [hunt], 'release-archives.yml': [archives], 'leak-audit.yml': [] } }
+    withState(state, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(posts(calls())).toEqual([
+        '-X POST repos/{owner}/{repo}/actions/workflows/leak-audit.yml/dispatches -f ref=main -f inputs[run_id]=1 -f inputs[run_attempt]=1',
+        '-X POST repos/{owner}/{repo}/actions/workflows/leak-audit.yml/dispatches -f ref=main -f inputs[run_id]=50 -f inputs[run_attempt]=1',
+        '-X POST repos/{owner}/{repo}/actions/workflows/leak-audit.yml/dispatches -f ref=main -f inputs[run_id]=60 -f inputs[run_attempt]=1 -f inputs[assets]=true',
+        `-X POST repos/{owner}/{repo}/actions/workflows/flake-hunt.yml/dispatches -f ref=main -f inputs[sha]=${HEAD} -f inputs[ci_run]=1`,
+        '-X POST repos/{owner}/{repo}/actions/workflows/release.yml/dispatches -f ref=main -f inputs[check]=true -f inputs[ci_run]=1',
+      ])
+    })
+    const done = { ...state, lists: { ...state.lists,
+      'leak-audit.yml': [1, 50, 60].map((id) => ({ display_title: `Leak audit of run ${id} attempt 1`, created_at: '2026-11-26T00:00:00Z' })),
+      'flake-hunt.yml': [hunt, { display_title: 'Flake hunt after CI run 1' }],
+      'release-archives.yml': [archives],
+      'release.yml': [{ display_title: 'Release check after CI run 1' }] } }
+    withState(done, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(posts(calls())).toEqual([])
+    })
+  })
+
+  it('a refused follower dispatch fails its job after the rest is done: main still gets its next run', () => {
+    const ended = run(1, OLD, 'completed', bot)
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, lists: { 'ci.yml': [ended] }, refuse: 'leak-audit.yml', dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code).toBe(1)
+      expect(r.out).toContain('::error::dispatching what follows the runs of main failed')
+      expect(dispatches(calls())).toHaveLength(1)
+      expect(r.out).toContain('started CI run 9')
+    })
+  })
+
+  it('a refused rerun starts nothing new this ask: the run may be going again all the same', () => {
+    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    const jobs = [{ id: 12, name: 'iOS app (ui 9/9)', conclusion: 'cancelled', runner_name: '', steps: [] }]
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobs: { 1: jobs }, refuse: '/rerun', dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code).toBe(1)
+      expect(r.out).toContain('::error::running a leg of CI run 1 again failed')
+      expect(dispatches(calls())).toEqual([])
+    })
+  })
+
+  it('--dry-run names the audits, the hunt and the leg it would run again, and sends nothing', () => {
+    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    const jobs = [{ id: 12, name: 'iOS app (ui 9/9)', conclusion: 'cancelled', runner_name: '', steps: [] }]
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobs: { 1: jobs }, lists: { 'ci.yml': [ended] } }, (go, calls) => {
+      const r = go(['--dry-run'])
+      expect(r.out).toContain('Leak audit of run 1 attempt 1: dispatching leak-audit.yml (dry run: not sent)')
+      expect(r.out).toContain('would run again iOS app (ui 9/9)')
+      expect(posts(calls())).toEqual([])
     })
   })
 

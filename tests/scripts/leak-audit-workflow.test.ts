@@ -87,7 +87,7 @@ describe('leak-audit.yml', () => {
   describe('a watched run that started no job', () => {
     const fetch = audit.jobs['run-logs']!.steps!.find((s) => (s.run ?? '').includes('/logs"'))! as Step & { id?: string }
     const scan = audit.jobs['run-logs']!.steps!.find((s) => (s.run ?? '').includes('leak-scan.mjs'))!
-    const runFetch = (jobs: number) => {
+    const runFetch = (jobs: number, extra: Record<string, string> = {}) => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'leak-fetch-'))
       const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin)
       const calls = path.join(tmp, 'calls')
@@ -98,7 +98,7 @@ describe('leak-audit.yml', () => {
       const out = path.join(tmp, 'output'); fs.writeFileSync(out, '')
       const r = spawnSync('bash', ['-e', '-c', fetch.run!], {
         cwd: REPO, encoding: 'utf8',
-        env: { PATH: guardedPath([bin], '/usr/bin:/bin'), RUNNER_TEMP: tmp, GITHUB_OUTPUT: out, REPO: 'o/r', RUN_ID: '42', GH_TOKEN: 't', GH_RETRY_TRIES: '1' },
+        env: { PATH: guardedPath([bin], '/usr/bin:/bin'), RUNNER_TEMP: tmp, GITHUB_OUTPUT: out, REPO: 'o/r', RUN_ID: '42', GH_TOKEN: 't', GH_RETRY_TRIES: '1', ...extra },
       })
       const res = { status: r.status, stderr: r.stderr, output: fs.readFileSync(out, 'utf8'), calls: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '' }
       fs.rmSync(tmp, { recursive: true, force: true })
@@ -117,8 +117,26 @@ describe('leak-audit.yml', () => {
     it('a run with jobs still downloads its logs and is scanned', () => {
       const r = runFetch(3)
       expect(r.status, r.stderr).toBe(0)
+      expect(r.calls).toContain('/actions/runs/42/jobs?filter=all&per_page=1')
       expect(r.calls).toContain('/actions/runs/42/logs')
       expect(r.output).not.toContain('ran=0')
+    })
+
+    // scripts/ci-start.mjs dispatches the audit of one attempt of a run it started, and may run a
+    // leg of that run again right after: the audit reads that attempt, never the one going.
+    it('a dispatched audit reads its attempt\'s own jobs and logs', () => {
+      const r = runFetch(3, { RUN_ATTEMPT: '2' })
+      expect(r.status, r.stderr).toBe(0)
+      expect(r.calls).toContain('/actions/runs/42/attempts/2/jobs?per_page=1')
+      expect(r.calls).toContain('/actions/runs/42/attempts/2/logs')
+    })
+
+    it('refuses a run id or attempt that is not a number, before any request', () => {
+      for (const extra of [{ RUN_ID: '42; echo x' }, { RUN_ATTEMPT: '1 x' }]) {
+        const r = runFetch(3, extra)
+        expect(r.status, JSON.stringify(extra)).toBe(1)
+        expect(r.calls).toBe('')
+      }
     })
   })
 

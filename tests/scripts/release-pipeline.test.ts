@@ -705,16 +705,18 @@ describe('release.yml', () => {
   })
 
   it('a nightly check publishes only once the last one is old enough; by hand, at once', () => {
+    // A check: a finished run of main, the schedule, or the dispatch scripts/ci-start.mjs sends
+    // after each run of main (input check). By hand: a dispatch without it.
     const pick = doc.jobs['nightly-pick']!.steps.find((s) => s.id === 'pick')!.run!
     const due = pick.indexOf('bun scripts/nightly-version.mjs due')
     expect(due).toBeGreaterThan(-1)
     expect(due).toBeLessThan(pick.indexOf('bun scripts/ci-gate.mjs last-green main'))
-    expect(pick.slice(0, due)).toContain('"${{ github.event_name }}" != "workflow_dispatch"')
+    expect(pick.slice(0, due)).toContain(`"\${{ github.event_name == 'workflow_dispatch' && !inputs.check }}" != "true"`)
     const planStep = doc.jobs['promote-plan']!.steps.find((s) => s.id === 'plan')!
     const plan = planStep.run!
-    expect(plan).toContain("github.event_name == 'workflow_dispatch' && '--min-gap-hours 0'")
-    // The hold (repository variable STABLE_HOLD_UNTIL) reaches automatic runs only.
-    expect(planStep.env!.STABLE_HOLD_UNTIL).toBe("${{ github.event_name != 'workflow_dispatch' && vars.STABLE_HOLD_UNTIL || '' }}")
+    expect(plan).toContain("github.event_name == 'workflow_dispatch' && !inputs.check && '--min-gap-hours 0'")
+    // The hold (repository variable STABLE_HOLD_UNTIL) reaches automatic runs and checks only.
+    expect(planStep.env!.STABLE_HOLD_UNTIL).toBe("${{ (github.event_name != 'workflow_dispatch' || inputs.check) && vars.STABLE_HOLD_UNTIL || '' }}")
   })
 
   it('the nightly publishes the newest commit CI passed, without rerunning the tests', () => {

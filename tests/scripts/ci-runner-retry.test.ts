@@ -1,8 +1,10 @@
 /**
- * A required CI leg GitHub never gave a machine is run again (scripts/ci-runner-retry.mjs,
- * .github/workflows/ci-runner-retry.yml). 2026-11-10, CI run 42851742614: the live update rehearsal
+ * A CI leg GitHub never gave a machine is run again (scripts/ci-runner-retry.mjs, called by
+ * scripts/ci-start.mjs on every ask). 2026-11-10, CI run 42851742614: the live update rehearsal
  * on macos-26 waited 21 minutes for a runner, was cancelled with no step run, and CI OK went red on
- * a commit nothing had tested. A leg that ran and failed is never run again.
+ * a commit nothing had tested. 2026-12-02, CI run 46841840074: two iOS UI shards waited two and a
+ * half hours the same way beside legs that ran red, and nothing ran them. A leg that ran and failed
+ * is never run again.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -86,10 +88,37 @@ describe('planRetry', () => {
     expect(planRetry(skipped, patterns, 2).action).toBe('none')
   })
 
-  it('leaves a run alone when a required leg ran and failed, CI OK passed, or it already ran again twice', () => {
-    expect(planRetry([...run42851742614(), ran(11, 'Test (slow)', 'failure')], patterns, 1).action).toBe('none')
-    expect(planRetry([...run42851742614(), ran(12, 'Release rehearsal (ubuntu-24.04)', 'cancelled')], patterns, 1).action).toBe('none')
-    const green = run42851742614().map((j) => (j.name === 'CI OK' ? { ...j, conclusion: 'success' } : j))
+  it('runs a leg that got no runner again beside a leg that ran red, and never the red one', () => {
+    // A run of main runs to the end: the red leg stays red, the dropped one still runs.
+    for (const red of [ran(11, 'Test (slow)', 'failure'), ran(12, 'Release rehearsal (ubuntu-24.04)', 'cancelled')]) {
+      expect(planRetry([...run42851742614(), red], patterns, 1), red.name).toMatchObject({ action: 'job', ids: [130007400115] })
+    }
+  })
+
+  it('runs a report-only leg that got no runner again, the 2026-12-02 run: two iOS UI shards, CI OK red on legs that ran', () => {
+    const jobs = [
+      ...run42851742614().filter((j) => j.id !== 130007400115),
+      ran(11, 'Test (slow)', 'failure'),
+      dropped(143324192544, 'iOS app (ui 9/9)'),
+      dropped(143324192982, 'iOS app (ui 8/9)'),
+    ]
+    expect(planRetry(jobs, patterns, 1)).toMatchObject({ action: 'job', ids: [143324192544] })
+    const next = jobs.map((j) => (j.id === 143324192544 ? ran(j.id, j.name) : j))
+    expect(planRetry(next, patterns, 2)).toMatchObject({ action: 'job', ids: [143324192982] })
+    // And when CI OK passed: a report-only leg that never ran is still a leg the run did not run.
+    const green = jobs.map((j) => (j.name === 'CI OK' || j.id === 11 ? { ...j, conclusion: 'success' } : j))
+    expect(planRetry(green, patterns, 1)).toMatchObject({ action: 'job', ids: [143324192544] })
+  })
+
+  it('takes a required leg that got no runner before a report-only one', () => {
+    const jobs = [...run42851742614(), dropped(5, 'iOS app (ui 1/9)')].sort((a, b) => a.id - b.id)
+    expect(planRetry(jobs, patterns, 1)).toMatchObject({ action: 'job', ids: [130007400115] })
+  })
+
+  it('leaves a run alone when every leg ran, or it already ran again four times', () => {
+    const all = run42851742614().map((j) => (j.id === 130007400115 ? ran(j.id, j.name, 'failure') : j))
+    expect(planRetry(all, patterns, 1).action).toBe('none')
+    const green = all.map((j) => ({ ...j, conclusion: 'success' }))
     expect(planRetry(green, patterns, 1).action).toBe('none')
     expect(planRetry(run42851742614(), patterns, MAX_ATTEMPT).action).toBe('none')
   })
@@ -121,8 +150,11 @@ describe('the binary matrix, inside CI\'s run', () => {
     expect(planRetry(after, patterns, 2)).toMatchObject({ action: 'job', names: ['CI OK'] })
   })
 
-  it('leaves it alone when a row ran and did not pass, the 2026-11-11 run with its hung VM', () => {
-    expect(planRetry([...rows(), ran(22, 'Binary matrix / centos 7 VM (kernel 3.10)', 'cancelled')], patterns, 1).action).toBe('none')
+  it('never runs again a row that ran and did not pass, the 2026-11-11 run with its hung VM', () => {
+    const hung = ran(22, 'Binary matrix / centos 7 VM (kernel 3.10)', 'cancelled')
+    expect(planRetry([...rows(), hung], patterns, 1)).toMatchObject({ action: 'job', ids: [130579022498] })
+    const after = [...rows(), hung].map((j) => (j.id === 130579022498 ? ran(j.id, j.name) : j))
+    expect(planRetry(after, patterns, 2).action).toBe('none')
     expect(planRetry(rows(), patterns, MAX_ATTEMPT).action).toBe('none')
   })
 
@@ -169,21 +201,12 @@ process.stdout.write(JSON.stringify({ total_count: 101, jobs: pages[m[1]] ?? [] 
   })
 })
 
-describe('the workflow', () => {
-  const wf = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ci-runner-retry.yml'), 'utf8')) as {
-    on: { workflow_run: { workflows: string[]; branches: string[] } }; permissions: Record<string, string>
-    jobs: { retry: { if: string; steps: { run?: string; with?: { 'sparse-checkout'?: string } }[] } }
-  }
-  it('follows a finished push run of CI on main, may start a rerun and runs the script it checks out', () => {
-    // CI alone: the binary matrix has no push run of its own any more, its rows are CI's.
+describe('who runs it', () => {
+  it('scripts/ci-start.mjs on every ask, with no workflow of its own: a run of main starts no workflow_run', () => {
     expect(Object.keys(WORKFLOWS)).toEqual(['CI'])
-    expect(wf.on.workflow_run).toMatchObject({ workflows: ['CI'], branches: ['main'] })
-    expect(wf.permissions.actions).toBe('write')
-    expect(wf.jobs.retry.if).toContain("workflow_run.event != 'pull_request'")
-    const sparse = wf.jobs.retry.steps.find((s) => s.with?.['sparse-checkout'])!.with!['sparse-checkout']!
-    expect(sparse).toContain('scripts/ci-runner-retry.mjs')
-    expect(sparse).toContain('.github/workflows/ci.yml')
-    expect(wf.jobs.retry.steps.some((s) => s.run?.includes('bun scripts/ci-runner-retry.mjs') && s.run.includes('run_attempt') && s.run.includes('"$WORKFLOW"'))).toBe(true)
+    expect(fs.existsSync(path.join(ROOT, '.github/workflows/ci-runner-retry.yml'))).toBe(false)
+    const start = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
+    expect(start).toMatch(/import \{[^}]*\bplanRetry\b[^}]*\bstartRetry\b[^}]*\} from '\.\/ci-runner-retry\.mjs'/)
   })
 })
 

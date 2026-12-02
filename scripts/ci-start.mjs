@@ -17,13 +17,24 @@
  * dispatch uses the workflow's GITHUB_TOKEN: GitHub starts no workflow for the token's own
  * events except workflow_dispatch and repository_dispatch, so this one does start CI.
  *
+ * The same rule means a run of main this started starts no `workflow_run` workflow when it ends
+ * (2026-11-30 to 12-02: no runner retry, no flake hunt and no leak audit of a run of main's logs
+ * ran once). So this is also what happens after a run of main: every ask dispatches what follows
+ * the runs it dispatched (`follow`: a leak audit of each, a flake hunt after a green one), and,
+ * once the newest run of main has ended, runs again a leg GitHub never gave a machine (`retry`,
+ * scripts/ci-runner-retry.mjs) before it starts anything new: a run of main ends with every leg
+ * run, and the next one waits for that.
+ *
  *   bun scripts/ci-start.mjs [--dry-run]   (GH_TOKEN, GH_REPO from the workflow, or a signed-in gh)
  */
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { isMainRun } from './lib/main-runs.mjs'
+import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
 export const BRANCH = 'main'
@@ -50,6 +61,60 @@ export function decide({ head, runs }) {
   if (done) return { start: false, reason: `main's head ${short(head)} already has CI run ${done.id} (${done.conclusion ?? done.status})`, run: done }
   const cancelled = mains.some((r) => r.head_sha === head)
   return { start: true, reason: `main's head ${short(head)} has ${cancelled ? 'only a cancelled CI run' : 'no CI run'} and none is going: starting one` }
+}
+
+/**
+ * What follows a run the workflow token dispatched. GitHub starts no workflow for that token's
+ * events but a dispatch, so such a run ends with no `workflow_run` event, and what listens for
+ * one never hears it: here it is dispatched instead, and each dispatched run names itself from
+ * its inputs (its `run-name`), which is how a later ask finds it.
+ *   leak-audit.yml  scans a finished run's logs and artifacts (its run-logs job), once per run
+ *                   attempt, for every run the token dispatched (`FOLLOWED`: CI on main, the
+ *                   flake hunt and the release check this dispatches, and the release archives
+ *                   release.yml dispatches); for a release run, the release assets too
+ *   flake-hunt.yml  runs the blocking legs again on the commit, once after each green run of main
+ *   release.yml     checks both channels as a finished run of main did (input check), once after
+ *                   each run of main: it publishes only what is due
+ */
+export const FOLLOWED = ['ci.yml', 'flake-hunt.yml', 'release.yml', 'release-archives.yml']
+/** The runs whose audit also scans the release assets, as their workflow_run event did. */
+export const RELEASE_RUNS = ['release.yml', 'release-archives.yml']
+export const BOT = 'github-actions[bot]'
+/** At most this many audits a single ask dispatches: a stale list must not dispatch dozens. */
+export const MAX_AUDITS_PER_ASK = 6
+export const auditTitle = (r) => `Leak audit of run ${r.id} attempt ${r.run_attempt ?? 1}`
+export const huntTitle = (r) => `Flake hunt after CI run ${r.id}`
+export const checkTitle = (r) => `Release check after CI run ${r.id}`
+const titleOf = (x) => x.display_title ?? x.name
+
+/**
+ * The finished runs the workflow token dispatched (or ran again) that have no leak audit of their
+ * attempt among `audits` (the leak audit's newest runs), oldest first. Only runs that ended after
+ * the oldest audit listed: an older one's audit may be past the end of the list.
+ */
+export function auditsDue(runs, audits) {
+  const done = new Set((audits ?? []).map(titleOf))
+  const since = (audits ?? []).map((a) => String(a.created_at)).sort()[0] ?? ''
+  return uniqueRuns(runs)
+    .filter((r) => r.status === 'completed' && r.event === 'workflow_dispatch' && r.triggering_actor?.login === BOT)
+    .filter((r) => String(r.updated_at ?? r.created_at) >= since && !done.has(auditTitle(r)))
+    .sort((x, y) => String(x.updated_at ?? x.created_at).localeCompare(String(y.updated_at ?? y.created_at)))
+}
+
+/** Whether a finished run of main still needs its flake hunt: a green one with no hunt of its title. */
+export function huntDue(run, hunts) {
+  return !!run && run.conclusion === 'success' && !(hunts ?? []).some((h) => titleOf(h) === huntTitle(run))
+}
+
+/** Whether a finished run of main still needs its release check, whatever it concluded. */
+export function releaseDue(run, releases) {
+  return !!run && !(releases ?? []).some((h) => titleOf(h) === checkTitle(run))
+}
+
+/** The newest run of main among a commit's runs, once it has ended; null while it goes or with none. */
+export function endedRun(runs) {
+  const newest = mainRuns(runs).sort(newestFirst)[0]
+  return newest && newest.status === 'completed' ? newest : null
 }
 
 /** A commit's runs that are runs of main, one copy each. */
@@ -132,19 +197,82 @@ function lastRuns(head) {
   return []
 }
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const pollMs = () => Number(process.env.CI_START_POLL_MS) || 5000
+
+/** Dispatches the audits, the hunt and the release check due (`auditsDue`, `huntDue`, `releaseDue`). */
+function follow(ended, dryRun) {
+  const list = (file, n, page = 1) => (gh([`repos/{owner}/{repo}/actions/workflows/${file}/runs?per_page=${n}&page=${page}`]).workflow_runs ?? [])
+    .map((r) => ({ ...r, workflow_file: file }))
+  // Two pages of audits: about ten hours of them on a busy day, the window `auditsDue` trusts.
+  const audits = [...list('leak-audit.yml', 100, 1), ...list('leak-audit.yml', 100, 2)]
+  const followed = Object.fromEntries(FOLLOWED.map((file) => [file, list(file, 30)]))
+  const dispatch = (file, inputs, title) => {
+    console.log(`${title}: dispatching ${file}${dryRun ? ' (dry run: not sent)' : ''}`)
+    if (dryRun) return
+    const fields = Object.entries(inputs).flatMap(([k, v]) => ['-f', `inputs[${k}]=${v}`])
+    gh(['-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${file}/dispatches`, '-f', `ref=${BRANCH}`, ...fields])
+  }
+  const due = auditsDue(Object.values(followed).flat(), audits)
+  for (const r of due.slice(0, MAX_AUDITS_PER_ASK)) {
+    const assets = RELEASE_RUNS.includes(r.workflow_file) ? { assets: 'true' } : {}
+    dispatch('leak-audit.yml', { run_id: String(r.id), run_attempt: String(r.run_attempt ?? 1), ...assets }, auditTitle(r))
+  }
+  if (due.length > MAX_AUDITS_PER_ASK) console.log(`${due.length - MAX_AUDITS_PER_ASK} more audits are due: the next ask dispatches them`)
+  if (huntDue(ended, followed['flake-hunt.yml'])) dispatch('flake-hunt.yml', { sha: ended.head_sha, ci_run: String(ended.id) }, huntTitle(ended))
+  if (releaseDue(ended, followed['release.yml'])) dispatch('release.yml', { check: 'true', ci_run: String(ended.id) }, checkTitle(ended))
+}
+
+/**
+ * Runs again one leg of the newest run of main, ended, that GitHub never gave a machine
+ * (scripts/ci-runner-retry.mjs). Returns true when a leg runs again: the run is going again, and
+ * nothing new starts beside it.
+ */
+function retry(run, dryRun) {
+  if (!run || run.conclusion === 'success') return false
+  const patterns = requiredLegPatterns(fs.readFileSync(path.join(ROOT, '.github/workflows', CI_WORKFLOW), 'utf8'))
+  const plan = planRetry(allJobs((n) => gh([jobsPage(run.id, n)])), patterns, run.run_attempt ?? 1)
+  if (plan.action === 'none') { console.log(`CI run ${run.id} of main: nothing to run again (${plan.why})`); return false }
+  if (dryRun) { console.log(`CI run ${run.id} of main: would run again ${plan.names.join(', ')} (${plan.why})`); return true }
+  startRetry((args) => gh(args.slice(1)), run.id, plan)
+  // Until GitHub reads the run as going, so the next ask (one at a time) waits for it too.
+  for (let i = 0; i < 24; i++) {
+    sleepSync(pollMs())
+    const now = gh([`repos/{owner}/{repo}/actions/runs/${run.id}`])
+    if (GOING.has(now.status)) { console.log(`CI run ${run.id} of main runs again (${now.status})`); return true }
+  }
+  // Nothing new starts this ask all the same: the rerun may yet start, beside a new run.
+  console.log(`::error::CI run ${run.id} was asked to run a leg again, but GitHub did not read it as going within two minutes`)
+  process.exitCode = 1
+  return true
+}
+
 function main() {
   const dryRun = process.argv.includes('--dry-run')
   const head = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
-  const verdict = decide({ head, runs: lastRuns(head) })
+  const runs = lastRuns(head)
+  const ended = endedRun(runs)
+  // A failure of what follows a run fails this job after it has done the rest: a dispatch that
+  // GitHub refuses never keeps main from its next run. A rerun that failed starts nothing new
+  // this ask (the run may be going again all the same); the next ask reads it afresh.
+  const own = (what, fn, onError) => {
+    try { return fn() } catch (err) {
+      console.log(`::error::${what} failed: ${String(err?.stderr || err?.message || err).trim().slice(0, 400)}`)
+      process.exitCode = 1
+      return onError
+    }
+  }
+  own('dispatching what follows the runs of main', () => follow(ended, dryRun), undefined)
+  if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, dryRun), true)) return
+  const verdict = decide({ head, runs })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
   const since = new Date(Date.now() - 5_000).toISOString().replace(/\.\d+Z$/, 'Z')
   gh(['-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/dispatches`, '-f', `ref=${BRANCH}`])
   // Wait until GitHub lists the new run on its commit (main's head when it was dispatched, which
   // may have moved since), so the next ci-start (one at a time, ci-start.yml's group) sees it.
-  const pollMs = Number(process.env.CI_START_POLL_MS) || 5000
   for (let i = 0; i < 48; i++) {
-    sleepSync(pollMs)
+    sleepSync(pollMs())
     const now = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
     const run = startedRun([...new Set([head, now])].flatMap(commitRuns), since)
     if (run) { console.log(`started CI run ${run.id} on ${short(run.head_sha)}: ${run.html_url ?? ''}`); return }

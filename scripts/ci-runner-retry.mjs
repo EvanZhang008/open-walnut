@@ -1,14 +1,23 @@
 #!/usr/bin/env bun
 /**
- * Runs again a required CI leg that GitHub never gave a machine.
+ * Runs again a CI leg that GitHub never gave a machine, so every run of main ends with every leg
+ * run (the maintainer, 2026-11-26: a run has to run to the end, never be cut short).
  *
  * 2026-11-10, CI run 42851742614: "Release rehearsal, live update (macos-26)" waited 21 minutes for
  * a macOS runner, GitHub gave up ("The job was not acquired by Runner of type hosted even after
  * multiple attempts", with a note on macOS arm64 capacity) and cancelled it with no step run, and
- * CI OK went red on a commit nothing had tested. Such a leg says nothing about the commit, so after a
- * run of main whose CI OK failed only on legs like that, this asks GitHub to run them again
- * (the job and CI OK, which needs it), at most four more attempts per run. A leg that ran and failed,
- * or a red report-only job, is left alone: the commit stays red and the release watch reads why.
+ * CI OK went red on a commit nothing had tested. 2026-12-02, CI run 46841840074: two iOS UI shards
+ * waited two and a half hours the same way and were cancelled with no step run. Such a leg says
+ * nothing about the commit, so after a run of main this asks GitHub to run one such leg again (the
+ * job and what needs it, CI OK for a required leg), at most four more attempts per run, whatever
+ * else in the run is red. A leg that ran and failed is never run again here: the commit stays red
+ * for it and the release watch reads why.
+ *
+ * Who calls it: scripts/ci-start.mjs, on every ask (each push to main and its schedule), for the
+ * newest finished run of main. Until 2026-12-02 a workflow of its own (ci-runner-retry.yml) ran it
+ * on CI's `workflow_run` event, but runs of main are dispatched with the workflow's token since
+ * 2026-11-30 (ci-start.yml), and GitHub starts no `workflow_run` workflow for a run that token
+ * started: the retry had not run once since (tests/scripts/ci-followers.test.ts).
  *
  * The Binary matrix's rows are jobs of CI's own run since 2026-11-24 (ci.yml calls it, CI OK needs
  * it), named "Binary matrix / <row>", so a row that got no runner (2026-11-11, run 43036597217:
@@ -17,12 +26,12 @@
  * How a leg is run again (GitHub's REST docs, "Re-run a job from a workflow run": "Re-run a job and
  * its dependent jobs in a workflow run"; "Re-run failed jobs from a workflow run": "all of the failed
  * jobs and their dependent jobs"; neither says whether a called workflow's job counts the caller's
- * dependents, here CI OK, among its own): one leg alone where it can, so a red report-only job (the
- * iOS UI shards, six macOS runners) is never run again for nothing; every failed job only when
- * several legs got no runner and no other job is red. If a leg's rerun did not take CI OK along,
- * the next attempt finds every required leg passed under a red CI OK and runs CI OK again alone.
+ * dependents, here CI OK, among its own): one leg alone where it can, so a leg that ran red (an iOS
+ * UI shard, a test leg) is never run again for nothing; every failed job only when several legs got
+ * no runner and no job that ran is red. If a leg's rerun did not take CI OK along, the next attempt
+ * finds every required leg passed under a red CI OK and runs CI OK again alone.
  *
- *   bun scripts/ci-runner-retry.mjs <run id> <run attempt> [<workflow name>]   (GH_TOKEN, GH_REPO from the workflow)
+ *   bun scripts/ci-runner-retry.mjs <run id> <run attempt> [<workflow name>]   (by hand; GH_TOKEN, GH_REPO or a signed-in gh)
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -83,31 +92,42 @@ export function neverRan(job) {
 /**
  * What to do about one finished run, from its jobs (the latest attempt) and the required patterns:
  * `none`, `job` (run this one again, with what needs it: one at a time is all GitHub takes) or
- * `failed` (several legs never ran and nothing else is red: run every failed or cancelled job again).
+ * `failed` (several legs never ran and no job that ran is red: run every failed or cancelled job
+ * again). A leg that never got a machine is run again whatever else is red, a required one first;
+ * a leg that ran is never run again.
  */
 export function planRetry(jobs, patterns, attempt) {
-  const gate = jobs.find((j) => j.name === GATE_JOB)
-  if (!gate || gate.conclusion !== 'failure') return { action: 'none', why: `${GATE_JOB} is ${gate?.conclusion ?? 'missing'}` }
   if (attempt >= MAX_ATTEMPT) return { action: 'none', why: `attempt ${attempt} is the last this runs` }
-  const required = jobs.filter((j) => j.name !== GATE_JOB && patterns.some((p) => p.test(j.name)))
-  const bad = required.filter((j) => j.conclusion !== 'success' && j.conclusion !== 'skipped')
-  if (!bad.length) {
-    // Every required leg passed and CI OK is still red: it judged them before a leg's rerun (one
-    // of a called workflow, whose rerun did not take CI OK along). Run it again: it reads them now.
-    if (required.length && required.every((j) => j.conclusion === 'success')) {
-      return { action: 'job', ids: [gate.id], names: [GATE_JOB], why: `every required leg passed after ${GATE_JOB} judged them` }
+  const gate = jobs.find((j) => j.name === GATE_JOB)
+  const isRequired = (j) => j.name !== GATE_JOB && patterns.some((p) => p.test(j.name))
+  const required = jobs.filter(isRequired)
+  const never = jobs.filter((j) => j.name !== GATE_JOB && neverRan(j)).sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)))
+  if (never.length) {
+    const ranRed = jobs.some((j) => j.name !== GATE_JOB && !never.includes(j) && !neverRan(j) && isRed(j))
+    if (never.length === 1 || ranRed) {
+      const why = never.length === 1
+        ? `${never[0].name} never got a runner`
+        : `${never.length} legs never got a runner and a leg that ran is red; one per attempt`
+      return { action: 'job', ids: [never[0].id], names: [never[0].name], why }
     }
-    return { action: 'none', why: 'no required leg failed' }
+    return { action: 'failed', names: never.map((j) => j.name), why: 'legs never got a runner and nothing that ran is red' }
   }
-  const ran = bad.filter((j) => !neverRan(j))
-  if (ran.length) return { action: 'none', why: `a required leg ran and did not pass: ${ran.map((j) => j.name).join(', ')}` }
-  // A red job CI OK does not need (an iOS UI shard): "rerun failed jobs" would run it again too.
-  const otherRed = jobs.some((j) => j.name !== GATE_JOB && !required.includes(j) && j.conclusion !== 'success' && j.conclusion !== 'skipped' && j.conclusion !== 'neutral')
-  if (bad.length === 1 || otherRed) {
-    const why = bad.length === 1 ? 'one required leg never got a runner' : `${bad.length} required legs never got a runner and another job is red; one per attempt`
-    return { action: 'job', ids: [bad[0].id], names: [bad[0].name], why }
+  if (!gate || gate.conclusion !== 'failure') return { action: 'none', why: `every leg ran and ${GATE_JOB} is ${gate?.conclusion ?? 'missing'}` }
+  // Every required leg passed and CI OK is still red: it judged them before a leg's rerun (one
+  // of a called workflow, whose rerun did not take CI OK along). Run it again: it reads them now.
+  if (required.length && required.every((j) => j.conclusion === 'success')) {
+    return { action: 'job', ids: [gate.id], names: [GATE_JOB], why: `every required leg passed after ${GATE_JOB} judged them` }
   }
-  return { action: 'failed', names: bad.map((j) => j.name), why: 'required legs never got a runner' }
+  return { action: 'none', why: 'every leg ran; the red ones stay red' }
+}
+
+const isRed = (j) => j.conclusion !== 'success' && j.conclusion !== 'skipped' && j.conclusion !== 'neutral'
+
+/** Runs the plan: one POST to GitHub, through `gh` (one of `ghRetry`'s callers). */
+export function startRetry(gh, runId, plan) {
+  console.log(`::notice::${plan.why}: ${plan.names.join(', ')}. Running ${plan.action === 'job' ? 'it' : 'the failed jobs'} again.`)
+  if (plan.action === 'job') gh(['api', '-X', 'POST', `repos/{owner}/{repo}/actions/jobs/${plan.ids[0]}/rerun`])
+  else gh(['api', '-X', 'POST', `repos/{owner}/{repo}/actions/runs/${runId}/rerun-failed-jobs`])
 }
 
 /** GitHub's own trouble (2026-11-11, run 43089327630: a 502 during an Actions outage ended the job). */
@@ -155,9 +175,7 @@ function main() {
   const jobs = allJobs((n) => JSON.parse(gh(['api', jobsPage(runId, n)])))
   const plan = planRetry(jobs, patterns, attempt)
   if (plan.action === 'none') { console.log(`Nothing to run again: ${plan.why}.`); return }
-  console.log(`::notice::${plan.why}: ${plan.names.join(', ')}. Running ${plan.action === 'job' ? 'it' : 'the failed jobs'} again.`)
-  if (plan.action === 'job') gh(['api', '-X', 'POST', `repos/{owner}/{repo}/actions/jobs/${plan.ids[0]}/rerun`])
-  else gh(['api', '-X', 'POST', `repos/{owner}/{repo}/actions/runs/${runId}/rerun-failed-jobs`])
+  startRetry(gh, runId, plan)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

@@ -134,7 +134,11 @@ describe('flake-hunt.yml', () => {
   const legs = job.strategy.matrix.include
 
   it('runs after CI on main, only for a green run of main, and never cancels itself', () => {
+    // A run of main is dispatched with the workflow's token and sends no workflow_run event:
+    // scripts/ci-start.mjs dispatches the hunt with the run's commit (ci-followers.test.ts).
     expect(hunt.on.workflow_run).toEqual({ workflows: ['CI'], types: ['completed'], branches: ['main'] })
+    expect(job.if).toContain("github.event_name == 'workflow_dispatch'")
+    expect(fs.readFileSync(path.join(ROOT, '.github/workflows/flake-hunt.yml'), 'utf8')).toContain('inputs.sha')
     expect(job.if).toContain("github.event.workflow_run.conclusion == 'success'")
     expect(job.if).toContain("github.event.workflow_run.event != 'pull_request'")
     expect(hunt.concurrency).toBeUndefined()

@@ -35,11 +35,14 @@ const jobs = fs.readdirSync(DIR).filter((f) => f.endsWith('.yml')).flatMap((file
 describe('a sparse checkout carries what its scripts import', () => {
   it('finds the sparse checkouts and the scripts they run', () => {
     expect(jobs.length).toBeGreaterThanOrEqual(3)
-    expect(jobs.some((j) => j.scripts.includes('scripts/ci-runner-retry.mjs'))).toBe(true)
+    expect(jobs.some((j) => j.scripts.includes('scripts/ci-start.mjs'))).toBe(true)
   })
 
-  it('the shared gh matcher is reached from ci-runner-retry.mjs (the reader follows imports)', () => {
-    expect([...localImports('scripts/ci-runner-retry.mjs')]).toContain('scripts/lib/gh-transient.mjs')
+  it('the shared gh matcher is reached from ci-start.mjs through ci-runner-retry.mjs (the reader follows imports)', () => {
+    const imports = [...localImports('scripts/ci-start.mjs')]
+    expect(imports).toContain('scripts/ci-runner-retry.mjs')
+    expect(imports).toContain('scripts/lib/gh-transient.mjs')
+    expect(imports).toContain('scripts/lib/run-jobs.mjs')
   })
 
   it.each(jobs.map((j) => [j.id, j] as const))('%s', (_id, { listed, scripts }) => {
