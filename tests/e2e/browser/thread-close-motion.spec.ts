@@ -24,7 +24,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, tabKey, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -255,8 +255,9 @@ test('a close by keyboard leaves the focus on a control in view, at every frame'
     const ack = page.locator(CARD(target!)).getByTestId('org-thread-ack')
     await ack.scrollIntoViewIfNeeded()
     await ack.focus()
-    await page.keyboard.press('Shift+Tab')
-    await page.keyboard.press('Tab')
+    // Away and back by the keyboard, so the focus is the keyboard's (:focus-visible) as Enter comes.
+    await page.keyboard.press(`Shift+${tabKey()}`)
+    await page.keyboard.press(tabKey())
     await expect(ack).toBeFocused()
     await startFrames(page, [above!, target!, below!])
     await page.keyboard.press('Enter')
@@ -404,7 +405,8 @@ test('the card above the chat fades as a grey box too, over the next thread', as
     await page.evaluate(() => {
       const rec = { t0: 0, frames: [] as TopFrame[], stop: false }
       ;(window as unknown as { __top: typeof rec }).__top = rec
-      document.addEventListener('click', (e) => { if (!rec.t0) rec.t0 = e.timeStamp }, true)
+      // On the page's clock, as watchFrames reads it: macOS WebKit stamps an automated click on another.
+      document.addEventListener('click', (e) => { const now = performance.now(); if (!rec.t0) rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now }, true)
       const tick = (ts: number) => {
         if (rec.stop) return
         const topEl = document.querySelector('[data-testid="top-thread"]')

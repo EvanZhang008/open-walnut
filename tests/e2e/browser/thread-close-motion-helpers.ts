@@ -61,11 +61,11 @@ export interface Rec { t0: number; frames: Frame[] }
  * paint order: the copy is made hit-testable for the moment it is read). With `focusIn`, where the
  * focus is: in that element, and in view in the scroll box. The press (a click, or Enter) starts the clock.
  */
-/** The page the last record was taken on: a retake moves its pointer off every list first. */
-let lastPage: Page | null = null
+/** The page this test's last record was taken on: a retake moves its pointer off every list first. */
+let lastPage: { page: Page; testId: string } | null = null
 
 export async function watchFrames(page: Page, tracks: Record<string, string>, opts: { box?: string; scrollOf?: string; glass?: string; focusIn?: string } = {}): Promise<void> {
-  lastPage = page
+  lastPage = { page, testId: test.info().testId }
   await page.evaluate(({ tracks, box, scrollOf, glass, focusIn }) => {
     const rec = { t0: 0, frames: [] as unknown[], stop: false }
     ;(window as unknown as { __cm: typeof rec }).__cm = rec
@@ -207,13 +207,30 @@ export const DENSE_FRAME_MS = 100
 export const MEASURE_TRIES = 3
 
 /**
- * Where frames are judged: measured, never by engine name. Each spec file measures once, in its
- * beforeAll, the same click with the motion switch off (the card leaves at once) and the longest the
- * page then went without a frame (frameControl). Where even that is longer than DENSE_FRAME_MS, the
- * page cannot show a close frame by frame (2026-12-02: Linux WebKit composites in software, about
- * 200 ms a repaint after a click with the main thread idle), so its frames are not judged there and
- * the test says so with both numbers; its end checks run everywhere.
+ * Where frames are judged. Each spec file measures once, in its beforeAll, the same click with the
+ * motion switch off (the card leaves at once) and the longest the page then went without a frame
+ * (frameControl); every sample prints that beside its own. Frames are judged in Chromium and in
+ * macOS WebKit, the engine of the Mac app he uses (dense there: 19 to 43 ms on, 22 to 40 ms off,
+ * 2026-12-02). Linux WebKit's build paints in software (about 200 ms a repaint after a click, the
+ * main thread idle), so its frames are reported and never judged; a page whose own control is not
+ * dense is not judged either. End checks run everywhere.
  */
+const softwarePaint = (): boolean => webkit() && process.platform === 'linux'
+// A device preset (Desktop Safari) names its engine as defaultBrowserType, not browserName.
+const webkit = (): boolean => {
+  const use = test.info().project.use as { browserName?: string; defaultBrowserType?: string }
+  return (use.browserName ?? use.defaultBrowserType) === 'webkit'
+}
+
+/**
+ * The key that moves the focus through every control, as a person on that engine presses it: on
+ * macOS, WebKit's Tab goes through text fields only unless keyboard navigation is on in System
+ * Settings, and Option-Tab always goes through buttons too (2026-12-02: Tab from a card's
+ * Acknowledge landed on its Follow up box).
+ */
+export function tabKey(): string {
+  return webkit() && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+}
 const controls = new Map<string, number>()
 /** Per test: whether every sample it took was judged on its frames. */
 const judged = new Map<string, boolean>()
@@ -265,10 +282,10 @@ export async function denseSample<S>(what: string, take: (n: number) => Promise<
   const off = controls.get(info.file)
   if (off === undefined) throw new Error(`${what}: no frame control for ${info.file} (frameControl in its beforeAll)`)
   const gapOf = (s: S) => Math.round(Math.max(...windows(s).map(([r, until]) => frameGap(r, until))))
-  if (off > DENSE_FRAME_MS) {
+  if (softwarePaint() || off > DENSE_FRAME_MS) {
     judged.set(info.testId, false)
     const s = await take(0)
-    const why = `frames not judged: motion on: longest gap ${gapOf(s)} ms; motion off: ${off} ms (dense is at most ${DENSE_FRAME_MS} ms: this page cannot show a close frame by frame)`
+    const why = `frames not judged: motion on: longest gap ${gapOf(s)} ms; motion off: ${off} ms (${softwarePaint() ? 'Linux WebKit paints in software: reported, never judged' : `dense is at most ${DENSE_FRAME_MS} ms: this page cannot show a close frame by frame`})`
     if (!info.annotations.some((a) => a.type === 'frames not judged')) info.annotations.push({ type: 'frames not judged', description: why })
     console.log(`${what}: ${why}`)
     return s
@@ -277,7 +294,8 @@ export async function denseSample<S>(what: string, take: (n: number) => Promise<
   for (let n = 0; n < MEASURE_TRIES; n++) {
     // A retake's fresh cards close the last ones from the server: with the pointer resting on a card
     // below, those closes would rightly wait for it to leave (a held close), so it leaves first.
-    if (n && lastPage) await lastPage.mouse.move(0, 0)
+    // Only this test's own page, still open (2026-12-02: a test whose take reads no frames retook on the page of the test before it, closed by then).
+    if (n && lastPage?.testId === info.testId && !lastPage.page.isClosed()) await lastPage.page.mouse.move(0, 0)
     const s = await take(n)
     const gap = gapOf(s)
     const load = os.loadavg()[0]!.toFixed(1)
