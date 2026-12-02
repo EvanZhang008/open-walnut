@@ -20,9 +20,11 @@ export function historyOpenScreen<T>(rows: readonly T[], readable: (row: T) => b
 export async function boundHistoryPreview<T>(
   sessionId: string,
   read: () => Promise<T | null>,
+  /** At most HISTORY_OPEN_PREVIEW_MS; a request with less left of its own ceiling passes that. */
+  waitMs = HISTORY_OPEN_PREVIEW_MS,
 ): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), HISTORY_OPEN_PREVIEW_MS); });
+  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.min(waitMs, HISTORY_OPEN_PREVIEW_MS)); });
   try {
     return await Promise.race([read().catch((error: unknown) => {
       log.web.debug('history open preview unavailable', { sessionId, error: String(error) });

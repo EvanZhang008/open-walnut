@@ -37,18 +37,29 @@ const later = <T>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(
 let readMs = 1_500
 let reads = 0
 let pageReads = 0
+let previewReads = 0
+let prefixReads = 0
+let prefixMs = 50
 const cacheBySid = new Map<string, unknown[]>()
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>()
   return {
     ...actual,
     readSessionHistory: async () => { reads++; return later(readMs, [{ role: 'assistant', text: `fresh #${reads}` }]) },
+    readSessionHistoryTailWindow: async () => { previewReads++; return later(readMs, [{ role: 'assistant', text: 'preview' }]) },
+    hasInPlaceRewinds: async () => false,
     getCachedSessionHistory: (sessionId: string) => cacheBySid.get(sessionId),
   }
 })
 vi.mock('../../../src/core/session-history-pages.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/session-history-pages.js')>()),
   readSessionHistoryBefore: async () => { pageReads++; return later(readMs, { messages: [{ role: 'assistant', text: `older #${pageReads}`, timestamp: '2026-12-01T10:00:00.000Z' }], reachedStart: false }) },
+}))
+
+// A fork's ancestors, read from the same slow host.
+vi.mock('../../../src/core/sessions/fork-prefix.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/sessions/fork-prefix.js')>()),
+  readForkPrefix: async () => { prefixReads++; return later(prefixMs, { messages: [{ role: 'user', text: 'ancestor ask', timestamp: '2026-12-01T09:00:00.000Z' }], windowed: false, finishedAgentIds: [] }) },
 }))
 
 import express from 'express'
@@ -80,6 +91,9 @@ beforeEach(async () => {
   readMs = 1_500
   reads = 0
   pageReads = 0
+  previewReads = 0
+  prefixReads = 0
+  prefixMs = 50
   await createSessionRecord('sid-slow', 'task-slow', 'proj')
   await updateSessionRecord('sid-slow', { host: 'clouddev' } as never)
 })
@@ -155,5 +169,32 @@ describe('the history route answers a slow host by its request ceiling', () => {
     expect(res.status).toBe(200)
     expect(res.body.stale).toBeUndefined()
     expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('fresh #1')
+  })
+
+  it('a fork whose ancestors are still arriving: loading at the ceiling, then the joined history from the same reads', async () => {
+    await updateSessionRecord('sid-slow', { forkedFromSessionId: 'sid-parent' } as never)
+    // The fork's own read is quick; its ancestors' read is what is slow.
+    readMs = 50
+    prefixMs = 1_500
+    const first = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ messages: [], stale: true, loading: { from: expect.any(String) } })
+    expect(first.ms).toBeLessThan(CEILING_MS + 700)
+    await later(1_600, null)
+    const next = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    expect(next.status).toBe(200)
+    expect((next.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('ancestor ask')
+    expect(prefixReads).toBe(1)
+  })
+
+  it('a first paint on a slow host answers by what is left of the ceiling, for every bundle', async () => {
+    readMs = 3_000
+    await createSessionRecord('sid-paint', 'task-paint', 'proj')
+    await updateSessionRecord('sid-paint', { host: 'clouddev' } as never)
+    const res = await timed('/api/sessions/sid-paint/history?source=streams&screen=1&tail=400&turns=10')
+    expect(res.status).toBe(200)
+    expect(res.body.firstPaintSource).toBe('preview')
+    // Its preview bound alone (HISTORY_OPEN_PREVIEW_MS, 3 s) would have held it as long as the read.
+    expect(res.ms).toBeLessThan(CEILING_MS + 700)
   })
 })

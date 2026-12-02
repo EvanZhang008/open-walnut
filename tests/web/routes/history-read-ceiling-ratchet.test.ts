@@ -113,6 +113,72 @@ describe('the history route answers by its request ceiling', () => {
   })
 })
 
+/** Where the call that opens at `open` (the index of its `(`) closes. */
+function closeOf(src: string, open: number): number {
+  let depth = 0
+  let quote = ''
+  for (let i = open; i < src.length; i++) {
+    const ch = src[i]
+    if (quote) { if (ch === '\\') i++; else if (ch === quote) quote = ''; continue }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '(' || ch === '[' || ch === '{') depth++
+    else if (ch === ')' || ch === ']' || ch === '}') { if (--depth === 0) return i }
+  }
+  return src.length
+}
+
+/**
+ * The readers that reach the session's host (or its ancestors' hosts) from the history route. Each
+ * call of one sits inside a bound read with the request's ceiling, inside a first-paint preview bounded
+ * by what is left (firstPaintWait), or in a named reader such a bound read runs (readHistory, readPage).
+ */
+const HOST_READERS = ['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix', 'fetchReadyView']
+
+describe('every host reader the history route calls is under its ceiling', () => {
+  const src = fs.readFileSync(path.join(ROOT, FILE), 'utf8')
+  const start = src.indexOf("sessionsRouter.get('/:sessionId/history'")
+  const end = src.indexOf('\nsessionsRouter.', start + 10)
+  const reach = src.indexOf('async function reachDeltaAnchor(')
+  const regions: Array<[number, number]> = [[start, end], [reach, closeOf(src, src.indexOf('{', src.indexOf(')', reach)))]]
+  /** Spans a call of `name` covers, its arguments included, when its last argument is a ceiling. */
+  const boundSpans: Array<[number, number]> = []
+  for (const m of src.matchAll(/\b(bound(?:Shared)?HostRead|boundHistoryPreview|readyViewWithin)\(/g)) {
+    const open = m.index! + m[0].length - 1
+    const close = closeOf(src, open)
+    const args = argsOf(src.slice(m.index!, close + 1))
+    const last = args[args.length - 1] ?? ''
+    if (/^(ceiling\(\)|ceiling|requestReadWait\(requestAt\)|firstPaintWait\([^)]*\))$/.test(last)) boundSpans.push([m.index!, close])
+  }
+  // A named reader a ceiled bound read runs: its whole body counts as under that bound.
+  for (const name of ['readHistory', 'readPage']) {
+    const at = src.indexOf(`const ${name} = `, start)
+    if (at === -1 || at > end) continue
+    const arrow = src.indexOf('=>', at)
+    const body = src.slice(arrow + 2).trimStart()
+    const bodyAt = src.indexOf(body.slice(0, 20), arrow)
+    const opener = src[bodyAt] === '{' || src[bodyAt] === '(' ? bodyAt : src.indexOf('(', bodyAt)
+    boundSpans.push([at, closeOf(src, opener)])
+  }
+  const inside = (i: number, spans: Array<[number, number]>) => spans.some(([a, b]) => i >= a && i <= b)
+  const calls: Array<{ line: number; name: string; bounded: boolean }> = []
+  for (const name of HOST_READERS) {
+    for (const m of src.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
+      if (!inside(m.index!, regions)) continue
+      const line = src.slice(0, m.index!).split('\n').length
+      if (/^\s*(\/\/|\*)/.test(src.split('\n')[line - 1])) continue
+      calls.push({ line, name, bounded: inside(m.index!, boundSpans) })
+    }
+  }
+
+  it('finds the route\'s host readers', () => {
+    expect(new Set(calls.map((c) => c.name))).toEqual(new Set(['readProviderSessionHistory', 'readSessionHistoryTailWindow', 'readSessionHistoryBefore', 'readHistoryReachingAnchor', 'readForkPrefix']))
+  })
+
+  it.each(calls.map((c) => [`${FILE}:${c.line} ${c.name}`, c]))('%s', (_key, c) => {
+    expect(c.bounded, `${FILE}:${c.line} calls ${c.name} outside a bound read with the request's ceiling (ceiling(), requestReadWait(requestAt)) or a first paint bounded by firstPaintWait(...)`).toBe(true)
+  })
+})
+
 describe('the page joins a read still arriving', () => {
   const api = fs.readFileSync(path.join(ROOT, 'web/src/api/sessions.ts'), 'utf8')
   const fnOf = (name: string): string => {

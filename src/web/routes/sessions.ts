@@ -25,10 +25,10 @@ import {
 } from '../../core/session-tracker.js'
 import { readSessionHistory, extractPlanContent, rewriteHistoryRemoteImages, isWindowedHistory, HISTORY_COLD_TAIL_READ_BYTES } from '../../core/session-history.js'
 import { resolveDeltaStart, deltaCursor, collectRequestedRevisions, isUnsettledRow } from '../../core/history-delta.js'
-import { firstPaintRace, readyViewEligible, readyViewWithin, type FirstPaintPick, type ReadyViewRows } from '../../core/history-ready-view.js'
+import { READY_VIEW_DEADLINE_MS, firstPaintRace, readyViewEligible, readyViewWithin, type FirstPaintPick, type ReadyViewRows } from '../../core/history-ready-view.js'
 import { holdHostForOpen } from '../../core/host-open-hold.js'
 import { isReadableView } from '../../providers/history-ready-core.js'
-import { historyOpenScreen } from '../../core/history-open-preview.js'
+import { HISTORY_OPEN_PREVIEW_MS, historyOpenScreen } from '../../core/history-open-preview.js'
 import { computeSessionChanges, peekSessionChanges } from '../../core/session-changes.js'
 import { computeSessionGitDiff, type GitDiffBase } from '../../core/session-git-diff.js'
 import { listTasksByIds, getTask, getCustomTiers, pluginOnlyTaskIds } from '../../core/task-manager.js'
@@ -1509,6 +1509,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
   // older bundle keeps the waits it handles.
   const requestAt = Date.now()
   const ceiling = (): { answerByMs: number } | Record<string, never> => req.query.loadingOk === '1' ? requestReadWait(requestAt) : {}
+  // A first paint is a preview whatever it waits for, so every bundle's is bounded by what is left.
+  const firstPaintWait = (ms: number): number => Math.min(ms, requestReadWait(requestAt).answerByMs)
   try {
     const sessionId = req.params.sessionId as string
     const source = req.query.source as string | undefined
@@ -1560,7 +1562,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // whale journal paints instantly; the fold cache serves the follow-ups.
         const { boundHistoryPreview } = await import('../../core/history-open-preview.js')
         const preview = await boundHistoryPreview(sessionId, () => readProviderSessionHistory(sessionId, record, record.host, true,
-          tail && tail > 0 ? { maxColdReadBytes: HISTORY_COLD_TAIL_READ_BYTES } : undefined))
+          tail && tail > 0 ? { maxColdReadBytes: HISTORY_COLD_TAIL_READ_BYTES } : undefined), firstPaintWait(HISTORY_OPEN_PREVIEW_MS))
         const { messages, windowed } = preview ?? { messages: [], windowed: false }
         logMessageOrdering('P1:streams', sessionId, messages, record.host)
         const sliced = screen(sliceHistory(messages))
@@ -1628,7 +1630,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // may take past READY_VIEW_DEADLINE_MS, so a remote first paint waits for it as long as for its
       // own preview (2026-11-16: it missed 900 ms, the paint came back empty and the full read took 11 s).
       const readyP = screenOnly && record && !localWarm && readyViewEligible(record, false)
-        ? readyViewWithin(record, record.host ? (await import('../../core/history-open-preview.js')).HISTORY_OPEN_PREVIEW_MS : undefined)
+        ? readyViewWithin(record, firstPaintWait(record.host ? HISTORY_OPEN_PREVIEW_MS : READY_VIEW_DEADLINE_MS))
         : null
       const answerReady = (ready: ReadyViewRows): void => {
         const readySlice = screen(sliceHistory(ready.messages))
@@ -1653,7 +1655,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             if (await hasInPlaceRewinds(sessionId)) return null
             const rows = await readSessionHistoryTailWindow(sessionId, record.cwd, record.host, HISTORY_OPEN_PREVIEW_BYTES)
             return rows ? rewriteHistoryRemoteImages(rows, record.host!, sessionId, record.cwd) : null
-          })
+          }, firstPaintWait(HISTORY_OPEN_PREVIEW_MS))
           first = await firstPaintRace(readyP, previewP, (rows) => !!rows && isReadableView(rows))
         } finally {
           releaseHost()
@@ -1679,7 +1681,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const { boundHistoryPreview, HISTORY_OPEN_PREVIEW_BYTES } = await import('../../core/history-open-preview.js')
         // Raced against the ready view, as on the remote path above.
         const p1P = boundHistoryPreview(sessionId, () => readProviderSessionHistory(sessionId, record, undefined, true,
-          { maxColdReadBytes: HISTORY_OPEN_PREVIEW_BYTES }))
+          { maxColdReadBytes: HISTORY_OPEN_PREVIEW_BYTES }), firstPaintWait(HISTORY_OPEN_PREVIEW_MS))
         p1P.catch(() => {})
         const first = await firstPaintRace(readyP, p1P, (read) => !!read && isReadableView(read.messages))
         if (first.kind === 'ready') { answerReady(first.ready); return }
@@ -1753,10 +1755,17 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           // all, above the rows shown. Ancestors that cannot be read leave the fork's own page.
           try {
             const { readForkPrefix, joinForkPrefix } = await import('../../core/sessions/fork-prefix.js')
-            const joined = joinForkPrefix((await readForkPrefix(record, sessionId)).messages, rows)
+            // Shared, under the request's ceiling: the page asked again joins the ancestors' read.
+            const prefix = await boundSharedHostRead(record.host, `fork-prefix\u0000${sessionId}`, () => readForkPrefix(record, sessionId), ceiling())
+            const joined = joinForkPrefix(prefix.messages, rows)
             rows = joined.messages
             forkBoundary = joined.forkBoundaryIndex
           } catch (err) {
+            // Still arriving: the page says so and is asked again (its own read is kept), never served without its ancestors.
+            if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
+              res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
+              return
+            }
             log.web.warn('older page: fork ancestors unreadable, serving the fork alone', {
               sessionId, error: err instanceof Error ? err.message : String(err),
             })
@@ -2010,7 +2019,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       if (!historyWindowed) {
         try {
           const { readForkPrefix, joinForkPrefix } = await import('../../core/sessions/fork-prefix.js')
-          const prefix = await readForkPrefix(record, sessionId)
+          // Shared, under the request's ceiling: the client's next ask joins the ancestors' read.
+          const prefix = await boundSharedHostRead(record.host, `fork-prefix\u0000${sessionId}`, () => readForkPrefix(record, sessionId), ceiling())
           // A windowed ANCESTOR shifts the combined cursor space under the client too.
           if (prefix.windowed) historyWindowed = true
           // A fork inherits the parent's lane blocks via replayed streams: their absorption
@@ -2020,6 +2030,16 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           messages = joined.messages
           forkBoundaryIndex = joined.forkBoundaryIndex
         } catch (err) {
+          // Still arriving: a loading answer the client asks again (a delta's 503 `loading` rebuilds in
+          // full), never the fork's rows alone in another cursor space.
+          if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
+            if (req.query.since !== undefined) {
+              markHandledFailure(res).status(503).json({ error: err.message, code: HOST_RECONNECTING, loading: { from: err.from } })
+            } else {
+              res.json({ messages: [], total: 0, stale: true, staleReason: err.message, loading: { from: err.from } })
+            }
+            return
+          }
           forkLoadFailed = true
           log.web.warn('failed to load fork source history', {
             sessionId, forkedFrom: record.forkedFromSessionId,
