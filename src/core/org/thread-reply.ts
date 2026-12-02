@@ -23,9 +23,10 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { oneIdNow } from './thread-one-id.js';
-import { deliveryOpen, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
+import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
+import { discardedByPerson } from '../sessions/person-row-guard.js';
 
 const GATHER_MS = 1_500;
 const SWEEP_MS = 5 * 60_000;
@@ -81,6 +82,12 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   return res;
 }
 
+/** A reply of `owner`'s came to it some other way (a move brought the thread, thread-reply-follow.ts): its wake. */
+export function wakeOwner(owner: string): void {
+  pendingOwners.add(owner);
+  scheduleWake(owner);
+}
+
 /** At most one wake waits per owner: later replies join it. */
 export function scheduleWake(owner: string): void {
   if (wakes.has(owner)) return;
@@ -102,13 +109,12 @@ async function flushOwner(owner: string): Promise<void> {
   }
 }
 
-async function sessionOf(owner: string): Promise<SessionRecord | null> {
+/** The session of `owner` his replies go to (none: they wait, pending). */
+export async function sessionOf(owner: string): Promise<SessionRecord | null> {
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([owner]))[0];
   return task ? (await import('./thread-popup.js')).ownerSession(task) : null;
 }
-
-const humanOf = (m: ThreadMessage) => !m.delivery?.by || m.delivery.by === 'human';
 
 async function deliverPending(owner: string): Promise<void> {
   const session = await sessionOf(owner);
@@ -123,9 +129,9 @@ async function deliverPending(owner: string): Promise<void> {
     if (m.delivery!.state !== 'pending') return undefined;
     // His own reply goes even when the thread closed meanwhile (the task or he settled it before it
     // went): his words reach the task, which reads them against the closed thread. An agent's goes no more.
-    if (t.closed && !humanOf(m)) return { ...m.delivery!, state: 'dropped', at };
-    human ??= humanOf(m);
-    if (humanOf(m) !== human) return undefined;
+    if (t.closed && !personsReply(m)) return { ...m.delivery!, state: 'dropped', at };
+    human ??= personsReply(m);
+    if (personsReply(m) !== human) return undefined;
     return { ...m.delivery!, state: 'claimed', at, queued: qm };
   });
   const going = claimed.filter((c) => c.message.delivery?.state === 'claimed');
@@ -435,11 +441,13 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
         }
         return;
       }
-      if (event.name === EventNames.SESSION_QUEUED_CANCELLED) {
-        // He took his reply back from the queue: it stays in the thread, and is not sent again.
+      if (event.name === EventNames.SESSION_QUEUED_CANCELLED || event.name === EventNames.SESSION_QUEUE_LEFT) {
+        // He took his reply back from the queue (a Stop, or his own Delete of that row: person-row-guard.ts):
+        // it stays in the thread, and is not sent again. Any other way a row left is not his (the sweep places it).
+        const exits = (event.data as { exits?: Record<string, { why?: string }> } | undefined)?.exits;
         for (const id of d.messageIds ?? []) {
           const owner = queuedRows.get(id);
-          if (owner) void markWithdrawn(owner, id).catch(() => {});
+          if (owner && (event.name === EventNames.SESSION_QUEUED_CANCELLED || discardedByPerson(exits?.[id]?.why))) void markWithdrawn(owner, id).catch(() => {});
         }
         return;
       }
@@ -448,7 +456,7 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
         return;
       }
       if (d.taskId && pendingOwners.has(d.taskId)) scheduleWake(d.taskId);
-    }, { global: true, interest: [EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_STARTED, EventNames.ORG_THREADS_CHANGED] });
+    }, { global: true, interest: [EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_QUEUE_LEFT, EventNames.SESSION_STARTED, EventNames.ORG_THREADS_CHANGED] });
   })();
   const sweep = () => { void sweepThreadReplies().catch((err) => log.task.warn('org thread replies: sweep failed', { error: err instanceof Error ? err.message : String(err) })); };
   const first = setTimeout(sweep, opts.firstMs ?? 20_000);

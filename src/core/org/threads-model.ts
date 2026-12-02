@@ -208,6 +208,20 @@ export function deliveryOpen(m: Pick<ThreadMessage, 'delivery'>): boolean {
   return m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
 }
 
+/** A reply he wrote himself (no agent's `by`): it goes as his own message, and is never dropped for a close. */
+export function personsReply(m: Pick<ThreadMessage, 'delivery'>): boolean {
+  return !m.delivery?.by || m.delivery.by === 'human';
+}
+
+/**
+ * The thread holds a reply of his not in its owner's session yet: whatever closed it, it is kept
+ * (never pruned, nor dropped from the database past its week) until his words went (prune,
+ * threads-db.ts closedAt), so a closed thread never takes them with it.
+ */
+export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
+  return t.messages.some((m) => deliveryOpen(m) && personsReply(m));
+}
+
 /**
  * His reply the owner has not read yet: on its way and not `seen` in a thread_get that showed his
  * words whole. What a reader of "he waits on the task" asks (the reply_pending gate, a thread's
@@ -851,7 +865,8 @@ export function sortedThreads(threads: readonly OrgThread[]): OrgThread[] {
 function prune(threads: OrgThread[], at: string): OrgThread[] {
   const now = Date.parse(at);
   const expired = (t: OrgThread) => Number.isFinite(now) && now - Date.parse(t.closed!.at) > CLOSED_KEEP_MS;
-  const closed = threads.filter((t) => !isOpen(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
+  // A closed thread still holding a reply of his on its way stays until it went (holdsHisWords).
+  const closed = threads.filter((t) => !isOpen(t) && !holdsHisWords(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
   const drop = new Set([...closed.filter(expired), ...closed.slice(CLOSED_KEPT)].map((t) => t.id));
   return drop.size ? threads.filter((t) => !drop.has(t.id)) : threads;
 }
@@ -1920,8 +1935,18 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
   const gone: OrgThread = pointerOnly
     ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}) }
-    : { ...rest, updatedAt: at, by, closed, movedTo };
+    : { ...rest, messages: rest.messages.map(leftBehind), updatedAt: at, by, closed, movedTo };
   return { file: replace(file, gone, at), thread: cur };
+}
+
+/**
+ * A message of the copy a move leaves behind: a reply still on its way goes with the thread (the
+ * copy that moved carries it to the node that owns it now, thread-reply-follow.ts), never from here too.
+ */
+function leftBehind(m: ThreadMessage): ThreadMessage {
+  if (!deliveryOpen(m)) return m;
+  const { delivery: _d, ...rest } = m;
+  return rest;
 }
 
 /**

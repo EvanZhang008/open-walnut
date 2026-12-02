@@ -789,6 +789,8 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       return { file: next, out: next.threads.find((t) => t.id === threadId) ?? moved };
     });
   }
+  // His replies on their way go with it, to the session that owns it now (thread-reply-follow.ts).
+  await (await import('./thread-reply-follow.js')).repliesFollowMove(from.task, to.task, threadId, left);
   emit({ taskId: to.task, kind: 'moved', threadId });
   emit({ taskId: from.task, kind: 'moved', threadId });
   return moved;

@@ -22,7 +22,7 @@
  *     (a move, a new session, a fork)                      session-moved sent again to the current session,
  *                                                                        taken back on the old one first
  *   the ledger says `cancelled` (a Stop handed it back
- *     to the composer)                                     taken-back    dropped, as the live event does
+ *     to the composer), or `removed` by his own Delete      taken-back    dropped, as the live event does
  *   the ledger says `removed`/`failed`/`dropped`           left-unsent   sent again (rows taken back first)
  *   no trail that says where it is: a young claim
  *     mapped here                                          settling      waits for its delivered event
@@ -40,6 +40,7 @@ import { log } from '../../logging/index.js';
 import type { DeliveryLine, DeliveryState, DeliveryTrail } from '../sessions/delivery-ledger.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import type { ThreadDelivery, ThreadMessage } from './threads-model.js';
+import { discardedByPerson } from '../sessions/person-row-guard.js';
 
 /** A claim this young whose row left the queue with no step on record waits for its delivered event. */
 export const CLAIM_SETTLES_MS = 10 * 60_000;
@@ -222,6 +223,8 @@ export async function placeUnplaced(m: ThreadMessage, trails: ReadonlyMap<string
     inQueueHere: false, wentOutAsLine: false, trail: await trailFact(t, sid), earlierWent: !!wentEarlier,
     mappedHere, claimAgeMs: now - Date.parse(d.at),
   });
+  // He deleted that row himself (sessions/person-row-guard.ts): taken back, as a Stop's hand-back, never sent again.
+  if (place === 'left-unsent' && discardedByPerson(t?.steps.at(-1)?.why)) place = 'taken-back';
   // A day on the host: the host says where the row is (read only; no answer changes nothing).
   if (place === 'waits-on-host' && needsHostCheck(now - Date.parse(d.at), now - lastStepAt(t))) {
     const { hostRowOf } = await import('../sessions/host-queue-rows.js');

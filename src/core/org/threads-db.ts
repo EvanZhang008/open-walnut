@@ -18,7 +18,7 @@ import path from 'node:path'
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
-import { CLOSED_KEEP_MS, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
+import { CLOSED_KEEP_MS, holdsHisWords, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
 /**
@@ -230,8 +230,13 @@ export function readNodeForCheck(node: string): ThreadsFile {
   return loadNode(node, { all: true }).file
 }
 
+/**
+ * The stored close time: none for an open thread, and none for a closed one still holding a reply of
+ * his on its way (holdsHisWords), so no read leaves it out and no sweep deletes it past its week until
+ * his words went; the next write of it, when they did, stores its time again (writeNode).
+ */
 const closedAt = (t: OrgThread): number | null => {
-  if (!t.closed) return null
+  if (!t.closed || holdsHisWords(t)) return null
   const ms = Date.parse(t.closed.at)
   return Number.isFinite(ms) ? ms : null
 }
@@ -277,7 +282,7 @@ export function writeNode(node: string, snap: NodeSnapshot, next: ThreadsFile, u
       return
     }
     const body = bodyText(t)
-    if (!prev || bodyOf(prev) !== body || prev.pos !== pos) {
+    if (!prev || bodyOf(prev) !== body || prev.pos !== pos || holdsHisWords(prev.thread) !== holdsHisWords(t)) {
       s.upsertThread.run(node, t.id, pos, t.state, t.closed ? 1 : 0, closedAt(t), t.createdAt, t.updatedAt, body)
       wrote = true
     }

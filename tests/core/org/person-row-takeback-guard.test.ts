@@ -1,23 +1,37 @@
 /**
- * A queued line leaves its queue unsent only for a reason that keeps a person's words: someone
- * discarded that row, its words went (or go) by another line, or it carries no person's words.
- * Reading never consumes it.
+ * Words a person typed are dropped by nothing but his own removal of that message. Two members of
+ * that class, each enumerated from the source.
  *
- * 2026-11-30: his card reply "re-cut the video ending" was held for the owner's running turn. The
- * owner's thread_list of ONE other thread marked it read and took its row back
- * (org-threads-v1.ts GET /tasks/:id/threads, then thread-reply.ts repliesReadByOwner): the session
- * never saw it, a status line rewrote that thread's summary as if it had answered him, and the task
- * admitted the miss 9.5 hours later. A read now only marks the reply seen (repliesSeenByOwner) and
- * its row still goes as his own message.
+ * 1. A queued row leaves its queue unsent, or has its words rewritten, only for a reason that keeps a
+ *    person's words: someone discarded that row, its words went (or go) by another line, it carries
+ *    no person's words, or the rewrite keeps them. Reading never consumes it.
  *
- * Each call site in src/ of a primitive that takes a queued row out unsent is enumerated by its file
- * and enclosing function, and must be listed here with one of:
- *  - `discard`: someone pressed Discard (or a Stop) on that very row;
- *  - `went-another-way`: its words went, or go, by another line (a newer row of the same reply, the
- *    first line of a new conversation, the leader delivering a hand-over itself, a resend);
- *  - `walnut-own`: the row carries no person's words (a notice, a handover, a resume, a compaction);
- *  - `primitive`: a take-back helper itself; its callers are listed.
- * A new caller fails here until it is listed; a read (a GET route) is never a reason.
+ *    2026-11-30: his card reply "re-cut the video ending" was held for the owner's running turn. The
+ *    owner's thread_list of ONE other thread marked it read and took its row back
+ *    (org-threads-v1.ts GET /tasks/:id/threads, then thread-reply.ts repliesReadByOwner): the session
+ *    never saw it, a status line rewrote that thread's summary as if it had answered him, and the task
+ *    admitted the miss 9.5 hours later. A read now only marks the reply seen (repliesSeenByOwner) and
+ *    its row still goes as his own message. 2026-12-02: DELETE /sessions/:id/queue/:mid removed his
+ *    row for any caller; now every door a caller drives asks the one check (person-row-guard.ts keptFor).
+ *
+ *    Each call site in src/ of a primitive that takes a queued row out unsent, or rewrites its words,
+ *    is enumerated by its file and enclosing function, and must be listed here with one of:
+ *     - `door`: a caller's Delete or Edit (the console, the phone, an agent's api call, the companion's
+ *       relay): it goes through a door primitive (discardQueued, editQueued) that asks keptFor, so his
+ *       row is removed or changed only when the caller is he, and any other caller hears why it stays;
+ *     - `discard`: a Stop or Discard the person pressed on that very row, carried out by Walnut;
+ *     - `went-another-way`: its words went, or go, by another line (a newer row of the same reply, the
+ *       first line of a new conversation, the leader delivering a hand-over itself, a resend, the node
+ *       a thread moved to);
+ *     - `walnut-own`: the row carries no person's words (a notice, a handover, a resume, a compaction);
+ *     - `keeps-words`: a rewrite that keeps every word of his (a note added in front, a stale notice of
+ *       Walnut's taken off);
+ *     - `primitive`: a take-back helper itself; its callers are listed.
+ *    A new caller fails here until it is listed; a read (a GET route) is never a reason.
+ *
+ * 2. A reply of his on a thread, not yet in its owner's session, is never dropped by what happens to
+ *    the thread: a close, a sweep, the closed cap, a merge, a move. Each way a reply's delivery is set
+ *    `dropped`, and each way a thread leaves a node's storage, is named below with the check it asks.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -26,9 +40,11 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf-8')
 
-const PRIMITIVES = ['deleteMessage', 'discardOnHost', 'takeBackRow', 'withdrawOnHost', 'takeBackAllRows', 'takeBackSpent', 'discardQueued', 'withdrawRelayedMessage', 'withdrawQueuedLines']
+const PRIMITIVES = ['deleteMessage', 'discardOnHost', 'takeBackRow', 'withdrawOnHost', 'takeBackAllRows', 'takeBackSpent', 'discardQueued', 'withdrawRelayedMessage', 'withdrawQueuedLines', 'editMessage', 'editQueued', 'rewriteFrozenRows']
+/** The primitives a caller's Delete or Edit goes through: each asks the one check. */
+const DOORS: Record<string, string> = { discardQueued: 'src/core/sessions/host-queue-rows.ts', editQueued: 'src/core/sessions/queued-change.ts' }
 
-type Why = 'discard' | 'went-another-way' | 'walnut-own' | 'primitive'
+type Why = 'door' | 'discard' | 'went-another-way' | 'walnut-own' | 'keeps-words' | 'primitive'
 const SITES: Record<string, { why: Why; how: string }> = {
   'src/core/org/handover-close.ts cancelHandovers': { why: 'walnut-own', how: 'an unread handover notice of a project that changed again' },
   'src/core/org/handover-close.ts keepOpen': { why: 'walnut-own', how: 'the unread handover notice of a lead kept open' },
@@ -40,19 +56,25 @@ const SITES: Record<string, { why: Why; how: string }> = {
   'src/core/org/thread-reply.ts settleByRow': { why: 'went-another-way', how: 'a reply that went under one row: only its newer rows are taken back' },
   'src/core/org/thread-reply.ts takeBackSpent': { why: 'primitive', how: 'the newer rows settleByRow names' },
   'src/core/org/thread-reply.ts withdrawHostRows': { why: 'went-another-way', how: 'the sweep asks again for a newer row a host could not be asked about' },
+  'src/core/org/thread-reply.ts noteSeenOnRows': { why: 'keeps-words', how: 'a note in front of his words that the task read them whole already' },
+  'src/core/org/thread-reply-follow.ts repliesFollowMove': { why: 'went-another-way', how: 'his reply goes again to the node its thread moved to' },
   'src/core/sessions/auto-recover-env.ts dropMessage': { why: 'walnut-own', how: 'a restart\'s resume line that waited past its cap (a start death\'s line, the user\'s, is never dropped)' },
   'src/core/sessions/context-full-recovery.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
   'src/core/sessions/safeguard-switch.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
   'src/core/sessions/folder-gone.ts startFresh': { why: 'went-another-way', how: 'the rows rode the first line of the new conversation' },
   'src/core/sessions/handed-holds.ts queueLinesOnHost': { why: 'went-another-way', how: 'a hand-over that failed part-way: the leader delivers those lines itself' },
   'src/core/sessions/host-lifecycle.ts discardQueuedRow': { why: 'discard', how: 'a Discard of a row this host keeps' },
-  'src/core/sessions/host-queue-rows.ts discardQueued': { why: 'discard', how: 'a Discard of a queued row, here or on its host' },
+  'src/core/sessions/host-queue-rows.ts discardQueued': { why: 'door', how: 'a Discard of a queued row, here or on its host' },
+  'src/core/sessions/queued-change.ts editQueued': { why: 'door', how: 'an Edit of a queued row' },
+  'src/core/sessions/stale-notice.ts dropStaleNotices': { why: 'keeps-words', how: 'Walnut\'s own notice in front taken off when it no longer holds' },
+  'src/core/sessions/subtask-notices.ts deliverNotices': { why: 'walnut-own', how: 'a subtask notice replacing its own unsent one' },
   'src/core/sessions/idle-compaction.ts dropRow': { why: 'walnut-own', how: 'an idle compaction\'s own row that never went' },
   'src/core/sessions/mobile-relay-ledger.ts withdrawMobileMessage': { why: 'discard', how: 'the companion withdraws a message its sender took back' },
-  'src/core/sessions/session-extras.ts deleteSessionQueuedMessage': { why: 'discard', how: 'DELETE /sessions/:id/queue/:mid' },
+  'src/core/sessions/session-extras.ts deleteSessionQueuedMessage': { why: 'door', how: 'DELETE /sessions/:id/queue/:mid (and the companion\'s relay)' },
+  'src/core/sessions/session-extras.ts editSessionQueuedMessage': { why: 'door', how: 'PATCH /sessions/:id/queue/:mid (and the companion\'s relay)' },
   'src/core/sessions/subtask-notices.ts quietCompletedParent': { why: 'walnut-own', how: 'notices about subtasks of a completed parent' },
   'src/core/sessions/team-stop.ts stopTeam': { why: 'walnut-own', how: 'Walnut\'s notices about the subtasks of a stopped team' },
-  'src/web/routes/session-chat.ts sendRpc': { why: 'discard', how: 'session:delete-queued' },
+  'src/web/routes/session-chat.ts sendRpc': { why: 'door', how: 'session:delete-queued, session:edit-queued' },
 }
 
 /** The function, method or route that encloses line `i` of `lines`. */
@@ -89,6 +111,25 @@ function callSites(): Array<{ key: string; file: string; line: number }> {
   return out
 }
 
+/** `file enclosing` of each call in src/ matching `call` (comments and definitions left out). */
+function callSitesOf(call: RegExp): string[] {
+  const out: string[] = []
+  const walk = (dir: string): void => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) { walk(p); continue }
+      if (!e.name.endsWith('.ts')) continue
+      const lines = fs.readFileSync(p, 'utf-8').split('\n')
+      lines.forEach((l, i) => {
+        if (!call.test(l) || /^\s*(\/\/|\*|\/\*)/.test(l) || /function\s+\w+\s*[(<]/.test(l)) return
+        out.push(`${path.relative(ROOT, p).split(path.sep).join('/')} ${enclosing(lines, i)}`)
+      })
+    }
+  }
+  walk(path.join(ROOT, 'src'))
+  return [...new Set(out)]
+}
+
 /** The body of `export async function name(` in `src`, to its closing line. */
 function bodyOf(src: string, head: string): string {
   const start = src.indexOf(head)
@@ -102,6 +143,26 @@ describe('a queued line leaves its queue unsent only for a reason that keeps a p
   it('each call site is listed with its reason, and each listed one still exists', () => {
     expect(sites.length).toBeGreaterThan(0)
     expect([...new Set(sites.map((s) => s.key))].sort(), 'a new place takes a queued row back: list it in SITES with why its words are not lost').toEqual(Object.keys(SITES).sort())
+  })
+
+  it('every caller\'s Delete or Edit goes through a door that asks the one check', () => {
+    // A door site calls nothing but a door primitive; a primitive called raw is never a door.
+    for (const s of sites.filter((x) => SITES[x.key]?.why === 'door' && !Object.keys(DOORS).some((d) => x.key === `${DOORS[d]} ${d}`))) {
+      const line = read(s.file).split('\n')[s.line - 1]!
+      expect(line, `${s.file}:${s.line}`).toMatch(new RegExp(`\\b(${Object.keys(DOORS).join('|')})\\(`))
+      expect(line, `${s.file}:${s.line} passes its caller`).toMatch(/,\s*caller\)/)
+    }
+    for (const [name, file] of Object.entries(DOORS)) {
+      const body = bodyOf(read(file), `export async function ${name}(`)
+      expect(body, name).toMatch(/caller: RowCaller/)
+      expect(body, name).toContain('keptFor(')
+    }
+    // The routes and the socket never call a raw primitive: only a door.
+    for (const s of sites.filter((x) => x.file.startsWith('src/web/'))) expect(SITES[s.key]?.why, `${s.file}:${s.line}`).toBe('door')
+    // The one check: the person's own row is his alone; the removal is recorded with who and where.
+    const guard = read('src/core/sessions/person-row-guard.ts')
+    expect(guard).toMatch(/if \(callerIsPerson\(caller\) \|\| !personsRow\(row\)\) return null;/)
+    expect(bodyOf(read('src/core/sessions/host-queue-rows.ts'), 'export async function discardQueued(')).toMatch(/exit: removalExit\(caller\)/)
   })
 
   it('no read takes a row back: no GET route encloses a call', () => {
@@ -122,5 +183,61 @@ describe('a queued line leaves its queue unsent only for a reason that keeps a p
     expect(one).toHaveLength(1)
     expect(one[0]).toMatch(/await ownerSees\(req, task\.id, thread\)[\s\S]*res\.json/)
     for (const r of handlers.filter((x) => x.startsWith('orgThreadsV1Router.') && !one.includes(x))) expect(r).not.toMatch(/ownerSees\(|repliesSeenByOwner\(/)
+  })
+})
+
+describe('a reply of his on a thread is never dropped by what happens to the thread', () => {
+  const model = read('src/core/org/threads-model.ts')
+  const reply = read('src/core/org/thread-reply.ts')
+
+  it('the only ways a reply\'s delivery is set dropped: an agent\'s on a closed thread, and his own take-back', () => {
+    const dropped: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) { walk(p); continue }
+        if (!e.name.endsWith('.ts')) continue
+        const lines = fs.readFileSync(p, 'utf-8').split('\n')
+        lines.forEach((l, i) => { if (/state: 'dropped'/.test(l) && !/^\s*(\/\/|\*)/.test(l)) dropped.push(`${path.relative(ROOT, p).split(path.sep).join('/')} ${enclosing(lines, i)}`) })
+      }
+    }
+    walk(path.join(ROOT, 'src/core/org'))
+    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn'])
+    // deliverPending drops only an agent's reply whose thread closed; his goes.
+    expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
+    // markWithdrawn runs only on his own take-back: a Stop, or his own Delete of that row.
+    const listener = reply.slice(reply.indexOf('bus.subscribe(\'org-thread-replies\''))
+    expect(listener).toMatch(/event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(exits\?\.\[id\]\?\.why\)\)\) void markWithdrawn/)
+    expect(reply.match(/markWithdrawn\(/g)).toHaveLength(3) // its definition, the listener, the sweep's taken-back
+  })
+
+  it('a closed thread holding his reply on its way is never pruned, capped or swept from storage', () => {
+    expect(model.slice(model.indexOf('function prune('), model.indexOf('export function sweepClosed('))).toMatch(/!isOpen\(t\) && !holdsHisWords\(t\)/)
+    const db = read('src/core/org/threads-db.ts')
+    expect(db).toMatch(/if \(!t\.closed \|\| holdsHisWords\(t\)\) return null/)
+    expect(db).toMatch(/holdsHisWords\(prev\.thread\) !== holdsHisWords\(t\)/)
+    // The database's reads and its sweep judge a closed thread only by that stored time.
+    expect(db).toMatch(/closed = 0 OR closed_at IS NULL OR closed_at >= \?/)
+    expect(db).toMatch(/closed = 1 AND closed_at < \?/)
+  })
+
+  it('a merge and a move carry his reply with the thread, and the copy behind sends nothing', () => {
+    // A merge on one node: the messages, their deliveries with them, go into the thread that keeps them.
+    const merge = bodyOf(model, 'export function mergeThreads(')
+    expect(merge).toMatch(/const messages = \[\.\.\.into\.messages, \.\.\.moved\]/)
+    expect(read('src/core/org/thread-merged-record.ts')).toMatch(/state: from\.state, messages: \[\]/)
+    // A move: the copy behind drops its open deliveries (or keeps no message at all), and the store
+    // hands every reply on its way to the node it moved to.
+    expect(bodyOf(model, 'export function moveThreadOut(')).toMatch(/messages: rest\.messages\.map\(leftBehind\)/)
+    const store = read('src/core/org/threads-store.ts')
+    expect(store.slice(store.indexOf('async function moveThreadNow('), store.indexOf('export async function updateReplyDeliveries('))).toMatch(/repliesFollowMove\(from\.task, to\.task, threadId, left\)/)
+    // Every write that moves a thread between nodes runs through that one function: the model's move
+    // steps are called elsewhere only on a trial copy that is never written (a merge tried first).
+    const movers = callSitesOf(/\b(moveThreadIn|moveThreadOut|relocateThreadOut)\(/).filter((k) => !k.startsWith('src/core/org/threads-model.ts '))
+    expect(movers.sort()).toEqual([
+      'src/core/org/thread-audit-rules.ts mergeTakes', // a trial: would the merge take? Pure.
+      'src/core/org/thread-tree-merge.ts mergeAcrossTree', // a trial before the move (moveThreadTo moves it)
+      'src/core/org/threads-store.ts moveThreadNow',
+    ])
   })
 })

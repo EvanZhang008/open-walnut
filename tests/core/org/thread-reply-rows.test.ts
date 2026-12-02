@@ -278,6 +278,15 @@ describe('placeUnplaced', () => {
     expect(host.asked).toEqual([]);
   });
 
+  // 2026-12-02: his own Delete of the row in the queue is his removal: never sent again behind his back.
+  it('a row he deleted himself: taken back, never sent again; a row Walnut removed is sent again', async () => {
+    const removedBy = (why: string) => new Map([['qm-1', { id: 'qm-1', state: 'removed' as const, sessionId: 'sid-1', steps: [{ at: new Date().toISOString(), step: 'removed' as const, id: 'qm-1', sessionId: 'sid-1', why }] }] as const]);
+    expect(await placeUnplaced(reply({ queued: 'qm-1' }), removedBy('discarded by human from the console'), false, async () => 'sid-1')).toEqual({ place: 'taken-back' });
+    expect(queue.deleted).toEqual([]);
+    host.fn = async () => false;
+    expect(await placeUnplaced(reply({ queued: 'qm-1' }), removedBy('discarded by task:t-other from the api'), false, async () => 'sid-1')).toEqual({ place: 'left-unsent', ready: true });
+  });
+
   it('delivered names the row that went: the current one, else the earlier one', async () => {
     expect(await placeUnplaced(reply({ queued: 'qm-2', earlierRows: ['qm-1'] }), new Map([trail('qm-1', 'removed'), trail('qm-2', 'written')]), false, async () => undefined)).toEqual({ place: 'delivered', row: 'qm-2' });
     expect(await placeUnplaced(reply({ queued: 'qm-2', earlierRows: ['qm-1'] }), new Map([trail('qm-1', 'read')]), false, async () => undefined)).toEqual({ place: 'delivered', row: 'qm-1' });
