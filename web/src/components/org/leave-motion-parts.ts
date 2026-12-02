@@ -234,7 +234,8 @@ export function focusKeeper(root: HTMLElement, listen: boolean): { lost(): Eleme
       const active = document.activeElement;
       if (active && active !== document.body) return root.contains(active) ? active : null;
       const recent = blurredAt === null || performance.now() - blurredAt < FOCUS_LOST_MS;
-      return recent && last && root.contains(last) ? last : null;
+      // Out of the page: it went with what React just removed from the root (a focus that left the root clears it).
+      return recent && last && (root.contains(last) || !last.isConnected) ? last : null;
     },
     stop: () => { root.removeEventListener('focusin', onIn); root.removeEventListener('focusout', onOut); },
   };
