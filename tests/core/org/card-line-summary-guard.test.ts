@@ -1,0 +1,144 @@
+/**
+ * Guard, the class: a card line's write sets a thread's summary over the fuller word the session's
+ * own op wrote (2026-12-02, production, two cards: a later turn's answered line, and a line in the
+ * op's own turn right after a restart; src/core/org/reply-card-op.ts,
+ * src/core/sessions/status-thread-line.ts answeredSummary).
+ *
+ * Read from the source, not listed by hand:
+ *  (a) every store write the card-line modules make (patchThread, updateThread, openThread,
+ *      openNodeThread, openNodeThreadChecks, writeOwnThreads, writeThreadsFor) in
+ *      src/core/org/reply-card*.ts, src/core/sessions/status-thread*.ts and status-threads.ts, by
+ *      the function that makes it: a new one fails here until it is named below;
+ *  (b) every place in the two modules that build a line's patch (status-thread-line.ts,
+ *      reply-card-decision.ts) that sets `reply` (the summary), by function and expression: each
+ *      goes through the rule (RULE, and the function is checked to reach it) or is an exception
+ *      with its reason (EXEMPT). A new one with neither fails; so does an entry nothing matches.
+ * The rule itself: a state line is held by cardLines' opWroteThisTurn before it is planned; a
+ * decision line by applyNeedsCard's, before needsPatch; a later line's words by answeredSummary.
+ * Its behaviour is tests/core/org/reply-card-op.test.ts, tests/core/sessions/status-thread-line-own.test.ts
+ * and tests/e2e/reply-card-op-stands.test.ts.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), 'utf8')
+const ORG = 'src/core/org'
+const SESSIONS = 'src/core/sessions'
+const lineModules = (): string[] => [
+  ...fs.readdirSync(ORG).filter((f) => /^reply-card.*\.ts$/.test(f)).map((f) => `${ORG}/${f}`),
+  ...fs.readdirSync(SESSIONS).filter((f) => /^status-thread(s|-.*)?\.ts$/.test(f)).map((f) => `${SESSIONS}/${f}`),
+]
+
+/** The function each offset of `src` sits in (the nearest declaration above it). */
+function fnAt(src: string, at: number): string {
+  const before = src.slice(0, at)
+  const all = [...before.matchAll(/\n(?:export )?(?:async )?function (\w+)\(/g)]
+  return all.length ? all[all.length - 1][1] : '<top>'
+}
+/** The text of one function, from its declaration to the next top-level one. */
+function body(src: string, name: string): string {
+  const at = src.search(new RegExp(`\\n(?:export )?(?:async )?function ${name}\\(`))
+  expect(at, name).toBeGreaterThanOrEqual(0)
+  const next = src.slice(at + 1).search(/\n(?:export |function |async function |const |\/\*\*)/)
+  return src.slice(at, next < 0 ? undefined : at + 1 + next)
+}
+
+const WRITES = /\b(patchThread|updateThread|openThread|openNodeThread|openNodeThreadChecks|writeOwnThreads|writeThreadsFor)\(/g
+
+/** (a) Each store write of a card-line module, `file fn write`, with what holds it to the rule. */
+const STORE_WRITES: Record<string, string> = {
+  'src/core/org/reply-card-decision.ts applyCloseCard patchThread': 'a close on his own words: EXEMPT below (applyCloseCard)',
+  'src/core/org/reply-card-decision.ts applyNeedsCard patchThread': 'after its opWroteThisTurn check (checked below)',
+  'src/core/org/reply-card-decision.ts openNewDecision openNodeThreadChecks': 'reached only from applyNeedsCard, after its check',
+  'src/core/org/reply-card-decision.ts openNewDecision patchThread': 'reached only from applyNeedsCard, after its check',
+  'src/core/org/reply-card-decision.ts openNewDecision openNodeThread': 'reached only from applyNeedsCard, after its check',
+  'src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads': 'plans with planThreadWrites, whose summaries are (b); a reply\'s lines reach it only through cardLines\' check',
+}
+
+/** (b) Each `reply` a line's patch sets, `file fn: expression`: through the rule, or why not. */
+const RULE: Record<string, string> = {
+  'src/core/sessions/status-thread-line.ts linePatch: reply: words': 'an answered line\'s words come from answeredSummary',
+  'src/core/sessions/status-thread-line.ts answeredSummary: reply: words': 'the rule itself: no own result holds, so the words are the summary as before',
+  'src/core/sessions/status-thread-line.ts composeAbove: reply#1': 'the rule itself: the words above the result kept whole',
+  'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
+  'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
+  'src/core/org/reply-card-decision.ts openNewDecision: reply: patch.reply': 'reached only from applyNeedsCard, after its check; a new thread holds no op\'s summary',
+  'src/core/org/reply-card-decision.ts openNewDecision: reply: card.since ?? \'\'': 'reached only from applyNeedsCard, after its check',
+}
+const EXEMPT: Record<string, string> = {
+  'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'he acknowledged its result: a done line closes it under his Acknowledge, nothing he has not read is lost',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
+  'src/core/sessions/status-thread-line.ts planThreadWrites: reply: words': 'he reacted to its answer in his own words: the done line closes it as acknowledged',
+  'src/core/org/reply-card-decision.ts applyCloseCard: reply: card.summary': 'he asked to close it in his own words (user_words): the card closes on his word',
+}
+
+/** Every summary set in a line's patch: `file fn: expression`, a repeated expression in one function numbered. */
+function summariesSet(): string[] {
+  const out: string[] = []
+  for (const file of [`${SESSIONS}/status-thread-line.ts`, `${ORG}/reply-card-decision.ts`]) {
+    const src = read(file)
+    const seen = new Map<string, number>()
+    // `reply: <value>` or a shorthand `{ reply }`, never a type (`reply: string`) or a read (`t.reply`).
+    for (const m of src.matchAll(/(?<![.\w'])reply\s*:(?!\s*string\b)\s*([^,}\n]+?)\s*(?=[,}])|(?<=\{\s*)reply(?=\s*[,}])|(?<=,\s*)reply(?=\s*\})/g)) {
+      const fn = fnAt(src, m.index!)
+      const expr = m[1] ? `reply: ${m[1].trim()}` : 'reply'
+      const key = `${file} ${fn}: ${expr}`
+      const n = (seen.get(key) ?? 0) + 1
+      seen.set(key, n)
+      out.push(m[1] ? key : `${key}#${n}`)
+    }
+  }
+  return out
+}
+
+describe('class guard: no card line sets a summary over the op\'s fuller word unchecked', () => {
+  it('(a) every store write of a card-line module is named, and none named is gone', () => {
+    const found = new Set<string>()
+    for (const file of lineModules()) {
+      const src = read(file)
+      for (const m of src.matchAll(WRITES)) {
+        // A definition or a comment is no call.
+        const lineStart = src.lastIndexOf('\n', m.index!) + 1
+        const text = src.slice(lineStart, src.indexOf('\n', m.index!))
+        if (/^\s*(\*|\/\/)/.test(text) || /function \w+\($/.test(src.slice(lineStart, m.index! + m[0].length))) continue
+        found.add(`${file} ${fnAt(src, m.index!)} ${m[1]}`)
+      }
+    }
+    expect([...found].filter((k) => !STORE_WRITES[k]), 'a new store write in a card-line module: hold it to the rule and name it here').toEqual([])
+    expect(Object.keys(STORE_WRITES).filter((k) => !found.has(k)), 'named, and no longer made').toEqual([])
+  })
+
+  it('(b) every summary a line\'s patch sets goes through the rule or is an exception with its reason', () => {
+    const set = summariesSet()
+    expect(set.length).toBeGreaterThan(5)
+    expect(set.filter((k) => !RULE[k] && !EXEMPT[k]), 'a new summary from a line: through the rule (RULE) or why not (EXEMPT)').toEqual([])
+    expect([...Object.keys(RULE), ...Object.keys(EXEMPT)].filter((k) => !set.includes(k)), 'an entry nothing matches').toEqual([])
+    for (const [k, why] of Object.entries(EXEMPT)) expect(why.length, k).toBeGreaterThan(30)
+  })
+
+  it('the functions RULE trusts reach the rule', () => {
+    const line = read(`${SESSIONS}/status-thread-line.ts`)
+    expect(body(line, 'linePatch')).toMatch(/answeredSummary\(t, reply, settled\)/)
+    expect(body(line, 'answeredSummary')).toMatch(/ownResult\(t\)[\s\S]*composeAbove\(t, words\)/)
+    // The fallback of a refused close keeps the result too.
+    expect(body(line, 'planThreadWrites')).toMatch(/answeredSummary\(t, words\)/)
+    const decision = read(`${ORG}/reply-card-decision.ts`)
+    const apply = body(decision, 'applyNeedsCard')
+    expect(apply.indexOf('opWroteThisTurn(')).toBeGreaterThan(0)
+    expect(apply.indexOf('opWroteThisTurn(')).toBeLessThan(apply.indexOf('needsPatch('))
+    // needsPatch and openNewDecision are built nowhere else in src.
+    const callers = (name: string) => fs.readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.ts'))
+      .flatMap((f) => [...read(path.join('src', f)).matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map(() => f))
+    expect(callers('needsPatch').sort()).toEqual(['core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
+    expect(callers('openNewDecision').sort()).toEqual(['core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
+    // A state line is planned only past cardLines' check.
+    const card = read(`${ORG}/reply-card.ts`)
+    const lines = body(card, 'cardLines')
+    expect(lines).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?\} else threads\.push\(/)
+    expect(lines.match(/threads\.push\(/g)).toHaveLength(1)
+    // Both decision callers pass the turn's bound.
+    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, lineWrote\.has\(c\.thread\) \? undefined : bound\)/)
+    expect(read(`${ORG}/reply-card-stop.ts`)).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(/)
+  })
+})
