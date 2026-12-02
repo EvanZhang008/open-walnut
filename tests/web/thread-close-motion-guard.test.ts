@@ -14,6 +14,10 @@
  *    PoppedThreadCard, plays it: see there), and plays it, read from the source: each of its rows
  *    carries what the motion reads to find a card (CARD_ROWS: the test id and the thread's id on the
  *    same element), and it is drawn only inside a root that runs the motion;
+ *  - every other look a thread has in a list (an element whose test id names a thread kind and that
+ *    carries its id: a move's line, a parent card, a branch row, an opened branch) is in OTHER_LOOKS
+ *    with why it leaves as it does, and in the motion's drawnAs, so a card that turns into it (Move
+ *    under, Take out, a drop) is no leave; a new look fails until it is listed and wired;
  *  - a root that goes whole with its card (the chat's top, a task row's asks) hands its close to the
  *    box that stays (leave-handover.ts), and a surface's own keeper of its room waits for its copy;
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
@@ -49,13 +53,28 @@ const CARD_KINDS: Record<string, { why: string; leaves: boolean }> = {
   'web/src/components/org/MergedThreadRow.tsx': { leaves: false, why: 'a merged record drawn in the Threads lists: it leaves with the list\'s close' },
   'web/src/components/org/thread-fold.tsx': { leaves: false, why: 'a folded card (ThreadFoldedItem), one line in the list: it leaves with the list\'s close' },
 }
+/**
+ * Every other look a thread has in a list, by its test id: the element carries the thread's id
+ * (`attr`), so the motion's drawnAs finds the thread still drawn when its card turns into it, and
+ * no grey box plays and no room is kept. `why`: how it leaves itself.
+ */
+const OTHER_LOOKS: Record<string, { file: string; attr: string; also?: string; why: string }> = {
+  'org-thread-move-note': { file: 'web/src/components/org/OrgThreadsByState.tsx', attr: 'data-moved-id', why: 'a move\'s line ("Moved to"), the last look of a card that moved: it goes at once with its own fold' },
+  'org-thread-parent': { file: 'web/src/components/org/ThreadParentCard.tsx', attr: 'data-parent-id', also: 'data-branches', why: 'a parent card: it holds rows, no card, so it leaves at once (a parent with no open branch is drawn no more; after Acknowledge all it is drawn whole in another group); an opened branch inside it plays the close as a card' },
+  'org-thread-branch': { file: 'web/src/components/org/ThreadBranchRow.tsx', attr: 'data-thread-id', why: 'a branch row, one line in a parent card: it leaves at once with its card\'s redraw (Acknowledge all, the branch closed)' },
+  'org-thread-branch-card': { file: 'web/src/components/org/ThreadParentCard.tsx', attr: 'data-thread-id', why: 'an opened branch: around the thread\'s card (ThreadCard), which plays the close as every card does' },
+}
+/** Elements with a thread kind's test id and a thread's id that are no look of a thread in a list. */
+const NOT_LOOKS: Record<string, string> = {
+  'org-thread-under': 'the "Under" mark inside a card, naming its parent: it goes with the card',
+}
 const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<${tag}[\\s/>]`).test(codeOf(f)))
 
-/** The opening tag of every JSX element in `code` that carries a card's test id, whatever its tag and the order of its attributes. */
-function cardRows(code: string): string[] {
-  const rows: string[] = []
+/** The opening tag of every JSX element in `code` with a thread kind's test id (`org-thread...`), whatever its tag and the order of its attributes. */
+function threadElements(code: string): Array<{ testid: string; tag: string }> {
+  const rows: Array<{ testid: string; tag: string }> = []
   // An attribute (after a space), never a selector in a string ('[data-testid="org-thread"]').
-  for (const m of code.matchAll(/(?<=\s)data-testid=(?:"org-thread"|'org-thread'|\{\s*['"`]org-thread['"`]\s*\})/g)) {
+  for (const m of code.matchAll(/(?<=\s)data-testid=(?:"(org-thread[\w-]*)"|'(org-thread[\w-]*)'|\{\s*['"`](org-thread[\w-]*)['"`]\s*\})/g)) {
     const start = code.lastIndexOf('<', m.index)
     if (!/^<[A-Za-z]/.test(code.slice(start, start + 2))) continue
     let depth = 0
@@ -66,10 +85,15 @@ function cardRows(code: string): string[] {
       else if (c === '}') depth -= 1
       else if (c === '>' && depth === 0) break
     }
-    rows.push(code.slice(start, end + 1))
+    rows.push({ testid: (m[1] ?? m[2] ?? m[3])!, tag: code.slice(start, end + 1) })
   }
   return rows
 }
+/** The opening tag of every JSX element in `code` that carries a card's test id. */
+const cardRows = (code: string): string[] => threadElements(code).filter((e) => e.testid === 'org-thread').map((e) => e.tag)
+/** The elements with a thread kind's test id that carry a thread's id: a look of that thread. */
+const LOOK_ATTR = /\sdata-(?:thread|parent|moved)-id=/
+const looks = (code: string) => threadElements(code).filter((e) => e.testid !== 'org-thread' && LOOK_ATTR.test(e.tag))
 
 /**
  * The file draws its cards inside a root that runs the motion: it runs it itself (useLeaveMotion), or
@@ -127,6 +151,29 @@ describe('every surface that draws thread cards runs the shared close motion', (
     }
   })
 
+  it('every other look of a thread is listed, and the motion counts it as the thread still drawn', async () => {
+    const { drawnAs } = await import('../../web/src/components/org/leave-motion-parts')
+    // Found from the source: a new look (a new kind of row or card that stands for a thread) fails
+    // here until it is in OTHER_LOOKS with why it leaves as it does, or in NOT_LOOKS.
+    const found = new Map<string, Set<string>>()
+    for (const f of FILES) for (const e of looks(codeOf(f))) (found.get(e.testid) ?? found.set(e.testid, new Set()).get(e.testid)!).add(f)
+    expect([...found.keys()].sort()).toEqual([...Object.keys(OTHER_LOOKS), ...Object.keys(NOT_LOOKS)].sort())
+    const all = drawnAs('X')
+    for (const [testid, look] of Object.entries(OTHER_LOOKS)) {
+      expect([...found.get(testid)!], `${testid}: ${look.why}`).toEqual([look.file])
+      // Its element carries the thread's id where drawnAs reads it.
+      expect(looks(codeOf(look.file)).filter((e) => e.testid === testid).every((e) => e.tag.includes(` ${look.attr}=`)), testid).toBe(true)
+      expect(all, `${testid}: a card that turns into it is no leave only when drawnAs finds it`).toContain(`[data-testid="${testid}"][${look.attr}="X"]`)
+      // A parent card also names every branch it holds, the ones in its "N more" too.
+      if (look.also) {
+        expect(looks(codeOf(look.file)).filter((e) => e.testid === testid).every((e) => e.tag.includes(` ${look.also}=`)), testid).toBe(true)
+        expect(all).toContain(`[data-testid="${testid}"][${look.also}~="X"]`)
+      }
+    }
+    for (const testid of Object.keys(NOT_LOOKS)) expect(all).not.toContain(`"${testid}"`)
+    expect(all).toContain('[data-testid="org-thread"][data-thread-id][data-thread-id="X"]:not([data-copy])')
+  })
+
   it('finds a card of any tag and attribute order, and one that would not play', () => {
     expect(cardRows('<article data-thread-id={t.id} className="x" data-testid="org-thread">')).toHaveLength(1)
     expect(cardRows("<div data-testid={'org-thread'} data-thread-id={id}/>")).toHaveLength(1)
@@ -134,6 +181,8 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const [row] = cardRows('<div onClick={() => { go() }} data-testid="org-thread">')
     expect(row).toBe('<div onClick={() => { go() }} data-testid="org-thread">')
     expect(/\sdata-thread-id=/.test(row!)).toBe(false)
+    expect(looks('<li className="x" data-thread-id={t.id} data-testid="org-thread-branch">')).toHaveLength(1)
+    expect(looks('<li data-testid="org-thread-group-head">')).toHaveLength(0)
   })
 
   it('a root that goes whole with its card hands its close to the box that stays', () => {
