@@ -297,10 +297,40 @@ export function chatLayerMemoryReport(): void {
         await page.waitForTimeout(2000);
         await page.evaluate(() => { for (const a of Array.from(document.querySelectorAll('a.churn-link'))) (a as HTMLElement).dataset.userState = 'done'; });
       }, out);
+      // 2026-12-02, macOS: a streamed reply made and dropped 16 code-block layers (overlap, 9 MB
+      // each) in under two seconds, a new <div.md-code> per delta. Which of the block's rules
+      // makes it a layer: the same reply again under each one turned off.
+      const variants: [string, string][] = [
+        ['as shipped', ''],
+        ['header not sticky', '.md-code-head, .md-code[data-short] > .md-code-head { position: relative !important; top: auto !important; }'],
+        ['block not isolated', '.md-code { isolation: auto !important; }'],
+        ['block does not clip', '.md-code { overflow: visible !important; }'],
+        ['none of the three', '.md-code-head { position: relative !important; top: auto !important; } .md-code { isolation: auto !important; overflow: visible !important; }'],
+        // Or the block only overlaps a layer under it: anything animated, or sticky, in the live reply.
+        ['no animations or transitions', '*, *::before, *::after { animation: none !important; transition: none !important; }'],
+        ['the action strip without its fade', '.session-msg-actions { transition: none !important; animation: none !important; }'],
+        ['block not positioned', '.md-code { position: static !important; isolation: auto !important; }'],
+        ['nothing sticky', '.session-history *, .session-history *::before { position: relative !important; top: auto !important; }'],
+      ];
+      for (const [i, [name, css]] of variants.entries()) {
+        await page.evaluate(({ css }) => {
+          document.getElementById('churn-variant')?.remove();
+          const st = document.createElement('style'); st.id = 'churn-variant'; st.textContent = css; document.head.appendChild(st);
+        }, { css });
+        await page.waitForTimeout(800);
+        await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done' });
+        await page.waitForTimeout(800);
+        await layerChurn(page, `streamed code block, ${name}`, async () => {
+          for (const delta of ['Variant reply.\n\n', '```ts\n', ...Array.from({ length: 20 }, (_, k) => `const v${i}_${k} = compute("a long argument that is wider than the column ${k}");\n`), '```\n\nDone.']) {
+            await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId: `churn-variant-${i}` });
+            await page.waitForTimeout(120);
+          }
+        }, out);
+      }
       const file = path.join('test-results', 'layer-churn.json');
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify(out, null, 2));
-      expect(Object.keys(out).length).toBe(5);
+      expect(Object.keys(out).length).toBe(14);
     });
   });
 }
