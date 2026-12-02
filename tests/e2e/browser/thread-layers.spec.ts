@@ -17,7 +17,9 @@
  *  - rule 8: Acknowledge all acknowledges only the rows with a result;
  *  - rule 7: a named parent goes when its last other branch closes; the last one is a card "Under";
  *  - Move under... and Take out from the card menu, each with an Undo toast that puts it back exactly;
- *  - off: the same threads draw as plain cards, and the stored parents are kept.
+ *  - off: the same threads draw as plain cards, and the stored parents are kept;
+ *  - with the close motion on too (threads_close_motion): Move under, Take out and a drop change a
+ *    thread's look and never leave, so no grey copy is drawn in any frame and the list rests as it should.
  * The fixture is shared: this file makes its own projects and tasks; the switches that choose what
  * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the move
  * route's threads_layers gate) is held with every other spec that needs it (server-flags.ts).
@@ -26,6 +28,7 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -366,8 +369,8 @@ function manyFile(lead: string) {
   })) }
 }
 
-const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
-const leads = { wide: '', narrow: '', flat: '', many: '', moves: '' }
+const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}`, motion: `Catalogue motion ${STAMP}` }
+const leads = { wide: '', narrow: '', flat: '', many: '', moves: '', motion: '' }
 /** What these pages draw by: his switches and grouped Threads (the Brief off), pinned on each page (page-flags.ts). */
 const VIEW = { ...HIS, brief_off: true }
 let release: RestoreServerFlags | undefined
@@ -378,6 +381,7 @@ test.beforeAll(async ({ request }) => {
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
   leads.many = await seedLead(request, PROJECTS.many, manyFile)
   leads.moves = await seedLead(request, PROJECTS.moves, manyFile)
+  leads.motion = await seedLead(request, PROJECTS.motion)
   // The one switch the server acts on here (its move route's gate), held with every spec that needs it (server-flags.ts).
   release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
 })
@@ -420,6 +424,84 @@ test('the flat layout (the Brief on): Show on the Needs you card opens the folde
   // Its row waiting on him keeps the Needs you red dot here too, by its kind, not its list.
   await expect(big.locator(`[data-testid="org-thread-branch"][data-thread-id="${NEEDS}"] .org-thread-branch-dot`)).toHaveCSS('background-color', RED)
   await viewShot(page, 'flat-reveal')
+})
+
+/** Every close motion copy (`thread-leaving`) drawn in a frame from now on, by the thread it copies, once each. */
+async function watchLeaving(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const seen = new Set<string>()
+    ;(window as unknown as { __leaving: Set<string> }).__leaving = seen
+    // Right before each paint: a copy put back and taken away again in one task is never seen.
+    const tick = () => {
+      for (const g of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]'))) {
+        seen.add(g.dataset.leavingId ?? g.querySelector<HTMLElement>('[data-leaving-id]')?.dataset.leavingId ?? '?')
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  return () => page.evaluate(() => [...(window as unknown as { __leaving: Set<string> }).__leaving])
+}
+
+// With the close motion on too: a thread still drawn after a layer change (a card that became a
+// row, a row that became a card, a card dropped under a parent) never leaves, so no grey copy plays
+// and nothing keeps its room.
+test('with the close motion on, Move under, Take out and a drop play no leave', async ({ page, request }) => {
+  await isolateUiPrefs(page)
+  await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  await pinPageFlags(page, ['threads_close_motion'])
+  // A server that answers a move late: its redraw lands well after the click that asked for it.
+  await page.route('**/threads/*', async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 700))
+    await route.continue()
+  })
+  await loadHome(page)
+  await openLead(page, PROJECTS.motion)
+  const lead = leads.motion
+  const leaving = await watchLeaving(page)
+  const rested = async () => {
+    await expect(page.locator('[data-leaving]')).toHaveCount(0)
+    expect(await leaving()).toEqual([])
+  }
+
+  // A card becomes a row of the parent card it moved under.
+  await menuPick(page, PLAIN, 'Office move')
+  await expect.poll(() => rowsOf(page, NAMED)).toEqual([PLAIN, VAN])
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  await page.waitForTimeout(800)
+  await rested()
+
+  // That row, opened in place, taken out again: a row becomes a card.
+  await parentCard(page, NAMED).locator(`[data-thread-id="${PLAIN}"] [data-testid="org-thread-branch-open"]`).click()
+  await menuPick(page, PLAIN, 'Take out')
+  await expect(page.getByText('Taken out of “Office move”')).toBeVisible()
+  await expect.poll(() => cardsIn(page, 'read')).toContain(PLAIN)
+  await expect.poll(() => rowsOf(page, NAMED)).toEqual([VAN])
+  await page.waitForTimeout(800)
+  await rested()
+
+  // A card dragged onto a parent card: it becomes one of its rows.
+  const big = parentCard(page, P)
+  const grip = page.locator(`[data-testid="org-thread"][data-thread-id="${PLAIN}"]`).first().getByTestId('org-thread-layer-grip')
+  const target = big.getByTestId('org-thread-parent-head')
+  // Both in view before the drag, so nothing scrolls under it.
+  await target.scrollIntoViewIfNeeded()
+  await grip.scrollIntoViewIfNeeded()
+  await expect(target).toBeInViewport()
+  const from = (await grip.boundingBox())!
+  const to = (await target.boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2, from.y - 12, { steps: 4 })
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 12 })
+  await expect(big).toHaveAttribute('data-drop-target', 'true')
+  await page.mouse.up()
+  await expect(page.getByText('Moved under “Release the spring catalogue”')).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(P)
+  await expect.poll(() => rowsOf(page, P)).toContain(PLAIN)
+  expect(await cardsIn(page, 'read')).not.toContain(PLAIN)
+  await page.waitForTimeout(800)
+  await rested()
 })
 
 test('two moves in a row leave one Undo toast, and its Undo puts the latest move back', async ({ page, request }) => {

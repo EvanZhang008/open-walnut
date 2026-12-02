@@ -7,6 +7,27 @@ import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
 export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
+/**
+ * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), its move's
+ * line, a row of a parent card (opened, that row is a branch card around its card), a branch a folded
+ * parent card counts in its "N more", or a parent card of its own (a thread others hang under). A card gone while its thread is drawn in one of these did not
+ * leave, it changed its look (a Move under, a Take out, a drop): no close motion, no room kept.
+ * tests/web/thread-close-motion-guard.test.ts reads this list.
+ */
+export const drawnAs = (q: string): string => [
+  `${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`,
+  `[data-testid="org-thread-move-note"][data-moved-id="${q}"]`,
+  ...layerLooks(q),
+].join(', ');
+/** A parent card's looks of a thread (threads_layers): drawn for good, never a copy a frame away from going. */
+const layerLooks = (q: string): string[] => [
+  `[data-testid="org-thread-branch"][data-thread-id="${q}"]`,
+  `[data-testid="org-thread-branch-card"][data-thread-id="${q}"]`,
+  `[data-testid="org-thread-parent"][data-parent-id="${q}"]`,
+  // A branch of a folded parent card, counted in its "N more" (data-branches: every branch's id).
+  `[data-testid="org-thread-parent"][data-branches~="${q}"]`,
+];
+export const LAYER_LOOK = '[data-testid="org-thread-branch"], [data-testid="org-thread-branch-card"], [data-testid="org-thread-parent"]';
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
 /** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */
@@ -56,7 +77,7 @@ export function watchInput(): void {
   document.addEventListener('click', (e) => { input = { at: e.timeStamp, outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
   document.addEventListener('keydown', (e) => { input = { at: e.timeStamp, outside: false }; }, true);
   // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).
-  const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY }; };
+  const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };
   document.addEventListener('pointermove', onPointer, { capture: true, passive: true });
   document.addEventListener('pointerover', onPointer, { capture: true, passive: true });
   document.documentElement.addEventListener('pointerleave', () => { pointer = null; }, { passive: true });
@@ -73,9 +94,16 @@ export function whenVisibilityChanges(fn: () => void): () => void {
   return () => { onVisibility.delete(fn); };
 }
 
-let pointer: { x: number; y: number } | null = null;
-/** Where the pointer rests on the page, or null: off it, or not seen yet. */
-export const pointerNow = (): { x: number; y: number } | null => pointer;
+let pointer: { x: number; y: number; touch: boolean } | null = null;
+/** Where the pointer rests on the page, or null: off it, or not seen yet. `touch`: a finger, which rests nowhere once lifted. */
+export const pointerNow = (): { x: number; y: number; touch: boolean } | null => pointer;
+
+/** The card is under the pointer as the browser sees it (`:hover`; a page that cannot tell says yes). */
+export function hovered(card: Element): boolean {
+  try { return card.matches(':hover'); } catch { return true; }
+}
+/** The window is his to read: it holds the focus (a page that cannot tell says yes). */
+export const windowHis = (): boolean => typeof document.hasFocus !== 'function' || document.hasFocus();
 
 /** When he last clicked outside every card (performance.now() time), or -Infinity. */
 export function viewChangedAt(): number {
@@ -191,9 +219,12 @@ export function showAgain(hid: Array<{ el: HTMLElement; display: string }>): voi
   for (const h of hid.splice(0)) h.el.style.display = h.display;
 }
 
-/** Where a close's glide is seen: the window, and one screen below it. */
+/**
+ * Where a close's glide is seen: the window, then the room the closing card gives up (`closing`, its
+ * height: a card taller than the window pulls up what sat past it), then one screen more.
+ */
 export interface Near { top: number; bottom: number }
-export const nearView = (): Near => ({ top: 0, bottom: 2 * window.innerHeight });
+export const nearView = (closing = 0): Near => ({ top: 0, bottom: window.innerHeight + closing + window.innerHeight });
 
 /**
  * Everything a card's leaving the flow moves that is seen moving: what follows it, at each level up
@@ -258,6 +289,8 @@ export function hideAround(el: HTMLElement): void {
 
 /** A card closed above the one under his pointer keeps its room at most this long (leave-motion.ts). */
 export const HELD_MS = 4_000;
+/** Past HELD_MS with the pointer still on the card he reads: how often it looks again whether he left. */
+export const HELD_AGAIN_MS = 1_000;
 
 /** A focus that went to nothing this long before its card left still counts as the card's. */
 const FOCUS_LOST_MS = 1_000;

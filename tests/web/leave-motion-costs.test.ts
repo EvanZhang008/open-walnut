@@ -7,12 +7,17 @@
  *  - the switch off: his own leaves are not written down at all;
  *  - a hundred task rows, each with its own run: attaching reads no style (no scroll box looked up,
  *    no listener on a box) until a card of that row goes;
- *  - a close in a list of 200 cards glides only the cards in view and one screen below it;
+ *  - a close in a list of 200 cards glides only the cards in view and one screen below it, and past
+ *    a card taller than the window, as far below as that card's height more;
+ *  - a thread still drawn after the change (a card that became a parent card's row, or a parent
+ *    card of its own) never leaves: no copy, no room kept;
  *  - a hidden page: a card leaves at once, and a close still running when the page is hidden or
  *    shown again finishes at once (a browser spec cannot show it: a headless page is never hidden, so
  *    its frames and animations never stall the way a background tab's do);
- *  - a card closed above the one under his pointer keeps its place only for a while, and no longer
- *    once the keyboard's focus leaves the list.
+ *  - a card closed above the one under his pointer keeps its place while the pointer rests there,
+ *    past the cap too; it goes at the cap once the pointer is gone with no leave (off the card, a
+ *    lifted finger), and at once on his scroll (in the first close after a mount too) or once the
+ *    keyboard's focus leaves the list.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 // linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
@@ -26,8 +31,12 @@ const CARD_H = 50
 const GAP = 10
 const VIEW_H = 800
 let hidden = false
+/** Frames held back: requestAnimationFrame's callbacks wait here until the test lets them run. */
+let heldFrames: FrameRequestCallback[] | null = null
 let styleReads = 0
 let pointAt: Element | null = null
+/** The card the browser says is hovered (`:hover`). */
+let hoverOn: Element | null = null
 
 interface Played { el: Element; frames: Keyframe[]; duration: number; done: () => void; cancelled: boolean }
 let played: Played[] = []
@@ -38,23 +47,24 @@ const setGlobal = (name: string, value: unknown) => {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
 }
 
-/** The style the code reads: every box in the flow, nothing scrolls, nothing is a flex list. */
+/** The style the code reads: every box in the flow, nothing scrolls (but a box marked data-scrolls), nothing is a flex list. */
 function styleOf(el: HTMLElement): Record<string, string> {
   styleReads += 1
-  return { overflowY: 'visible', display: el.style.display || 'block', position: el.style.position || 'static', rowGap: '0', flexGrow: '0', opacity: '1', paddingBottom: '0' }
+  return { overflowY: el.hasAttribute('data-scrolls') ? 'auto' : 'visible', display: el.style.display || 'block', position: el.style.position || 'static', rowGap: '0', flexGrow: '0', opacity: '1', paddingBottom: '0' }
 }
 
-/** A card's place: 60 px under the card before it in the flow; out of the flow, where it was put. */
+/** A card's place: 10 px under the card before it in the flow (50 px tall, or its data-h); out of the flow, where it was put. */
 function rectOf(el: HTMLElement): DOMRect {
   const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top, toJSON() {} }) as DOMRect
+  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || CARD_H
   if (el.tagName !== 'LI') return box(0, 100_000)
   if (el.style.display === 'none') return box(0, 0)
-  if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, CARD_H)
-  let n = 0
+  if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, h(el))
+  let top = 0
   for (let s = el.previousElementSibling as HTMLElement | null; s; s = s.previousElementSibling as HTMLElement | null) {
-    if (s.style.position !== 'absolute' && s.style.display !== 'none') n += 1
+    if (s.style.position !== 'absolute' && s.style.display !== 'none') top += h(s) + GAP
   }
-  return box(n * (CARD_H + GAP), CARD_H)
+  return box(top, h(el))
 }
 
 function list(n: number, prefix = 't'): HTMLElement {
@@ -95,6 +105,8 @@ beforeAll(async () => {
     return { finished, startTime: null, currentTime: 0, cancel() { rec.cancelled = true } }
   }
   document.elementFromPoint = () => pointAt
+  const matches = proto.matches as (this: Element, sel: string) => boolean
+  proto.matches = function (this: Element, sel: string) { return sel === ':hover' ? !!hoverOn && this.contains(hoverOn) : matches.call(this, sel) }
   setGlobal('window', window)
   setGlobal('document', document)
   for (const k of ['HTMLElement', 'Element', 'Node', 'Event', 'MutationObserver']) setGlobal(k, (window as unknown as Record<string, unknown>)[k])
@@ -102,7 +114,7 @@ beforeAll(async () => {
   Object.assign(window.Node, { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 })
   setGlobal('CSS', { escape: (s: string) => s })
   setGlobal('getComputedStyle', styleOf)
-  setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { void Promise.resolve().then(() => cb(performance.now())); return 1 })
+  setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { if (heldFrames) heldFrames.push(cb); else void Promise.resolve().then(() => cb(performance.now())); return 1 })
   setGlobal('cancelAnimationFrame', () => {})
   parts = await import('../../web/src/components/org/leave-motion-parts')
   motion = await import('../../web/src/components/org/leave-motion')
@@ -114,7 +126,9 @@ beforeEach(() => {
   document.getElementById('app')!.innerHTML = ''
   played = []
   hidden = false
+  heldFrames = null
   pointAt = null
+  hoverOn = null
   styleReads = 0
 })
 
@@ -162,6 +176,64 @@ describe('a close in a list of 200 cards', () => {
     expect(moved.has(ul.lastElementChild!)).toBe(false)
     run.stop()
   })
+
+  it('past a card taller than the window, glides as far below as that card is tall more', async () => {
+    const ul = list(200)
+    const TALL = 3 * VIEW_H
+    ul.firstElementChild!.setAttribute('data-h', String(TALL))
+    const run = motion.attachLeaveMotion(ul)
+    ul.firstElementChild!.remove()
+    await flush()
+    await runTimers((ms) => ms > 200 && ms < 400)
+    const moved = new Set(glides().map((a) => a.el))
+    // The cards after it sit from TALL + GAP down; those within the window, the tall card's room and
+    // one screen more (2 * VIEW_H + TALL) slide up into view; with two screens only, none would.
+    const near = Math.floor((2 * VIEW_H - GAP) / (CARD_H + GAP)) + 1
+    console.log('leave motion costs, 200 cards under a tall one', JSON.stringify({ tall: TALL, glides: moved.size }))
+    expect(moved.size).toBeGreaterThan(near - 3)
+    expect(moved.size).toBeLessThanOrEqual(near + 2)
+    run.stop()
+  })
+})
+
+describe('a thread still drawn after the change', () => {
+  for (const [what, make] of [
+    ['a parent card\'s row', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-branch'); li.setAttribute('data-thread-id', id); return li }],
+    ['a parent card of its own', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-parent'); li.setAttribute('data-parent-id', id); return li }],
+    ['a branch a folded parent card counts', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-parent'); li.setAttribute('data-parent-id', 'p0'); li.setAttribute('data-branches', `b1 ${id} b2`); return li }],
+  ] as const) {
+    it(`never leaves when its card becomes ${what}`, async () => {
+      const ul = list(5)
+      const run = motion.attachLeaveMotion(ul)
+      const card = ul.children[1]!
+      ul.insertBefore(make(card.getAttribute('data-thread-id')!), ul.children[3]!)
+      card.remove()
+      await flush()
+      expect(ul.querySelector('[data-leaving]')).toBeNull()
+      expect(played).toEqual([])
+      run.stop()
+    })
+  }
+
+  it('his own card that becomes a row goes before the next frame (no look again a frame later)', async () => {
+    // Ids of its own: his leave stays noted a while, and other tests' cards are not his.
+    const ul = list(5, 'own-')
+    const run = motion.attachLeaveMotion(ul)
+    const card = ul.children[1]!
+    const id = card.getAttribute('data-thread-id')!
+    parts.noteOwnLeave(id, true)
+    heldFrames = []
+    const row = document.createElement('li')
+    row.setAttribute('data-testid', 'org-thread-branch')
+    row.setAttribute('data-thread-id', id)
+    ul.insertBefore(row, ul.children[3]!)
+    card.remove()
+    await flush()
+    expect(ul.querySelector('[data-leaving]')).toBeNull()
+    for (const cb of heldFrames.splice(0)) cb(0)
+    heldFrames = null
+    run.stop()
+  })
 })
 
 describe('a hidden page', () => {
@@ -194,12 +266,14 @@ describe('a hidden page', () => {
 })
 
 describe('a card held for the pointer', () => {
-  async function heldClose() {
+  async function heldClose(pointerType = 'mouse', scrolls?: HTMLElement) {
     const ul = list(6)
+    scrolls?.appendChild(ul)
     const run = motion.attachLeaveMotion(ul)
     // The pointer rests on the fourth card; the server closes the second.
     pointAt = ul.children[3]!
-    document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200 }))
+    hoverOn = pointAt
+    document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200, pointerType }))
     ul.children[1]!.remove()
     await flush()
     await runTimers((ms) => ms > 200 && ms < 400)
@@ -208,11 +282,40 @@ describe('a card held for the pointer', () => {
     return { ul, run }
   }
 
-  it('closes up after a while, whatever the pointer does', async () => {
+  /** Past the cap and its rest of the fade (no clock runs here: never faint yet in this layout). */
+  async function pastCap(ms = parts.HELD_MS) {
+    await runTimers((d) => d === ms)
+    await runTimers((d) => d > 0 && d < 400)
+  }
+
+  it('stays while the pointer rests on the card he reads, past the cap too; goes once it is off the card', async () => {
     const { run } = await heldClose()
+    await pastCap()
     expect(glides()).toEqual([])
-    await runTimers((ms) => ms === parts.HELD_MS)
-    // Not faint yet in this layout (no clock runs here): it waits for the rest of its fade first.
+    await pastCap(parts.HELD_AGAIN_MS)
+    expect(glides()).toEqual([])
+    // The pointer gone with no leave: the next look lets it go.
+    hoverOn = null
+    await pastCap(parts.HELD_AGAIN_MS)
+    expect(glides().length).toBeGreaterThan(0)
+    run.stop()
+  })
+
+  it('goes at the cap after a touch: a lifted finger rests nowhere', async () => {
+    const { run } = await heldClose('touch')
+    await pastCap()
+    expect(glides().length).toBeGreaterThan(0)
+    run.stop()
+  })
+
+  it('goes on his scroll in the first close after a mount', async () => {
+    const box = document.createElement('div') as unknown as HTMLElement
+    box.setAttribute('data-scrolls', '')
+    Object.assign(box, { scrollTop: 0, scrollHeight: 5_000, clientHeight: VIEW_H })
+    document.getElementById('app')!.appendChild(box)
+    const { run } = await heldClose('mouse', box)
+    box.dispatchEvent(new window.Event('scroll'))
+    await flush()
     await runTimers((ms) => ms > 0 && ms < 400)
     expect(glides().length).toBeGreaterThan(0)
     run.stop()

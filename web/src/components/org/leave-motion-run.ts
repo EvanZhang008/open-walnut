@@ -101,17 +101,18 @@ export function leftFlow(g: Ghost): void {
 
 /**
  * The faded card leaves the flow and what follows it glides up over its place: only what is in view
- * or within a screen below (nearView); the rest takes its place as it is. `b`: the box the list
+ * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
  */
 export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, wasHeld: boolean): void {
   const out = g.wrap ?? g.el;
-  const followers = followersOf(out, b ?? document.body, nearView());
+  const height = out.getBoundingClientRect().height;
+  const followers = followersOf(out, b ?? document.body, nearView(height));
   for (const f of followers) stopSlide(f);
   const before = spotsOf(followers);
   const st0 = b?.scrollTop ?? 0;
   const was = room.px;
-  const pad = out.getBoundingClientRect().height + gapOf(out.parentElement) + 64;
+  const pad = height + gapOf(out.parentElement) + 64;
   // Room enough that nothing clamps the scroll as it leaves the flow; then only the room the scroll
   // stands in stays (nothing above moves), and his own scroll takes that back (trimRoom).
   if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }

@@ -10,7 +10,8 @@
  * in (a move's line, thread-moves.ts, comes in one of its own):
  *
  *  - a card drawn again in the same list (another group, its "Moved to" line, its x fold, a write
- *    that failed and brought it back) is no close: the copy goes at once, as before;
+ *    that failed and brought it back), or its thread drawn in another look (a parent card's row, a
+ *    parent card of its own: drawnAs) is no close: the copy goes at once, as before;
  *  - a close: the card turns into a grey box and fades where it stands, keeping its room, so
  *    nothing on the page moves yet. Once it is faint, it leaves the flow, drawn where it stands
  *    under the cards that close up over it; they are drawn where they were and glide to their
@@ -21,7 +22,9 @@
  *    to the next thread) fades over the new one, which nothing moves;
  *  - a card closed above the one under his pointer, not by him (the agent's close, a read): it
  *    fades in place and keeps its room until the pointer leaves the list, he scrolls, the focus
- *    leaves the list or HELD_MS went by, so the card he reads stays where it is;
+ *    leaves the list or the page is hidden, so the card he reads stays where it is; past HELD_MS it
+ *    goes too unless his pointer still rests on that card (a pointer gone with no leave: a touch, a
+ *    window that lost it);
  *  - a focus that was in it goes, at the start, to the nearest button of another card that is in
  *    view both now and once the cards are at rest (never when he was typing: his next key would
  *    press it; the list's own keeper of the focus then runs as before);
@@ -38,8 +41,8 @@ import { closeFrames, closePlan, coverMs } from './close-motion';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import {
-  CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, dropParent, focusKeeper, focusNearest, gapOf, hideAround,
-  HELD_MS, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
+  CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, LAYER_LOOK, focusKeeper, focusNearest, gapOf, hideAround,
+  HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -49,7 +52,6 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { log } from '@/utils/log';
 import '@/styles/thread-close-motion.css';
 
-const MOVE_LINE = '[data-testid="org-thread-move-note"]';
 /** A card gone this soon after his action went in its frame (threads_leave_at_once): its motion starts at the action. */
 const ACTION_FRAME_MS = 200;
 
@@ -103,20 +105,29 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const liveCards = (): HTMLElement[] =>
     Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((c) => !c.closest(`[${LEAVING_ATTR}]`));
 
-  /** The thread is drawn in this list still: in a group (never its Watching copy), or as its move's line. */
-  const drawnAgain = (ids: readonly string[]): boolean => ids.some((id) => {
-    const q = CSS.escape(id);
-    return Array.from(root.querySelectorAll(`${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy]), ${MOVE_LINE}[data-moved-id="${q}"]`))
-      .some((el) => !el.closest(`[${LEAVING_ATTR}]`));
-  });
+  /** The thread is drawn in this list still (drawnAs): as a card or its move's line, or in a parent card's look. */
+  const drawnAgain = (ids: readonly string[]): 'card' | 'layer' | null => {
+    let found: 'card' | 'layer' | null = null;
+    for (const id of ids) {
+      for (const el of Array.from(root.querySelectorAll(drawnAs(CSS.escape(id))))) {
+        if (el.closest(`[${LEAVING_ATTR}]`)) continue;
+        if (el.matches(LAYER_LOOK)) return 'layer';
+        found = 'card';
+      }
+    }
+    return found;
+  };
 
-  /** The pointer rests on a card below this one. */
-  const pointerBelow = (el: HTMLElement): boolean => {
+  /**
+   * The pointer rests on a card below this one. `still`: at the end of a hold, the pointer really is
+   * there yet: a mouse (a lifted finger rests nowhere), the card under it hovered, the window his.
+   */
+  const pointerBelow = (el: HTMLElement, still = false): boolean => {
     const pointer = pointerNow();
-    if (!pointer) return false;
+    if (!pointer || (still && (pointer.touch || !windowHis()))) return false;
     const hit = document.elementFromPoint(pointer.x, pointer.y);
     const card = hit && root.contains(hit) ? hit.closest(CARD_ROWS) : null;
-    return !!card && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!card && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && (!still || hovered(card));
   };
 
   function putBack(r: Removed, card: HTMLElement, arrivals: ReadonlySet<Node>): void {
@@ -184,8 +195,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       });
       rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) removed.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
     }
-    // A card drawn again (a write that failed brings it back) takes its copy away at once.
-    if (arrivals.size) for (const g of ghosts) if (g.state !== 'hold' && drawnAgain(g.ids)) cancel(g);
+    // A card drawn again (a write that failed brings it back), or its thread in another look, takes its copy away at once.
+    if (arrivals.size || others.length) for (const g of ghosts) if (g.state !== 'hold' && drawnAgain(g.ids)) cancel(g);
     // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off.
     if (!removed.length || motionMode() === 'off' || document.hidden) { holdBeside(others); return; }
     for (const r of removed) {
@@ -220,9 +231,11 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     for (const g of [...ghosts]) {
       if (g.state !== 'hold') continue;
       if (!(g.wrap ?? g.el).isConnected) { finish(g); continue; }
-      if (!surface && drawnAgain(g.ids)) {
-        // His own card's other copy (Watching) follows a frame later: look once more then.
-        if (g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }
+      const again = surface ? null : drawnAgain(g.ids);
+      if (again) {
+        // His own card's other copy (Watching) follows a frame later: look once more then. A parent
+        // card's look of it is drawn for good: it goes now, never seen for a frame beside it.
+        if (again === 'card' && g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }
         finish(g);
         continue;
       }
@@ -264,14 +277,24 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   }
 
   /**
-   * Closed above the card under his pointer: it keeps its room while he reads there, for HELD_MS at
-   * most (a resting mouse while he works by keyboard), and no longer once the focus leaves the list.
+   * Closed above the card under his pointer: it keeps its room while he reads there, and no longer
+   * once the pointer or the focus leaves the list or he scrolls. HELD_MS is for a pointer gone with no
+   * leave (a lifted finger, a window that lost it): then it looks whether the pointer still rests there.
    */
   function hold(g: Ghost): void {
     g.state = 'held';
     watchLeave();
-    g.timer = g.el.animate([], { duration: HELD_MS });
-    g.timer.finished.then(() => release(g), () => {});
+    // His scroll lets it go too: the list's box, read now if no close before this one read it.
+    boxNow();
+    holdFor(g, HELD_MS);
+  }
+  /** Then, while his pointer still rests on the card he reads, it looks again; else it lets go. */
+  function holdFor(g: Ghost, ms: number): void {
+    g.timer = g.el.animate([], { duration: ms });
+    g.timer.finished.then(() => {
+      if (g.state !== 'held') return;
+      if (pointerBelow(g.el, true)) holdFor(g, HELD_AGAIN_MS); else release(g);
+    }, () => {});
   }
 
   /** A held card (`only`, else every one) closes up once he leaves the list or scrolls himself, never before it is faint. */

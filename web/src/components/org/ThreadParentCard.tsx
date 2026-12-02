@@ -117,7 +117,7 @@ export function ThreadParentCard({ entry }: { entry: ParentEntry<OrgThread> }) {
   const self = entry.self;
   const roll = parentRollUp(entry.counts, arrivals);
   return (
-    <li ref={rootRef} className="org-thread org-thread-parent" data-testid="org-thread-parent" data-parent-key={entry.key} data-parent-id={entry.parent.id} data-open={unfolded ? 'true' : 'false'}>
+    <li ref={rootRef} className="org-thread org-thread-parent" data-testid="org-thread-parent" data-parent-key={entry.key} data-parent-id={entry.parent.id} data-branches={entry.rows.map((r) => r.thread.id).join(' ')} data-open={unfolded ? 'true' : 'false'}>
       <DisclosureButton
         block expanded={unfolded} className="org-thread-parent-head" data-testid="org-thread-parent-head" onClick={toggle}
         trailing={<span className="org-thread-branch-time" title={fullTime(entry.newest)}>{entry.newest ? timeAgo(entry.newest, { now }) : ''}</span>}
