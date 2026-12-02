@@ -166,7 +166,6 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
   await expect(triage.getByTestId('threads-only-pending')).toContainText('Book a rental car with a child seat', { timeout: 1_500 })
   expect(Date.now() - sentAt, 'shown at once, before Walnut filed it').toBeLessThan(1_500)
-  await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage')
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
@@ -174,9 +173,18 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
-  // The thread takes the pending card's place in Pending triage, its word that group's; nothing else opens.
-  await expect(triage.locator(`.org-thread[data-thread-id="${thread.id}"]`)).toBeVisible({ timeout: 15_000 })
+  // Filed: the thread goes into Pending triage, folded to one line with its count like In progress
+  // (2026-12-02, the user: "this need ot auto collpes also"); nothing opens by itself.
+  const triageHead = triage.getByTestId('org-thread-group-head')
+  await expect(triageHead).toContainText('Pending triage', { timeout: 15_000 })
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
+  await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(triage.getByTestId('threads-only-pending')).toHaveCount(0)
+  await expect(triage.locator('.org-thread[data-thread-id]')).toHaveCount(0)
+  // Opened, its card reads that group's word.
+  await triageHead.click()
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'true')
+  await expect(triage.locator(`.org-thread[data-thread-id="${thread.id}"]`)).toBeVisible()
   await expect(cardOf(thread.id).getByTestId('org-thread-state')).toHaveText('Pending triage')
   await expect(page.locator('.threads-only-bubble')).toHaveCount(0, { timeout: 5_000 })
   // Under the see-through header, never behind it.

@@ -13,7 +13,8 @@
 .threads-only-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 
 /* A card a message just landed in: one small bounce and a short light (alone when motion is reduced). */
-.threads-only-view .org-thread.is-landed { animation: threads-only-land 700ms ease-out; }
+.threads-only-view .org-thread.is-landed,
+.threads-only-view .org-thread-group-fold.is-landed { animation: threads-only-land 700ms ease-out; }
 @keyframes threads-only-land {
   0% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); }
   30% { transform: scale(1.01); }
@@ -24,7 +25,8 @@
   100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .threads-only-view .org-thread.is-landed { animation: threads-only-glow 700ms ease-out; }
+  .threads-only-view .org-thread.is-landed,
+  .threads-only-view .org-thread-group-fold.is-landed { animation: threads-only-glow 700ms ease-out; }
 }
 
 /* The message just sent, a small bubble over the box until it flies into its thread. */

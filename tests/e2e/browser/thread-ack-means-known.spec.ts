@@ -164,9 +164,14 @@ test('Acknowledge: the card waits in Pending triage while the AI decides, then s
 
   // Acknowledge on a result whose task still works: at once in Pending triage, the AI deciding; no fold opens.
   await card(page, 'read', ids.work).getByTestId('org-thread-ack').click()
+  // Pending triage is folded to its line at first, like In progress (2026-12-02, the user: "this need
+  // ot auto collpes also"); opened, the card is there.
+  const triageHead = group(page, 'triage').getByTestId('org-thread-group-head')
+  await expect(triageHead).toContainText('Pending triage', { timeout: 15_000 })
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
+  await triageHead.click()
   const deciding = card(page, 'triage', ids.work)
   await expect(deciding).toBeVisible({ timeout: 15_000 })
-  await expect(group(page, 'triage').getByTestId('org-thread-group-head')).toContainText('Pending triage')
   await expect(group(page, 'known')).toHaveCount(0)
   await expect(deciding.getByTestId('org-thread-state')).toHaveText('Acknowledged')
   await expect(deciding.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')

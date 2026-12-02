@@ -126,6 +126,16 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(ackAwaitsPlace({ ...acked, owner: { task: 't' } })).toBe(false)
     expect(ackAwaitsPlace({ ...acked, askedIn: { task: 't' } })).toBe(false)
   })
+  it('Pending triage is folded at first, its click kept, and his unfiled message stands above the fold', () => {
+    const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
+    // 2026-12-02, the user: "this need ot auto collpes also".
+    expect(view).toMatch(/usePageView\('org', 'threads\.showTriage', false, isBoolean\)/)
+    expect(view).toMatch(/kept\('triage', keptTriage\)/)
+    const group = fs.readFileSync(`${process.cwd()}/web/src/components/org/ThreadTriageGroup.tsx`, 'utf8')
+    // His message before Walnut filed it is never inside the fold (2026-12-01: "it shoud immediately show up").
+    expect(group).toMatch(/\{pending && <ul[^>]*data-show="triage-pending"/)
+    expect(group).toMatch(/\{open && count > 0 && <ul/)
+  })
   it('the Threads view draws Pending triage first and keeps its threads out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     expect(src).toMatch(/<ThreadTriageGroup\b/)

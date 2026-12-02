@@ -9,9 +9,10 @@
  * The box files each message by subject, as the chat's box does. A message he sends is a card at
  * once, first in Pending triage (2026-12-01, the user: "it shoud immediately show up ... a new
  * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
- * box into it. Once Walnut filed it, the thread it opened takes that place and waits there until the
- * agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its own
- * subject, it goes to its state's group. Words filed into a thread he already had light that card up
+ * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also").
+ * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
+ * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
+ * own subject, it goes to its state's group. Words filed into a thread he already had light that card up
  * where it is (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
  * opens it (SessionPanel).
  */
@@ -130,7 +131,9 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       if (!t) continue;
       dropOnlySend(s.id);
       // Joined a thread he already had: that card lights up where it is (nothing scrolls under him).
+      // A new subject goes into Pending triage: its card when that fold is open, else its line (the count).
       if (s.known.has(t.id)) markLanded(cardOf(root, t.id));
+      else markLanded(cardOf(root, t.id) ?? root?.querySelector('[data-group="triage"] [data-testid="org-thread-group-head"]') ?? null);
     }
   }, [all, mine]);
   const pending = mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined;

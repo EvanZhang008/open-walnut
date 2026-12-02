@@ -161,6 +161,10 @@ test('by default Needs you and Done show their cards and every other group is on
     { group: 'done', open: false, count: '1', cards: [], toggle: true },
   ])
   // His Acknowledge the AI has not placed: in Pending triage, saying it was acknowledged, never a fold.
+  // Pending triage is one folded line at first too (2026-12-02, the user: "this need ot auto collpes also").
+  const triageHead = page.locator('section[data-group="triage"] [data-testid="org-thread-group-head"]')
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
+  await triageHead.click()
   const triaged = page.locator(`section[data-group="triage"] [data-testid="org-thread"][data-thread-id="${ids.known}"]`)
   await expect(triaged.getByTestId('org-thread-state')).toHaveText('Acknowledged')
   await expect(triaged.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
