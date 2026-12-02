@@ -1,12 +1,12 @@
 /**
- * scripts/stable-promote.mjs: which soaked nightly the hourly check promotes, once a day, as
+ * scripts/stable-promote.mjs: which soaked nightly the hourly check promotes, about twice a day, as
  * which version, with which notes, and how main's CHANGELOG is rolled afterwards.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { MIN_GAP_HOURS, allowedScripts, bumpFor, generatedNotes, holdReason, planRelease, promoteInFlight, rollReleased, soakedNightly } from '../../scripts/stable-promote.mjs'
+import { MIN_GAP_HOURS, SOAK_HOURS, allowedScripts, bumpFor, generatedNotes, holdReason, planRelease, promoteInFlight, rollReleased, soakedNightly } from '../../scripts/stable-promote.mjs'
 import { releaseNotes } from '../../scripts/release-notes.mjs'
 import { managerArgv } from '../../src/core/self-update/install-kind.js'
 
@@ -28,7 +28,7 @@ const REGISTRY = packument('0.6.0', [
   ['0.6.1-nightly.20261003.7', 'old', 85],
   ['0.6.1-nightly.20261004.8', 'cand', 59],
   ['0.6.1-nightly.20261004.9', null, 50],
-  ['0.6.1-nightly.20261005.10', 'fresh', 23],
+  ['0.6.1-nightly.20261005.10', 'fresh', 11],
 ])
 
 const CHANGELOG_AT_CANDIDATE = '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- A published build no longer calls itself dirty.\n\n## [0.6.0] - 2026-10-01\n\n- Old.\n'
@@ -51,11 +51,12 @@ describe('soakedNightly', () => {
   it('is the newest nightly out at least the soak time that names its commit', () => {
     // 20261004.9 is newer and soaked but has no gitHead; 20261005.10 is too fresh.
     expect(soakedNightly(REGISTRY, NOW)).toEqual({ version: '0.6.1-nightly.20261004.8', sha: 'cand', publishedAt: ago(59) })
-    expect(soakedNightly(REGISTRY, NOW, 20)?.sha).toBe('fresh')
+    expect(soakedNightly(REGISTRY, NOW, 10)?.sha).toBe('fresh')
     expect(soakedNightly(REGISTRY, NOW, 100)).toBeNull()
-    // The default soak is a day.
-    expect(soakedNightly(packument('0.6.0', [['0.6.1-nightly.20261005.11', 'day', 25]]), NOW)?.sha).toBe('day')
-    expect(soakedNightly(packument('0.6.0', [['0.6.1-nightly.20261005.12', 'young', 23]]), NOW)).toBeNull()
+    // The default soak is 12 hours (2026-12-02; a day until then).
+    expect(SOAK_HOURS).toBe(12)
+    expect(soakedNightly(packument('0.6.0', [['0.6.1-nightly.20261005.11', 'half', 12.5]]), NOW)?.sha).toBe('half')
+    expect(soakedNightly(packument('0.6.0', [['0.6.1-nightly.20261005.12', 'young', 11.5]]), NOW)).toBeNull()
     // A stable release is never a candidate, however old.
     expect(soakedNightly(packument('0.6.0', [['0.6.0', 'stable0', 500]]), NOW)).toBeNull()
   })
@@ -166,14 +167,14 @@ describe('planRelease', () => {
     expect(skip({ ciVerdict: () => 'none' })).toBe('CI on cand is none')
   })
 
-  it('one stable a day: the hourly check waits 23h after the last one, a run by hand does not', () => {
-    expect(MIN_GAP_HOURS).toBe(23)
-    const fresh = packument('0.6.0', [['0.6.0', 'stable0', 22], ['0.6.1-nightly.20261004.8', 'cand', 59]])
+  it('about two stables a day: the hourly check waits 11h after the last one, a run by hand does not', () => {
+    expect(MIN_GAP_HOURS).toBe(11)
+    const fresh = packument('0.6.0', [['0.6.0', 'stable0', 10], ['0.6.1-nightly.20261004.8', 'cand', 59]])
     const plan = planRelease(deps({ packument: fresh }))
-    expect(plan).toMatchObject({ publish: false, reason: '0.6.0 came out 22h ago; the next stable waits 23h' })
+    expect(plan).toMatchObject({ publish: false, reason: '0.6.0 came out 10h ago; the next stable waits 11h' })
     expect(planRelease(deps({ packument: fresh, minGapHours: 0 }))).toMatchObject({ publish: true, sha: 'cand' })
-    const dayOld = packument('0.6.0', [['0.6.0', 'stable0', 23.5], ['0.6.1-nightly.20261004.8', 'cand', 59]])
-    expect(planRelease(deps({ packument: dayOld }))).toMatchObject({ publish: true, sha: 'cand' })
+    const halfDayOld = packument('0.6.0', [['0.6.0', 'stable0', 11.5], ['0.6.1-nightly.20261004.8', 'cand', 59]])
+    expect(planRelease(deps({ packument: halfDayOld }))).toMatchObject({ publish: true, sha: 'cand' })
   })
 })
 

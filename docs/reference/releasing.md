@@ -7,8 +7,8 @@ an install finds out and updates.
 
 | Channel | npm dist-tag | What it is | How it is cut |
 |---|---|---|---|
-| stable | `latest` | A tagged release `vX.Y.Z` with a CHANGELOG section | Automatic, once a day: the newest nightly that has been out 24 hours. By hand: `bun run release -- patch\|minor\|major` |
-| nightly | `nightly` | The newest commit on `main` that CI passed | GitHub Actions, about every six hours, when that commit is not the last nightly already |
+| stable | `latest` | A tagged release `vX.Y.Z` with a CHANGELOG section | Automatic, about twice a day: the newest nightly that has been out 12 hours. By hand: `bun run release -- patch\|minor\|major` |
+| nightly | `nightly` | The newest commit on `main` that CI passed | GitHub Actions, as soon as a commit's whole CI passed, when that commit is not the last nightly already |
 
 `npm install -g open-walnut` gives the stable channel. `npm install -g open-walnut@nightly`
 switches an install to nightly; the installed version (`X.Y.Z-nightly.YYYYMMDD.N`) is how
@@ -17,11 +17,14 @@ is installed again. Pre-1.0, a minor bump may carry breaking changes (see CHANGE
 
 ## Automatic stable releases
 
-Nobody has to cut a stable release. Once a day, jobs `promote-*` of the same workflow
-promote a nightly that users on the nightly channel have run for a day. They check whenever
-CI finishes on `main` (`workflow_run`) and on the workflow's one schedule
-(`7,17,27,37,47,57 * * * *` UTC), and a check does nothing until the last stable is 23
-hours old (`MIN_GAP_HOURS`). A run by hand skips the gap.
+Nobody has to cut a stable release. About twice a day, jobs `promote-*` of the same workflow
+promote a nightly that users on the nightly channel have run for 12 hours, so the stable
+trails the newest green commit by about half a day (2026-12-02, the maintainer: "the stable
+version just 12h before the test passed one"; until then one a day, 24 hours behind). They
+check whenever CI finishes on `main` (`workflow_run`, and the check `scripts/ci-start.mjs`
+dispatches) and on the workflow's one schedule (`7,17,27,37,47,57 * * * *` UTC), and a
+check does nothing until the last stable is 11 hours old (`MIN_GAP_HOURS`). A run by hand
+skips the gap.
 
 GitHub runs few of this repo's scheduled runs: 10 of about 75 in the 25 hours to 2026-10-03
 13:00 UTC, with gaps of three to five hours, and a `release:` commit starts no CI run. So
@@ -33,7 +36,7 @@ running publisher is never cancelled, and two runs that planned the same release
 steps one after the other, the second finding everything done.
 
 1. **Plan** (`scripts/stable-promote.mjs plan`). The candidate is the newest nightly
-   published at least 24 hours ago; the registry records each version's commit as
+   published at least 12 hours ago (`SOAK_HOURS`); the registry records each version's commit as
    `gitHead`. The job does nothing, and says why in its log, when there is no such nightly,
    when it is the code `latest` already ships, when it does not descend from that release,
    when CI did not pass on it (CI includes the release rehearsal below), or when nothing
@@ -102,7 +105,7 @@ five times.
 
 To promote now instead of waiting for the schedule: Actions, Release, Run workflow, channel
 `stable` (the same plan and smoke run). With `dry_run` ticked the plan takes the newest
-nightly without the 24 hour soak, the build and the binary matrix run, and the smoke installs
+nightly without the 12 hour soak, the build and the binary matrix run, and the smoke installs
 and starts it, but nothing is published (`gh workflow run release.yml -f channel=stable -f dry_run=true`).
 
 To hold automatic stable releases while nightlies go on, set the repository variable
@@ -445,11 +448,11 @@ So the CHANGELOG discipline is the release discipline: write the user-facing ent
 
 Job `nightly` of the same workflow checks whenever CI finishes on `main` and on every
 scheduled run (above), and runs by hand (`workflow_dispatch`, with a `force` input
-for a republish). A check publishes only when the `nightly` dist-tag is at least 4.5 hours
-old (`scripts/nightly-version.mjs due`), so nightlies come about every six hours while
-`main` moves. The gap is short of six hours because GitHub runs this repo's schedule only
-every 3 to 6.5 hours, whatever the cron says: at 5.5 hours, a check that found the nightly
-5.4 hours old handed the commit to one five hours later (2026-10-05). It asks for the newest commit
+for a republish). A check publishes as soon as a commit's whole CI passed: the gap after the
+last nightly (`NIGHTLY_GAP_HOURS` in `scripts/nightly-version.mjs`, read by its `due`) is 0
+since 2026-12-02 (the maintainer: "just release when the all test is green and then release,
+immediately"; it was 4.5 hours, a nightly about every six). Every run of `main`'s CI that ends
+asks for one, so a green commit is out within the minutes the build takes. It asks for the newest commit
 on `main` whose CI run passed (`scripts/ci-gate.mjs last-green main`): it walks the last 40
 commits of `origin/main` in git, newest first, and asks GitHub about each one by its sha,
 passing over a commit with no CI run (docs only, a release commit), a red, running or

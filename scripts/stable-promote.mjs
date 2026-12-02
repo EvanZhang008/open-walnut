@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Automatic stable releases: every day the Release workflow promotes the newest
- * nightly that has been out for a day to `latest` (docs/reference/releasing.md).
+ * Automatic stable releases: about twice a day the Release workflow promotes the
+ * newest nightly that has been out 12 hours to `latest` (docs/reference/releasing.md).
  *
  *   plan   decide whether there is anything to release, and as which version.
  *          Prints `key=value` lines for $GITHUB_OUTPUT and writes the notes file.
@@ -16,7 +16,7 @@
  * a user would notice: a feat, fix or perf commit, or a hand-written CHANGELOG
  * entry. Versions follow release-please's pre-1.0 rules (bump-minor-pre-major,
  * bump-patch-for-minor-pre-major): before 1.0 a breaking change makes the next
- * minor and anything else the next patch, so a daily release does not run the
+ * minor and anything else the next patch, so a frequent release does not run the
  * minor number up; from 1.0 on, breaking is major, feat minor, fix/perf patch.
  * Before publishing, the workflow installs that nightly from npm on fresh Linux
  * and macOS runners the way the updater does and requires it to serve.
@@ -34,13 +34,19 @@ import { nextVersion, setManifestVersion } from './release.mjs'
 import { releaseNotes } from './release-notes.mjs'
 
 export const PACKAGE = 'open-walnut'
-export const SOAK_HOURS = 24
 /**
- * One stable a day. The schedule checks every hour (GitHub drops scheduled runs
- * under load, so one daily slot could silently skip a day); this gap is what
- * keeps that to one release a day. A run by hand passes 0.
+ * The stable is the nightly that has been out 12 hours: it trails the newest green
+ * commit by about half a day (2026-12-02, the maintainer: "the stable version just
+ * 12h before the test passed one"). It was 24 until then.
  */
-export const MIN_GAP_HOURS = 23
+export const SOAK_HOURS = 12
+/**
+ * Hours between two stables: about two a day, each the nightly of 12 hours before.
+ * The schedule checks every hour and every finished run of main's CI asks too
+ * (GitHub drops scheduled runs under load); this gap is what keeps that to one
+ * release per half day. A run by hand passes 0. It was 23 (one a day) until 2026-12-02.
+ */
+export const MIN_GAP_HOURS = 11
 
 /** The newest nightly published at least `soakHours` before `now`, with the commit it was built from. */
 export function soakedNightly(packument, now, soakHours = SOAK_HOURS) {

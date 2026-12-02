@@ -562,7 +562,7 @@ export function registerCommands(program: Command): void {
     .command('update')
     .description('Check npm for a newer Open Walnut and install it (a source checkout is told the git steps instead)')
     .option('--check', 'Only report whether a newer version is published')
-    .option('--channel <channel>', 'Follow stable (tagged releases) or nightly (main, published daily) instead of the installed build\'s channel')
+    .option('--channel <channel>', 'Follow stable (tagged releases) or nightly (each commit on main whose tests all passed) instead of the installed build\'s channel')
     .option('--auto', 'Update only as an automatic update would: not when updates.auto is false, and not to a version held back')
     .action(async (options: Record<string, unknown>, cmd) => {
       const { runUpdate } = await import('./update.js');

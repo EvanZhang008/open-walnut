@@ -46,18 +46,16 @@ export function newerBase(a, b) {
 }
 
 /**
- * Hours between scheduled nightlies. A check publishes once the last nightly is
- * this old, so the cadence is this gap plus the wait for the next check. The cron
- * asks every ten minutes, but GitHub runs this repo's schedule every 3 to 6.5 hours
- * (median 3.5, measured 2026-10-03 to 05), so a check that lands just short of the
- * gap hands the commit to one hours later: 2026-10-05, the 06:19 check found the
- * nightly 5.4h old against a 5.5h gap and the next one came after 11:19. At 4.5
- * the near misses publish and the cadence stays about six hours. The release watch
- * dispatches a nightly when no check comes at all.
+ * Hours a nightly waits after the last one. None: a commit whose whole CI passed is
+ * published at once (2026-12-02, the maintainer: "just release when the all test is
+ * green and then release, immediately"). Every run of main's CI that ends asks for
+ * one (scripts/ci-start.mjs), and the pick still skips a commit that is already the
+ * last nightly or while an older run builds one. Until then it was 4.5 hours, a
+ * nightly about every six. The release watch dispatches a nightly when no check comes.
  */
-export const NIGHTLY_GAP_HOURS = 4.5
+export const NIGHTLY_GAP_HOURS = 0
 
-/** Whether a scheduled nightly is due: the `nightly` dist-tag is at least `gapHours` old. */
+/** Whether a nightly is due: the `nightly` dist-tag is at least `gapHours` old (always, at the default 0). */
 export function nightlyDue(packument, now, gapHours = NIGHTLY_GAP_HOURS) {
   const tag = packument['dist-tags']?.nightly
   const at = Date.parse(packument.time?.[tag] ?? '')

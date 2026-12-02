@@ -11,7 +11,7 @@
  * - .github/workflows/release.yml: parses, publishes with provenance through
  *   OIDC (no token), gates the tag on package.json and on CI, publishes the
  *   newest green commit as the nightly, and promotes a soaked nightly to stable
- *   once a day after a fresh-machine install of it (the plan itself is
+ *   about twice a day after a fresh-machine install of it (the plan itself is
  *   tests/scripts/stable-promote.test.ts). Each channel builds once, runs those
  *   files through the binary matrix and publishes the same bytes; a stable's
  *   GitHub Release is a draft until its files are on it.
@@ -164,16 +164,22 @@ describe('nightlyDue', () => {
     ? { 'dist-tags': { nightly: '0.6.1-nightly.20261002.9' }, time: { '0.6.1-nightly.20261002.9': published } }
     : { 'dist-tags': {}, time: {} }
 
-  it('is due once the nightly dist-tag is the gap old, and not before', () => {
-    expect(NIGHTLY_GAP_HOURS).toBe(4.5)
-    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:47:00Z')).due).toBe(false)
-    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:50:00Z')).due).toBe(true)
-    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:47:00Z')).reason).toContain('4.5h')
+  it('is due at once: a green commit is published as soon as its CI passed (2026-12-02)', () => {
+    expect(NIGHTLY_GAP_HOURS).toBe(0)
+    // A minute after the last nightly, the next green commit is due.
+    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T06:21:00Z')).due).toBe(true)
+    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T06:20:00Z')).due).toBe(true)
   })
 
-  it('on the schedule GitHub really ran, a check just short of six hours publishes', () => {
-    // Every scheduled Release run from 2026-10-03 17:54 (the ten-minute cron) to
-    // 2026-10-05 11:21 (a dispatch by hand), and the first nightly they found.
+  it('with a gap, is due once the nightly dist-tag is that old, and not before', () => {
+    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:47:00Z'), 4.5).due).toBe(false)
+    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:50:00Z'), 4.5).due).toBe(true)
+    expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:47:00Z'), 4.5).reason).toContain('4.5h')
+  })
+
+  it('on the checks GitHub really ran, every one publishes', () => {
+    // Every scheduled Release run from 2026-10-03 17:54 to 2026-10-05 11:21: with no gap,
+    // each check that finds a new green commit publishes it.
     const checks = ['2026-10-03T17:54:33Z', '2026-10-03T20:53:40Z', '2026-10-03T23:36:46Z', '2026-10-04T02:52:42Z',
       '2026-10-04T09:22:48Z', '2026-10-04T14:55:27Z', '2026-10-04T18:35:49Z', '2026-10-04T21:56:58Z',
       '2026-10-05T00:45:41Z', '2026-10-05T06:19:33Z', '2026-10-05T11:21:11Z']
@@ -184,11 +190,7 @@ describe('nightlyDue', () => {
     for (const c of checks.slice(1)) {
       if (nightlyDue(pack(last), at(c)).due) { published.push(c); last = npmAt(c) }
     }
-    // The 06:19 check found 5.4h: at the old 5.5h it waited for the next check, five hours on.
-    expect(published).toContain('2026-10-05T06:19:33Z')
-    const hours = published.slice(1).map((p, i) => (Date.parse(p) - Date.parse(published[i])) / 3_600_000)
-    expect(Math.max(...hours)).toBeLessThan(10)
-    expect(Math.min(...hours)).toBeGreaterThanOrEqual(NIGHTLY_GAP_HOURS)
+    expect(published).toEqual(checks)
   })
 
   it('is due when npm has no nightly at all', () => {
