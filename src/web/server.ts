@@ -1970,6 +1970,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   } catch (err) {
     log.web.warn('stall recorder failed to start', { error: err instanceof Error ? err.message : String(err) })
   }
+  // File pool watch: a stall the loop monitor cannot see, every file call waiting behind a
+  // pool of held file threads, and who holds them (src/core/file-pool-watch.ts).
+  if (process.env.WALNUT_FILE_POOL_WATCH !== '0' && !process.env.VITEST) {
+    try {
+      const { startFilePoolWatch } = await import('../core/file-pool-watch.js')
+      startFilePoolWatch({ probePath: WALNUT_HOME })
+    } catch (err) {
+      log.web.warn('file pool watch failed to start', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   // Memory pressure: caches and background work give memory back before the
   // machine swaps this process out (src/core/memory-pressure.ts; the embedding
   // model and the changes prewarmer subscribe on their own).
