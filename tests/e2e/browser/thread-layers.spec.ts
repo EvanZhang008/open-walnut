@@ -470,10 +470,12 @@ for (const width of [1440, 1100, 800]) {
     expect(await list.evaluate((el) => el.scrollTop > 0)).toBe(true)
     await viewShot(page, 'places')
     if (width !== 800) { await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); return }
-    // Typing narrows it; Enter takes the first match.
+    // Typing narrows it; the arrow key goes down to the match and Enter takes it.
     await list.getByRole('textbox').fill('batch 7:')
     await expect(list.getByRole('option')).toHaveCount(1)
-    await list.getByRole('textbox').press('Enter')
+    await list.getByRole('textbox').press('ArrowDown')
+    await expect(list.getByRole('option').first()).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, leads.many)).find((t) => t.id === MANY[0])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[6])
   })
 }

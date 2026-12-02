@@ -143,7 +143,8 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const buttons = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button') ?? []);
+    // The options and the footer's buttons, not the filter box's mic.
+    const buttons = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"], .task-kebab-flyout-footer button') ?? []);
     const at = buttons.indexOf(document.activeElement as HTMLElement);
     // From the filter box (not a row): down goes to the first row, up to the last.
     const to = at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length;
@@ -173,7 +174,6 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
           aria-label={`Filter: ${ariaLabel}`}
           value={filter}
           setText={setFilter}
-          onEnter={() => { if (shown[0]) pick(shown[0]); }}
           autoFocus
         />
       )}
