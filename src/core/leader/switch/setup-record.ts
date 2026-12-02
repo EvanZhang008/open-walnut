@@ -19,6 +19,8 @@ export interface SetupRecord {
   savedAt: number
   /** The witnesses as picked: id and where (a host's alias, or `companion`). */
   witnesses: Array<{ id: string; at: string }>
+  /** When a setup of the witnesses last began (written before it sends anything): from then on one may have been made. */
+  initStartedAt?: number
   /** The last setup of the witnesses after the restart. */
   init?: { at: number; ok: boolean; results: SetupInitResult[]; why?: string }
 }

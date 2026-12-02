@@ -5,6 +5,7 @@
  */
 import { homeWritesStopped } from '../../../lib/leader-clocks.js'
 import { readSetupRecord, removeSetupRecord, writeSetupRecord, type SetupRecord } from './setup-record.js'
+import type { WitnessRead } from './setup-read.js'
 
 export interface InitDeps {
   home: string
@@ -29,6 +30,8 @@ export const INIT_TRIES = 30
 export interface SetupFollowState { state: 'off' | 'running' | 'waiting' | 'stopped'; tries: number; nextAt: number | null; stoppedAt: number | null }
 
 let initRun: Promise<SetupRecord | null> | null = null
+/** An undo is reading the witnesses or taking the settings out: no setup of them starts meanwhile. */
+let undoing = false
 type Follow = { timer: ReturnType<typeof setTimeout> | null; tries: number; stopped: boolean; led: boolean; nextAt: number | null; stoppedAt: number | null }
 let follow: Follow | null = null
 let lastStoppedAt: number | null = null
@@ -46,14 +49,18 @@ export function setupFollowState(): SetupFollowState {
 /** Set the witnesses up once and write the outcome to the setup's record (a run under way is shared). */
 export function runSetupInit(d: InitDeps): Promise<SetupRecord | null> {
   if (initRun) return initRun
+  // While an undo runs nothing is set up; the record is answered as it is (a follow waits for its next try).
+  if (undoing) return Promise.resolve(readSetupRecord(d.home))
   const run = (async () => {
     const rec = readSetupRecord(d.home)
     if (!rec || !d.permitState()) return rec
+    // Before anything is sent: from here on a witness may be made, even if its answer never comes back.
+    writeSetupRecord(d.home, { ...rec, initStartedAt: d.now() })
     type InitAnswer = Awaited<ReturnType<InitDeps['init']>>
     const r: InitAnswer = await d.init().catch((err: unknown): InitAnswer => ({ ok: false, why: err instanceof Error ? err.message : String(err) }))
     // An undo while this ran took the record away: it is not written back.
     if (!readSetupRecord(d.home)) return null
-    const next: SetupRecord = { ...rec, init: { at: d.now(), ok: r.ok, results: r.results ?? [], ...(r.why ? { why: r.why } : {}) } }
+    const next: SetupRecord = { ...rec, initStartedAt: readSetupRecord(d.home)?.initStartedAt ?? d.now(), init: { at: d.now(), ok: r.ok, results: r.results ?? [], ...(r.why ? { why: r.why } : {}) } }
     writeSetupRecord(d.home, next)
     d.log?.(r.ok ? 'info' : 'warn', 'leader setup: witnesses set up', { ok: r.ok, results: (r.results ?? []).map((x) => `${x.witness}:${x.ok ? 'ok' : x.error ?? 'no'}`), ...(r.why ? { why: r.why } : {}) })
     return next
@@ -120,6 +127,8 @@ export interface UndoDeps {
   home: string
   /** The permission runs here, and leads now. */
   leads(): boolean
+  /** What each witness of `leader_switch` holds, read with the keys the setup minted (setup-read.ts readWitnessPlaces). */
+  readWitnesses(): Promise<WitnessRead[]>
   /** Remove `standby` and `leader_switch` from config.yaml (under its lock), tell the windows, and let the copy stop. */
   removeSections(): Promise<void>
 }
@@ -131,19 +140,37 @@ export class UndoRefused extends Error {
 /**
  * Undo a setup saved here while none of its witnesses was set up: both sections and the record go, and Walnut is as
  * before the save once it restarts (a permission loaded at the restart runs until the next one). A witness set up
- * already keeps a record of this Walnut; undoing then would leave it behind, and a next setup would be refused on it.
- * What the first copy sent stays in the host's standby folder.
+ * already keeps a record of this Walnut, and the section holds the only copy of its key; undoing then would leave it
+ * behind, and every next setup would be refused on it. So once a setup of the witnesses began (initStartedAt: a reply
+ * may have been lost, the server may have stopped mid-way), each witness is read with its key first, and the undo goes
+ * ahead only if every one holds nothing. What the first copy sent stays in the host's standby folder.
  */
 export async function undoSetup(d: UndoDeps): Promise<SetupRecord> {
   const rec = readSetupRecord(d.home)
   if (!rec) throw new UndoRefused('no_setup', 'No setup saved from Settings is recorded here.')
-  if (initRun) throw new UndoRefused('setup_running', 'The witnesses are being set up now: wait for that to end.')
-  const made = (rec.init?.results ?? []).filter((r) => r.ok).map((r) => rec.witnesses.find((w) => w.id === r.witness)?.at ?? r.witness)
+  if (initRun || undoing) throw new UndoRefused('setup_running', 'The witnesses are being set up now: wait for that to end.')
+  const where = (id: string) => { const at = rec.witnesses.find((w) => w.id === id)?.at ?? id; return at === 'companion' ? 'the Cloud companion' : at }
+  const made = (rec.init?.results ?? []).filter((r) => r.ok).map((r) => where(r.witness))
   if (made.length || d.leads()) {
     throw new UndoRefused('witnesses_set_up', `${made.length ? `A witness is set up already (${made.join(', ')})` : 'This Walnut leads on its witnesses now'}: undoing here would leave its record behind.`)
   }
-  stopSetupFollow()
-  await d.removeSections()
-  removeSetupRecord(d.home)
-  return rec
+  // Set before the first await: no setup of the witnesses starts until this ends (runSetupInit).
+  undoing = true
+  try {
+    if (rec.initStartedAt !== undefined || rec.init) {
+      const read = await d.readWitnesses()
+      const kept = read.filter((r) => r.seen === 'record' || r.seen === 'blank').map((r) => where(r.id))
+      if (kept.length) throw new UndoRefused('witnesses_set_up', `${kept.join(', ')} ${kept.length === 1 ? 'keeps' : 'keep'} a witness of this Walnut now: undoing here would leave it behind.`)
+      const silent = read.filter((r) => r.seen === 'unreached')
+      if (silent.length) {
+        throw new UndoRefused('witnesses_unconfirmed', `Can't confirm it is safe to undo: ${silent.map((r) => `${where(r.id)} ${r.why ?? 'did not answer'}`).join('; ')}. A witness made there would be left behind; try again once it answers.`)
+      }
+    }
+    stopSetupFollow()
+    await d.removeSections()
+    removeSetupRecord(d.home)
+    return rec
+  } finally {
+    undoing = false
+  }
 }

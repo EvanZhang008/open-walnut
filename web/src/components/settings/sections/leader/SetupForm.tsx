@@ -22,6 +22,8 @@ import { WitnessPicker } from './WitnessPicker';
 const RECHECK_MS = 2_000;
 /** A refused check is asked again this often while the panel is open (a witness put right on its host). */
 const RECHECK_REFUSED_MS = 15_000;
+/** A change of what the page knows of a picked place asks again, but never sooner than this after the last ask (a place that flaps). */
+const RECHECK_GAP_MS = 10_000;
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -31,12 +33,10 @@ export function SetupForm({ host, name, places, names, onSaved }: { host: string
   const [checkError, setCheckError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const asked = useRef(0);
   const full = picks.every((p): p is string => !!p);
   const key = picks.join('|');
   // What the page knows of each picked place: a change (a host that dialed in, one turned off) asks again.
   const facts = picks.map((k) => { const p = places.find((x) => x.key === k); return p ? `${p.beforeLead}:${p.why ?? ''}:${p.machine ?? ''}` : '-'; }).join('|');
-  const lastKey = useRef<string | null>(null);
   // The slots the person picked in: never filled in for them.
   const touched = useRef(new Set<number>());
   const offered = places.map((p) => `${p.key}:${p.why ?? ''}`).join('|');
@@ -49,31 +49,46 @@ export function SetupForm({ host, name, places, names, onSaved }: { host: string
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `offered` is the places
   }, [host, offered]);
 
-  // One check per pick; an answer for an earlier pick is dropped, a room still being measured is asked again soon,
-  // and a refused check every little while.
+  // One check per pick; an answer for an earlier pick (or after the panel closed) is dropped, a room still being
+  // measured is asked again soon, and a refused check every little while. `epoch` changes with the pick and at close
+  // only: a change of the places' facts asks again without dropping an answer on its way.
+  const epoch = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAskAt = useRef(0);
+  const later = (fn: () => void, ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(fn, ms); };
+  const askNow = useRef<() => void>(() => {});
+  askNow.current = () => {
+    if (!full) return;
+    const e = epoch.current;
+    const picked = picks as string[];
+    lastAskAt.current = Date.now();
+    void checkSetup(host, picked).then((r) => {
+      if (epoch.current !== e) return;
+      setCheck(r.check);
+      setCheckError(null);
+      if (r.check.rows.some((row) => row.state === 'checking')) later(() => askNow.current(), RECHECK_MS);
+      else if (!r.check.ready) later(() => askNow.current(), RECHECK_REFUSED_MS);
+    }, (err: unknown) => {
+      if (epoch.current !== e) return;
+      log.debug('leader-setup', 'check failed', { host, error: messageOf(err) });
+      setCheckError(messageOf(err));
+    });
+  };
   useEffect(() => {
-    if (lastKey.current !== key) { setCheck(null); setCheckError(null); lastKey.current = key; }
-    if (!full) return undefined;
-    const n = ++asked.current;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const ask = () => {
-      void checkSetup(host, picks as string[]).then((r) => {
-        if (asked.current !== n) return;
-        setCheck(r.check);
-        setCheckError(null);
-        if (r.check.rows.some((row) => row.state === 'checking')) timer = setTimeout(ask, RECHECK_MS);
-        else if (!r.check.ready) timer = setTimeout(ask, RECHECK_REFUSED_MS);
-      }, (err: unknown) => {
-        if (asked.current !== n) return;
-        log.debug('leader-setup', 'check failed', { host, error: messageOf(err) });
-        setCheckError(messageOf(err));
-      });
-    };
-    ask();
-    // An answer that comes after this (a new pick, the panel closed) arms nothing.
-    return () => { asked.current++; if (timer) clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the picks, `facts` what the page knows of them
-  }, [host, key, facts, full]);
+    epoch.current++;
+    setCheck(null);
+    setCheckError(null);
+    askNow.current();
+    return () => { epoch.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is the picks
+  }, [host, key, full]);
+  const factsSeen = useRef(facts);
+  useEffect(() => {
+    if (factsSeen.current === facts) return;
+    factsSeen.current = facts;
+    // Never sooner than RECHECK_GAP_MS after the last ask: a place that flaps does not hammer the host.
+    later(() => askNow.current(), Math.max(0, lastAskAt.current + RECHECK_GAP_MS - Date.now()));
+  }, [facts]);
 
   const pick = (slot: number, k: string) => { touched.current.add(slot); setPicks((prev) => prev.map((p, i) => (i === slot ? k : p))); };
   const save = async () => {

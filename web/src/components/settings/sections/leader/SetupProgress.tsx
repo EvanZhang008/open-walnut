@@ -86,6 +86,7 @@ export function SetupProgress({ host, name }: { host: string; name: string }) {
               busy={busyNow === w.action}
               busyLabel={ACTION_LABEL[w.action].busy}
               reserve={[ACTION_LABEL[w.action].label, ACTION_LABEL[w.action].busy]}
+              variant={w.action === 'undo' ? 'danger' : 'default'}
               data-testid={`rh-setup-action-${w.action}`}
               onClick={() => void run(w.action!)}
             >

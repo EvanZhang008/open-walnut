@@ -42,7 +42,7 @@ export interface SetupDeps {
    * What each picked witness holds, read the ways this server's first lead will take (the companion's door, a door the
    * host dialed), with no key kept: `absent` or `blank` is a witness a first setup may make.
    */
-  readWitnesses(witnesses: readonly SetupWitness[]): Promise<Array<{ id: string; seen: WitnessSeen }>>
+  readWitnesses(witnesses: readonly SetupWitness[]): Promise<Array<{ id: string; seen: WitnessSeen; why?: string }>>
   /** What config.yaml holds now, and whether this server runs a permission (one loaded before an undo, until a restart). */
   configState(): { flag: boolean; hasSwitch: boolean; hasStandby: boolean; permitLoaded?: boolean }
   /** Write both sections at once (config.yaml, under its lock), and tell the windows. False: either is there already. */
@@ -104,18 +104,18 @@ async function checkWith(host: string, keys: readonly string[], d: SetupDeps, fa
  * refuses another one (key_differs). So one left by an earlier setup (a record, even a blank one, or a key alone) or one
  * that does not answer would leave this server waiting for its first lead after the restart: only `absent` passes.
  */
-function firstLeadRow(j: PickJudgement, of: number, seen: Array<{ id: string; seen: WitnessSeen }> | string | null): SetupRow {
+function firstLeadRow(j: PickJudgement, of: number, seen: Array<{ id: string; seen: WitnessSeen; why?: string }> | string | null): SetupRow {
   const facts = { count: j.firstLead.count, of, need: j.firstLead.need }
   if (j.firstLead.count < j.firstLead.need) return { key: 'first-lead', state: 'refused', facts, why: j.firstLead.missing.map((m) => m.why).join('; ') }
   // Not read: the picks have a problem of their own (said above the rows).
   if (seen === null) return { key: 'first-lead', state: 'refused', facts, why: 'the witnesses are read once the picks are put right' }
   if (typeof seen === 'string') return { key: 'first-lead', state: 'refused', facts, why: `the witnesses could not be read: ${seen}` }
-  const held = j.picked.map((pick, n) => ({ pick, s: seen.find((x) => x.id === `w${n + 1}`)?.seen ?? 'unreached' })).filter((x) => x.s !== 'absent')
+  const held = j.picked.map((pick, n) => { const r = seen.find((x) => x.id === `w${n + 1}`); return { pick, s: r?.seen ?? 'unreached', why: r?.why } }).filter((x) => x.s !== 'absent')
   if (!held.length) return { key: 'first-lead', state: 'ready', facts: { ...facts, empty: of } }
   return {
     key: 'first-lead', state: 'refused', facts: { ...facts, empty: of - held.length, kept: held.map(({ pick }) => pick.key) },
-    why: held.map(({ pick, s }) => (s === 'unreached'
-      ? `${pick.label} did not answer the read, or keeps a witness of this Walnut from an earlier setup`
+    why: held.map(({ pick, s, why }) => (s === 'unreached'
+      ? (why ? `${pick.label}: ${why}` : `${pick.label} did not answer the read, or keeps a witness of this Walnut from an earlier setup`)
       : `${pick.label} keeps a witness of this Walnut from an earlier setup, and a setup starts only where none is kept`)).join('; '),
   }
 }

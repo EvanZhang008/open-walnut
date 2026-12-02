@@ -15,7 +15,7 @@ import { createWitnessDoorRouter } from '../../../../src/web/routes/witness-door
 import { directWitnessCall } from '../../../../src/core/leader/switch/witness-direct.js'
 import { serveWitnessCall, setUpMachineWitness, witnessDir } from '../../../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_PATH } from '../../../../src/core/leader/switch/witness-wire.js'
-import { dialedDoorCall, readPickedWitnesses } from '../../../../src/core/leader/switch/setup-read.js'
+import { dialedDoorCall, readPickedWitnesses, refusalWords } from '../../../../src/core/leader/switch/setup-read.js'
 import { proofSecret } from '../../../../src/utils/hmac-proof.js'
 import { blankEvidence } from '../../../helpers/witness-machines.js'
 import { httpsDoorPost, makeLoopbackCert, startTlsFront, type LoopbackCert, type TlsFront } from '../../../helpers/loopback-tls.js'
@@ -86,13 +86,22 @@ describe('the setup\'s read of its picked witnesses', () => {
     expect(r).toEqual({ w1: 'absent', w2: 'unreached', w3: 'unreached' })
   })
 
-  it('the dialed way only: a host that does not allow the route on its door gave no answer, and the Walnut id rides each call', async () => {
+  it('the dialed way only: the Walnut id rides each call, and a host not dialed in gets no call', async () => {
     const bodies: unknown[] = []
     const call = dialedDoorCall((h) => (h === 'old-box' ? async (_m, _p, body) => { bodies.push(body); return { status: 403, body: { error: 'not_callable' } } } : null), WALNUT)
     const answer = await new Promise((resolve) => { call({ id: 'w1', host: 'old-box' }, '/x', { v: 1, witness: 'w1', request: { type: 'read' } } as never, resolve) })
-    expect(answer).toBeNull()
+    expect(answer).toEqual({ status: 403, body: { error: 'not_callable' } })
     expect(bodies).toEqual([{ v: 1, witness: 'w1', request: { type: 'read' }, walnutId: WALNUT }])
     const none = await new Promise((resolve) => { call({ id: 'w1', host: 'other' }, '/x', {} as never, resolve) })
     expect(none).toBeNull()
+  })
+
+  it('a witness that refuses the read is named with why: an older service or the experiment off, a door that keeps its own key', async () => {
+    const old = (host: string) => (host === 'cloud-box' ? async () => ({ status: 403, body: { ok: false, error: 'not_callable' } }) : dialedTo({ 'spare-box': rootOf('spare') })(host))
+    const r = await readPickedWitnesses(entries.map((e) => ('url' in e ? { ...e, url: doorUrl } : e)), { waitMs: 3_000, walnutId: WALNUT, dialed: old, direct: directWitnessCall({ post, walnutId: async () => WALNUT }) })
+    expect(r.find((x) => x.id === 'w1')).toEqual({ id: 'w1', seen: 'unreached', why: refusalWords(403, 'not_callable') })
+    expect(refusalWords(403, 'not_callable')).toContain('an older version, or the experiment Switchable leader off there')
+    expect(refusalWords(404, 'not_a_witness')).toContain('under another key')
+    expect(refusalWords(undefined, undefined)).toBeNull()
   })
 })

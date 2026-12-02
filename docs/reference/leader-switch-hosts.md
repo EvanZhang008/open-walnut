@@ -149,10 +149,14 @@ It starts only from nothing: with either section in config.yaml (typed by hand o
    set up: both sections and the record go, the copy stops, and what it sent stays in the host's standby folder. A
    permission the restart loaded runs until the next restart: the undo restarts Walnut where it can, else the hosts
    line says Restart needed and no new setup is offered until then. Refused (`witnesses_set_up`) once a witness holds a
-   record of this Walnut, or this Walnut leads on them: an undo would leave that record behind, and a next setup's read
-   would be refused on it. A setup whose answer was lost (the witness made, its reply never back) reads as not set up
-   here: the undo goes ahead, and the next setup's check names that witness as kept from an earlier setup. **Not in
-   the reviewed design** (added after the review of land B).
+   record of this Walnut, or this Walnut leads on them: an undo would leave that record behind (and the section holds
+   the only copy of its key), so every next setup's read would be refused on it. The record's results alone do not
+   say so (a reply lost after the witness was made, a server stopped mid-way): once a setup of the witnesses began
+   (`initStartedAt`, written before it sends anything) the undo first reads every witness with its key, the ways the
+   setup's read takes, and goes ahead only if each holds nothing; one that does not answer refuses it
+   (`witnesses_unconfirmed`, "Can't confirm it is safe to undo"). No setup of the witnesses starts while it runs. The
+   window offers it with the red label of a destructive key. **Not in the reviewed design** (added after the review of
+   land B).
 
 ## Tests
 

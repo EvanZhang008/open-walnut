@@ -193,6 +193,12 @@ export async function productionUndoDeps(): Promise<UndoDeps> {
   return {
     home: WALNUT_HOME,
     leads: () => { const p = currentLeaderPermit(); return !!p && !p.trial && p.runtime.status().state === 'leading' },
+    readWitnesses: async () => {
+      const [{ readHomeSwitchConfig, isRemoteWitness }, { readWitnessPlaces }] = await Promise.all([import('./settings.js'), import('./setup-read.js')])
+      const cfg = readHomeSwitchConfig(WALNUT_HOME)
+      if (!cfg.settings) throw new Error(`the leader switch settings could not be read: ${cfg.problem ?? 'no leader_switch section'}`)
+      return readWitnessPlaces(cfg.settings.witnesses.filter(isRemoteWitness))
+    },
     removeSections: removeSetupSections,
   }
 }
@@ -222,6 +228,12 @@ export interface SetupView {
   homeBytes?: number | null
 }
 
+let startedAt: number | null = null
+/** When this server's process started, taken once (each new reading of the uptime would move it by a millisecond). */
+function serverStartedAt(): number {
+  return (startedAt ??= Math.round(Date.now() - process.uptime() * 1000))
+}
+
 /** The setup's part of GET /api/leader-hosts. */
 export async function setupView(o: { canAct: boolean; hasSections: boolean }): Promise<SetupView> {
   const [{ readSetupRecord }, { setupInitRunning, setupFollowState }, { currentLeaderPermit }, { hasRestartHandler }, { placesFor }] = await Promise.all([
@@ -232,7 +244,7 @@ export async function setupView(o: { canAct: boolean; hasSections: boolean }): P
   const p = currentLeaderPermit()
   const view: SetupView = {
     record: rec ? { ...rec, initRunning: setupInitRunning(), follow: setupFollowState() } : null, permitLoaded: !!p && !p.trial, canRestart: hasRestartHandler(),
-    startedAt: Math.round(Date.now() - process.uptime() * 1000),
+    startedAt: serverStartedAt(),
   }
   // Not while a permission loaded before an undo still runs: a new setup waits for the restart that drops it.
   if (o.canAct && !o.hasSections && !view.permitLoaded) {

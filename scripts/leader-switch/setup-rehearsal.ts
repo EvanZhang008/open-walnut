@@ -227,6 +227,11 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
     c.add(`${label}: Check readiness after Standby ready: every row passes but the way back (one-way), B reaching a majority on its own with the keys its copy carries`,
       checked?.check?.verdict === 'one-way' && rr['witnesses-there'] === 'ready' && rr.copy === 'ready' && rr['way-back'] === 'not-yet',
       JSON.stringify(checked?.check?.rows?.map((r: { key: string; state: string; why?: string }) => `${r.key}=${r.state}${r.why ? `: ${r.why}` : ''}`) ?? checked).slice(0, 1500))
+    // Undo once the witnesses are set up: refused (each one keeps a record of this Walnut), and nothing changes.
+    const late = await call(A, 'POST', '/api/leader-hosts/setup/undo')
+    c.add(`${label}: Undo setup after the witnesses were set up is refused, and the settings stay`,
+      late.status === 409 && late.json?.code === 'witnesses_set_up' && cfgOf().leader_switch != null && cfgOf().standby != null,
+      `${late.status} ${JSON.stringify(late.json).slice(0, 400)}`)
     const after = (await call(A, 'GET', '/api/leader-hosts')).json
     log(`${label}: readiness after the setup: ${JSON.stringify(after?.check ?? null).slice(0, 6000)}`)
     // Which config.yaml files B's standby folder holds, and whether each one's witnesses carry their keys (never the keys).

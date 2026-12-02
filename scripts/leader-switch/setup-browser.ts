@@ -125,6 +125,8 @@ async function desktop(w: SetupWalkKit, dir: string, engine: BrowserType): Promi
     await k.step('the witnesses step turns Done (all three set up and read back), the first copy Done, and Standby ready shows', async () => {
       await p.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('data-step-word') === 'Done', stepWord(3), { timeout: 480_000 })
       await p.getByTestId('rh-setup-ready').waitFor({ state: 'visible', timeout: 300_000 })
+      // Once a witness is set up, an undo would leave it behind: the window no longer offers one.
+      if (await p.getByTestId('rh-setup-undo').count()) throw new Error('Undo setup is still offered with the witnesses set up')
       await p.getByTestId('rh-setup-next').scrollIntoViewIfNeeded()
       await k.shot('09-standby-ready')
       return `${(await p.locator(stepWord(3)).innerText()).replace(/\n/g, ' | ')}; ${(await p.getByTestId('rh-setup-first-copy').innerText()).replace(/\n/g, ' | ')}`
