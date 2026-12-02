@@ -48,7 +48,7 @@ import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside, changedBy, wordsCallerSid } from './changed-by.js'
-import { PERSON_WORDS_KEPT, type RowCaller } from '../../core/sessions/person-row-guard.js'
+import { automatedRowCaller, PERSON_WORDS_KEPT, type RowCaller } from '../../core/sessions/person-row-guard.js'
 
 export const sessionExtrasV1Router = Router()
 
@@ -522,12 +522,12 @@ async function companionHeldRows(sessionId: string): Promise<Array<Record<string
 }
 
 /**
- * Who asks to change a queued row (core/sessions/person-row-guard.ts): the person when the request's
- * words would be recorded as his (changed-by.ts wordsCallerSid: the phone, his own CLI), else the
- * caller as changedBy names it. Every caller may ask; a person's row is his alone to change.
+ * Who asks to change a queued row (core/sessions/person-row-guard.ts): a browser under automation is
+ * an agent; else the person when the request's words would be recorded as his (changed-by.ts
+ * wordsCallerSid: the phone, his own CLI), else the caller as changedBy names it. Every caller may ask; a person's row is his alone to change.
  */
 async function rowCallerOf(req: Request): Promise<RowCaller> {
-  return { by: wordsCallerSid(req) === undefined ? 'human' : await changedBy(req), door: 'api' }
+  return await automatedRowCaller('api') ?? { by: wordsCallerSid(req) === undefined ? 'human' : await changedBy(req), door: 'api' }
 }
 
 // PATCH /api/v1/sessions/:id/queue/:messageId { text } — edit a queued message.

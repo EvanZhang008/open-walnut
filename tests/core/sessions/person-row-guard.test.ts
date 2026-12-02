@@ -21,7 +21,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, getQueue, resetCache } from '../../../src/core/session-message-queue.js'
 import { discardQueued } from '../../../src/core/sessions/host-queue-rows.js'
 import { editQueued, queueOf, queuedChange } from '../../../src/core/sessions/queued-change.js'
-import { discardedByPerson, keptFor, PersonWordsKeptError, removalExit, type RowCaller } from '../../../src/core/sessions/person-row-guard.js'
+import { automatedRowCaller, discardedByPerson, keptFor, PersonWordsKeptError, removalExit, type RowCaller } from '../../../src/core/sessions/person-row-guard.js'
+import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 
 const SID = '52000000-0000-4000-8000-0000000000b2'
@@ -51,6 +52,14 @@ describe('the one check', () => {
     // A row an older build wrote with no sender reads as before.
     expect(keptFor({}, AGENT, 'remove')).toBeNull()
     expect(keptFor(null, AGENT, 'remove')).toBeNull()
+  })
+
+  // Review 2026-12-02: the HTTP route read a browser under automation as the person.
+  it('a browser under automation is an agent on every door, and its change of his row is kept', async () => {
+    expect(await automatedRowCaller('api')).toBeNull()
+    const caller = await withAutomatedClient('webdriver', () => automatedRowCaller('api'))
+    expect(caller).toEqual({ by: 'agent (a browser under automation)', door: 'api' })
+    expect(keptFor({ sentBy: 'person' }, caller!, 'remove')).not.toBeNull()
   })
 
   it('a removal names who and from where; only the person\'s reads as his', () => {

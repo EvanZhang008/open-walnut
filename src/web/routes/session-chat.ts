@@ -1209,7 +1209,6 @@ async function fileSwitchedRequest(taskId: string, message: string): Promise<voi
  * is the person, a browser under automation or a socket with no proof of him is an agent.
  */
 async function socketRowCaller(): Promise<RowCaller> {
-  const { ambientAutomatedClient } = await import('../../core/sessions/automated-client.js')
-  if (ambientAutomatedClient()) return { by: 'agent (a browser under automation)', door: 'console' }
-  return { by: rpcCallerIsPerson() ? 'human' : 'agent', door: 'console' }
+  const { automatedRowCaller } = await import('../../core/sessions/person-row-guard.js')
+  return await automatedRowCaller('console') ?? { by: rpcCallerIsPerson() ? 'human' : 'agent', door: 'console' }
 }
