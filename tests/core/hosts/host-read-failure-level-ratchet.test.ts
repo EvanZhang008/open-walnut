@@ -35,6 +35,8 @@ const PLAIN_WARNS: Record<string, number> = {
   // The cost cache's refresh warn: readSessionScan turns a host-away read into an unavailable
   // payload, so only an unknown session or a pricing fault reaches it.
   'src/core/usage/session-cost.ts': 1,
+  // The budget poll: its host-away answer is the route's 503, logged by the bound at info.
+  'src/core/usage/session-budget.ts': 0,
   'src/web/routes/file-content-validator.ts': 0,
   'src/web/routes/file-content.ts': 5,
   'src/web/routes/files.ts': 0,

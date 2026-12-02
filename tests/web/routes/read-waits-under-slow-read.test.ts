@@ -93,7 +93,7 @@ describe('every read wrapped in a deadline waits under the slow line', () => {
   }
 
   it('finds the deadline-wrapped reads, the budget read among them', () => {
-    expect(sites.map((s) => s.key)).toContain('src/core/usage/session-budget.ts|readSessionBudget')
+    expect(sites.map((s) => s.key)).toContain('src/core/usage/session-budget.ts|readPolledBudget')
   })
 
   it.each(sites.map((s) => [s.key, s]))('%s', (_key, site) => {
@@ -115,5 +115,24 @@ describe('every read wrapped in a deadline waits under the slow line', () => {
     const timeout = Number(/timeoutMs:\s*([\d_]+)/.exec(line ?? '')?.[1]?.replace(/_/g, ''))
     expect(timeout).toBeGreaterThan(BUDGET_READ_DEADLINE_MS)
   })
-})
 
+  // 2026-12-02: the budget poll waited its whole POLLED_HOST_READ_MS on the dial `link().connect()`
+  // ran while clouddev was away, about a hundred times (the route's p95 4.8 s). A polled host read
+  // asks the pool first: one not connected now answers at once (tests/core/usage/session-budget-poll-no-dial.test.ts).
+  it('every module that waits a polled host read asks the pool first, never waits on a dial', () => {
+    const users: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name)
+        if (e.isDirectory()) walk(full)
+        else if (e.name.endsWith('.ts') && !full.endsWith('polled-read-wait.ts') && /\b(POLLED_HOST_READ_MS|requestReadWait)\b/.test(fs.readFileSync(full, 'utf8'))) users.push(full)
+      }
+    }
+    walk(path.join(ROOT, 'src'))
+    expect(users.map((f) => path.relative(ROOT, f)).sort()).toEqual(expect.arrayContaining(['src/core/usage/session-budget.ts', 'src/core/sessions/session-supervision.ts']))
+    for (const file of users) {
+      const src = fs.readFileSync(file, 'utf8')
+      expect(/\bbound(Shared)?HostRead\(|\bgetConnectedDaemonConnection\(/.test(src), `${path.relative(ROOT, file)} waits a polled host read: run it through boundHostRead (answers at once while the host dials or is down) or read only a connection the pool holds (getConnectedDaemonConnection)`).toBe(true)
+    }
+  })
+})

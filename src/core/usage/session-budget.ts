@@ -27,6 +27,7 @@ import { readHostOf } from '../sessions/session-row-owner.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
 import { sharedLoopBudget } from '../../providers/loop-budget.js';
 import { POLLED_HOST_READ_MS } from '../hosts/polled-read-wait.js';
+import { HostReconnectingError, boundHostRead } from '../hosts/remote-read-bound.js';
 
 /** Engines whose per-request usage the host can price (session-cost-core.ts). */
 export { BUDGET_ENGINES };
@@ -120,7 +121,26 @@ async function deadline<T>(work: Promise<T>, milliseconds: number): Promise<T> {
  */
 export const BUDGET_READ_DEADLINE_MS = POLLED_HOST_READ_MS;
 export function getSessionBudget(sid: string) {
-  return deadline(readSessionBudget(sid), BUDGET_READ_DEADLINE_MS);
+  return deadline(readPolledBudget(sid), BUDGET_READ_DEADLINE_MS);
+}
+
+/**
+ * A poll never waits on a dial: a host that is not connected now (dialing, a failure the pool knows,
+ * idle) answers host_reconnecting at once while its dial goes on, and the next poll finds it
+ * connected; a connected host's read answers by its request ceiling (remote-read-bound.ts).
+ * 2026-12-02: while clouddev was away (02:00 to 02:09Z) every poll waited its whole 4.5 s on the
+ * dial `link().connect()` ran, about a hundred of them, the route's p95 4.8 s.
+ */
+async function readPolledBudget(sid: string) {
+  const session = await getSessionByClaudeId(sid);
+  const host = session ? readHostOf(session) : null;
+  try {
+    return await boundHostRead(host, () => readSessionBudget(sid), { answerByMs: BUDGET_READ_DEADLINE_MS, capMs: 0 });
+  } catch (err) {
+    // The route answers a link failure as the host's own (503 host_reconnecting), as before.
+    if (err instanceof HostReconnectingError) throw markLinkFailure(new Error(err.message), 'no-link');
+    throw err;
+  }
 }
 async function readSessionBudget(sid: string) {
   const { session, engine, conn } = await target(sid);
