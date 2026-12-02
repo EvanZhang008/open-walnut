@@ -43,8 +43,8 @@ export function ServerSection(props: { demo: DemoContext }) {
         hint="A private data directory: JSON, text and a SQLite database with versioned migrations."
       >
         <div className="wd-row">
-          <ServerAction demo={demo} action="storage-roundtrip" label="JSON and text round trip" tone="primary" />
-          <ServerAction demo={demo} action="sqlite-roundtrip" label="SQLite read back" />
+          <ServerAction demo={demo} action="storage-roundtrip" label="JSON and text round trip" busyLabel="Running the JSON round trip…" tone="primary" />
+          <ServerAction demo={demo} action="sqlite-roundtrip" label="SQLite read back" busyLabel="Reading SQLite back…" />
           <ServerAction demo={demo} action="storage-list" label="List stored files" />
           <ServerAction demo={demo} action="storage-delete" label="Write and delete sample" />
         </div>
@@ -99,6 +99,7 @@ export function ServerSection(props: { demo: DemoContext }) {
         <ActionButton
           action="http-probe"
           label={probeUrl.trim() ? 'Probe allowlisted URL' : 'Probe (skips without a URL)'}
+          busyLabel="Probing…"
           perform={() => demo.run('http-probe', { url: probeUrl.trim() })}
         />
       </Card>

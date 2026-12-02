@@ -48,7 +48,7 @@ export function LifecycleSection(props: { demo: DemoContext }) {
         <div className="wd-row">
           <button
             type="button"
-            className="wd-button wd-button-danger"
+            className="btn btn-danger"
             data-testid="plugin-demo-action-crash"
             onClick={() => setArmed(true)}
           >

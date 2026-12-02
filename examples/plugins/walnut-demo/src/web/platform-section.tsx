@@ -97,7 +97,7 @@ export function PlatformSection(props: {
         hint="ui.page registers a native route without creating another Sidebar App."
       >
         <a
-          className="wd-button"
+          className="btn"
           data-testid="plugin-demo-open-auxiliary-page"
           href={demo.auxiliaryPath}
         >

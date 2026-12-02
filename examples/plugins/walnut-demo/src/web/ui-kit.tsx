@@ -62,10 +62,27 @@ export function Receipt(props: { action: string; outcome: RunOutcome }) {
   )
 }
 
+const ING: Record<string, string> = {
+  Create: 'Creating', Get: 'Getting', List: 'Listing', Query: 'Querying', Read: 'Reading', Update: 'Updating',
+  Append: 'Appending', Complete: 'Completing', Delete: 'Deleting', Toggle: 'Toggling', Schedule: 'Scheduling',
+  Start: 'Starting', Stop: 'Stopping', Send: 'Sending', Raise: 'Raising', Recover: 'Recovering', Probe: 'Probing',
+  Call: 'Calling', Inspect: 'Inspecting', Emit: 'Emitting', Ping: 'Pinging', Fetch: 'Fetching', Write: 'Writing',
+  Store: 'Storing', Reload: 'Reloading', Disable: 'Disabling', Run: 'Running', Mount: 'Mounting', Set: 'Setting', Clear: 'Clearing',
+}
+
+/** What a key says while its request runs: its own verb as "-ing" ("Delete key" becomes "Deleting key…"). */
+export function busyWordsOf(label: string): string {
+  const [first = '', ...rest] = label.split(' ')
+  const verb = ING[first]
+  return `${verb ? [verb, ...rest].join(' ') : label}…`
+}
+
 export interface ActionButtonProps {
   /** Also the test id suffix, so renaming it breaks the E2E selectors. */
   action: string
   label: string
+  /** What the key says while its request runs, when its label has no verb to turn into "-ing" (the default). */
+  busyLabel?: string
   hint?: string
   tone?: 'default' | 'primary' | 'danger'
   disabled?: boolean
@@ -103,14 +120,14 @@ export function ActionButton(props: ActionButtonProps) {
       <div className="wd-action-head">
         <button
           type="button"
-          className={`wd-button wd-button-${props.tone ?? 'default'}`}
+          className={`btn${props.tone === 'primary' ? ' btn-primary' : props.tone === 'danger' ? ' btn-danger' : ''}`}
           data-testid={`plugin-demo-action-${props.action}`}
           disabled={pending || props.disabled}
           // The key that started the request waits for its answer: busy (its words say what it does), not off.
           aria-busy={pending ? true : undefined}
           onClick={() => { void click() }}
         >
-          {pending ? `${props.label}…` : props.label}
+          {pending ? (props.busyLabel ?? busyWordsOf(props.label)) : props.label}
         </button>
         {props.hint && <span className="wd-muted">{props.hint}</span>}
       </div>
@@ -123,6 +140,7 @@ export function ServerAction(props: {
   demo: DemoContext
   action: string
   label: string
+  busyLabel?: string
   hint?: string
   input?: Record<string, unknown>
   tone?: 'default' | 'primary' | 'danger'
@@ -132,6 +150,7 @@ export function ServerAction(props: {
     <ActionButton
       action={props.action}
       label={props.label}
+      busyLabel={props.busyLabel}
       hint={props.hint}
       tone={props.tone}
       onOutcome={props.onOutcome}

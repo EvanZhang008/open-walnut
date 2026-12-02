@@ -39,7 +39,7 @@ export function RegistrySection(props: { demo: DemoContext }) {
         <div className="wd-row">
           <button
             type="button"
-            className="wd-button"
+            className="btn"
             data-testid="plugin-demo-action-registry-refresh"
             onClick={() => { void load() }}
           >

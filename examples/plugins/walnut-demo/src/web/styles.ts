@@ -47,23 +47,8 @@ export const DEMO_CSS = `
 .wd-action { display: grid; gap: 8px; min-width: 0; }
 .wd-action-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.wd-button {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--bg-secondary);
-  color: var(--fg);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-}
-.wd-button:hover:not(:disabled) { background: var(--bg-hover); }
-/* A key waiting for its own answer (aria-busy) keeps its look; only the cursor says to wait. */
-.wd-button[aria-busy='true'] { cursor: progress; }
-.wd-button:disabled:not([aria-busy='true']) { border-color: var(--border); background: var(--btn-off-fill, transparent); color: var(--btn-off-text, var(--fg-muted)); cursor: default; }
-.wd-button-primary { border-color: var(--accent); background: var(--accent-subtle); color: var(--accent-text, var(--accent)); }
-.wd-button-danger { border-color: var(--error); color: var(--error); background: transparent; }
-.wd-button:focus-visible, .wd-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Keys are the console's own family (btn, btn-primary, btn-danger): no key look of the plugin's own. */
+.wd-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .wd-input {
   flex: 1 1 200px;

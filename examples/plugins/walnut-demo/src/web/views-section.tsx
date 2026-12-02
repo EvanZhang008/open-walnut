@@ -60,7 +60,7 @@ export function ViewsSection(props: { demo: DemoContext }) {
           />
           <button
             type="button"
-            className="wd-button wd-button-primary"
+            className="btn btn-primary"
             data-testid="plugin-demo-action-mount-session"
             disabled={!sessionDraft.trim()}
             onClick={() => setSessionId(sessionDraft.trim())}
@@ -70,7 +70,7 @@ export function ViewsSection(props: { demo: DemoContext }) {
           {sessionId && (
             <button
               type="button"
-              className="wd-button"
+              className="btn"
               data-testid="plugin-demo-action-unmount-session"
               onClick={() => setSessionId(null)}
             >

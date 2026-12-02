@@ -119,7 +119,7 @@ export async function activate(walnut: WalnutWebApi) {
         <span className="wd-kicker">Native auxiliary page</span>
         <h1 className="page-title page-name">Plugin Demo auxiliary page</h1>
         <p>This page came from <code>ui.page</code>. It has no separate Sidebar entry.</p>
-        <a className="wd-button" href={demo.appPath || '/'}>Back to Plugin Demo</a>
+        <a className="btn" href={demo.appPath || '/'}>Back to Plugin Demo</a>
       </div>
     )
   }
