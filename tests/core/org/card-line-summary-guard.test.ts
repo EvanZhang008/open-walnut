@@ -20,7 +20,10 @@
  *      the turn it was about): every call in src of a line planner (planThreadWrites, lineOutcome,
  *      patchForLine) outside its own module is named, and every applyThreadLines call either writes a
  *      reply's card lines (held to the rule by cardLines) or hands the status answer's turn bound on;
- *      planThreadWrites asks opWroteThisTurn before it plans a line.
+ *      planThreadWrites asks opWroteThisTurn before it plans a line. A call is read by its brackets
+ *      (callArgs), never by its line, so one written over several lines is checked the same. The
+ *      planners' calls inside status-thread-line.ts itself are skipped by design: they are the
+ *      planner's own steps, after planThreadWrites asked opWroteThisTurn (checked below).
  * What it cannot see: a summary built in one of those modules as a whole object and spread into a
  * patch (`...own.patch`: lineSummary's and composeAbove's, checked by the functions RULE trusts),
  * and a module outside these that is handed a line's words to write.
@@ -108,12 +111,42 @@ function summariesSet(): string[] {
 /** Every src file's text, by its path under src. */
 const srcFiles = (): Array<[string, string]> => fs.readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => [f, read(path.join('src', f))])
 
+/**
+ * (c) The arguments of the call whose `(` ends at `open`, split at its own commas: brackets nest and
+ * strings are skipped, so a call over several lines, or with a call or object in an argument, reads whole.
+ */
+function callArgs(src: string, open: number): string[] {
+  const args: string[] = []
+  let depth = 0, from = open, quote = ''
+  for (let i = open; i < src.length; i++) {
+    const c = src[i]
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue }
+    if (c === "'" || c === '"' || c === '`') quote = c
+    else if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c)) { if (depth === 0) { args.push(src.slice(from, i)); break } depth-- }
+    else if (c === ',' && depth === 0) { args.push(src.slice(from, i)); from = i + 1 }
+  }
+  return args.map((a) => a.trim()).filter((a, i, all) => a || i < all.length - 1)
+}
+/** (c) A reply's card lines (held by cardLines), or a status answer's lines with its turn bound last. */
+const passesBound = (args: string[]): boolean => args[3] === "'reply card lines'" || (args.length >= 8 && args[7] === 'bound')
+
 /** (c) Each call of a line planner outside status-thread-line.ts, `file fn planner`, with what holds it to the rule. */
 const PLANNER_CALLS: Record<string, string> = {
   'core/sessions/status-threads.ts applyThreadLines planThreadWrites': 'hands on `op`, the status answer\'s bound, for every line that is not a reply\'s card line',
 }
 
 describe('class guard: no card line sets a summary over the op\'s fuller word unchecked', () => {
+  it('(c) reads a call by its brackets, not its line', () => {
+    const src = 'await applyThreadLines(\n  taskId,\n  fields(a, b),\n  report,\n  undefined,\n  sid,\n  scope,\n  { outcomes: [] },\n  bound,\n)\nnext()'
+    const args = callArgs(src, src.indexOf('(') + 1)
+    expect(args).toEqual(['taskId', 'fields(a, b)', 'report', 'undefined', 'sid', 'scope', '{ outcomes: [] }', 'bound'])
+    expect(passesBound(args)).toBe(true)
+    expect(passesBound(callArgs('applyThreadLines(t, f, r, undefined, sid, scope, undefined)', 17))).toBe(false)
+    expect(passesBound(callArgs("applyThreadLines(t, f, undefined, 'reply card lines', undefined, undefined, said)", 17))).toBe(true)
+    expect(callArgs("x(')', \"(\", `a,b`)", 2)).toEqual(["')'", '"("', '`a,b`'])
+  })
+
   it('(c) the status answer\'s lines go through the op rule too', () => {
     const found = new Set<string>()
     const writes: string[] = []
@@ -124,11 +157,11 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
         if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, m.index!))) continue
         found.add(`${f} ${fnAt(src, m.index!)} ${m[1]}`)
       }
-      for (const m of src.matchAll(/\bapplyThreadLines\(([^\n]*)\)/g)) {
+      for (const m of src.matchAll(/\bapplyThreadLines\(/g)) {
         const lineStart = src.lastIndexOf('\n', m.index!) + 1
         if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, m.index!)) || /function applyThreadLines\($/.test(src.slice(lineStart, m.index! + 'applyThreadLines('.length))) continue
-        const args = m[1]
-        if (!/'reply card lines'/.test(args) && !/, bound\)?$/.test(args)) writes.push(`${f}: applyThreadLines(${args})`)
+        const args = callArgs(src, m.index! + m[0].length)
+        if (!passesBound(args)) writes.push(`${f}: applyThreadLines(${args.join(', ')})`)
       }
     }
     expect([...found].filter((k) => !PLANNER_CALLS[k]), 'a new caller of a line planner: hand it the turn bound (reply-card-op.ts) and name it here').toEqual([])
