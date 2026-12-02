@@ -83,6 +83,11 @@ final class SessionConversationStore {
     /// The server stops the turn only on the FIRST arrival of the bubble's id, so a retry
     /// after a lost answer cannot cut off the turn its own first send started.
     @ObservationIgnored private var interruptBubbleIDs: Set<String> = []
+    /// Bubbles that are a saved message's send (Save for later), with the claim each carries. Such a
+    /// send is ONE attempt: it never rides the retry ladder, keeps no copy on disk and leaves no failed
+    /// bubble, because the saved message stays the only copy until the server has the words
+    /// (`dropSavedSend`).
+    @ObservationIgnored private var savedClaims: [String: SavedClaim] = [:]
     /// The server took an interrupting send under this id: it goes out this very moment, so the queue list
     /// need not show it beside its bubble (the page wires this to `SessionQueueModel.hideWhileGoingOut`).
     @ObservationIgnored var onInterruptAccepted: ((String) -> Void)?
@@ -1386,7 +1391,7 @@ final class SessionConversationStore {
     /// to retry under the same id when the page is back.
     @discardableResult
     func send(_ text: String, images: [SelectedImage] = [], files: [ComposerFile] = [],
-              voice: Bool = false, interrupt: Bool = false) async -> Bool {
+              voice: Bool = false, interrupt: Bool = false, savedClaim: SavedClaim? = nil) async -> Bool {
         guard canSend else { return false }
         errorMessage = nil
         let jpegDatas = images.map(\.jpegData)
@@ -1401,6 +1406,7 @@ final class SessionConversationStore {
         // goes out with `voice: true`.
         if voice { voiceBubbleIDs.insert(optimistic.id) }
         if interrupt { interruptBubbleIDs.insert(optimistic.id) }
+        if let savedClaim { savedClaims[optimistic.id] = savedClaim }
         // Carry thumbnails so the bubble shows them at once and a failed send
         // retains them for retry (the user's attachments never vanish).
         if !jpegDatas.isEmpty { optimistic.localImages = jpegDatas }
@@ -1410,11 +1416,15 @@ final class SessionConversationStore {
         // alone too, so the app being ended (mid-upload, or while a send waits out a
         // Mac that is away, then settles as not sent) does not lose it
         // (`PendingFileSends`). 2026-11-25: a words-only send lived in memory only.
-        PendingFileSends.save(PendingFileSends.Entry(
-            bubbleID: optimistic.id, messageID: optimistic.clientMessageId, sessionID: sessionId,
-            text: text, createdAt: optimistic.createdAt, voice: voice,
-            files: files.map(PendingFileSends.ref), held: [:], imageCount: jpegDatas.count, savedAt: Date()
-        ), images: jpegDatas)
+        // A saved message's send keeps none: if the app ends mid-send, the saved message (its claim
+        // lapses) is the copy, not a failed bubble a relaunch would offer to send again.
+        if savedClaim == nil {
+            PendingFileSends.save(PendingFileSends.Entry(
+                bubbleID: optimistic.id, messageID: optimistic.clientMessageId, sessionID: sessionId,
+                text: text, createdAt: optimistic.createdAt, voice: voice,
+                files: files.map(PendingFileSends.ref), held: [:], imageCount: jpegDatas.count, savedAt: Date()
+            ), images: jpegDatas)
+        }
         sendBaselines[optimistic.id] = Set(historyMessages.lazy.filter(\.isUser).map(\.id))
         closeRun(before: optimistic.id)
         pendingUser.append(optimistic)
@@ -1498,7 +1508,10 @@ final class SessionConversationStore {
             }
             // The pairing went while it waited (`FileSendFlights.forgetAll`): the
             // send was the old server's, and nothing of it goes now.
-            guard FileSendFlights.generation == generation else { return false }
+            guard FileSendFlights.generation == generation else {
+                if savedClaims[bubbleID] != nil { dropSavedSend(bubbleID) }
+                return false
+            }
         }
         var accepted = false
         defer { FileSendFlights.end(bubbleID, owner: me, accepted: accepted) }
@@ -1558,11 +1571,20 @@ final class SessionConversationStore {
                 // A manual retry took over while this one waited: that one posts.
                 guard deliveryOwners[bubbleID] == token else { return false }
             }
-            let receipt = try await api.sendSessionMessage(
-                id: sessionId, text: wireText, images: payloads, messageId: messageId,
-                voice: voiceBubbleIDs.contains(bubbleID), interrupt: interruptBubbleIDs.contains(bubbleID),
-                afterTurn: afterTurnBubbleIDs.contains(bubbleID)
-            )
+            let receipt: SessionSendReceipt
+            if let claim = savedClaims[bubbleID] {
+                // The server removes the saved message itself once it accepts this send.
+                receipt = try await api.sendSavedSessionMessage(
+                    id: sessionId, text: wireText, messageId: messageId, savedClaim: claim
+                )
+            } else {
+                receipt = try await api.sendSessionMessage(
+                    id: sessionId, text: wireText, images: payloads, messageId: messageId,
+                    voice: voiceBubbleIDs.contains(bubbleID), interrupt: interruptBubbleIDs.contains(bubbleID),
+                    afterTurn: afterTurnBubbleIDs.contains(bubbleID)
+                )
+            }
+            savedClaims[bubbleID] = nil
             voiceBubbleIDs.remove(bubbleID)
             interruptBubbleIDs.remove(bubbleID)
             afterTurnBubbleIDs.remove(bubbleID)
@@ -1591,6 +1613,12 @@ final class SessionConversationStore {
             // A newer attempt of this bubble (a manual retry that superseded this
             // automatic one) owns its state: this one's failure says nothing now.
             guard deliveryOwners[bubbleID] == token else { return false }
+            // A saved message's send that did not go: no failed bubble, no retry. The saved message
+            // is the copy; its model lets the claim go and says so.
+            if savedClaims[bubbleID] != nil {
+                dropSavedSend(bubbleID)
+                return false
+            }
             // A file upload's own transient answers (a hop's 504, the Mac away for a
             // moment) ride the same ladder as a POST's.
             let hasFiles = pendingUser.first(where: { $0.id == bubbleID })?.localFiles?.isEmpty == false
@@ -1668,6 +1696,25 @@ final class SessionConversationStore {
         }
     }
 
+    /// A saved message's send that did not go: its bubble, kept copy and retry go, as if it had never
+    /// been tried (`discardFailed` without telling the held-send record anything: nothing was
+    /// thrown away, the saved message still holds the words).
+    private func dropSavedSend(_ bubbleID: String) {
+        savedClaims[bubbleID] = nil
+        retryTasks[bubbleID]?.cancel()
+        retryTasks[bubbleID] = nil
+        voiceBubbleIDs.remove(bubbleID)
+        interruptBubbleIDs.remove(bubbleID)
+        afterTurnBubbleIDs.remove(bubbleID)
+        PendingFileSends.remove(session: sessionId, bubble: bubbleID)
+        pendingUser.removeAll { $0.id == bubbleID }
+        sentRuns.discarded(bubbleID)
+        sendBaselines[bubbleID] = nil
+        attemptsRunning.remove(bubbleID)
+        attemptsBehind.remove(bubbleID)
+        deliveryOwners[bubbleID] = nil
+    }
+
     /// The server has this bubble's message: it stops "sending", the app's copies
     /// of its files and its kept copy go (the host and the server hold them now),
     /// and its row takes its place once the transcript has it.
@@ -1721,6 +1768,11 @@ final class SessionConversationStore {
         bubbleID: String, messageId: String?, text: String, jpegDatas: [Data],
         attempt: Int, firstFailureAt: Date?
     ) {
+        // A saved message's send waits for nothing: it is dropped, and the saved message stays.
+        if savedClaims[bubbleID] != nil {
+            dropSavedSend(bubbleID)
+            return
+        }
         markWaitingForRetry(bubbleID)
         guard isActive, !viewClosed, retryTasks[bubbleID] == nil else { return }
         let failedAt = firstFailureAt ?? Date()
@@ -2922,6 +2974,13 @@ extension SessionConversationStore {
         let before = Set(pendingUser.map(\.id))
         if await send(text, images: images, files: files, interrupt: interrupt) { return true }
         return pendingUser.contains { !before.contains($0.id) && $0.text == text }
+    }
+
+    /// A saved message's send (Save for later): the words go as typed, carrying the saved message's
+    /// claim. True only when the server accepted it; on false nothing is left on the page (no failed
+    /// bubble, no retry, no kept copy), so the saved message is still the only copy.
+    func sendSaved(_ text: String, claim: SavedClaim) async -> Bool {
+        await send(text, savedClaim: claim)
     }
 
     /// The send of a sender that keeps its own copy of the words until they are

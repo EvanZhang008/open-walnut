@@ -16,6 +16,8 @@ enum EventsFeedMutation: Equatable {
     case threadsChanged(taskId: String)
     /// `inbox-changed` {}: a letter arrived, was answered, read, pinned or archived (additive, 2026-11-19).
     case inboxChanged
+    /// `saved-changed` {session_id}: a session's saved messages (Save for later) changed (2026-12-02).
+    case savedChanged(sessionId: String)
 }
 
 /// Pure list-merge logic for the events feed — kept out of the store so the
@@ -331,6 +333,11 @@ final class EventsFeedClient: @unchecked Sendable {
         let activity: WalnutLiveActivity?
         enum CodingKeys: String, CodingKey { case taskId = "task_id", activity }
     }
+    private struct SavedFrame: Decodable {
+        let sessionId: String
+        enum CodingKeys: String, CodingKey { case sessionId = "session_id" }
+    }
+
     private struct ThreadsFrame: Decodable {
         let taskId: String
         enum CodingKeys: String, CodingKey { case taskId = "task_id" }
@@ -373,6 +380,8 @@ final class EventsFeedClient: @unchecked Sendable {
             return (try? decoder.decode(ThreadsFrame.self, from: payload)).map { .threadsChanged(taskId: $0.taskId) }
         case "inbox-changed":
             return .inboxChanged
+        case "saved-changed":
+            return (try? decoder.decode(SavedFrame.self, from: payload)).map { .savedChanged(sessionId: $0.sessionId) }
         default:
             return nil
         }

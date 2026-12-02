@@ -89,6 +89,11 @@ struct ComposerBar: View {
     /// A view the owner puts at the top of the composer, inside its measured height (the
     /// session page's queued messages), so the file-preview dock clears it too.
     var topAccessory: AnyView? = nil
+    /// "Save for later" (experiment `chat_save_for_later`): put the field's words aside instead of
+    /// sending them. Present = a capsule shows beside the send ones while the field has words. Same
+    /// no-loss answer as `onSend`: true = the owner holds the words, false = they go back in the field.
+    /// Words only: a field with a picture or a file keeps the capsule greyed.
+    var onSaveForLater: ((String) async -> Bool)? = nil
     var disabled: Bool = false
     var disabledNotice: String? = nil
     /// A sentence the OWNER wants in the composer's notice row (today: the send
@@ -364,6 +369,18 @@ struct ComposerBar: View {
         )
     }
 
+    /// "Save for later" is offered while the field has something and nothing else holds it (a
+    /// file being copied in, the recorder, a send waiting for dictation).
+    private var showsSaveForLater: Bool {
+        onSaveForLater != nil && hasContent && !disabled && importingFiles == 0
+            && voice.state == .idle && !sendGate.isWaiting
+    }
+
+    /// Only words can be put aside: a picture or a file greys the capsule.
+    private var canSaveForLater: Bool {
+        !trimmed.isEmpty && selectedImages.isEmpty && selectedFiles.isEmpty
+    }
+
     private var primaryAction: ComposerPrimaryAction {
         ComposerPrimaryAction
             .decide(busy: busy, hasContent: sendable, pendingQuestion: pendingQuestion,
@@ -501,16 +518,22 @@ struct ComposerBar: View {
             // fourth control (the pills shrank to a few letters when it sat there), and
             // only while it means something (a turn runs and there are words).
             Group {
-                if showsInterruptSend {
+                if showsInterruptSend || showsSaveForLater {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
                             Spacer(minLength: 0)
-                            stopChip
-                            interruptSendButton
+                            if showsSaveForLater { saveForLaterButton }
+                            if showsInterruptSend {
+                                stopChip
+                                interruptSendButton
+                            }
                         }
                         VStack(alignment: .trailing, spacing: 0) {
-                            stopChip
-                            interruptSendButton
+                            if showsSaveForLater { saveForLaterButton }
+                            if showsInterruptSend {
+                                stopChip
+                                interruptSendButton
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -519,7 +542,7 @@ struct ComposerBar: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.easeOut(duration: 0.18), value: showsInterruptSend)
+            .animation(.easeOut(duration: 0.18), value: showsInterruptSend || showsSaveForLater)
             // Camera access denied. The same row the image notice uses:
             // the mic's "enable it in Settings" line is the precedent, and a
             // permission dead end deserves the same non-modal, dismissible shape
@@ -1077,6 +1100,8 @@ struct ComposerBar: View {
         static let queue = "tray.and.arrow.down.fill"
         static let stop = "stop.fill"
         static let interruptSend = "bolt.fill"
+        /// Save for later: the words are kept above the box, not sent.
+        static let saveForLater = "bookmark"
         static let voiceMode = "waveform"
         /// Stop a recording that lands in the draft (vs `send`, which auto-sends).
         static let confirm = "checkmark"
@@ -1094,7 +1119,7 @@ struct ComposerBar: View {
         // The voice notices' glyphs are `VoiceNoticeRows`' own (VoiceInputControls.swift).
 
         static let all = [
-            plus, photo, files, fileNotice, fileImporting, camera, mic, send, queue, stop, voiceMode, confirm,
+            plus, photo, files, fileNotice, fileImporting, camera, mic, send, queue, stop, interruptSend, saveForLater, voiceMode, confirm,
             cancel, removeImage, offlineNotice, imageNotice, cameraDeniedNotice, queueFullNotice,
         ]
     }
@@ -1692,6 +1717,62 @@ struct ComposerBar: View {
         .accessibilityIdentifier("session.interruptSend")
         .accessibilityLabel("Interrupt and send")
         .accessibilityHint("Stops the running turn and sends this message now")
+    }
+
+    /// "Save for later": the same soft capsule as "Interrupt & send", in the tint's quieter reading.
+    private var saveForLaterButton: some View {
+        Button {
+            gatedSaveForLater()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: Symbol.saveForLater)
+                    .font(.caption.weight(.bold))
+                Text("Save for later")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+            }
+            // Off (a picture or file in the field): full-strength grey words, never faded.
+            .foregroundStyle(canSaveForLater ? palette.tint : Color.secondary)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
+            .background(canSaveForLater ? palette.tintSoft : Color(.tertiarySystemFill), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSaveForLater)
+        .accessibilityIdentifier("save-for-later")
+        .accessibilityLabel("Save for later")
+        .accessibilityHint(canSaveForLater
+            ? "Keeps this message above the box. Nothing is sent"
+            : "Only words can be saved: remove the picture or file first")
+    }
+
+    /// Waits for words still being dictated, like a send does.
+    private func gatedSaveForLater() {
+        sendGate.send { _ in saveForLater() }
+    }
+
+    /// Put the field's words aside. The field empties at once, as for a send, and a refusal puts the
+    /// words back (`deliver`). Sends nothing.
+    private func saveForLater() {
+        guard let onSaveForLater, canSaveForLater, importingFiles == 0 else { return }
+        let text = trimmed
+        // The `@` references travel as the tags a send would carry.
+        let compose = composeRefs()
+        if suggest.isOpen { suggest.closeList() }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        refusedNotice = nil
+        Task {
+            let disposition = await Self.deliver(
+                text: text, images: [], draftKey: draftKey, drafts: drafts,
+                onSend: { words, _ in await onSaveForLater(compose(words)) }
+            )
+            if disposition == .returnedToDraft { refusedNotice = Self.refusedNotice }
+            if disposition == .kept, suggestScope != nil, suggest.draftKey == draftKey {
+                suggest.forgetRefs(notIn: drafts.draft(draftKey))
+            }
+        }
     }
 
     /// A send puts the seat's next tap out of reach for `SeatTapGuard.window`: the seat
@@ -2624,6 +2705,29 @@ struct ComposerView: View {
     @Environment(ConnectionStore.self) private var connection
     /// "Talk to Walnut": a voice conversation, opened from the send seat.
     @State private var showVoiceAsk = false
+    /// The words put aside with "Save for later", for the conversation's lane session.
+    @State private var savedLane = ChatSavedLane()
+
+    /// The capsule's save, only while the conversation has a lane session and the experiment is on.
+    private var saveForLaterAction: ((String) async -> Bool)? {
+        guard SavedMessagesFlag.isOn, let model = savedLane.model else { return nil }
+        return { text in await model.save(text) }
+    }
+
+    /// The saved strip above the box; nothing at all while the experiment is off.
+    private var savedAccessory: AnyView? {
+        guard SavedMessagesFlag.isOn else { return nil }
+        let store = chat
+        return AnyView(
+            ChatSavedHost(
+                lane: savedLane, agentID: store.activeAgentID, conversationID: store.activeID,
+                streamConnects: store.streamConnects,
+                // The chat's own send (`/conversations/:id/messages`) cannot carry the saved claim, so the
+                // phone removes the saved message itself once the chat holds the words.
+                sendWords: { text, _ in await Self.sendKeepingWords(store, text, []) }
+            )
+        )
+    }
 
     var body: some View {
         ComposerBar(
@@ -2638,6 +2742,8 @@ struct ComposerView: View {
             // question (so this field is the answer and send wins).
             pendingQuestion: chat.pendingQuestion,
             onStop: { await chat.stopTurn() },
+            topAccessory: savedAccessory,
+            onSaveForLater: saveForLaterAction,
             disabled: !connection.online,
             disabledNotice: connection.online ? nil : "Offline. Reconnecting…",
             // The send queue's ceiling. Nothing latches it: it is on screen while

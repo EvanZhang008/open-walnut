@@ -99,7 +99,7 @@ const DRIVES_HOME_SCREEN = /com\.apple\.springboard/
 // them as skips. A new fixture class goes here (when it probes) or into IOS_CI_SKIP_UI.
 const PROBES_ITS_FIXTURE = [
   'AgentTextLinksUITests', 'BoardOrderParityUITests', 'DemoModeUITests', 'InboxSelectUITests', 'LetterReplyUITests',
-  'MidTurnQueueUITests', 'ModelPillHealUITests', 'ProvenanceAndInboxUITests', 'ReplySuggestUITests', 'SendOnceUITests',
+  'MidTurnQueueUITests', 'ModelPillHealUITests', 'ProvenanceAndInboxUITests', 'ReplySuggestUITests', 'SavedMessagesUITests', 'SendOnceUITests',
   'SessionMidTurnOrderUITests', 'SessionStreamStormUITests',
   // Its isolated server is a live Walnut a run names (/tmp/walnut-connect-live.json); it
   // skips without one, before it touches the pasteboard prompt on the home screen.

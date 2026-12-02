@@ -26,6 +26,8 @@ final class FeedSignals {
 
     /// Bumped per node on any signal about it (and on a resync): a view keyed on it reads again.
     private(set) var nodeGeneration: [String: Int] = [:]
+    /// Bumped per session on each `saved-changed` frame: its saved messages strip reads again.
+    private(set) var savedGenerations: [String: Int] = [:]
     /// Observed, so a view keyed on `generation(of:)` follows a resync too.
     private(set) var resyncCount = 0
     @ObservationIgnored private var listeners: [Int: (Signal) -> Void] = [:]
@@ -45,6 +47,16 @@ final class FeedSignals {
 
     func stopListening(_ token: Int) {
         listeners[token] = nil
+    }
+
+    /// A session's saved messages (Save for later) changed on some device.
+    func postSavedChanged(sessionId: String) {
+        savedGenerations[sessionId, default: 0] &+= 1
+    }
+
+    /// A view's key for one session's saved messages: moves on each change and on every resync.
+    func savedGeneration(of sessionId: String) -> Int {
+        (savedGenerations[sessionId] ?? 0) &+ resyncCount
     }
 
     func post(_ signal: Signal) {

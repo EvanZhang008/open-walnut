@@ -239,6 +239,26 @@
 //                               by `consume` as completed instead. Reset turns it off.
 //   GET  /__stub/midturn        → {on, step, posts, transcript, attaches,
 //                               openStreams, completedRule, snapshot}.
+//   POST /__stub/saved?on=1|0   → Save for later (SavedMessagesUITests): the saved store of
+//                               the lane session (sess-stub-lane) and GET /api/v1/config.
+//                               `on=1` answers the config with experimental
+//                               `chat_save_for_later: true`, `on=0` with false (an explicit
+//                               false overwrites an app copy of an earlier true). Never set
+//                               (the default, and after reset) the config is not served at
+//                               all: 404, exactly as before. Set the flag BEFORE the app
+//                               launches: it reads the config at pairing.
+//                               Served like src/web/routes/session-saved-v1.ts:
+//                                 GET    /sessions/:id/saved                  {items}
+//                                 POST   /sessions/:id/saved                  201 {item}
+//                                 PATCH  /sessions/:id/saved/:sid             {item} | 409
+//                                 DELETE /sessions/:id/saved/:sid[?token=T]   {item} | 409
+//                                 POST   /sessions/:id/saved/:sid/restore     {item} | 409
+//                                 POST   /sessions/:id/saved/:sid/claim       {item} | 409
+//                                 POST   /sessions/:id/saved/:sid/release     {item}
+//                               With the flag on, POST /sessions/:id/messages of the lane
+//                               session answers 202 {messageId} and removes the saved message
+//                               its `savedClaim {id, token}` names (the record keeps the claim).
+//   GET  /__stub/saved          → {flag, items, removed}: the store as the app sees it.
 
 import http from 'node:http'
 import fs from 'node:fs'
@@ -670,6 +690,7 @@ function resetAll() {
   resetSessionLifecycle()
   resetLetterReply()
   resetMidTurn()
+  resetSaved()
   generation += 1
   try {
     fs.mkdirSync(path.dirname(RECORD_PATH), { recursive: true })
@@ -1835,6 +1856,138 @@ function replyLetter(letter) {
   return { ...letter, body: `# ${letter.subject}\n\nThis is the body of ${letter.id}.` }
 }
 
+// ── Saved messages (SavedMessagesUITests) ────────────────────────────────────
+// The lane session's saved store, shaped like src/core/sessions/saved-messages.ts and
+// answered like src/web/routes/session-saved-v1.ts (see /__stub/saved in the header).
+
+/** null = /api/v1/config is not served; true/false = the value of `chat_save_for_later`. */
+let savedFlag = null
+/** The lane session's saved messages: { id, text, createdAt, updatedAt, version, claim? }. */
+let savedItems = []
+/** Deleted ones, still offered back (Undo): id → { item }. */
+let savedRemoved = new Map()
+let savedLastCreated = 0
+let savedMinted = 0
+const SAVED_CLAIM_TTL_MS = 2 * 60_000
+
+function resetSaved() {
+  savedFlag = null
+  savedItems = []
+  savedRemoved = new Map()
+  savedLastCreated = 0
+  savedMinted = 0
+}
+
+function savedView(m) {
+  const sending = m.claim && Date.now() - m.claim.at < SAVED_CLAIM_TTL_MS
+  return {
+    id: m.id, text: m.text, createdAt: m.createdAt, updatedAt: m.updatedAt, version: m.version,
+    ...(sending ? { sending: true } : {}),
+  }
+}
+
+function savedRefusal(res, code, message, item) {
+  return json(res, code === 'invalid' ? 400 : 409, { error: { code, message }, ...(item ? { item: savedView(item) } : {}) })
+}
+
+/** The saved-message routes and the flag's config, or false when the path is not one. */
+function answerSaved(p, req, res, raw) {
+  if (p === '/api/v1/config' && req.method === 'GET' && savedFlag !== null) {
+    // The real shape (src/web/routes/console-v1.ts), reduced to what the app reads.
+    return json(res, 200, {
+      config: { user: {}, experimental: { chat_save_for_later: savedFlag } },
+      cloud: false, processNice: 0, memory: { rssMb: 0, heapUsedMb: 0, uptimeSec: 0 },
+    }), true
+  }
+  let body = {}
+  try { body = JSON.parse(raw || '{}') } catch { /* an empty body */ }
+  if (p === `/api/v1/sessions/${LANE_SESSION_ID}/messages` && req.method === 'POST' && savedFlag === true) {
+    // A send that carries a saved message's claim removes it when accepted (settleSentSaved).
+    const claim = body.savedClaim
+    if (claim && typeof claim.id === 'string' && typeof claim.token === 'string') {
+      const m = savedItems.find((x) => x.id === claim.id)
+      if (m && m.claim?.token === claim.token) savedItems = savedItems.filter((x) => x !== m)
+    }
+    return json(res, 202, { messageId: typeof body.messageId === 'string' ? body.messageId : `qm-stub-saved-${Date.now()}` }), true
+  }
+  const match = p.match(/^\/api\/v1\/sessions\/([^/]+)\/saved(?:\/([^/]+)(?:\/(restore|claim|release))?)?$/)
+  if (!match || decodeURIComponent(match[1]) !== LANE_SESSION_ID) return false
+  const id = match[2] ? decodeURIComponent(match[2]) : null
+  const action = match[3] || null
+  const now = Date.now()
+  const live = (m) => !!m.claim && now - m.claim.at < SAVED_CLAIM_TTL_MS
+  const bad = (message) => json(res, 400, { error: { code: 'bad_request', message } })
+  const wordsOf = (v) => (typeof v === 'string' && v.trim() ? v : null)
+  const sorted = () => savedItems.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const GONE = 'This saved message was removed (on another device?)'
+  if (id === null) {
+    if (req.method === 'GET') return json(res, 200, { items: sorted().map(savedView) }), true
+    if (req.method !== 'POST') return false
+    const text = wordsOf(body.text)
+    if (text === null) return bad('Nothing to save'), true
+    const clientId = typeof body.clientId === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.clientId) ? body.clientId : null
+    const sid = `sv-${clientId ?? `stub-${++savedMinted}-${now}`}`
+    const same = savedItems.find((m) => m.id === sid)
+    if (same) return json(res, 201, { item: savedView(same) }), true
+    savedLastCreated = Math.max(now, savedLastCreated + 1)
+    const item = { id: sid, text, createdAt: savedLastCreated, updatedAt: savedLastCreated, version: 1 }
+    savedItems.push(item)
+    return json(res, 201, { item: savedView(item) }), true
+  }
+  const m = savedItems.find((x) => x.id === id)
+  if (req.method === 'PATCH' && action === null) {
+    if (!m) return savedRefusal(res, 'gone', GONE), true
+    const text = wordsOf(body.text)
+    if (text === null) return bad('Nothing to save'), true
+    if (typeof body.version !== 'number') return bad('version is required'), true
+    if (live(m)) return savedRefusal(res, 'sending', 'It is being sent', m), true
+    delete m.claim
+    if (body.version !== m.version) return savedRefusal(res, 'changed', 'It was changed on another device: this is the newer version', m), true
+    if (m.text !== text) { m.text = text; m.updatedAt = Date.now(); m.version += 1 }
+    return json(res, 200, { item: savedView(m) }), true
+  }
+  if (req.method === 'DELETE' && action === null) {
+    const token = queryToken(req)
+    if (!m) return savedRefusal(res, 'gone', GONE), true
+    if (!token && live(m)) return savedRefusal(res, 'sending', 'It is being sent', m), true
+    if (token && m.claim?.token !== token) return savedRefusal(res, 'changed', 'Another device holds it now', m), true
+    savedItems = savedItems.filter((x) => x !== m)
+    if (!token) savedRemoved.set(m.id, { item: { ...m, claim: undefined } })
+    return json(res, 200, { item: savedView(m) }), true
+  }
+  if (req.method === 'POST' && action === 'restore') {
+    if (m) return json(res, 200, { item: savedView(m) }), true
+    const gone = savedRemoved.get(id)
+    if (!gone) return savedRefusal(res, 'gone', 'It can no longer be put back'), true
+    savedRemoved.delete(id)
+    const { claim: _claim, ...item } = gone.item
+    savedItems.push(item)
+    return json(res, 200, { item: savedView(item) }), true
+  }
+  if (req.method === 'POST' && action === 'claim') {
+    const token = typeof body.token === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.token) ? body.token : ''
+    if (!token) return bad('token is required'), true
+    if (typeof body.version !== 'number') return bad('version is required'), true
+    if (!m) return savedRefusal(res, 'gone', GONE), true
+    if (m.claim?.token === token) { m.claim.at = now; return json(res, 200, { item: savedView(m) }), true }
+    if (live(m)) return savedRefusal(res, 'sending', 'It is being sent from another device', m), true
+    if (body.version !== m.version) return savedRefusal(res, 'changed', 'It was changed on another device: check the newer version', m), true
+    m.claim = { token, at: now }
+    return json(res, 200, { item: savedView(m) }), true
+  }
+  if (req.method === 'POST' && action === 'release') {
+    if (!m) return savedRefusal(res, 'gone', GONE), true
+    if (m.claim?.token === body.token) delete m.claim
+    return json(res, 200, { item: savedView(m) }), true
+  }
+  return false
+}
+
+/** The `token` query of a request, or ''. */
+function queryToken(req) {
+  return new URL(req.url, 'http://127.0.0.1').searchParams.get('token') || ''
+}
+
 // ── Routing ──────────────────────────────────────────────────────────────────
 
 /** Buffers, never a concatenated string: one of these bodies is PNG bytes, and
@@ -2023,6 +2176,7 @@ function summarize(raw) {
     if (typeof body.text === 'string') out.text = body.text
     if (Array.isArray(body.images)) out.imageCount = body.images.length
     if (typeof body.agentId === 'string') out.agentId = body.agentId
+    if (body.savedClaim && typeof body.savedClaim === 'object') out.savedClaim = body.savedClaim
     if (typeof body.title === 'string') out.title = body.title
     if (typeof body.model === 'string') out.model = body.model
     if (typeof body.effort === 'string') out.effort = body.effort
@@ -2098,6 +2252,18 @@ const server = http.createServer(async (req, res) => {
       }
       console.log(`[stub] work session ${workSession ? 'on' : 'off'}`)
       return json(res, 200, { ok: true, on: workSession })
+    }
+    if (p === '/__stub/saved') {
+      if (req.method === 'POST') {
+        const on = url.searchParams.get('on')
+        if (on !== '1' && on !== '0') return json(res, 400, { ok: false, message: 'on=1 or on=0' })
+        savedFlag = on === '1'
+        console.log(`[stub] chat_save_for_later → ${savedFlag}`)
+        return json(res, 200, { ok: true, flag: savedFlag })
+      }
+      return json(res, 200, {
+        flag: savedFlag, items: savedItems.map(savedView), removed: [...savedRemoved.keys()],
+      })
     }
     if (p === '/__stub/board' || p === '/__stub/board-expected') return answerPinnedBoardControl(p, req, res, url)
     if (p === '/__stub/midturn') return answerMidTurnControl(req, res, url)
@@ -2287,6 +2453,7 @@ const server = http.createServer(async (req, res) => {
   // Answered with the smallest valid body rather than 404 only where a 404
   // costs something (a retry loop, a visible banner). The probe run is what
   // decided this list; see the header.
+  if (answerSaved(p, req, res, raw)) return
   if (answerMidTurn(p, req, res, raw)) return
   if (answerSessionLifecycle(p, req, res)) return
   if (answerSessionReplica(p, req, res, raw)) return

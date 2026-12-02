@@ -47,6 +47,20 @@ protocol SessionSendTransport {
         interrupt: Bool, afterTurn: Bool
     ) async throws -> SessionSendReceipt
     func interruptSession(id: String) async throws -> SessionInterruptResult
+    /// A saved message's send (Save for later): a plain send that carries the saved message's claim, so
+    /// the server removes it when it accepts the send. See `WalnutAPI.sendSavedSessionMessage`.
+    func sendSavedSessionMessage(
+        id: String, text: String, messageId: String?, savedClaim: SavedClaim
+    ) async throws -> SessionSendReceipt
+}
+
+extension SessionSendTransport {
+    /// A transport that cannot carry the claim sends plainly; the phone then removes the saved message itself.
+    func sendSavedSessionMessage(
+        id: String, text: String, messageId: String?, savedClaim: SavedClaim
+    ) async throws -> SessionSendReceipt {
+        try await sendSessionMessage(id: id, text: text, images: [], messageId: messageId)
+    }
 }
 
 extension SessionSendTransport {

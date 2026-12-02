@@ -40,6 +40,8 @@ struct SessionConversationView: View {
     /// The messages sent to this session that have not reached its CLI (above the composer).
     @State private var queue: SessionQueueModel
     @State private var managingQueueRow: QueueRowRef?
+    /// The words put aside with "Save for later", above the composer (experiment `chat_save_for_later`).
+    @State private var saved: SavedMessagesModel
     @State private var showInfo = false
     @State private var showControls = false
     /// Full task detail for the linked task — every task capability in place.
@@ -109,6 +111,7 @@ struct SessionConversationView: View {
         _pageOperations = State(initialValue: SessionPageOperations(store: store))
         _lifecycle = State(initialValue: SessionLifecycleController(sessionId: session.id))
         _queue = State(initialValue: Self.makeQueue(sessionId: session.id, store: store))
+        _saved = State(initialValue: SavedMessagesModel(sessionId: session.id))
     }
 
     /// The queue, wired to the page's store: a withdrawn or edited row changes its bubble too.
@@ -140,6 +143,7 @@ struct SessionConversationView: View {
         _pageOperations = State(initialValue: SessionPageOperations(store: store))
         _lifecycle = State(initialValue: SessionLifecycleController(sessionId: session.id))
         _queue = State(initialValue: Self.makeQueue(sessionId: session.id, store: store))
+        _saved = State(initialValue: SavedMessagesModel(sessionId: session.id))
     }
 
     /// The page's banners, permission cards and timeline, top to bottom (split out of `body`: one
@@ -548,6 +552,25 @@ struct SessionConversationView: View {
         )
     }
 
+    /// What sits above the composer: the queued messages, then the saved ones nearest the box.
+    private var accessoryStack: some View {
+        VStack(spacing: 0) {
+            queueStrip
+            SavedMessagesStrip(
+                model: saved, sendWords: { text, claim in await store.sendSaved(text, claim: claim) },
+                keyboardUp: keyboardUp
+            )
+        }
+        .savedMessagesLifecycle(saved)
+    }
+
+    /// The composer's "Save for later" capsule: only while the experiment is on.
+    private var saveForLaterAction: ((String) async -> Bool)? {
+        guard SavedMessagesFlag.isOn else { return nil }
+        let model = saved
+        return { text in await model.save(text) }
+    }
+
     private var composer: some View {
         ComposerBar(
             placeholder: "Message this session",
@@ -560,7 +583,8 @@ struct SessionConversationView: View {
             onInterruptSend: { text, images, files in
                 await store.sendFromComposer(text, images: images, files: files, interrupt: true)
             },
-            topAccessory: AnyView(queueStrip),
+            topAccessory: AnyView(accessoryStack),
+            onSaveForLater: saveForLaterAction,
             disabled: !store.canSend,
             disabledNotice: store.composerNotice,
             busyAcceptsSend: true,
