@@ -322,7 +322,7 @@ async function patchThreadCall(call: OpCall, taskId: string, threadId: string, p
 }
 
 /** The thread a thread branched from (experiment threads_layers, core/org/thread-layers.ts). */
-const BRANCH_OF_ARG = z.string().max(40).optional().describe('Another question of the matter of: this thread (th-...) or named parent (tp-...); "" takes it out')
+const BRANCH_OF_ARG = z.string().max(40).optional().describe('Another question of the matter of: this thread (th-...) or named parent (tp-...); "" takes it out; refused while threads_layers is off')
 
 /** Thread_update's arguments, named here so a refusal can list them. */
 const UPDATE_INPUT = {

@@ -16,7 +16,7 @@ defineOp({
   name: 'thread_parent',
   title: 'Name a parent over Threads',
   description: 'Groups sibling threads of one matter under a named parent, one card with a row each: {"name":"<a few words>","threads":["th-...","th-..."]}; '
-    + 'renames one: {"parent":"tp-...","name":"..."}. Not for two asks of the same question (merge those: thread_update merge_into).',
+    + 'renames one: {"parent":"tp-...","name":"..."}. Not for two asks of the same question (merge those: thread_update merge_into). Refused while threads_layers is off.',
   input: {
     name: z.string().min(1).max(120).describe('A few words, in the language you write to him'),
     threads: z.array(z.string().regex(/^th-[a-f0-9]{6,32}$/)).max(50).optional().describe('The threads that go under it (a new parent)'),
