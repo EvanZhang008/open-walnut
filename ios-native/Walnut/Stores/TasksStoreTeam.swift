@@ -59,7 +59,7 @@ extension TasksStore {
     static func releaseErrorText(_ error: Error) -> String {
         guard let apiError = error as? APIError else { return "Couldn't release it from its leader. Try again." }
         if apiError.isLeaderUnreachableForNow { return BridgeOfflineCopy.message(apiError) }
-        if apiError.code == "not_supported_cloud" { return "Leaders and workers are changed on your Walnut computer only, not on the cloud copy." }
+        if apiError.isNotSupportedCloud { return "Leaders and workers are changed on your Walnut computer only, not on the cloud copy." }
         if apiError.code == "not_found" { return "This task no longer exists on the server." }
         return "Couldn't release it from its leader: \(apiError.localizedDescription)"
     }

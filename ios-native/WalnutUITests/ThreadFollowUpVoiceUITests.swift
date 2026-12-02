@@ -97,7 +97,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testSendStopsRecordingAndWaitsForItsWords() throws {
-        try start(DictationHold.launchArguments)
+        try start(DictationHold.arguments)
         record()
         let send = box(ThreadFollowUpID.of(ids[current], "send"))
         XCTAssertTrue(send.isEnabled, "Send must be pressable with an empty box while recording")
@@ -112,7 +112,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testCancelWaitKeepsSpokenWordsUnsent() throws {
-        try start(DictationHold.launchArguments)
+        try start(DictationHold.arguments)
         record()
         let send = box(ThreadFollowUpID.of(ids[current], "send"))
         send.tap()
@@ -145,7 +145,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testLateWordsStayWithTheThreadTheyWereSpokenInto() throws {
-        try start(DictationHold.launchArguments)
+        try start(DictationHold.arguments)
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         input.tap()
         input.typeText("First thread")
@@ -169,7 +169,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testTypingDuringTranscriptionKeepsTheLatestDraft() throws {
-        try start(DictationHold.launchArguments)
+        try start(DictationHold.arguments)
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         input.tap()
         input.typeText("Original")

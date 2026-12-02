@@ -7,7 +7,7 @@
  * raced the same window (a Send that waits, a cancelled wait, words that land in another card).
  *
  * The rule: `-walnut.debug.dictationDelay` in a UI test is at most one second, a pause too short
- * to act in; a test that acts while words are pending launches with `DictationHold.launchArguments`
+ * to act in; a test that acts while words are pending launches with `DictationHold.arguments`
  * and calls `DictationHold.release()` once it has acted (`DebugDictationHold` in the app waits for
  * that Darwin notification). A new longer delay fails here, and so does a hold never released.
  */
@@ -59,7 +59,7 @@ describe('iOS UI tests: pending words are held, never raced', () => {
     for (const { rel, src } of uiTests) {
       for (const d of dictationDelays(src)) {
         if (d.seconds === null || d.seconds > MAX_DELAY_SECONDS) {
-          long.push(`${rel}:${d.at} dictationDelay ${d.seconds ?? '(not a literal)'}: hold the words with DictationHold.launchArguments and release them once the test has acted`)
+          long.push(`${rel}:${d.at} dictationDelay ${d.seconds ?? '(not a literal)'}: hold the words with DictationHold.arguments and release them once the test has acted`)
         }
       }
     }
@@ -71,7 +71,7 @@ describe('iOS UI tests: pending words are held, never raced', () => {
     let holders = 0
     for (const { rel, src } of uiTests) {
       if (rel.endsWith('DictationHold.swift')) continue
-      for (const [name, b] of funcBodies(code(src.replace(/DictationHold\.launchArguments/g, 'HOLD_ARGS')))) {
+      for (const [name, b] of funcBodies(code(src.replace(/DictationHold\.arguments/g, 'HOLD_ARGS')))) {
         if (!b.includes('HOLD_ARGS')) continue
         holders++
         if (!b.includes('DictationHold.release()')) unreleased.push(`${rel} ${name}`)
