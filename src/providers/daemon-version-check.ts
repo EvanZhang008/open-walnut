@@ -279,6 +279,8 @@ export const DAEMON_SOURCE_FILES = [
   // edit to either changes what the probe answers, and an unchanged version
   // means no host self-upgrades.
   'src/providers/transcript-rewind-core.ts',
+  // Its whole-file reads of a grown transcript read only the appended bytes.
+  'src/providers/appended-lines-cache.ts',
   // walnut-trigger check contract (triggers.configure / .test / .run / .ack) —
   // bundled into the binary AND shipped as the trigger-check-core.cjs sidecar.
   // Same lockstep rule as the two above: a rule edit here that leaves the version

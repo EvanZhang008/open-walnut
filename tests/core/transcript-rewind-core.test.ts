@@ -518,3 +518,43 @@ describe('probeTranscriptRewindHostLocal — junk tolerance', () => {
     expect(out.skippedCuts).toHaveLength(1);
   });
 });
+
+describe('probeTranscriptRewindHostLocal — a grown file read again answers as a fresh read', () => {
+  // The display probe reads only the bytes appended since its last read (appended-lines-cache.ts):
+  // whatever was appended (a new turn, a line that duplicates the cut's uuid, a compaction's
+  // re-appended segment), its answer must be the one a fresh whole-file read gives.
+  for (const size of ['small', 'past the CLI prefilter threshold'] as const) {
+    it(`${size}: every field matches the fresh read after each append`, async () => {
+      const { _clearSlimReadsForTesting, _lastSlimReadForTesting } = await import('../../src/providers/transcript-rewind-core.js');
+      const pad = size === 'small' ? '' : 'x'.repeat(200_000);
+      const t = transcript().user('u1', `first ${pad}`).assistant('a1', 'reply one').user('u2', 'second')
+        .assistant('a2', `ABANDONED reply two ${pad}`);
+      const cut = cutHere(t, 'u2');
+      t.from('u2').user('u2b', 'second take');
+      for (let i = 0; i < (size === 'small' ? 3 : 30); i++) t.assistant(`p${i}`, `padding ${i} ${pad}`);
+      const sid = `s-grown-${size === 'small' ? 's' : 'l'}`;
+      await write(sid, t);
+      const dir = path.join(claudeHome, 'projects', encodeProjectPathCore(CWD));
+      const file = path.join(dir, `${sid}.jsonl`);
+      const fresh = async () => { _clearSlimReadsForTesting(); return probe(sid, { cuts: [cut] }); };
+      expect(await probe(sid, { cuts: [cut] })).toEqual(await fresh());
+
+      const appends = [
+        `${JSON.stringify({ type: 'user', uuid: 'u4', parentUuid: 'u2b', timestamp: '2026-08-30T00:01:00.000Z', message: { role: 'user', content: 'next turn' } })}\n`,
+        // A twin of the cut's own uuid: the cut is skipped from now on.
+        `${JSON.stringify({ type: 'user', uuid: 'u2', parentUuid: 'u4', timestamp: '2026-08-30T00:01:01.000Z', message: { role: 'user', content: 'second' } })}\n`,
+        `${JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'cb1', parentUuid: null, timestamp: '2026-08-30T00:01:02.000Z', compactMetadata: { trigger: 'auto' } })}\n`,
+        `${JSON.stringify({ type: 'user', uuid: 'u5', parentUuid: 'cb1', timestamp: '2026-08-30T00:01:03.000Z', message: { role: 'user', content: 'after compaction' } })}\n`,
+      ];
+      for (const line of appends) {
+        await fsp.appendFile(file, line);
+        const grown = await probe(sid, { cuts: [cut] });
+        // Only the appended line was read, not the whole file again.
+        expect(_lastSlimReadForTesting()).toEqual({ appendedBytes: Buffer.byteLength(line), fresh: false });
+        expect(grown, line.slice(0, 60)).toEqual(await fresh());
+        // Read again from the kept state (the fresh read above left a new one).
+        await probe(sid, { cuts: [cut] });
+      }
+    });
+  }
+});

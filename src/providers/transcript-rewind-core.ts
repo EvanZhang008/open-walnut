@@ -40,7 +40,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import readline from 'node:readline';
-import { createCliTranscriptPrefilter } from '../core/transcript-chain-prefilter.js';
+import { CLI_TRANSCRIPT_PREFILTER_BYTES, createCliTranscriptPrefilter } from '../core/transcript-chain-prefilter.js';
+import { appendedLinesReader } from './appended-lines-cache.js';
 import {
   TRANSCRIPT_TREE_TYPES,
   computeCliLoadedChain,
@@ -456,43 +457,75 @@ async function readSlimTranscript(
   jsonlPath: string,
   keepTextForUuid?: string,
 ): Promise<{ lines: RewindTranscriptLine[]; loadedLines: RewindTranscriptLine[]; lineCount: number }> {
-  const lines: RewindTranscriptLine[] = [];
   const stat = await fsp.stat(jsonlPath);
   const disabled = ['1', 'true', 'yes', 'on'].includes(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP?.trim().toLowerCase() ?? '');
-  const prefilter = createCliTranscriptPrefilter(stat.size, disabled);
-  let lineCount = 0;
+  // A read that keeps no line's text, of the CLI's own prefilter as it runs by default, reads only
+  // what was appended since its last read of this file (appended-lines-cache.ts). A kept state is
+  // the file's own lines folded once, so the answer is the fresh read's.
+  if (!keepTextForUuid && !disabled) {
+    const { state, appendedBytes, fresh } = await slimReads.read(jsonlPath, stat, (s, text) => foldSlimLine(s, text), (s, st) => s.large === (st.size > CLI_TRANSCRIPT_PREFILTER_BYTES));
+    lastSlimRead = { appendedBytes, fresh };
+    return { lines: state.lines.slice(), loadedLines: state.prefilter.apply(state.lines.slice()), lineCount: state.lineCount };
+  }
+  const state = newSlimState(stat.size, disabled);
   const stream = fs.createReadStream(jsonlPath, { encoding: 'utf-8' });
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const text of rl) {
       if (!text) continue;
-      lineCount++;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        continue; // partial/corrupt line — not a transcript line
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-      const raw = parsed as Record<string, unknown>;
-      const slim = slimTranscriptLine(raw);
-      if (keepTextForUuid && slim.uuid === keepTextForUuid) {
-        const c = (raw.message as { content?: unknown } | undefined)?.content;
-        if (typeof c === 'string') slim.twinText = c;
-        else if (Array.isArray(c)) {
-          const tb = (c as Array<Record<string, unknown>>).find(
-            (b) => b?.type === 'text' && typeof b.text === 'string');
-          if (tb) slim.twinText = tb.text as string;
-        }
-      }
-      prefilter.push(Buffer.from(text), raw, lines.length);
-      lines.push(slim);
+      foldSlimLine(state, text, keepTextForUuid);
     }
   } finally {
     rl.close();
     stream.destroy();
   }
-  return { lines, loadedLines: prefilter.apply(lines), lineCount };
+  return { lines: state.lines, loadedLines: state.prefilter.apply(state.lines), lineCount: state.lineCount };
+}
+
+interface SlimState {
+  lines: RewindTranscriptLine[];
+  prefilter: ReturnType<typeof createCliTranscriptPrefilter>;
+  lineCount: number;
+  /** The prefilter's own size rule as it was made (a kept state is read afresh once it no longer holds). */
+  large: boolean;
+}
+
+function newSlimState(size: number, disabled = false): SlimState {
+  return { lines: [], prefilter: createCliTranscriptPrefilter(size, disabled), lineCount: 0, large: size > CLI_TRANSCRIPT_PREFILTER_BYTES };
+}
+
+/** The live transcripts read again and again (the display's dead-set probe): only their appended bytes are read. */
+const slimReads = appendedLinesReader<SlimState>((st) => newSlimState(st.size));
+
+let lastSlimRead: { appendedBytes: number; fresh: boolean } | null = null;
+/** Test seam: forget every kept transcript read. */
+export function _clearSlimReadsForTesting(): void { slimReads.clear(); lastSlimRead = null; }
+/** Test seam: how the last kept read went (bytes it read, whether it read the whole file). */
+export function _lastSlimReadForTesting(): { appendedBytes: number; fresh: boolean } | null { return lastSlimRead; }
+
+/** One non-empty line of the JSONL into the slim state. */
+function foldSlimLine(state: SlimState, text: string, keepTextForUuid?: string): void {
+  state.lineCount++;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return; // partial/corrupt line — not a transcript line
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+  const raw = parsed as Record<string, unknown>;
+  const slim = slimTranscriptLine(raw);
+  if (keepTextForUuid && slim.uuid === keepTextForUuid) {
+    const c = (raw.message as { content?: unknown } | undefined)?.content;
+    if (typeof c === 'string') slim.twinText = c;
+    else if (Array.isArray(c)) {
+      const tb = (c as Array<Record<string, unknown>>).find(
+        (b) => b?.type === 'text' && typeof b.text === 'string');
+      if (tb) slim.twinText = tb.text as string;
+    }
+  }
+  state.prefilter.push(Buffer.from(text), raw, state.lines.length);
+  state.lines.push(slim);
 }
 
 /**
