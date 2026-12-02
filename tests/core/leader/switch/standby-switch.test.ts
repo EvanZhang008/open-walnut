@@ -1,0 +1,274 @@
+/**
+ * A switch that stopped after the old home's server stopped for it, as that home's standby shows and resumes it
+ * (src/core/leader/switch/standby-switch.ts): the view each stop gets, the keys it offers, the gates on a key, the
+ * verdict file the resume before the commit goes on (check-verdict.ts), and that the standby itself writes nothing in
+ * the home when a key is pressed (the command it spawns is stubbed here, so nothing runs).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const spawned: Array<{ cmd: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string; detached?: boolean; unref: boolean }> = []
+vi.mock('node:child_process', async (orig) => {
+  const real = await orig<typeof import('node:child_process')>()
+  return {
+    ...real,
+    spawn: (cmd: string, args: string[], o: { env: NodeJS.ProcessEnv; cwd?: string; detached?: boolean }) => {
+      const at = spawned.push({ cmd, args, env: o.env, cwd: o.cwd, detached: o.detached, unref: false }) - 1
+      const child = new EventEmitter() as EventEmitter & { pid: number; unref(): void }
+      child.pid = 424242
+      child.unref = () => { spawned[at]!.unref = true }
+      return child
+    },
+  }
+})
+
+const { recoveryOf, keyRefusal, standbySwitchDoor } = await import('../../../../src/core/leader/switch/standby-switch.js')
+const { writeCheckVerdict, readCheckVerdict, verdictRefusal } = await import('../../../../src/core/leader/switch/check-verdict.js')
+const { checkVerdictFile, standbyCommandLog } = await import('../../../../src/core/leader/switch/machine-id.js')
+const { writeMarker } = await import('../../../../src/core/leader/switch/records.js')
+import type { RecoveryInput } from '../../../../src/core/leader/switch/standby-switch.js'
+import type { WindowSwitchFacts } from '../../../../src/core/leader/switch/window-switch.js'
+import type { HandedOverMarker } from '../../../../src/core/leader/switch/records.js'
+
+const T0 = Date.parse('2026-12-02T21:40:00Z')
+/** A Walnut id as auth.json keeps one (32 hex). */
+const WALNUT_ID = 'a1'.repeat(16)
+const marker = (o: Partial<HandedOverMarker> = {}): HandedOverMarker => ({ switchId: 'sw1', to: 'machine-b', state: 'switching', handover: 7, ...o } as HandedOverMarker)
+const facts = (o: Partial<WindowSwitchFacts> = {}): WindowSwitchFacts => ({
+  id: 'sw1', to: 'machine-b', step: 'wait-target', running: false, cancellable: false, committed: false, handover: 7, cancelAsked: false,
+  startedAt: new Date(T0).toISOString(), startedBy: null, rollbackWhy: null, refused: null, cancelTooLate: null,
+  last: { step: 'wait-target', at: new Date(T0 + 20_000).toISOString() }, ...o,
+})
+const handoverRecord = { number: 7, kind: 'handover' as const, holder: 'machine-a', by: 'machine-a', from: 'machine-a', to: 'machine-b' }
+const commitRecord = { number: 8, kind: 'grant' as const, holder: 'machine-b', by: 'machine-b' }
+const input = (o: Partial<RecoveryInput> = {}): RecoveryInput => ({
+  marker: marker(), facts: facts(), live: { record: handoverRecord as never, known: true, at: T0 + 60_000 }, gate: null, host: 'cloud-box', command: null, now: T0 + 60_000, ...o,
+})
+
+describe('the view of a stopped switch on the standby', () => {
+  it('stopped before the commit, the way back found: Recheck and resume, and no cancel past the handover', () => {
+    const r = recoveryOf(input())!
+    expect(r).toMatchObject({ phase: 'stopped', word: 'Waits for you', title: 'The switch to cloud-box stopped at step 4 of 5.', text: 'It is not committed: the witnesses have not accepted cloud-box.', keys: ['resume'], command: null })
+    expect(r.help).toBe('Recheck and resume goes on only if it is safe. Request cancellation is not offered: from the switch stop on, cloud-box may take over whatever this side does.')
+    // The step now first, then those done, then those to come.
+    expect(r.steps.map((s) => `${s.state}:${s.key}`)).toEqual(['now:wait-target', 'done:preflight', 'done:handover', 'done:stop-source', 'next:hand-off'])
+  })
+
+  it('stopped at the handover (the server restarted into the standby): Recheck and resume, and Request cancellation', () => {
+    const r = recoveryOf(input({ facts: facts({ step: 'handover', cancellable: true }) }))!
+    expect(r.keys).toEqual(['resume', 'cancel'])
+    expect(r.help).toBe('Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.')
+  })
+
+  it('the gate closed: no resume key, the command and this computer instead, with the reason', () => {
+    const r = recoveryOf(input({ gate: { code: 'unchecked', why: 'this computer keeps no readiness check of that switch that found the way back' } }))!
+    expect(r.keys).toEqual([])
+    expect(r.command).toBe('walnut leader switch --resume')
+    expect(r.help).toBe('Resuming is not offered here: this computer keeps no readiness check of that switch that found the way back. On this computer, run the command.')
+  })
+
+  it('committed by its record, or by the witnesses where the record missed it: only Finish the switch', () => {
+    for (const i of [input({ facts: facts({ committed: true }) }), input({ live: { record: commitRecord as never, known: true, at: T0 } })]) {
+      const r = recoveryOf(i)!
+      expect(r).toMatchObject({ phase: 'stopped-committed', title: 'The witnesses accepted cloud-box, but the switch stopped at step 4 of 5.', keys: ['finish'], command: null })
+    }
+    // A later record of another machine is no commit of this switch's target.
+    expect(recoveryOf(input({ live: { record: { ...commitRecord, holder: 'machine-c', by: 'machine-c' } as never, known: true, at: T0 } }))!.phase).toBe('stopped')
+  })
+
+  it("no majority answered: Can't verify the leader, never a cancel, a resume only past the gate", () => {
+    const open = recoveryOf(input({ live: { record: null, known: false, at: T0 }, facts: facts({ step: 'handover', cancellable: true }) }))!
+    expect(open).toMatchObject({ phase: 'cant-verify', word: "Can't verify the leader", title: "Can't verify the leader", keys: ['resume'] })
+    expect(open.text).toBe("We can't confirm which machine holds permission: the switch to cloud-box stopped at step 2 of 5. Cancel isn't available.")
+    expect(open.help).toBe('Select Recheck and resume to check again and continue if it is safe. This stopped job does not resume on its own.')
+    const closed = recoveryOf(input({ live: null, gate: { code: 'unchecked', why: 'no check' } }))!
+    expect(closed).toMatchObject({ phase: 'cant-verify', keys: [], command: 'walnut leader switch --resume' })
+  })
+
+  it('the job runs: its step and no key; a command a key started: asked, until its job holds the lock', () => {
+    expect(recoveryOf(input({ facts: facts({ running: true }) }))).toMatchObject({ phase: 'running', title: 'Moving your main Walnut to cloud-box: step 4 of 5.', keys: [] })
+    const asked = recoveryOf(input({ command: { kind: 'resume', at: T0 + 55_000, pid: 9, exit: null, last: null } }))!
+    expect(asked).toMatchObject({ phase: 'asked', title: 'Resuming the switch to cloud-box.', keys: [] })
+    // Ended without going through: the view as before, with the command's last line.
+    const ended = recoveryOf(input({ command: { kind: 'resume', at: T0, pid: 9, exit: { code: 1, signal: null }, last: 'refused: the copy is 9 min behind' } }))!
+    expect(ended).toMatchObject({ phase: 'stopped', ended: 'The last command ended: refused: the copy is 9 min behind.' })
+  })
+
+  it('handed over (the hand-off wrote its marker): no key at all, the command only', () => {
+    const r = recoveryOf(input({ marker: marker({ state: 'handed-over', commit: 8 }), facts: facts({ step: 'hand-off', committed: true }) }))!
+    expect(r).toMatchObject({ phase: 'handed-over', keys: [], command: 'walnut leader switch --resume' })
+    expect(keyRefusal('resume', r)).toMatchObject({ code: 'handed_over' })
+    expect(keyRefusal('cancel', r)).toMatchObject({ code: 'handed_over' })
+  })
+
+  it("the record does not read: the status command only; a rolling back that stopped: the command only", () => {
+    expect(recoveryOf(input({ facts: null }))).toMatchObject({ phase: 'unread', keys: [], command: 'walnut leader switch --status' })
+    expect(recoveryOf(input({ facts: facts({ id: 'other' }) }))).toMatchObject({ phase: 'unread' })
+    expect(recoveryOf(input({ facts: facts({ step: 'restore' }) }))).toMatchObject({ phase: 'rolling-back', keys: [], command: 'walnut leader switch --resume' })
+  })
+
+  it('nothing to show: a switch that ended, a takeover, a torn marker', () => {
+    expect(recoveryOf(input({ facts: facts({ step: 'done', committed: true }) }))).toBeNull()
+    expect(recoveryOf(input({ facts: facts({ step: 'rolled-back' }) }))).toBeNull()
+    expect(recoveryOf(input({ marker: marker({ takeover: true }) }))).toBeNull()
+    expect(recoveryOf(input({ marker: { torn: true } as unknown as HandedOverMarker }))).toBeNull()
+  })
+
+  it('a key the view does not offer is refused with its reason', () => {
+    expect(keyRefusal('cancel', recoveryOf(input()))).toMatchObject({ code: 'not_cancellable' })
+    expect(keyRefusal('cancel', recoveryOf(input({ facts: facts({ committed: true }) })))).toMatchObject({ code: 'committed' })
+    expect(keyRefusal('cancel', recoveryOf(input({ live: null })))).toMatchObject({ code: 'unsure' })
+    expect(keyRefusal('resume', recoveryOf(input({ gate: { code: 'not_ready', why: 'x' } })))).toMatchObject({ code: 'not_ready' })
+    expect(keyRefusal('resume', recoveryOf(input({ facts: facts({ running: true }) })))).toMatchObject({ code: 'switch_running' })
+    expect(keyRefusal('resume', null)).toMatchObject({ code: 'no_switch' })
+    expect(keyRefusal('resume', recoveryOf(input()))).toBeNull()
+    expect(keyRefusal('resume', recoveryOf(input({ facts: facts({ committed: true }) })))).toBeNull()
+  })
+})
+
+describe('the readiness verdict kept for a resume (check-verdict.ts)', () => {
+  let root: string
+  let home: string
+  let env: NodeJS.ProcessEnv
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'check-verdict-'))
+    home = path.join(root, 'home')
+    fs.mkdirSync(home)
+    env = { WALNUT_MACHINE_ID_FILE: path.join(root, 'state', 'machine-id') }
+  })
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+  const check = (o: Record<string, unknown> = {}) => ({ id: 'c1', host: 'cloud-box', machine: 'machine-b', startedAt: T0 - 60_000, finishedAt: T0 - 30_000, rows: [], verdict: 'ready' as const, ...o })
+
+  it('is written beside the instance lock, never in the home, and only for a finished check', async () => {
+    writeCheckVerdict(home, 'walnut-1', check({ finishedAt: undefined, verdict: undefined }) as never, env)
+    expect(await readCheckVerdict(home, env)).toBeNull()
+    writeCheckVerdict(home, 'walnut-1', check() as never, env)
+    expect(checkVerdictFile(home, env).startsWith(path.join(root, 'state'))).toBe(true)
+    expect(fs.readdirSync(home)).toEqual([])
+    expect(await readCheckVerdict(home, env)).toEqual({ v: 1, walnutId: 'walnut-1', host: 'cloud-box', machine: 'machine-b', verdict: 'ready', finishedAt: T0 - 30_000 })
+    fs.writeFileSync(checkVerdictFile(home, env), '{"v":1,"walnutId":3}')
+    expect(await readCheckVerdict(home, env)).toBeNull()
+  })
+
+  it("counts only this Walnut's check of the switch's target, finished within 10 minutes before the switch started, that found the way back", () => {
+    const v = { v: 1 as const, walnutId: 'walnut-1', host: 'cloud-box', machine: 'machine-b', verdict: 'ready' as const, finishedAt: T0 - 30_000 }
+    const sw = { to: 'machine-b', startedAt: new Date(T0).toISOString() }
+    expect(verdictRefusal({ verdict: v, walnutId: 'walnut-1', sw })).toBeNull()
+    expect(verdictRefusal({ verdict: null, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'unchecked' })
+    expect(verdictRefusal({ verdict: v, walnutId: 'walnut-2', sw })).toMatchObject({ code: 'unchecked' })
+    expect(verdictRefusal({ verdict: v, walnutId: null, sw })).toMatchObject({ code: 'unchecked' })
+    expect(verdictRefusal({ verdict: { ...v, machine: 'machine-c' }, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'unchecked' })
+    // A check finished after the switch started is not the one it started on; one older than 10 minutes before is another switch's.
+    expect(verdictRefusal({ verdict: { ...v, finishedAt: T0 + 1 }, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'unchecked' })
+    expect(verdictRefusal({ verdict: { ...v, finishedAt: T0 - 10 * 60_000 - 1 }, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'unchecked' })
+    expect(verdictRefusal({ verdict: { ...v, finishedAt: T0 - 10 * 60_000 }, walnutId: 'walnut-1', sw })).toBeNull()
+    expect(verdictRefusal({ verdict: { ...v, verdict: 'one-way' }, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'not_ready' })
+    expect(verdictRefusal({ verdict: { ...v, verdict: 'refused' }, walnutId: 'walnut-1', sw })).toMatchObject({ code: 'not_ready' })
+  })
+})
+
+describe('the standby\'s keys (standbySwitchDoor)', () => {
+  let root: string
+  let home: string
+  let env: NodeJS.ProcessEnv
+  const PORT = 4455
+  const person = { socket: { remoteAddress: '127.0.0.1', localPort: PORT }, headers: { host: `127.0.0.1:${PORT}` } }
+  const known = async () => ({ record: handoverRecord as never, known: true, at: Date.now() })
+
+  beforeEach(() => {
+    spawned.length = 0
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'standby-keys-'))
+    home = path.join(root, 'home')
+    fs.mkdirSync(path.join(home, 'local', 'leader-switch'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'machine-id'), 'machine-a\n')
+    env = { WALNUT_MACHINE_ID_FILE: path.join(root, 'machine-id'), HOME: root, PATH: '/usr/bin', WALNUT_SESSION_ID: 'a-session', CLAUDECODE: '1', WALNUT_TASK_DIR: '/tmp/task' }
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: true\n')
+    fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ devices: [], instanceId: WALNUT_ID }))
+    const startedAt = new Date(Date.now() - 60_000).toISOString()
+    fs.writeFileSync(path.join(home, 'local', 'leader-switch', 'switch-state.json'), JSON.stringify({ id: 'sw1', from: 'machine-a', to: 'machine-b', step: 'wait-target', handover: 7, startedAt, log: [{ step: 'wait-target', at: startedAt }] }))
+    writeMarker(home, { switchId: 'sw1', to: 'machine-b', state: 'switching', handover: 7, at: startedAt })
+    writeCheckVerdict(home, WALNUT_ID, { id: 'c1', host: 'machine-b', machine: 'machine-b', startedAt: Date.now() - 120_000, finishedAt: Date.now() - 90_000, rows: [], verdict: 'ready' }, env)
+  })
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+  function snapshot(dir: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) walk(p)
+        else { const st = fs.statSync(p); out[path.relative(dir, p)] = `${fs.readFileSync(p).toString('base64')}:${st.mtimeMs}:${st.mode}` }
+      }
+    }
+    walk(dir)
+    return out
+  }
+
+  it('the person at this machine resumes: the command as typed, on a clean start\'s env, and the home stays byte for byte as it was', async () => {
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const before = snapshot(home)
+    const a = await door.press('resume', person)
+    expect(a).toMatchObject({ status: 202, body: { started: true, kind: 'resume', pid: 424242 } })
+    expect(snapshot(home)).toEqual(before)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.args.slice(-5)).toEqual(['leader', 'switch', '--resume', '--home', path.resolve(home)])
+    // Its own process group, not waited for: a standby that ends as the switch goes on (its service mode moved) takes
+    // neither the command nor its job along.
+    expect(spawned[0]).toMatchObject({ detached: true, unref: true })
+    // No session identity of the process that runs the standby reaches the command, and it runs on this home.
+    for (const k of ['WALNUT_SESSION_ID', 'CLAUDECODE', 'WALNUT_TASK_DIR', 'WALNUT_MACHINE_ID_FILE']) expect(spawned[0]!.env).not.toHaveProperty(k)
+    expect(spawned[0]!.env).toMatchObject({ HOME: root, PATH: '/usr/bin', OPEN_WALNUT_HOME: path.resolve(home) })
+    // Its lines go to its own log outside the home; its working folder is not in the home.
+    expect(fs.existsSync(standbyCommandLog(home, env))).toBe(true)
+    expect(standbyCommandLog(home, env).startsWith(home)).toBe(false)
+    expect(path.relative(home, spawned[0]!.cwd!).startsWith('..')).toBe(true)
+    // Asked: a second press waits for that command.
+    expect(await door.press('resume', person)).toMatchObject({ status: 409, body: { code: 'busy' } })
+  })
+
+  it('a cancel the view does not offer (past the handover) is refused before anything runs, and the home is unchanged', async () => {
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const before = snapshot(home)
+    expect(await door.press('cancel', person)).toMatchObject({ status: 409, body: { code: 'not_cancellable' } })
+    expect(spawned).toHaveLength(0)
+    expect(snapshot(home)).toEqual(before)
+  })
+
+  it('a cancel at the handover is the command\'s --cancel, and the standby writes no cancel request itself', async () => {
+    const st = JSON.parse(fs.readFileSync(path.join(home, 'local', 'leader-switch', 'switch-state.json'), 'utf8'))
+    fs.writeFileSync(path.join(home, 'local', 'leader-switch', 'switch-state.json'), JSON.stringify({ ...st, step: 'handover' }))
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const before = snapshot(home)
+    expect(await door.press('cancel', person)).toMatchObject({ status: 202 })
+    expect(spawned[0]!.args.slice(-5)).toEqual(['leader', 'switch', '--cancel', '--home', path.resolve(home)])
+    expect(snapshot(home)).toEqual(before)
+  })
+
+  it('a session, a caller off this machine and a page of another site are refused; the experiment off answers nothing', async () => {
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const refused = [
+      { ...person, headers: { ...person.headers, 'x-walnut-caller-sid': 'a-session' } },
+      { ...person, headers: { ...person.headers, 'x-walnut-origin': 'remote-http' } },
+      { socket: { remoteAddress: '10.0.0.5', localPort: PORT }, headers: { host: `10.0.0.1:${PORT}` } },
+      { ...person, headers: { ...person.headers, origin: 'http://evil.example' } },
+    ]
+    for (const req of refused) expect(await door.press('resume', req)).toMatchObject({ status: 403, body: { code: 'person_at_this_machine' } })
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: false\n')
+    expect(await door.press('resume', person)).toBeNull()
+    expect(await door.page(person)).toBeUndefined()
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('the gate closes without a verdict of this switch: no resume key, refused with its reason', async () => {
+    fs.rmSync(checkVerdictFile(home, env))
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const page = await door.page(person)
+    expect(page).toMatchObject({ on: true, person: true, recovery: { phase: 'stopped', keys: [], command: 'walnut leader switch --resume' } })
+    expect(await door.press('resume', person)).toMatchObject({ status: 409, body: { code: 'not_ready' } })
+    expect(spawned).toHaveLength(0)
+  })
+})

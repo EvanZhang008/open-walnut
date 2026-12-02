@@ -18,7 +18,6 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { isFollower } from '../../core/server-role.js'
 import { getConfig, updateConfig } from '../../core/config-manager.js'
 import { MaskedValueError, maskSecretShapes, restoreMaskedSecrets } from '../../core/config-secret-shape.js'
 import { getExposeProvider, listExposeProviders } from '../../core/expose/registry.js'
@@ -27,8 +26,6 @@ import { knownHost } from '../../core/hosts/known-host.js'
 import type { Config } from '../../core/types.js'
 import { emitConfigChanged } from '../../core/config-broadcast.js'
 import { EXPOSE_PROVIDER_ID } from '../../core/expose/types.js'
-import { isLocalOrigin } from '../../lib/caller-origin.js'
-import { requestOrigin } from '../middleware/request-origin.js'
 import { getExposeRuntime } from '../expose-runtime.js'
 import { log } from '../../logging/index.js'
 
@@ -36,20 +33,9 @@ export const exposeRouter = Router()
 
 const MAX_OPTION_LENGTH = 200
 
-/**
- * A caller on this machine, the person or a session it runs: for a button that
- * changes no setting and grants nothing, only redoes what the person chose (a
- * Retry). A paired device, a session on another host and a replica stay out.
- */
-export function isOnThisMachine(req: Request): boolean {
-  if (isFollower()) return false
-  return isLocalOrigin(requestOrigin(req))
-}
-
-/** The person at this machine, not a paired device and not a session acting for one. */
-export function isPersonAtThisMachine(req: Request): boolean {
-  return !req.get('x-walnut-caller-sid') && isOnThisMachine(req)
-}
+// Who may press a key only this machine may (the person, or a caller on it): one rule for the routes and the standby.
+import { isOnThisMachine, isPersonAtThisMachine } from '../middleware/this-machine.js'
+export { isOnThisMachine, isPersonAtThisMachine }
 
 function refuse(res: Response): void {
   res.status(403).json({ error: 'Only you, at this computer, can change how Walnut is reached from outside (Settings, Phones & Cloud).', code: 'person_at_this_machine' })

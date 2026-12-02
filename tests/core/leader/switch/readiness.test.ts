@@ -61,6 +61,18 @@ describe('readiness check', () => {
     expect(row(c, 'way-back').facts).toMatchObject({ alone: 1, need: 2, relayNeeded: true, relayCommit: false })
   })
 
+  it('a finished check is handed to the server to keep (its verdict, for a stopped switch\'s resume), once, as a copy; a failing keeper changes nothing', async () => {
+    const kept: ReadinessCheckState[] = []
+    startReadinessCheck('cloud-box', 'm-b', deps({ finished: (st) => { kept.push(st) } }))
+    const c = await done()
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toEqual(c)
+    expect(kept[0]).not.toBe(c)
+    resetReadinessForTests()
+    startReadinessCheck('cloud-box', 'm-b', deps({ finished: () => { throw new Error('disk full') } }))
+    expect((await done()).verdict).toBe('one-way')
+  })
+
   it('a way back through the relay with relay_commit on, or on its own: ready', async () => {
     startReadinessCheck('cloud-box', 'm-b', deps({ wayBack: async () => ({ answered: 2, alone: 2, need: 2, of: 3, relayNeeded: true, relayCommit: true }) }))
     expect((await done()).verdict).toBe('ready')

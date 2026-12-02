@@ -17,21 +17,11 @@
 import fs from 'node:fs'
 import type { ReadinessCheckState } from './readiness.js'
 import type { SourceStep, StartedBy, SwitchState } from './flow.js'
-import type { LeaderSwitchSettings } from './settings.js'
+import { factsOf, readSwitchRecord, START_CHECK_FRESH_MS, type WindowSwitchFacts } from './switch-facts.js'
 
-/** How recent the readiness check of the host must be for a start from the window. */
-export const START_CHECK_FRESH_MS = 10 * 60_000
+// The facts of a switch's record, read only, live in switch-facts.ts (the old home's standby reads them too).
+export { hostOfMachine, START_CHECK_FRESH_MS, type WindowSwitchFacts } from './switch-facts.js'
 
-/**
- * Steps the window offers a cancel in: the handover, before the switch stop. The job reads a cancel between its steps
- * (source-job.ts) and never in its preflight (a new switch's record is first written at the handover), so one asked in
- * the handover is taken before the stop, while this server still runs, and rolls the switch back. From the stop on
- * (stop-source, wait-target, still PRE_COMMIT to the job) the final mark is out and the new leader may commit whatever
- * this side does: a cancel then is a race this side can lose, so the window does not offer it (the command's `--cancel`
- * still asks). A cancel asked as the handover ends can still land at the stop: the job then goes on as for the
- * command's, and the page reads the outcome with the permission (Not cancelled when the new leader took over).
- */
-const CANCELLABLE = new Set<SourceStep>(['handover'])
 const FINAL = new Set<SourceStep>(['done', 'rolled-back'])
 
 /**
@@ -88,33 +78,9 @@ export function startRefusal(o: { host: string; machine: string; check: Readines
   return null
 }
 
-/** What the window shows of the switch from this home (the source job's record), read only. */
-export interface WindowSwitchFacts {
-  id: string
-  to: string
-  step: SourceStep
-  /** The source job holds its lock now. */
-  running: boolean
-  /** A cancel still rolls it back (it keeps the main Walnut here). */
-  cancellable: boolean
-  /** The witnesses took the new leader's record: from here only forward. */
-  committed: boolean
-  cancelAsked: boolean
-  startedAt: string
-  startedBy: StartedBy | null
-  rollbackWhy: string | null
-  /** The job's own refusal, as it wrote it (its preflight's, its lock's): nothing changed. */
-  refused: string | null
-  /** When a cancel asked after the final mark was asked (flow.ts SwitchState.cancelTooLate): the switch went on. */
-  cancelTooLate: string | null
-  /** The job's last line. */
-  last: { step: string; at: string; note?: string } | null
-}
-
+/** What the window shows of the switch from this home: its record's facts, or a start of this window with none yet. */
 export async function windowSwitchFacts(home: string): Promise<WindowSwitchFacts | null> {
-  const [{ readSwitchState, sourceCancelFile }, { lockHolder, switchLockFile }] = await Promise.all([import('./flow.js'), import('./records.js')])
-  const st = readSwitchState(home)
-  const holder = lockHolder(switchLockFile(home))
+  const { st, holder } = await readSwitchRecord(home)
   const now = Date.now()
   // A start from this window whose job has not written its record (yet, or ever: a refusal before it).
   const pending = [...began.entries()].at(-1)
@@ -125,21 +91,12 @@ export async function windowSwitchFacts(home: string): Promise<WindowSwitchFacts
     if (!live && holder !== null) return null
     return beganFacts(pending[0], pending[1], live)
   }
-  if (!st) return null
-  const running = holder !== null
-  let cancelAsked = false
-  try { cancelAsked = (JSON.parse(await fs.promises.readFile(sourceCancelFile(home), 'utf8')) as { switchId?: string }).switchId === st.id } catch { /* none */ }
-  const committed = st.commit !== undefined || st.step === 'hand-off' || st.step === 'done'
-  const refused = st.step === 'rolled-back' && st.rollbackWhy?.startsWith('refused') ? st.rollbackWhy.replace(/^refused:?\s*/, '') : null
-  return {
-    id: st.id, to: st.to, step: st.step, running, cancellable: !committed && CANCELLABLE.has(st.step), committed, cancelAsked,
-    startedAt: st.startedAt, startedBy: st.startedBy ?? null, rollbackWhy: st.rollbackWhy ?? null, refused, cancelTooLate: st.cancelTooLate ?? null, last: st.log.at(-1) ?? null,
-  }
+  return factsOf(home, st, holder)
 }
 
 /** A window's start with no record of its job: starting while the job runs, else the refusal it wrote before its exit. */
 function beganFacts(id: string, b: Began, live: boolean): WindowSwitchFacts {
-  const base = { id, to: b.to, committed: false, cancellable: false, cancelAsked: false, startedAt: new Date(b.at).toISOString(), startedBy: b.by, cancelTooLate: null, last: null }
+  const base = { id, to: b.to, committed: false, handover: null, cancellable: false, cancelAsked: false, startedAt: new Date(b.at).toISOString(), startedBy: b.by, cancelTooLate: null, last: null }
   if (live) return { ...base, step: 'preflight', running: true, rollbackWhy: null, refused: null }
   const why = b.refusal ?? (b.exited ? (b.exited.error ? `the switch job could not run: ${b.exited.error}` : `the switch job ended (code ${b.exited.code ?? b.exited.signal})`)
     : 'the switch job did not take its lock or report how it ended')
@@ -180,11 +137,6 @@ export function resumeRefusal(o: { facts: WindowSwitchFacts | null; host: string
   if (!c || c.host !== o.host || c.machine !== o.facts.to || !c.finishedAt) return { code: 'unchecked', why: `this Walnut holds no readiness check of ${o.host} that found the way back` }
   if (c.verdict !== 'ready') return { code: 'not_ready', why: c.verdict === 'one-way' ? 'your main Walnut could not move back here after this switch' : 'the last readiness check refused' }
   return null
-}
-
-/** The host row of a machine of leader_switch.machines: its host_key, else its id (hosts-view.ts machineOfHost the other way). */
-export function hostOfMachine(settings: LeaderSwitchSettings | null, machine: string): string {
-  return settings?.machines.find((m) => m.id === machine)?.hostKey ?? machine
 }
 
 export class WindowSwitchRefused extends Error {

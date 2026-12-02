@@ -12,9 +12,14 @@
  *   GET  / (any page)         the standby page, which loads again by itself once the console has the port
  *   anything else             409 { code: 'handed_over', error: "this machine handed the leader to X (switch S)", leader, leaderDoors }
  *   POST /leader-witness/*    this machine's witness door, only when the server opens it (witness-door.ts)
+ *   POST /api/leader-hosts/switch/resume and /cancel   with the experiment switchable_leader on: a switch that stopped
+ *                             after this home's server stopped for it, resumed or cancelled for the person at this
+ *                             machine (standby-switch.ts); the page then leads with that switch's view (standby-page.ts)
  * and writes only its pid file beside the instance lock (machine-id.ts standbyServerFile),
- * outside the home (and, through its door, this machine's witness record in the state dir). It sends nothing, fires nothing and claims nothing: no outward door is
- * reached, the permit's door log (in the home) gets no line.
+ * outside the home (and, through its door, this machine's witness record in the state dir). It claims nothing: no
+ * outward door is reached, the permit's door log (in the home) gets no line. It spawns the switch's command only when
+ * the person at this machine asks, as the command line does (`walnut leader switch --resume` or `--cancel`, its lines
+ * in its own log outside the home); it sends and fires nothing itself.
  *
  * Two ways in (server.ts): the marker, checked before anything else of the boot; or the write
  * permission's boot step finding a record that names another machine (boot.ts).
@@ -38,8 +43,10 @@ import { getVersion } from '../../version.js'
 import { clause } from '../../../utils/format.js'
 import { markerRefusal, readMarker, summarize, type HandedOverMarker, type RecordSummary } from './records.js'
 import { permitHolderId, standbyServerFile } from './machine-id.js'
+import { standbyPage } from './standby-page.js'
 import type { PermitRecord } from '../permit/types.js'
 import type { ConsoleHolder, HandedOverConsole } from '../../handed-over-console.js'
+import type { LiveRead } from './standby-switch.js'
 
 export interface HandedOverStandby {
   home: string
@@ -172,17 +179,17 @@ const LIVE_READ_MS = 3_000
 
 /**
  * The witnesses' record now, read-only (a reader never proposes), when the home's config names
- * witnesses; null when it names none or no majority answers.
+ * witnesses; null when it names none or no majority answers (`known` false then: no majority answered).
  */
-async function readLive(home: string, machine: string | null): Promise<RecordSummary | null> {
+async function readLive(home: string, machine: string | null): Promise<{ record: RecordSummary | null; known: boolean }> {
   const { readHomeSwitchConfig } = await import('./settings.js')
   const cfg = readHomeSwitchConfig(home)
-  if (!cfg.settings) return null
+  if (!cfg.settings) return { record: null, known: false }
   const { openPermitClient, readStanding } = await import('./permit-ops.js')
   const h = openPermitClient(`${machine ?? 'unknown'}-standby-reader`, cfg.settings.witnesses, cfg.settings.params)
   try {
     const { standing } = await readStanding(h)
-    return summarize(standing)
+    return { record: summarize(standing), known: standing !== undefined }
   } finally {
     h.client.stop('read once')
   }
@@ -213,20 +220,24 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
   if (running && running.pid !== process.pid && await confirmStandby(running)) {
     throw new Error(`a standby of this home already runs (pid ${running.pid}, port ${running.port}): ${s.message}`)
   }
-  let live: { at: number; record: RecordSummary | null } | null = null
+  let live: LiveRead | null = null
   // Requests at the same moment share one read of the witnesses.
-  let reading: Promise<RecordSummary | null> | null = null
-  const liveRecord = (): Promise<RecordSummary | null> => {
-    if (live && Date.now() - live.at <= LIVE_READ_MS) return Promise.resolve(live.record)
-    reading ??= readLive(s.home, s.machine).catch(() => null).then((record) => {
-      live = { at: Date.now(), record }
+  let reading: Promise<LiveRead> | null = null
+  const liveRead = (): Promise<LiveRead> => {
+    if (live && Date.now() - live.at <= LIVE_READ_MS) return Promise.resolve(live)
+    reading ??= readLive(s.home, s.machine).catch(() => ({ record: null, known: false })).then((r) => {
+      live = { ...r, at: Date.now() }
       reading = null
-      return record
+      return live
     })
     return reading
   }
+  const liveRecord = async (): Promise<RecordSummary | null> => (await liveRead()).record
+  // A stopped switch's view and keys, with the experiment on only: off, none of it is read (standby-switch.ts).
+  const door = (await import('./standby-switch.js')).standbySwitchDoor({ home: s.home, env, liveRead })
   const status = async () => {
     const now = await liveRecord()
+    const sw = await door.view()
     const record = now ?? s.record
     const leader = leaderOf(now) ?? s.leader
     return {
@@ -246,6 +257,7 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
       permit: { state: 'standby', mayAct: false, remainingMs: 0, record, why: s.why },
       ...(o.sessionRuntime ? { sessionRuntime: o.sessionRuntime() ?? null } : {}),
       ...(o.takeover ? { takeover: o.takeover() ?? null } : {}),
+      ...(sw.on ? { recovery: sw.recovery } : {}),
     }
   }
   const refusal = () => JSON.stringify({ error: s.message, code: 'handed_over', leader: s.leader, leaderDoors: s.leaderDoors, switchId: s.switchId })
@@ -282,8 +294,19 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
     // back included) is the standby page; the API below stays JSON.
     const page = url === '/' || url === '/index.html' || (!url.startsWith('/api/') && /\btext\/html\b/.test(String(req.headers.accept ?? '')))
     if (req.method === 'GET' && page) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(standbyPage(s))
+      void door.page(req).catch(() => undefined).then((sw) => {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end(standbyPage(s, sw))
+      })
+      return
+    }
+    if (req.method === 'POST' && (url === '/api/leader-hosts/switch/resume' || url === '/api/leader-hosts/switch/cancel')) {
+      req.resume()
+      void door.press(url.endsWith('/cancel') ? 'cancel' : 'resume', req).then((a) => {
+        if (a) { json(res, a.status, a.body); return }
+        res.writeHead(409, { 'content-type': 'application/json' })
+        res.end(refusal())
+      }, (err: unknown) => json(res, 500, { error: `the standby could not read the switch: ${err instanceof Error ? err.message : String(err)}`, standby: true }))
       return
     }
     if (req.method === 'GET' && (url === '/api/health' || url === '/api/config')) {
@@ -526,33 +549,6 @@ export function readStandbyServer(home: string, env: NodeJS.ProcessEnv = process
   } catch {
     return null
   }
-}
-
-const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
-/**
- * The page's own check, every 2 s: once this port no longer answers as the standby (this
- * machine's replica serves the console here now), it loads again. A poll that fails (the second
- * between the standby letting the port go and the replica taking it) is only tried again, where a
- * meta refresh that failed would never fire again.
- */
-const STANDBY_PAGE_POLL = `setInterval(function(){fetch('/api/health',{cache:'no-store'}).then(function(r){if(r.status>=500)return;return r.json().catch(function(){return null}).then(function(j){if(!j||j.standby!==true)location.reload()})}).catch(function(){})},2000)`
-
-/** The one page the standby serves: what happened, and where Walnut runs now. */
-function standbyPage(s: HandedOverStandby): string {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Walnut: standby</title>
-<noscript><meta http-equiv="refresh" content="15"></noscript>
-<style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#222}h1{font-size:1.3rem}code{font-size:.9em}</style>
-</head><body>
-<h1>This Walnut is on standby</h1>
-<p>${escapeHtml(s.message.charAt(0).toUpperCase() + s.message.slice(1))}.</p>
-<p>${s.leader ? `Open Walnut on <code>${escapeHtml(s.leader)}</code>, which leads now.` : 'Open Walnut on the machine that leads now.'} Nothing here changes while this machine waits: its data stays as it was handed over.</p>
-${s.leaderDoors.length ? `<p>It is reached at ${s.leaderDoors.map((d) => `<code>${escapeHtml(d)}</code>`).join(', ')}.</p>` : ''}
-<p>To make this machine lead again, run <code>walnut leader switch --back</code> on the machine that leads.</p>
-<script>${STANDBY_PAGE_POLL}</script>
-</body></html>
-`
 }
 
 /** The standby's own port answers that it is that standby (its pid): only then may it be signalled. */

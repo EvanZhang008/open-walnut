@@ -383,6 +383,8 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
             const standing = await readStanding()
             if (committedRecord(standing, s)) { s.commit = standing!.number; break }
             if (standing && !handoverStanding(standing, s)) fail(`the handover is not standing at the witnesses any more (${JSON.stringify(summarize(standing))})`)
+            // Its server stopped, its standby up, no commit seen yet: a job that dies here leaves a switch stopped before its commit.
+            diesAt('in-wait-target')
             const n = await theirs()
             if (n?.step === 'gave-up') fail(`${s.to} gave up: ${n.why ?? 'no reason given'}`)
             const line = n ? `waiting for ${s.to} (its last note: ${n.step}, ${Math.round((Date.now() - Date.parse(n.at)) / 1000)} s ago)` : `waiting for ${s.to}`

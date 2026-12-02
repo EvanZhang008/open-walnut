@@ -66,6 +66,13 @@ export function productionReadinessDeps(): ReadinessDeps {
     switchUnderWay: () => switchUnderWayAt(WALNUT_HOME),
     deadlineMs: () => readinessDeadlineMs(settings()?.commitWindowMs ?? 300_000),
     now: () => Date.now(),
+    // For a stopped switch's resume from the standby, which this server's memory does not reach (check-verdict.ts).
+    finished: (st) => {
+      void Promise.all([import('../../device-store.js'), import('./check-verdict.js')]).then(async ([{ instanceIdAt }, { writeCheckVerdict }]) => {
+        const walnutId = await instanceIdAt(WALNUT_HOME)
+        if (walnutId) writeCheckVerdict(WALNUT_HOME, walnutId, st)
+      }).catch(() => { /* the window's own gate stands; the standby then gives the command */ })
+    },
   }
 }
 

@@ -42,6 +42,7 @@ import { forwardedPrepSwitches, type HostRows } from './forwarded-prep.js'
 import { oldMachineService, type ServiceKit } from './old-machine-service-rehearsal.js'
 import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
+import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -1953,6 +1954,24 @@ function windowSwitchKit(x: Ctx): WindowSwitchKit {
   }
 }
 
+/** A switch stopped after the stop, recovered from the old home's standby page (standby-recovery-rehearsal.ts): the roles read live. */
+function standbyRecoveryKit(x: Ctx): StandbyRecoveryKit {
+  const kit: Omit<StandbyRecoveryKit, 'leader' | 'other' | 'otherHost'> = {
+    ...windowSwitchKit(x),
+    switchCmdWith: (args, env) => switchCmd(x.w, x.roles.leader, args, env),
+    deadTarget: (ms) => deadTarget(x.w, x.roles.leader, ms),
+    resumeTarget: (m, st) => resumeTargetOn(x.w, m, st),
+    targetDone: (st) => targetDone(st),
+    standbyPid: (m) => x.w.side(m).standbyPid(),
+    stopStandby: async (m) => { await x.w.side(m).stopServer(10_000) },
+  }
+  return Object.defineProperties(kit, {
+    leader: { get: () => x.roles.leader, enumerable: true },
+    other: { get: () => x.roles.other, enumerable: true },
+    otherHost: { get: () => x.roles.other.id, enumerable: true },
+  }) as StandbyRecoveryKit
+}
+
 const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   // First: it reads the world as the boot and main left it, and changes nothing.
   ['hosts-view', (x) => hostsView(hostsViewKit(x), 'hosts-view', 'ready')],
@@ -1969,6 +1988,8 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['trial-fails', trialFails],
   ['kills', kills],
   ['late-cancel', lateCancel],
+  // Two switches, each stopped after the stop and recovered from the old home's standby page (the roles turn twice).
+  ['standby-recovery', (x) => standbyRecoveryScenario(standbyRecoveryKit(x), 'standby-recovery')],
   ['home-sessions', homeSessions],
   ['org-nodes', (x) => orgNodes(orgKit(x))],
   ['org-nodes-resume', (x) => orgNodes(orgKit(x), { resume: true })],

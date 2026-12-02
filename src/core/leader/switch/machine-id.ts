@@ -36,6 +36,22 @@ export function leaderInstanceLockPath(env: NodeJS.ProcessEnv = process.env): st
  * lock, never in the home itself: the handed-over home stays byte for byte as it was.
  */
 export function standbyServerFile(home: string, env: NodeJS.ProcessEnv = process.env): string {
-  const key = createHash('sha256').update(path.resolve(home)).digest('hex').slice(0, 16)
-  return path.join(path.dirname(machineIdFile(env)), 'leader-instance', `standby-${key}.json`)
+  return path.join(path.dirname(machineIdFile(env)), 'leader-instance', `standby-${homeKey(home)}.json`)
+}
+
+/** The last readiness check's verdict of the Walnut at `home` (check-verdict.ts): beside the standby's file, never in the home. */
+export function checkVerdictFile(home: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(path.dirname(machineIdFile(env)), 'leader-instance', `readiness-${homeKey(home)}.json`)
+}
+
+/**
+ * Where the command a standby starts for the person at this machine (standby-switch.ts: `walnut leader switch --resume`
+ * or `--cancel`) writes its lines: beside the switch jobs' logs, never in the home.
+ */
+export function standbyCommandLog(home: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(path.dirname(machineIdFile(env)), 'leader-switch-jobs', `standby-command-${homeKey(home)}.log`)
+}
+
+function homeKey(home: string): string {
+  return createHash('sha256').update(path.resolve(home)).digest('hex').slice(0, 16)
 }

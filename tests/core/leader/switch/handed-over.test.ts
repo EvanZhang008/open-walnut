@@ -283,6 +283,88 @@ describe('the standby of a handed-over home', () => {
   })
 })
 
+/** The standby page as it was before the stopped switch's view (handed-over.ts before 2026-12): the experiment off draws it so, byte for byte. */
+function pageBefore(s: { message: string; leader: string | null; leaderDoors: string[] }): string {
+  const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+  const poll = `setInterval(function(){fetch('/api/health',{cache:'no-store'}).then(function(r){if(r.status>=500)return;return r.json().catch(function(){return null}).then(function(j){if(!j||j.standby!==true)location.reload()})}).catch(function(){})},2000)`
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Walnut: standby</title>
+<noscript><meta http-equiv="refresh" content="15"></noscript>
+<style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#222}h1{font-size:1.3rem}code{font-size:.9em}</style>
+</head><body>
+<h1>This Walnut is on standby</h1>
+<p>${escapeHtml(s.message.charAt(0).toUpperCase() + s.message.slice(1))}.</p>
+<p>${s.leader ? `Open Walnut on <code>${escapeHtml(s.leader)}</code>, which leads now.` : 'Open Walnut on the machine that leads now.'} Nothing here changes while this machine waits: its data stays as it was handed over.</p>
+${s.leaderDoors.length ? `<p>It is reached at ${s.leaderDoors.map((d) => `<code>${escapeHtml(d)}</code>`).join(', ')}.</p>` : ''}
+<p>To make this machine lead again, run <code>walnut leader switch --back</code> on the machine that leads.</p>
+<script>${poll}</script>
+</body></html>
+`
+}
+
+describe('a switch that stopped after the stop, on the standby (switchable_leader, standby-switch.ts)', () => {
+  const startedAt = new Date(Date.now() - 60_000).toISOString()
+  const stopped = (o: Record<string, unknown> = {}) => {
+    fs.mkdirSync(path.join(home, 'local', 'leader-switch'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'local', 'leader-switch', 'switch-state.json'), JSON.stringify({ id: 's9', from: 'machine-a', to: 'machine-b', step: 'wait-target', handover: 7, commit: 8, startedAt, log: [{ step: 'wait-target', at: startedAt }], ...o }))
+    writeMarker(home, { switchId: 's9', to: 'machine-b', state: 'switching', handover: 7, at: startedAt })
+  }
+  const post = (l: StandbyListener, p: string, headers: Record<string, string> = {}) => fetch(url(l, p), { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' })
+
+  it('the experiment off: the page, the status and the keys\' paths are as before', async () => {
+    stopped()
+    const s = handedOverAtBoot({ home, env })!
+    open = await serveHandedOver(s, { port: 0, host: '127.0.0.1', env })
+    expect(await (await fetch(url(open, '/'))).text()).toBe(pageBefore(s))
+    expect(await (await fetch(url(open, '/api/leader/status'))).json()).not.toHaveProperty('recovery')
+    for (const p of ['/api/leader-hosts/switch/resume', '/api/leader-hosts/switch/cancel']) {
+      const r = await post(open, p)
+      expect(r.status).toBe(409)
+      expect(await r.json()).toMatchObject({ code: 'handed_over', switchId: 's9' })
+    }
+  })
+
+  it('on: the view leads the page, its key only for the person at this machine, and no "which leads now" before the hand-off', async () => {
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: true\n')
+    stopped()
+    const before = listing(home)
+    open = await serveHandedOver(handedOverAtBoot({ home, env })!, { port: 0, host: '127.0.0.1', env })
+    const st = await (await fetch(url(open, '/api/leader/status'))).json()
+    expect(st.recovery).toMatchObject({ phase: 'stopped-committed', switchId: 's9', keys: ['finish'], title: 'The witnesses accepted machine-b, but the switch stopped at step 4 of 5.' })
+    const page = await (await fetch(url(open, '/'))).text()
+    expect(page).toContain('<button type="button" data-act="resume" class="main">Finish the switch</button>')
+    expect(page).not.toContain('which leads now')
+    expect(page).not.toContain('walnut leader switch --back')
+    // Off this machine (a paired phone through a forward, a page of another site): the same view, no key.
+    const elsewhere = await (await fetch(url(open, '/'), { headers: { 'x-walnut-origin': 'remote-http' } })).text()
+    expect(elsewhere).toContain('The witnesses accepted machine-b, but the switch stopped at step 4 of 5.')
+    expect(elsewhere).not.toContain('data-act=')
+    expect(elsewhere).toContain('Only you, at this computer, can resume or cancel it')
+    // A session's call and a caller off this machine are refused; nothing ran, the home is as it was.
+    for (const h of [{ 'x-walnut-caller-sid': 'a-session' }, { 'x-walnut-origin': 'remote-http' }, { origin: 'http://evil.example' }]) {
+      const r = await post(open, '/api/leader-hosts/switch/resume', h)
+      expect(r.status).toBe(403)
+      expect(await r.json()).toMatchObject({ code: 'person_at_this_machine' })
+    }
+    // A cancel of a committed switch: refused with its reason, before anything runs.
+    const c = await post(open, '/api/leader-hosts/switch/cancel')
+    expect(c.status).toBe(409)
+    expect(await c.json()).toMatchObject({ code: 'committed', error: 'switch s9 was committed: it only goes forward now' })
+    expect(listing(home)).toEqual(before)
+  })
+
+  it('on, handed over and done: the page as before, with the commit\'s leader', async () => {
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: true\n')
+    stopped({ step: 'done' })
+    writeMarker(home, { switchId: 's9', to: 'machine-b', state: 'handed-over', handover: 7, commit: 8, at: startedAt })
+    open = await serveHandedOver(handedOverAtBoot({ home, env })!, { port: 0, host: '127.0.0.1', env })
+    const page = await (await fetch(url(open, '/'))).text()
+    expect(page).toContain('Open Walnut on <code>machine-b</code>, which leads now.')
+    expect(page).not.toContain('class="rec"')
+    expect((await (await fetch(url(open, '/api/leader/status'))).json()).recovery).toBeNull()
+  })
+})
+
 describe('the standby keeps this machine\'s witness door (N1 of review r2)', () => {
   const WALNUT = 'walnut-standby-door'
   const LIST = ['w-a', 'w-c', 'w-k']

@@ -51,6 +51,12 @@ export async function runLeaderSwitchCommand(options: Record<string, unknown>): 
       return
     }
     if (options.job !== undefined) return fail(`--job is source or target, not ${String(options.job)}`)
+    // A home named twice (--home, and OPEN_WALNUT_HOME as the standby page's command and a person's shell may set it)
+    // is one home, or the command refuses: it would read one home's switch and start its jobs on the other's config.
+    const envHome = process.env.OPEN_WALNUT_HOME
+    if (typeof options.home === 'string' && envHome && path.resolve(options.home) !== path.resolve(envHome)) {
+      return fail(`--home ${options.home} and OPEN_WALNUT_HOME ${envHome} name two homes: give one`)
+    }
     if (options.status) {
       const { switchStatus } = await import('../core/leader/switch/switch-command.js')
       console.log(JSON.stringify(await switchStatus({ home }), null, 2))

@@ -222,9 +222,9 @@ export function readTargetState(standbyDir: string, switchId: string): TargetSta
 export const SOURCE_FINAL = new Set<SourceStep>(['done', 'rolled-back'])
 export const TARGET_FINAL = new Set<TargetStep>(['done', 'rolled-back'])
 
-/** Tests only: the job dies here as a crash would (SIGKILL: no cleanup runs). */
+/** Tests only: the job dies here as a crash would (SIGKILL: no cleanup runs). `killAt` may name several, comma-separated (one per job). */
 export function killPoint(killAt: string | undefined, name: string): void {
-  if (killAt === name) process.kill(process.pid, 'SIGKILL')
+  if (killAt !== undefined && killAt.split(',').includes(name)) process.kill(process.pid, 'SIGKILL')
 }
 
 /**
@@ -232,7 +232,7 @@ export function killPoint(killAt: string | undefined, name: string): void {
  * grant names it the holder; its release (a planned stop of the new leader) names no holder,
  * but only a holder releases, so it committed too.
  */
-export function committedRecord(standing: PermitRecord | null | undefined, st: { handover?: number; to: string }): boolean {
+export function committedRecord(standing: Pick<PermitRecord, 'number' | 'kind' | 'holder' | 'by'> | null | undefined, st: { handover?: number; to: string }): boolean {
   if (!standing || standing.number <= (st.handover ?? 0)) return false
   if (standing.kind === 'release') return standing.by === st.to
   return standing.holder === st.to && standing.kind !== 'handover'

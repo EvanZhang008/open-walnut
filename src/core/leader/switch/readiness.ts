@@ -85,6 +85,8 @@ export interface ReadinessDeps {
   /** The whole check's deadline: a part still checking then is refused, and the next check may start. */
   deadlineMs(): number
   now(): number
+  /** The check finished (its verdict set): the server keeps the verdict for a stopped switch's resume (check-verdict.ts). */
+  finished?(st: ReadinessCheckState): void
 }
 
 // The order the window lists them in (the design's): the copy before the witnesses.
@@ -152,6 +154,7 @@ function finish(st: ReadinessCheckState, deps: ReadinessDeps): void {
   const main = st.rows.filter((r) => r.key !== 'way-back')
   st.verdict = main.some((r) => r.state === 'refused' || r.state === 'checking' || r.state === 'waits') ? 'refused'
     : st.rows.find((r) => r.key === 'way-back')?.state === 'ready' ? 'ready' : 'one-way'
+  try { deps.finished?.(structuredClone(st)) } catch { /* kept for a resume only: the check stands without it */ }
 }
 
 async function runChecks(st: ReadinessCheckState, deps: ReadinessDeps): Promise<void> {

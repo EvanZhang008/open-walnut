@@ -1030,6 +1030,10 @@ as every server's. `walnut web` on a marked home skips what it does before the s
 switch to restored data, the update on restart), both of which write in the home. It reaches no outward door and fires nothing, so the door
 log in the home gets no line; the rehearsal hashes the whole home (every path and its bytes)
 before and after a standby run, with the witnesses online and with all of them unreachable.
+With the experiment on, a switch that stopped after the stop is resumed or cancelled from its page by the person at
+this machine: it then spawns the switch command itself, as the command line does (`walnut leader switch --resume` or
+`--cancel`, detached, its lines in `leader-switch-jobs/`), and writes nothing of its own
+([On the standby page](./leader-switch-hosts.md#on-the-standby-page-after-the-switch-stop)).
 
 **This machine's sessions.** One process per machine holds the session runtime whatever role it
 boots in, and the runtime does not change hands when the role changes (`src/web/standby-service.ts`).

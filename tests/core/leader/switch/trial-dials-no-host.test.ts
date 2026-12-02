@@ -441,6 +441,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/approvals/caller-proof.ts': { n: 1, why: '`lsof`, `ss`, `ps`' },
   'src/core/calendar/sources/eventkit.ts': { n: 1, why: 'the Walnut app or its calendar helper' },
   'src/core/leader/switch/switch-command.ts': { n: 1, why: 'walnut itself (serverCommand)' },
+  'src/core/leader/switch/standby-switch.ts': { n: 1, why: 'walnut itself (serverCommand): the switch command a standby page key starts on this machine' },
   'src/core/leader/switch/side.ts': { n: 1, why: 'a machine\'s start_command or walnut itself, in a switch job (not the server)' },
   'src/core/leader/switch/peer.ts': { n: 1, why: 'walnut itself (serverCommand)' },
   'src/core/store-format-probe.ts': { n: 1, why: 'a built walnut file (the `walnut session-prompts` command)' },

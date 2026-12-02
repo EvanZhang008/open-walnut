@@ -198,8 +198,39 @@ Its steps: the one now first, then those done, then those still to come. The key
   view gives `walnut leader switch --resume` and the machine to run it on.
 - **Finish the switch**: a switch stopped after its commit (the same route; it only goes forward).
 
-`--cancel` and `--resume` are one function for the command and the routes (`switch-command.ts restartSwitchJobs`). The
-view of the steps after the switch stop (served by the standby page) is not built yet.
+`--cancel` and `--resume` are one function for the command and the routes (`switch-command.ts restartSwitchJobs`).
+
+## On the standby page, after the switch stop
+
+From the switch stop on, the server the window talked to is gone; the old home's standby holds its port
+(`handed-over.ts`). With the experiment on, its page leads with the stopped switch's view (`standby-switch.ts`,
+`standby-page.ts`), and `GET /api/leader/status` carries it as `recovery`; off, the page, the status and every path are
+as before (`tests/core/leader/switch/handed-over.test.ts` compares the page byte for byte).
+
+| The standby reads | It shows | Keys |
+|---|---|---|
+| the job's lock held | Switching: its step now | none |
+| the switch's record does not read | the status command | none |
+| the marker says handed over (the hand-off ran) | the command to finish it | none: both refused, `handed_over` |
+| a roll back that stopped | the command to finish it | none |
+| committed (the record, or the witnesses' record above the handover) | Waits for you: accepted, stopped at step N | Finish the switch |
+| no majority of the witnesses answers | Can't verify the leader; Cancel isn't available | Recheck and resume, past the gate below |
+| stopped before the commit | Waits for you: stopped at step N, not committed | Recheck and resume, past the gate; Request cancellation only at the handover |
+
+The gate of a resume before the commit is the start's: the readiness check the switch started on found the way back.
+The server keeps each finished check's verdict outside the home (`check-verdict.ts`,
+`$XDG_STATE_HOME/open-walnut/leader-instance/readiness-<hash of the home>.json`, written with `writeDurableJson`); the
+standby counts it only when it is this Walnut's (its instance id), of the switch's target, and finished within 10
+minutes before the switch started. Closed, the page gives `walnut leader switch --resume` and this computer to run it
+on. A cancel only at the handover: a server that crashed there restarts as this standby.
+
+A key starts the command itself, `walnut leader switch --resume` or `--cancel --home <home>`, on a clean start's env with
+`OPEN_WALNUT_HOME` that home (the command refuses a `--home` and an `OPEN_WALNUT_HOME` that name two homes), detached in
+its own process group, its lines in `leader-switch-jobs/standby-command-<hash>.log`. The standby itself writes nothing:
+the command writes what it writes. Keys are drawn, and taken, only for the person at this machine
+(`this-machine.ts isPersonAtThisMachine`: a session, a paired device and a page of another site get 403
+`person_at_this_machine`); anyone else reads the same view with no key. "Which leads now" is said only of a home
+handed over.
 
 ## Main Walnut (More settings)
 
@@ -268,11 +299,16 @@ numbers come later; with the way back there the row says so.
   a switch command started beside it refused, Request cancellation rolling it back; then a start that goes through (the
   roles turn round). With `LEADER_HOSTS_BROWSER=<dir>` the cancel once more and the switch that goes through are made
   by clicks (`window-switch-browser.ts`, the first engine), recorded, and the new leader's own page read after.
+- The standby's view (`tests/core/leader/switch/standby-switch.test.ts`: each stop's words and keys, the verdict's
+  rules, the gates, the command's env and the home byte for byte around a key) and `scripts/leader-switch/
+  standby-recovery-rehearsal.ts` (`--remote --only standby-recovery`): a switch stopped before its commit (kill points
+  `after-promote,in-wait-target`) resumed from the standby page, the standby stopped while its command runs, the target
+  resumed on its machine, the switch through; then one stopped after its commit (`after-commit-seen`) finished there.
+  With `LEADER_HOSTS_BROWSER=<dir>` each key is a click (`standby-recovery-browser.ts`), recorded.
 
 ## Not built yet
 
-- The switch's view after the switch stop (the standby page's recovery views, Finish there), and the phone's
-  read-only recovery mode.
+- The phone's read-only recovery mode (the phone reaches no standby: it reads the companion).
 - Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
 - The standby's own page after a takeover, the phone with no leader; the guards for a cut link during a
   switch; the names after a switch.

@@ -343,7 +343,7 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `$XDG_STATE_HOME/open-walnut/vault/browsers.json` | machine | yes | Keys of the browsers paired with this machine's vault |
 | `$XDG_STATE_HOME/open-walnut/secrets/` | machine | yes | This host's copy of the fleet secrets shared with it |
 | `$XDG_STATE_HOME/open-walnut/tasks/` | machine | no | Task working folders of sessions that ran on this machine: on purpose, they belong to the host a session runs on, and a leader switch does not move sessions |
-| `$XDG_STATE_HOME/open-walnut/leader-instance/` | machine | no | The instance lock of a switchable leader: one leader server per machine id holds the write permission |
+| `$XDG_STATE_HOME/open-walnut/leader-instance/` | machine | no | The instance lock of a switchable leader: one leader server per machine id holds the write permission; beside it a handed-over home's standby pid file and the last readiness check's verdict for a stopped switch's resume (`readiness-<hash>.json`) |
 | `$XDG_STATE_HOME/open-walnut/leader-witness/` | machine | yes | The records this machine keeps as a witness of another machine's write permission (one per Walnut), each with its witness key: a witness that lost its record never starts over, so it never travels with a copy |
 | `$XDG_STATE_HOME/open-walnut/approvals/` | machine | yes | Wait tokens of approval asks made from this machine's shell |
 | `$XDG_STATE_HOME/open-walnut/net/` | machine | yes | This machine's host network identity (always under ~/.local/state) |
