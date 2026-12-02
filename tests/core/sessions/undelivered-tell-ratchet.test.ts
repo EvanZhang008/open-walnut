@@ -78,8 +78,6 @@ describe('the ledger hands every step to the teller', () => {
       'src/core/session-message-queue.ts',
       'src/core/sessions/delivery-ledger.ts',
       'src/core/sessions/held-notices.ts',
-      // A host row a caller discarded: `removed`, why names who asked and from where (person-row-guard.ts removalExit).
-      'src/core/sessions/host-queue-rows.ts',
     ])
     // `via: hold` (the teller leaves it alone) only where the hold drops a note and tells its sender.
     const held = read('src/core/sessions/held-notices.ts')

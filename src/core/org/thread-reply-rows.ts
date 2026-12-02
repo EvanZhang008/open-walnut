@@ -224,7 +224,8 @@ export async function placeUnplaced(m: ThreadMessage, trails: ReadonlyMap<string
     mappedHere, claimAgeMs: now - Date.parse(d.at),
   });
   // He deleted that row himself (sessions/person-row-guard.ts): taken back, as a Stop's hand-back, never sent again.
-  if (place === 'left-unsent' && discardedByPerson(t?.steps.at(-1)?.why)) place = 'taken-back';
+  // Any step of his removal counts: the host's own `removed` of that row may be written after the leader's.
+  if (place === 'left-unsent' && t?.steps.some((s) => s.step === 'removed' && discardedByPerson(s.why))) place = 'taken-back';
   // A day on the host: the host says where the row is (read only; no answer changes nothing).
   if (place === 'waits-on-host' && needsHostCheck(now - Date.parse(d.at), now - lastStepAt(t))) {
     const { hostRowOf } = await import('../sessions/host-queue-rows.js');

@@ -211,9 +211,11 @@ export async function discardQueued(sessionId: string, messageId: string, caller
     judge(listed)
   }
   if ((await discardOnHost(sessionId, messageId)) !== true) return false
-  // The host's own ledger says `removed`; the leader's says who asked and from where.
+  // The host's own fact says `removed`; the leader's exit says who asked and from where: the ledger
+  // records it, and a reply row he deleted himself is withdrawn at once (org/thread-reply.ts).
   const exit = removalExit(caller)
-  void import('./delivery-ledger.js').then((l) => l.recordDelivery({ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) })).catch(() => {})
+  const { recordQueueExits } = await import('../session-queue-exits.js')
+  recordQueueExits([{ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) }])
   return true
 }
 
