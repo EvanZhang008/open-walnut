@@ -31,6 +31,7 @@ import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { lookupsSettled, relatedForNewThread, relatedThreadsText, threadsRelatedOn, type RelatedThread } from './thread-related.js';
+import { threadsLayersNow } from './thread-layers-switch.js';
 
 /** Open threads named to the node with each message (the newest). */
 export const HINT_OPEN_MAX = 12;
@@ -377,7 +378,7 @@ export function threadHintText(s: ThreadHintState): string {
     if (s.card) text += s.open.length ? ` Open: ${open}.` : '';
     else if (s.question && !oneMatterNow()) text += (s.open.length ? ` Open: ${open}.` : '') + ` His own question: its own thread${kept ? '' : ', a short title that says what it asks (thread_update)'}.`;
     else text += s.open.length
-      ? ` Open: ${open}. Same subject as one: thread_update merge_into${kept ? '' : '; else give it a short title'}.`
+      ? ` Open: ${open}. ${threadsLayersNow() ? 'Asks one again: thread_update merge_into; another question of one\'s matter: branch_of' : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
     // His question opened its own thread while another waits on him: his words may answer that one too,
     // and nothing else moves it (a question typed in the chat is never read as an answer by itself).
@@ -403,10 +404,13 @@ function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitl
   // threads_one_matter: a new thread of his words may be an open one's subject, his question too; the
   // states are the prompt's, so the join fits in the bytes the note had (2026-11-30).
   if (s.created && oneMatterNow()) {
-    const join = s.open.length ? `; same subject as one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}` : '';
+    // threads_layers: the same question again joins; another question of one's matter goes under it (thread-under.ts).
+    const join = !s.open.length ? '' : threadsLayersNow()
+      ? `; asks one again: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}; another question of one's matter: add under="th-..."`
+      : `; same subject as one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}`;
     return ` End with: ${line.replace(/\/>$/, ' title="..."/>')}${join}.`;
   }
-  const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')} alone instead.` : '';
+  const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')} alone instead.${threadsLayersNow() ? ' Another question of its matter: add under="th-...".' : ''}` : '';
   return ` End your reply with: ${line.replace(/\/>$/, ' title="..."/>')} (${states}; title: a short one of your own).${merge}`;
 }
 

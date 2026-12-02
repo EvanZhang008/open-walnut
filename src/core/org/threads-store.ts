@@ -589,7 +589,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
   const closeAsked = seenCheck && unseen?.has(id) && rest.close && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
+  const branched: string[] = [];
   const thread = await mutateThreads(taskId, (cur) => {
+    branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);
     // He knows where it stands: it goes to Acknowledged and the node decides where it goes (thread-known.ts).
     // Acknowledged already by now (a double click, or the node just placed it): his ack closes it.
@@ -621,9 +623,14 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const actor: BranchActor = walnutsUndo ? { by, at, walnut: WALNUT_PLACES } : { by, at };
     const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor));
     undone.push(...walnutPlacementsUndone(file.threads, laid.threads));
-    return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
+    // The thread Walnut opened for his message, put under a parent: that places it (thread-for-now.ts), its mark goes in this write.
+    const placedUnder = laid.threads.find((t) => t.id === id && t.forNow && t.branchOf);
+    if (placedUnder) branched.push(placedUnder.branchOf!.id);
+    const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
+    return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
+  for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
@@ -644,16 +651,26 @@ export class ThreadChangedError extends ThreadError {
 export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry'> & { when?: (cur: ThreadsFile) => boolean } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
+  let joined = false;
   const thread = await mutateThreads(taskId, (cur) => {
     if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
+    // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
+    joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
     const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
   });
   emit({ taskId, kind: 'merged', threadId: intoId });
+  if (joined) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: fromId, by: placerOf(by), writer: by, how: 'joined', kept: thread.id });
   return thread;
 }
+
+/** The row each placement of a thread Walnut opened for his message writes (thread-for-now.ts): his thread, who placed it, how, the thread kept. */
+export const ONE_MATTER_PLACED = 'one matter: placed';
+/** Who placed it, as the row names it: a session, him, or Walnut. */
+const placerOf = (by: ThreadWriter): 'session' | 'human' | 'walnut' => (by === 'human' ? 'human' : by === 'agent' ? 'walnut' : 'session');
+const withoutForNow = (t: OrgThread): OrgThread => { const { forNow: _placed, ...rest } = t; return rest; };
 
 /**
  * The thread that left `taskId` was merged into `into` where it went: its pointer here says so

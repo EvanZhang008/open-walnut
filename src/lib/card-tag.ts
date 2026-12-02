@@ -38,6 +38,9 @@
  *            ways when the line can update). A line carries them, so no call is needed for either.
  *   apart    why this thread his message opened is another subject than the open ones (threads_one_matter,
  *            org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
+ *   under    the open thread whose matter this one asks another question of (threads_layers): it hangs
+ *            under that thread as a row of its card, with its own state (org/thread-under.ts); the
+ *            store's own layer rules write it, and with the switch off it is refused, never applied
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
@@ -70,7 +73,7 @@ const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
 const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
@@ -105,6 +108,8 @@ export interface CardTag {
   words?: string;
   /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
   apart?: string;
+  /** The open thread whose matter this one asks another question of: it hangs under it (threads_layers, org/thread-under.ts). */
+  under?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
@@ -212,6 +217,9 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   if (needs && !got.get('ask')) return { error: `${thread}: state="needs" takes ask="what he decides"` };
   const decision = got.get('decision');
   if (decision !== undefined && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same" or "new", not "${decision}"` };
+  const under = got.get('under');
+  if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
+  if (under !== undefined && got.has('apart')) return { error: `${thread}: under (another question of that thread's matter) or apart (another matter), not both` };
   // Choices split on ";" (a full-width one too), the recommended one first. A choice marked the
   // status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes
   // first (2026-11-25, a live session: his button read "Raised bed (recommended)", marked twice).
@@ -220,7 +228,7 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
   const card: CardTag = { thread, state: state as CardState };
-  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart'] as const) {
+  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
   }

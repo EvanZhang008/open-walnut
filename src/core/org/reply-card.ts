@@ -12,7 +12,9 @@
  *  - needs: the thread_update op's own write (threads-store.ts patchThread), so every refusal of
  *    that op holds (user_kind, needs_options, same_ask, same_subject, other_open_asks, returned_ask),
  *    and a new decision opens its own thread (reply-card-decision.ts);
- *  - merge: thread_update merge_into (thread-tree-merge.ts, threads-store.ts mergeThread).
+ *  - merge: thread_update merge_into (thread-tree-merge.ts, threads-store.ts mergeThread);
+ *  - under (threads_layers): thread_update branch_of, the store's own write and refusals
+ *    (threads-store.ts patchThread; thread-under.ts), beside the line's state.
  * A thread a line spoke for is not asked about by the status question of that turn
  * (sessions/status-thread-carded.ts); every other open thread still is, so a line left out loses
  * nothing. The leader only: a replica keeps no Threads.
@@ -45,7 +47,8 @@ import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
-import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { underAlready } from './thread-under.js';
 import { opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
@@ -315,6 +318,20 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
       applied.push(c.thread);
     } catch (err) { refuse(refusal.merge(c, err)); }
+  }
+  // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
+  const unders = cards.filter((y) => y.under && !y.merge);
+  if (unders.length) {
+    const before = await store.readThreads(task.id);
+    for (const c of unders) {
+      const under = threadIdNow(before, c.under!);
+      // Under that matter already (a line given again): nothing to write.
+      if (underAlready(before.threads, c.thread, under)) continue;
+      try {
+        await store.patchThread(task.id, c.thread, { branch_of: under }, by);
+        applied.push(c.thread);
+      } catch (err) { refuse(refusal.under(c, err)); }
+    }
   }
   const needs = cards.filter((y) => y.state === 'needs');
   const current = needs.length ? (await store.readThreads(task.id)).threads : [];

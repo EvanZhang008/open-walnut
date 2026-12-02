@@ -40,7 +40,7 @@ import { THREAD_REPLY_MAX } from './threads-model.js';
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -86,6 +86,7 @@ export const refusal = {
     ...(closed && (!!c.summary || c.state === 'answered' || c.state === 'done') ? { lostResult: true } : {}),
   }),
   merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
+  under: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err) }),
   close: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err) }),
   needs: (c: CardTag, err: unknown): LineRefusal => (err instanceof CardLineLacks
     ? { kind: 'returned', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }
@@ -169,6 +170,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'unnamed': return L.unnamed(r.reason);
     case 'gone': return r.lostResult ? `${L.gone(r.reason)} ${lostResultText(t)}` : L.gone(r.reason);
     case 'merge': return L.merge(t, r.reason);
+    case 'under': return L.under(t, r.reason);
     case 'close': return L.close(t, r.reason);
     case 'needs': return L.needs(t, r.reason);
     case 'returned': return L.returned(t, r.lacks ?? []);

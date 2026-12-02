@@ -8,7 +8,9 @@
  *      both open, neither waiting on him (needs), neither put aside, neither his own question still
  *      waiting for its answer, neither holding a letter, a Board choice or a task's own ask, neither
  *      split off as its own matter, and the card that moves is not one he sees while the card that
- *      stays is out of his sight (sightRefusal);
+ *      stays is out of his sight (sightRefusal); with threads_layers on, never two threads of one
+ *      layer (a parent and its branch, two branches of one parent: thread-under.ts oneLayer), which
+ *      the thread check does not pair either;
  *   2. a second, independent read with another prompt: would he lose anything by reading the two as
  *      one card (MERGE or KEEP with a reason), kept on record by the cards' signature, so an
  *      unchanged pair costs no second call;
@@ -36,6 +38,7 @@ import { auditRead, newMarker } from './thread-audit-call.js';
 import type { JudgedPair } from './thread-audit-store.js';
 import type { DupReason } from './thread-dup-words.js';
 import { heldResult } from './thread-words-over.js';
+import { oneLayer } from './thread-under.js';
 
 export async function autoMergeOn(): Promise<boolean> {
   try {
@@ -236,6 +239,8 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number, how
   // Read again: a card that changed since the pass read it is held to the rules as it is now.
   const r = pairRefusal(a, b, now) ?? sightRefusal(a, b, now);
   if (r) return { refused: r };
+  // threads_layers: a parent and its branch, or two branches of one parent, are two questions of one matter (thread-under.ts).
+  if (from.taskId === into.taskId && oneLayer(fromFile.threads, a.id, b.id)) return { refused: 'one_layer' };
   // Merged by rule with no second read: it must still lose nothing as the cards are now.
   if (how.byRule && !losesNothing(a, b, now)) return { refused: 'second_unread' };
   const opts = how.carry ? { carry: true } : {};

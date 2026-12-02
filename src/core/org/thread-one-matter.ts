@@ -24,6 +24,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
+import { threadsLayersNow } from './thread-layers-switch.js';
 
 const flag = experimentCache('threads_one_matter');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -41,6 +42,8 @@ export const cardCheckOn = cardCheck.on;
 const lossless = experimentCache('threads_merge_lossless');
 export const setMergeLossless = lossless.set;
 export const mergeLosslessOn = lossless.on;
+/** As last read (the status sync sets it): a merge that is not his own carries the moving card's summary (threads-model.ts mergeThreads). */
+export const mergeLosslessNow = lossless.now;
 /** threads_join_later: a join refused because its target waits on his decision is made once it does not (thread-join-due.ts). Its own switch. */
 const joinLater = experimentCache('threads_join_later');
 export const setJoinLater = joinLater.set;
@@ -69,13 +72,15 @@ export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'let
  * With the switch on, a node's join of a thread of his words into one that waits on his decision is
  * refused, in words that tell it to leave them apart: a message typed in the chat is never read as
  * his answer to a decision, and the decision stays as he sees it. His own words asking to combine
- * them (`heAsked`) and a thread with no words of his move as before. Null: the join may go on.
- * Pure but for the switch.
+ * them (`heAsked`) and a thread with no words of his move as before. Null: the join may go on. With
+ * threads_layers on the words offer the branch first: a thread waiting on his decision may be a
+ * parent (thread-under.ts), the decision staying on its card. Pure but for the switches.
  */
 export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter, heAsked: boolean): string | null {
   // Any word of his in it counts, whoever opened the moving thread (review 2026-11-30: a node's own thread holding his replies).
   if (!oneMatterNow() || by === 'human' || heAsked || !from.messages.length || !waitsOnHisDecision(into)) return null;
-  return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
+  const under = threadsLayersNow() ? `if they ask another question of its matter, hang ${from.id} under it (under="${into.id}" on its line, or branch_of); else ` : '';
+  return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: ${under}leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
 }
 
 /**

@@ -276,7 +276,11 @@ export function renameParent(file: ThreadsFile, parentId: string, name: string, 
 
 /**
  * After a merge (threads-model.ts mergeThreads): the branches of the merged thread hang under the
- * thread it merged into (rule 11's other half), and the kept thread never hangs under itself. Pure.
+ * thread it merged into (rule 11's other half), and the kept thread never hangs under itself. So a
+ * parent merged into one of its own branches leaves no branch out of its layer: that branch keeps the
+ * matter and is its parent now (it hangs under nothing, the parent's other branches hang under it,
+ * each with its own `by`, `at` and `via`), and a branch merged into its parent or into a sibling stays
+ * in the layer as before (tests/core/org/thread-under.test.ts). Pure.
  */
 export function branchesAfterMerge(threads: OrgThread[], fromId: string, intoId: string): OrgThread[] {
   // An older chain on disk (C->A->B) first hangs on its root, so the merged thread's branches are all of them.

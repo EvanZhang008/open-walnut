@@ -12,7 +12,9 @@
  *    gone (a target merged on is followed) or was set aside without his decision (a newer ask
  *    superseded it: pending, with no word of his on it since);
  *    when the node placed the moving thread apart since, he followed it up on that card himself, or
- *    it closed or joined another; and when it is older than JOIN_LATER_MAX_MS (the thread check's
+ *    it closed or joined another; and (threads_layers) when the moving thread sits in one layer with
+ *    its target now (hung under it, or both under one parent: thread-under.ts oneLayer), the newer
+ *    word that it is another question of that matter, never a merge; and when it is older than JOIN_LATER_MAX_MS (the thread check's
  *    reading by meaning takes over). While either side waits on his decision nothing moves, and so
  *    it does while the join would take a card he sees out of his sight (the merged card one his
  *    view would not show yet: he tapped a button and the node is acting on it): the next write
@@ -23,9 +25,10 @@ import { shownToHim } from './thread-view.js';
 import { mergedAway } from './thread-merged-record.js';
 import { joinLaterNow, waitsOnHisDecision } from './thread-one-matter.js';
 import { joinLaterWords, refusedJoinOf, type RefusedJoin, type ThreadJoinAfter } from './thread-join-later.js';
+import { oneLayer } from './thread-under.js';
 
 /** Why a remembered join was given up (one log row each). */
-export type JoinGivenUp = 'moving_closed' | 'apart' | 'his_follow_up' | 'stale' | 'target_gone' | 'target_closed' | 'target_set_aside' | 'refused';
+export type JoinGivenUp = 'moving_closed' | 'apart' | 'branched' | 'his_follow_up' | 'stale' | 'target_gone' | 'target_closed' | 'target_set_aside' | 'refused';
 
 /** A mark older than this is given up: a join read one turn that long ago is no reading of the cards now. */
 export const JOIN_LATER_MAX_MS = 72 * 3600_000;
@@ -137,6 +140,8 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
     const into = cur.threads.find((x) => x.id === intoId);
     if (!into || intoId === id || movedAway(into) || mergedAway(into)) { drop('target_gone'); continue; }
     if (into.closed) { drop('target_closed'); continue; }
+    // Placed as another question of that matter since: a branch, never merged into it.
+    if (oneLayer(cur.threads, id, intoId)) { drop('branched'); continue; }
     // A decision card is never merged away, and his words never join one still waiting: it waits on.
     if (waitsOnHisDecision(into) || waitsOnHisDecision(t)) continue;
     // Pending with no word of his on it since: set aside (superseded), not decided, and the matter moved on elsewhere.

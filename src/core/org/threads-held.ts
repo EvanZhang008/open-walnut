@@ -19,6 +19,7 @@
 import type { Task } from '../types.js';
 import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
 import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
+import { threadsLayersNow } from './thread-layers-switch.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
 export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string } }
@@ -225,6 +226,8 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[], line: boo
   }
   if (all.length > out.length) out.push(`and ${all.length - out.length} more: thread_list`);
   const join = line ? `end your reply with <walnut-card thread="${newId}" merge="<that id>"/> alone` : `thread_update {"id":"${newId}","merge_into":"<that id>"}`;
+  // threads_layers: another question of one's matter hangs under it, never merged (thread-under.ts; a branch is node-local).
+  if (threadsLayersNow()) return { open_threads: out, same_matter: `If the new thread asks one of your open threads again, join them: ${join}. If it asks another question of one's matter: thread_update {"id":"${newId}","branch_of":"<that id>"}.` };
   return { open_threads: out, same_matter: `If the new thread is the same matter as one of these open threads, join them: ${join}.` };
 }
 

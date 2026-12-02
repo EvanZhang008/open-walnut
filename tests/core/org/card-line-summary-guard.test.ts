@@ -67,6 +67,7 @@ const STORE_WRITES: Record<string, string> = {
   'src/core/org/reply-card-decision.ts openNewDecision openNodeThreadChecks': 'reached only from applyNeedsCard, after its check',
   'src/core/org/reply-card-decision.ts openNewDecision patchThread': 'reached only from applyNeedsCard, after its check',
   'src/core/org/reply-card-decision.ts openNewDecision openNodeThread': 'reached only from applyNeedsCard, after its check',
+  'src/core/org/reply-card.ts writeCards patchThread': 'a line\'s under="..." (threads_layers): the patch is branch_of alone, it sets no summary',
   'src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads': 'plans with planThreadWrites, whose summaries are (b); a reply\'s lines reach it only through cardLines\' check',
 }
 

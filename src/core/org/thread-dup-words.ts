@@ -25,7 +25,7 @@ export type DupVerdict = typeof DUP_VERDICTS[number];
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded', 'one_layer',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -91,6 +91,7 @@ export const DUP_WORDS: {
     seen_into_unseen: 'a card you see would go under one that is out of your sight',
     kept_apart: 'the agent opened it apart on purpose, saying why',
     folded: 'one card waits out of your sight to join the decision its answer is shown on',
+    one_layer: 'one card is a row of the other, or both are rows of one card: two questions of one matter',
   },
   nodeReasons: {
     judged_different: 'the judge read two separate matters',
@@ -109,6 +110,7 @@ export const DUP_WORDS: {
     seen_into_unseen: 'a card the user sees would go under one out of his sight; merge it yourself and write the kept card\'s summary so its result stays in front of him',
     kept_apart: 'you opened it apart on purpose, with your reason; merge it only if that reason no longer holds',
     folded: 'one card is folded under a new decision and joins only that card, by itself once he decides; leave it',
+    one_layer: 'one hangs under the other, or both under one parent: two questions of one matter; merge them only if they are one question',
   },
 };
 
@@ -136,15 +138,17 @@ const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(
  * (thread-return.ts) and is never named here for a decision (thread-one-matter.ts takesNewCard).
  * The agent reads it.
  */
-export function sameMatterWords(c: NamedCard, why: string, decision: boolean): string {
+export function sameMatterWords(c: NamedCard, why: string, decision: boolean, under = false): string {
   const task = c.taskId ? `"task":"${c.taskId}",` : '';
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const call = decision
     ? `thread_update {${task}"id":"${c.id}","state":"needs","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
       + '(its earlier result stays under the new question)'
     : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
+  // threads_layers (`under`): another question of that card's matter hangs under it, on this node only (a branch is node-local).
+  const branch = under && !c.taskId ? ` If it is another question of that matter, send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
   return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `
-    + `Write it there instead: ${call}. If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
+    + `Write it there instead: ${call}.${branch} If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
 }
 
 /**
@@ -153,8 +157,10 @@ export function sameMatterWords(c: NamedCard, why: string, decision: boolean): s
  * a wrong "same" must cost him nothing, so Walnut opens it as given and tells the node which card
  * it read as the same, and how to merge the two itself. The agent reads it.
  */
-export function sameMatterOpenedWords(made: { id: string; title: string }, c: NamedCard, why: string): string {
+export function sameMatterOpenedWords(made: { id: string; title: string }, c: NamedCard, why: string, under = false): string {
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
-  return `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `
-    + `If it is that matter, merge them: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. If it is another matter, leave both.`;
+  const head = `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `;
+  // threads_layers (`under`): a branch is node-local, so only for a card on this node.
+  if (under && !c.taskId) return `${head}The same question: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. Another question of that matter: thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
+  return `${head}If it is that matter, merge them: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. If it is another matter, leave both.`;
 }

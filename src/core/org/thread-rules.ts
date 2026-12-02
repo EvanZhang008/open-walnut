@@ -264,9 +264,15 @@ export const THREADS_MOVE_RULE =
  * Threads under a parent (experiment threads_layers, thread-layers.ts; 2026-12-02, the user: threads
  * of one matter that branched out belong to a parent thread). A paragraph of its own, carried only
  * while the switch is on (session-context.ts threadsBranchLine), so no keeper pays for it otherwise.
+ * It names the third word beside merge and apart (thread-under.ts) and says which asks the one-matter
+ * rule's join stands for now: the same question again only (2026-12-02, a day of real use: 30 cards
+ * that were another question of an open card's matter were merged away or kept as second cards).
+ * The tag form for a session that writes card lines, the op form otherwise.
  */
-export const THREADS_BRANCH_RULE =
-  'A thread that asks another question of an open thread\'s matter names it: branch_of "th-..." on thread_create or thread_update.';
+const BRANCH_WHICH = 'Of asks serving an open thread\'s work, only its same question again (a why, an objection, a correction) joins it';
+const BRANCH_UNDER = '; another question of it (how a part works, a number for it) goes under it as a row of its card, even one waiting on his decision: ';
+export const THREADS_BRANCH_RULE = `${BRANCH_WHICH} (merge_into)${BRANCH_UNDER}branch_of "th-..." on thread_create or thread_update.`;
+export const THREADS_BRANCH_TAG_RULE = `${BRANCH_WHICH}${BRANCH_UNDER}under="th-..." on its line (thread_create: branch_of).`;
 
 /**
  * The source-check rule (core-instructions.ts SOURCE_CHECK_RULE) at the moment of writing, in every tool that writes what the

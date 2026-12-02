@@ -31,6 +31,7 @@ import { candidatesIn, subjectIndex, treeOpenThreads, type TreeThreads } from '.
 import { cardCheckOn, takesNewCard } from './thread-one-matter.js';
 import { sameMatterWords, type DupSource } from './thread-dup-words.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
+import { threadsLayersNow as underNow } from './thread-layers-switch.js';
 
 /** How long a card's making waits for the model; how many cards one call reads. */
 export const MATTER_DEADLINE_MS = 6_000;
@@ -191,7 +192,7 @@ export async function refuseSameMatter(taskId: string, card: NewCard & { separat
   const v = await sameMatter(taskId, card);
   if (v.kind === 'same' && !apartReason(card.separate_reason)) {
     const onTask = v.card.taskId !== taskId;
-    throw new ThreadError('same_subject', 409, sameMatterWords({ id: v.card.id, title: v.card.title, ...(onTask ? { taskId: v.card.taskId, taskTitle: v.card.taskTitle } : {}) }, v.reason, (card.state ?? 'needs') === 'needs'));
+    throw new ThreadError('same_subject', 409, sameMatterWords({ id: v.card.id, title: v.card.title, ...(onTask ? { taskId: v.card.taskId, taskTitle: v.card.taskTitle } : {}) }, v.reason, (card.state ?? 'needs') === 'needs', underNow()));
   }
   return v;
 }
@@ -277,7 +278,7 @@ export async function tellSameOpened<T extends { title: string }>(taskId: string
       if (!made) continue;
       await recordMadeCard(taskId, made, verdict);
       const c = verdict.card;
-      const words = sameMatterOpenedWords(made, { id: c.id, title: c.title, ...(c.taskId && c.taskId !== taskId ? { taskId: c.taskId, ...(c.taskTitle ? { taskTitle: c.taskTitle } : {}) } : {}) }, verdict.reason);
+      const words = sameMatterOpenedWords(made, { id: c.id, title: c.title, ...(c.taskId && c.taskId !== taskId ? { taskId: c.taskId, ...(c.taskTitle ? { taskTitle: c.taskTitle } : {}) } : {}) }, verdict.reason, underNow());
       if (sessionId && rideLine(sessionId, sameOpenedKey(made.id), `- On the new subjects of your last answer: ${words}`, now)) told.push(made.id);
     }
   } catch (err) {

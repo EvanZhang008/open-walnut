@@ -16,7 +16,7 @@
  *    second send-back to name the next one. A decision refused or not read here is also named by
  *    the next status question (status-thread-asked.ts), in case the session's corrected line fails
  *    too;
- *  - a merge the task's own Threads refuse;
+ *  - a merge the task's own Threads refuse, and a line's under="..." (threads_layers) the store would refuse;
  *  - a close on his own words (state done with words) the store refuses: written here like a
  *    decision line, so a session never needs a thread_update to close what he asked to close;
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
@@ -49,6 +49,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
+import { candidateWords, underNow, underRefusal } from './thread-under.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
@@ -112,7 +113,7 @@ export const CARD_STOP_LINES = {
   gone: (why: string) => `${clause(why)}. That line is not written; give no line for it.`,
   /** A state line with no thread id where one belongs (lib/card-tag.ts `unnamed`): a placeholder, "none", a made-up id. */
   unnamed: (value: string) => `a card line named no thread (thread=${JSON.stringify(value)}): a line is only for a thread whose id you were given, in the note on his message or here. That line is not written; give no line for it.`,
-  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)}${/\buser_words\b/.test(why) ? ' In a merge line user_words is words="...".' : ''} Give it a line with its own state, or merge it into a thread that takes it.`,
+  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)}${/\buser_words\b/.test(why) ? ' In a merge line user_words is words="...".' : ''} Give it a line with its own state, or merge it into a thread that takes it${underNow() ? ' (another question of a thread\'s matter: under="th-..." on its line)' : ''}.`,
   /** A close on his words (state done with words) the store refused (reply-card-decision.ts applyCloseCard). */
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
@@ -122,10 +123,23 @@ export const CARD_STOP_LINES = {
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
-  /** A thread Walnut opened for his message that the reply neither joined nor kept apart saying why (thread-for-now.ts, threads_one_matter). */
-  forNow: (h: ForNowHold) => `thread ${h.thread.id} ${JSON.stringify(h.thread.title)} is the thread Walnut opened for his message, and your reply did not place it yet. If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${cardTagLine(h.thread.id).replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}. If it is another subject, its own line says which: ${cardTagLine(h.thread.id).replace(/\/>$/, ' title="..." apart="<why>"/>')}.`,
+  /**
+   * A thread Walnut opened for his message that the reply neither joined nor kept apart saying why
+   * (thread-for-now.ts, threads_one_matter). With threads_layers on (`h.under`) it names three
+   * outcomes: the same question again joins (merge), another question of one's matter hangs under it
+   * (under), another matter stays apart; a thread waiting on his decision takes only the branch.
+   */
+  forNow: (h: ForNowHold) => {
+    const head = `thread ${h.thread.id} ${JSON.stringify(h.thread.title)} is the thread Walnut opened for his message, and your reply did not place it yet.`;
+    const merge = cardTagLine(h.thread.id).replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>');
+    const apart = cardTagLine(h.thread.id).replace(/\/>$/, ' title="..." apart="<why>"/>');
+    if (!h.under) return `${head} If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${merge}. If it is another subject, its own line says which: ${apart}.`;
+    return `${head} Open: ${h.candidates.map(candidateWords).join('; ')}. The same question again: ${merge}. Another question of one's matter: ${cardTagLine(h.thread.id).replace(/\/>$/, ' under="th-..."/>')}. Another matter: ${apart}.`;
+  },
+  /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
+  under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
-  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; if it is the same matter as another open thread, its line with merge="th-..."; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
+  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it asks another open thread\'s question again, its line with merge="th-..."; if another question of its matter, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
@@ -237,6 +251,9 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
         continue;
       }
     }
+    // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
+    const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
+    if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
     if (c.state === 'needs' && !upAlready(file.threads, c)) {
       // The turn's end stopped waiting for this check: it writes nothing more, the turn's end writes it.
