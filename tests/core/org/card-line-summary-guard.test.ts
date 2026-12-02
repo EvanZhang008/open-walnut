@@ -8,11 +8,17 @@
  *  (a) every store write the card-line modules make (patchThread, updateThread, openThread,
  *      openNodeThread, openNodeThreadChecks, writeOwnThreads, writeThreadsFor) in
  *      src/core/org/reply-card*.ts, src/core/sessions/status-thread*.ts and status-threads.ts, by
- *      the function that makes it: a new one fails here until it is named below;
+ *      the function that makes it: a new one fails here until it is named below; so does any other
+ *      use of those names there than a call, an import or destructure under the same name, or a
+ *      type (an alias, `const write = store.patchThread`, would call a store write unseen);
  *  (b) every place in the two modules that build a line's patch (status-thread-line.ts,
  *      reply-card-decision.ts) that sets `reply` (the summary), by function and expression: each
  *      goes through the rule (RULE, and the function is checked to reach it) or is an exception
- *      with its reason (EXEMPT). A new one with neither fails; so does an entry nothing matches.
+ *      with its reason (EXEMPT). A new one with neither fails; so does an entry nothing matches, and
+ *      so does any assignment of a summary there (`patch.reply = x`).
+ * What it cannot see: a summary built in one of those modules as a whole object and spread into a
+ * patch (`...own.patch`: answeredSummary's and composeAbove's, checked by the functions RULE trusts),
+ * and a module outside these that is handed a line's words to write.
  * The rule itself: a state line is held by cardLines' opWroteThisTurn before it is planned; a
  * decision line by applyNeedsCard's, before needsPatch; a later line's words by answeredSummary.
  * Its behaviour is tests/core/org/reply-card-op.test.ts, tests/core/sessions/status-thread-line-own.test.ts
@@ -88,6 +94,8 @@ function summariesSet(): string[] {
       seen.set(key, n)
       out.push(m[1] ? key : `${key}#${n}`)
     }
+    // An assignment writes a summary too, whatever it is assigned on.
+    for (const m of src.matchAll(/\.reply\s*=(?!=)\s*([^;\n]+)/g)) out.push(`${file} ${fnAt(src, m.index!)}: .reply = ${m[1].trim()}`)
   }
   return out
 }
@@ -106,6 +114,24 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
       }
     }
     expect([...found].filter((k) => !STORE_WRITES[k]), 'a new store write in a card-line module: hold it to the rule and name it here').toEqual([])
+    // Any other use of a write's name: a call through an alias would be unseen above.
+    const aliases: string[] = []
+    for (const file of lineModules()) {
+      const src = read(file)
+      for (const m of src.matchAll(new RegExp(WRITES.source.replace('\\(', '\\b'), 'g'))) {
+        const at = m.index!
+        const lineStart = src.lastIndexOf('\n', at) + 1
+        if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, at))) continue
+        const after = src.slice(at + m[0].length)
+        const before = src.slice(Math.max(0, at - 80), at)
+        const call = /^\(/.test(after)
+        const sameName = /^\s*[,}]/.test(after) && /[{,]\s*$/.test(before)
+        const type = /typeof import\([^)]*\)\.$/.test(before)
+        const declared = /function $/.test(before)
+        if (!call && !sameName && !type && !declared) aliases.push(`${file} ${fnAt(src, at)} ${src.slice(lineStart, src.indexOf('\n', at)).trim().slice(0, 100)}`)
+      }
+    }
+    expect(aliases, 'a store write used under another name: call it by its own name, so this guard sees the call').toEqual([])
     expect(Object.keys(STORE_WRITES).filter((k) => !found.has(k)), 'named, and no longer made').toEqual([])
   })
 
