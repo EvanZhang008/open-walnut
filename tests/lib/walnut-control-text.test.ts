@@ -37,7 +37,7 @@ describe('one place cleans control markup out of agent text', () => {
     'src/core/sessions/session-request-notify.ts', // ACK_LINE: tells an ack-only turn apart
     'src/core/org/message-about.ts', // reads from-task off a notice envelope
     'src/core/sessions/side-thread-digest.ts', // its own digest block, removed from its own prompt
-    'src/core/org/thread-answers.ts', // LEADING_ENVELOPE_RE: the user's row, not agent prose
+    'src/core/org/thread-answer-rows.ts', // LEADING_ENVELOPE_RE: the user's row, not agent prose
     'src/core/hints/hint-send.ts', // reads an ask's name
     'src/lib/history-session-envelope.ts', // parses envelopes
     'src/lib/ai-only-envelope.ts', // parses envelopes
