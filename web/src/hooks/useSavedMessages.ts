@@ -5,7 +5,8 @@
  * the composer's own send (so it is exactly a typed send), then removes it; a refused send leaves
  * it saved (api/saved-messages.ts).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
 import type { ImageAttachment } from '@/api/chat';
@@ -56,7 +57,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
   sendRef.current = sendFn;
   const seq = useRef(0);
 
-  const refresh = useCallback(() => {
+  const refresh = useLeanCallback(() => {
     const sid = sidRef.current;
     if (!sid || !enabled) { setItems([]); return; }
     const mine = ++seq.current;
@@ -80,7 +81,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     return () => clearTimeout(t);
   }, [deleted]);
 
-  const refused = useCallback((e: unknown, what: string) => {
+  const refused = useLeanCallback((e: unknown, what: string) => {
     const r = savedRefusal(e);
     const sentence = r?.code === 'changed' ? 'It was changed on another device: this is the newer version.'
       : r?.code === 'sending' ? 'It is being sent from another device.'
@@ -91,7 +92,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     refresh();
   }, [refresh]);
 
-  const save = useCallback(async (text: string, images?: ImageAttachment[]) => {
+  const save = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     const sid = sidRef.current;
     if (!sid) return false;
     const pics = savableImages(images);
@@ -103,7 +104,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     } catch (e) { refused(e, 'save it'); return false; }
   }, [refused]);
 
-  const edit = useCallback(async (item: SavedMessage, text: string) => {
+  const edit = useLeanCallback(async (item: SavedMessage, text: string) => {
     const sid = sidRef.current;
     if (!sid) return false;
     try {
@@ -113,7 +114,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     } catch (e) { refused(e, 'change it'); return false; }
   }, [refused]);
 
-  const remove = useCallback(async (item: SavedMessage) => {
+  const remove = useLeanCallback(async (item: SavedMessage) => {
     const sid = sidRef.current;
     if (!sid) return;
     setItems((list) => list.filter((m) => m.id !== item.id));
@@ -123,7 +124,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     } catch (e) { refused(e, 'delete it'); }
   }, [refused]);
 
-  const undo = useCallback(async (d: DeletedSaved) => {
+  const undo = useLeanCallback(async (d: DeletedSaved) => {
     const sid = sidRef.current;
     if (!sid) return;
     setDeleted((ds) => ds.filter((x) => x !== d));
@@ -133,7 +134,7 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
     } catch (e) { refused(e, 'put it back'); }
   }, [refused]);
 
-  const send = useCallback(async (list: SavedMessage[]) => {
+  const send = useLeanCallback(async (list: SavedMessage[]) => {
     const sid = sidRef.current;
     if (!sid) return 0;
     let sent = 0;
