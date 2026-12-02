@@ -2,8 +2,8 @@
  * The two titles of a thread as the store writes them (experiment threads_reply_is_card; the reader
  * of the width is lib/thread-latest.ts). Called by threads-model.ts updateThread, so every door that
  * writes a thread (a card line, a status answer, the thread_update op) keeps one rule:
- *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (the Stop
- *    check sent an over-long one back once already: reply-card-stop.ts `latest`), with its time; a
+ *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (a card
+ *    line's own over-long one is told so after the turn: reply-card-told.ts `latest`), with its time; a
  *    write that only moves it is no news (its change time and its writer stay, so his list does not
  *    re-sort each turn);
  *  - the subject (`title`) a session gives is taken once per thread (`titleTaken`); later ones are

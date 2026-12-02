@@ -38,7 +38,7 @@ import {
   type StatusThreadLine, type ThreadLineState, type ThreadMark,
 } from '../sessions/status-threads.js';
 import { linesThatAsked, noteLineAsks } from '../sessions/status-thread-asked.js';
-import { refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
+import { latestOver, refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
 import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -195,7 +195,11 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (opWroteThisTurn(t, op)) {
       if (saysWhatStands(t, c.state!, progress)) opWon.push(t.id);
       else refused.push(refusal.yielded(c, !op?.since));
-    } else threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(part?.latest ? { latest: part.latest } : {}) });
+    } else {
+      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(part?.latest ? { latest: part.latest } : {}) });
+      // threads_reply_is_card: a latest line over the cap is written cut and told after the turn, never held.
+      if (part) refused.push(...latestOver(c));
+    }
     // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); a second one is told.
     if (c.title && part && t.titleTaken && c.title.trim() !== t.title.trim()) refused.push(refusal.titled(t.id));
     else if (c.title && (part ? !t.titleTaken : !t.titled || staleAskTitle(t))) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
@@ -368,6 +372,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       const r = await applyNeedsCard(task.id, sessionId, c, bound);
       if (r.yielded) { refuse(refusal.yielded(c, !bound.since)); yielded.push(c.thread); continue; }
       applied.push(c.thread);
+      if (replyIsCardNow()) refuse(...latestOver(c));
       // A new decision is its own thread: named, so the status question after this turn lists it.
       if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
     } catch (err) {

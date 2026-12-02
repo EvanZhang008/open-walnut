@@ -19,8 +19,6 @@
  *  - a merge the task's own Threads refuse, and a line's under="..." (threads_layers) the store would refuse;
  *  - a close on his own words (state done with words) the store refuses: written here like a
  *    decision line, so a session never needs a thread_update to close what he asked to close;
- *  - with threads_reply_is_card on, a line whose latest line is over its cap (lib/thread-latest.ts):
- *    sent back once (CARD_STOP_ONCE); given again too long, the turn's end writes it cut;
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
  *    holding nothing new for him (done-has-result.ts; one read for all such lines, begun before the
  *    other checks so it runs beside them). The line stays held as written: if the session gives none
@@ -51,7 +49,6 @@ import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, clos
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
@@ -150,8 +147,6 @@ export const CARD_STOP_LINES = {
   },
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
-  /** A line's latest line (or, under words of the reply, its summary) over the card's cap (threads_reply_is_card): sent back once, then written cut. */
-  latest: (thread: string, units: number) => `the latest line for ${thread} is ${units} width units, and his card shows ${LATEST_MAX} under the subject (a CJK character counts 2): its line again with a shorter latest="<what is newest>"; the rest belongs in the reply above it. Longer, it is cut with an ellipsis.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it serves the work of another open thread, its line with merge="th-..."; if a separate question of it, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
@@ -159,9 +154,6 @@ export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
 /** The kinds with nothing to write in their place: named beside another thing, never holding a turn by themselves. */
 export const CARD_STOP_NO_HOLD: readonly CardStopKind[] = ['gone', 'unnamed'];
-
-/** The kinds named once only, never twice: a second line gets its way (a latest line too long is written cut). */
-export const CARD_STOP_ONCE: readonly CardStopKind[] = ['latest'];
 
 /** The kinds that ask for a call, not a line: what a line cannot carry (the end of a decision he was asked). */
 export const CARD_STOP_CALLS: readonly CardStopKind[] = ['waits'];
@@ -275,9 +267,6 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
-    // threads_reply_is_card: a latest line over the cap goes back once (the line stays held as written).
-    const latest = replyIsCard ? c.latest ?? (c.part ? c.summary : undefined) : undefined;
-    if (latest && !latestFits(latest)) things.push({ key: `latest:${c.thread}`, kind: 'latest', thread: c.thread, line: CARD_STOP_LINES.latest(c.thread, widthUnits(oneLineOf(latest))) });
     // threads_reply_is_card: a decision whose description is the reply's words above it is written at the turn's end, which reads them.
     if (replyIsCard && c.state === 'needs' && !c.summary?.trim() && c.part) { good.push(c); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
@@ -326,7 +315,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   }
   // Nobody waits for this answer any more, so nothing goes back: nothing counts as named, and the turn's end tells the verdict.
   if (turn.gaveUp) { sentAtStop(done, []); return null; }
-  const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < (CARD_STOP_ONCE.includes(x.kind) ? 1 : MAX_CARD_NUDGES)).slice(0, 8);
+  const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);

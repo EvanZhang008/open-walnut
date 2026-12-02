@@ -3,8 +3,8 @@
  * src/core/org/reply-part.ts, reply-card.ts, reply-card-stop.ts, thread-latest-write.ts).
  *
  *   1. he types in a lead's chat: Walnut files his message under a thread;
- *   2. the Stop check sends an over-long latest line back once, and lets the same one through the
- *      second time;
+ *   2. the Stop check holds no turn for an over-long latest line (fix pass 1, F1): it is written cut
+ *      and told once after the turn, riding the session's next message;
  *   3. the reply (a table and prose, over 2,000 characters) ends with the thread's card line: when
  *      the turn ends, `GET /api/v1/tasks/:id/threads` shows that reply as the thread's description,
  *      whole, marked as the reply, with the latest line cut to its cap and its time;
@@ -39,6 +39,7 @@ import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } f
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -135,13 +136,9 @@ describe('the reply is the card', () => {
     const fence = filedUnder(asRead)
     const line = `<walnut-card thread="${fence}" state="answered" title="Orchard fence" latest="${LATEST}"/>`
 
-    // The Stop check: the latest line is over its cap, sent back once; the same line again goes through.
-    const shape = `x\n\nx\n\nx\n${line}`
-    const first = await stop(shape)
-    expect(first.decision).toBe('block')
-    expect(first.reason).toContain(`the latest line for ${fence} is ${widthUnits(LATEST)} width units`)
-    const second = await stop(shape)
-    expect(second.reason ?? '').not.toContain('the latest line for')
+    // The Stop check holds no turn for a latest line over its cap.
+    const atStop = await stop(`x\n\nx\n\nx\n${line}`)
+    expect(atStop.reason ?? '').not.toContain('latest')
 
     const reply = `${REPLY}\n\n${line}`
     await writeChat([{ type: 'user', text: asRead }, { type: 'assistant', text: reply }])
@@ -158,6 +155,8 @@ describe('the reply is the card', () => {
     expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
     expect(t.latest!.endsWith('\u2026')).toBe(true)
     expect(JSON.stringify(t)).not.toContain('walnut-card')
+    // Told once after the turn, on its next message: what was written, and the cap.
+    await vi.waitFor(() => { expect(ridingLine(LEAD_SID, `card-line:${fence}:latest`)).toContain(`its latest line is ${widthUnits(LATEST)} width units`) }, { timeout: 10_000, interval: 200 })
 
     // The answer kept under his message is that reply, and the card shows it once.
     await vi.waitFor(async () => { expect((await threads()).find((x) => x.id === fence)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })

@@ -176,6 +176,19 @@ describe('the two titles', () => {
     expect(t.latest!.endsWith('\u2026')).toBe(true)
   })
 
+  it('a card line\'s own latest line over the cap is written and told after the turn; a summary standing in for it is never told', () => {
+    setThreadsKept(true); setReplyIsCard(true)
+    const f = twoThreads()
+    const seeds = f.threads[1].id
+    const long = 'Larch Seeds delivers on Friday, Oak Seeds next month, the north bed waits for both'
+    const out = lines(f, `Seeds: Larch Seeds, Friday.\n<walnut-card thread="${seeds}" state="answered" latest="${long}"/>`)
+    expect(out.fields.threads?.[0]).toMatchObject({ id: seeds, latest: long })
+    expect(out.refused).toEqual([expect.objectContaining({ kind: 'latest', thread: seeds })])
+    expect(out.refused[0].reason).toContain(`its latest line is ${widthUnits(long)} width units`)
+    expect(widthUnits(writeLines(f, out).threads.find((x) => x.id === seeds)!.latest!)).toBeLessThanOrEqual(LATEST_MAX)
+    expect(lines(f, `Seeds: Larch Seeds, Friday.\n<walnut-card thread="${seeds}" state="answered" summary="${long}"/>`).refused).toEqual([])
+  })
+
   it('a session names a thread\'s subject once; a second title is not written and is told; his own rename still is', () => {
     setThreadsKept(true); setReplyIsCard(true)
     let f = twoThreads()

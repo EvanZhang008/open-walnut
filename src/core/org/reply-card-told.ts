@@ -38,10 +38,11 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { TITLE_KEPT } from './thread-latest-write.js';
+import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled' | 'latest';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -101,9 +102,14 @@ export const refusal = {
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
-  /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
   /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
   titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),
+  /** A line's latest="..." over the card's cap (threads_reply_is_card): written cut, never held; told once after the turn. */
+  latest: (thread: string, given: string): LineRefusal => ({
+    kind: 'latest', thread, key: `latest:${thread}:${given}`,
+    reason: `${thread}: its latest line is ${widthUnits(oneLineOf(given))} width units and his card shows ${LATEST_MAX} under the subject (a CJK character counts 2), so it was written cut: "${cutToWidth(given, LATEST_MAX)}". Keep latest="..." to one short line of what is newest; the rest belongs in the reply.`,
+  }),
+  /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
   cut: (name: string, length: number, max: number, thread?: string): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
     reason: `${name}: its summary is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; `
@@ -164,6 +170,11 @@ export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal
   return outcomes.flatMap((o) => { const why = toldReason(o); return o.news && why !== 'written' && LINE_TOLD.has(why) ? [refusal.unwritten(o.id, why, o.store, o.room)] : []; });
 }
 
+/** A line's own latest="..." over the cap, told once after the turn (a summary standing in as the latest line is cut, never told). Pure. */
+export function latestOver(c: Pick<CardTag, 'thread' | 'latest'>): LineRefusal[] {
+  return c.latest && !latestFits(c.latest) ? [refusal.latest(c.thread, c.latest)] : [];
+}
+
 /** The words told for a refusal: the Stop check's own text for it. */
 export async function refusalText(r: LineRefusal): Promise<string> {
   const { CARD_STOP_LINES: L } = await import('./reply-card-stop.js');
@@ -183,7 +194,8 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'thin':
     case 'cut':
-    case 'titled': return r.reason;
+    case 'titled':
+    case 'latest': return r.reason;
   }
 }
 
