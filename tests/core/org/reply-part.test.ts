@@ -13,6 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-par
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
@@ -26,7 +27,9 @@ import { TITLE_KEPT } from '../../../src/core/org/thread-latest-write.js'
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 const ALL: ReplySaw = { queued: new Set() }
 const BY = 'task:lead-1' as const
-afterEach(() => { setThreadsKept(false); setReplyTag(false); setReplyIsCard(false) })
+afterEach(() => { setThreadsKept(false); setReplyTag(false); setReplyIsCard(false); setOneMatter(false) })
+/** The switch in force: it needs card lines and one matter on too (reply-is-card-switch.ts). */
+const replyIsCard = (on = true) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
 const LONG_REPLY = `The fence height depends on what it keeps out:\n\n${TABLE}\n\n${'The posts go in on Monday and the wire on Tuesday. '.repeat(80).trim()}`
@@ -63,7 +66,7 @@ const writeLines = (file: ThreadsFile, out: ReturnType<typeof cardLines>) =>
 
 describe('with the switch on, the reply is the card', () => {
   it('a reply to his message with one line: the description is the reply whole, a table and over 2,000 characters included', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const seeds = f.threads[1].id
     expect(LONG_REPLY.length).toBeGreaterThan(2_000)
@@ -74,7 +77,7 @@ describe('with the switch on, the reply is the card', () => {
   })
 
   it('a reply with two parts and a line under each: each thread\'s description is its own part', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const [fence, seeds] = f.threads.map((t) => t.id)
     const fencePart = `Fence, corrected: two and a half metres.\n\n${TABLE}`
@@ -86,7 +89,7 @@ describe('with the switch on, the reply is the card', () => {
   })
 
   it('a working line for a thread he did not write in this turn keeps its description; its latest line moves', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const fence = f.threads[0].id
     f = updateThread(f, fence, { state: 'working' }, BY, at(2)).file
@@ -106,7 +109,7 @@ describe('with the switch on, the reply is the card', () => {
   })
 
   it('a decision line with no summary: the description is its part; ask and options as today', () => {
-    setReplyIsCard(true)
+    replyIsCard()
     const f = twoThreads()
     const t = f.threads[1]
     const part = `Two suppliers carry them:\n\n${TABLE}\n\nI pick Larch Seeds: it delivers in a week.`
@@ -120,7 +123,7 @@ describe('with the switch on, the reply is the card', () => {
 
 describe('the session\'s own thread_update in the same turn still stands', () => {
   it('a line with its reply part yields to the op of its turn, as on main', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const seeds = f.threads[1].id
     const OP = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds at twice the cost.'
@@ -135,7 +138,7 @@ describe('the session\'s own thread_update in the same turn still stands', () =>
 
 describe('the status answer after the turn', () => {
   it('its words go to the latest line; the description stays', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const fence = f.threads[0].id
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: 'Result: posts go in Monday' }], [], {}, true)
@@ -146,18 +149,18 @@ describe('the status answer after the turn', () => {
   })
 
   it('the question asks for the latest line, never a summary', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const { listed, his } = listForQuestion(f, f.threads.filter(openNotWaiting))
     const { block } = threadQuestionBlock(listed, undefined, { org: true, his })
     expect(block).toContain('the one line under its subject on his card (your reply is the card itself)')
     expect(block).toContain('at most 60 width units')
-    setReplyIsCard(false)
+    replyIsCard(false)
     expect(threadQuestionBlock(listed, undefined, { org: true, his }).block).toContain('which Walnut writes as its state and the summary on his card')
   })
 
   it('an answered line on a card with no description and no answer since his message writes its words as the description, as before', () => {
-    setReplyIsCard(true)
+    replyIsCard()
     const f = twoThreads()
     const seeds = f.threads[1]
     expect(statusLineWords(seeds, { id: seeds.id, title: 'Seeds', state: 'answered', progress: 'Larch Seeds, Friday.' })).toEqual({ id: seeds.id, title: 'Seeds', state: 'answered', progress: 'Larch Seeds, Friday.' })
@@ -167,7 +170,7 @@ describe('the status answer after the turn', () => {
 
 describe('the two titles', () => {
   it('a latest line over the cap is written cut with an ellipsis', () => {
-    setReplyIsCard(true)
+    replyIsCard()
     const f = twoThreads()
     const fence = f.threads[0].id
     const long = 'Result: two metres for deer, one for rabbits, posts Monday, wire Tuesday, gate Wednesday'
@@ -177,7 +180,7 @@ describe('the two titles', () => {
   })
 
   it('a card line\'s own latest line over the cap is written and told after the turn; a summary standing in for it is never told', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const seeds = f.threads[1].id
     const long = 'Larch Seeds delivers on Friday, Oak Seeds next month, the north bed waits for both'
@@ -190,7 +193,7 @@ describe('the two titles', () => {
   })
 
   it('a session names a thread\'s subject once; a second title is not written and is told; his own rename still is', () => {
-    setThreadsKept(true); setReplyIsCard(true)
+    setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const seeds = f.threads[1].id
     f = writeLines(f, lines(f, `Ordering.\n<walnut-card thread="${seeds}" state="working" title="Spring seed order"/>`))

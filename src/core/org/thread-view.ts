@@ -20,6 +20,8 @@
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 import { answerIsDescription, replyDescription } from './thread-reply-view.js';
+/** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
+export { replyIsCardIn } from './thread-reply-view.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';

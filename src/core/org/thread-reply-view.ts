@@ -8,6 +8,21 @@
  * read: one reply, shown once. Off: cardView reads as before. Pure.
  */
 import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
+import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
+
+/** The experiments threads_reply_is_card is in force only with: the card line it is read from, and one matter, one card. */
+export const REPLY_IS_CARD_NEEDS = ['threads_reply_tag', 'threads_one_matter'] as const;
+type ReplyIsCardId = 'threads_reply_is_card' | typeof REPLY_IS_CARD_NEEDS[number];
+
+/** threads_reply_is_card is in force: it is on, and so is each experiment it needs. The server's switch (reply-is-card-switch.ts) asks this. Pure. */
+export function replyIsCardWith(on: (id: ReplyIsCardId) => boolean): boolean {
+  return on('threads_reply_is_card') && REPLY_IS_CARD_NEEDS.every((id) => on(id));
+}
+
+/** The same from the config's experiment flags (the web: useExperimentalFlags()). Pure. */
+export function replyIsCardIn(flags: ExperimentalFlags | undefined): boolean {
+  return replyIsCardWith((id) => experimentalEnabled(flags, id));
+}
 
 /** How one card's description reads with the switch on. */
 export interface ReplyDescription<M extends ViewMessage = ViewMessage> {

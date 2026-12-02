@@ -7,6 +7,10 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { replyIsCardIn } from '../../../src/core/org/thread-view.js'
+import { replyIsCardNow } from '../../../src/core/org/reply-is-card-switch.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -14,7 +18,8 @@ import { fullNote } from '../../../src/core/org/card-full.js'
 import { thinFinding } from '../../../src/core/org/thread-audit-rules.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
-afterEach(() => { setReplyIsCard(false); setEachQuestion(false) })
+afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setEachQuestion(false) })
+const replyIsCard = (on = true) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
 const ANSWER = `The fence height by case:\n\n${TABLE}\n\n${'The posts go in on Monday. '.repeat(20).trim()}`
@@ -84,15 +89,15 @@ describe('two cards whose descriptions are one shared reply are one card', () =>
   })
 
   it('the whole reply on both: merged into the older question\'s thread', () => {
-    setEachQuestion(true); setReplyIsCard(true)
+    setEachQuestion(true); replyIsCard()
     const out = mergeOneReply(file(() => ANSWER), at(6))
     expect(out.merged).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
   })
 
   it('each its own part: two cards; and with the switch off a description of its own keeps them apart', () => {
-    setEachQuestion(true); setReplyIsCard(true)
+    setEachQuestion(true); replyIsCard()
     expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6)).merged).toEqual([])
-    setReplyIsCard(false)
+    replyIsCard(false)
     expect(mergeOneReply(file(() => ANSWER), at(6)).merged).toEqual([])
   })
 })
@@ -100,10 +105,25 @@ describe('two cards whose descriptions are one shared reply are one card', () =>
 describe('the checks that read the description read the reply card', () => {
   it('the thin count reads the answer that is the card, and the card-full note asks for the next reply, not a summary apart', () => {
     expect(thinFinding(thread(), 'lead-1')?.why).toBe('no summary')
-    setReplyIsCard(true)
+    replyIsCard()
     expect(thinFinding(thread(), 'lead-1')).toBeNull()
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).toContain('His card is your reply itself')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).not.toContain('thread_update')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts')).toContain('thread_update')
+  })
+})
+
+describe('the switch is in force only with card lines and one matter on', () => {
+  it('the server\'s switch and the web\'s rule agree on every mix of the three', () => {
+    const ids = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const
+    for (let n = 0; n < 8; n++) {
+      const [own, tag, one] = [n & 1, n & 2, n & 4].map(Boolean)
+      setReplyIsCard(own); setReplyTag(tag); setOneMatter(one)
+      const flags = Object.fromEntries(ids.map((id, i) => [id, [own, tag, one][i]]))
+      expect(replyIsCardNow(), JSON.stringify(flags)).toBe(own && tag && one)
+      expect(replyIsCardIn(flags), JSON.stringify(flags)).toBe(own && tag && one)
+    }
+    // "Every experiment on" turns on none of them: each keeps its own switch.
+    expect(replyIsCardIn({ every_experiment: true })).toBe(false)
   })
 })

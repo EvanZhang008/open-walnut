@@ -60,7 +60,7 @@ const REPLY = `The height depends on what the fence keeps out:\n\n${TABLE}\n\n${
 const LATEST = 'Result: 2 m for deer, 1 m for rabbits, both at once with the lowest metre doubled, posts Monday'
 
 async function setSwitches(): Promise<void> {
-  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_reply_is_card: true } }) })
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true } }) })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
 }

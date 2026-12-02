@@ -26,12 +26,9 @@ import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 
-const flag = experimentCache('threads_one_matter');
-/** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
-export const setOneMatter = flag.set;
-export const oneMatterNow = flag.now;
-/** The experiment, read from the config now. */
-export const oneMatterOn = flag.on;
+// The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
+import { oneMatterNow } from './one-matter-switch.js';
+export { setOneMatter, oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 
 /** threads_card_check: a card a node opens is read against its matter's open cards first (thread-one-matter-check.ts), and a new decision about a card's matter is asked on it. Its own switch. */
 const cardCheck = experimentCache('threads_card_check');
