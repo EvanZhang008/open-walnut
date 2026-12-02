@@ -1,0 +1,342 @@
+/**
+ * A thread card with the experiment threads_reply_is_card on (web/src/components/org/thread-reply-card.tsx,
+ * thread-reply-card-model.ts): the user's pick of two titles (option A, 2026-12-01) with the node's
+ * reply as the card's description (2026-12-02).
+ *
+ *  1. The head: the subject in bold, the grey latest line under it; with no `latest` the line is the
+ *     description's first sentence.
+ *  2. You asked: his first message and its date; a click opens the conversation at that message. A
+ *     thread the node opened (no message of his) has none.
+ *  3. The description: the reply as markdown (its table drawn), cut at about 12 lines with a fade and
+ *     "Show all (N more lines)"; Show all keeps the same box at the same height, scrolling inside;
+ *     Show less scrolls it back to its top and cuts it again; the buttons and the Follow up box
+ *     never move. A short one shows whole, with no toggle.
+ *  4. A thread with no reply after its answer: the answer is the description, whole, and is not
+ *     listed again under "N new answers"; in the conversation it is one line, not the words again.
+ *  5. Folded by its x: one row "subject · latest", the subject whole, the latest line giving way,
+ *     at 1440 and at 800 wide.
+ *  6. Threads only: the same card.
+ *  7. The switch off: none of it (the card as before).
+ *
+ * The switch is pinned on the page only (page-flags.ts); the threads are written into the node's
+ * file before its first read, so every field is the one under test.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Gate works ${STAMP}`
+const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots`
+const FLAG = 'threads_reply_is_card'
+const made: string[] = []
+const lead = { task: '', sid: '' }
+const T = { long: 'th-00000000c001', short: 'th-00000000c002', opener: 'th-00000000c003' }
+
+const ROWS = Array.from({ length: 14 }, (_, i) => `| Gate ${i + 1} | ${i % 3 ? 'hinges fine' : 'new hinges'} | ${i % 2 ? 'north field' : 'south field'} |`).join('\n')
+const LONG = [
+  '**Needs you:** one order for the hinges, sent today if you agree. I recommend sending it.',
+  '',
+  'Which gates need new hinges:',
+  '',
+  '| Gate | State | Where |',
+  '| --- | --- | --- |',
+  ROWS,
+  '',
+  'What the order holds:',
+  '',
+  '1. Ten heavy hinges from the farm shop, the same as last spring.',
+  '2. Forty screws, galvanised, so the wet season does not rust them.',
+  '3. One spare latch for the north field gate.',
+  '',
+  'Background: the farm shop delivers on Thursdays, so an order after Wednesday waits a week. The south field gates swing in the wind and the sheep get out when they do.',
+].join('\n')
+const LATEST = 'Needs you: send the hinge order today'
+const SHORT = 'The fence paint arrived this morning. Both tins are the green you picked, and the shop kept the receipt for the return of the third.'
+const SUBJECT_LONG = 'Hinges and latches for every gate in the north and south fields before the sheep move'
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+test.use({ viewport: { width: 1440, height: 900 } })
+
+const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
+
+async function send<R>(request: APIRequestContext, method: 'post' | 'patch' | 'put', url: string, data: unknown): Promise<R> {
+  const res = await request[method](url, { data })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return (await res.json()) as R
+}
+
+async function removeTask(request: APIRequestContext, id: string): Promise<void> {
+  const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+  if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })
+  for (let i = 0; i < 10; i++) {
+    const res = await request.delete(`/api/tasks/${id}?force=true`)
+    if (res.ok() || res.status() === 404) return
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  for (const title of [`Hinges ${STAMP}`, `Paint ${STAMP}`]) made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const threads = [
+    {
+      // His question, a follow-up, the node's long reply as the card (a line wrote it), and its latest line.
+      id: T.long, title: SUBJECT_LONG, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(48),
+      reply: LONG, replyAt: at(48), replyIs: 'reply', latest: LATEST, latest_at: at(48),
+      messages: [
+        { id: 'tm-00000000c011', at: at(300), text: 'Which of the gates need new hinges before the sheep move, and can the order go out this week?', via: 'chat' },
+        { id: 'tm-00000000c012', at: at(60), text: 'And the latch for the north gate too.', via: 'follow-up', answer: { at: at(50), text: LONG } },
+      ],
+    },
+    {
+      // No line for this thread: its answer is the description, whole; no latest, so the first sentence leads.
+      id: T.short, title: `Fence paint ${STAMP}`, titled: true, state: 'answered', createdAt: at(30), updatedAt: at(20),
+      messages: [{ id: 'tm-00000000c021', at: at(30), text: 'Did the fence paint come?', via: 'chat', answer: { at: at(20), text: SHORT } }],
+    },
+    {
+      // The node opened it itself: no message of his, so no You asked line.
+      id: T.opener, title: `Barn roof ${STAMP}`, titled: true, state: 'answered', createdAt: at(15), updatedAt: at(10),
+      reply: 'Two roof tiles slipped in the storm. The builder can come on Monday.', replyAt: at(10), latest: 'Result: the builder comes Monday', latest_at: at(10),
+      opener: { text: 'Two roof tiles slipped in the storm.', at: at(15), from: 'node', by: 'agent' },
+      messages: [],
+    },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  // Its chat, so each card has its Follow up box and the task can show Threads only.
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+async function openLead(page: Page): Promise<void> {
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', rowKey(PROJECT))
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+}
+
+const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+
+async function shot(target: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const box = await target.boundingBox()
+  expect(box).toBeTruthy()
+  // At most 1280 wide (the user's rule for pictures).
+  await target.page().screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: box!.x, y: box!.y, width: Math.min(box!.width, 1280), height: Math.min(box!.height, 1400) } })
+}
+
+/** Where the card's answer row (its buttons) and its Follow up box sit, on the page and in the card. */
+async function actionsAt(card: Locator): Promise<{ y: number; inCard: number; box: number | null }> {
+  return card.evaluate((el) => {
+    const row = el.querySelector<HTMLElement>('.org-thread-actions')!
+    const box = row.querySelector<HTMLElement>('[data-testid="org-thread-follow"]')
+    const top = el.getBoundingClientRect().top
+    return { y: Math.round(row.getBoundingClientRect().top), inCard: Math.round(row.getBoundingClientRect().top - top), box: box ? Math.round(box.getBoundingClientRect().top - top) : null }
+  })
+}
+
+test('the card with the reply as its description: two titles, You asked, the clamp, Show all and Show less', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [FLAG])
+  await loadHome(page)
+  await openLead(page)
+  const rail = page.getByTestId('org-rail')
+  const card = cardIn(rail, T.long)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+
+  // 1. The subject whole and bold, the latest line under it.
+  const title = card.getByTestId('org-thread-title')
+  await expect(title).toHaveText(SUBJECT_LONG)
+  expect(Number(await title.evaluate((el) => getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600)
+  const latest = card.getByTestId('org-thread-latest')
+  await expect(latest).toHaveText(LATEST)
+  await expect(latest).toHaveAttribute('data-from', 'latest')
+  const [tBox, lBox] = [await title.boundingBox(), await latest.boundingBox()]
+  expect(lBox!.y).toBeGreaterThanOrEqual(tBox!.y + tBox!.height - 1)
+
+  // 2. You asked: his first message and its date, above the description.
+  const asked = card.getByTestId('org-thread-asked')
+  await expect(asked).toContainText('You asked')
+  await expect(asked).toContainText('Which of the gates need new hinges')
+  const desc = card.getByTestId('org-thread-desc')
+  expect((await asked.boundingBox())!.y).toBeLessThan((await desc.boundingBox())!.y)
+  await expect(cardIn(rail, T.opener).getByTestId('org-thread-asked')).toHaveCount(0)
+
+  // 3. The description: markdown (its table), cut at about 12 lines with a fade and Show all (N more lines).
+  await expect(desc.locator('table')).toHaveCount(1)
+  const cut = await desc.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { ch: el.clientHeight, sh: el.scrollHeight, line: Number.parseFloat(s.lineHeight), mask: s.maskImage || s.getPropertyValue('-webkit-mask-image'), cls: el.className }
+  })
+  expect(cut.cls).toContain('is-folded')
+  expect(cut.mask).toContain('gradient')
+  expect(Math.round(cut.ch / cut.line)).toBeGreaterThanOrEqual(11)
+  expect(Math.round(cut.ch / cut.line)).toBeLessThanOrEqual(12)
+  expect(cut.sh).toBeGreaterThan(cut.ch + cut.line)
+  const more = card.getByTestId('org-thread-desc-more')
+  await expect(more).toHaveText(/^Show all \(\d+ more lines\)$/)
+  const n = Number(/\((\d+) more/.exec((await more.textContent()) ?? '')![1])
+  expect(n).toBe(Math.ceil((cut.sh - cut.ch) / cut.line))
+  // The answer that is the description is not listed again.
+  await expect(card.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
+  await card.scrollIntoViewIfNeeded()
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await shot(card, 'open-clamped')
+  await more.scrollIntoViewIfNeeded()
+  const before = await actionsAt(card)
+  expect(before.box, 'the card has its Follow up box').not.toBeNull()
+
+  // Show all: the same box at the same height, scrolling inside; nothing under it moves.
+  await more.click()
+  await expect(more).toHaveText('Show less')
+  const whole = await desc.evaluate((el) => ({ ch: el.clientHeight, oy: getComputedStyle(el).overflowY, cls: el.className }))
+  expect(whole.cls).toContain('is-whole')
+  expect(whole.oy).toBe('auto')
+  expect(Math.abs(whole.ch - cut.ch)).toBeLessThanOrEqual(1)
+  expect(await actionsAt(card)).toEqual(before)
+  const dBox = (await desc.boundingBox())!
+  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
+  await page.mouse.wheel(0, 240)
+  await expect.poll(() => desc.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+  await expect(desc).toContainText('Background: the farm shop delivers on Thursdays')
+  expect(await actionsAt(card)).toEqual(before)
+  await shot(card, 'open-expanded')
+
+  // Show less: back to its top, cut again, the buttons where they were.
+  await more.click()
+  await expect(more).toHaveText(/^Show all/)
+  expect(await desc.evaluate((el) => el.scrollTop)).toBe(0)
+  await expect(desc).toHaveClass(/is-folded/)
+  expect(await actionsAt(card)).toEqual(before)
+
+  // You asked opens the conversation at that message; the answer that is the description is one line there.
+  await asked.click()
+  const conv = card.getByTestId('org-thread-messages')
+  await expect(conv).toBeVisible()
+  const first = conv.locator('[data-message-id="tm-00000000c011"]')
+  await expect(first).toBeInViewport()
+  await expect(conv.getByTestId('org-thread-answer-is-description')).toHaveCount(1)
+  await expect(conv).not.toContainText('Ten heavy hinges from the farm shop')
+  await card.getByTestId('org-thread-history').click()
+  await expect(conv).toHaveCount(0)
+
+  // 4. A short answer with no reply after it: whole, no toggle, the latest line its first sentence, not listed twice.
+  const short = cardIn(rail, T.short)
+  await expect(short.getByTestId('org-thread-reply')).toHaveText(SHORT)
+  await expect(short.getByTestId('org-thread-desc-more')).toHaveCount(0)
+  await expect(short.getByTestId('org-thread-latest')).toHaveText('The fence paint arrived this morning.')
+  await expect(short.getByTestId('org-thread-latest')).toHaveAttribute('data-from', 'description')
+  await expect(short.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('folded to one row: the subject whole, the latest line giving way, at 1440 and 800 wide', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [FLAG])
+  await loadHome(page)
+  await openLead(page)
+  const rail = page.getByTestId('org-rail')
+  for (const id of [T.long, T.short]) {
+    await expect(cardIn(rail, id)).toBeVisible({ timeout: 30_000 })
+    await cardIn(rail, id).getByTestId('org-thread-close').click()
+    await expect(cardIn(rail, id).getByTestId('org-thread-folded')).toBeVisible()
+  }
+  const measure = (id: string) => cardIn(rail, id).getByTestId('org-thread-folded').evaluate((row) => {
+    const subject = row.querySelector<HTMLElement>('[data-testid="org-thread-title"]')!
+    const latest = row.querySelector<HTMLElement>('[data-testid="org-thread-folded-latest"]')!
+    const show = row.querySelector<HTMLElement>('[data-testid="org-thread-show"]')!
+    const r = (el: HTMLElement) => el.getBoundingClientRect()
+    return {
+      subject: subject.textContent, subjectCut: subject.scrollWidth > subject.clientWidth + 1,
+      latest: row.querySelector('[data-testid="org-thread-latest"]')!.textContent, latestCut: latest.scrollWidth > latest.clientWidth + 1, latestEllipsis: getComputedStyle(latest).textOverflow,
+      showInRow: r(show).right <= r(row).right + 1, latestBeforeShow: r(latest).right <= r(show).left + 1,
+      // Beside the subject, or on the line under it: never over it.
+      apart: r(subject).right <= r(latest).left + 1 || r(subject).bottom <= r(latest).top + 1,
+    }
+  })
+  const wide = await measure(T.long)
+  expect(wide).toMatchObject({ subject: SUBJECT_LONG, subjectCut: false, latest: LATEST, latestEllipsis: 'ellipsis', showInRow: true, latestBeforeShow: true, apart: true })
+  expect((await measure(T.short)).latest).toBe('The fence paint arrived this morning.')
+  await shot(rail.locator('[data-testid="org-thread-list"], [data-testid="org-thread-groups"]').first(), 'collapsed-1440')
+
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const narrow = await measure(T.long)
+  expect(narrow).toMatchObject({ subject: SUBJECT_LONG, subjectCut: false, showInRow: true, latestBeforeShow: true, apart: true })
+  // The Threads pane scrolls above the chat at this width: the folded rows brought into its view.
+  await cardIn(rail, T.long).scrollIntoViewIfNeeded()
+  await shot(cardIn(rail, T.long), 'collapsed-800')
+  for (const id of [T.long, T.short]) await cardIn(rail, id).getByTestId('org-thread-show').click()
+  await expect(cardIn(rail, T.long).getByTestId('org-thread-desc')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('Threads only shows the same card', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+  try {
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, [FLAG, 'threads_modes'])
+    await seedColumns(page, [lead.sid])
+    await loadHome(page)
+    const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+    const view = panel.getByTestId('threads-only-view')
+    await expect(view).toBeVisible({ timeout: 30_000 })
+    const card = cardIn(view, T.long)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card.getByTestId('org-thread-title')).toHaveText(SUBJECT_LONG)
+    await expect(card.getByTestId('org-thread-latest')).toHaveText(LATEST)
+    await expect(card.getByTestId('org-thread-asked')).toContainText('You asked')
+    await expect(card.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
+    await card.getByTestId('org-thread-desc-more').scrollIntoViewIfNeeded()
+    const before = await actionsAt(card)
+    expect(before.box, 'the card has its Follow up box').not.toBeNull()
+    await card.getByTestId('org-thread-desc-more').click()
+    await expect(card.getByTestId('org-thread-desc-more')).toHaveText('Show less')
+    expect(await actionsAt(card)).toEqual(before)
+    await card.getByTestId('org-thread-desc-more').click()
+    await card.scrollIntoViewIfNeeded()
+    await shot(card, 'threads-only')
+  } finally {
+    await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+  }
+  expect(errors).toEqual([])
+})
+
+test('the switch off: the card as before', async ({ page }) => {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [], [FLAG])
+  await loadHome(page)
+  await openLead(page)
+  const card = cardIn(page.getByTestId('org-rail'), T.long)
+  await expect(card.getByTestId('org-thread-reply')).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-latest')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-asked')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-desc')).toHaveCount(0)
+  // The summary whole, never cut.
+  const r = await card.getByTestId('org-thread-reply').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }))
+  expect(r.sh).toBeLessThanOrEqual(r.ch + 1)
+})
