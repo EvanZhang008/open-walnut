@@ -39,7 +39,7 @@ import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, dropParent, focusKeeper, focusNearest, gapOf, hideAround,
-  leftByHimAt, markLeaving, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
+  leftByHimAt, markLeaving, pointerNow, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -87,8 +87,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const surface = !!opts.surface;
   const ghosts = new Set<Ghost>();
   const room = edgeRoom('paddingBottom');
-  let box = scrollBoxOf(root);
-  let pointer: { x: number; y: number } | null = null;
+  // Read at its first close, never at the mount (a task list mounts one run per row with an ask).
+  let box: HTMLElement | null = null;
 
   const boxNow = (): HTMLElement | null => {
     if (!(box && box.isConnected && box.contains(root))) {
@@ -112,6 +112,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
 
   /** The pointer rests on a card below this one. */
   const pointerBelow = (el: HTMLElement): boolean => {
+    const pointer = pointerNow();
     if (!pointer) return false;
     const hit = document.elementFromPoint(pointer.x, pointer.y);
     const card = hit && root.contains(hit) ? hit.closest(CARD_ROWS) : null;
@@ -238,7 +239,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
     if (g.swap) { g.state = 'out'; settle(g); return; }
-    if (held) { g.state = 'held'; return; }
+    if (held) { g.state = 'held'; watchLeave(); return; }
     g.state = 'fade';
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
@@ -302,8 +303,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   }
 
   function trimRoom(): void {
+    if (room.px <= 0) return;
     const b = boxNow();
-    if (!b || room.px <= 0) return;
+    if (!b) return;
     room.set(root, Math.min(room.px, roomBelow(b.scrollTop, b.scrollHeight - b.clientHeight - room.px)));
   }
 
@@ -314,16 +316,17 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     trimRoom();
     release();
   }
-  const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY }; };
-  const onLeave = () => { pointer = null; release(); };
-  const listen = !surface;
-  const keeper = focusKeeper(root, listen);
-  if (listen) {
-    root.addEventListener('pointermove', onPointer, { passive: true });
-    root.addEventListener('pointerover', onPointer, { passive: true });
+  // The pointer is followed for the whole page once (watchInput); a list listens for it leaving only
+  // while a card of it is held.
+  const onLeave = () => release();
+  let leaveWatched = false;
+  function watchLeave(): void {
+    if (leaveWatched) return;
+    leaveWatched = true;
     root.addEventListener('pointerleave', onLeave, { passive: true });
   }
-  box?.addEventListener('scroll', onScroll, { passive: true });
+  const listen = !surface;
+  const keeper = focusKeeper(root, listen);
   const mo = new MutationObserver((records) => process(records, true));
   // A surface's box: its own children only (the chat's body holds the whole timeline).
   mo.observe(root, { childList: true, subtree: !surface });
@@ -333,11 +336,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (stopped) return;
     stopped = true;
     mo.disconnect();
-    if (listen) {
-      root.removeEventListener('pointermove', onPointer);
-      root.removeEventListener('pointerover', onPointer);
-      root.removeEventListener('pointerleave', onLeave);
-    }
+    if (leaveWatched) root.removeEventListener('pointerleave', onLeave);
     keeper.stop();
     box?.removeEventListener('scroll', onScroll);
     for (const g of [...ghosts]) {

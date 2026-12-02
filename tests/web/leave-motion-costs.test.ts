@@ -127,3 +127,18 @@ describe('the switch off', () => {
     expect(parts.leftByHimAt(['on-1'])).not.toBeNull()
   })
 })
+
+describe('a hundred task rows, each with its own run', () => {
+  it('reads no style when they mount, only once a card of one goes', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => list(1, `row${i}-`))
+    styleReads = 0
+    const runs = rows.map((r) => motion.attachLeaveMotion(r))
+    const atMount = styleReads
+    console.log('leave motion costs, 100 rows mounted', JSON.stringify({ styleReads: atMount }))
+    expect(atMount).toBe(0)
+    rows[3]!.firstElementChild!.remove()
+    await flush()
+    expect(styleReads).toBeGreaterThan(0)
+    for (const r of runs) r.stop()
+  })
+})

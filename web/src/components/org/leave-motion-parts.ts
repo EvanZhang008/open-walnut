@@ -55,7 +55,16 @@ export function watchInput(): void {
   // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
   document.addEventListener('click', (e) => { input = { at: e.timeStamp, outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
   document.addEventListener('keydown', (e) => { input = { at: e.timeStamp, outside: false }; }, true);
+  // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).
+  const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY }; };
+  document.addEventListener('pointermove', onPointer, { capture: true, passive: true });
+  document.addEventListener('pointerover', onPointer, { capture: true, passive: true });
+  document.documentElement.addEventListener('pointerleave', () => { pointer = null; }, { passive: true });
 }
+
+let pointer: { x: number; y: number } | null = null;
+/** Where the pointer rests on the page, or null: off it, or not seen yet. */
+export const pointerNow = (): { x: number; y: number } | null => pointer;
 
 /** When he last clicked outside every card (performance.now() time), or -Infinity. */
 export function viewChangedAt(): number {
