@@ -323,7 +323,8 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
       } else {
         expect(r.stats.base64Parts).toBe(0)
         expect(r.stats.rawParts).toBeGreaterThan(5)
-        expect(overhead).toBeLessThan(1.1)
+        // Base64 alone is 1.33; the pushes a connection makes meanwhile (skills, the host copy) add a little.
+        expect(overhead).toBeLessThan(1.2)
       }
       await expectCopyIsHome()
     } finally {
