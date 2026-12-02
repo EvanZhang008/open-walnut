@@ -46,6 +46,19 @@ const again = new Set<string>();
 const pendingOwners = new Set<string>();
 /** Queue row → owner, for the delivered event. */
 const queuedRows = new Map<string, string>();
+/** Queue row → the node its reply's thread moved to while the row stayed with the old owner (thread-reply-follow.ts). */
+const movedRows = new Map<string, string>();
+
+/** The owners whose replies row `id` carries: the one that queued it, and the node a thread of it moved to. */
+function ownersOfRow(id: string): string[] {
+  return [...new Set([queuedRows.get(id), movedRows.get(id)].filter((o): o is string => !!o))];
+}
+
+/** A moved reply's row stayed in the old owner's queue: its delivered event or his take-back settles it on `node` too. */
+export function followMovedRow(qm: string, node: string): void {
+  if (movedRows.size >= 2_000) movedRows.clear();
+  movedRows.set(qm, node);
+}
 
 export interface ThreadReplyInput {
   /** The node whose card he answered on. */
@@ -436,8 +449,9 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
       const d = (event.data ?? {}) as { messageIds?: string[]; taskId?: string; kind?: string };
       if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) {
         for (const id of d.messageIds ?? []) {
-          const owner = queuedRows.get(id);
-          if (owner) void markDelivered(owner, id).catch(() => {});
+          const owners = ownersOfRow(id);
+          movedRows.delete(id);
+          for (const owner of owners) void markDelivered(owner, id).catch(() => {});
         }
         return;
       }
@@ -446,8 +460,10 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
         // it stays in the thread, and is not sent again. Any other way a row left is not his (the sweep places it).
         const exits = (event.data as { exits?: Record<string, { why?: string }> } | undefined)?.exits;
         for (const id of d.messageIds ?? []) {
-          const owner = queuedRows.get(id);
-          if (owner && (event.name === EventNames.SESSION_QUEUED_CANCELLED || discardedByPerson(exits?.[id]?.why))) void markWithdrawn(owner, id).catch(() => {});
+          if (event.name !== EventNames.SESSION_QUEUED_CANCELLED && !discardedByPerson(exits?.[id]?.why)) continue;
+          const owners = ownersOfRow(id);
+          movedRows.delete(id);
+          for (const owner of owners) void markWithdrawn(owner, id).catch(() => {});
         }
         return;
       }

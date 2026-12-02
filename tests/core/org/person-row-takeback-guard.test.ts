@@ -45,26 +45,27 @@ const PRIMITIVES = ['deleteMessage', 'discardOnHost', 'takeBackRow', 'withdrawOn
 const DOORS: Record<string, string> = { discardQueued: 'src/core/sessions/host-queue-rows.ts', editQueued: 'src/core/sessions/queued-change.ts' }
 
 type Why = 'door' | 'discard' | 'went-another-way' | 'walnut-own' | 'keeps-words' | 'primitive'
-const SITES: Record<string, { why: Why; how: string }> = {
+/** `calls`: how many calls of a primitive the function holds (default 1): a second one added to a listed function fails too. */
+const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
   'src/core/org/handover-close.ts cancelHandovers': { why: 'walnut-own', how: 'an unread handover notice of a project that changed again' },
   'src/core/org/handover-close.ts keepOpen': { why: 'walnut-own', how: 'the unread handover notice of a lead kept open' },
-  'src/core/org/thread-audit-outstanding.ts takeBackSent': { why: 'walnut-own', how: 'the thread check\'s own note, told again when it still stands' },
+  'src/core/org/thread-audit-outstanding.ts takeBackSent': { why: 'walnut-own', how: 'the thread check\'s own note, told again when it still stands', calls: 2 },
   'src/core/org/thread-reply-rows.ts withdrawOnHost': { why: 'primitive', how: 'asks the host that runs the session' },
-  'src/core/org/thread-reply-rows.ts takeBackRow': { why: 'primitive', how: 'here, else on the host' },
+  'src/core/org/thread-reply-rows.ts takeBackRow': { why: 'primitive', how: 'here, else on the host', calls: 2 },
   'src/core/org/thread-reply-rows.ts takeBackAllRows': { why: 'primitive', how: 'every row of a reply, before it is sent again' },
   'src/core/org/thread-reply-rows.ts placeUnplaced': { why: 'went-another-way', how: 'a reply whose row left unsent goes again under a new row' },
   'src/core/org/thread-reply.ts settleByRow': { why: 'went-another-way', how: 'a reply that went under one row: only its newer rows are taken back' },
   'src/core/org/thread-reply.ts takeBackSpent': { why: 'primitive', how: 'the newer rows settleByRow names' },
   'src/core/org/thread-reply.ts withdrawHostRows': { why: 'went-another-way', how: 'the sweep asks again for a newer row a host could not be asked about' },
   'src/core/org/thread-reply.ts noteSeenOnRows': { why: 'keeps-words', how: 'a note in front of his words that the task read them whole already' },
-  'src/core/org/thread-reply-follow.ts repliesFollowMove': { why: 'went-another-way', how: 'his reply goes again to the node its thread moved to' },
+  'src/core/org/thread-reply-follow.ts takenBack': { why: 'went-another-way', how: 'his reply goes again to the node its thread moved to, only when its row was taken out before anything read it', calls: 2 },
   'src/core/sessions/auto-recover-env.ts dropMessage': { why: 'walnut-own', how: 'a restart\'s resume line that waited past its cap (a start death\'s line, the user\'s, is never dropped)' },
   'src/core/sessions/context-full-recovery.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
   'src/core/sessions/safeguard-switch.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
   'src/core/sessions/folder-gone.ts startFresh': { why: 'went-another-way', how: 'the rows rode the first line of the new conversation' },
   'src/core/sessions/handed-holds.ts queueLinesOnHost': { why: 'went-another-way', how: 'a hand-over that failed part-way: the leader delivers those lines itself' },
   'src/core/sessions/host-lifecycle.ts discardQueuedRow': { why: 'discard', how: 'a Discard of a row this host keeps' },
-  'src/core/sessions/host-queue-rows.ts discardQueued': { why: 'door', how: 'a Discard of a queued row, here or on its host' },
+  'src/core/sessions/host-queue-rows.ts discardQueued': { why: 'door', how: 'a Discard of a queued row, here or on its host', calls: 2 },
   'src/core/sessions/queued-change.ts editQueued': { why: 'door', how: 'an Edit of a queued row' },
   'src/core/sessions/stale-notice.ts dropStaleNotices': { why: 'keeps-words', how: 'Walnut\'s own notice in front taken off when it no longer holds' },
   'src/core/sessions/subtask-notices.ts deliverNotices': { why: 'walnut-own', how: 'a subtask notice replacing its own unsent one' },
@@ -74,7 +75,7 @@ const SITES: Record<string, { why: Why; how: string }> = {
   'src/core/sessions/session-extras.ts editSessionQueuedMessage': { why: 'door', how: 'PATCH /sessions/:id/queue/:mid (and the companion\'s relay)' },
   'src/core/sessions/subtask-notices.ts quietCompletedParent': { why: 'walnut-own', how: 'notices about subtasks of a completed parent' },
   'src/core/sessions/team-stop.ts stopTeam': { why: 'walnut-own', how: 'Walnut\'s notices about the subtasks of a stopped team' },
-  'src/web/routes/session-chat.ts sendRpc': { why: 'door', how: 'session:delete-queued, session:edit-queued' },
+  'src/web/routes/session-chat.ts sendRpc': { why: 'door', how: 'session:delete-queued, session:edit-queued', calls: 2 },
 }
 
 /** The function, method or route that encloses line `i` of `lines`. */
@@ -143,6 +144,8 @@ describe('a queued line leaves its queue unsent only for a reason that keeps a p
   it('each call site is listed with its reason, and each listed one still exists', () => {
     expect(sites.length).toBeGreaterThan(0)
     expect([...new Set(sites.map((s) => s.key))].sort(), 'a new place takes a queued row back: list it in SITES with why its words are not lost').toEqual(Object.keys(SITES).sort())
+    const counts = Object.fromEntries(Object.keys(SITES).map((k) => [k, sites.filter((s) => s.key === k).length]))
+    expect(counts, 'a listed function gained or lost a call: check the new one keeps his words, then set `calls`').toEqual(Object.fromEntries(Object.entries(SITES).map(([k, v]) => [k, v.calls ?? 1])))
   })
 
   it('every caller\'s Delete or Edit goes through a door that asks the one check', () => {
@@ -207,7 +210,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
     // markWithdrawn runs only on his own take-back: a Stop, or his own Delete of that row.
     const listener = reply.slice(reply.indexOf('bus.subscribe(\'org-thread-replies\''))
-    expect(listener).toMatch(/event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(exits\?\.\[id\]\?\.why\)\)\) void markWithdrawn/)
+    expect(listener).toMatch(/if \(event\.name !== EventNames\.SESSION_QUEUED_CANCELLED && !discardedByPerson\(exits\?\.\[id\]\?\.why\)\) continue;[\s\S]{0,200}void markWithdrawn/)
     expect(reply.match(/markWithdrawn\(/g)).toHaveLength(3) // its definition, the listener, the sweep's taken-back
   })
 
