@@ -330,5 +330,60 @@ export function chatLayerMemoryReport(): void {
       const working = out['cited tasks start working, then stop'] as { goneMB: number };
       expect(working.goneMB, 'MB of layers cited tasks starting and stopping make and drop').toBeLessThan(2);
     });
+
+    // 2026-12-02 19:03 to 19:06 on Evan's Mac, the build with the rule above: loading one more
+    // session's history into Home took the app's layers from 467 to 1205 and the page's graphics
+    // from 877 to 1356 MB at 2560x1378, and the memory notice came at 19:20. A positioned message
+    // box that lies over an earlier composited layer is an "overlap" layer of its own, its backing
+    // drawn again over the history's tiles. Per rule: the layers a long chat keeps (by reason, in
+    // paint order up to the first overlap) and what a streamed code block makes and drops, so the
+    // report names the composited layer the messages overlap and the cheapest rule that keeps a
+    // streamed block from leaving layers behind.
+    test('which rule makes a long chat\'s messages overlap layers, at the Mac app window size', async ({ page, browserName }) => {
+      test.setTimeout(900_000);
+      expect(browserName).toBe('webkit');
+      const msgs: unknown[] = [];
+      for (let i = 0; i < TURNS; i++) {
+        msgs.push({ role: 'user', text: `Question ${i}: look at part ${i}.`, msgId: `u-${i}`, timestamp: at(i * 2) });
+        msgs.push({ role: 'assistant', text: longReply(i), msgId: `a-${i}`, timestamp: at(i * 2 + 1) });
+      }
+      await mockSession(page, msgs, 'running');
+      await page.setViewportSize({ width: 2560, height: 1378 });
+      await page.goto(`/sessions?id=${MOCK_SESSION_ID}`);
+      await page.getByText(`End ${TURNS - 1}.`).waitFor({ timeout: 60_000 });
+      await waitForStream(page);
+      await page.waitForTimeout(2500);
+      const rows = await layerRows(page);
+      const first = rows.findIndex((r) => r.reasons === 'overlap');
+      console.log(`[overlap-order] ${rows.length} layers; up to the first overlap:\n  ${rows.slice(0, Math.max(0, first) + 3).map((r) => `${r.reasons} ${r.node} ${r.w}x${r.h} ${MB(r.mem)} MB`).join('\n  ')}`);
+      const out: Record<string, unknown> = {};
+      const variants: [string, string][] = [
+        ['as shipped', ''],
+        ['action strip static', '.session-msg-actions { position: static !important; }'],
+        ['markdown body static', '.session-msg .markdown-body { position: static !important; }'],
+        ['message contains its paint', '.session-msg { contain: paint; }'],
+        ['message isolated', '.session-msg { isolation: isolate; }'],
+        ['code and tables do not scroll', '.session-msg pre, .session-msg .md-code, .session-msg table, .session-msg .table-wrap { overflow: visible !important; }'],
+        ['no sticky inside messages', '.session-msg * { position: static !important; }'],
+        ['all static, scrollers kept', '.session-msg, .session-msg .markdown-body, .session-msg-actions { position: static !important; }'],
+      ];
+      for (const [i, [name, css]] of variants.entries()) {
+        await page.evaluate(({ css }) => {
+          document.getElementById('overlap-variant')?.remove();
+          const st = document.createElement('style'); st.id = 'overlap-variant'; st.textContent = css; document.head.appendChild(st);
+        }, { css });
+        await page.waitForTimeout(1500);
+        await report(page, `kept, ${name}`, out, 4);
+        await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done' });
+        await page.waitForTimeout(800);
+        await layerChurn(page, `streamed, ${name}`, async () => {
+          for (const delta of ['Variant reply.\n\n', '```ts\n', ...Array.from({ length: 20 }, (_, k) => `const o${i}_${k} = compute("a long argument that is wider than the column ${k}");\n`), '```\n\nDone.']) {
+            await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId: `overlap-variant-${i}` });
+            await page.waitForTimeout(120);
+          }
+        }, out);
+      }
+      expect(Object.keys(out).length).toBe(variants.length * 2);
+    });
   });
 }

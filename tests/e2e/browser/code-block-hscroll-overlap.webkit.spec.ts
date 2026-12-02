@@ -11,7 +11,6 @@
 import { devices, test, expect } from '@playwright/test';
 import { expectNoOverlapWhenNarrowed, expectReservedTrackContract } from './code-block-hscroll-helpers';
 import { chatLayerMemoryReport } from './chat-layer-memory';
-import { heldSurfacesReport } from './held-surfaces';
 
 test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent });
 
@@ -32,6 +31,3 @@ test('every surface that re-declares code-block geometry keeps the reserved-trac
 // What a long chat of code blocks and tables costs in layers (chat-layer-memory.ts): a report the
 // macOS trial prints, since only macOS WebKit composites a chat as the Mac app does.
 chatLayerMemoryReport();
-
-// Whether a plain WKWebView window keeps the graphics of dropped layers (held-surfaces.ts): macOS only.
-heldSurfacesReport();
