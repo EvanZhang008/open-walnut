@@ -2,14 +2,14 @@
  * One branch as a row of its parent card (experiment threads_layers): its group's dot, its title in
  * bold and its latest line in grey under it, as the design the user chose draws it, and its time.
  * A click opens it in place as its own card (ThreadParentCard). A branch waiting on him says so and
- * its Go there jumps to its own card in Needs you (rule 5); one that moved to another lead's list says whose
+ * its Open in Needs you jumps to its own card in Needs you (rule 5); one that moved to another lead's list says whose
  * (rule 9) and has nothing to open here.
  */
 import { cardView } from '@open-walnut/thread-view';
 import type { LayerRow } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { fullTime, timeAgo } from '@/utils/time';
-import { GROUP_DOT } from './thread-badge';
+import { GROUP_DOT, threadBadge } from './thread-badge';
 import { askThreadFocus } from './thread-focus';
 import { DisclosureButton } from '@/components/controls';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -19,6 +19,18 @@ import { useLeftNow } from './useLeaveCard';
 export function latestLine(t: OrgThread): string {
   const text = cardView(t).summary.text ?? '';
   return text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, ' ').replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A row's dot, by its kind in every layout, never by the list it is in (2026-12-02 review: a row
+ * waiting on him turned grey in the flat layout): waiting on him the Needs you red, with a result the
+ * To review grey, in progress its own card's dot (threadBadge, the one rule), moved on grey. Pure.
+ */
+export function branchDot(row: Pick<LayerRow<OrgThread>, 'kind' | 'thread'>, now: number): string {
+  if (row.kind === 'needs') return GROUP_DOT.needs;
+  if (row.kind === 'result') return GROUP_DOT.read;
+  if (row.kind === 'progress') return threadBadge(row.thread, true, now).dot;
+  return GROUP_DOT.done;
 }
 
 export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, onOpen }: {
@@ -33,7 +45,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
   const left = useLeftNow(state, t.id, cardId);
   const moved = row.kind === 'moved';
   const needs = row.kind === 'needs';
-  const dot = moved ? 'var(--fg-muted, #86868B)' : GROUP_DOT[row.group as keyof typeof GROUP_DOT] ?? 'var(--fg-muted, #86868B)';
+  const dot = branchDot(row, now);
   const line = needs || moved ? '' : latestLine(t);
   const words = (
     <span className="org-thread-branch-words">
@@ -44,7 +56,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
       {needs && (
         <span className="org-thread-branch-where">
           <span className="badge badge-error" data-testid="org-thread-branch-needs">In Needs you</span>
-          {node && <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-branch-go" title="It waits on you: show its card in Needs you" onClick={() => askThreadFocus(node, t.id)}>Go there</button>}
+          {node && <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-branch-go" title="It waits on you: show its card in Needs you" onClick={() => askThreadFocus(node, t.id)}>Open in Needs you</button>}
         </span>
       )}
       {moved && <span className="badge org-thread-branch-where" data-testid="org-thread-branch-moved">{`In ${t.movedTo?.title ?? 'another lead'}'s list`}</span>}
