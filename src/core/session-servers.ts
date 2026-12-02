@@ -18,6 +18,14 @@ import { hostDisplayNameFor } from './hosts/host-display-name.js'
 import { needCapability } from '../providers/daemon-capability-need.js'
 
 const LIST_TIMEOUT_MS = 15_000
+/**
+ * How long a poll waits for a fresh read when a recent good answer can stand in: the host's
+ * link can hold a reply for seconds (2026-12-02: reads of a dev host's servers took 4 to 20 s
+ * while its scan took 0.2 s, behind the link's other traffic), and a panel polls every few seconds.
+ */
+export const SERVERS_FRESH_WAIT_MS = 1_200
+/** The oldest good answer a poll may be given while a fresh read runs on. */
+export const SERVERS_STALE_MAX_MS = 60_000
 /** A list read this slow is logged with its host and the slowest command the host ran. */
 const SLOW_LIST_MS = 2_000
 const STOP_TIMEOUT_MS = 20_000
@@ -49,6 +57,8 @@ export interface SessionServersResult {
   error?: string
   /** For `unsupported` and `offline`: the sentence a surface shows instead of the list (never hidden). */
   why?: string
+  /** The last good answer, given because a fresh read is still on its way (it lands for the next poll). */
+  stale?: boolean
 }
 
 export class SessionServerStopError extends Error {
@@ -66,6 +76,8 @@ interface PortsConnection {
 export interface SessionServersDeps {
   connection?: (host: string) => Promise<PortsConnection | null>
   serverPid?: number
+  /** How long a poll waits for a fresh read before it takes the last good answer (tests shorten it). */
+  freshWaitMs?: number
 }
 
 /** The daemon that runs the host's sessions, connected now (owner-stop.ts: the same one a stop goes to). */
@@ -144,7 +156,64 @@ function guardPids(host: string, deps: SessionServersDeps): number[] {
   return host === LOCAL ? [deps.serverPid ?? process.pid] : []
 }
 
+// One read at a time per session, shared by every poll that arrives while it runs, and the last
+// good answer per session. Bumped by a Stop: nothing read before or during it answers after it.
+const reads = new Map<string, { epoch: number; result: Promise<SessionServersResult> }>()
+const good = new Map<string, { res: SessionServersResult; at: number }>()
+let epoch = 0
+
+/** @internal Tests only: forget every read and answer. */
+export function resetSessionServersCache(): void {
+  reads.clear()
+  good.clear()
+  epoch++
+}
+
+function readKey(session: SessionRecord): string {
+  return `${hostOf(session)}\u0000${sessionProcessIds(session).join(',')}`
+}
+
+/** A good answer from `at`, as of now: each server's age moved on with the clock. */
+function aged(res: SessionServersResult, at: number): SessionServersResult {
+  const sec = Math.max(0, Math.round((Date.now() - at) / 1000))
+  return { ...res, stale: true, servers: res.servers.map((s) => (s.ageSec === null ? s : { ...s, ageSec: s.ageSec + sec })) }
+}
+
+/**
+ * The session's servers. A poll that finds a good answer under SERVERS_STALE_MAX_MS old waits at
+ * most SERVERS_FRESH_WAIT_MS for the fresh read, then takes that answer (`stale`); the read goes
+ * on and answers the next poll. Without one it waits for the read (LIST_TIMEOUT_MS at most).
+ */
 export async function listSessionServers(session: SessionRecord, deps: SessionServersDeps = {}): Promise<SessionServersResult> {
+  const key = readKey(session)
+  let read = reads.get(key)
+  if (!read || read.epoch !== epoch) {
+    const made = { epoch, result: readSessionServers(session, deps) }
+    reads.set(key, made)
+    made.result.then((res) => {
+      if (reads.get(key) === made) reads.delete(key)
+      if (made.epoch === epoch && res.state === 'ok') good.set(key, { res, at: Date.now() })
+    }, () => { if (reads.get(key) === made) reads.delete(key) })
+    read = made
+  }
+  const prev = good.get(key)
+  if (!prev || Date.now() - prev.at >= SERVERS_STALE_MAX_MS) return read.result
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), deps.freshWaitMs ?? SERVERS_FRESH_WAIT_MS) })
+  try {
+    const first = await Promise.race([read.result, late])
+    // A read that failed (the host timed out, the link dropped mid-read) is no better than the last
+    // good answer; an offline or too-old daemon is said as it is.
+    if (first !== 'late' && first.state !== 'error') return first
+    const still = good.get(key)
+    if (still && read.epoch === epoch) return aged(still.res, still.at)
+    return first === 'late' ? read.result : first
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readSessionServers(session: SessionRecord, deps: SessionServersDeps): Promise<SessionServersResult> {
   const host = hostOf(session)
   const ids = sessionProcessIds(session)
   const conn = await (deps.connection ?? connectedDaemon)(host).catch(() => null)
@@ -189,6 +258,19 @@ export async function stopSessionServer(
     throw new SessionServerStopError('pid and port are required', 400, 'bad_request')
   }
   const host = hostOf(session)
+  // A read from before the Stop still lists the server it stops: none answers after it.
+  const forget = () => { epoch++; reads.delete(readKey(session)); good.delete(readKey(session)) }
+  forget()
+  try {
+    return await stopOn(session, host, pid, port, deps)
+  } finally {
+    forget()
+  }
+}
+
+async function stopOn(
+  session: SessionRecord, host: string, pid: number, port: number, deps: SessionServersDeps,
+): Promise<{ stopped: true; scope: 'group' | 'process'; signal: string; confirmed: boolean }> {
   const conn = await (deps.connection ?? connectedDaemon)(host).catch(() => null)
   if (!conn) throw new SessionServerStopError('the session\'s host is not connected', 503, 'offline')
   if (!needCapability(conn, 'ports-v1')) throw new SessionServerStopError('the session\'s host runs an older daemon', 503, 'unsupported')

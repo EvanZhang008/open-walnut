@@ -36,6 +36,8 @@ export interface SessionServersResult {
   error?: string;
   /** For `unsupported` (the daemon needs an update) and `offline` (the host is not connected): the sentence to show. Absent from an older server. */
   why?: string;
+  /** The server's last good answer, given while a fresh read is still on its way. Absent from an older server. */
+  stale?: boolean;
 }
 
 /** A list answer this fresh serves every caller (the panel, the menu's count, the Open row). */

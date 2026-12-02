@@ -3,10 +3,11 @@
  * daemon it asks, which ids name the session, what stays out of reach, and how the
  * daemon's answers become HTTP statuses.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { log } from '../../src/logging/index.js'
 import {
   listSessionServers,
+  resetSessionServersCache,
   serverUrl,
   sessionProcessIds,
   stopSessionServer,
@@ -32,6 +33,8 @@ const raw = (over: Record<string, unknown>) => ({
   sid: 'sess-1', port: 5173, addresses: ['127.0.0.1'], loopbackOnly: true, pid: 300, pgid: 300,
   name: 'node', command: 'node vite', ageSec: 5, via: 'env', kind: 'http', stopScope: 'group', ...over,
 })
+
+beforeEach(() => resetSessionServersCache())
 
 describe('listSessionServers', () => {
   it('asks the session host\'s daemon and keeps only this session\'s servers', async () => {
@@ -83,6 +86,67 @@ describe('listSessionServers', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  // 2026-12-02: reads of a dev host's servers took 4 to 20 s while its scan took 0.2 s: the reply
+  // waited behind the link's other traffic, and every panel poll waited with it.
+  it('a poll never waits on a slow read once a good answer exists: it takes that one, and the read answers the next', async () => {
+    let release!: () => void
+    let hold: Promise<void> | null = null
+    const { conn, sent } = fakeConn(async () => { if (hold) await hold; return { servers: [raw({ ageSec: 5 })] } })
+    const deps = { connection: async () => conn, freshWaitMs: 30 }
+    const first = await listSessionServers(session({ host: 'devbox' }), deps)
+    expect(first.stale).toBeUndefined()
+    hold = new Promise<void>((r) => { release = r })
+    const t0 = Date.now()
+    const [a, b] = await Promise.all([listSessionServers(session({ host: 'devbox' }), deps), listSessionServers(session({ host: 'devbox' }), deps)])
+    expect(Date.now() - t0).toBeLessThan(1000)
+    expect(a.stale).toBe(true)
+    expect(a.servers.map((x) => x.port)).toEqual([5173])
+    expect(b.stale).toBe(true)
+    // The two polls share one read.
+    expect(sent).toHaveLength(2)
+    hold = null
+    release()
+    await vi.waitFor(async () => expect((await listSessionServers(session({ host: 'devbox' }), deps)).stale).toBeUndefined())
+  })
+
+  it('without a good answer a poll waits for the read; a read that failed falls back, an offline host is said as it is', async () => {
+    let release!: () => void
+    const hold = new Promise<void>((r) => { release = r })
+    const { conn } = fakeConn(async () => { await hold; return { servers: [raw({})] } })
+    const pending = listSessionServers(session(), { connection: async () => conn, freshWaitMs: 10 })
+    let settled = false
+    void pending.then(() => { settled = true })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(settled).toBe(false)
+    release()
+    expect((await pending).stale).toBeUndefined()
+    const failing = { hasCapability: () => true, send: async () => { throw new Error('timed out') } }
+    const fallback = await listSessionServers(session(), { connection: async () => failing, freshWaitMs: 10 })
+    expect(fallback).toMatchObject({ state: 'ok', stale: true })
+    expect((await listSessionServers(session(), { connection: async () => null, freshWaitMs: 10 })).state).toBe('offline')
+  })
+
+  it('a Stop voids the good answer: the next poll waits for a read made after it', async () => {
+    let release!: () => void
+    let hold: Promise<void> | null = null
+    const { conn } = fakeConn(async (cmd) => {
+      if (cmd === 'ports.stop') return { stopped: true, scope: 'group', signal: 'SIGTERM' }
+      if (hold) await hold
+      return { servers: [] }
+    })
+    const deps = { connection: async () => conn, freshWaitMs: 10 }
+    await listSessionServers(session(), deps)
+    await stopSessionServer(session(), { pid: 300, port: 5173 }, deps)
+    hold = new Promise<void>((r) => { release = r })
+    const next = listSessionServers(session(), deps)
+    let settled = false
+    void next.then(() => { settled = true })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(settled).toBe(false)
+    release()
+    expect((await next).stale).toBeUndefined()
   })
 
   it('says offline, unsupported or error instead of throwing', async () => {

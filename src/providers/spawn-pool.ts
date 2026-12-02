@@ -134,6 +134,17 @@ const guard = (id, child) => {
 const lines = new Map()
 const queued = new Map()
 let turn = null
+// This thread's own lag: a turn that came this late held every child's output and timeout
+// (2026-12-02: a 60 ms ps still timed out at 5 s now and then). Told with what ran last.
+let lastWork = null
+const LAG_TICK_MS = 250
+let tickAt = Date.now()
+setInterval(() => {
+  const now = Date.now()
+  const late = now - tickAt - LAG_TICK_MS
+  tickAt = now
+  if (late >= 1000) postMessage({ op: 'lag', lateMs: late, children: children.size, queued: queued.size, last: lastWork })
+}, LAG_TICK_MS)
 const keyOf = (file) => String(file || '').split('/').pop() || '?'
 const enqueue = (m) => {
   const key = keyOf(m.op === 'execFile' ? m.file : m.command)
@@ -156,7 +167,9 @@ const next = () => {
   if (line.length) lines.set(key, line)
   queued.delete(entry.m.id)
   if (lines.size) turn = setImmediate(next)
+  const t0 = Date.now()
   try { start(entry.m) } catch (err) { postMessage({ op: 'fault', id: entry.m.id, error: errorOf(err) }); return }
+  finally { lastWork = { what: 'start ' + key, ms: Date.now() - t0, at: t0 } }
   // What was written to its stdin before it started reaches it now, in order.
   for (const w of entry.stdin) handle(w)
 }
@@ -312,6 +325,8 @@ export interface SpawnPool {
 export interface SpawnPoolOptions {
   umask: number | null
   onError?: (err: unknown) => void
+  /** The pool's thread came late to its own turn (>= 1 s): its children's output and timeouts waited. */
+  onLag?: (info: { lateMs: number; children: number; queued: number; last: { what: string; ms: number; at: number } | null }) => void
   /** @internal How a lost child's end is checked (default: 'proc' on Linux, 'ps' elsewhere); tests pick one. */
   endCheck?: 'proc' | 'ps'
 }
@@ -430,6 +445,10 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
 
   const onMessage = (event: MessageEvent) => {
     const m = event.data as Record<string, unknown> & { id: number }
+    if (m.op === 'lag') {
+      try { opts.onLag?.(m as never) } catch { /* the reporter's own */ }
+      return
+    }
     const p = pending.get(m.id)
     try {
       if (m.op === 'fault') {
