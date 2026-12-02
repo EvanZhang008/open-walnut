@@ -488,6 +488,13 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       ...(opts?.threadId ? { threadId: opts.threadId } : {}),
     };
     setOptimisticMsgs((prev) => [...prev, optimistic]);
+    // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
+    // a second copy, and the saved one stays (useSavedMessages releases it).
+    const dropFailedSaved = (savedId: string, err: Error): false => {
+      log.warn('send', 'saved message send failed', { sessionId, savedId, error: err.message });
+      setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
+      return false;
+    };
 
     try {
       // Images upload over HTTP first; the RPC carries only refs. Base64 on a WS
@@ -533,13 +540,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       return true;
     } catch (e) {
       const err = e as Error;
-      // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
-      // a second copy, and the saved one stays (useSavedMessages releases it).
-      if (opts?.draftOrigin?.saved) {
-        log.warn('send', 'saved message send failed', { sessionId, savedId: opts.draftOrigin.saved.id, error: err.message });
-        setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
-        return false;
-      }
+      if (opts?.draftOrigin?.saved) return dropFailedSaved(opts.draftOrigin.saved.id, err); // it stays saved
       // The connection was down: the bubble waits for it and goes out by itself (send-auto-retry.ts).
       const waits = autoResend && waitsForConnectionAfter(err.message, { userUuid: opts?.userUuid });
       log.error('send', 'RPC failed', { sessionId, error: err.message, ...(waits ? { waitsForConnection: true } : {}) });

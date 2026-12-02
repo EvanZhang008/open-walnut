@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import { DisclosureChevron } from '@/components/controls/Disclosure';
 import { useDraft } from '@/hooks/useDraft';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
@@ -60,7 +61,7 @@ export function SavedStrip({ sessionId, saved }: Props) {
   const notice = saved.notice && (
     <div className="saved-strip-notice" role="status">
       <span>{saved.notice}</span>
-      <button type="button" className="btn btn-sm btn-ghost" onClick={saved.clearNotice}>OK</button>
+      <NoticeClose onClose={saved.clearNotice} testId="saved-notice-close" />
     </div>
   );
 
