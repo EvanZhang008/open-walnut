@@ -4,6 +4,7 @@
  * the numbers read from it.
  */
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { cssColorToRgba } from './css-color'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 export const OUT = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/closemotion`
@@ -37,7 +38,8 @@ export function threadsOf(ids: { task: string; sid: string }) {
   return { url, answered, closeAll, fresh }
 }
 
-export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; fill: number | null; color: number[] | null; under?: boolean | null }
+/** `paint`: the fill's colour as the browser wrote it; `color`: its sRGB channels, read from it when the frames come back (stopFrames). */
+export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; fill: number | null; paint?: string | null; color: number[] | null; under?: boolean | null }
 export interface Frame {
   at: number
   /** Where each tracked thing is drawn (its top), null when it is not drawn. */
@@ -80,8 +82,7 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
       const ghosts = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]')).map((el) => {
         const fill = el.querySelector('.thread-leaving-fill')
         const r = el.getBoundingClientRect()
-        const m = fill ? getComputedStyle(fill).backgroundColor.match(/rgba?\(([^)]+)\)|color\(srgb ([^)]+)\)/) : null
-        const color = m ? (m[1] ? m[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number) : m[2]!.trim().split(/\s+/).slice(0, 3).map((x) => Number(x) * 255)) : null
+        const paint = fill ? getComputedStyle(fill).backgroundColor : null
         let under: boolean | null = null
         if (g && gr && r.bottom > gr.top + 1 && r.top < gr.bottom - 1) {
           const x = Math.max(r.left, gr.left) + 6
@@ -101,7 +102,7 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
         return {
           id: el.dataset.leavingId ?? el.querySelector('[data-leaving-id]')?.getAttribute('data-leaving-id') ?? null,
           top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(el).opacity),
-          fill: fill ? Number(getComputedStyle(fill).opacity) : null, color, under,
+          fill: fill ? Number(getComputedStyle(fill).opacity) : null, paint, color: null, under,
         }
       })
       const b = box ? document.querySelector(box) : null
@@ -112,11 +113,14 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
   }, { tracks, box: opts.box ?? null, glass: opts.glass ?? null })
 }
 export async function stopFrames(page: Page): Promise<Rec> {
-  return page.evaluate(() => {
+  const rec = await page.evaluate(() => {
     const r = (window as unknown as { __cm: Rec & { stop: boolean } }).__cm
     r.stop = true
     return { t0: r.t0, frames: r.frames }
   })
+  // The page records the fill as the browser wrote it; the one colour reader turns it into sRGB here.
+  for (const f of rec.frames) for (const g of f.ghosts ?? []) g.color = g.paint ? cssColorToRgba(g.paint).slice(0, 3) : null
+  return rec
 }
 
 export const since = (r: Rec, f: Frame) => f.at - r.t0

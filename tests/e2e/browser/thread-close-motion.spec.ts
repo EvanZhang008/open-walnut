@@ -74,12 +74,6 @@ async function startFrames(page: Page, cards: string[]): Promise<void> {
     }
     document.addEventListener('click', start, true)
     document.addEventListener('keydown', start, true)
-    const rgb = (s: string): number[] | null => {
-      const m = s.match(/rgba?\(([^)]+)\)/)
-      if (m) return m[1]!.split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number)
-      const c = s.match(/color\(srgb ([^)]+)\)/)
-      return c ? c[1]!.trim().split(/\s+/).slice(0, 3).map((x) => Number(x) * 255) : null
-    }
     // Each frame is read at its own time (the rAF stamp: the time the frame's animations show), so a
     // frame the page's own render held back reads as the moment it stands for.
     const tick = (ts: number) => {
@@ -94,7 +88,7 @@ async function startFrames(page: Page, cards: string[]): Promise<void> {
         return {
           id: g.dataset.leavingId ?? g.querySelector('[data-leaving-id]')?.getAttribute('data-leaving-id') ?? null,
           top: g.getBoundingClientRect().top, opacity: Number(getComputedStyle(g).opacity),
-          fill: fill ? Number(getComputedStyle(fill).opacity) : null, color: fill ? rgb(getComputedStyle(fill).backgroundColor) : null,
+          fill: fill ? Number(getComputedStyle(fill).opacity) : null, paint: fill ? getComputedStyle(fill).backgroundColor : null, color: null,
         }
       })
       const a = document.activeElement as HTMLElement | null
