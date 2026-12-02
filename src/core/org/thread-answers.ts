@@ -26,6 +26,7 @@ import { splitComposedFraming } from '../../lib/composed-framing.js';
 import { keepsThreads } from './keeps-threads.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
+import { isEngineRow, isEngineErrorText } from '../sessions/engine-error-row.js';
 
 /** A transcript row as the projection gives it (session-projection.ts). */
 export interface AnswerRow {
@@ -36,6 +37,8 @@ export interface AnswerRow {
   sentBy?: string;
   textWithoutContext?: string;
   about?: string[];
+  /** Claude Code's own error reply (session-projection.ts): never the node's words. */
+  cliError?: boolean;
 }
 
 /** How far before its filing time a message's chat row may sit (clock and queue slack). */
@@ -57,9 +60,9 @@ function said(text: string): boolean {
   return hasWordsBeyondControl(stripAboutTag(text));
 }
 
-/** A row of the node's own words: an assistant row that is no tool call and says something. Pure. */
+/** A row of the node's own words: an assistant row that is no tool call, says something and is no engine's error line. Pure. */
 export function isReplyRow(row: AnswerRow): boolean {
-  return row.role === 'assistant' && !row.kind && said(row.text);
+  return row.role === 'assistant' && !row.kind && said(row.text) && !isEngineRow(row);
 }
 
 /** The node's words in `row` as an answer kept on his message (its tasks line read off as `about`). Pure. */
@@ -106,7 +109,7 @@ export function rowMatches(row: AnswerRow, m: Pick<ThreadMessage, 'text' | 'imag
  */
 export function answersFromRows(
   messages: readonly ThreadMessage[],
-  rows: readonly AnswerRow[],
+  read: readonly AnswerRow[],
   opts: {
     wholeUntil: string | null;
     /** The session these rows are the transcript of: every answer read here is its words. */
@@ -114,6 +117,9 @@ export function answersFromRows(
   },
 ): Map<string, ThreadAnswer> {
   const source = verifiedSource(opts.source);
+  // An engine's error line is no row of the chat here: the turn it ended said nothing, so his
+  // message stays unanswered until the node's next words (2026-12-01: an error line was his answer).
+  const rows = read.filter((r) => !isEngineRow(r));
   const out = new Map<string, ThreadAnswer>();
   const used = new Set<number>();
   const sorted = [...messages].sort((a, b) => a.at.localeCompare(b.at));
@@ -211,7 +217,7 @@ export function letterAnswerOf(m: Pick<ThreadMessage, 'at' | 'text'>, turns: rea
     if (d <= LETTER_TURN_SLACK_MS && d < best) { best = d; his = i; }
   }
   if (his < 0) return null;
-  const reply = turns.slice(his + 1).find((t) => t.from === 'agent' && t.text.trim());
+  const reply = turns.slice(his + 1).find((t) => t.from === 'agent' && t.text.trim() && !isEngineErrorText(t.text));
   if (!reply) return null;
   // The turn's own writer, or none: the session the note was sent to wrote nothing here.
   const source = turnSource(reply);

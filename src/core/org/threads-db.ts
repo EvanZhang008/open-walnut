@@ -18,7 +18,7 @@ import path from 'node:path'
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
-import { CLOSED_KEEP_MS, liftLegacyWatch, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
+import { CLOSED_KEEP_MS, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
 /**
@@ -217,7 +217,8 @@ export function loadNode(node: string, opts: { all?: boolean } = {}): NodeSnapsh
     const thread = liftLegacyWatch(JSON.parse(r.body) as OrgThread)
     const texts = byThread.get(r.id) ?? []
     // A reply stored once reads back under every message it answers (thread-answer-refs.ts).
-    thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage))
+    // An answer stored as an engine's error line reads as none (threads-model.ts withoutErrorAnswer).
+    thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage)).map(withoutErrorAnswer)
     rows.set(r.id, { thread, pos: r.pos, body: r.body, msgs: texts })
     threads.push(thread)
   }

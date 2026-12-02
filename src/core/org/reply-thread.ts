@@ -16,6 +16,8 @@
  * then, so the web, the phone and the quick bar read it the same way, old rows included.
  */
 
+import { isEngineRow } from '../sessions/engine-error-row.js';
+
 /** The thread a chat row carries (additive `thread` on history and transcript rows). */
 export interface ReplyThread {
   id: string;
@@ -93,7 +95,7 @@ export function answerThreads<R extends CarryRow, T>(rows: readonly R[], threadO
       carry = threadOf(row) ?? null;
       return;
     }
-    if (row.role === 'assistant' && !row.cliError && (row.text ?? '').trim()) last = i;
+    if (row.role === 'assistant' && !isEngineRow(row) && (row.text ?? '').trim()) last = i;
   });
   settle();
   return out;

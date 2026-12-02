@@ -113,13 +113,15 @@ export const filedUnder = (row: QueuedMessage): string => {
   return m[0]
 }
 
-/** The chat as its CLI writes it: his lines as they reached the model, then the answer. */
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+/** The chat as its CLI writes it: his lines as they reached the model, then the answer (`error`: Claude Code's own error reply, as its transcript marks it). */
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; error?: true }>): Promise<void> {
   const lines = rows.map((r) => {
     seq += 1
     return {
       type: r.type, uuid: `${flow.sid.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
-      message: r.type === 'user' ? { role: 'user', content: [{ type: 'text', text: r.text }] } : { id: `msg-${seq}`, role: 'assistant', content: [{ type: 'text', text: r.text }] },
+      ...(r.error ? { isApiErrorMessage: true } : {}),
+      message: r.type === 'user' ? { role: 'user', content: [{ type: 'text', text: r.text }] }
+        : { id: `msg-${seq}`, role: 'assistant', ...(r.error ? { model: '<synthetic>' } : {}), content: [{ type: 'text', text: r.text }] },
     }
   })
   const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
@@ -155,6 +157,20 @@ async function turnEndsOn(lines: string[], reply: string, answered?: () => Promi
   turnGen += 1
   const at = Date.now()
   bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+  return at
+}
+
+/**
+ * The turn ends on Claude Code's own error reply (a refusal by the model's safeguards, an API
+ * error): the transcript holds the CLI's marked line, and the runner's result is an error with the
+ * CLI's words. Answers when it ended.
+ */
+export async function errorTurnEnds(rows: QueuedMessage[], error: string): Promise<number> {
+  await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant', text: error, error: true }])
+  await cliAnswers(rows)
+  turnGen += 1
+  const at = Date.now()
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: error, isError: true, totalCost: 0.01 * turnGen, costDelta: 0, duration: 900 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
   return at
 }
 

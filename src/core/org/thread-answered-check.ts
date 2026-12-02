@@ -56,6 +56,7 @@ import { snoozedNow } from './thread-view.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
+import { isEngineRow } from '../sessions/engine-error-row.js';
 
 export const ANSWERED_JUDGE_PROMPT = [
   'A user asked his AI assistant the numbered questions below; later the assistant wrote the reply below in their chat.',
@@ -126,11 +127,16 @@ export function replyProse(text: string): string | null {
   return prose.length > REPLY_MAX ? `${prose.slice(0, REPLY_MAX - 1)}…` : prose;
 }
 
-/** The turn's last words: the index of the newest row of the node's words no later than the turn's end, or -1. Pure. */
+/**
+ * The turn's last words: the index of the newest row of the node's words no later than the turn's
+ * end, or -1. A turn that ended on an engine's error line answered nothing: -1, never the words of
+ * an earlier turn. Pure.
+ */
 export function turnReply(rows: readonly AnswerRow[], endedAtMs: number): number {
   for (let i = rows.length - 1; i >= 0; i--) {
     const ts = Date.parse(rows[i].timestamp);
     if (ts > endedAtMs + END_SLACK_MS) continue;
+    if (isEngineRow(rows[i])) return -1;
     if (isReplyRow(rows[i])) return i;
   }
   return -1;

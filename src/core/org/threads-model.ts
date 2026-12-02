@@ -81,6 +81,7 @@ import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, type BranchVia, type ThreadBranchOf } from './thread-layers.js';
+import { isEngineErrorText } from '../sessions/engine-error-row.js';
 
 export { isPlainReaction };
 
@@ -659,7 +660,19 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   }
   if (next.answer && !(typeof next.answer === 'object' && isStr(next.answer.text) && isStr(next.answer.at))) delete next.answer;
   else if (next.answer) next.answer = withSource(next.answer, false);
-  return normalizedAnswerOff(next);
+  return normalizedAnswerOff(withoutErrorAnswer(next));
+}
+
+/**
+ * A stored answer that is an engine's error line reads as no answer (engine-error-row.ts; 2026-12-01,
+ * one was kept as his answer): the message waits for the node's words, which are filed under it as
+ * usual. Read so by both stores (here and threads-db.ts loadNode); a write stores the message
+ * without it. An older release reads such a message as unanswered and looks for its answer again.
+ */
+export function withoutErrorAnswer<M extends { answer?: { text?: unknown } }>(m: M): M {
+  if (!m.answer || !isEngineErrorText(typeof m.answer.text === 'string' ? m.answer.text : '')) return m;
+  const { answer: _error, ...rest } = m;
+  return rest as M;
 }
 
 /** One thread read from disk: what every reader relies on is there, or the thread is left out. */

@@ -16,6 +16,7 @@ import { log } from '../../logging/index.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { stripAboutTag } from '../org/message-about.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
+import { isEngineRow } from '../sessions/engine-error-row.js';
 import { intermediateResult, type ResultOutliving } from '../sessions/outliving-work.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { holdNotice } from '../sessions/held-notices.js';
@@ -25,7 +26,7 @@ import { TOPIC_NEWS_OUTCOME } from './topic-text.js';
 import { sessionTurnLive, TOPIC_TURN_SETTLE_MS } from './topic-turn-live.js';
 
 /** A transcript row as the projection gives it (thread-answers.ts AnswerRow). */
-export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true }
+export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true; cliError?: boolean }
 export type ReadRows = (sessionId: string, since: string) => Promise<ReplyRow[]>;
 
 let rowsOverride: ReadRows | null = null;
@@ -131,7 +132,8 @@ export function replyFromRows(rows: readonly ReplyRow[], since: string, topicId:
     }
     if (r.role !== 'assistant') continue;
     if (r.kind === 'tool') { final = []; continue; }
-    if (r.kind) continue;
+    // An engine's error line is not the member's words: the turn said nothing yet (engine-error-row.ts).
+    if (r.kind || isEngineRow(r)) continue;
     spoke = true;
     const words = stripAboutTag(withoutWalnutControl(r.text)).trim();
     if (words) final.push(words);
