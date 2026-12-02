@@ -35,7 +35,9 @@
  *              a network that changed under it): the remote sshd keeps the
  *              forwarded socket to the daemon for many minutes, so the daemon
  *              still counts a trusted client that will never answer.
- * Apart from the mode, `capUpBytes(n)` closes any connection once it has carried
+ * Apart from the mode, `dropOneWay('up' | 'down')` stalls one direction of every connection (up: toward the target,
+ * down: back to the client) and forwards the other, closing nothing: the one-way loss of a NAT or a VPN, where one side
+ * keeps hearing the other and is never heard. `dropOneWay(null)` lifts it. `capUpBytes(n)` closes any connection once it has carried
  * more than n bytes toward the target (a proxy that kills large transfers, as some
  * corporate SSH proxies do); `capUpBytes(null)` lifts it.
  * `exempt` (an option): a connection whose first bytes it accepts is never touched by the mode,
@@ -57,6 +59,8 @@ export interface SilentLinkProxy {
   port: number
   mode: () => LinkMode
   setMode: (mode: LinkMode, slow?: SlowLink) => void
+  /** Stall one direction of every connection (its bytes are dropped, nothing closes) while the other flows; null: both flow. */
+  dropOneWay: (dir: 'up' | 'down' | null) => void
   /** What the slow link already took is handed to the mode now: carried at once, or dropped by a silent mode. */
   drain: () => void
   /** Connections accepted so far (a reconnect is a new one). */
@@ -87,6 +91,7 @@ const silent = (mode: LinkMode) => mode === 'blackhole' || mode === 'drop-hold' 
 export async function startSilentLinkProxy(targetPort: number | (() => number), targetHost = '127.0.0.1', opts: SilentLinkOptions = {}): Promise<SilentLinkProxy> {
   const portNow = typeof targetPort === 'function' ? targetPort : () => targetPort
   let mode: LinkMode = 'pass'
+  let oneWay: 'up' | 'down' | null = null
   let slow: SlowLink = { delayMs: 300, bytesPerSec: 64 * 1024 }
   let accepted = 0
   let cap: number | null = null
@@ -109,7 +114,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     let tail = Promise.resolve()
     let waiting = 0
     return (chunk: Buffer) => {
-      if (!pair.exempt && (silent(mode) || pair.severed)) return
+      if (!pair.exempt && (silent(mode) || pair.severed || oneWay === dir)) return
       if (mode !== 'slow' || pair.exempt) { tail = tail.then(() => { if (!to.destroyed) to.write(chunk) }); return }
       const { delayMs, bytesPerSec, shared, queueBytes, latencyOnly } = slow
       const takenAt = drains
@@ -226,6 +231,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
   return {
     port: (server.address() as net.AddressInfo).port,
     mode: () => mode,
+    dropOneWay: (dir) => { oneWay = dir },
     setMode: (next, nextSlow) => {
       if (nextSlow) slow = nextSlow
       if (next === 'severed') {
