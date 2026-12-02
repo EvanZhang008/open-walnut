@@ -11,7 +11,7 @@
  *     and retries in an hour. In memory only: the server is long-lived, and a
  *     restart re-asks once.
  *   - Two channels, read off the installed version: `x.y.z-nightly.*` follows
- *     the `nightly` tag (main, published on a schedule), anything else follows
+ *     the `nightly` tag (each green commit on main), anything else follows
  *     `latest` (a tagged release). The update command names the same tag.
  *   - Nothing is downloaded or installed. The status says what is newer and
  *     which command updates THIS install; the user runs it (or `walnut update`).

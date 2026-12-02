@@ -177,20 +177,21 @@ describe('nightlyDue', () => {
     expect(nightlyDue(pack('2026-10-02T06:20:00Z'), at('2026-10-02T10:47:00Z'), 4.5).reason).toContain('4.5h')
   })
 
-  it('on the checks GitHub really ran, every one publishes', () => {
-    // Every scheduled Release run from 2026-10-03 17:54 to 2026-10-05 11:21: with no gap,
-    // each check that finds a new green commit publishes it.
-    const checks = ['2026-10-03T17:54:33Z', '2026-10-03T20:53:40Z', '2026-10-03T23:36:46Z', '2026-10-04T02:52:42Z',
-      '2026-10-04T09:22:48Z', '2026-10-04T14:55:27Z', '2026-10-04T18:35:49Z', '2026-10-04T21:56:58Z',
-      '2026-10-05T00:45:41Z', '2026-10-05T06:19:33Z', '2026-10-05T11:21:11Z']
-    // npm records the version about ten minutes after its check starts (00:45:41 -> 00:55:36).
-    const npmAt = (check: string) => new Date(Date.parse(check) + 10 * 60_000).toISOString()
-    let last = npmAt(checks[0])
-    const published = [checks[0]]
-    for (const c of checks.slice(1)) {
-      if (nightlyDue(pack(last), at(c)).due) { published.push(c); last = npmAt(c) }
-    }
-    expect(published).toEqual(checks)
+  it('with no gap, the pick and the publish each refuse a commit that is already the last nightly', () => {
+    // At gap 0 these two checks are all that keeps every check from republishing the same commit.
+    const raw = fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/release.yml'), 'utf8')
+    expect(raw).toContain(`elif [ "$last" = "$green" ] && [ "\${{ inputs.force }}" != "true" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"`)
+    expect(raw).toContain(`if [ "$last" = "$SHA" ] && [ "\${{ inputs.force }}" != "true" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"`)
+  })
+
+  it('`due` answers yes without asking the registry when there is no gap', () => {
+    // A registry nobody answers on: a read would fail the call.
+    const out = execFileSync(process.execPath, [path.resolve(__dirname, '../../scripts/nightly-version.mjs'), 'due'], {
+      encoding: 'utf8', env: { ...process.env, WALNUT_NIGHTLY_REGISTRY_URL: 'http://127.0.0.1:9/open-walnut' }, timeout: 20_000,
+    })
+    expect(out).toBe('due=true\n')
   })
 
   it('is due when npm has no nightly at all', () => {

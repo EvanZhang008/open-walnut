@@ -144,7 +144,7 @@ For provider options, remote hosts, and troubleshooting, see
 
 ### Updating
 
-Walnut checks npm once a day for a newer release and shows it in the notification panel
+Walnut checks npm every six hours for a newer release and shows it in the notification panel
 (System) and at the bottom of Settings, with the one command that updates your install.
 Restarting applies it: `walnut web` installs a newer published version before it starts,
 the way it was installed (the one-line installer's next version goes beside the current
@@ -156,9 +156,9 @@ new version that cannot start is gone back from on its own, and skipped until a 
 Mac app with its own "Restart to update". A checkout you run from source is never asked to
 update (pull and build it yourself), and `WALNUT_NO_UPDATE_CHECK=1` turns the check off.
 
-Two channels are published: `nightly` is the newest commit on `main` that CI passed, every six
-hours, and `latest` is a tagged release, promoted each day from a nightly that has been out a
-day. `npm install -g open-walnut@nightly` switches an install to the nightly channel; it then
+Two channels are published: `nightly` is each commit on `main` whose whole CI passed, out as
+soon as it passed, and `latest` is a tagged release, promoted about twice a day from the
+nightly published 12 hours before. `npm install -g open-walnut@nightly` switches an install to the nightly channel; it then
 follows nightly until you install `@latest` again.
 
 ### Set Up with Claude Code

@@ -100,8 +100,9 @@ export const NIGHTLY_SHAPE = { build: /^Build the nightly from main$/, needs: /^
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain && process.argv[2] === 'due') {
-  // `due`: prints due=true|false for $GITHUB_OUTPUT, the reason on stderr.
-  const { due, reason } = nightlyDue(await packument(), new Date())
+  // `due`: prints due=true|false for $GITHUB_OUTPUT, the reason on stderr. With no gap there is
+  // nothing to read: a registry that does not answer must not skip a nightly.
+  const { due, reason } = NIGHTLY_GAP_HOURS <= 0 ? { due: true, reason: 'no gap: every green commit is due' } : nightlyDue(await packument(), new Date())
   process.stderr.write(`${reason}\n`)
   process.stdout.write(`due=${due}\n`)
 } else if (isMain && process.argv[2] === 'in-flight') {
