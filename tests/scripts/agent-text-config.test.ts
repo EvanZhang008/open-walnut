@@ -1,8 +1,8 @@
 /**
- * The built-page Playwright configs (agent-text, thread close motion) name their specs in a
- * testMatch so the main config leaves them out (side-config-specs.ts). The projects they take from
- * the main config carry that same list as their testIgnore, so unless each takes its own specs off,
- * none of them runs under it ("No tests found": the first review of the agent-text config ran nothing).
+ * A built-page Playwright config (agent-text, which also runs the thread close motion's specs) names
+ * its specs in a testMatch so the main config leaves them out (side-config-specs.ts). The projects it
+ * takes from the main config carry that same list as their testIgnore, so unless it takes its own specs
+ * off, none of them runs under it ("No tests found": the first review of the agent-text config ran nothing).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,7 +13,6 @@ import { sideConfigSpecs, testMatchNames } from '../e2e/browser/side-config-spec
 const DIR = path.resolve(__dirname, '../e2e/browser')
 const CONFIGS: Record<string, () => Promise<{ default: PlaywrightTestConfig }>> = {
   'agent-text.config.ts': () => import('../e2e/browser/agent-text.config'),
-  'thread-close-motion.config.ts': () => import('../e2e/browser/thread-close-motion.config'),
 }
 
 for (const [name, load] of Object.entries(CONFIGS)) {

@@ -15,7 +15,7 @@
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged only on frames dense enough to show it (denseSample): a sparse sample is taken again
  * on fresh cards, and the test fails as "could not measure" when no try is dense. On the built page
- * he runs: through its own config, thread-close-motion.config.ts.
+ * he runs: through the built-page config, agent-text.config.ts.
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'

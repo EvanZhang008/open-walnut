@@ -99,6 +99,7 @@ const REPORTS: Record<string, string> = {
   'tests/e2e/browser/board-kanban-layout.spec.ts': 'writes the load into a timing annotation',
   'tests/e2e/browser/cpu-reference.ts': 'decides whether a timing is judged, never holds a run',
   'tests/e2e/browser/mail-grouping-live.spec.ts': 'writes the load into a timing annotation',
+  'tests/e2e/browser/thread-close-motion-helpers.ts': 'writes the load into the message of a frame sample that was not dense, never waits on it',
   'tests/e2e/session-snapshot-stress.test.ts': 'skips its own suite on a loaded machine, never holds another run',
   'tests/integration/journal-v2-twins.test.ts': 'decides whether a timing budget is judged',
 }

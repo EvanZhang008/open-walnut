@@ -32,10 +32,15 @@ export default defineConfig({
     .map((project) => ({ ...project, testIgnore: withoutOwn(project.testIgnore) as typeof project.testIgnore })),
   testDir: import.meta.dirname,
   // Their own built-page fixture (PW_BUILT_SPA, the triage record): the main config leaves them out.
+  // The specs that must run on the built page he uses live here too (real-press, the thread close
+  // motion's frame measurements): this is the one built-page config the nightly workflow runs.
+  //   one spec:       bun x playwright test --config tests/e2e/browser/agent-text.config.ts <spec> --project chromium --retries=0
+  //   WebKit (macOS): walnut-dev webkit --mac --config tests/e2e/browser/agent-text.config.ts <spec>
   testMatch: [
     'agent-text-entries.spec.ts', 'agent-text-paths.spec.ts', 'agent-text-source.spec.ts', 'agent-text-mail-group.spec.ts',
     'agent-text-referrer.spec.ts', 'agent-status-source.spec.ts', 'agent-thread-source.spec.ts', 'agent-unknown-source.spec.ts',
     'board-kanban-text-source.spec.ts', 'agent-session-writer-source.spec.ts', 'real-press.spec.ts',
+    'thread-close-motion.spec.ts', 'thread-close-motion-surfaces.spec.ts',
   ],
   fullyParallel: false,
   workers: 1,

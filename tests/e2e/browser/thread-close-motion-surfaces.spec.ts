@@ -13,13 +13,14 @@
  *     its copy is drawn under the header at every frame, never over it.
  * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame,
  * judged only on frames dense enough to show it (denseSample: a sparse sample is taken again on a
- * fresh card; no dense try fails as "could not measure"), on the built page (thread-close-motion.config.ts).
+ * fresh card; no dense try fails as "could not measure"), on the built page (agent-text.config.ts).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { setReport } from './agent-text-entry-helpers'
 import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
@@ -145,8 +146,8 @@ test.beforeAll(async ({ browser, request }) => {
   // Its first turn's own report lands a moment after the turn: then it waits on something outside,
   // so a thread that asks him is what its status names.
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
-  const waits = await request.put(`/api/v1/tasks/${task.id}/report`, { data: { state: 'waiting', waiting_on: `The paint shop ${STAMP}`, waiting_kind: 'outside' } })
-  expect(waits.ok(), await waits.text()).toBe(true)
+  await setReport(request, task.id, { state: 'waiting', waiting_on: `The paint shop ${STAMP}`, waiting_kind: 'outside' },
+    (s) => s.state === 'waiting' && String(s.waitingOn ?? '').includes(STAMP))
   // The control: Acknowledge on the only card above the chat with the motion switch off (it leaves at
   // once), so frames are judged only where the page can show them.
   await frameControl(browser, async (page) => {
