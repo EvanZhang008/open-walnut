@@ -9,8 +9,11 @@
  *    row's card, a node's rail) brings its last message into view by scrolling the box around it
  *    down just enough, never up, so nothing above the card he opened moves under him.
  *
- * Only on open: a message that arrives while he reads older ones never moves him (the Threads list
- * keeps the card he reads where it is, useThreadsHold.ts; the letter reader says "New reply").
+ * On open, and while the opened list still grows for a moment after it (a picture loading): a
+ * message that arrives while he reads older ones never moves him (the Threads list keeps the card
+ * he reads where it is, useThreadsHold.ts; the letter reader says "New reply"). The letter reader's
+ * pane keeps following its end for as long as he stays there (useThreadPane.ts): a reader's pane,
+ * not an opened list, so it keeps its own follower and uses scrollToEnd from here.
  */
 import { useLayoutEffect, type RefObject } from 'react';
 
@@ -23,10 +26,10 @@ export function scrollBoxOf(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-/** A box that scrolls by itself and has more than it shows. */
-const scrollsItself = (el: HTMLElement): boolean => {
+/** A box that scrolls by itself (its own overflow), whether or not it has more than it shows yet. */
+const ownsScroll = (el: HTMLElement): boolean => {
   const y = getComputedStyle(el).overflowY;
-  return (y === 'auto' || y === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+  return y === 'auto' || y === 'scroll';
 };
 
 /** Put a box that scrolls by itself at its end. */
@@ -40,7 +43,7 @@ export function scrollToEnd(el: HTMLElement): void {
  */
 export function openAtNewest(list: HTMLElement | null): boolean {
   if (!list) return false;
-  if (scrollsItself(list)) { const was = list.scrollTop; scrollToEnd(list); return list.scrollTop !== was; }
+  if (ownsScroll(list) && list.scrollHeight > list.clientHeight + 1) { const was = list.scrollTop; scrollToEnd(list); return list.scrollTop !== was; }
   const last = list.lastElementChild as HTMLElement | null;
   const box = scrollBoxOf(list);
   if (!last || !box) return false;
@@ -50,15 +53,65 @@ export function openAtNewest(list: HTMLElement | null): boolean {
   return true;
 }
 
+/** How long a list just opened keeps its newest message in view while its content still grows (pictures, late rows). */
+export const OPEN_SETTLE_MS = 3_000;
+
 /**
- * Open at the newest each time `open` turns true: before the first paint of the opened list, and
- * again a frame later once its text has laid out (a message's rich text grows after its first layout).
+ * Open `list` at its newest, and keep it there while what it shows still grows right after the open
+ * (a picture that loads, a row that arrives), for at most `ms`. It stops the moment he moves the box
+ * himself (a wheel, a touch, a key, a press in it, or a scroll up that was not this helper's), so a
+ * reader who scrolled up is never moved. Returns the stop.
  */
+export function keepAtNewest(list: HTMLElement, ms: number = OPEN_SETTLE_MS): () => void {
+  openAtNewest(list);
+  // The boxes it may move: its own scroll, and the one around it.
+  const boxes = [ownsScroll(list) ? list : null, scrollBoxOf(list)].filter((b): b is HTMLElement => !!b);
+  if (!boxes.length || typeof ResizeObserver === 'undefined') return () => {};
+  const set = new Map(boxes.map((b) => [b, b.scrollTop]));
+  let stopped = false;
+  const again = () => { if (stopped) return; openAtNewest(list); for (const b of boxes) set.set(b, b.scrollTop); };
+  const ro = new ResizeObserver(again);
+  ro.observe(list);
+  for (const c of Array.from(list.children)) ro.observe(c);
+  // A row that arrives late is watched too.
+  const mo = new MutationObserver((changes) => {
+    for (const ch of changes) for (const n of Array.from(ch.addedNodes)) if (n instanceof Element) ro.observe(n);
+    again();
+  });
+  mo.observe(list, { childList: true });
+  const byHim = () => stop();
+  // A scroll that went up from where this helper put it is his (keys, the scrollbar, find in page).
+  const onScroll = (e: Event) => {
+    const b = e.currentTarget as HTMLElement;
+    if (b.scrollTop < (set.get(b) ?? 0) - 1) stop(); else set.set(b, b.scrollTop);
+  };
+  const HIS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+  for (const b of boxes) {
+    for (const type of HIS) b.addEventListener(type, byHim, { passive: true });
+    b.addEventListener('scroll', onScroll, { passive: true });
+  }
+  const frame = requestAnimationFrame(again);
+  const timer = setTimeout(() => stop(), ms);
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    ro.disconnect();
+    mo.disconnect();
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    for (const b of boxes) {
+      for (const type of HIS) b.removeEventListener(type, byHim);
+      b.removeEventListener('scroll', onScroll);
+    }
+  }
+  return stop;
+}
+
+/** Open at the newest each time `open` turns true, before the first paint of the opened list, and keep it there while it settles (keepAtNewest). */
 export function useOpenAtNewest(ref: RefObject<HTMLElement | null>, open: boolean): void {
   useLayoutEffect(() => {
-    if (!open) return;
-    openAtNewest(ref.current);
-    const id = requestAnimationFrame(() => openAtNewest(ref.current));
-    return () => cancelAnimationFrame(id);
+    const list = ref.current;
+    if (!open || !list) return;
+    return keepAtNewest(list);
   }, [open, ref]);
 }

@@ -17,6 +17,8 @@
  *     background change still holds the card under the pointer in its place.
  *  5. A card with 12 messages opens its Conversation with its last message in view: in the Threads
  *     pane (inline) and above the chat (its own scroll area), again after he scrolled up.
+ *  6. A conversation whose newest message holds a picture that loads late still ends at its newest;
+ *     a reader who scrolled up before it arrived is not moved.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
@@ -453,4 +455,56 @@ test('a conversation of 12 messages opens at its newest, in the pane and above t
   await video.caption('Above the chat: its own box starts at the newest message')
   await video.hold(1500)
   await video.stop('thread-conversation-newest')
+})
+
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const TALL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="480"><rect width="240" height="480" fill="#8a8"/></svg>'
+const LATE_MS = 1_500
+
+test('a conversation whose newest message has a picture that loads late still ends at its newest; a reader who scrolled up is not moved', async ({ page, request }) => {
+  const video = await startProofVideo(page)
+  const pic = await answered(request, 'Picture talk')
+  for (let k = 2; k <= 11; k++) {
+    await call(request, 'post', threadsUrl(), { thread: pic, text: `Message ${k} on the picture talk ${STAMP}: ${'the gate post leans a little to the left after the storm, '.repeat(4)}` })
+  }
+  await call(request, 'post', threadsUrl(), { thread: pic, text: `The photo of the gate ${STAMP}`, images: [{ data: PNG_1PX, mediaType: 'image/png' }] })
+  await call(request, 'patch', `${threadsUrl()}/${pic}`, { reply: `The picture talk ${STAMP} is summed up here.`, state: 'answered' })
+  // Every picture arrives late, and is never served from the cache, so each open waits for it.
+  await page.route((url) => /\/api\/(local-image|images\/)/.test(url.pathname), async (route) => {
+    await new Promise((r) => setTimeout(r, LATE_MS))
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'cache-control': 'no-store' }, body: TALL_SVG }).catch(() => {})
+  })
+  const { pane } = await openPane(page, [])
+  const card = cardOf(page, pic)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const list = `${CARD(pic)} [data-testid="org-thread-messages"]`
+  const picture = card.getByTestId('org-thread-messages').locator('img').last()
+  const loaded = () => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0).catch(() => false)
+
+  await card.getByTestId('org-thread-history').scrollIntoViewIfNeeded()
+  await video.caption('He opens a conversation whose newest message holds a picture that loads late')
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages')).toBeVisible()
+  await expect.poll(loaded, { timeout: 10_000 }).toBe(true)
+  await expect.poll(() => lastInView(page, list), { timeout: 1_000 }).toBe(true)
+  await video.caption('The picture came in: the newest message is still in view')
+  await video.hold(1200)
+
+  // Closed and opened again; he scrolls up before the picture arrives: it never moves him.
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages')).toHaveCount(0)
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages')).toBeVisible()
+  const body = pane.locator('.session-threads-body')
+  const box = (await body.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(0)
+  const before = await body.evaluate((el) => el.scrollTop)
+  await expect.poll(loaded, { timeout: 10_000 }).toBe(true)
+  await page.waitForTimeout(300)
+  expect(await body.evaluate((el) => el.scrollTop), 'a reader who scrolled up stays where he is').toBeLessThanOrEqual(before + 1)
+  await video.caption('He scrolled up before it came: he stays where he is')
+  await video.hold(1200)
+  await video.stop('thread-conversation-late-picture')
 })
