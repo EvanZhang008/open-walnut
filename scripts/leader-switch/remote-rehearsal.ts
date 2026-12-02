@@ -1063,6 +1063,46 @@ async function kills(x: Ctx): Promise<void> {
   }
 }
 
+/**
+ * `--cancel` while the old leader's switch stop runs (its final batch held open by the rehearsal's pause): too late,
+ * since the new leader may be committing on its final mark and its job, on the other machine, never sees this
+ * cancel. The switch goes forward; the record says so (cancelTooLate, never "cancelled by hand") and so do both
+ * commands' last lines. Before this (the window rehearsal of 2026-12-02) the source job rolled back "cancelled by
+ * hand" and started the old leader again while the new leader committed.
+ */
+async function lateCancel(x: Ctx): Promise<void> {
+  const { c, w, roles } = x
+  await writeAndBatch(x, 'late-cancel')
+  const L = roles.leader
+  let cancel: { code: number | null; out: string } | null = null
+  let askedAt = ''
+  const r = await runSwitch(x, 'late cancel', {
+    env: { WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS: '8000' },
+    during: async (from) => {
+      // The stop asked (its server's pid recorded), its final batch paused: the cancel lands inside the stop.
+      const st = await waitFor('the old leader\'s switch stop', async () => { const s = await switchState(from.home); return s?.step === 'stop-source' && s.stopServer ? s : null }, 300_000, 50).catch(() => null)
+      if (!st) return
+      await new Promise((res) => setTimeout(res, 1_500))
+      askedAt = (await switchState(from.home))?.step ?? ''
+      cancel = await w.cli(from, ['leader', 'switch', '--cancel'], from.env)
+    },
+  })
+  const st = r.state
+  const byHand = !!st && (st.rollbackWhy === 'cancelled by hand' || st.log.some((l) => /cancelled by hand/.test(l.note ?? '')))
+  const said = (out: string) => /Not cancelled: the cancel asked at \S+ came too late/.test(out)
+  const cx = cancel as { code: number | null; out: string } | null
+  c.add('late cancel: --cancel was asked inside the old leader\'s switch stop', askedAt === 'stop-source' && !!cx, `asked at ${askedAt || 'never'}`)
+  c.add('late cancel: the switch goes forward (both jobs done), the record says the cancel came too late and never "cancelled by hand"',
+    st?.step === 'done' && r.target?.step === 'done' && !!st.cancelTooLate && !byHand && !st.rollbackWhy,
+    `source ${st?.step} (cancelTooLate ${st?.cancelTooLate ?? 'none'}; rollbackWhy ${st?.rollbackWhy ?? 'none'}; last ${st?.log.at(-1)?.note?.slice(0, 200)}); target ${r.target?.step}`)
+  c.add('late cancel: the --cancel command and the switch command both say "Switched" and "Not cancelled: ... too late", exit 0',
+    cx?.code === 0 && r.code === 0 && said(cx.out) && said(r.out) && !/Rolled back/.test(`${cx.out}${r.out}`),
+    `--cancel exit ${cx?.code}: ${cx ? last(cx.out, 2) : 'not run'} | switch exit ${r.code}: ${last(r.out, 2)}`)
+  await oneLeader(x, 'late cancel', roles.leader)
+  if (st?.step === 'done') await checkOneLeader(c, 'late cancel', L, roles.leader, { stoppedAt: st.stoppedAt, startedAt: st.startedAt })
+  await checkCarried(c, w, roles.leader, L, x.carried, 'late cancel')
+}
+
 /** The trial finds a broken copy on the new machine (a database corrupted after the promotion): both sides roll back, the old leader leads with everything. */
 async function trialFails(x: Ctx): Promise<void> {
   const { c, w, roles } = x
@@ -1905,6 +1945,7 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['cut-after-commit', cutAfterCommit],
   ['trial-fails', trialFails],
   ['kills', kills],
+  ['late-cancel', lateCancel],
   ['home-sessions', homeSessions],
   ['org-nodes', (x) => orgNodes(orgKit(x))],
   ['org-nodes-resume', (x) => orgNodes(orgKit(x), { resume: true })],

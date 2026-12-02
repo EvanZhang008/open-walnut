@@ -68,6 +68,8 @@ export async function runLeaderSwitchCommand(options: Record<string, unknown>): 
     if (r.code === 0 && st) {
       const dt = r.target?.downtimeMs
       console.log(`Switched: ${st.to} leads (permit record ${st.commit}). Downtime ${dt !== undefined ? `${(dt / 1000).toFixed(1)} s` : 'unknown on this machine'}.`)
+      // A cancel asked after the old leader's final mark did not roll it back (source-job.ts): said first, in its own line.
+      if (st.cancelTooLate) { const { lateCancelWords } = await import('../core/leader/switch/flow.js'); console.log(`Not cancelled: ${lateCancelWords(st)}.`) }
       console.log(`The old home ${st.sourceHome} is kept as it was and marked handed over; it never leads again.`)
       console.log('Not undone by a switch back: anything already sent outward (mail, pushes, posts).')
       if (r.target?.outcomeUnknown?.length) console.log(`Outcome unknown, check by hand (never sent again): ${r.target.outcomeUnknown.join(', ')}`)

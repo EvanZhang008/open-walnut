@@ -18,9 +18,9 @@ import { lockHolder, readMarker, summarize, switchLockFile } from './records.js'
 import { machineByHome, readHomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
 import { machineIdFile, permitHolderId } from './machine-id.js'
 import { serverCommand } from '../../trial-start/process.js'
-import { homeKey, switchFolder, ticketName, readSwitchFile, writeSwitchFile } from './ticket.js'
+import { homeKey, newSwitchId, switchFolder, ticketName, readSwitchFile, writeSwitchFile } from './ticket.js'
 import {
-  SOURCE_FINAL, SwitchRefused, TARGET_FINAL, heldMessage, readSwitchState, readTargetState, sourceCancelFile, targetCancelName,
+  SOURCE_FINAL, SwitchRefused, TARGET_FINAL, heldMessage, lateCancelWords, readSwitchState, readTargetState, sourceCancelFile, targetCancelName,
   type SwitchState, type TargetState,
 } from './flow.js'
 import { targetJobLog, targetJobArgs } from './peer.js'
@@ -177,6 +177,8 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
   const before = readSwitchState(home)
   const lockFile = switchLockFile(home)
   let sourceExit: Promise<{ code: number | null; signal: string | null }> | null = null
+  /** A new switch's id, given to the job this command starts: only that switch is followed as this command's own. */
+  const ownId = o.cancel || o.resume ? null : newSwitchId()
   /** A target job this command just started counts as running until its lock shows (or 10 s pass). */
   let targetGraceUntil = 0
   const startTarget = (t: { dir: string; id: string }) => {
@@ -203,7 +205,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
     }
   } else {
     if (before && !SOURCE_FINAL.has(before.step)) throw new SwitchRefused(`switch ${before.id} to ${before.to} is under way (step ${before.step}): finish it with --resume, or --cancel it`)
-    sourceExit = spawnJob(['leader', 'switch', '--job', 'source', ...(o.to ? ['--to', o.to] : []), ...(o.back ? ['--back'] : []), '--home', home], env, log).exit
+    sourceExit = spawnJob(['leader', 'switch', '--job', 'source', ...(o.to ? ['--to', o.to] : []), ...(o.back ? ['--back'] : []), '--switch', ownId!, '--home', home], env, log).exit
   }
 
   // Follow: print the jobs' lines, until each job this machine sees has ended.
@@ -217,7 +219,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
     from = r.to
     for (const line of r.text.split('\n').filter(Boolean)) { out(line); if (/^leader: |refused: /.test(line)) lastRefusal = line }
     const src = readSwitchState(home)
-    const mine = src && (src.id !== before?.id || o.resume || o.cancel) ? src : null
+    const mine = src && (ownId === null || src.id === ownId) ? src : null
     const t = localTarget(mine, machinesHere(settings, home, env))
     const tgt = t ? readTargetState(t.dir, t.id) : null
     if (t) {
@@ -227,7 +229,8 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
       for (const line of tr.text.split('\n').filter(Boolean)) out(`[${t.id.slice(-6)} on ${mine!.to}] ${line}`)
     }
     const exited = ended.exit
-    const srcRunning = !!lockHolder(lockFile) || (sourceExit !== null && exited === null)
+    // A new switch's job is this command's child; the lock may be another job's (whose switch is not this command's).
+    const srcRunning = (ownId === null && !!lockHolder(lockFile)) || (sourceExit !== null && exited === null)
     const { targetJobRunning } = await import('./target-job.js')
     const tgtLocked = t ? !!targetJobRunning(t.dir, t.id) : false
     if (tgtLocked) targetGraceUntil = 0
@@ -247,7 +250,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
     if (srcEnded && mine && SOURCE_FINAL.has(mine.step) && (!t || !tgtRunning)) {
       if (mine.step === 'done') {
         if (t && tgt && tgt.step !== 'done') return { code: 4, source: mine, target: tgt, message: `${mine.to} committed, but its job stopped at ${tgt.step}: rerun \`walnut leader switch --resume\`` }
-        return { code: 0, source: mine, target: tgt, message: `${mine.to} leads` }
+        return { code: 0, source: mine, target: tgt, message: `${mine.to} leads${mine.cancelTooLate ? `; ${lateCancelWords(mine)}` : ''}` }
       }
       return { code: 3, source: mine, target: tgt, message: `rolled back: ${mine.rollbackWhy ?? 'unknown reason'}` }
     }
@@ -262,7 +265,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
 export function sourceStatusOf(st: SwitchState): Record<string, unknown> {
   return {
     id: st.id, from: st.from, to: st.to, step: st.step, handover: st.handover ?? null, commit: st.commit ?? null, startedBy: st.startedBy ?? null,
-    rollbackWhy: st.rollbackWhy ?? null, ...(st.oldMachineReach ? { oldMachine: st.oldMachineReach } : {}), last: st.log.at(-1) ?? null,
+    rollbackWhy: st.rollbackWhy ?? null, ...(st.cancelTooLate ? { cancelTooLate: st.cancelTooLate } : {}), ...(st.oldMachineReach ? { oldMachine: st.oldMachineReach } : {}), last: st.log.at(-1) ?? null,
   }
 }
 

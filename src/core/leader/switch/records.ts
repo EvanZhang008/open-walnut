@@ -160,15 +160,36 @@ export function switchLockFile(home: string): string {
   return path.join(switchDir(home), 'switch.lock')
 }
 
-export function takeSwitchLock(home: string): () => void {
-  return takeJobLock(switchLockFile(home), 'another `walnut leader switch` runs on this home')
+/**
+ * What a source job's lock says of its switch besides its pid: the switch's id and target from the start (a new
+ * switch writes no record until its preflight passed), who started it once its begin answered. A command refused by
+ * the lock names that switch from it.
+ */
+export interface SwitchLockInfo { switchId?: string; to?: string; startedBy?: { machine: string; via: string } }
+
+export function takeSwitchLock(home: string, info: SwitchLockInfo = {}): () => void {
+  return takeJobLock(switchLockFile(home), 'another `walnut leader switch` runs on this home', info)
 }
 
 /** The pid a job lock names while that process lives, else null. */
 export function lockHolder(file: string): number | null {
-  let pid = 0
-  try { pid = Number(JSON.parse(fs.readFileSync(file, 'utf8')).pid) } catch { return null }
-  return pid > 1 && pidAlive(pid) ? pid : null
+  return readJobLock(file)?.pid ?? null
+}
+
+/** A job lock's content while the process it names lives, else null. */
+export function readJobLock(file: string): (SwitchLockInfo & { pid: number; at?: string }) | null {
+  let j: (SwitchLockInfo & { pid: number; at?: string }) | null = null
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null }
+  const pid = Number(j?.pid)
+  return j && pid > 1 && pidAlive(pid) ? { ...j, pid } : null
+}
+
+/** Adds to the lock this process holds what it learned of its switch (SwitchLockInfo); a lock of another process is left. */
+export function updateSwitchLock(home: string, info: SwitchLockInfo): void {
+  const file = switchLockFile(home)
+  const j = readJobLock(file)
+  if (j?.pid !== process.pid) return
+  writeDurableJson(file, { ...j, ...info })
 }
 
 function pidAlive(pid: number): boolean {
@@ -176,12 +197,12 @@ function pidAlive(pid: number): boolean {
 }
 
 /** The lock of one job (`file`): see takeSwitchLock. `what` names it in the refusal. */
-export function takeJobLock(file: string, what: string): () => void {
+export function takeJobLock(file: string, what: string, info: object = {}): () => void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   for (let i = 0; i < 3; i++) {
     try {
       const fd = fs.openSync(file, 'wx', 0o600)
-      try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() })) } finally { fs.closeSync(fd) }
+      try { fs.writeSync(fd, JSON.stringify({ ...info, pid: process.pid, at: new Date().toISOString() })) } finally { fs.closeSync(fd) }
       return () => { try { if (JSON.parse(fs.readFileSync(file, 'utf8')).pid === process.pid) fs.unlinkSync(file) } catch { /* gone */ } }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err

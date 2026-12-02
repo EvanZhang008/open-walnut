@@ -11,14 +11,14 @@ import Database from '../../../lib/sqlite.js'
 import { SPLIT_PROMPT_ROWS_SQL } from '../../session-prompts.js'
 import { majorityOf, type PermitRecord } from '../permit/types.js'
 import { witnessHoldMs } from '../permit/rules.js'
-import { readFinalStopResult, readHistory, readMarker, removeMarker, summarize, takeSwitchLock, writeDurableJson, writeMarker } from './records.js'
+import { readFinalStopResult, readHistory, readJobLock, readMarker, removeMarker, summarize, switchLockFile, takeSwitchLock, updateSwitchLock, writeDurableJson, writeMarker, type SwitchLockInfo } from './records.js'
 import { olderVersion } from './self-check.js'
 import { LocalSide, type SwitchSide } from './side.js'
 import { isRemoteWitness, machineByHome, machineById, readHomeSwitchConfig, type LeaderSwitchSettings } from './settings.js'
 import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witness-reader.js'
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
-  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, killPoint, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
+  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
   type SourceStep, type StartedBy, type SwitchState, type TargetState, type WitnessesBehindWait,
 } from './flow.js'
 import { notesAccessOf, readSwitchNotes, writeSwitchNote, type NotesAccess } from './switch-notes.js'
@@ -104,10 +104,15 @@ export async function runSourceJob(o: SourceJobOptions): Promise<SwitchState> {
   const cfg = readHomeSwitchConfig(home)
   if (!cfg.flag) throw new SwitchRefused('the experiment switchable_leader is off in this Walnut (Settings > Experimental)')
   if (!cfg.settings) throw new SwitchRefused(cfg.problem ?? 'config.yaml has no leader_switch section')
+  // The switch's id before the lock, so the lock names it (a command refused by it names the switch that runs).
+  if (o.switchId !== undefined && !isSwitchId(o.switchId)) throw new SwitchRefused(`not a switch id: ${o.switchId}`)
+  const before = o.resume ? readSwitchState(home) : null
+  const switchId = o.resume ? before?.id : (o.switchId ?? newSwitchId())
+  const info: SwitchLockInfo = { ...(switchId ? { switchId } : {}), ...(o.resume ? (before ? { to: before.to } : {}) : (o.to ? { to: o.to } : {})), ...((before?.startedBy ?? o.startedBy) ? { startedBy: before?.startedBy ?? o.startedBy } : {}) }
   let release: () => void
-  try { release = takeSwitchLock(home) } catch (err) { throw new SwitchRefused((err as Error).message) }
+  try { release = takeSwitchLock(home, info) } catch (err) { throw new SwitchRefused(lockRefusal(home, (err as Error).message)) }
   try {
-    return await runLocked(o, env, out, home, cfg.settings)
+    return await runLocked({ ...o, ...(!o.resume && switchId ? { switchId } : {}) }, env, out, home, cfg.settings)
   } finally {
     // A forwarded begin kept for this job's own begin (leader-relay-door.ts) goes once the switch ended or never began.
     // Never in the way of the release: a file left here goes at the next boot.
@@ -117,6 +122,29 @@ export async function runSourceJob(o: SourceJobOptions): Promise<SwitchState> {
     } catch (err) { out(`kept forwarded begin not removed: ${(err as Error).message}`) }
     release()
   }
+}
+
+/** Who began a switch, in words (final-stop.ts beganLine says the same of each way). */
+function startedByWords(by: { machine: string; via: string } | undefined): string {
+  if (!by) return 'someone not known yet (its checks run)'
+  return by.via === 'cli' ? `the switch command on ${by.machine}` : by.via === 'forwarded' ? `${by.machine}, forwarded by its replica` : `${by.machine} (${by.via})`
+}
+
+/**
+ * The refusal of a job whose home's lock another switch job holds: which switch runs (its id and target from the
+ * lock, else its record), who started it, and how to follow it. This job started nothing.
+ */
+export function lockRefusal(home: string, why: string): string {
+  const lock = readJobLock(switchLockFile(home))
+  if (!lock) return why
+  const head = `another \`walnut leader switch\` runs on this home (pid ${lock.pid})`
+  const st = readSwitchState(home)
+  const id = lock.switchId ?? (st && !SOURCE_FINAL.has(st.step) ? st.id : undefined)
+  if (!id) return `${head}; this one started no switch: \`walnut leader switch --status\` shows the one that runs`
+  const ofIt = st?.id === id ? st : null
+  const to = lock.to ?? ofIt?.to
+  const by = lock.startedBy ?? ofIt?.startedBy
+  return `${head}: switch ${id}${to ? ` to ${to}` : ''}, started by ${startedByWords(by)}${ofIt ? ` (step ${ofIt.step})` : ''}; this one started no switch: follow that one with \`walnut leader switch --status\``
 }
 
 function newState(home: string, settings: LeaderSwitchSettings, o: SourceJobOptions, env: NodeJS.ProcessEnv): SwitchState {
@@ -132,7 +160,6 @@ function newState(home: string, settings: LeaderSwitchSettings, o: SourceJobOpti
     to = last.from
   }
   if (!to) throw new SwitchRefused('name the machine: --to <machine id>, or --back')
-  if (o.switchId !== undefined && !isSwitchId(o.switchId)) throw new SwitchRefused(`not a switch id: ${o.switchId}`)
   const target = machineById(settings, to)
   if (!target) throw new SwitchRefused(`machine ${to} is not in leader_switch.machines (${settings.machines.map((m) => m.id).join(', ')})`)
   if (target.id === source.id) throw new SwitchRefused(`${to} leads already`)
@@ -160,6 +187,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
     try { fs.unlinkSync(sourceCancelFile(home)) } catch { /* none */ }
   }
   const s = st!
+  updateSwitchLock(home, { switchId: s.id, to: s.to, ...(s.startedBy ? { startedBy: s.startedBy } : {}) })
   const self = machineById(settings, s.from)
   const target = machineById(settings, s.to)
   if (!self || !target) throw new SwitchRefused(`machine ${!self ? s.from : s.to} is not in leader_switch.machines`)
@@ -204,6 +232,21 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
   }
   const cancelAsked = () => { try { return (JSON.parse(fs.readFileSync(sourceCancelFile(home), 'utf8')) as { switchId?: string }).switchId === s.id } catch { return false } }
   /**
+   * The old leader's switch stop ended with its final mark: from here a cancel no longer rolls back on its own word.
+   * The new leader may be promoting on that mark (on another machine its job never sees this cancel, and the old
+   * leader's server, whose copy link reached it, is stopped), so what decides is the witnesses' record, as in
+   * wait-target: forward once its commit stands, a rollback only when it gave up, or its window and the take-back time
+   * ended with no commit.
+   */
+  const pastFinalMark = () => !!readFinalStopResult(s.sourceHome, s.id)?.ok && !side.runningServer()
+  /** A cancel that came after the final mark: said once, kept in the record (lateCancelWords), never a rollback by itself. */
+  const tooLate = () => {
+    if (s.cancelTooLate || !cancelAsked()) return
+    s.cancelTooLate = new Date().toISOString()
+    writeDurableJson(switchStateFile(home), s)
+    out(`cancel: too late, ${s.from}'s final mark is out: ${s.to} may be committing on it, so its commit (or its giving up) decides; following the switch to its end`)
+  }
+  /**
    * The old home runs again as the handed-over standby, as its launcher would start it, when the old
    * machine keeps a witness of the list (the standby keeps that witness's door up) or when its server
    * ran the machine's session daemon in its own process (the standby holds that runtime again: its
@@ -232,14 +275,27 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
     writeDurableJson(switchStateFile(home), s)
     return door
   }
+  /** This server leads on a record of its own (no handover of it stands): its status says it may act, a majority names it. */
+  const stillLeadsOwn = async (): Promise<boolean> => {
+    const st = await side.api('GET', '/api/leader/status').catch(() => null)
+    if (!(st?.json as { permit?: { mayAct?: boolean } } | null)?.permit?.mayAct) return false
+    const standing = await readStanding()
+    return !!standing && standing.holder === s.from && standing.kind !== 'handover' && standing.kind !== 'release'
+  }
   if (!o.resume) save('preflight')
 
   for (;;) {
     try {
-      if (cancelAsked() && PRE_COMMIT.has(s.step) && s.step !== 'preflight') { s.rollbackWhy ??= 'cancelled by hand'; save('cancel', 'cancelled by hand'); continue }
+      // A cancel by hand rolls back only before the old leader's switch stop: once its server is in that stop (its
+      // lock gone), the stop's end decides (its final mark: too late; its giving up: a rollback by its reason).
+      if (cancelAsked() && PRE_COMMIT.has(s.step) && s.step !== 'preflight') {
+        if (pastFinalMark()) tooLate()
+        else if (!(s.step === 'stop-source' && await stopping())) { s.rollbackWhy ??= 'cancelled by hand'; save('cancel', 'cancelled by hand'); continue }
+      }
       switch (s.step) {
         case 'preflight': {
           await preflight(s, settings, side, read, out)
+          if (s.startedBy) updateSwitchLock(home, { startedBy: s.startedBy })
           save('handover', `checks passed; handing over to ${s.to}${s.homeSessions ? `; ${s.homeSessions}` : ''}${s.oldMachineReach ? `; ${s.oldMachineReach}` : ''}`)
           break
         }
@@ -328,7 +384,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
             if (n?.step === 'gave-up') fail(`${s.to} gave up: ${n.why ?? 'no reason given'}`)
             const line = n ? `waiting for ${s.to} (its last note: ${n.step}, ${Math.round((Date.now() - Date.parse(n.at)) / 1000)} s ago)` : `waiting for ${s.to}`
             if (n?.step !== told) { out(line); told = n?.step ?? '' }
-            if (cancelAsked()) fail('cancelled by hand')
+            tooLate()
             if (Date.now() > until) fail(`${s.to} did not commit before its deadline (${s.commitDeadline}) and the take-back time`)
             await sleep(500)
           }
@@ -346,11 +402,12 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           // Records first (the marker), mode second: this machine's service follows the new leader as
           // its replica (the mode's home: the Walnut it follows, the new leader's data dir). The pointer
           // lets the service's start hook find this record when a kill fell between the two.
+          tooLate()
           writeSwitchPointer({ switchId: s.id, side: 'source', stateFile: switchStateFile(home) }, env)
           const walnutId = await instanceIdAt(s.sourceHome).catch(() => null) ?? ''
           const r = await applyServiceRole({ want: { role: 'replica', home: s.targetHome, walnutId }, switchId: s.id, current: s.serviceRole, set: o.setServiceRole, record: (x) => { s.serviceRole = x; writeDurableJson(switchStateFile(home), s) } })
           try { fs.unlinkSync(sourceCancelFile(home)) } catch { /* none */ }
-          save('done', `${s.to} leads; this home is handed over${r.set ? '; service role: replica' : `; service role not set (${r.why})`}`)
+          save('done', `${s.to} leads; this home is handed over${r.set ? '; service role: replica' : `; service role not set (${r.why})`}${s.cancelTooLate ? `; ${lateCancelWords(s)}` : ''}`)
           await note('handed-off')
           return s
         }
@@ -360,12 +417,15 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           const standingNow = await readStanding()
           if (committedRecord(standingNow, s)) { out('cancel: the commit stood first; finishing the switch instead'); save('hand-off', 'committed before the cancel'); break }
           // The old leader ended with its final mark: the new leader may be promoting on it now. Rolling back
-          // here would start the old home beside it, so unless a person cancels, the new leader gave up, or
-          // the window and the take-back time passed, wait for its commit instead.
+          // here would start the old home beside it, so unless the new leader gave up, or the window and the
+          // take-back time passed, wait for its commit instead. A cancel by hand does not count here (tooLate):
+          // the new leader decides by the witnesses, and on another machine it never sees this cancel. A read with no
+          // majority waits as well (wait-target reads again; past the window it comes back here and stays stopped).
           const fin = readFinalStopResult(s.sourceHome, s.id)
           const until = Date.parse(s.commitDeadline ?? '') + takeBackMs(settings)
-          if (fin?.ok && !side.runningServer() && handoverStanding(standingNow, s) && !cancelAsked() && (await theirs())?.step !== 'gave-up' && Date.now() < until) {
-            out('cancel: the old leader ended with its final mark and the handover stands; waiting for the new leader instead')
+          if (fin?.ok && !side.runningServer() && (standingNow === undefined || handoverStanding(standingNow, s)) && (await theirs())?.step !== 'gave-up' && Date.now() < until) {
+            out(`cancel: the old leader ended with its final mark and ${standingNow === undefined ? 'no record stands at a majority now' : 'the handover stands'}; waiting for the new leader instead`)
+            tooLate()
             s.rollbackWhy = undefined
             const door = await afterFinalMark()
             save('wait-target', `the final mark is out: the new leader decides (the old leader stopped after its final batch ${fin.batch})${door}`)
@@ -377,6 +437,9 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
             const r = await side.api('POST', '/api/leader/cancel').catch((err) => ({ status: 0, json: { why: (err as Error).message } }))
             const j = r.json as { ok?: boolean; why?: string } | null
             if (!j?.ok && j?.why === 'committed before the cancel') { save('hand-off', 'committed before the cancel'); break }
+            // No handover to take back (the job ended before its handover POST) and this server still leads on its
+            // own record: the cancel is done, whatever the take-back answered.
+            if (!j?.ok && s.handover === undefined && await stillLeadsOwn()) { save('restore', `no handover to take back: ${s.from} leads on its own record`); break }
             if (!j?.ok) throw new SwitchRefused(`the old leader could not cancel the handover (${j?.why ?? `status ${r.status}`}): rerun with --cancel (no witness majority, no leader)`)
             save('restore', 'the old leader cancelled the handover and leads again')
             break

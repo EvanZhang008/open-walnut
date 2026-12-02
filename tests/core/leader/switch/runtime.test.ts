@@ -275,6 +275,19 @@ describe('boot decisions', () => {
     expect(a.status().state).toBe('leading')
   })
 
+  it('a cancel with no handover to take back (the source job died before its handover POST) while it leads: done, it leads on, no record written', async () => {
+    const a = await start('machine-a')
+    const before = (await readStanding(openPermitClient('reader', settings.witnesses, settings.params))).standing
+    const c = await a.cancel()
+    expect(c.ok).toBe(true)
+    expect(a.mayAct()).toBe(true)
+    expect(a.status().state).toBe('leading')
+    const after = (await readStanding(openPermitClient('reader', settings.witnesses, settings.params))).standing
+    expect(after?.kind).not.toBe('cancel')
+    expect(after?.holder).toBe('machine-a')
+    expect(after?.number).toBeGreaterThanOrEqual(before?.number ?? 0)
+  })
+
   it('red for the old design: a handover written by another process of the holder (the switch command) is refused', async () => {
     await start('machine-a')
     const cli = openPermitClient('machine-a', settings.witnesses, settings.params)

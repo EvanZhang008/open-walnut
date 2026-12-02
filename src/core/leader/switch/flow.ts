@@ -104,6 +104,12 @@ export interface SwitchState {
    */
   stopServer?: { pid: number; start: string | null }
   rollbackWhy?: string
+  /**
+   * When a cancel by hand came after the old leader's final mark: too late to roll back on its own word (the new
+   * leader may be promoting on that mark, and on another machine its job never sees this cancel), so the switch went
+   * on to the end the witnesses' record decides (source-job.ts). Kept so the record and the command say so.
+   */
+  cancelTooLate?: string
   sourceHomeOnHosts?: { home: string; formerHomes: string[] }
   serviceRole?: RoleStep
   /** What the switch does with the sessions in the data home, as the old leader said at the preflight (home-sessions.ts planLine). */
@@ -371,6 +377,11 @@ export function sourceCancelFile(home: string): string {
   return path.join(switchDir(home), 'cancel-request.json')
 }
 export const targetCancelName = (id: string) => `${id}.cancel.json`
+
+/** What the record and the command say of a cancel that came after the final mark (SwitchState.cancelTooLate); '' when none did. */
+export function lateCancelWords(st: Pick<SwitchState, 'from' | 'to' | 'cancelTooLate'>): string {
+  return st.cancelTooLate ? `the cancel asked at ${st.cancelTooLate} came too late: ${st.from}'s final mark was out, so ${st.to}'s commit or its giving up decided, not the cancel` : ''
+}
 
 /**
  * Both jobs' states of the switch from `home`, as one, when the target's standby folder is on this

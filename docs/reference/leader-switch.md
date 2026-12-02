@@ -118,8 +118,18 @@ daemon: [The copy link to another machine](#the-copy-link-to-another-machine)).
   the same way.
 
 Each job writes its step before it runs it and takes `--resume`. `--cancel` asks each open job on
-this machine to roll back (a committed switch goes forward instead), then resumes it. One source
-job runs per home (`local/leader-switch/switch.lock`) and one target job per switch.
+this machine to roll back (a committed switch goes forward instead), then resumes it. A cancel rolls the
+source job back only before the old leader's switch stop. Once that stop is under way, its end decides: a stop
+it gave up rolls back by its reason; a stop that ended with its final mark makes the cancel too late, because
+the new leader may be committing on that mark, and on another machine its job never sees this cancel (the old
+leader's copy link, the only way there, ended with the stop). The source job then says so and follows the
+switch to the end the witnesses' record decides, as wait-target does: forward once the commit stands, a
+rollback only when the new leader gave up or its window and the take-back time ended with no commit. The
+record keeps `cancelTooLate`; the command prints "Not cancelled: the cancel asked at T came too late ..." under
+"Switched". A cancel of a job that ended before its handover POST (no handover recorded, the old leader still
+leads on its own record) finishes as a rollback with nothing to take back. One source job runs per home
+(`local/leader-switch/switch.lock`, which names its switch id, target and, once its begin answered, who started
+it) and one target job per switch.
 
 Source job:
 
@@ -1695,7 +1705,8 @@ nobody allowed did before. Either way every tool answers as it did (`link(host)`
 | the command killed anywhere | the next `--resume` finishes or rolls back | the step it resumes at, then the outcome |
 | the cancel cannot reach a majority, or no majority answers whether the new leader committed | both sides stay stopped; the new leader's job keeps its new home in place (never moved aside once its commit's server ran) | "rerun with --cancel (no witness majority, no leader)", exit 1; on the new leader "stopped with its new home in place ... `--resume` decides again"; the old leader's rerun once a majority answers leads again there (`commit-unseen.test.ts`) |
 | the witnesses answer but disagree (the new leader's commit stood, then its renews reached only some) | the new leader's job goes forward on its server's own record of the commit; the old leader's `--cancel` stays stopped and never leads over it | on the old leader "the witnesses answer (3 of 3) but no record stands at a majority ...", exit 1 |
-| a second switch command on the same home | refused | "another `walnut leader switch` runs on this home" |
+| a second switch command on the same home | refused; it never follows the other switch as its own | "another `walnut leader switch` runs on this home (pid N): switch S to X, started by ...; this one started no switch: follow that one with `walnut leader switch --status`", exit 1 |
+| `--cancel` after the old leader's final mark | not a rollback: the switch goes on to the end the witnesses decide | "Switched: X leads ..." then "Not cancelled: the cancel asked at T came too late ...", exit 0; or `Rolled back: <the real reason>`, exit 3 |
 | the new leader does not start after the commit | it cannot roll back; the old home stays handed over | "committed, but the new leader did not start ... rerun with --resume", exit 1 |
 | someone starts the old home by hand | it runs as a standby, experiment on or off, witnesses reachable or not: leads nothing, opens nothing in the home | `/api/leader/status` says who leads; every other request 409 `handed_over` |
 | someone starts the half-promoted new home by hand | it refuses to boot | "the standby copy that switch X is making into the new leader's home" |
