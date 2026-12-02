@@ -168,7 +168,7 @@ export type FullDoor = 'thread_update' | 'thread_create' | 'card_line' | 'status
  * the switch off, not put in sight, whole, no answer, told already for these words, or quiet after
  * TELL_MAX). Logs one row per read: ids, verdict, ms, the door. Never throws.
  */
-export async function readAnswered(input: { taskId: string; before: OrgThread | undefined; after: OrgThread; door: FullDoor; now?: number }): Promise<{ note: string | null; verdict: WholeJudgement['verdict'] | 'off' | 'skipped' }> {
+export async function readAnswered(input: { taskId: string; before: OrgThread | undefined; after: OrgThread; door: FullDoor; now?: number }): Promise<{ note: string | null; verdict: WholeJudgement['verdict'] | 'off' | 'skipped'; sig?: string }> {
   const { taskId, after, door } = input;
   try {
     if (!(await cardFullOn())) return { note: null, verdict: 'off' };
@@ -184,14 +184,27 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
     const j = await judgeCardWhole(answeredFace(after), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms });
     if (j.verdict !== 'missing' || told.sigs.includes(j.sig)) return { note: null, verdict: j.verdict };
-    tellings.delete(key);
-    if (tellings.size >= TOLD_MAX) tellings.delete(tellings.keys().next().value!);
-    tellings.set(key, { count: told.count + 1, sigs: [...told.sigs, j.sig].slice(-TELL_MAX), at: now });
-    return { note: fullNote(after.id, j.missing ?? 'what the things it names are'), verdict: 'missing' };
+    // Counted only once it reached the session (noteTold), never here.
+    return { note: fullNote(after.id, j.missing ?? 'what the things it names are'), verdict: 'missing', sig: j.sig };
   } catch (err) {
     log.task.warn('card full: read failed, the card stands as written', { taskId, threadId: after.id, door, error: err instanceof Error ? err.message : String(err) });
     return { note: null, verdict: 'unknown' };
   }
+}
+
+/**
+ * A telling that reached the session: in a call's own answer, or riding its next message. One that
+ * took the place of an earlier one still riding (the same card, not yet delivered) takes its count
+ * instead of adding one (2026-12-02 review: a telling with no session, or replaced before it was
+ * delivered, used up one of the two).
+ */
+function noteTold(taskId: string, threadId: string, sig: string, now = Date.now(), replaced = false): void {
+  const key = cardKey('thread', `answered:${taskId}:${threadId}`);
+  const had = tellings.get(key);
+  const told = had && now - had.at <= TELL_MS ? had : { count: 0, sigs: [], at: now };
+  tellings.delete(key);
+  if (tellings.size >= TOLD_MAX) tellings.delete(tellings.keys().next().value!);
+  tellings.set(key, { count: told.count + (replaced && told.count ? 0 : 1), sigs: [...told.sigs, sig].slice(-TELL_MAX), at: now });
 }
 
 /**
@@ -206,18 +219,17 @@ export function readLinesLater(input: { taskId: string; sessionId?: string; befo
     if (!(await cardFullOn())) return;
     const { readThreads } = await import('./threads-store.js');
     const after = (await readThreads(input.taskId)).threads;
-    const notes: Array<{ thread: string; note: string }> = [];
+    const notes: Array<{ thread: string; note: string; sig: string }> = [];
     for (const id of input.changed) {
       const t = after.find((x) => x.id === id);
       if (!t) continue;
       const r = await readAnswered({ taskId: input.taskId, before: input.before?.threads.find((x) => x.id === id), after: t, door: input.door });
-      if (r.note) notes.push({ thread: id, note: r.note });
+      if (r.note) notes.push({ thread: id, note: r.note, sig: r.sig ?? '' });
     }
     if (!notes.length) return;
     const sid = input.sessionId ?? await deliverySession(input.taskId);
     if (!sid) { log.task.info('card full: no session to tell', { taskId: input.taskId, threads: notes.map((n) => n.thread) }); return; }
-    const { refusal, tellRefusals } = await import('./reply-card-told.js');
-    await tellRefusals({ taskId: input.taskId, sessionId: sid, refusals: notes.map((n) => refusal.thin(n.thread, n.note)), turnEnd: new Date().toISOString() });
+    await tellNotes(input.taskId, sid, notes);
   })().catch((err: unknown) => { log.task.warn('card full: lines not read', { taskId: input.taskId, door: input.door, error: err instanceof Error ? err.message : String(err) }); });
   pending.add(run);
   void run.finally(() => pending.delete(run));
@@ -226,6 +238,16 @@ export function readLinesLater(input: { taskId: string; sessionId?: string; befo
 /** One thread a write changed, read the same way after it (a decision line's `since` words on the card it answers). Returns at once. */
 export function readThreadLater(input: { taskId: string; sessionId?: string; before: OrgThread; door: FullDoor }): void {
   readLinesLater({ taskId: input.taskId, ...(input.sessionId ? { sessionId: input.sessionId } : {}), before: { threads: [input.before] }, changed: [input.before.id], door: input.door });
+}
+
+/** Tell `notes` to `sid` on its next message; each counts only once its ride was accepted. */
+async function tellNotes(taskId: string, sid: string, notes: ReadonlyArray<{ thread: string; note: string; sig: string }>): Promise<void> {
+  const [{ refusal, tellRefusals }, { ridingKeys }] = await Promise.all([import('./reply-card-told.js'), import('../sessions/status-riding.js')]);
+  const riding = new Set(ridingKeys(sid));
+  const out = await tellRefusals({ taskId, sessionId: sid, refusals: notes.map((n) => refusal.thin(n.thread, n.note)), turnEnd: new Date().toISOString() });
+  for (const n of notes) {
+    if (out.some((r) => r.told && r.kind === 'thin' && r.thread === n.thread)) noteTold(taskId, n.thread, n.sig, Date.now(), riding.has(`card-line:${n.thread}:thin`));
+  }
 }
 
 async function deliverySession(taskId: string): Promise<string | undefined> {
@@ -241,5 +263,7 @@ async function deliverySession(taskId: string): Promise<string | undefined> {
 export async function opCardRead(input: { taskId: string; by: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string; card_whole?: true }> {
   if (input.by === 'human' || !input.after) return {};
   const r = await readAnswered({ taskId: input.taskId, before: input.before, after: input.after, door: input.door });
+  // The call's own answer carries it: told.
+  if (r.note) noteTold(input.taskId, input.after.id, r.sig ?? '');
   return r.note ? { card_note: r.note } : r.verdict === 'whole' ? { card_whole: true } : {};
 }

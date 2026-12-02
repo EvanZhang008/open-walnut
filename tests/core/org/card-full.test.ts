@@ -127,21 +127,51 @@ describe('an answered card a session\'s write put in his sight', () => {
 
   it('a thin card is told once per wording, in the model\'s words; a full one is not; after two tellings it goes quiet', async () => {
     const t = answered(THIN)
+    const by = `task:${TASK}`
     const first = await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
-    expect(first).toEqual({ note: fullNote(t.id, 'which 2 still wait'), verdict: 'missing' })
+    expect(first).toMatchObject({ note: fullNote(t.id, 'which 2 still wait'), verdict: 'missing' })
     expect(first.note).toContain(`thread_update {"id":"${t.id}","reply":"..."}: up to 2,000 characters`)
     expect(calls[0]).toContain(FULL_ANSWERED_RULES)
+    // A read is no telling: only what reaches the session counts (here, the call's own answer).
+    expect(await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).toEqual({ card_note: fullNote(t.id, 'which 2 still wait') })
     // The same words again: read again (a MISSING is never kept), not told twice.
-    expect((await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'card_line' })).note).toBeNull()
+    expect(await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).toEqual({})
     // Rewritten whole: nothing is told.
-    expect(await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ note: null, verdict: 'whole' })
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ card_whole: true })
     // Other thin words: told once more, then the card goes quiet whatever its words.
     stubJudge(() => 'MISSING: who the approver is')
-    expect((await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: `${THIN} Again.` }, door: 'status_line' })).note).toMatch(/who the approver is/)
+    expect((await opCardRead({ taskId: TASK, by, before: t, after: { ...t, reply: `${THIN} Again.` }, door: 'thread_update' })).card_note).toMatch(/who the approver is/)
     expect(TELL_MAX).toBe(2)
     const n = calls.length
     expect(await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: `${THIN} Third.` }, door: 'status_line' })).toEqual({ note: null, verdict: 'skipped' })
     expect(calls.length).toBe(n)
+  })
+
+  it('a telling counts only once it reached the session: none with no session to tell, none for one replaced before it was delivered', async () => {
+    // No session for the task: the read finds a gap, nothing is told, and nothing is used up.
+    const id = await writeThreadsFor(TASK, (cur) => {
+      const r = openThread(cur, { title: 'Are all the reviews out', text: 'He asked what is left.', from: 'task', state: 'answered', reply: 'Looking at the reviews now.' }, `task:${TASK}`, AT)
+      return { file: r.file, out: r.thread.id }
+    })
+    const store = await import('../../../src/core/org/threads-store.js')
+    let before = await store.readThreads(TASK)
+    await writeThreadsFor(TASK, (cur) => ({ file: updateThread(cur, id, { state: 'answered', reply: THIN }, `task:${TASK}`, AT).file, out: null }))
+    readLinesLater({ taskId: TASK, before, changed: [id], door: 'status_line' })
+    await cardFullSettled()
+    // Two wordings told to the session, riding its next message, one replacing the other before it was delivered.
+    for (const [i, words] of [`${THIN} One.`, `${THIN} Two.`].entries()) {
+      stubJudge(() => `MISSING: gap ${i}`)
+      before = await store.readThreads(TASK)
+      await writeThreadsFor(TASK, (cur) => ({ file: updateThread(cur, id, { reply: words }, `task:${TASK}`, AT).file, out: null }))
+      readLinesLater({ taskId: TASK, sessionId: SID, before, changed: [id], door: 'status_line' })
+      await cardFullSettled()
+    }
+    expect(pendingRiding(SID)?.text ?? '').toContain('gap 1')
+    // Neither the untold one nor the replaced one counted: the card still has a telling left.
+    const t = (await store.readThreads(TASK)).threads.find((x) => x.id === id)!
+    stubJudge(() => 'MISSING: gap 2')
+    expect((await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: { ...t, reply: `${THIN} Three.` }, door: 'thread_update' })).card_note).toMatch(/gap 2/)
+    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: { ...t, reply: `${THIN} Four.` }, door: 'thread_update' })).toEqual({})
   })
 
   it('switch off: no read and no telling', async () => {
