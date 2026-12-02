@@ -13,6 +13,8 @@ import { threadCounts } from '@open-walnut/thread-groups';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
+import { leftByHimAt } from './leave-motion-parts';
+import { whenMotionReports, type MotionReport } from './leave-motion-report';
 
 export interface OrgThreadsState {
   threads: OrgThread[] | null;
@@ -190,6 +192,9 @@ function dropLeft(n: NodeThreads, threadId: string, only?: LeftMark): void {
   notifyLeft();
 }
 
+/** How long his leave's row waits for the close motion's report (it plays in about 0.6 s). */
+const MOTION_REPORT_WAIT_MS = 5_000;
+
 /** He took the card out of his sight: drawn through `view` until a read shows his action, at most LEFT_HOLD_MS. Returns the mark, so his action's failure takes away only its own. */
 function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMark['view'], card?: string): LeftMark {
   const n = nodeOf(taskId);
@@ -200,11 +205,25 @@ function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMar
   // The timer ends the mark itself: nothing rests on the clock reading past LEFT_HOLD_MS when it fires.
   n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) !== n) return; endHold(n, taskId, threadId, mark); redraw(taskId); }, LEFT_HOLD_MS));
   notifyLeft();
-  // Real use says how fast a card leaves: his action to the next frame, logged after that frame is painted.
+  // Real use says how fast a card leaves: his action to the next frame, logged after that frame is
+  // painted; with the close motion on, the one row waits for what the motion did (leave-motion-report.ts).
   const t0 = performance.now();
+  const motion = leftByHimAt([threadId]) !== null;
+  let frameMs: number | null = null;
+  let report: MotionReport | null = null;
+  let said = false;
+  const say = () => {
+    if (said || frameMs === null || (motion && !report)) return;
+    said = true;
+    log.info('org-threads', 'card he took away: left', { taskId, threadId, how, frameMs, ...(report ? { motion: report } : {}) });
+  };
+  if (motion) {
+    const stop = whenMotionReports(threadId, (r) => { report = r; say(); });
+    setTimeout(() => { if (report) return; stop(); report = { played: false, why: 'not seen by the motion' }; say(); }, MOTION_REPORT_WAIT_MS);
+  }
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
-    const frameMs = Math.round(performance.now() - t0);
-    setTimeout(() => log.info('org-threads', 'card he took away: left', { taskId, threadId, how, frameMs }), 0);
+    frameMs = Math.round(performance.now() - t0);
+    setTimeout(say, 0);
   });
   return mark;
 }

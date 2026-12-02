@@ -45,11 +45,11 @@ import {
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
+import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
 import { isProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { isTypingField } from '@/utils/focus-unless-typing';
-import { log } from '@/utils/log';
 import '@/styles/thread-close-motion.css';
 
 /** A card gone this soon after his action went in its frame (threads_leave_at_once): its motion starts at the action. */
@@ -150,7 +150,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       el: node, card, ids, acted: his !== null || !!focus, focus, typing: !!focus && isTypingField(focus), swap, wrap: null,
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
-      at: from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now), state: 'hold', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, box: null, left: false, hid: [],
+      // Never in the future: a fade started there would wait, a grey box left standing.
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'hold', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, box: null, left: false, hid: [],
+      kind: null, count: null, cut: false, why: null,
     };
     ghosts.add(g);
     return g;
@@ -198,17 +200,31 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     // A card drawn again (a write that failed brings it back), or its thread in another look, takes its copy away at once.
     if (arrivals.size || others.length) for (const g of ghosts) if (g.state !== 'hold' && drawnAgain(g.ids)) cancel(g);
     // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off.
-    if (!removed.length || motionMode() === 'off' || document.hidden) { holdBeside(others); return; }
+    if (!removed.length || motionMode() === 'off' || document.hidden) {
+      if (removed.length) skipped(removed, motionMode() === 'off' ? 'motion off' : 'page hidden');
+      holdBeside(others);
+      return;
+    }
     for (const r of removed) {
       if (r.node.isConnected) continue;
       const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
       if (inside.length) adopt(r, inside);
     }
     const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1);
-    if (!closes.length || closes.length > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS) { holdBeside(others); return; }
+    if (!closes.length || closes.length > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS) {
+      skipped(removed, closes.length > MAX_AT_ONCE ? 'several cards at once' : closes.length ? 'his click changed the view' : 'no one card in what went');
+      holdBeside(others);
+      return;
+    }
     for (const x of closes) putBack(x.r, x.cards[0]!, arrivals);
     holdBeside(others);
     if (late) decide(); else queueMicrotask(decide);
+  }
+
+  /** His own leaves among what went, told why no motion played (nothing else is said: a card no one took away is no news). */
+  function skipped(removed: readonly Removed[], why: string): void {
+    if (!reportsWaiting()) return;
+    for (const r of removed) for (const c of cardsIn(r.node)) if (c.dataset.threadId) reportLeave([c.dataset.threadId], { played: false, why });
   }
 
   /**
@@ -230,12 +246,13 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   function decide(): void {
     for (const g of [...ghosts]) {
       if (g.state !== 'hold') continue;
-      if (!(g.wrap ?? g.el).isConnected) { finish(g); continue; }
+      if (!(g.wrap ?? g.el).isConnected) { g.why = 'gone before it began'; finish(g); continue; }
       const again = surface ? null : drawnAgain(g.ids);
       if (again) {
         // His own card's other copy (Watching) follows a frame later: look once more then. A parent
         // card's look of it is drawn for good: it goes now, never seen for a frame beside it.
         if (again === 'card' && g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }
+        g.why = 'still drawn';
         finish(g);
         continue;
       }
@@ -247,8 +264,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const mode = motionMode();
     const held = !surface && !g.acted && !g.swap && pointerBelow(g.el);
     g.plan = closePlan(1, mode, false);
-    if (!g.plan) { finish(g); return; }
-    log.debug('threads', 'a card leaves with the close motion', { threadId: g.ids[0], mode, held, acted: g.acted, swap: g.swap });
+    if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
+    g.kind = g.acted ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
+    g.count = countFrames(g.at);
     if (g.focus && !g.typing) focusNear(g);
     if (g.swap) { place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
@@ -267,7 +285,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const wasHeld = g.state === 'held';
     g.state = 'out';
     closeUp(g, root, room, boxNow(), surface, wasHeld);
-    if (wasHeld) log.debug('threads', 'a held card closes up', { threadId: g.ids[0] });
     settle(g);
   }
 
@@ -316,6 +333,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.state === 'done') return;
     g.state = 'done';
     g.timer?.cancel();
+    // What the motion did, said once (leave-motion-report.ts).
+    if (g.count) reportLeave(g.ids, { played: true, kind: g.kind!, ms: Math.round(performance.now() - g.at), ...g.count(), mode: motionMode(), surface, ended: g.cut ? 'cut short' : 'done' });
+    else reportLeave(g.ids, { played: false, why: g.why ?? 'ended before it began' });
     showAgain(g.hid);
     leftFlow(g);
     (g.wrap ?? g.el).remove();
@@ -326,6 +346,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   }
 
   function cancel(g: Ghost): void {
+    g.cut = true;
     for (const a of g.slides) a.cancel();
     finish(g);
   }

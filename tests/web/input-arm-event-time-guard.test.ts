@@ -87,3 +87,31 @@ describe('a spec presses a prompt key only once the card is armed', () => {
     expect(offenders).toEqual([])
   })
 })
+
+// 2026-12-02: the close motion timed his leave by a click's raw timeStamp. macOS WebKit under
+// automation stamped it on another clock (about 8.2e11 ms), so every fade started in the far future
+// and the grey box stayed on screen. An event's stamp is read as a time only on the page's clock.
+describe('an event timeStamp is read as a time only on the page clock', () => {
+  /** Every file in web/src that reads `.timeStamp` (comments left out), and how it stays on performance.now(). */
+  const READERS: Record<string, string> = {
+    'utils/input-time.ts': 'inputPressedAt itself: a stamp past now or not positive reads as now',
+    'utils/client-budgets.ts': 'eventStart: kept only when positive, not past now and under 10 s old',
+    'utils/input-latency-monitor.ts': 'kept only when handled - stamp is 0 to 60 s',
+    'components/sessions/SessionPanel.tsx': 'handed to traceInteraction, which keeps it only when not past now',
+    'keyboard/KeyboardCommandsHost.tsx': 'handed to traceInteraction and clientBudgets().until, which keep it only when not past now',
+    'utils/focus-when-shown.ts': 'open: compares the stamp with performance.now() to skip the press already in dispatch; on another clock it cannot tell',
+    'components/sessions/useReadingPlace.ts': 'open: compares the stamp with performance.now() to skip the press already in dispatch; on another clock it cannot tell',
+  }
+  const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+  const readers = walk(WEB_SRC).filter((f) => /\.timeStamp\b/.test(code(f))).map((f) => path.relative(WEB_SRC, f)).sort()
+
+  it('every reader is listed with how its stamp stays on the page clock', () => {
+    expect(readers, 'a new read of event.timeStamp: pass it through inputPressedAt (web/src/utils/input-time.ts), or list it here with why').toEqual(Object.keys(READERS).sort())
+  })
+
+  it('the close motion reads its presses through inputPressedAt', () => {
+    const src = code(path.join(WEB_SRC, 'components/org/leave-motion-parts.ts'))
+    expect(src).toMatch(/import \{ inputPressedAt \} from '@\/utils\/input-time'/)
+    expect(src).not.toMatch(/at: e\.timeStamp/)
+  })
+})

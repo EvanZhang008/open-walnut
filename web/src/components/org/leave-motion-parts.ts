@@ -3,6 +3,7 @@
  * leaves, the scroll keeper's stand-down and the lists a copy is placed in (both counted, as two
  * closes can overlap on one box), the glide each row is on, and the small reads of the DOM.
  */
+import { inputPressedAt } from '@/utils/input-time';
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
@@ -74,8 +75,10 @@ export function watchInput(): void {
   if (watching) return;
   watching = true;
   // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
-  document.addEventListener('click', (e) => { input = { at: e.timeStamp, outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
-  document.addEventListener('keydown', (e) => { input = { at: e.timeStamp, outside: false }; }, true);
+  // On the page's own clock (inputPressedAt): a stamp on another clock (macOS WebKit under automation
+  // gave about 8.2e11 ms) would start every close's fade in the far future, a grey box left for good.
+  document.addEventListener('click', (e) => { input = { at: inputPressedAt(e), outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
+  document.addEventListener('keydown', (e) => { input = { at: inputPressedAt(e), outside: false }; }, true);
   // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).
   const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };
   document.addEventListener('pointermove', onPointer, { capture: true, passive: true });

@@ -9,6 +9,7 @@ import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import type { LeaveKind } from './leave-motion-report';
 import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
@@ -41,6 +42,12 @@ export interface Ghost {
   left: boolean;
   /** What React drew beside it while it held its room, unseen until it leaves the flow (holdBeside). */
   hid: Array<{ el: HTMLElement; display: string }>;
+  /** Its motion as it plays (leave-motion-report.ts): what kind of leave, the frames counted from `at`, cut short. */
+  kind: LeaveKind | null;
+  count: (() => { frames: number; longestGapMs: number }) | null;
+  cut: boolean;
+  /** Why it played nothing, when it ends without its motion. */
+  why: string | null;
 }
 
 type Room = ReturnType<typeof edgeRoom>;

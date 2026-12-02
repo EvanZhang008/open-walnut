@@ -23,7 +23,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
 import { parseHTML } from '../../node_modules/linkedom/esm/index.js'
 
-vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+const logged = vi.hoisted(() => [] as Array<{ msg: string; data: Record<string, unknown> }>)
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_s: string, msg: string, data: Record<string, unknown>) => { logged.push({ msg, data }) }, warn: () => {}, error: () => {} } }))
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
 
 const { window, document } = parseHTML('<!DOCTYPE html><html><head></head><body><main id="app"></main></body></html>')
@@ -38,7 +39,7 @@ let pointAt: Element | null = null
 /** The card the browser says is hovered (`:hover`). */
 let hoverOn: Element | null = null
 
-interface Played { el: Element; frames: Keyframe[]; duration: number; done: () => void; cancelled: boolean }
+interface Played { el: Element; frames: Keyframe[]; duration: number; done: () => void; cancelled: boolean; anim: { startTime: number | null } }
 let played: Played[] = []
 
 const saved: Record<string, unknown> = {}
@@ -100,9 +101,10 @@ beforeAll(async () => {
   proto.animate = function (this: Element, frames: Keyframe[], o: KeyframeAnimationOptions | number) {
     let done = () => {}
     const finished = new Promise<void>((resolve) => { done = resolve })
-    const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false }
+    const anim = { finished, startTime: null as number | null, currentTime: 0, cancel() { rec.cancelled = true } }
+    const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false, anim }
     played.push(rec)
-    return { finished, startTime: null, currentTime: 0, cancel() { rec.cancelled = true } }
+    return anim
   }
   document.elementFromPoint = () => pointAt
   const matches = proto.matches as (this: Element, sel: string) => boolean
@@ -125,6 +127,7 @@ afterAll(() => {
 beforeEach(() => {
   document.getElementById('app')!.innerHTML = ''
   played = []
+  logged.length = 0
   hidden = false
   heldFrames = null
   pointAt = null
@@ -330,6 +333,67 @@ describe('a card held for the pointer', () => {
     await runTimers((ms) => ms > 0 && ms < 400)
     expect(glides().length).toBeGreaterThan(0)
     outside.remove()
+    run.stop()
+  })
+})
+
+describe('what a close says in real use (leave-motion-report.ts)', () => {
+  /** Ends every animation played so far, the close's own clocks and glides alike, and lets what follows run. */
+  async function endAll() {
+    for (let i = 0; i < 4; i++) { for (const a of played) a.done(); await flush() }
+  }
+  let report: typeof import('../../web/src/components/org/leave-motion-report')
+  beforeAll(async () => { report = await import('../../web/src/components/org/leave-motion-report') })
+
+  it('a played close logs exactly one row: its kind, how long, its frames and longest gap, the thread in full', async () => {
+    const ul = list(5, 'rowlog-')
+    const run = motion.attachLeaveMotion(ul)
+    ul.children[1]!.remove()
+    await flush()
+    await endAll()
+    const rows = logged.filter((r) => r.msg === 'card left with the close motion')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.data).toMatchObject({ threadId: 'rowlog-1', played: true, kind: 'agent', ended: 'done', surface: false })
+    expect(typeof rows[0]!.data.ms).toBe('number')
+    expect(typeof rows[0]!.data.frames).toBe('number')
+    expect(typeof rows[0]!.data.longestGapMs).toBe('number')
+    run.stop()
+  })
+
+  it('his own leave says it to his row once, and a skip says why', async () => {
+    const ul = list(5, 'ownlog-')
+    const run = motion.attachLeaveMotion(ul)
+    const got: unknown[] = []
+    report.whenMotionReports('ownlog-1', (r) => got.push(r))
+    parts.noteOwnLeave('ownlog-1', true)
+    ul.children[1]!.remove()
+    await flush()
+    await endAll()
+    expect(got).toEqual([expect.objectContaining({ played: true, kind: 'his' })])
+    // Its row is his leave's own: the motion writes none beside it.
+    expect(logged.filter((r) => r.msg === 'card left with the close motion')).toEqual([])
+    report.whenMotionReports('ownlog-2', (r) => got.push(r))
+    hidden = true
+    ul.querySelector('[data-thread-id="ownlog-2"]')!.remove()
+    await flush()
+    expect(got[1]).toEqual({ played: false, why: 'page hidden' })
+    run.stop()
+  })
+
+  it('a press stamped on another clock never starts a fade in the future (macOS WebKit)', async () => {
+    const ul = list(5, 'clock-')
+    const run = motion.attachLeaveMotion(ul)
+    const card = ul.children[1]!
+    const click = new window.Event('click', { bubbles: true })
+    Object.defineProperty(click, 'timeStamp', { value: 816_412_434_625 })
+    card.dispatchEvent(click)
+    parts.noteOwnLeave('clock-1', true)
+    expect(parts.leftByHimAt(['clock-1'])!).toBeLessThanOrEqual(performance.now())
+    card.remove()
+    await flush()
+    const starts = played.map((a) => a.anim.startTime).filter((t): t is number => t !== null)
+    expect(starts.length).toBeGreaterThan(0)
+    for (const t of starts) expect(t).toBeLessThanOrEqual(performance.now())
     run.stop()
   })
 })
