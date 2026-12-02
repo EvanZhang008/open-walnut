@@ -434,6 +434,14 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     })
   })
 
+  it('waits by the clock, never by a count of reads: a slow read does not stretch the wait', () => {
+    // 2026-12-02: the test below read GitHub 96 times through the fake gh, 7 s on an idle host and
+    // past its 15 s limit on a loaded one; in a real run each read's time added to "four minutes".
+    const src = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
+    expect(src).not.toMatch(/for \(let \w+ = 0; \w+ < \d+; \w+\+\+\) \{\s*sleepSync/)
+    expect(src.match(/const end = Date\.now\(\) \+ \d+ \* pollMs\(\)/g)).toHaveLength(2)
+  })
+
   it('fails its job when GitHub never lists the run it asked for', () => {
     withState({ head: HEAD, chain: [HEAD], bySha: {}, dispatched: null }, (go, calls) => {
       const r = go()

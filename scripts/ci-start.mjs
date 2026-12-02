@@ -265,12 +265,14 @@ function retry(run, dryRun) {
   if (plan.action === 'none') { console.log(`CI run ${run.id} of main: nothing to run again (${plan.why})`); return false }
   if (dryRun) { console.log(`CI run ${run.id} of main: would run again ${plan.names.join(', ')} (${plan.why})`); return true }
   startRetry((args) => gh(args.slice(1)), run.id, plan)
-  // Until GitHub reads the run as going, so the next ask (one at a time) waits for it too.
-  for (let i = 0; i < 24; i++) {
+  // Until GitHub reads the run as going, so the next ask (one at a time) waits for it too: two
+  // minutes by the clock (24 polls), however long each read takes.
+  const end = Date.now() + 24 * pollMs()
+  do {
     sleepSync(pollMs())
     const now = gh([`repos/{owner}/{repo}/actions/runs/${run.id}`])
     if (GOING.has(now.status)) { console.log(`CI run ${run.id} of main runs again (${now.status})`); return true }
-  }
+  } while (Date.now() < end)
   // Nothing new starts this ask all the same: the rerun may yet start, beside a new run.
   console.log(`::error::CI run ${run.id} was asked to run a leg again, but GitHub did not read it as going within two minutes`)
   process.exitCode = 1
@@ -300,13 +302,15 @@ function main() {
   const since = new Date(Date.now() - 5_000).toISOString().replace(/\.\d+Z$/, 'Z')
   gh(['-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/dispatches`, '-f', `ref=${BRANCH}`])
   // Wait until GitHub lists the new run on its commit (main's head when it was dispatched, which
-  // may have moved since), so the next ci-start (one at a time, ci-start.yml's group) sees it.
-  for (let i = 0; i < 48; i++) {
+  // may have moved since), so the next ci-start (one at a time, ci-start.yml's group) sees it:
+  // four minutes by the clock (48 polls), however long each read takes.
+  const end = Date.now() + 48 * pollMs()
+  do {
     sleepSync(pollMs())
     const now = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
     const run = startedRun([...new Set([head, now])].flatMap(commitRuns), since)
     if (run) { console.log(`started CI run ${run.id} on ${short(run.head_sha)}: ${run.html_url ?? ''}`); return }
-  }
+  } while (Date.now() < end)
   // A failed job, not a line: the next ci-start could start a second run beside one GitHub has
   // not listed yet.
   console.log('::error::CI was asked to start, but GitHub listed no run on main\'s head within four minutes')
