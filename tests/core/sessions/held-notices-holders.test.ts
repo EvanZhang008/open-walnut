@@ -81,6 +81,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/thread-reply.ts#again': { 'no-text': 'owners to flush again after the running flush' },
   'src/core/org/thread-reply.ts#pendingOwners': { 'no-text': 'owners with a pending reply, filled again by the sweep from the thread records' },
   'src/core/org/thread-reply.ts#queuedRows': { 'no-text': 'queue row to owner, for the delivered event; the row is on disk in the session queue' },
+  'src/core/org/thread-reply.ts#movedRows': { 'no-text': 'queue row to the node its reply\'s thread moved to, for the delivered event; after a restart the sweep places that claim by the ledger' },
   'src/core/org/thread-reply.ts#changedOwners': { 'no-text': 'owners whose Threads changed in the last 250 ms, for one viewers event' },
   'src/core/topics/topic-replies.ts#waiting': { 'no-text': 'which sessions have a topic turn in flight; rebuilt from the topic files at start' },
   'src/core/topics/topic-replies.ts#sessionChains': { 'no-text': 'per-session promise chains of work in flight' },
