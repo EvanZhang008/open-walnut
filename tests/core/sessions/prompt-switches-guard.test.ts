@@ -42,6 +42,7 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   askThreadsNow: { setter: 'setAskThreadsSwitch', id: 'ask_threads' },
   threadsKeptNow: { setter: 'setThreadsKept', id: 'threads_kept_by_walnut' },
   replyTagNow: { setter: 'setReplyTag', id: 'threads_reply_tag' },
+  replyIsCardNow: { setter: 'setReplyIsCard', id: 'threads_reply_is_card' },
   eachQuestionNow: { setter: 'setEachQuestion', id: 'threads_each_question' },
   oneMatterNow: { setter: 'setOneMatter', id: 'threads_one_matter' },
   settleNow: { setter: 'setSettle', id: 'threads_close_settled' },

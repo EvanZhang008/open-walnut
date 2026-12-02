@@ -8,13 +8,17 @@
  * relies on stops teaching the fix. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { THREADS_RULE_VARIANTS } from '../../../src/core/sessions/session-context.js'
+import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY } from '../../../src/core/sessions/session-context.js'
 import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { NEEDS_OPTIONS_MESSAGE } from '../../../src/core/org/thread-options.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
+import { keeperPrompts } from './thread-rule-places.js'
 import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js'
 
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
@@ -26,7 +30,7 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
  */
 const CAPS = { task: { tag: 3_063 + 100 + 72 }, org: { tagOn: 2_697 + 100 + 72, tagOff: 2_680 + 100 + 72 } } as const
 
-afterEach(() => { setOneMatter(false) })
+afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false) })
 
 describe('the one-matter card-line block stays short', () => {
   it('each variant is within its cap', () => {
@@ -71,6 +75,60 @@ describe('the one-matter card-line block stays short', () => {
   it('a decision line written as the block shows it is one Walnut reads', () => {
     const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="needs" ask="Which tree for the corner?" summary="Larch grows fast; Oak lives longer. I pick Larch." options="Larch; Oak" kind="choice" why="his garden, his taste"/>'
     expect(readCardTags(`Pick one.\n${line}`)).toMatchObject({ errors: [], cards: [{ state: 'needs', options: ['Larch', 'Oak'] }] })
+  })
+})
+
+/**
+ * threads_reply_is_card (thread-rules.ts ONE_TAG_CARD_REPLY): the reply is the card, so the block
+ * says so, and never in more bytes than the block it replaces. Measured 2026-12-02 with the switch
+ * off: task 3,235, Main and a lead 2,869 and 2,852, a Threads-only task 3,572; with it on 3,228,
+ * 2,862, 2,845 and 3,540. Off, the block is today's to the byte.
+ */
+describe('with the reply as the card, the block says so in no more bytes', () => {
+  const TODAY = { task: { tag: 3_235 }, org: { tagOn: 2_869, tagOff: 2_852 } } as const
+  it('off: today\'s bytes exactly', () => {
+    expect(bytes(THREADS_RULE_VARIANTS.task.one.tag)).toBe(TODAY.task.tag)
+    expect(bytes(THREADS_RULE_VARIANTS.org.one.tagOn)).toBe(TODAY.org.tagOn)
+    expect(bytes(THREADS_RULE_VARIANTS.org.one.tagOff)).toBe(TODAY.org.tagOff)
+  })
+
+  it('on: each variant within the bytes of the one it replaces', () => {
+    for (const who of ['task', 'org'] as const) {
+      for (const kind of Object.keys(TODAY[who])) {
+        const off = (THREADS_RULE_VARIANTS[who].one as Record<string, string>)[kind]
+        const on = (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]
+        expect(bytes(on), `${who}.${kind}`).toBeLessThanOrEqual(bytes(off))
+      }
+    }
+    expect(bytes(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag)).toBeLessThanOrEqual(bytes(THREADS_RULE_VARIANTS_ONLY.task.one.tag))
+  })
+
+  it('on: the reply is the card, a line under each part, latest in the example, and the rules only this block carries', () => {
+    for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_REPLY.org.one.tagOn, THREADS_RULE_VARIANTS_REPLY.org.one.tagOff]) {
+      expect(text).toContain(ONE_MATTER_TAG_RULE)
+      expect(text).toContain('the reply is its thread\'s card, whole, read alone')
+      expect(text).toContain('each under its own part')
+      expect(text).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
+      expect(text).toContain('at most 60 width units')
+      expect(text).not.toContain('summary=')
+      expect(text).not.toContain('for a fuller summary')
+      expect(text).toContain('writes his card from it')
+      expect(text).toMatch(/working \(.*waiting \(.*answered \(.*done \(/)
+      expect(text).toMatch(/state="needs" ask="[^"]*".*options="Larch; Oak".*kind="[^"]*" why="[^"]*"/)
+      for (const kept of ['never a made-up one', 'proof\'s path or URL', 'never only in a letter', 'Your words say nothing about threads', 'Write each line bare, never in backticks unless it is an example for him.', 'A merge line goes alone.', 'Walnut sends back, before the turn ends, any line it cannot read or write.', 'state="done" words="<his words, exactly>"']) expect(text).toContain(kept)
+    }
+    expect(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag).toContain('then your reply whole')
+  })
+
+  it('every keeper\'s prompt carries it with the switch on, and today\'s block with it off', () => {
+    setOneMatter(true); setReplyTag(true); setThreadsKept(true)
+    const off = keeperPrompts().filter((k) => k.keeps)
+    for (const k of off) { expect(k.text, k.name).toContain('summary="..."/>'); expect(k.text, k.name).not.toContain('latest="..."/>') }
+    setReplyIsCard(true)
+    for (const k of keeperPrompts().filter((x) => x.keeps)) {
+      expect(k.text, k.name).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
+      expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(off.find((x) => x.name === k.name)!.text))
+    }
   })
 })
 

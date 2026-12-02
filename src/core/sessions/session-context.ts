@@ -102,6 +102,7 @@ import { threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow } from '../org/reply-card-switch.js'
+import { replyIsCardNow } from '../org/reply-is-card-switch.js'
 import { eachQuestionNow } from '../org/thread-question.js'
 import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
@@ -283,10 +284,10 @@ const threadsLine = (where: string, last: string, mode: AsksMode = 'same'): stri
  * The Threads rules with threads_kept_by_walnut on (org/threads-kept.ts): the status answer keeps them, not a call each turn.
  * `kinds`: threads_close_settled, the line's answered and done said as two kinds (org/thread-done-kind.ts withDoneKinds).
  */
-const threadsKeptLine = (where: string, last: string, tag = false, mode: AsksMode = 'same', kinds = false): string => withDoneKinds(keptLineText(where, last, tag, mode), kinds)
-const keptLineText = (where: string, last: string, tag: boolean, mode: AsksMode): string =>
-  // threads_one_matter with card lines: its own short rules (thread-rules.ts threadsOneTagRules), `last` included.
-  mode === 'one' && tag ? `${threadsOneTagRules(where, last)}\n\n`
+const threadsKeptLine = (where: string, last: string, tag = false, mode: AsksMode = 'same', kinds = false, reply = false): string => withDoneKinds(keptLineText(where, last, tag, mode, reply), kinds)
+const keptLineText = (where: string, last: string, tag: boolean, mode: AsksMode, reply = false): string =>
+  // threads_one_matter with card lines: its own short rules (thread-rules.ts threadsOneTagRules), `last` included; `reply`: threads_reply_is_card.
+  mode === 'one' && tag ? `${threadsOneTagRules(where, last, reply)}\n\n`
   // threads_one_matter: a closed thread takes no join (mergeThreads refuses it, in words), so the line about it goes.
   : (mode === 'one' ? `${oneMatterHead(where)}${ONE_MATTER_OP_RULE}. `
     : `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files every message he sends `
@@ -298,16 +299,19 @@ const ORG_WHERE = 'the Threads view beside your Brief on the Org page'
 const ORG_OFF_WHERE = 'on the Org page, grouped by state'
 /** Main's and every lead's Threads (`on`), the same with the Brief off (`off`, what the user reads grouped by state), each with threads_kept_by_walnut (`kept`) and threads_reply_tag (`tag`, org/reply-card-switch.ts: a thread's line is its card line at the end of the reply). */
 const orgTagLast = (mode: AsksMode): string => (mode === 'one' ? ONE_TAG_ORG_LAST : THREADS_MOVE_RULE)
-function orgThreadLines(mode: AsksMode, kinds = false) {
+function orgThreadLines(mode: AsksMode, kinds = false, reply = false) {
   return {
     on: threadsLine(ORG_WHERE, THREADS_MOVE_RULE, mode), off: threadsLine(ORG_OFF_WHERE, THREADS_MOVE_RULE, mode),
     keptOn: threadsKeptLine(ORG_WHERE, THREADS_MOVE_RULE, false, mode, kinds), keptOff: threadsKeptLine(ORG_OFF_WHERE, THREADS_MOVE_RULE, false, mode, kinds),
-    tagOn: threadsKeptLine(ORG_WHERE, orgTagLast(mode), true, mode, kinds), tagOff: threadsKeptLine(ORG_OFF_WHERE, orgTagLast(mode), true, mode, kinds),
+    tagOn: threadsKeptLine(ORG_WHERE, orgTagLast(mode), true, mode, kinds, reply), tagOff: threadsKeptLine(ORG_OFF_WHERE, orgTagLast(mode), true, mode, kinds, reply),
   }
 }
 const ORG_LINES = { same: orgThreadLines('same'), each: orgThreadLines('each'), one: orgThreadLines('one') } as const
 /** The same with threads_close_settled on: answered and done said as two kinds. */
 const ORG_LINES_KINDS = { same: orgThreadLines('same', true), each: orgThreadLines('each', true), one: orgThreadLines('one', true) } as const
+/** The same two with threads_reply_is_card on (org/reply-is-card-switch.ts: the reply itself is the card). */
+const ORG_LINES_REPLY = { same: orgThreadLines('same', false, true), each: orgThreadLines('each', false, true), one: orgThreadLines('one', false, true) } as const
+const ORG_LINES_KINDS_REPLY = { same: orgThreadLines('same', true, true), each: orgThreadLines('each', true, true), one: orgThreadLines('one', true, true) } as const
 export const THREADS_LINE = ORG_LINES.same.on
 export const THREADS_OFF_LINE = ORG_LINES.same.off
 export const THREADS_KEPT_LINE = ORG_LINES.same.keptOn
@@ -344,27 +348,35 @@ const taskThreadsLast = (onePlace: string, one = false): string => 'When you han
 const THREADS_ONLY_RULE = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
   + 'as its thread\'s card (its title, what he asked, and Latest: your line\'s summary, else your reply), so every reply '
   + 'that answers him ends with its thread\'s line and stays short; your chat itself (tool calls and all) he opens only on purpose.'
+/** The same with threads_reply_is_card on: the card is the reply itself, under its subject and latest line. */
+export const THREADS_ONLY_RULE_REPLY = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
+  + 'as its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him carries its '
+  + 'thread\'s line and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
 /** A versioned block (instruction-diff.ts `task-threads`): a running session hears it at once when turned on, and that it is gone when turned off. */
-function taskThreadsBlock(rules: string, only = false): string {
-  const text = only ? rules + THREADS_ONLY_RULE : rules
+function taskThreadsBlock(rules: string, only = false, reply = false): string {
+  const text = only ? rules + (reply ? THREADS_ONLY_RULE_REPLY : THREADS_ONLY_RULE) : rules
   const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he ${only ? 'set Threads only' : 'turned Threads on'} for it, so you keep them.`, version, text)
 }
 /** A task's Threads block; with threads_kept_by_walnut on another version (`kept`), and with threads_reply_tag on too one more (`tag`), so a running session hears each change. `each`: threads_each_question. */
-function taskThreadLines(mode: AsksMode, kinds = false, only = false) {
+function taskThreadLines(mode: AsksMode, kinds = false, only = false, reply = false) {
   const one = mode === 'one'
+  // `reply` (threads_reply_is_card) reaches only the card-line block: it is about the card line and the Threads-only words.
   return {
     plain: taskThreadsBlock(threadsLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_RULE, one), mode).trim(), only),
     kept: taskThreadsBlock(threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), false, mode, kinds).trim(), only),
-    tag: taskThreadsBlock((one ? threadsKeptLine(TASK_THREADS_WHERE_SHORT, ONE_TAG_TASK_LAST, true, mode, kinds)
-      : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode, kinds)).trim(), only),
+    tag: taskThreadsBlock((one ? threadsKeptLine(TASK_THREADS_WHERE_SHORT, ONE_TAG_TASK_LAST, true, mode, kinds, reply)
+      : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode, kinds)).trim(), only, reply),
   }
 }
-const TASK_LINES = { same: taskThreadLines('same'), each: taskThreadLines('each'), one: taskThreadLines('one') } as const
-const TASK_LINES_KINDS = { same: taskThreadLines('same', true), each: taskThreadLines('each', true), one: taskThreadLines('one', true) } as const
+const taskLinesOf = (kinds: boolean, only: boolean, reply = false) => ({ same: taskThreadLines('same', kinds, only, reply), each: taskThreadLines('each', kinds, only, reply), one: taskThreadLines('one', kinds, only, reply) }) as const
+const TASK_LINES = taskLinesOf(false, false)
+const TASK_LINES_KINDS = taskLinesOf(true, false)
 /** The same rules for a task set to Threads only (threadsOnlyFor). */
-const TASK_ONLY_LINES = { same: taskThreadLines('same', false, true), each: taskThreadLines('each', false, true), one: taskThreadLines('one', false, true) } as const
-const TASK_ONLY_LINES_KINDS = { same: taskThreadLines('same', true, true), each: taskThreadLines('each', true, true), one: taskThreadLines('one', true, true) } as const
+const TASK_ONLY_LINES = taskLinesOf(false, true)
+const TASK_ONLY_LINES_KINDS = taskLinesOf(true, true)
+/** The four with threads_reply_is_card on (org/reply-is-card-switch.ts). */
+const TASK_LINES_REPLY = { lines: taskLinesOf(false, false, true), kinds: taskLinesOf(true, false, true), only: taskLinesOf(false, true, true), onlyKinds: taskLinesOf(true, true, true) } as const
 /**
  * A task the user turned Threads off for (Task.threads_on false; 2026-11-30, the user: "even if it
  * has them, I turned it off ... give enough instruction and error message: this session has no
@@ -390,6 +402,9 @@ export const TASK_THREADS_ONLY_LINE = TASK_ONLY_LINES.same.plain
 export const THREADS_RULE_VARIANTS = { org: ORG_LINES, task: TASK_LINES } as const
 /** The same with threads_close_settled on (tests/core/org/thread-done-words-guard.test.ts). */
 export const THREADS_RULE_VARIANTS_KINDS = { org: ORG_LINES_KINDS, task: TASK_LINES_KINDS } as const
+/** The same with threads_reply_is_card on (tests/core/org/thread-one-tag-size.test.ts measures both). */
+export const THREADS_RULE_VARIANTS_REPLY = { org: ORG_LINES_REPLY, task: TASK_LINES_REPLY.lines, taskOnly: TASK_LINES_REPLY.only } as const
+export const THREADS_RULE_VARIANTS_ONLY = { task: TASK_ONLY_LINES } as const
 /** The tasks a reply is about, as live pills under it (core/org/message-about.ts; 2026-10-31, the user). */
 export const MESSAGE_ABOUT_LINE =
   'End each reply the user reads with one line of its own naming the tasks it is about: '
@@ -554,7 +569,8 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   // Any other task: its role is its own, plus the Threads rules once the user turned them on.
   // With threads_reply_tag on, its line for a thread is the card line at the end of its reply: the status question asks such a task either way (status-threads.ts asksThreads).
   const only = threadsOnlyFor(task)
-  const lines = (settleNow() ? (only ? TASK_ONLY_LINES_KINDS : TASK_LINES_KINDS) : (only ? TASK_ONLY_LINES : TASK_LINES))[modeNow()]
+  const R = replyIsCardNow() ? TASK_LINES_REPLY : null
+  const lines = (settleNow() ? (only ? R?.onlyKinds ?? TASK_ONLY_LINES_KINDS : R?.kinds ?? TASK_LINES_KINDS) : (only ? R?.only ?? TASK_ONLY_LINES : R?.lines ?? TASK_LINES))[modeNow()]
   if (keepsThreads(task)) return [['org-role', withLayers(replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain, replyTagNow())]]
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
@@ -583,6 +599,14 @@ export const ORG_THREADS_ONLY_LINE = (() => {
   const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he set Threads only for it.`, version, rules)
 })()
+/** The same with threads_reply_is_card on: the card is the reply itself, under its subject and latest line. */
+export const ORG_THREADS_ONLY_LINE_REPLY = (() => {
+  const rules = 'He set you to Threads only: his Org page shows your threads, not your chat. He reads each answer as '
+    + 'its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him carries its '
+    + 'thread\'s line and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
+  const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
+  return versionedBlock(`Threads, the user's setting for your task (${version}): he set Threads only for it.`, version, rules)
+})()
 /** The away line of a leader with its Threads off: the one-place rule names its own threads, so it goes. */
 const AWAY_INBOX_OFF_LINE = awayInboxLine('His inbox is only for what needs him.')
 
@@ -590,11 +614,12 @@ const AWAY_INBOX_OFF_LINE = awayInboxLine('His inbox is only for what needs him.
 const ORG_MANUALS = (task: OrgRoleTask): string => {
   const brief = briefOffNow() ? BRIEF_OFF_LINE : BRIEF_LINE
   if (!keepsThreads(task)) return AWAY_INBOX_OFF_LINE + brief + ORG_THREADS_OFF_LINE + MESSAGE_ABOUT_LINE
-  const onlyLine = threadsOnlyFor(task) ? ORG_THREADS_ONLY_LINE : ''
+  const reply = replyIsCardNow()
+  const onlyLine = threadsOnlyFor(task) ? (reply ? ORG_THREADS_ONLY_LINE_REPLY : ORG_THREADS_ONLY_LINE) : ''
   const kept = threadsKeptNow()
   // The card line at the end of the reply stands in for the status question's line (threads_reply_tag): Main and a lead are asked that question only where Walnut keeps their threads.
   const tag = kept && replyTagNow()
-  const lines = (settleNow() ? ORG_LINES_KINDS : ORG_LINES)[modeNow()]
+  const lines = (settleNow() ? (reply ? ORG_LINES_KINDS_REPLY : ORG_LINES_KINDS) : (reply ? ORG_LINES_REPLY : ORG_LINES))[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
   return withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag) + MESSAGE_ABOUT_LINE
