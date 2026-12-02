@@ -21,22 +21,48 @@ export function lastTurnEnd(sessionId: string): number | undefined {
   return all?.[all.length - 1];
 }
 
-/** A turn of the session ended at `at`: answers when the one before it ended, if known. Kept in order, so a late end goes in its place. */
+/**
+ * Two ends of one session closer than this are one turn's end heard twice: the turn-end hook can
+ * run more than once for one turn (session-hooks/derive/session.ts: its result, and a settle a
+ * snapshot or a reconcile saw; every builtin on that point tolerates a repeat). Production
+ * 2026-12-02: 14 of 25 turn ends were recorded twice, 13 to 54 ms apart (which event the second
+ * hearing was is not established); the second made the turn look 54 ms long, so the op the turn
+ * had called read as an older turn's and a status answer's line went on top of its summary. A
+ * fact read back late is dated when it happened, so it falls on its first hearing too. Two real
+ * turns that close read as one, which only widens the turn (the op stands, the line is told).
+ */
+export const SAME_END_MS = 2_000;
+
+/** Ends in order with an end heard twice kept once, as its first hearing. Pure. */
+function oneEach(sorted: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const e of sorted) if (!out.length || e - out[out.length - 1] >= SAME_END_MS) out.push(e);
+  return out;
+}
+
+/**
+ * A turn of the session ended at `at`: answers when the one before it ended, if known. Kept in
+ * order, so a late end goes in its place; an end heard again a moment later (SAME_END_MS) is the
+ * end already kept, and answers the same.
+ */
 export function noteTurnEnd(sessionId: string, at: number): number | undefined {
-  const all = [...(ended.get(sessionId) ?? []).filter((e) => e !== at), at].sort((x, y) => x - y);
+  const all = oneEach([...(ended.get(sessionId) ?? []).filter((e) => e !== at), at].sort((x, y) => x - y));
   // The newest last, so only the session silent the longest is forgotten (a whole-map clear gave
   // every session one turn with no bound: review 2026-12-02).
   ended.delete(sessionId);
   ended.set(sessionId, all.slice(-KEPT));
   while (ended.size > MAX) ended.delete(ended.keys().next().value!);
-  const i = all.indexOf(at);
+  // The end `at` stands for: itself, or its first hearing.
+  let i = all.length - 1;
+  while (i > 0 && all[i] > at) i -= 1;
   return i > 0 ? all[i - 1] : undefined;
 }
 
-/** Every end known of the session, oldest first: this server's memory and the record's `turnEnds`. Pure but for the memory. */
+/** Every end known of the session, oldest first, each once: this server's memory and the record's `turnEnds`. Pure but for the memory. */
 function endsOf(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number[] {
   const stored = [rec?.turnEnds?.last, rec?.turnEnds?.prev].map((v) => Date.parse(v ?? '')).filter(Number.isFinite);
-  return [...new Set([...(ended.get(sessionId) ?? []), ...stored])].sort((x, y) => x - y);
+  // A record written before SAME_END_MS may hold one end twice as its `last` and `prev`: read once here too.
+  return oneEach([...new Set([...(ended.get(sessionId) ?? []), ...stored])].sort((x, y) => x - y));
 }
 
 /**

@@ -18,10 +18,10 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
+import { answerBound, noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { refusalText, yieldedText, yieldedUnboundedText } from '../../../src/core/org/reply-card-told.js'
-import { lastTurnEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
+import { lastTurnEnd, latestEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds, SAME_END_MS, turnBegan } from '../../../src/core/sessions/turn-ends.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -98,12 +98,57 @@ describe('the turn ends kept in memory', () => {
   it('a full map forgets only the session silent the longest, never every session at once', () => {
     resetTurnEnds()
     for (let i = 0; i < 500; i++) noteTurnEnd(`garden-${i}`, i)
-    noteTurnEnd('garden-0', 1000)
-    noteTurnEnd('garden-new', 1001)
+    noteTurnEnd('garden-0', 100_000)
+    noteTurnEnd('garden-new', 100_001)
     expect(lastTurnEnd('garden-1')).toBeUndefined()
-    expect(lastTurnEnd('garden-0')).toBe(1000)
+    expect(lastTurnEnd('garden-0')).toBe(100_000)
     expect(lastTurnEnd('garden-2')).toBe(2)
-    expect(lastTurnEnd('garden-new')).toBe(1001)
+    expect(lastTurnEnd('garden-new')).toBe(100_001)
+    resetTurnEnds()
+  })
+
+  // Production 2026-12-02: 14 of 25 turn ends ran the turn-end hook twice, 13 to 54 ms apart (the
+  // result, then a snapshot that saw the turn settle). The second hearing read as a turn 54 ms long,
+  // so the op the turn had called 12 s before its end read as an older turn's.
+  it('an end heard twice is one end: the turn still began at the end before it, and its op stands', () => {
+    resetTurnEnds()
+    const prev = Date.parse(at(1)), end = Date.parse(at(9)), again = end + 54
+    noteTurnEnd(SID, prev)
+    expect(noteTurnEnd(SID, end)).toBe(prev)
+    // The second hearing answers what the first did, and adds no end.
+    expect(noteTurnEnd(SID, again)).toBe(prev)
+    expect(lastTurnEnd(SID)).toBe(end)
+    for (const asked of [end, again, again + 60_000]) expect(turnBegan(SID, null, asked)).toBe(prev)
+    expect(latestEnd(SID, null)).toBe(end)
+    const { f } = byUpdate(8)
+    expect(opWroteThisTurn(f.threads[0], answerBound(SID, null, again))).toBe(true)
+    // An op of the turn before it is still an older turn's.
+    expect(opWroteThisTurn(byUpdate(0).f.threads[0], answerBound(SID, null, again))).toBe(false)
+    resetTurnEnds()
+  })
+
+  it('a record that holds one end twice (written before this) reads it once: with nothing else known the op stands', () => {
+    resetTurnEnds()
+    const end = Date.parse(at(9))
+    const rec = { turnEnds: { last: new Date(end + 54).toISOString(), prev: new Date(end).toISOString() } }
+    expect(turnBegan(SID, rec, end + 60_000)).toBeUndefined()
+    expect(answerBound(SID, rec, end + 60_000)).toEqual({ sid: SID })
+    // With the end before it in memory, the turn began there.
+    noteTurnEnd(SID, Date.parse(at(1)))
+    expect(turnBegan(SID, rec, end + 60_000)).toBe(Date.parse(at(1)))
+    resetTurnEnds()
+  })
+
+  it('two ends the same-end time apart or more stay two turns', () => {
+    resetTurnEnds()
+    const first = Date.parse(at(9))
+    noteTurnEnd(SID, first)
+    expect(noteTurnEnd(SID, first + SAME_END_MS)).toBe(first)
+    expect(turnBegan(SID, null, first + SAME_END_MS)).toBe(first)
+    // Three hearings spread over more than the time: the third is a turn of its own.
+    resetTurnEnds()
+    noteTurnEnd(SID, first); noteTurnEnd(SID, first + SAME_END_MS - 1); noteTurnEnd(SID, first + 2 * SAME_END_MS - 2)
+    expect(turnBegan(SID, null, first + 2 * SAME_END_MS)).toBe(first)
     resetTurnEnds()
   })
 })

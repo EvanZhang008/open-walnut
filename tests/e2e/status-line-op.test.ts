@@ -13,7 +13,10 @@
  *     the question still leaves the thread out and the card holds the op's summary;
  *   - a row of that thread is told something (here a card line of the reply that could not be
  *     read), so the question lists it, and the answer gives it other words: the line yields, the
- *     card holds the op's summary, and the session is told.
+ *     card holds the op's summary, and the session is told;
+ *   - the turn's end is heard twice (its result, then a settle a snapshot saw: both run the
+ *     turn-end hook), as 14 of 25 turn ends were recorded twice in production: still one turn, so
+ *     the question leaves the thread out and the card holds the op's summary.
  *
  * What's real: server, routes, stores, the op through the executor, the turn end, the card lines,
  * the status question and its answer. Mocked: constants, the daemon file reader, the CLI. A restart
@@ -26,6 +29,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-status-line-op', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -44,6 +48,8 @@ const PICTURE = 'Kitchen shelves: the wall is plasterboard, so the brackets go i
 const PICTURE2 = 'Kitchen shelves, revised: the third shelf moves to the left stud pair, because the pipe runs behind the right one. Screws: 6 x 80 mm, ordered for Friday. Drawing at /tmp/kitchen/shelves-2.png'
 const SHORT = 'Shelves: brackets ordered.'
 const PICTURE3 = 'Kitchen shelves: the 6 x 80 mm screws came; all three shelves are up and level, the third on the left stud pair. Left: the paint touch-up around the brackets. Photo at /tmp/kitchen/shelves-3.png'
+
+const PICTURE4 = 'Kitchen shelves: the paint around the brackets is touched up and dry; nothing is left on the shelves. Before and after photos at /tmp/kitchen/shelves-4.png'
 
 const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 const op = async (args: Record<string, unknown>) => {
@@ -118,5 +124,18 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
     expect(refOf(q.prompt)).toBeDefined()
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE2 })
     expect(ridingKeys(SID)).toContain(`card-line:${id}:yielded`)
+  }, 40_000)
+
+  it('the turn\'s end heard twice (its result, then a snapshot that saw it settle): one turn, the question leaves the thread out, the card holds', async () => {
+    await say('Is the paint done?', id)
+    const rows = await cliTakes()
+    await op({ id, state: 'working', reply: PICTURE4 })
+    const ended = await turnEnds(rows, 'Touched up and dry.')
+    // The second hearing of that end, a moment later (session-snapshot-apply.ts tells the hooks again).
+    await new Promise((r) => setTimeout(r, 40))
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: SID, taskId: flow.taskId, source: 'daemon-push' }, ['*'], { source: 'snapshot:daemon-push' })
+    const q = await questionAfter(ended)
+    expect(refOf(q.prompt)).toBeUndefined()
+    expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE4 })
   }, 40_000)
 })
