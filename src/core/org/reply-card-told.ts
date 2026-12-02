@@ -38,7 +38,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import type { DoneKind } from './done-has-result.js';
-import { LINE_TOLD, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
+import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
 export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut';
 
@@ -151,7 +151,8 @@ export const lostResultText = (thread: string): string =>
  */
 export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal[] {
   if (!lineWordsCurrentNow()) return [];
-  return outcomes.flatMap((o) => (o.news && o.why !== 'written' && LINE_TOLD.has(o.why) ? [refusal.unwritten(o.id, o.why, o.store, o.room)] : []));
+  // A write whose words did not fit is told by its words (toldReason: kept_result, with the room).
+  return outcomes.flatMap((o) => { const why = toldReason(o); return o.news && why !== 'written' && LINE_TOLD.has(why) ? [refusal.unwritten(o.id, why, o.store, o.room)] : []; });
 }
 
 /** The words told for a refusal: the Stop check's own text for it. */
