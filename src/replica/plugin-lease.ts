@@ -7,7 +7,9 @@
  *   lease out ──► held stopped ──► leader heard again ──► placement ask ──► yes: loads at the next look
  *                                                                       ├─► no: stays stopped (asked again while named)
  *                                                                       └─► no such ask (an older leader): RELINK_SETTLE_MS
- *                                                                           after the first view taken since, as before
+ *                                                                           after the first view taken since, as before,
+ *                                                                           once a second "no such ask" came at least
+ *                                                                           PLACEMENT_ASK_EVERY_MS after the first
  *
  * never from the spec the daemon kept from before the cut (the leader may run the plugin itself since), and never on a
  * timer while the leader can be asked. Nor in a process that has not asked: while the leader can be asked, each of them
@@ -57,10 +59,16 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   let leasedAtView = 0
   /** When the leader was first heard again after a lease stopped plugins (the settle runs from it: a leader that cannot be asked). */
   let relinkedAt: number | null = null
-  /** The placement ask in flight, when each plugin was last asked about (monotonic), and whether this leader has no such ask. */
+  /**
+   * The placement ask in flight, when each plugin was last asked about (monotonic), and whether this leader has no such ask:
+   * decided only by a second answer saying so, asked at least PLACEMENT_ASK_EVERY_MS after the first with no other answer
+   * between (`cannotSayAt`: when the first was asked), since a leader that has just started answers so too until its ask is
+   * set up. It holds until the settle it starts lets the held plugins load (or the lease is out): the next hold asks again.
+   */
   let asking: Promise<void> | null = null
   const askedAt = new Map<string, number>()
   let leaderCannotSay = false
+  let cannotSayAt: number | null = null
   /** The ones the leader said it places here, in this process since the lease was last out, while the spec names them. */
   const said = new Set<string>()
   /** Looks that found the lease out: an answer asked before one of them is not the leader's word after the link came back. */
@@ -104,11 +112,17 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
         // The lease ran out again since the ask began: what the leader said then is not its word now.
         if (at !== cuts || ended) return
         if (placed === null) {
+          cannotSayAt ??= now
+          if (now - cannotSayAt < PLACEMENT_ASK_EVERY_MS) {
+            deps.log('info', 'plugin backends: the leader has no placement ask yet (it may be starting); asked again later', { pluginId: id })
+            return
+          }
           leaderCannotSay = true
           moved = true
           deps.log('info', 'plugin backends: the leader cannot be asked where a plugin the lease stopped runs; its spec is waited for', { pluginId: id })
           return
         }
+        cannotSayAt = null
         deps.log('info', placed ? 'plugin backends: the leader still places a plugin the lease stopped here; it starts again' : 'plugin backends: the leader no longer places a plugin the lease stopped here; it stays stopped', { pluginId: id })
         if (!placed) continue
         said.add(id)
@@ -127,12 +141,13 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
         relinkedAt = null
         askedAt.clear()
         leaderCannotSay = false
+        cannotSayAt = null
         said.clear()
       }
       // A yes is the leader's word on the placement the spec named then: named here again later, it is asked again.
       for (const id of said) if (!named.has(id)) said.delete(id)
       // Out, all it stops is held. Heard, while the leader can be asked, each the leader has not said yes to in this process
-      // (a leader that cannot be asked then settles as after a relink, and is not asked again until the lease is out).
+      // (a leader that cannot be asked settles them as after a relink; the settled ones count as its word).
       if (out || (deps.askPlaced && !leaderCannotSay)) {
         const hold = [...await stops()].filter((id) => out || !said.has(id))
         if (hold.length > 0 && stopped.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
@@ -145,7 +160,13 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
         } else if (!deps.viewSeq) stopped.clear()
         else if (deps.viewSeq() > leasedAtView) {
           relinkedAt ??= clock()
-          if (clock() - relinkedAt >= RELINK_SETTLE_MS) { stopped.clear(); relinkedAt = null }
+          if (clock() - relinkedAt >= RELINK_SETTLE_MS) {
+            for (const id of stopped) said.add(id)
+            stopped.clear()
+            relinkedAt = null
+            leaderCannotSay = false
+            cannotSayAt = null
+          }
         }
       }
       return out

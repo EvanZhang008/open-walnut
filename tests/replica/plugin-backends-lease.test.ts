@@ -252,11 +252,17 @@ describe('a plugin the lease stopped, and the placement ask once the leader is h
     expect(m.s.active).toEqual(['calendar'])
   })
 
-  it('a leader that has no such ask (an older build): this relink waits RELINK_SETTLE_MS for its spec, as before', async () => {
+  it('a leader that has no such ask (an older build): said twice, then this relink waits RELINK_SETTLE_MS for its spec, as before', async () => {
     const m = machine({ ask: async () => null })
     await outOfReach(m)
     m.s.linked = true
     m.s.views += 1
+    await m.r.look()
+    await flush()
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    // One such answer may come from a leader that is still starting: asked again before any settle.
+    m.pass(PLACEMENT_ASK_EVERY_MS)
     await m.r.look()
     await flush()
     await m.r.look()

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { startHostPluginBackends } from '../../src/replica/plugin-backends.js'
 import { createLeaderLease } from '../../src/replica/leader-lease.js'
 import type { FollowerLink } from '../../src/core/link/follower-link.js'
-import { RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
+import { PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
 
 const SECOND = 1_000
 let root = ''
@@ -77,19 +77,40 @@ describe('the server\'s first look, with the leader heard and a spec from before
     await m.r.stop()
   })
 
-  it('an older leader that cannot be asked: it loads RELINK_SETTLE_MS after the views go on, as before', async () => {
+  it('an older leader that cannot be asked: two answers saying so, then RELINK_SETTLE_MS as before; one placed later the same way', async () => {
     const m = machine({ viewAtStart: false, answer: () => null })
     await m.r.look()
     await m.view()
     expect(m.s.running.has('p')).toBe(false)
-    await m.pass(RELINK_SETTLE_MS + 10 * SECOND)
+    await m.pass(PLACEMENT_ASK_EVERY_MS + RELINK_SETTLE_MS + 10 * SECOND)
     expect(m.s.running.has('p')).toBe(true)
-    // Known to be an older leader: one placed here later loads at once, as before.
+    expect(m.s.asked).toEqual(['p', 'p'])
+    // One placed here later is asked about again (a leader may have been updated since), and settles the same way; the
+    // one that runs keeps running.
     m.s.own = ['p', 'q']
     await m.view()
-    expect(m.s.running.has('q')).toBe(true)
+    expect(m.s.running.has('q')).toBe(false)
+    expect(m.s.running.has('p')).toBe(true)
+    await m.pass(PLACEMENT_ASK_EVERY_MS + RELINK_SETTLE_MS + 10 * SECOND)
+    expect([...m.s.running].sort()).toEqual(['p', 'q'])
+    expect(m.s.asked).toEqual(['p', 'p', 'q', 'q'])
     await m.r.stop()
   })
+
+  // Review round 3, finding 1: a leader that has just started answers 404 before its placement ask is set up (its runner
+  // starts after its plugins load). One such answer is no proof of an older leader: the machine asks again.
+  for (const answer of [false, true]) {
+    it(`a leader still starting answers 404 first, then ${answer ? 'yes' : 'no'}: the machine asks again and waits for that word`, async () => {
+      let calls = 0
+      const m = machine({ viewAtStart: true, answer: () => (calls++ === 0 ? null : answer) })
+      await m.r.look()
+      expect(m.s.asked).toEqual(['p'])
+      await m.pass(RELINK_SETTLE_MS + 30 * SECOND)
+      expect(m.s.asked.length).toBeGreaterThanOrEqual(2)
+      expect(m.s.running.has('p')).toBe(answer)
+      await m.r.stop()
+    })
+  }
 })
 
 describe('later in the same process', () => {
