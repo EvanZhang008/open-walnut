@@ -41,6 +41,20 @@ describe('follower gateway: a final refusal while the companion leads', () => {
     expect(s.logs.map((l) => l.msg)).toContain('gateway: this host\'s Walnut server needs a leader for the call; asked of the cloud companion, which leads')
   })
 
+  it('a refusal about a task the Mac keeps local (task_kept_local) is never relayed to the companion: it stands, at once', () => {
+    const s = setup()
+    s.state.companion = true
+    s.state.companionLinked = true
+    const respond = vi.fn()
+    const fallback = vi.fn()
+    expect(s.g.handOff(call({ fallback, payload: { name: 'task_get', args: { id: 'tprivate' } } }), respond)).toBe(true)
+    const kept: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: 'This task is kept on your Mac alone', detail: { why: 'task_kept_local', final: true } } }
+    s.g.settle(s.sock, 101, kept)
+    expect(s.relayed).toHaveLength(0)
+    expect(respond).toHaveBeenCalledWith(kept)
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
   it('a companion answer that ran (an op error, a timeout that may have run) is the caller\'s as it is', () => {
     for (const answer of [
       { ok: false, error: { code: 'unknown_peer', message: 'no task "x"' } },

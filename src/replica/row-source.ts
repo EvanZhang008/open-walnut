@@ -25,8 +25,10 @@
 import { leaderPresence } from '../core/server-role.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow } from './write-port.js'
 
-/** Its words, when nobody else answers the call (an older companion, no link to it). */
-export const MADE_WHILE_AWAY_MESSAGE = 'This host does not hold that task. While your Mac is away the cloud companion leads, and a task it made or changed meanwhile reaches this host only once your Mac has taken it in. Nothing was done here. If you made the task a moment ago, it exists: do not create it again.'
+/** Its words, when nobody else answers the call (an older companion, no link to it): never a claim that the task exists. */
+export const MADE_WHILE_AWAY_MESSAGE = 'That task is not in this host\'s copy, and nothing was done here. While your Mac is away the cloud companion leads: if the task was made while your Mac is away, it reaches this host once your Mac has taken it in, so try again then rather than creating it again. Check the id if you did not just make it.'
+/** A bulk read's row this host does not hold while the companion leads (the rows it holds answer as they are). */
+export const MADE_WHILE_AWAY_ROW_NOTE = 'Not in this host\'s copy: if it was made while your Mac is away, the cloud companion holds it (task_get reads it there).'
 
 /**
  * Whether this host's copy may lack a task that exists: the cloud companion leads (presence.ts

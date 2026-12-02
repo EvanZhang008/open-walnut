@@ -16,9 +16,11 @@
  *     A task this box made while it leads is on it alone until the primary's
  *     drain: the host's copy lacks it, so the host sends its calls on that task here
  *     (replica/row-source.ts copyMayLackTasks) and this box's replica answers them;
- *   - a start (task_start): this box runs no sessions, so a start of a task it
- *     holds is refused here with when it can run, and one of a task it does not
- *     hold is "not found" (2026-12-02: a task made here read "no such task" on its host).
+ *   - a start (task_start): this box runs no sessions. A start of a task it made
+ *     itself while it leads (its create not taken by the primary yet) is refused here
+ *     with when it can run (2026-12-02: such a task read "no such task" on its host).
+ *     Every other start needs the primary: the host's own refusal stands (the daemon
+ *     keeps it when this box takes nothing), with its reason the caller can act on.
  * Everything else needs the primary and says so.
  */
 
@@ -53,6 +55,12 @@ export interface BackupGatewayDeps {
   sessions: () => Promise<Array<{ id: string; host: string; task_id?: string; title?: string; task_title?: string; process_status: string; last_active_at?: string }>>
   /** A task of this box's replica by id or unique prefix, with its current session (`sessionId`). */
   findTask: (ref: string) => Promise<{ id: string; title: string; sessionId?: string } | { ambiguous: number } | null>
+  /**
+   * Whether this box made the task itself and the primary has not taken that create yet (its
+   * journal's `task-create`, or a create still in its task queue): the one task a host's copy lacks
+   * for want of the primary. Absent: none is.
+   */
+  madeWhileAway?: (taskId: string) => Promise<boolean>
   /** `forAgent`: a session's call, whose answer its client prints (ops/answer.ts), as on the Mac's gateway (capability-router.ts). */
   executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
 }
@@ -201,17 +209,18 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   }
 
   /**
-   * task_start while this box leads: it starts no session, so the answer says so for a task it holds,
-   * with when it can start, and is "not found" for one it does not (the host's copy lacked it too).
-   * Coded as any op's refusal is through a leader's gateway (capability-router.ts: `internal` with
-   * how the API answered), so an older daemon shows the words as they are.
+   * task_start as this box leads. Only a task it made itself meanwhile, madeWhileAway, is its to
+   * answer: that one no host holds yet, so the answer says it exists and when it can start. Any other
+   * start, a task a host holds and refused for a reason of its own (a field that needs the primary,
+   * the task's project running elsewhere, an engine) or an id nobody here made, takes nothing here
+   * (needsPrimary): the daemon keeps the host's own refusal, an older daemon too (follower-gateway-core.ts
+   * notTaken). Coded as any op's refusal is through a leader's gateway (capability-router.ts:
+   * `internal` with how the API answered), so an older daemon shows the words as they are.
    */
   async function startWhileAway(args: Record<string, unknown>): Promise<Outcome> {
     const ref = typeof args.id === 'string' ? args.id.trim() : ''
-    if (!ref) return { ok: false, code: 'bad_request', message: 'task_start needs "id"' }
-    const task = await deps.findTask(ref)
-    if (task && 'ambiguous' in task) return { ok: false, code: 'bad_request', message: `"${ref}" matches ${task.ambiguous} tasks; pass the whole id` }
-    if (!task) return { ok: false, code: 'internal', message: `Task ${ref} not found`, api: { status: 404, code: 'not_found' } }
+    const task = ref ? await deps.findTask(ref) : null
+    if (!task || 'ambiguous' in task || !deps.madeWhileAway || !(await deps.madeWhileAway(task.id))) return needsPrimary('"task_start"')
     return {
       ok: false, code: 'internal', api: { status: 503, code: START_WAITS_CODE },
       message: startWaitsWords(task),
@@ -316,6 +325,11 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
     sessions: async () => {
       const { readSessionProjection } = await import('../session-projection.js')
       return (await readSessionProjection())?.sessions ?? []
+    },
+    madeWhileAway: async (taskId) => {
+      const [{ companionJournalRecords }, { listQueuedOps }] = await Promise.all([import('../companion-journal.js'), import('../task-queue.js')])
+      if (companionJournalRecords().some((r) => r.kind === 'task-create' && r.taskId === taskId)) return true
+      return (await listQueuedOps()).some((op) => op.type === 'create' && op.task?.id === taskId)
     },
     findTask: async (ref) => {
       const { getTask } = await import('../task-manager.js')

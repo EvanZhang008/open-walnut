@@ -340,9 +340,12 @@ task_get and task_start of it). While the companion leads, a host's copy no long
 a call of the host's own sessions naming a task neither its copy nor its journal holds (a read by id,
 a bulk read, a write, a start) answers `needs_leader {why:'made_while_away'}`, final, so the daemon asks
 the companion (`src/replica/row-source.ts` copyMayLackTasks, `away-reads.ts`, `away-writes.ts`,
-`away-starts.ts`); the companion answers reads and writes from its replica and refuses a start with the
-task named and when it can start (`backup-gateway.ts` startWhileAway). A host's task list says such
-tasks are not listed yet. Integration: `tests/integration/companion-made-task-twins.test.ts`.
+`away-starts.ts`); the companion answers reads and writes from its replica. A start is the companion's
+only for a task it made itself while it leads (its create not taken by the Mac yet): refused with the
+task named and when it can start (`backup-gateway.ts` startWhileAway); any other start keeps the host's
+own reason. A bulk read the host can partly answer stays row by row, and a host's task list says such
+tasks are not listed yet. A refusal about a task the Mac keeps local (`task_kept_local`) is never
+relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integration/companion-made-task-twins.test.ts`.
 
 ## A task whose session host is gone is never stuck
 

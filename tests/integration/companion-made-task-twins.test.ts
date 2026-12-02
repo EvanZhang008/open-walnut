@@ -16,7 +16,11 @@
  *   - task_get by id, and task_get_bulk naming it: the companion's row (old code: "not found" here)
  *   - task_update of it, then task_get: the edit (old code: "not found")
  *   - task_start of it: a definite refusal naming the task and when it can start (old code: "not found")
- *   - task_start of an id nobody holds: "not found", from the companion
+ *   - task_start of a task this host holds and refuses for a reason of its own: that reason, end to
+ *     end (the companion takes nothing it did not make itself)
+ *   - task_start of an id nobody holds: this host's words, which never claim the task exists
+ *   - a bulk read naming a task this host holds and the companion's: the held row as it is, the other
+ *     row saying where it may be
  *   - task_list: this host's copy, with the note that what the companion made is not listed yet
  * And with the Mac away but no companion leading, the host answers a task it lacks as before: not found.
  *
@@ -60,6 +64,8 @@ let nextId = 20_000
 let macAwake = true
 /** The companion's replica: the tasks it holds, its own creates and edits included (task-replica-store.ts holds them). */
 const companionTasks = new Map<string, Record<string, unknown>>()
+/** The creates the companion made while it leads, not taken by the Mac yet (its journal). */
+const madeByCompanion = new Set<string>()
 const companionAsked: string[] = []
 
 function request(host: string, c: string, params: Record<string, unknown>, timeoutMs = 10_000): Promise<Record<string, unknown>> {
@@ -79,6 +85,7 @@ const gateway = createBackupGateway({
   leader,
   request,
   sessions: async () => [],
+  madeWhileAway: async (id) => madeByCompanion.has(id),
   findTask: async (ref) => {
     const hits = [...companionTasks.values()].filter((t) => String(t.id).startsWith(ref))
     if (hits.length > 1) return { ambiguous: hits.length }
@@ -89,6 +96,7 @@ const gateway = createBackupGateway({
     if (name === 'task_create') {
       const id = `mcomp${String(companionTasks.size + 1).padStart(3, '0')}-0001aa22bb33cc44`
       companionTasks.set(id, { id, title: args.title, phase: 'TODO', project: 'Acme', tags: [] })
+      madeByCompanion.add(id)
       return { ok: true, result: { id, title: args.title, task: companionTasks.get(id), outcome: `Task ${id} was created, but it did not start.` } }
     }
     if (name === 'task_get') {
@@ -144,7 +152,7 @@ async function startHostServer(): Promise<void> {
   callerTask = (await tm.addTask({ title: 'Ship the venue import', project: 'Acme' })).task.id
   Object.assign(process.env, { WALNUT_ROLE: 'replica', WALNUT_PLACEMENT: 'host', WALNUT_HOST_SERVER: '1' })
   ;(await import('../../src/core/server-role.js'))._resetServerRoleForTesting()
-  const [{ awayReads }, { awayWrites }, { awayStarts }, { copyHoldsTask, copyMayLackTasks, copyMissing }, { createWritePort }, { errorHandler, notFoundHandler }] = await Promise.all([
+  const [{ awayReads }, { awayWrites }, { wireAwayStarts }, { copyHoldsTask, copyMayLackTasks, copyMissing }, { createWritePort }, { errorHandler, notFoundHandler }] = await Promise.all([
     import('../../src/replica/away-reads.js'), import('../../src/replica/away-writes.js'), import('../../src/replica/away-starts.js'),
     import('../../src/replica/row-source.js'), import('../../src/replica/write-port.js'), import('../../src/web/middleware/error-handler.js'),
   ])
@@ -171,11 +179,11 @@ async function startHostServer(): Promise<void> {
   })
   app.use(express.json())
   app.use('/api', awayReads({ overlay: overlay as never, answeredAway: () => true, refreshWaitMs: 100, mayLackTasks: copyMayLackTasks, holdsTask: copyHoldsTask }))
-  app.use('/api', awayStarts({
-    port, actorOf: () => actor, task: shown, missing: copyMissing, hostKey: ALIAS, capabilities: () => ['follower-gateway-v1'],
-    request: async () => ({ ok: true, sessions: [] }), sessionsOfTask: async () => [], projectMeta: async () => null,
-    madeHere: () => false, sessionExists: () => 'already started', liveLimit: () => 4, freshStart: async () => null,
-    frame: async (text) => text, startCaller: { sessionMode: async () => 'default', vouchedJob: () => null }, started: () => {}, log: () => {},
+  // The production wiring of the starts (server.ts), over the away pieces as away-wiring.ts hands them on.
+  app.use('/api', wireAwayStarts({
+    away: { port, actorOf: () => actor, task: shown, missing: copyMissing, overlay },
+    hostKey: ALIAS, started: () => {}, capabilities: () => ['follower-gateway-v1'],
+    request: async () => ({ ok: true, sessions: [] }),
   }))
   app.use('/api', awayWrites({
     port, actorOf: () => actor, task: shown, missing: copyMissing, sessionHere: async () => false,
@@ -264,6 +272,14 @@ describe.skipIf(!BUN)('standalone daemon: a task the cloud companion made while 
       expect(read.reply, JSON.stringify(read.reply)).toMatchObject({ ok: true, result: { id, viaLeader: true, task: { id, title: 'Review the double turn end' } } })
       const bulk = await gatewayCall(d, SID, 'task_get_bulk', { ids: [id] })
       expect(bulk.reply, JSON.stringify(bulk.reply)).toMatchObject({ ok: true, result: { viaLeader: true, tasks: [{ id, title: 'Review the double turn end' }] } })
+      // A bulk read naming one this host holds too: answered here, row by row; the held row as it is.
+      const mixed = await gatewayCall(d, SID, 'task_get_bulk', { ids: [callerTask, id] })
+      expect(mixed.reply.ok, JSON.stringify(mixed.reply)).toBe(true)
+      const rows = (mixed.reply as { result: { tasks: Array<Record<string, unknown>>; viaLeader?: unknown } }).result
+      expect(rows.viaLeader).toBeUndefined()
+      expect(rows.tasks.find((t) => t.id === callerTask)).toMatchObject({ id: callerTask, title: 'Ship the venue import' })
+      expect(rows.tasks.find((t) => t.id === id)).toMatchObject({ id, error: 'not found' })
+      expect(String(rows.tasks.find((t) => t.id === id)?.note)).toContain('cloud companion holds it')
 
       // Edited while away, then read: the edit (the second member of the class).
       const edited = await gatewayCall(d, SID, 'task_update', { id, tags: ['review'] })
@@ -280,10 +296,19 @@ describe.skipIf(!BUN)('standalone daemon: a task the cloud companion made while 
       expect(words).toContain('Do not create another task')
       expect(words).not.toMatch(/not found|no such task/i)
 
-      // An id nobody holds: "not found", from the companion (the host's copy lacked it too).
+      // A task this host holds whose start it refuses for a reason of its own: that reason, end to end.
+      const held = await gatewayCall(d, SID, 'task_start', { id: callerTask })
+      expect(held.reply.ok, JSON.stringify(held.reply)).toBe(false)
+      expect(held.reply, JSON.stringify(held.reply)).toMatchObject({ error: { code: 'needs_leader' } })
+      expect(String((held.reply as { error?: { message?: string } }).error?.message)).toContain('was made on your Mac')
+      expect(String((held.reply as { error?: { message?: string } }).error?.message)).not.toContain('exists but did not start')
+
+      // An id nobody holds: this host's words, which never say the task exists.
       const nobody = await gatewayCall(d, SID, 'task_start', { id: 'mnobody0-0000aa22bb33cc44' })
       expect(nobody.reply.ok).toBe(false)
-      expect(String((nobody.reply as { error?: { message?: string } }).error?.message)).toMatch(/not found/i)
+      const nobodyWords = String((nobody.reply as { error?: { message?: string } }).error?.message)
+      expect(nobodyWords).toContain('not in this host\'s copy')
+      expect(nobodyWords).not.toMatch(/exists/)
 
       // The host's own list: its copy, saying that what the companion made is not listed yet.
       const list = await gatewayCall(d, SID, 'task_list', { scope: 'all' })

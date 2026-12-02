@@ -55,7 +55,7 @@ import { createBoardOffline, type OfflineSliceBoard } from '../providers/offline
 import type { Overlay } from './overlay.js'
 import { createdRow } from './write-port.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../core/replication/needs-leader.js'
-import { MADE_WHILE_AWAY_MESSAGE } from './row-source.js'
+import { MADE_WHILE_AWAY_MESSAGE, MADE_WHILE_AWAY_ROW_NOTE } from './row-source.js'
 import { awayStatus, withHostSessions, withTasksMadeHere } from './away-read-folds.js'
 import type { HostSessionsNow } from './ask-launch.js'
 import { withShownStatus } from './away-status.js'
@@ -438,9 +438,13 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
           const out = { ...(b as Record<string, unknown>) }
           if (bulk) {
             const folded = res.statusCode < 300 && bulkProject ? overlayBulk(out, deps.overlay, bulkProject) : out
-            // An id still not found after the fold may be the companion's: it answers the whole read.
-            const unknown = Array.isArray(folded.tasks) && (folded.tasks as Array<Record<string, unknown>>).some((t) => t?.error === 'not found')
-            return unknown && deps.mayLackTasks?.() === true ? companionHolds() : json(folded)
+            // An id still not found after the fold may be the companion's. Every id missing: the companion
+            // answers the whole read. Some held: those rows stay, and each missing row says why it may be.
+            const rows = Array.isArray(folded.tasks) ? folded.tasks as Array<Record<string, unknown>> : []
+            const missing = rows.filter((t) => t?.error === 'not found')
+            if (!missing.length || deps.mayLackTasks?.() !== true) return json(folded)
+            if (missing.length === rows.length) return companionHolds()
+            return json({ ...folded, tasks: rows.map((t) => (t?.error === 'not found' ? { ...t, note: MADE_WHILE_AWAY_ROW_NOTE } : t)) })
           }
           if (boardHit) {
             // `?team=1` answers the team owner's Board (board-v1.ts board_task_id), and the

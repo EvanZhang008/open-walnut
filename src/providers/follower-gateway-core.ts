@@ -347,8 +347,11 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     const detail = !resp.ok && resp.error ? resp.error.detail as { final?: unknown } | undefined : undefined
     const final = !e.call.online && !!detail && typeof detail === 'object' && detail.final === true && deps.mayWrite(e.call.home)
     if (code === 'needs_leader' && !!detail && typeof detail === 'object' && (detail as { why?: unknown }).why === 'leader_answers' && waitOutLag(relayId, e)) return 'ok'
-    // The companion leading: the leader that answers now, asked directly (see the top).
-    if (final && code === 'needs_leader' && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
+    // The companion leading: the leader that answers now, asked directly (see the top). Never a call
+    // about a task the Mac keeps local (kept-local-calls.ts `task_kept_local`): it waits for the Mac
+    // alone, and the companion does not keep host-private tasks out of what it answers.
+    const keptLocal = !!detail && typeof detail === 'object' && (detail as { why?: unknown }).why === 'task_kept_local'
+    if (final && code === 'needs_leader' && !keptLocal && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
       askElsewhere(relayId, e, resp)
       return 'ok'
     }
