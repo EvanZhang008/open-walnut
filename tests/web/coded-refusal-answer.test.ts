@@ -107,7 +107,7 @@ describe('ratchet: a route file throws no bare Error for something the caller ca
     'engines.ts': [1, 'caught three lines below and answered 409'],
     'file-content-bridge-media.ts': [1, 'a relay that ran out of time: a fault'],
     'git-bundle-push.ts': [2, 'a git child process that failed or ran out of time: a fault'],
-    'leader-switch.ts': [2, 'a deadline that ran out: a fault of the copy link'],
+    'leader-switch.ts': [1, 'a deadline that ran out: a fault of the copy link'],
     'plugin-jobs-routes.ts': [1, 'caught in its route and answered by statusOf'],
     'plugin-runtime.ts': [3, 'caught in its route and answered by the plugin runtime\'s own status map'],
     'secrets-v1.ts': [1, 'a secret that could not be saved: a fault, in plain words'],

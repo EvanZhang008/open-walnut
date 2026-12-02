@@ -183,6 +183,8 @@
   "web/src/components/settings/sections/cloud/PairPhoneCard.tsx": 1,
   "web/src/components/settings/sections/cloud/PairQrDialog.tsx": 1,
   "web/src/components/settings/sections/cloud/PairingQrBlock.tsx": 1,
+  "web/src/components/settings/sections/leader/LeaderHostsLine.tsx": 1,
+  "web/src/components/settings/sections/leader/ReadinessPanel.tsx": 1,
   "web/src/components/settings/settings-pane-context.tsx": 1,
   "web/src/components/tasks/AdoptWorkerFlyout.tsx": 1,
   "web/src/components/tasks/AgentSearchFollowUp.tsx": 2,

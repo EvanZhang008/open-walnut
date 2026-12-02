@@ -8,6 +8,7 @@
  */
 import type { LeaderHostsFacts, ReadinessCheck, ReadinessRow } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
+import { clockTime } from '@/utils/time';
 
 export interface Names {
   /** The server's own machine: as a label ("This Mac") and inside a sentence ("this Mac"). */
@@ -23,7 +24,7 @@ export const COPY_BEHIND_S = 300;
 export const HELP_LINE = 'Your main Walnut is the leader: it keeps your tasks and runs Main. Move it from a host\'s ··· menu.';
 
 export function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return clockTime(ms);
 }
 
 export function gbText(bytes: number): string {
@@ -71,7 +72,7 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
   const where = standbyName ?? `a folder on ${n.localWords}`;
   if (!s) return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}, with no standby copy yet.`, help: calm };
   if (f.section && !f.section.ok) {
-    return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}; its standby copy is on ${where}. The leader switch is not set up: ${f.section.problem ?? 'config.yaml has no leader_switch section'}.`, help: calm };
+    return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}; its standby copy is on ${where}. The leader switch is not set up: ${f.section.problem ?? 'its settings are missing'}.`, help: calm };
   }
   if (f.here?.leads && !f.here.permit) {
     return { word: 'Restart needed', tone: 'warn', text: `Restart Walnut on ${n.localWords} to load the permission: it is loaded only when Walnut starts.`, help: null };
@@ -133,8 +134,8 @@ export function rowBits(f: LeaderHostsFacts, row: { alias: string; local: boolea
   let item: RowMenuSpec | null = null;
   if (f.canAct && leads) {
     if (isStandby) {
-      const why = !f.section?.ok ? `The leader switch is not set up: ${f.section?.problem ?? 'config.yaml has no leader_switch section'}.`
-        : !role?.switchTarget ? `${name} is not one of the switch's machines: leader_switch.machines names none by its id or host_key.`
+      const why = !f.section?.ok ? `The leader switch is not set up: ${f.section?.problem ?? 'its settings are missing'}.`
+        : !role?.switchTarget ? `${name} is not one of the machines the leader switch moves between.`
         : !f.here?.permit ? `Restart Walnut on ${n.localWords} first: it loads the permission only when it starts.`
         : f.here.permit.state !== 'leading' ? `${cap(n.localWords)} does not hold the write permission now (${f.here.permit.state}).`
         : undefined;

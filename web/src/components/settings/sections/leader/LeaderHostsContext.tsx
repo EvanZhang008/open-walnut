@@ -4,14 +4,18 @@
  * check is open. Rows read their part with useLeaderRow (HostRow.tsx); with the experiment off the server answers
  * `{ on: false }` and every row stays as it is.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { fetchLeaderCheck, fetchLeaderHosts, startLeaderCheck, type LeaderHostsFacts } from '@/api/leader-hosts';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { fetchLeaderCheck, fetchLeaderHosts, startLeaderCheck, type LeaderHostsFacts, type ReadinessCheck } from '@/api/leader-hosts';
 import { log } from '@/utils/log';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Names } from './leader-hosts-model';
 
 const READ_MS = 15_000;
 const CHECK_READ_MS = 1_000;
+/** The check shown while its start is asked for (never the last check's verdict in its place). */
+const STARTING = 'starting';
 
 export interface LeaderHostsValue {
   facts: LeaderHostsFacts | null;
@@ -26,6 +30,22 @@ export interface LeaderHostsValue {
 
 const Ctx = createContext<LeaderHostsValue | null>(null);
 
+/**
+ * The page's names for the machines. A phone or a browser elsewhere is not "this computer": there the main Walnut's
+ * machine is named (`elsewhere`). Built here, at module level, so the memo holding it keeps no render alive.
+ */
+function makeNames(labels: Record<string, string>, elsewhere: string | null): Names {
+  return { local: elsewhere ?? localHostLabel(), localWords: elsewhere ?? localHostWords(), host: (alias: string) => labels[alias] ?? alias };
+}
+
+/** A check read back while a start is asked for: the last finished one is not shown in the starting one's place. */
+function polled(f: LeaderHostsFacts | null, read: ReadinessCheck | null): LeaderHostsFacts | null {
+  if (!f) return f;
+  const starting = f.check?.id === STARTING ? f.check : null;
+  const stale = !!starting && (!read || (!!read.finishedAt && read.startedAt < starting.startedAt));
+  return stale ? f : { ...f, check: read };
+}
+
 export function LeaderHostsProvider({ labels, children }: { labels: Record<string, string>; children: ReactNode }) {
   const [facts, setFacts] = useState<LeaderHostsFacts | null>(null);
   const [open, setOpenState] = useState<string | null>(null);
@@ -35,8 +55,13 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // An older server has no such route (404): the page stays as it was and is not asked again.
   const [gone, setGone] = useState(false);
+  // The facts as last drawn, for a start that must put the last check back when it fails.
+  const drawn = useRef<LeaderHostsFacts | null>(null);
+  drawn.current = facts;
+  // "This Mac" or "This computer" follows the platform the server names.
+  const platform = useServerPlatform();
 
-  const read = useCallback(async () => {
+  const read = useLeanCallback(async () => {
     try {
       const f = await fetchLeaderHosts();
       if (alive.current) setFacts(f);
@@ -56,16 +81,7 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       if (checking) {
-        // While a start is asked for, the last finished check read back is not shown in its place.
-        void fetchLeaderCheck().then((r) => {
-          if (!alive.current) return;
-          setFacts((f) => {
-            if (!f) return f;
-            const starting = f.check?.id === 'starting' ? f.check : null;
-            const stale = !!starting && (!r.check || (!!r.check.finishedAt && r.check.startedAt < starting.startedAt));
-            return stale ? f : { ...f, check: r.check };
-          });
-        }, () => {});
+        void fetchLeaderCheck().then((r) => { if (alive.current) setFacts((f) => polled(f, r.check)); }, () => {});
       } else void read();
     }, checking ? CHECK_READ_MS : READ_MS);
     return () => clearInterval(t);
@@ -77,34 +93,32 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
     wasChecking.current = checking;
   }, [checking, read]);
 
-  const check = useCallback(async (host: string) => {
+  const check = useLeanCallback(async (host: string) => {
     setCheckError(null);
+    const before = drawn.current?.check ?? null;
     // The panel says Checking at once, never the last check's verdict while the new one is asked for.
-    let before: LeaderHostsFacts['check'] = null;
-    setFacts((f) => {
-      if (!f) return f;
-      before = f.check ?? null;
-      const machine = f.hosts?.[host]?.machine ?? '';
-      return f.check && !f.check.finishedAt ? f : { ...f, check: { id: 'starting', host, machine, startedAt: Date.now(), rows: [] } };
-    });
+    if (!before || before.finishedAt) {
+      const machine = drawn.current?.hosts?.[host]?.machine ?? '';
+      setFacts((f) => (f ? { ...f, check: { id: STARTING, host, machine, startedAt: Date.now(), rows: [] } } : f));
+    }
     try {
       const r = await startLeaderCheck(host);
       if (alive.current) setFacts((f) => (f ? { ...f, check: r.check } : f));
     } catch (err) {
       if (!alive.current) return;
       setCheckError(err instanceof Error ? err.message : String(err));
-      setFacts((f) => (f && f.check?.id === 'starting' ? { ...f, check: before } : f));
+      setFacts((f) => (f && f.check?.id === STARTING ? { ...f, check: before } : f));
     }
   }, []);
 
-  const setOpen = useCallback((host: string | null) => {
+  const setOpen = useLeanCallback((host: string | null) => {
     setOpenState(host);
     setCheckError(null);
   }, []);
 
-  // A phone or a browser elsewhere is not "this computer": there the main Walnut's machine is named.
   const elsewhere = facts?.canAct === false && facts.here?.name ? facts.here.name : null;
-  const names = useMemo<Names>(() => ({ local: elsewhere ?? localHostLabel(), localWords: elsewhere ?? localHostWords(), host: (alias: string) => labels[alias] ?? alias }), [labels, elsewhere]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
+  const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
   const value = useMemo<LeaderHostsValue>(() => ({ facts, names, open, setOpen, check, checkError }), [facts, names, open, setOpen, check, checkError]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

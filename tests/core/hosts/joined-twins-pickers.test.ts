@@ -96,6 +96,7 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
     'src/core/session-channel/switch.ts': 'the rows the leader turned on to run their own sessions (hosts.<name>.runs_sessions), by key: the rows themselves, not a list to pick from',
     'src/core/session-channel/leader-issue.ts': 'the configured rows a door credential may be issued to or revoked from: every enabled row, a joined twin included, not a list to pick from',
     'src/commands/demo-ssh-masters.ts': "the Demo's stop ends the SSH masters of every SSH row its data dir holds: a teardown, not a choice",
+    'src/web/routes/leader-hosts.ts': "each configured row's role for the main Walnut (main, standby copy), by key: the rows themselves, not a list to pick from",
   }
 
   it('a file that walks config.hosts either uses pickableHosts or says why it is no choice', () => {

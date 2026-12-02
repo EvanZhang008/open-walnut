@@ -95,7 +95,7 @@ describe('a host row', () => {
     const noSection = rowBits(facts({ section: { ok: false, problem: 'config.yaml has no leader_switch section', relayCommit: false, takeover: null } }), { alias: 'cloud-box', local: false }, names);
     expect(noSection?.item).toMatchObject({ disabled: true, why: 'The leader switch is not set up: config.yaml has no leader_switch section.' });
     const noMachine = rowBits(facts({ hosts: { 'cloud-box': { role: 'standby', switchTarget: false } } }), { alias: 'cloud-box', local: false }, names);
-    expect(noMachine?.item?.why).toBe('cloud-box is not one of the switch\'s machines: leader_switch.machines names none by its id or host_key.');
+    expect(noMachine?.item?.why).toBe('cloud-box is not one of the machines the leader switch moves between.');
     const noPermit = rowBits(facts({ here: { machine: 'm-a', name: 'x', leads: true, permit: null } }), { alias: 'cloud-box', local: false }, names);
     expect(noPermit?.item?.why).toBe('Restart Walnut on this Mac first: it loads the permission only when it starts.');
   });
