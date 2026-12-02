@@ -429,9 +429,10 @@ test('a subtask a Focus task\'s session files is born in Focus, not Satellite', 
  * A worker's Team list had no way out of the team (2026-12-01, the user, on a list of 37 workers:
  * "it shodl show clealrly unlink icon in current task also in leader of the workder so that I can
  * unlink"). The leader's row and the task's own row end in the unlink icon, drawn at rest; either
- * releases this task and nothing else.
+ * releases this task and nothing else. Every other worker's row ends in it too and releases that
+ * worker (2026-12-02: every row of a team can leave it).
  */
-test("a worker's Team list ends its leader's row and its own row in an unlink icon, shown at rest, and either releases it; the leader's list keeps its own", async ({ page }) => {
+test("a worker's Team list ends every row in an unlink icon, shown at rest: its leader's and its own release it, another worker's releases that one; the leader's list keeps its own", async ({ page }) => {
   test.setTimeout(120_000)
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const project = `Team unlink ${stamp}`
@@ -440,6 +441,7 @@ test("a worker's Team list ends its leader's row and its own row in an unlink ic
   const first = await createTask(`Write the parser for every export format the importer has to read, the old ones too ${stamp}`, { project, pinned: false, parent_task_id: parent })
   const second = await createTask(`Map the fields ${stamp}`, { project, pinned: false, parent_task_id: parent })
   const third = await createTask(`Check the totals ${stamp}`, { project, pinned: false, parent_task_id: parent })
+  const fourth = await createTask(`Draft the release note ${stamp}`, { project, pinned: false, parent_task_id: parent })
   const parentOf = async (id: string) => {
     const res = await fetch(`${API}/api/tasks/${id}`)
     return ((await res.json()) as { task: { parent_task_id?: string } }).task.parent_task_id || ''
@@ -467,12 +469,18 @@ test("a worker's Team list ends its leader's row and its own row in an unlink ic
   for (const key of [onLeader, onSelf]) await expect(key).toHaveAttribute('title', `Leave "Ship the importer ${stamp}". This task keeps running on its own.`)
   await expect(onLeader).toHaveAttribute('aria-label', `Leave Ship the importer ${stamp}`)
   await expect(onSelf).toHaveAttribute('aria-label', `Leave Ship the importer ${stamp} (this task)`)
-  // The other workers' rows carry none: a worker releases only itself.
-  for (const other of [second, third]) await expect(team.locator(`.leader-sub-item:has([data-task-id="${other}"]) [data-testid="worker-team-unlink"]`)).toHaveCount(0)
+  // Every other worker's row ends in the key that releases that worker, in the leader's list's words.
+  const onOther = (id: string) => team.locator(`[data-testid="worker-team-release"][data-task-id="${id}"]`)
+  await expect(team.locator('[data-testid="worker-team-release"]')).toHaveCount(3)
+  await expect(onOther(fourth)).toHaveAttribute('title', `Release "Draft the release note ${stamp}" from this team. It keeps running on its own.`)
+  await expect(onOther(fourth)).toHaveAttribute('aria-label', `Release Draft the release note ${stamp} from Ship the importer ${stamp}`)
+  // One key per row, the leader's row included.
+  await expect(team.locator('.leader-sub-item')).toHaveCount(5)
+  await expect(team.locator('.leader-sub-item .team-unlink')).toHaveCount(5)
 
   // Shown at rest: the pointer is nowhere near the list.
   await page.mouse.move(2, 2)
-  for (const key of [onLeader, onSelf]) {
+  for (const key of [onLeader, onSelf, onOther(fourth)]) {
     const drawn = await key.evaluate((el) => {
       // The family's small icon key at rest, placed beside it: the colour it must share.
       const probe = Object.assign(document.createElement('button'), { className: 'btn btn-icon btn-sm' })
@@ -493,18 +501,29 @@ test("a worker's Team list ends its leader's row and its own row in an unlink ic
     const top = li.getBoundingClientRect().top
     const box = (el: Element) => { const r = el.getBoundingClientRect(); return `${Math.round((r.top - top) * 10) / 10}+${Math.round(r.height * 10) / 10}` }
     return {
-      lines: Math.round(li.querySelector('.leader-sub-title')!.getBoundingClientRect().height / 18), key: mid(li.querySelector('.leader-sub-unlink')!), state: mid(li.querySelector('.leader-sub-phase-label')!),
-      boxes: `key ${box(li.querySelector('.leader-sub-unlink')!)}, state ${box(li.querySelector('.leader-sub-phase-label')!)}, circle ${box(li.querySelector('.leader-sub-phase')!)}, title ${box(li.querySelector('.leader-sub-title')!)}`,
+      lines: Math.round(li.querySelector('.leader-sub-title')!.getBoundingClientRect().height / 18), key: mid(li.querySelector('.team-unlink')!), state: mid(li.querySelector('.leader-sub-phase-label')!),
+      boxes: `key ${box(li.querySelector('.team-unlink')!)}, state ${box(li.querySelector('.leader-sub-phase-label')!)}, circle ${box(li.querySelector('.leader-sub-phase')!)}, title ${box(li.querySelector('.leader-sub-title')!)}`,
     }
   })
   expect(level.lines).toBeGreaterThan(1)
   expect(Math.abs(level.key - level.state), `top+height from the row's top: ${level.boxes}`).toBeLessThanOrEqual(1.5)
-  // Every row's state ends on one line, with the icon or without.
+  // Every row's state ends on one line.
   const ends = await team.locator('.leader-sub-phase-label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().right)))
-  expect(ends).toHaveLength(4)
+  expect(ends).toHaveLength(5)
   expect(new Set(ends).size, `the rows' states end at ${ends.join(', ')}`).toBe(1)
   await fs.mkdir(SHOT_DIR, { recursive: true })
   await team.screenshot({ path: `${SHOT_DIR}/worker-team-unlink.png` })
+
+  // Another worker's icon releases that worker and nothing else: the list stays open on the rest,
+  // this task keeps its leader.
+  await onOther(fourth).click()
+  await expect.poll(() => parentOf(fourth)).toBe('')
+  await expect(team).toBeVisible()
+  await expect(team.locator(`[data-testid="worker-team-row"][data-task-id="${fourth}"]`)).toHaveCount(0)
+  await expect(team.locator('.leader-sub-item')).toHaveCount(4)
+  expect(await parentOf(first)).toBe(parent)
+  await expect(row(fourth).locator('[data-testid="subtask-pill"]')).toHaveCount(0)
+  await expect(row(parent).locator('[data-testid="leader-pill"]')).toHaveText('Leader · 3')
 
   // The icon on its own row, by the keyboard: Enter stays in the list (the row under the pill
   // opens its task on Enter), this task leaves, the list closes, its pill goes; the others stay.

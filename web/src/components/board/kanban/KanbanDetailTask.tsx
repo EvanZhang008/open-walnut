@@ -10,6 +10,7 @@ import { fetchTask } from '@/api/tasks';
 import { useStoreTask, useTasksContextSafe } from '@/contexts/TasksContext';
 import { log } from '@/utils/log';
 import { EmptyState } from '@/components/common/EmptyState';
+import { TeamUnlinkButton, releaseTitle } from '@/components/tasks/TeamUnlinkButton';
 
 const isOpen = (phase: string | undefined) => phase !== 'COMPLETE';
 
@@ -21,6 +22,13 @@ export function KanbanDetailTask({ taskId }: { taskId: string }) {
     () => (tasks ?? []).filter((t) => t.parent_task_id === taskId && isOpen(t.phase)),
     [tasks, taskId],
   );
+  // The unlink icon after an open subtask (TeamUnlinkButton.tsx): it leaves this card's team and
+  // keeps running on its own, the same store write as the team lists.
+  const release = (workerId: string) => {
+    if (!store) return;
+    log.info('tasks', 'worker released', { leaderTaskId: taskId, workerTaskId: workerId, from: 'board-card-details' });
+    store.reparentTask(workerId, null);
+  };
   const [full, setFull] = useState<{ description: string; note: string } | null>(null);
   useEffect(() => {
     let live = true;
@@ -54,7 +62,14 @@ export function KanbanDetailTask({ taskId }: { taskId: string }) {
         <section className="kanban-detail-section">
           <h4 className="kanban-detail-heading">Open subtasks ({subtasks.length})</h4>
           <ul className="kanban-detail-subtasks" data-testid="kanban-detail-subtasks">
-            {subtasks.map((t) => <li key={t.id}>{t.title}</li>)}
+            {subtasks.map((t) => (
+              <li key={t.id}>
+                <span className="kanban-detail-subtask" data-testid="kanban-detail-subtask">
+                  <span className="kanban-detail-subtask-title">{t.title}</span>
+                  {store && <TeamUnlinkButton testId="kanban-detail-subtask-unlink" taskId={t.id} title={releaseTitle(t.title)} label={`Release ${t.title} from this card's team`} onRelease={() => release(t.id)} />}
+                </span>
+              </li>
+            ))}
           </ul>
         </section>
       )}

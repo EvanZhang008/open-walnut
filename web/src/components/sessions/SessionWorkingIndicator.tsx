@@ -5,11 +5,13 @@ import { useForegroundActive } from '@/stores/background-agents-store';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
 import { backgroundAgentsOnly, backgroundRunningLabel } from './background-ledger';
 import { useMemo } from 'react';
-import { useTaskListSelect } from '@/contexts/TasksContext';
+import { useTaskListSelect, useTasksContextSafe } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { Chip, ChipGroup, DisclosureButton } from '@/components/controls';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
+import { TeamUnlinkButton, releaseTitle } from '@/components/tasks/TeamUnlinkButton';
+import { log } from '@/utils/log';
 import { WORKERS_VIEW_ID, workersWorkingLabel, workersWorkingOf, type WorkingWorker } from './workers-working';
 import '@/styles/session-working.css';
 
@@ -27,7 +29,8 @@ import '@/styles/session-working.css';
  *    in the background ›" line in the working line's place;
  *  - its task's workers (subtasks) at work: "3 subtasks are working…" with each one, which
  *    opens it, under whichever line shows, its own turn's included, so it never blinks out when
- *    the lead's turn starts; past three it is one folded line (workers-working.ts).
+ *    the lead's turn starts; past three it is one folded line (workers-working.ts). Each one
+ *    ends in the team's unlink icon, which releases it from this task (TeamUnlinkButton.tsx).
  *
  * Every one opens the Background tasks panel; the session's ⋮ menu opens it too, also
  * after everything finished.
@@ -107,6 +110,14 @@ function useWorkersWorking(sessionId: string): WorkingWorker[] {
 
 function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers: WorkingWorker[] }) {
   const openTask = useOpenTask();
+  const store = useTasksContextSafe();
+  // The unlink icon beside a worker: it leaves this task's team and keeps running on its own (the
+  // same store write as the Leader pill's list), and with the link gone it leaves this line.
+  const release = (w: WorkingWorker) => {
+    if (!store) return;
+    log.info('tasks', 'worker released', { workerTaskId: w.id, sessionId, from: 'workers-line' });
+    store.reparentTask(w.id, null);
+  };
   // Folded until he opens it, at every count; his open or close is kept for this session (usePageViewOf).
   const [picked, setPicked] = usePageViewOf<boolean | null>('session', WORKERS_VIEW_ID, sessionId, null, (v): v is boolean | null => v === null || isBoolean(v));
   const open = picked ?? false;
@@ -120,9 +131,13 @@ function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers:
         <span className="session-working-label">{label}</span>
       </DisclosureButton>
       {open && workers.map((w) => (
-        <Chip key={w.id} pressed={undefined} title={`Open ${w.title}`} trailing={<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>} onClick={() => openTask(w.id)}>
-          {w.title}
-        </Chip>
+        // A worker and its unlink icon wrap as one, so the icon never starts a line of its own.
+        <span key={w.id} className="session-worker-item" data-testid="session-worker-item" data-task-id={w.id}>
+          <Chip pressed={undefined} title={`Open ${w.title}`} trailing={<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>} onClick={() => openTask(w.id)}>
+            {w.title}
+          </Chip>
+          {store && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
+        </span>
       ))}
     </ChipGroup>
   );

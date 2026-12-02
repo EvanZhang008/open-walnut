@@ -132,6 +132,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A Parent or Subtasks row and its unlink icon (TeamUnlinkButton.tsx): the row keeps its click and
+   its hover; the icon sits on the row's first line, outside it, so it is never a key inside a key. */
+.tdp-team-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.tdp .tdp-team-item > .tdp-row { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+.tdp-team-item > .team-unlink { margin-top: 6px; }
 .tdp-task-row.is-done .tdp-row-title {
   color: var(--fg-muted);
   text-decoration: none;
@@ -383,6 +392,9 @@
 .tdp .todo-detail-badges { gap: 12px; }
 .tdp-rail .todo-detail-session-item { background: var(--bg); border: 1px solid var(--border); margin: 0; padding: 12px; }
 .tdp-rail .tdp-task-row { border-bottom: 1px solid var(--border); border-radius: 0; }
+/* With its unlink icon the line runs under the whole item, icon included. */
+.tdp-rail .tdp-team-item { border-bottom: 1px solid var(--border); }
+.tdp-rail .tdp-team-item > .tdp-task-row { border-bottom: 0; }
 .tdp-rail .tdp-row-line { align-items: baseline; }
 .tdp-rail .tdp-dot { align-self: center; }
 .tdp .notes-editor .ProseMirror { font-size: 14px; line-height: 1.7; }

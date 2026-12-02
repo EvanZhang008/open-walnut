@@ -454,12 +454,14 @@ and closes through one hook. Its own CSS keeps only its size, padding and conten
   is a `passive` layer: Escape is still the layer's, the page's shortcuts keep working under it.
 - A pointer menu opens rightward and down from the pointer, and flips only where the window has no room.
 - A list cut by its height cap fades its foot while rows are below it (`useMoreBelow`, `data-more`).
-- A list of a team (the Leader pill's workers, the Worker pill's leader and fellow workers) ends
-  every row it can release in the unlink key (`TeamUnlinkButton`, the family's
-  `.btn.btn-icon.btn-sm.btn-danger`), drawn at rest and never only under the pointer; a worker's
-  list has it on its leader's row and on its own row (the user, 2026-12-01, on a worker's list of 37
-  rows with none: "it shodl show clealrly unlink icon in current task also in leader of the workder
-  so that I can unlink"; `tests/web/team-list-unlink-guard.test.ts`).
+- Wherever a task is drawn with its leader or its workers (the Leader pill's list, the Worker
+  pill's list, the workers line under a session's chat, a task's Parent and Subtasks rows, a board
+  card's open subtasks), every row ends in the unlink key (`TeamUnlinkButton`, the family's
+  `.btn.btn-icon.btn-sm.btn-danger`), drawn at rest and never only under the pointer (the user,
+  2026-12-01, on a worker's list of 37 rows with none: "it shodl show clealrly unlink icon in
+  current task also in leader of the workder so that I can unlink"). A task row with its own menu
+  keeps the way out in that menu; the Org page's list stays minimal and has none. A new source that
+  reads a team fails `tests/web/team-list-unlink-guard.test.ts` until it is placed.
 - `tests/web/overlay-family-ratchet.test.ts` finds every overlay from the source (portals, nodes put on
   `<body>` by hand, floating surfaces drawn in place) and counts, per file, the ones off the family,
   without a close hook, with a hand-written Escape, with a frame of their own (CSS or inline), drawn in

@@ -82,3 +82,19 @@
    zero the longest worker's chip widened the line past a narrow column and its title lost its
    ellipsis (2026-11-25, 13 workers in a 508px column while the lead's turn ran). */
 .session-working-row > .session-working-row { flex-basis: 100%; min-width: 0; max-width: 100%; }
+
+/* A worker of the workers line and its unlink icon (TeamUnlinkButton.tsx), one item of the row: they
+   wrap together, and a long title gives way inside its chip, never the icon. */
+.session-worker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.session-worker-item > .wn-chip { flex: 0 1 auto; min-width: 0; }
+/* On a phone the icon's finger target is 44 px wide over its drawn 24 (buttons.css): the item keeps
+   it clear of its own chip and of the next worker's, so a tap on a chip's end never releases it. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .app-shell-navigation .session-worker-item { gap: 12px; margin-right: 8px; }
+}

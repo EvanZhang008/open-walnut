@@ -13,7 +13,7 @@ import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState }
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import { leaderWord } from './team-menu-model';
-import { TeamUnlinkButton, keepKeysInList } from './TeamUnlinkButton';
+import { TeamUnlinkButton, keepKeysInList, leaveTitle, releaseTitle } from './TeamUnlinkButton';
 import { log } from '@/utils/log';
 import '@/styles/subtask-pill.css';
 
@@ -34,8 +34,9 @@ import '@/styles/subtask-pill.css';
  * the same locate a chat task reference does. The leader's row and this task's own
  * row end in the unlink icon (TeamUnlinkButton.tsx; 2026-12-01, the user: a worker's
  * list had no way out of the team): either releases this task from its leader, the
- * kebab's "Leave leader". The other workers' rows carry none: a worker releases only
- * itself (the leader's own list releases any of them). The flyout is the Leader pill's
+ * kebab's "Leave leader". Every other worker's row ends in it too and releases that
+ * worker, as the leader's own list does (2026-12-02: every row of a team can leave
+ * it). The flyout is the Leader pill's
  * (LeaderPill.tsx), with the same overlay rules (web/src/AGENTS.md): placed by
  * useMenuPlacement, portalled to <body>, its root stops pointerdown (the rows are
  * dnd-kit draggables), Escape and an outside click close it.
@@ -92,12 +93,19 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   const canLeave = !!store && !!task.id;
   const leaderName = parentTitle ?? 'its leader';
   // One sentence on both rows: the two icons do the same thing.
-  const leaveTitle = `Leave "${leaderName}". This task keeps running on its own.`;
+  const leaveWords = leaveTitle(leaderName);
   const leave = () => {
     if (!store || !task.id) return;
     log.info('tasks', 'worker left its leader', { workerTaskId: task.id, leaderTaskId: leaderId, from: 'worker-pill' });
     close(false);
     store.reparentTask(task.id, null);
+  };
+  // A fellow worker's icon releases that worker, as the leader's own list does; the list stays
+  // open on the rest (2026-12-02: every row of a team can leave it, not only this task's two).
+  const release = (w: Task) => {
+    if (!store) return;
+    log.info('tasks', 'worker released', { leaderTaskId: leaderId, workerTaskId: w.id, from: 'worker-pill' });
+    store.reparentTask(w.id, null);
   };
 
   const goTo = (id: string, t: Task | null | undefined) => {
@@ -189,7 +197,7 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                     <TeamUnlinkButton
                       testId="worker-team-unlink"
                       taskId={leaderId}
-                      title={leaveTitle}
+                      title={leaveWords}
                       label={`Leave ${leaderName}`}
                       onRelease={leave}
                     />
@@ -209,11 +217,19 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                           <TeamUnlinkButton
                             testId="worker-team-unlink"
                             taskId={w.id}
-                            title={leaveTitle}
+                            title={leaveWords}
                             label={`Leave ${leaderName} (this task)`}
                             onRelease={leave}
                           />
-                        ) : <span className="leader-sub-unlink-gap" aria-hidden="true" />)}
+                        ) : (
+                          <TeamUnlinkButton
+                            testId="worker-team-release"
+                            taskId={w.id}
+                            title={releaseTitle(orgDisplayTitle(w))}
+                            label={`Release ${orgDisplayTitle(w)} from ${leaderName}`}
+                            onRelease={() => release(w)}
+                          />
+                        ))}
                       </li>
                     ))}
                   </ul>

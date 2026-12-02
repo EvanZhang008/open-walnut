@@ -10,7 +10,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { AdoptWorkerFlyout } from './AdoptWorkerFlyout';
-import { TeamUnlinkButton, keepKeysInList } from './TeamUnlinkButton';
+import { TeamUnlinkButton, keepKeysInList, releaseTitle } from './TeamUnlinkButton';
 import { doneSubtaskCount, leaderPillTitle, openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import '@/styles/subtask-pill.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -159,7 +159,7 @@ export function LeaderPill({ task, className }: { task: Task; className?: string
                       <TeamUnlinkButton
                         testId="leader-sub-unlink"
                         taskId={sub.id}
-                        title={`Release "${orgDisplayTitle(sub)}" from this team. It keeps running on its own.`}
+                        title={releaseTitle(orgDisplayTitle(sub))}
                         label={`Release ${orgDisplayTitle(sub)} from ${orgDisplayTitle(task)}`}
                         onRelease={() => release(sub)}
                       />

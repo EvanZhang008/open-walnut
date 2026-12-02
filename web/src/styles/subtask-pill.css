@@ -61,10 +61,7 @@
   gap: 2px;
 }
 .leader-sub-item > .leader-sub-row { flex: 1 1 auto; min-width: 0; }
-.leader-sub-unlink { flex: 0 0 auto; margin-top: 2px; }
-/* A row with no unlink of its own (another worker, in a worker's list) keeps the icon's width, so
-   every row's state ends on one line. */
-.leader-sub-unlink-gap { flex: 0 0 24px; }
+.leader-sub-item > .team-unlink { margin-top: 2px; }
 
 .leader-sub-row .leader-sub-phase { cursor: inherit; }
 .leader-sub-row .leader-sub-phase:hover { background: none; }

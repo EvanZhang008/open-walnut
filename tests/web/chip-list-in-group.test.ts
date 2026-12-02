@@ -76,6 +76,9 @@ function scan(): Found {
             const reached = ro && (ro.tagName.getText() === 'ChipGroup'
               || (row && ts.isJsxElement(row) && row.children.some((c) => openingOf(c)?.tagName.getText() === 'Chip')))
             const own = classTokens(po)
+            // A row that holds its chips through a wrapper (a worker and its unlink icon) is a row of
+            // chips all the same: a strong gap rule on it would undo the phone rule there too.
+            if (reached && ro) classTokens(ro).forEach((t) => rows.add(t))
             if (!reached && !own.some((t) => WRAPPED_OK[t])) {
               wrappedNew.push(`${path.relative(WEB, file)}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1} <${tag} class="${own.join(' ')}">`)
             }

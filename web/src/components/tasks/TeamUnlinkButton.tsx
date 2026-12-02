@@ -19,17 +19,24 @@ const ICON_UNLINK = (
   </svg>
 );
 
+/** What a key that releases a worker from its team says under the pointer. */
+export const releaseTitle = (worker: string): string => `Release "${worker}" from this team. It keeps running on its own.`;
+/** What a key that takes this task out of its leader's team says under the pointer. */
+export const leaveTitle = (leader: string): string => `Leave "${leader}". This task keeps running on its own.`;
+
 /**
- * The unlink icon at the end of a row in a list of a team: every worker's row in the Leader
- * pill's list (LeaderPill.tsx), and the leader's row and the task's own row in the Worker pill's
- * list (SubtaskPill.tsx). One press releases the worker from the team; it keeps running on its
- * own (the store's `reparentTask(id, null)`, the same write as the kebab's "Leave leader").
+ * The unlink icon at the end of a team's row, wherever a task is drawn with its leader or its
+ * workers: the Leader pill's list (LeaderPill.tsx), the Worker pill's list (SubtaskPill.tsx), the
+ * workers line under a session's chat (SessionWorkingIndicator.tsx), the Parent and Subtasks rows
+ * of a task's details (TaskDetailPane.tsx) and a board card's open subtasks (KanbanDetailTask.tsx).
+ * One press releases the worker from the team; it keeps running on its own (the store's
+ * `reparentTask(id, null)`, the same write as the kebab's "Leave leader").
  *
  * The family's small icon key (`.btn.btn-icon.btn-sm.btn-danger`): the quiet tool's grey at rest,
  * red under the pointer. Shown at rest, never only under the pointer (2026-12-01, the user, on a
  * worker's Team list that had none: "it shodl show clealrly unlink icon in current task also in
  * leader of the workder so that I can unlink"). tests/web/team-list-unlink-guard.test.ts holds
- * every list of a team to it.
+ * every source that reads a team to it.
  */
 export function TeamUnlinkButton({ testId, taskId, title, label, onRelease }: {
   testId: string;
@@ -43,7 +50,7 @@ export function TeamUnlinkButton({ testId, taskId, title, label, onRelease }: {
   return (
     <button
       type="button"
-      className="btn btn-icon btn-sm btn-danger leader-sub-unlink"
+      className="btn btn-icon btn-sm btn-danger team-unlink"
       data-testid={testId}
       data-task-id={taskId}
       title={title}
