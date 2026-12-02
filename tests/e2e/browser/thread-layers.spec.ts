@@ -39,6 +39,8 @@ const NEEDS = 'th-00000000a001'
 const RESULTS = ['th-00000000a002', 'th-00000000a003', 'th-00000000a004']
 const WORKING = Array.from({ length: 15 }, (_, i) => `th-00000000b${hex(i).slice(1)}`)
 const MOVED = 'th-00000000a005'
+/** The branch that just arrived: shown while folded, marked New. */
+const ARRIVED = WORKING[14]
 const NAMED = 'tp-00000000c000'
 const VAN = 'th-00000000c001'
 const DESKS = 'th-00000000c002'
@@ -69,7 +71,9 @@ async function stored(request: APIRequestContext, lead: string): Promise<Stored[
 function threadsFile(lead: string) {
   const t0 = Date.now() - 3 * 60 * 60_000
   const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
-  const under = (id: string, name?: string) => ({ branchOf: { id, ...(name ? { name } : {}), by: 'node', at: at(1), via: 'said' } })
+  // Hung there two days ago: none is new to him, but the one that just arrived (ARRIVED).
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString()
+  const under = (id: string, name?: string, when = old) => ({ branchOf: { id, ...(name ? { name } : {}), by: 'node', at: when, via: 'said' } })
   const thread = (id: string, title: string, state: string, min: number, extra: Record<string, unknown> = {}) => ({
     id, title, titled: true, state, reply: `${title}: where it stands now.`, createdAt: at(0), updatedAt: at(min),
     messages: [{ id: id.replace('th-', 'tm-'), at: at(min - 1), text: `${title}?`, via: 'chat', ...(state === 'answered' ? { answer: { at: at(min), text: `${title}: the answer is in.` } } : {}) }],
@@ -81,7 +85,7 @@ function threadsFile(lead: string) {
     thread(RESULTS[0], 'Check the print costs', 'answered', 80, under(P)),
     thread(RESULTS[1], 'Proof the index pages', 'answered', 70, under(P)),
     thread(RESULTS[2], 'Confirm the paper stock', 'answered', 60, under(P)),
-    ...WORKING.map((id, i) => thread(id, `Translate chapter ${i + 1}`, i % 3 === 2 ? 'pending' : 'working', 20 + i, under(P))),
+    ...WORKING.map((id, i) => thread(id, `Translate chapter ${i + 1}`, i % 3 === 2 ? 'pending' : 'working', 20 + i, under(P, undefined, id === ARRIVED ? at(170) : old))),
     thread(MOVED, 'Draw the new map', 'working', 30, {
       ...under(P), closed: { how: 'dropped', at: at(30), by: 'walnut', told: true },
       movedTo: { task: 'none', title: 'Design lead', at: at(30), by: 'walnut', kind: 'work' },
@@ -93,13 +97,13 @@ function threadsFile(lead: string) {
   ] }
 }
 
-async function seedLead(request: APIRequestContext, project: string): Promise<string> {
+async function seedLead(request: APIRequestContext, project: string, threads: (lead: string) => unknown = threadsFile): Promise<string> {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Print the catalogue ${STAMP}`, project, source: 'local' })).task.id)
   const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead)))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threads(lead)))
   return lead
 }
 
@@ -108,20 +112,35 @@ const parentCard = (page: Page, id: string) => page.locator(`[data-testid="org-t
 const rowsOf = (page: Page, id: string) => parentCard(page, id).getByTestId('org-thread-branch').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 const cardsIn = (page: Page, g: string) => group(page, g).locator('[data-testid="org-thread"]').evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="org-thread-parent"]')).map((e) => e.getAttribute('data-thread-id')))
 
-async function openLead(page: Page, project: string): Promise<void> {
+/** The flat layout's node (the Brief on): a parent whose branches are all in progress but one waiting on him. */
+function flatFile(lead: string) {
+  const full = threadsFile(lead)
+  // The parent and its branches in progress put aside till tomorrow: they sit in the folded Snoozed list.
+  const until = new Date(Date.now() + 24 * 60 * 60_000).toISOString()
+  const quiet = (t: Record<string, unknown>) => ({ ...t, snoozed: { until, at: new Date().toISOString(), by: 'human' } })
+  return { ...full, threads: full.threads.filter((t) => [P, NEEDS, WORKING[0], WORKING[1]].includes(t.id)).map((t) => (t.id === NEEDS ? t : quiet(t))) }
+}
+
+async function openLead(page: Page, project: string, groups = true): Promise<void> {
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(project)}"]`).click()
   const detail = page.getByTestId('org-detail')
   await expect(detail).toHaveAttribute('data-key', rowKey(project))
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
-  await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId(groups ? 'org-thread-groups' : 'org-threads')).toBeVisible({ timeout: 20_000 })
 }
 
 async function shot(page: Page, name: string, el?: ReturnType<Page['locator']>): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   const w = page.viewportSize()?.width ?? 0
   await (el ?? page.getByTestId('org-detail')).screenshot({ path: `${SHOTS}/${name}-${w}.png` })
+}
+
+/** The viewport as he sees it, at most 1280 wide (it is never wider here). */
+async function viewShot(page: Page, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize()?.width ?? 0}.png` })
 }
 
 async function menuPick(page: Page, threadId: string, label: string): Promise<void> {
@@ -142,12 +161,20 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(group(page, 'read').locator(`[data-testid="org-thread-parent"][data-parent-id="${NAMED}"]`)).toBeVisible()
   // Rule 4: To review counts its 5 threads, not its 3 entries.
   await expect(group(page, 'read').getByTestId('org-thread-group-count')).toHaveText('5')
-  await expect(big.getByTestId('org-thread-parent-mark')).toHaveText('1 waiting on you, 3 new results')
-  await expect(big.getByTestId('org-thread-parent-roll')).toHaveText('21 branches: 1 waiting on you, 3 with results, 16 in progress, 1 in other lists')
+  // Its 20 branches; the parent's own thread is no branch (2026-12-02 review).
+  await expect(big.getByTestId('org-thread-parent-mark')).toHaveText('1 waiting on you, 3 new results, 1 new branch')
+  await expect(big.getByTestId('org-thread-parent-roll')).toHaveText('20 branches: 1 waiting on you, 3 with results, 15 in progress, 1 in other lists')
 
-  // Rule 10, folded: the rows with something new, then the rest in one row.
-  await expect.poll(() => rowsOf(page, P)).toEqual([NEEDS, ...RESULTS])
-  await expect(big.getByTestId('org-thread-parent-rest')).toHaveText(/17 more in progress or in other lists/)
+  // Rule 10, folded: the rows with something new (the one that just arrived marked New), then the rest in one row.
+  await expect.poll(() => rowsOf(page, P)).toEqual([NEEDS, ...RESULTS, ARRIVED])
+  await expect(big.locator(`[data-thread-id="${ARRIVED}"] [data-testid="org-thread-branch-new"]`)).toHaveText('New')
+  await expect(big.getByTestId('org-thread-parent-rest')).toHaveText(/15 more in progress or in other lists/)
+  // The parent's own thread from the head: its latest line, opened in place and closed again.
+  await expect(big.getByTestId('org-thread-parent-self')).toContainText('Release the spring catalogue: where it stands now.')
+  await big.getByTestId('org-thread-parent-self-open').click()
+  await expect(big.locator(`[data-testid="org-thread-branch-card"][data-thread-id="${P}"] [data-testid="org-thread-title"]`)).toHaveText('Release the spring catalogue')
+  await big.getByTestId('org-thread-parent-self-open').click()
+  await expect(big.locator(`[data-testid="org-thread-branch-card"][data-thread-id="${P}"]`)).toHaveCount(0)
   await expect(big.locator(`[data-thread-id="${RESULTS[0]}"] [data-testid="org-thread-branch-line"]`)).toHaveText('Check the print costs: where it stands now.')
   await shot(page, 'folded')
 
@@ -167,17 +194,19 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await big.getByTestId('org-thread-parent-head').click()
   await expect(big).toHaveAttribute('data-open', 'true')
   await expect.poll(async () => (await rowsOf(page, P)).length).toBe(10)
-  await expect(big.getByTestId('org-thread-parent-more')).toHaveText(/Show 10 more.*11 more/)
+  await expect(big.getByTestId('org-thread-parent-more')).toHaveText('Show the last 10')
   await shot(page, 'unfolded', big)
   await big.getByTestId('org-thread-parent-more').click()
   await expect.poll(async () => (await rowsOf(page, P)).length).toBe(20)
-  await big.getByTestId('org-thread-parent-more').click()
-  await expect.poll(async () => (await rowsOf(page, P)).length).toBe(21)
   await expect(big.getByTestId('org-thread-parent-more')).toHaveCount(0)
   // Rule 9: the branch that moved on is a row with that lead's name.
-  await expect(big.locator(`[data-thread-id="${MOVED}"] [data-testid="org-thread-branch-moved"]`)).toHaveText("In Design lead's list")
-  await shot(page, 'all-rows', big)
+  const movedRow = big.locator(`[data-thread-id="${MOVED}"] [data-testid="org-thread-branch-moved"]`)
+  await expect(movedRow).toHaveText("In Design lead's list")
+  // The last rows, as the pane shows them (a picture of the viewport: the card is taller than the pane).
+  await movedRow.scrollIntoViewIfNeeded()
+  await viewShot(page, 'all-rows-end')
   await big.getByTestId('org-thread-parent-head').click()
+  // Unfolded once, the arrival is seen: folded again, only what waits on him or has a result.
   await expect.poll(() => rowsOf(page, P)).toEqual([NEEDS, ...RESULTS])
 
   // Rule 10: a row opens the branch in place as its card; its × folds it back to the row.
@@ -186,7 +215,9 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   const inPlace = big.getByTestId('org-thread-branch-card').locator(`[data-testid="org-thread"][data-thread-id="${RESULTS[1]}"]`)
   await expect(inPlace).toBeVisible()
   await expect(inPlace.getByTestId('org-thread-title')).toHaveText('Proof the index pages')
-  await shot(page, 'open-in-place', big)
+  // Its title stays in view inside the pane, with its actions as far as they fit (at 800 wide too).
+  await expect(inPlace.getByTestId('org-thread-title')).toBeInViewport()
+  await viewShot(page, 'open-in-place')
   await inPlace.getByTestId('org-thread-close').click()
   await expect(inPlace).toHaveCount(0)
   await expect(row).toBeVisible()
@@ -238,6 +269,26 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONE)?.branchOf?.name, { timeout: 15_000 }).toBe('Garden plans')
   await shot(page, 'after')
 
+  // Drag (the design's other way): the lone card by its grip onto the parent card, then Undo.
+  const grip = lone.getByTestId('org-thread-layer-grip')
+  const target = big.getByTestId('org-thread-parent-head')
+  await grip.scrollIntoViewIfNeeded()
+  const from = (await grip.boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2, from.y - 12, { steps: 4 })
+  await target.scrollIntoViewIfNeeded()
+  const to = (await target.boundingBox())!
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 12 })
+  await expect(big).toHaveAttribute('data-drop-target', 'true')
+  await viewShot(page, 'drag')
+  await page.mouse.up()
+  await expect(page.getByText('Moved under “Release the spring catalogue”')).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONE)?.branchOf?.id, { timeout: 15_000 }).toBe(P)
+  await page.getByRole('button', { name: 'Undo' }).first().click()
+  // Back as it was: under its named parent, hung there by the node, not by him.
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONE)?.branchOf, { timeout: 15_000 }).toMatchObject({ id: GARDEN, name: 'Garden plans', by: 'node' })
+
   // Off: plain cards again, and the stored parents kept.
   await send(request, 'put', '/api/config', { experimental: { threads_layers: false } })
   await expect(page.getByTestId('org-thread-parent')).toHaveCount(0, { timeout: 20_000 })
@@ -247,12 +298,13 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   expect(errors).toEqual([])
 }
 
-const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}` }
-const leads = { wide: '', narrow: '' }
+const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}` }
+const leads = { wide: '', narrow: '', flat: '' }
 
 test.beforeAll(async ({ request }) => {
   leads.wide = await seedLead(request, PROJECTS.wide)
   leads.narrow = await seedLead(request, PROJECTS.narrow)
+  leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
   await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true } })
 })
 
@@ -272,4 +324,26 @@ test('the same parent card at 800 wide', async ({ page, request }) => {
   await isolateUiPrefs(page)
   await loadHome(page)
   await walk(page, request, PROJECTS.narrow, leads.narrow, false)
+})
+
+test('the flat layout (the Brief on): Show on the Needs you card opens the folded list and brings the parent card into view', async ({ page, request }) => {
+  await send(request, 'put', '/api/config', { experimental: { brief_off: false, threads_layers: true } })
+  try {
+    await isolateUiPrefs(page)
+    await loadHome(page)
+    await openLead(page, PROJECTS.flat, false)
+    const big = parentCard(page, P)
+    // The parent card sits in the folded Snoozed list: not drawn yet.
+    await expect(page.getByTestId('org-thread-list-snoozed')).toHaveCount(0)
+    await expect(big).toHaveCount(0)
+    const needsCard = page.getByTestId('org-thread-list').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)
+    await expect(needsCard.getByTestId('org-thread-under')).toContainText('Belongs to “Release the spring catalogue”')
+    await needsCard.getByTestId('org-thread-under-jump').click()
+    await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)).toBeVisible()
+    await expect(big).toHaveAttribute('data-focused', 'true')
+    await expect(big).toBeInViewport()
+    await viewShot(page, 'flat-reveal')
+  } finally {
+    await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true } })
+  }
 })
