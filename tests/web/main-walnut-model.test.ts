@@ -1,0 +1,122 @@
+/**
+ * Remote Hosts > More settings > Main Walnut's words (web/src/components/settings/sections/leader/main-walnut-model.ts):
+ * the witnesses' line in every state the page can be in (none set up, a setup waiting for its restart, not read, a read
+ * that failed, all confirming, some not), each witness's details row, the takeover switch off and unavailable while a
+ * main Walnut it moved could not move back (or set in config.yaml by hand), the two rules, and More settings' summary.
+ * Host names are neutral stand-ins (cloud-box, spare-box).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { LeaderHostsFacts } from '../../web/src/api/leader-hosts';
+import type { Names } from '../../web/src/components/settings/sections/leader/leader-hosts-model';
+import { WHEN_IT_ACTS, mainWitnesses, moreSummary, takeoverRow, whatEndsPermission } from '../../web/src/components/settings/sections/leader/main-walnut-model';
+
+const ORIGINAL_TZ = process.env.TZ;
+beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
+afterAll(() => { process.env.TZ = ORIGINAL_TZ; });
+
+const names: Names = { local: 'This Mac', localWords: 'this Mac', host: (a) => a };
+const AT = Date.parse('2026-12-02T05:41:00.000Z'); // 9:41 PM in Los Angeles
+const SINCE = Date.parse('2026-12-02T05:38:00.000Z'); // 9:38 PM
+
+function facts(over: Partial<LeaderHostsFacts> = {}): LeaderHostsFacts {
+  return {
+    on: true,
+    canAct: true,
+    at: AT,
+    section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal: 'one-way' },
+    here: { machine: 'm-a', name: 'home-mac', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
+    standby: { host: 'cloud-box', dir: '/srv/standby', behindS: 12 },
+    witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: AT },
+    witnessPlaces: [{ id: 'w1', host: 'cloud-box' }, { id: 'w2', host: 'spare-box' }, { id: 'w3', doorHost: 'box.example.test', companion: true }],
+    ...over,
+  };
+}
+
+describe('the witnesses', () => {
+  it('all confirming: where each one is, and a details row each that confirms', () => {
+    const w = mainWitnesses(facts(), names);
+    expect(w.line).toBe('3 of 3 answer: on cloud-box, spare-box and the Cloud companion.');
+    expect(w.tone).toBeNull();
+    expect(w.details.map((d) => [d.label, d.word, d.tone])).toEqual([['On cloud-box', 'Confirms', 'ok'], ['On spare-box', 'Confirms', 'ok'], ['On the Cloud companion', 'Confirms', 'ok']]);
+  });
+
+  it('one not confirming: the count, when it was read and how many are needed; its row says since when, the companion\'s points to Phones & Cloud', () => {
+    const w = mainWitnesses(facts({ witnesses: { answered: 2, of: 3, need: 2, naming: 2, unconfirmed: [{ id: 'w3', since: SINCE }], at: AT } }), names);
+    expect(w.line).toBe('2 of 3 confirm this Mac, as it reads them at 9:41 PM; 2 are needed.');
+    expect(w.tone).toBeNull();
+    expect(w.details[2]).toEqual({ id: 'w3', label: 'On the Cloud companion', word: 'Not confirming', tone: 'warn', help: 'Has not confirmed this Mac since 9:38 PM.', phones: true });
+    const two = mainWitnesses(facts({ witnesses: { answered: 1, of: 3, need: 2, naming: 1, unconfirmed: [{ id: 'w2', since: null }, { id: 'w3', since: SINCE }], at: AT } }), names);
+    expect(two.tone).toBe('warn');
+    expect(two.details[1]).toMatchObject({ help: 'Has not confirmed this Mac since Walnut started here.', phones: false });
+  });
+
+  it('a witness on this machine, at a door that is not the companion\'s, and one the config does not place', () => {
+    const w = mainWitnesses(facts({ witnessPlaces: [{ id: 'w1', here: true }, { id: 'w2', doorHost: 'door.example.test' }, { id: 'w3' }] }), names);
+    expect(w.line).toBe('3 of 3 answer: on this Mac, door.example.test and witness w3.');
+    expect(w.details.map((d) => d.label)).toEqual(['On this Mac', 'At door.example.test', 'Witness w3']);
+    // A door others are relayed through is the companion's (the setup by hand names it so).
+    expect(mainWitnesses(facts({ witnessPlaces: [{ id: 'w1', doorHost: 'x.example.test', relays: 1 }] }), names).details[0]!.label).toBe('On the Cloud companion');
+  });
+
+  it('none set up, a section typed wrong, a setup waiting for its restart, not read, a read that failed', () => {
+    expect(mainWitnesses(facts({ section: { ok: false, relayCommit: false, takeover: null }, witnessPlaces: [], witnesses: null }), names))
+      .toEqual({ line: 'None yet: setting up a standby copy from a host\'s Details picks three.', tone: null, details: [] });
+    // A phone reads only: it is told where the setup is made.
+    const phone: Names = { local: 'home-mac', localWords: 'home-mac', host: (a) => a };
+    expect(mainWitnesses(facts({ canAct: false, section: { ok: false, relayCommit: false, takeover: null }, witnessPlaces: [], witnesses: null }), phone).line)
+      .toBe('None yet: setting up a standby copy from a host\'s Details in Walnut on home-mac picks three.');
+    expect(mainWitnesses(facts({ section: { ok: false, problem: 'leader_switch.witnesses lists 0; at least three are needed', relayCommit: false, takeover: null } }), names))
+      .toMatchObject({ line: 'Not read: leader_switch.witnesses lists 0; at least three are needed.', tone: 'warn' });
+    const record = { v: 1 as const, host: 'cloud-box', machine: 'm-b', savedAt: 1, witnesses: [] };
+    const waiting = mainWitnesses(facts({ witnesses: null, setup: { record, permitLoaded: false, canRestart: true, startedAt: 1 } }), names);
+    expect(waiting.line).toBe('Not set up yet: the setup under cloud-box shows each step.');
+    expect(waiting.details.every((d) => d.word === 'Not read')).toBe(true);
+    expect(mainWitnesses(facts({ witnesses: null }), names).line).toBe('Not read: this Walnut does not run the write permission now.');
+    expect(mainWitnesses(facts({ witnesses: { answered: 0, of: 3, need: 2, naming: 0, unconfirmed: [], at: AT, error: 'the witnesses did not answer within 3 s' } }), names))
+      .toMatchObject({ line: 'Could not be read: the witnesses did not answer within 3 s.', tone: 'warn' });
+  });
+
+  it('never says undefined or NaN in any state above', () => {
+    const states: Array<Partial<LeaderHostsFacts>> = [{}, { witnesses: null }, { witnessPlaces: undefined }, { section: undefined }, { standby: null }, { standby: undefined, witnesses: undefined }];
+    for (const s of states) {
+      const f = facts(s);
+      const words = [mainWitnesses(f, names).line, ...mainWitnesses(f, names).details.map((d) => `${d.label} ${d.help ?? ''}`), takeoverRow(f, names).help];
+      for (const w of words) expect(w).not.toMatch(/undefined|NaN|null/);
+    }
+  });
+});
+
+describe('the standby takes over by itself', () => {
+  it('off and not available while a main Walnut it moved could not move back, naming the standby', () => {
+    expect(takeoverRow(facts(), names)).toEqual({ on: false, word: 'Not available', help: 'Off. Not available: cloud-box would take over for good, because the main Walnut could not move back to this Mac yet.' });
+    expect(takeoverRow(facts({ standby: null }), names).help).toBe('Off. Not available: there is no standby copy yet, and your main Walnut could not move back to this Mac after a takeover.');
+    // An older server says no reason: the same, since this window never turns it on.
+    expect(takeoverRow(facts({ section: { ok: true, relayCommit: false, takeover: null } }), names).word).toBe('Not available');
+  });
+
+  it('no recent readiness check, no standby, and the way back found: each says so, still off here', () => {
+    const at = (takeoverRefusal: 'no-standby' | 'unchecked' | null) => takeoverRow(facts({ section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal } }), names);
+    expect(at('unchecked')).toEqual({ on: false, word: 'Not available', help: 'Off. Not available until Check readiness on cloud-box finds a way back to this Mac.' });
+    expect(at('no-standby').help).toBe('Off. Not available: there is no standby copy to take over with yet.');
+    expect(at(null).help).toBe('Off. Turning it on from this window comes later; config.yaml and the command line do it now.');
+  });
+
+  it('turned on in config.yaml by hand: said as on, with its numbers, changed there', () => {
+    const t = takeoverRow(facts({ section: { ok: true, relayCommit: false, takeover: { afterS: 600, maxBehindS: 300 }, takeoverRefusal: 'one-way' } }), names);
+    expect(t).toEqual({ on: true, word: 'In config.yaml', help: 'On in config.yaml: cloud-box takes over 10 min after your main Walnut is gone, from a copy at most 5 min behind. Change it there.' });
+  });
+});
+
+describe('the rules and the summary', () => {
+  it('when it would act, what ends the permission (quitting and shutting down too)', () => {
+    expect(WHEN_IT_ACTS).toBe('All three: most witnesses agree the permission ran out, for the whole wait, and the copy is fresh enough.');
+    expect(whatEndsPermission(names)).toBe('A crash, a lost network, a long sleep, and also quitting Walnut or shutting this Mac down.');
+  });
+
+  it('More settings\' summary: as before with the experiment off, Main Walnut first with it on', () => {
+    expect(moreSummary({ main: false, relay: true })).toBe('Relay and secrets. A host\'s own settings are in its Details.');
+    expect(moreSummary({ main: false, relay: false })).toBe('Secrets. A host\'s own settings are in its Details.');
+    expect(moreSummary({ main: true, relay: true })).toBe('Main Walnut, relay and secrets. A host\'s own settings are in its Details.');
+    expect(moreSummary({ main: true, relay: false })).toBe('Main Walnut and secrets. A host\'s own settings are in its Details.');
+  });
+});

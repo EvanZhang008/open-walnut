@@ -6,11 +6,15 @@
  * settings sat in four groups here, away from the host). No count of its own: the page has one,
  * at the top (HostNeedsLook.tsx). Open, it is one box with Relay and Secrets inside it, each a
  * plain group (2026-11-05 review: a fold that opened two more folds, drawn as sibling cards).
+ * With the experiment switchable_leader on, Main Walnut comes first (leader/MainWalnutGroup.tsx).
  */
 import type { NetOverview } from '@/api/hosts-net';
 import { SettingsFold } from '../SettingsFold';
 import { HostNetworkRelay } from './HostNetworkRelay';
 import { SecretsGroup } from './SecretsGroup';
+import { useLeaderHosts } from './leader/LeaderHostsContext';
+import { MainWalnutGroup } from './leader/MainWalnutGroup';
+import { moreSummary } from './leader/main-walnut-model';
 
 interface Props {
   hostLabels: Record<string, string>;
@@ -19,13 +23,15 @@ interface Props {
 }
 
 export function RemoteHostsMore({ hostLabels, net, onNetChanged }: Props) {
+  const main = !!useLeaderHosts()?.facts?.on;
   return (
     <SettingsFold
       id="remote-hosts-more"
       label="More settings"
-      summary={net ? 'Relay and secrets. A host\'s own settings are in its Details.' : 'Secrets. A host\'s own settings are in its Details.'}
+      summary={moreSummary({ main, relay: !!net })}
       data-testid="remote-hosts-more"
     >
+      {main && <MainWalnutGroup />}
       {net && <HostNetworkRelay net={net} onChanged={onNetChanged} />}
       <SecretsGroup hostLabels={hostLabels} />
     </SettingsFold>

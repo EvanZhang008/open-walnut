@@ -71,6 +71,14 @@ export async function hostsView(k: HostsViewKit, label: string, expect: 'ready' 
   c.add(`${label}: the readiness check of ${O.id}, started on its row, says ${expect} with each part as the switch's preflight reads it`,
     start.status === 200 && !!id && check?.verdict === expect && rowsOk,
     JSON.stringify({ start: start.status, verdict: check?.verdict, rows: check?.rows }).slice(0, 1500))
+  // The takeover's brake reads the same check (takeover-window.ts): it lets a window turn it on only with the way back.
+  const facts = (await k.api(L, 'GET', '/api/leader-hosts')).json
+  const refusal = facts?.section?.takeoverRefusal
+  // A refused check says nothing of its own about the way back: only the ready and one-way worlds are asserted.
+  if (expect !== 'refused') {
+    c.add(`${label}: the page says a window may turn the automatic takeover on only with the way back (${expect === 'ready' ? 'not refused' : 'refused one-way'})`,
+      expect === 'ready' ? refusal === null : refusal === 'one-way', JSON.stringify({ takeoverRefusal: refusal }))
+  }
   const browserOut = process.env.LEADER_HOSTS_BROWSER
   if (browserOut) {
     const { hostsViewBrowser } = await import('./hosts-view-browser.js')

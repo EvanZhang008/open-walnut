@@ -158,12 +158,45 @@ It starts only from nothing: with either section in config.yaml (typed by hand o
    window offers it with the red label of a destructive key. **Not in the reviewed design** (added after the review of
    land B).
 
+## Main Walnut (More settings)
+
+With the experiment on, More settings starts with a "Main Walnut" group (`leader/MainWalnutGroup.tsx`, words in
+`main-walnut-model.ts`) and its summary names it ("Main Walnut, relay and secrets."). Off, More settings is as before.
+
+- **Witnesses**: the page's witness read (`hosts-view.ts witnessFacts`): "3 of 3 answer: on cloud-box, spare-box and
+  the Cloud companion." when each confirms this machine, else "2 of 3 confirm this Mac, as it reads them at 9:41 PM; 2
+  are needed." Before any setup: "None yet"; a setup saved and not yet set up: "Not set up yet", pointing to the setup
+  under the host; no permission running here: "Not read". "Show witness details" (kept per page, `usePageView`) lists
+  each one by where it is kept, Confirms or Not confirming with since when; the companion's points to Phones & Cloud.
+  A witness whose door is the paired companion's is marked `companion` in the facts (`setup-facts.ts
+  companionDoorHost`), so a setup from Settings names it as the companion.
+- **The standby takes over by itself**: drawn off and disabled, "Not available: cloud-box would take over for good,
+  because the main Walnut could not move back to this Mac yet." A takeover set in config.yaml by hand reads "On in
+  config.yaml", with its two numbers, changed there.
+- **When it would act** and **What ends the permission**: the three conditions together, and quitting Walnut or
+  shutting the machine down among the ways the permission ends.
+
+The server brake (`core/leader/switch/takeover-window.ts`): `PUT /api/config` refuses (409 `takeover_one_way`) a
+write that turns the takeover on, by `leader_switch.takeover.enabled` or by turning the experiment on over it, while
+`takeoverWindowRefusal()` holds: `no-standby`, `unchecked` (no readiness check of the standby's row finished in the
+last hour) or `one-way` (that check's way back is not ready). It is the same rule as the window's switch, read from
+the same check: on a Mac whose majority needs the relay it is one-way today; between two machines that each reach a
+majority on their own the brake lets it go. A write that keeps it as it was or turns it off saves; with the experiment
+off nothing changes. Turning the experiment on over a takeover config.yaml already holds is refused with words that say
+so ("Turn it off there first"). A test run's flags are its own copy (`experimental-prefs.ts`) and are never refused.
+The command line and config.yaml are unchanged. The facts carry the reason (`section.takeoverRefusal`), and the row
+says it ("Not available until Check readiness on cloud-box finds a way back to this Mac."). This rule is the
+coordinator's, not yet the user's. Turning it on or off from the window, its read back from both machines and the two
+numbers come later; with the way back there the row says so.
+
 ## Tests
 
 - `tests/core/leader/switch/readiness.test.ts`, `hosts-view.test.ts`, `tests/core/standby/copy-state.test.ts`: the
   rows, the verdict, the witness cache, the copy's progress.
 - `tests/web/routes/leader-hosts.test.ts`: off, roles, who may act, each refusal, one at a time.
-- `tests/web/leader-hosts-model.test.ts`: every word the page says.
+- `tests/web/leader-hosts-model.test.ts`: every word the page says; `tests/web/main-walnut-model.test.ts`: Main
+  Walnut's. `tests/core/leader/switch/takeover-window.test.ts` and `tests/web/routes/config.test.ts`: the takeover's
+  brake.
 - `tests/core/leader/switch/setup-plan.test.ts`, `setup-run.test.ts`, `setup-follow.test.ts`,
   `tests/web/routes/leader-hosts-setup.test.ts`, `tests/web/leader-setup-model.test.ts`: the setup's rules, sections,
   refusals, the order of its writes, who may save or undo, the witnesses after the restart, and its words.
@@ -189,7 +222,6 @@ It starts only from nothing: with either section in config.yaml (typed by hand o
 
 - Moving from the window: start, resume and cancel, the running view, the result. The window offers the
   check only; the command line does the switch.
-- More settings > Main Walnut: witnesses, standby, automatic takeover. Taking over automatically stays
-  refused while the way back is one-way.
+- Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
 - The standby's own page after a takeover, the phone with no leader; the guards for a cut link during a
   switch; the names after a switch.

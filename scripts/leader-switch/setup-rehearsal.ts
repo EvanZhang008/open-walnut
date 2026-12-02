@@ -250,6 +250,13 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
     }
     walkFor(path.join(B.dir, '.open-walnut-standby'), 0)
     log(`${label}: A's config.yaml ${JSON.stringify(keyedIn(path.join(A.home, 'config.yaml')))}; B's standby copies: ${JSON.stringify(configs.map(keyedIn))}`)
+    // No window turns the automatic takeover on while a main Walnut it moved could not move back (takeover-window.ts):
+    // the person's own write is refused, config.yaml keeps none, and the page is told why; the companion's witness is named.
+    const takeover = await call(A, 'PUT', '/api/config', { leader_switch: { takeover: { enabled: true } } })
+    c.add(`${label}: turning the automatic takeover on from a window is refused while the way back is one-way, and config.yaml keeps it off`,
+      takeover.status === 409 && takeover.json?.code === 'takeover_one_way' && cfgOf().leader_switch?.takeover == null && after?.section?.takeoverRefusal === 'one-way'
+        && (after?.witnessPlaces ?? []).some((x: { companion?: boolean }) => x.companion === true),
+      `${takeover.status} ${JSON.stringify(takeover.json).slice(0, 300)}; places ${JSON.stringify(after?.witnessPlaces)}`)
     const phone = (await call(A, 'GET', '/api/leader-hosts', undefined, ELSEWHERE)).json
     c.add(`${label}: the page then says the standby copy is on B and held; a phone reads it with no setup offered`,
       after?.standby?.host === B.id && !!after?.standby?.held && phone?.canAct === false && phone?.setup?.places == null,

@@ -65,7 +65,7 @@ export interface WitnessFacts {
   error?: string;
 }
 
-export interface WitnessPlace { id: string; host?: string; here?: boolean; doorHost?: string; relays?: number }
+export interface WitnessPlace { id: string; host?: string; here?: boolean; doorHost?: string; relays?: number; /** Its door is the paired Cloud companion's. */ companion?: true }
 
 export interface HostRole { machine?: string; role: 'standby' | null; switchTarget: boolean }
 
@@ -126,7 +126,11 @@ export interface LeaderHostsFacts {
   on: boolean;
   canAct?: boolean;
   at?: number;
-  section?: { ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null };
+  section?: {
+    ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null;
+    /** Why this window may not turn the automatic takeover on (core/leader/switch/takeover-window.ts); absent from an older server. */
+    takeoverRefusal?: 'no-standby' | 'unchecked' | 'one-way' | null;
+  };
   here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number } | null };
   standby?: CopyFacts | null;
   witnesses?: WitnessFacts | null;

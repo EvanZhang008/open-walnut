@@ -816,6 +816,25 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       res.status(403).json({ error: 'Only you, at this computer, can change the leader switch\'s machines and witnesses (config.yaml leader_switch).', code: 'person_at_this_machine' })
       return
     }
+    // No window turns the automatic takeover on while a main Walnut it moved could not move back
+    // (core/leader/switch/takeover-window.ts); config.yaml and the command line still do.
+    if (body.leader_switch !== undefined || body.experimental !== undefined) {
+      const [{ takeoverWindowRefusal, takeoverWriteRefusal }, { readinessCheck }, { ambientTestRun }] = await Promise.all([
+        import('../../core/leader/switch/takeover-window.js'), import('../../core/leader/switch/readiness.js'), import('../../core/test-run.js'),
+      ])
+      // A test run's flags are its own copy (writeTestExperimental below), never the user's: they turn nothing on.
+      const flagsWritten = body.experimental !== undefined && !ambientTestRun()
+      const standby = (body.standby !== undefined ? writeConfigSection('standby', storedConfig.standby, body.standby, sections) : storedConfig.standby) as { host?: unknown; dir?: unknown } | null | undefined
+      const standbyHost = standby && typeof standby.host === 'string' && standby.dir ? standby.host : null
+      const refusal = takeoverWriteRefusal(storedConfig, {
+        experimental: flagsWritten ? writeConfigSection('experimental', storedConfig.experimental, body.experimental, sections) : storedConfig.experimental,
+        leader_switch: body.leader_switch !== undefined ? writeConfigSection('leader_switch', storedConfig.leader_switch, body.leader_switch, sections) : storedConfig.leader_switch,
+      }, takeoverWindowRefusal({ standbyHost, check: readinessCheck() }))
+      if (refusal) {
+        res.status(409).json({ error: refusal, code: 'takeover_one_way', field: 'leader_switch.takeover' })
+        return
+      }
+    }
     // `companion` names the cloud companion (replication/companion-keep.ts): a host saved
     // under it would take the companion's keep choice. One already there stays.
     if (body.hosts && typeof body.hosts === 'object' && !Array.isArray(body.hosts)) {

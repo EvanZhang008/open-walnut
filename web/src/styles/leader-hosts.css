@@ -24,3 +24,10 @@
 .rh-leader-head[data-tone='ok'] { color: var(--fg-secondary); }
 /* The panel's title takes the focus as it opens (ringed, focus-landed.ts): the ring hugs the words, Close stays right. */
 .rh-leader-panel .rh-details-name { flex: 0 1 auto; margin-right: auto; }
+
+/* More settings > Main Walnut: the witnesses' line and its details toggle on one line, the takeover's state word
+   beside its switch. */
+.rh-main-line { overflow-wrap: anywhere; margin-right: 8px; }
+.rh-main-line[data-tone='warn'] { color: var(--priority-important-text); }
+.rh-main-takeover-control { display: inline-flex; align-items: center; gap: 8px; }
+.rh-main-takeover-word { font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }

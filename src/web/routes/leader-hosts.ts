@@ -50,7 +50,9 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
   const canAct = isOnThisMachine(req)
   // A setup from this page starts only from nothing: either section there (typed by hand, or a setup saved) is one.
   const raw = readHomeConfigRaw(WALNUT_HOME)
-  const setup = await (await import('../../core/leader/switch/setup-facts.js')).setupView({ canAct, hasSections: raw.leader_switch != null || raw.standby != null })
+  const setupFacts = await import('../../core/leader/switch/setup-facts.js')
+  const setup = await setupFacts.setupView({ canAct, hasSections: raw.leader_switch != null || raw.standby != null })
+  const { takeoverWindowRefusal } = await import('../../core/leader/switch/takeover-window.js')
   return {
     on: true,
     canAct,
@@ -58,11 +60,12 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     section: {
       ok: !!settings, ...(cfg.problem ? { problem: cfg.problem } : {}), relayCommit: !!settings?.relayCommit,
       takeover: settings?.takeover ? { afterS: Math.round(settings.takeover.afterMs / 1000), maxBehindS: Math.round(settings.takeover.maxBehindMs / 1000) } : null,
+      takeoverRefusal: takeoverWindowRefusal({ standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, check: readinessCheck() }),
     },
     here: { machine, name: os.hostname().split('.')[0] ?? '', leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs } : null },
     standby,
     witnesses,
-    witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine) : [],
+    witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost()) : [],
     hosts: view.hostRoles({ aliases: Object.keys(config.hosts ?? {}), standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, settings }),
     check: readinessCheck(),
     setup,

@@ -23,6 +23,8 @@ interface ToggleSwitchProps {
   label?: string
   'aria-label'?: string
   'aria-labelledby'?: string
+  /** What explains the switch (a disabled one's reason). */
+  'aria-describedby'?: string
   /** The ControlGroup this switch is the master of (controls/ControlGroup.tsx). */
   'aria-controls'?: string
   'data-testid'?: string
@@ -49,6 +51,7 @@ export function ToggleSwitch({
   label,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
   'aria-controls': ariaControls,
   'data-testid': testId,
   size,
@@ -87,6 +90,7 @@ export function ToggleSwitch({
       aria-busy={busy ? true : undefined}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
+      aria-describedby={ariaDescribedBy}
       aria-controls={ariaControls}
       data-testid={testId}
       title={title}

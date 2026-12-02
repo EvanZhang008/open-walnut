@@ -44,15 +44,30 @@ export function ago(s: number): string {
 export const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 export const sentence = (s: string) => { const t = cap(s.trim()); return /[.!?]$/.test(t) ? t : `${t}.`; };
 
-/** A witness by where it is kept: its host row, this machine, the companion (the door others are relayed through), or its door's host. */
-export function witnessName(id: string, f: LeaderHostsFacts, n: Names): string {
+/**
+ * Where a witness is kept: this machine, its host row, the paired Cloud companion (its door is the companion's, or
+ * other witnesses are relayed through it), or its door's host; `name` as a sentence says it.
+ */
+export type WitnessWhere = { kind: 'here' | 'host' | 'companion' | 'door' | 'unknown'; name: string };
+export function witnessWhere(id: string, f: LeaderHostsFacts, n: Names): WitnessWhere {
   const w = f.witnessPlaces?.find((p) => p.id === id);
-  if (!w) return `Witness ${id}`;
-  if (w.here) return `${n.local}'s witness`;
-  if (w.host) return `${n.host(w.host)}'s witness`;
-  if (w.relays) return 'The Cloud companion\'s witness';
-  if (w.doorHost) return `The witness at ${w.doorHost}`;
-  return `Witness ${id}`;
+  if (w?.here) return { kind: 'here', name: n.localWords };
+  if (w?.host) return { kind: 'host', name: n.host(w.host) };
+  if (w?.companion || w?.relays) return { kind: 'companion', name: 'the Cloud companion' };
+  if (w?.doorHost) return { kind: 'door', name: w.doorHost };
+  return { kind: 'unknown', name: `witness ${id}` };
+}
+
+/** A witness by where it is kept, as the subject of a sentence ("cloud-box's witness"). */
+export function witnessName(id: string, f: LeaderHostsFacts, n: Names): string {
+  const w = witnessWhere(id, f, n);
+  switch (w.kind) {
+    case 'here': return `${n.local}'s witness`;
+    case 'host': return `${w.name}'s witness`;
+    case 'companion': return 'The Cloud companion\'s witness';
+    case 'door': return `The witness at ${w.name}`;
+    default: return `Witness ${id}`;
+  }
 }
 
 export interface HostsLine { word: string; tone: NoticeTone; text: string; help: string | null }

@@ -39,6 +39,8 @@ export interface WitnessPlaceFacts {
   /** Reached at a direct door (the host name of its url), and how many other witnesses are relayed through it. */
   doorHost?: string
   relays?: number
+  /** Its door is the paired Cloud companion's. */
+  companion?: true
 }
 
 export interface HostRoleFacts {
@@ -55,7 +57,11 @@ export interface LeaderHostsFacts {
   canAct?: boolean
   at?: number
   /** leader_switch read from config.yaml: ok, or why not. */
-  section?: { ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null }
+  section?: {
+    ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null
+    /** Why a window may not turn the automatic takeover on (takeover-window.ts), or null. */
+    takeoverRefusal: import('./takeover-window.js').TakeoverWindowRefusal | null
+  }
   /** This server: its machine id, whether it is the main Walnut, and its permission. */
   here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number } | null }
   /** The standby copy (null: standby.dir not set), with how far behind it is by this server's clock. */
@@ -83,13 +89,14 @@ export function hostRoles(o: { aliases: readonly string[]; standbyHost: string |
   return out
 }
 
-export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string | null): WitnessPlaceFacts[] {
+/** Each witness by where it is kept; `companionHost` is the paired Cloud companion's door host (null: not paired). */
+export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string | null, companionHost: string | null = null): WitnessPlaceFacts[] {
   return places.map((w) => {
     if ('dir' in w) return { id: w.id, here: true }
     let doorHost: string | undefined
     try { doorHost = w.url ? new URL(w.url).hostname : undefined } catch { /* no door */ }
     const relays = places.filter((v) => !('dir' in v) && v.relay === w.id).length
-    return { id: w.id, ...(w.host ? { host: w.host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}) }
+    return { id: w.id, ...(w.host ? { host: w.host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}), ...(doorHost && doorHost === companionHost ? { companion: true as const } : {}) }
   })
 }
 

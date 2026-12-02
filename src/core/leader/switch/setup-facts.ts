@@ -40,6 +40,8 @@ async function hostFacts(): Promise<SetupHostFacts[]> {
   }))
 }
 
+/** How long the page waits for the pairing to name the companion's witness (then it is named by its door's host). */
+const COMPANION_HOST_MS = 2_000
 /** The page asks every few seconds while a setup is open: the pairing is read again after this long. */
 const COMPANION_READ_MS = 30_000
 let companionSeen: { at: number; facts: PlaceFacts['companion'] } | null = null
@@ -51,6 +53,12 @@ async function companionFacts(): Promise<PlaceFacts['companion']> {
   const facts: PlaceFacts['companion'] = ep ? { url: `${new URL(ep.url).origin}${DOOR_PATH}` } : { why: 'this computer is not paired with a Cloud companion (Phones & Cloud)' }
   companionSeen = { at: Date.now(), facts }
   return facts
+}
+
+/** The host name of the paired Cloud companion's witness door (for the page's witness names), or null when not paired. */
+export async function companionDoorHost(): Promise<string | null> {
+  const c = await withDeadline(companionFacts().catch(() => null), COMPANION_HOST_MS, () => null)
+  try { return c && 'url' in c && c.url ? new URL(c.url).hostname : null } catch { return null }
 }
 
 let homeSize: { bytes: number; at: number } | null = null

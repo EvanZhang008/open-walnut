@@ -4,7 +4,8 @@
  * panel opens with three witnesses picked, a picker lists every place with why one is unavailable; the check's rows
  * turn Ready; Save setup; Undo setup (the form back, Not set up) and Save setup again; Restart Walnut (A ends and starts
  * again, as under its supervisor); the witnesses step turns
- * Done; the first copy turns Done; "Standby ready". Then a phone (390 x 844, a caller off this machine) reads the page
+ * Done; the first copy turns Done; "Standby ready"; More settings > Main Walnut lists the three witnesses, and its
+ * takeover switch is off and unavailable with the reason. Then a phone (390 x 844, a caller off this machine) reads the page
  * with no setup offered. Each engine LEADER_HOSTS_BROWSER_ENGINES names walks it; recordings go to
  * `<out>/<label>/<engine>/` (hosts-view-browser.ts serves the built app from disk).
  */
@@ -20,6 +21,38 @@ async function openThisHost(p: Page): Promise<void> {
   const part = p.getByTestId('rh-details-part-this-host')
   await part.waitFor({ state: 'visible', timeout: 15_000 })
   if (await part.getAttribute('aria-expanded') !== 'true') await part.click()
+}
+
+/** Remote Hosts > More settings opened (it may be open already), and its Main Walnut group once the witnesses were read. */
+async function openMainWalnut(p: Page) {
+  const toggle = p.getByTestId('remote-hosts-more-toggle')
+  await toggle.scrollIntoViewIfNeeded()
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+  const main = p.getByTestId('rh-main-walnut')
+  await main.waitFor({ state: 'visible', timeout: 15_000 })
+  await p.waitForFunction(() => /^(3 of 3 answer: on |\d of 3 confirm )/.test(document.querySelector('[data-testid="rh-main-witnesses-line"]')?.textContent ?? ''), null, { timeout: 60_000 })
+  return main
+}
+
+/** Scrolled to the Main Walnut group and waited until it is on screen (WebKit lands a scroll a frame later). */
+async function showMainWalnut(p: Page): Promise<void> {
+  await p.getByTestId('rh-main-walnut').scrollIntoViewIfNeeded()
+  await p.waitForFunction(() => {
+    const r = document.querySelector('[data-testid="rh-main-walnut"]')?.getBoundingClientRect()
+    return !!r && r.top >= 0 && r.top < window.innerHeight * 0.6
+  }, null, { timeout: 5_000 }).catch(() => {})
+}
+
+/** The takeover's switch: off, disabled (a click changes nothing), and its line says why. */
+async function takeoverOff(p: Page): Promise<string> {
+  const sw = p.getByTestId('rh-main-takeover-switch')
+  if (!await sw.isDisabled()) throw new Error('the takeover switch is enabled')
+  await sw.click({ force: true, timeout: 2_000 }).catch(() => {})
+  if (await sw.getAttribute('aria-checked') !== 'false') throw new Error(`the takeover switch reads ${await sw.getAttribute('aria-checked')}`)
+  const word = await p.getByTestId('rh-main-takeover-word').innerText()
+  const help = await p.getByTestId('rh-main-takeover-help').innerText()
+  if (word.trim() !== 'Not available' || !/^Off\. Not available: .+ would take over for good, because the main Walnut could not move back to .+ yet\.$/.test(help.trim())) throw new Error(`takeover: ${word} | ${help}`)
+  return `${word}: ${help}`
 }
 
 async function desktop(w: SetupWalkKit, dir: string, engine: BrowserType): Promise<string | null> {
@@ -155,6 +188,21 @@ async function desktop(w: SetupWalkKit, dir: string, engine: BrowserType): Promi
       await p.getByTestId('rh-details-hide').click()
       return text.replace(/\n/g, ' | ')
     })
+    await k.step('More settings > Main Walnut: the witnesses as A reads them, each one in the details, and the takeover off and unavailable with its reason', async () => {
+      await openMainWalnut(p)
+      await showMainWalnut(p)
+      await k.shot('14-main-walnut')
+      await p.getByTestId('rh-main-witness-details-toggle').click()
+      const rows = p.locator('[data-testid="rh-main-witness-details"] [data-witness-state]')
+      await rows.first().waitFor({ state: 'visible', timeout: 10_000 })
+      const states = await rows.evaluateAll((els) => els.map((e) => `${(e.querySelector('.settings-row-label')?.textContent ?? '').trim()}=${e.getAttribute('data-witness-state')}`))
+      if (states.length !== 3 || states.some((x) => /=Not read$/.test(x))) throw new Error(`details: ${states.join(' | ')}`)
+      await showMainWalnut(p)
+      await k.shot('15-witness-details')
+      const help = await takeoverOff(p)
+      await p.getByTestId('rh-main-witness-details-toggle').click()
+      return `${await p.getByTestId('rh-main-witnesses-line').innerText()} | ${states.join(' | ')} | ${help}`
+    })
     await k.step('no page error and no failed read of /api/leader-hosts', async () => {
       if (k.errors.length || k.failedRequests.length) throw new Error(JSON.stringify({ errors: k.errors, failed: k.failedRequests }).slice(0, 400))
     })
@@ -184,6 +232,14 @@ async function phone(w: SetupWalkKit, dir: string, engine: BrowserType): Promise
       if (items.some((t) => /Keep a standby copy here|Move main Walnut here/.test(t))) throw new Error(`items: ${items.join(' | ')}`)
       await p.keyboard.press('Escape')
       return items.join(' | ')
+    })
+    await k.step('the phone reads More settings > Main Walnut too, the takeover off and unavailable', async () => {
+      await openMainWalnut(p)
+      await showMainWalnut(p)
+      // The switch's own check scrolls it into view, which WebKit at a phone's size does by its click only.
+      const off = await takeoverOff(p)
+      await k.shot('16-phone-main-walnut')
+      return `${await p.getByTestId('rh-main-witnesses-line').innerText()} | ${off}`
     })
   } finally {
     mp4 = await k.close('setup-phone').catch(() => null)

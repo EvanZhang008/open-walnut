@@ -92,7 +92,8 @@ describe('/api/leader-hosts', () => {
     const here = await request(app()).get('/api/leader-hosts');
     expect(here.status).toBe(200);
     expect(here.body).toMatchObject({
-      on: true, canAct: true, section: { ok: true, relayCommit: false, takeover: null },
+      // No readiness check has found the way back yet (core/leader/switch/takeover-window.ts): the page is told why.
+      on: true, canAct: true, section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal: 'unchecked' },
       standby: { host: 'cloud-box', behindS: null },
       hosts: { 'cloud-box': { machine: 'machine-b', role: 'standby', switchTarget: true }, 'spare-box': { role: null, switchTarget: false } },
       check: null,

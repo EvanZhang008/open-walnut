@@ -5,6 +5,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', () => createMockConstants());
 
+// The last readiness check, as the takeover's brake reads its way back (core/leader/switch/takeover-window.ts).
+const readiness = vi.hoisted(() => ({ check: null as null | Record<string, unknown> }));
+vi.mock('../../../src/core/leader/switch/readiness.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/leader/switch/readiness.js')>()),
+  readinessCheck: () => readiness.check,
+}));
+
 // Stub the Bedrock SDK so test-connection never hits the network: any client we
 // build reports a clean turn. runCredentialProcess still runs for real (it's a
 // local shell command), so the credential-process WIRING is exercised end-to-end.
@@ -223,6 +230,53 @@ describe('PUT /api/config', () => {
     // Sent back unchanged (a whole-config round trip): fine.
     expect((await request(app).put('/api/config').set(agent).send({ leader_switch: section })).status).toBe(200);
     expect((await request(app).put('/api/config').send({ leader_switch: { back_window_hours: 24 } })).status).toBe(200);
+  });
+
+  it('no window turns the automatic takeover on while a main Walnut it moved could not move back; config.yaml keeps it as written', async () => {
+    const app = createApp();
+    const section = { witnesses: [{ id: 'w1', dir: '/srv/w1' }], machines: [{ id: 'm1', home: '/srv/a', standby_dir: '/srv/as', port: 3456 }] };
+    const standby = { host: 'cloud-box', dir: '/srv/as' };
+    const read = async () => yaml.load(await fs.readFile(CONFIG_FILE, 'utf-8')) as { experimental?: Record<string, boolean>; leader_switch: { takeover?: { enabled: boolean } } };
+    await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, experimental: { switchable_leader: true }, standby, leader_switch: section }), 'utf-8');
+    const checked = (wayBack: string) => ({ id: 'c1', host: 'cloud-box', machine: 'm1', startedAt: Date.now() - 2_000, finishedAt: Date.now() - 1_000, rows: [{ key: 'way-back', state: wayBack }] });
+    // No readiness check yet: the way back is not known, refused; then one that found none: refused, nothing written.
+    readiness.check = null;
+    const unchecked = await request(app).put('/api/config').send({ leader_switch: { takeover: { enabled: true } } });
+    expect(unchecked.status).toBe(409);
+    expect(unchecked.body.error).toContain('run Check readiness first');
+    readiness.check = checked('not-yet');
+    const on = await request(app).put('/api/config').send({ leader_switch: { takeover: { enabled: true } } });
+    expect(on.status).toBe(409);
+    expect(on.body).toMatchObject({ code: 'takeover_one_way', field: 'leader_switch.takeover' });
+    expect(on.body.error).toContain('could not move back to this machine yet');
+    expect((await read()).leader_switch.takeover).toBeUndefined();
+    // A check that found the way back: the window's write goes, as the command line's.
+    readiness.check = checked('ready');
+    expect((await request(app).put('/api/config').send({ leader_switch: { takeover: { enabled: true } } })).status).toBe(200);
+    expect((await read()).leader_switch.takeover).toEqual({ enabled: true });
+    readiness.check = checked('not-yet');
+    // With the experiment off it changes nothing that runs: written as before.
+    await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, standby, leader_switch: section }), 'utf-8');
+    expect((await request(app).put('/api/config').send({ leader_switch: { takeover: { enabled: true } } })).status).toBe(200);
+    // Turning the experiment on over a takeover already set is turning it on too.
+    const flag = await request(app).put('/api/config').send({ experimental: { switchable_leader: true } });
+    expect(flag.status).toBe(409);
+    expect(flag.body.code).toBe('takeover_one_way');
+    expect(flag.body.error).toContain('Turn it off there first');
+    // A test run's flags are its own copy (experimental-prefs.ts): they write and turn on nothing of the user's.
+    const { withTestRun } = await import('../../../src/core/test-run.js');
+    const run = express();
+    run.use(express.json());
+    run.use((_req, _res, next) => withTestRun('pw-takeover', () => next()));
+    run.use('/api/config', configRouter);
+    expect((await request(run).put('/api/config').send({ experimental: { switchable_leader: true } })).status).toBe(200);
+    expect((await read()).experimental?.switchable_leader).toBeUndefined();
+    expect((await read()).experimental?.switchable_leader).toBeUndefined();
+    // Set in config.yaml by hand (the command line's way): a page saving back what it read, and turning it off, both save.
+    await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, experimental: { switchable_leader: true }, standby, leader_switch: { ...section, takeover: { enabled: true } } }), 'utf-8');
+    expect((await request(app).put('/api/config').send({ leader_switch: { ...section, takeover: { enabled: true } } })).status).toBe(200);
+    expect((await request(app).put('/api/config').send({ leader_switch: { takeover: { enabled: false } } })).status).toBe(200);
+    expect((await read()).leader_switch.takeover).toEqual({ enabled: false });
   });
 
   it('a session never turns encryption off: not by the switch, not by dropping the saved-key mark', async () => {
