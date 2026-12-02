@@ -10,6 +10,7 @@ import { ask } from './ext'
 import { avatar, h, icon, totpView } from './dom'
 import { copyPlain, copySecret, errLine, iconButton, popupIcon, toast, topBar } from './popup-ui'
 import { currentView, isCurrent, nextView, paint } from './popup-view'
+import { whileBusy } from './busy'
 import { webUrl, type DetailField, type ItemDetail } from './popup-item-data'
 
 export { fillTab, type Item, type PopupCtx } from './popup-fill'
@@ -36,7 +37,7 @@ function codeChip(it: Item): HTMLElement {
     const t = await ask<{ code: string; period: number; remaining: number }>({ type: 'totp-code', id: it.id })
     if (!t.ok) { chip.remove(); return }
     chip.replaceChildren(totpView(t, () => { if (chip.isConnected) void load() }))
-    chip.onclick = (e: Event) => { e.stopPropagation(); void copySecret(t.code, 'Code') }
+    chip.onclick = /* no-busy: copies at once and says so in a toast */ (e: Event) => { e.stopPropagation(); void copySecret(t.code, 'Code') }
   }
   void load()
   return chip
@@ -96,15 +97,18 @@ export function itemRow(it: Item, fillable: boolean, ctx: PopupCtx): HTMLElement
   // A card or an identity fills the page's form; a login fills only on its own site.
   const fills = fillable || it.type === 'card' || it.type === 'identity'
   const open = () => void detailView(it, fills, ctx)
+  // The row's Fill key is the one that waits, whether the key or the row itself was pressed.
+  const fillFrom = (key: HTMLElement) => void whileBusy(key, 'Filling\u2026', () => fillTab(it, ctx), `Filling ${it.title}\u2026`)
+  const pill = fills ? h('button', { class: 'fill-pill', type: 'button', 'data-testid': 'popup-fill', onclick: (e: Event) => { e.stopPropagation(); fillFrom(pill!) } }, 'Fill') as HTMLButtonElement : null
   const row = h('div', { class: 'row item', tabindex: '0', role: 'button', 'data-testid': 'popup-item', 'aria-label': `${it.title}: ${fills ? 'fill on this page' : 'show details'}` },
     card ? h('span', { class: 'avatar', style: 'background:#5b4fa8' }, icon('card')) : it.type === 'identity' ? h('span', { class: 'avatar', style: 'background:#2f7f7a' }, icon('person')) : avatar(it.site ?? it.title),
     // Whole on hover when the row has to cut it.
     h('span', { class: 'row-text', title: [it.title, subText].filter(Boolean).join('\n') }, h('span', { class: 'row-title' }, it.title), sub),
     actions,
     it.hasTotp && isLogin(it) ? codeChip(it) : null,
-    fills ? h('button', { class: 'fill-pill', type: 'button', 'data-testid': 'popup-fill', onclick: (e: Event) => { e.stopPropagation(); void fillTab(it, ctx) } }, 'Fill') : null,
+    pill,
     iconButton(popupIcon('next'), 'Show details', open, { class: 'icon-btn row-open', 'data-testid': 'popup-open-item' }))
-  const act = () => { if (fills) void fillTab(it, ctx); else open() }
+  const act = () => { if (pill) fillFrom(pill); else open() }
   row.onclick = act
   row.onkeydown = (e) => { if (e.key === 'Enter' && e.target === row) act(); if (e.key === 'ArrowRight' && e.target === row) open() }
   return row
@@ -160,9 +164,11 @@ export async function detailView(it: Item, fills: boolean, ctx: PopupCtx): Promi
     : avatar(d.site ?? d.title)
   tile.classList.add('avatar-lg')
   const siteUrl = d.fields.map((f) => (f.url ? webUrl(f.url) : undefined)).find(Boolean)
+  const detailFill = fills ? h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'detail-fill' }, 'Fill') as HTMLButtonElement : null
+  if (detailFill) detailFill.onclick = () => void whileBusy(detailFill, 'Filling\u2026', () => fillTab(d, ctx), `Filling ${d.title}\u2026`)
   const head = h('div', { class: 'detail-head' }, tile,
     h('div', { class: 'detail-title' }, h('h2', { 'data-testid': 'detail-title' }, d.title), h('span', { class: 'row-sub' }, d.site ?? TYPE_LABEL[d.type] ?? '')),
-    fills ? h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'detail-fill', onclick: () => void fillTab(d, ctx) }, 'Fill') : null)
+    detailFill)
   const fields = d.fields.length
     ? h('div', { class: 'group' }, ...d.fields.map((f) => fieldRow(d, f)))
     : h('div', { class: 'empty' }, 'Nothing saved in this item yet.')
@@ -171,5 +177,5 @@ export async function detailView(it: Item, fills: boolean, ctx: PopupCtx): Promi
     h('div', { class: 'pane' }, head, fields),
     h('div', { class: 'foot' },
       siteUrl ? h('button', { class: 'btn', type: 'button', 'data-testid': 'detail-open-site-foot', onclick: () => window.open(siteUrl, '_blank', 'noopener') }, icon('out'), h('span', {}, 'Open site')) : null,
-      h('button', { class: 'btn', type: 'button', 'data-testid': 'detail-edit', onclick: () => void ask({ type: 'open-walnut', item: d.id }) }, popupIcon('edit'), h('span', {}, 'Edit in Walnut')))), g, 'unlocked')
+      h('button', { class: 'btn', type: 'button', 'data-testid': 'detail-edit', onclick: /* no-busy: opens Walnut in a tab and leaves */ () => void ask({ type: 'open-walnut', item: d.id }) }, popupIcon('edit'), h('span', {}, 'Edit in Walnut')))), g, 'unlocked')
 }

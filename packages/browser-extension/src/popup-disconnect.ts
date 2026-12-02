@@ -2,6 +2,7 @@
  * Settings' "Disconnect this browser", asked once more before it happens: it says what stops
  * (filling, saving, agents) until the browser is connected again, with Cancel beside it.
  */
+import { whileBusy } from './busy'
 import { ask } from './ext'
 import { h } from './dom'
 import { rememberServer } from './popup-connect'
@@ -16,16 +17,13 @@ export function disconnectControl(st: { serverUrl?: string }, back: () => void):
   }
   const confirm = () => {
     const yes = h('button', { class: 'btn btn-danger-solid', type: 'button', 'data-testid': 'popup-disconnect-confirm' }, 'Disconnect')
-    yes.onclick = async () => {
-      yes.disabled = true
-      yes.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
-      yes.textContent = 'Disconnecting\u2026'
+    yes.onclick = () => void whileBusy(yes, 'Disconnecting\u2026', async () => {
       // Offered again on the connect view.
       if (st.serverUrl) rememberServer(st.serverUrl)
       nextView() // nothing still out draws over what comes next
       await ask({ type: 'disconnect' })
       back()
-    }
+    })
     const no = h('button', { class: 'btn', type: 'button', 'data-testid': 'popup-disconnect-cancel', onclick: ask1 }, 'Cancel')
     wrap.replaceChildren(h('div', { class: 'confirm-box', role: 'alertdialog', 'aria-labelledby': 'disc-title', 'aria-describedby': 'disc-text' },
       h('div', { class: 'row-title', id: 'disc-title' }, 'Disconnect this browser?'),

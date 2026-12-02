@@ -25,6 +25,7 @@
  * extension off) it does nothing but the connect handshake and handing the page its browser key
  * while the extension is unlocked (page-browser-key.ts).
  */
+import { whileBusy } from './busy'
 import { ext, ask } from './ext'
 import { findLoginGroups, groupOfField, readGroup, type LoginGroup } from './form-detect'
 import { findWalletGroups, walletGroupOf } from './wallet-detect'
@@ -389,7 +390,7 @@ function showAgentMark(on: boolean, who?: string, mode?: string): void {
     back.className = 'stop'
     back.textContent = 'Hand back'
     back.title = 'Done: the agent may use this tab again'
-    back.addEventListener('click', (e) => { if (e.isTrusted) void ask({ type: 'agent-handback' }).then(() => showAgentMark(true, who)) })
+    back.addEventListener('click', (e) => { if (e.isTrusted) void whileBusy(back, 'Handing back\u2026', async () => { await ask({ type: 'agent-handback' }); showAgentMark(true, who) }) })
     pill.append(back)
   }
   const stop = document.createElement('button')
@@ -397,7 +398,7 @@ function showAgentMark(on: boolean, who?: string, mode?: string): void {
   stop.textContent = 'Stop'
   stop.title = 'Take this tab back: the agent can no longer use it'
   // Only the person's own click: an agent's synthetic one is not trusted.
-  stop.addEventListener('click', (e) => { if (e.isTrusted) void ask({ type: 'agent-stop' }).then(() => { cursorOff(); showAgentMark(false) }) })
+  stop.addEventListener('click', (e) => { if (e.isTrusted) void whileBusy(stop, 'Stopping\u2026', async () => { await ask({ type: 'agent-stop' }); cursorOff(); showAgentMark(false) }) })
   pill.append(stop)
   const edges = ['t', 'r', 'b', 'l'].map((side) => { const e = document.createElement('div'); e.className = `edge ${side}`; return e })
   markBox = document.createElement('div')

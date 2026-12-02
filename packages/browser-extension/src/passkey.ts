@@ -6,6 +6,7 @@
  * master password. "Use the browser instead" hands the request back to the browser's own dialog; Cancel or
  * closing the window tells the site no.
  */
+import { setBusy } from './busy'
 import { ask as askBackground } from './ext'
 import { unlockRefusal } from './unlock-send'
 import { carryTyped } from './popup-view'
@@ -150,9 +151,9 @@ function render(): void {
 
   if (error) parts.push(h('p', { class: 'err wrap', role: 'alert', 'data-testid': 'passkey-error' }, error))
   const another = h('button', { class: 'btn btn-quiet', type: 'button', 'data-testid': 'passkey-another', title: 'The browser\'s own passkey dialog takes this request' }, 'Use the browser instead') as HTMLButtonElement
-  another.onclick = () => void ask({ type: 'passkey-leave' }).then(() => window.close())
+  another.onclick = /* no-busy: the window closes with the answer; nothing stays to wait on */ () => void ask({ type: 'passkey-leave' }).then(() => window.close())
   const cancel = h('button', { class: 'btn btn-quiet', type: 'button', 'data-testid': 'passkey-cancel' }, 'Cancel') as HTMLButtonElement
-  cancel.onclick = () => void ask({ type: 'passkey-cancel' }).then(() => window.close())
+  cancel.onclick = /* no-busy: the window closes with the answer; nothing stays to wait on */ () => void ask({ type: 'passkey-cancel' }).then(() => window.close())
   parts.push(h('div', { class: 'pk-foot' }, another, cancel))
   // A redraw (busy, an error, a ping) keeps what the person typed, as the popup does.
   const view = h('div', { class: `pk${busy ? ' busy' : ''}` }, ...parts.filter(Boolean) as HTMLElement[])
@@ -160,7 +161,7 @@ function render(): void {
   root.replaceChildren(view)
   for (const b of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')) b.disabled = busy
   // The main key waits for its answer: busy, so it keeps its colour (ui.css), never the off look.
-  if (busy) { const main = root.querySelector<HTMLElement>('.pk-main'); if (main) { main.textContent = 'Checking\u2026'; main.setAttribute('aria-busy', 'true') } }
+  if (busy) { const main = root.querySelector<HTMLElement>('.pk-main'); if (main) setBusy(main, true, 'Checking\u2026') }
   // The picked account keeps the keyboard focus across a redraw.
   if (focusChoice) { root.querySelector<HTMLInputElement>('.pk-list input:checked')?.focus(); focusChoice = false }
   fitWindow()

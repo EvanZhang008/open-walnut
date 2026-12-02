@@ -5,6 +5,7 @@
  * which has the person's click.
  */
 import { ask, ext } from './ext'
+import { setBusy, whileBusy } from './busy'
 import { h, icon } from './dom'
 import { errLine, hintLine, iconButton, popupIcon } from './popup-ui'
 import { generatorView } from './popup-generator'
@@ -85,13 +86,6 @@ function askButton(): HTMLElement | null {
   return b as HTMLElement
 }
 
-function busy(b: HTMLButtonElement, on: boolean, label?: string): void {
-  b.disabled = on
-  if (on) b.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
-  else b.removeAttribute('aria-busy')
-  if (label) b.textContent = label
-}
-
 // ── not connected ──
 
 function connectView(st: State): HTMLElement {
@@ -114,24 +108,20 @@ function connectView(st: State): HTMLElement {
   })
   const err = errLine()
   const go = h('button', { class: 'btn btn-primary btn-block', type: 'button', 'data-testid': 'popup-connect' }, 'Connect')
-  go.onclick = async () => {
-    busy(go, true, 'Connecting\u2026')
+  go.onclick = () => void whileBusy(go, 'Connecting\u2026', async () => {
     const r = await ask({ type: 'start-connect', serverUrl: server.value })
-    busy(go, false, 'Connect')
     if (!r.ok) { err.textContent = r.error ?? ''; return }
     rememberServer(server.value)
     if (!inWindow) window.close()
-  }
+  })
   const code = h('input', { class: 'input mono', id: 'code', placeholder: 'ABCD-EFGH', 'aria-label': 'Pairing code', autocomplete: 'off', spellcheck: 'false' })
   const useCode = h('button', { class: 'btn', type: 'button', style: 'margin-top:8px;width:100%' }, 'Connect with this code')
-  useCode.onclick = async () => {
-    busy(useCode, true, 'Connecting\u2026')
+  useCode.onclick = () => void whileBusy(useCode, 'Connecting\u2026', async () => {
     const r = await ask({ type: 'pair-code', serverUrl: server.value, code: code.value })
-    busy(useCode, false, 'Connect with this code')
     if (!r.ok) { err.textContent = r.error ?? ''; return }
     rememberServer(server.value)
     void render()
-  }
+  })
   // Walnut first: asking about a page and agents in this browser; passwords come with it (R1-6).
   return h('div', { class: 'center' },
     h('span', { class: 'big-icon' }, icon('askBig')),
@@ -155,7 +145,7 @@ async function unlockView(st: State): Promise<HTMLElement> {
       h('span', { class: 'big-icon' }, icon('keyBig')),
       h('h2', {}, 'Set up Passwords first'),
       h('p', {}, 'Your Walnut has no password vault yet. Make one in Walnut, then come back.'),
-      h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => void ask({ type: 'open-walnut' }) }, 'Open Walnut Passwords'),
+      h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: /* no-busy: opens Walnut in a tab and leaves */ () => void ask({ type: 'open-walnut' }) }, 'Open Walnut Passwords'),
       // Agents in this browser need no vault: their switch is in Settings.
       h('button', { class: 'btn btn-quiet', type: 'button', style: 'margin-top:10px;width:100%', onclick: () => void showSettings(st) }, 'Settings'),
       h('div', { style: 'margin-top:10px' }, askButton()))
@@ -170,20 +160,21 @@ async function unlockView(st: State): Promise<HTMLElement> {
   const words = unlockWords(await siteForUnlock(panelWindow, st.serverUrl))
   const go = h('button', { class: 'btn btn-primary btn-block', type: 'submit', 'data-testid': 'popup-unlock', style: 'margin-top:10px' }, 'Unlock')
   const form = h('form', { style: 'text-align:left' }, pw, hint.el, skWrap, go, err)
-  form.onsubmit = async (e) => {
+  form.onsubmit = (e) => {
     e.preventDefault()
     if (!pw.value) { pw.focus(); return }
-    busy(go, true, 'Unlocking…')
-    err.textContent = ''
-    // Walnut checking another unlock: this one waits its turn, never an error meanwhile.
-    const r = await sendUnlock(pw.value, sk.value.trim(), { onWait: () => busy(go, true, 'Checking…') })
-    busy(go, false, 'Unlock')
-    if (r.ok) { if (inWindow) window.close(); else void render(); return }
-    if (r.code && DISCONNECTED.has(r.code)) { void render(); return }
-    if (r.code === 'secret_key_needed') { skWrap.style.display = ''; sk.focus() }
-    else { pw.select() }
-    if (r.code === 'wrong_password') hint.show()
-    err.textContent = unlockRefusal(r)
+    void whileBusy(go, 'Unlocking…', async () => {
+      err.textContent = ''
+      // Walnut checking another unlock: this one waits its turn, never an error meanwhile.
+      const r = await sendUnlock(pw.value, sk.value.trim(), { onWait: () => setBusy(go, true, 'Checking…') })
+      setBusy(go, false)
+      if (r.ok) { if (inWindow) window.close(); else void render(); return }
+      if (r.code && DISCONNECTED.has(r.code)) { void render(); return }
+      if (r.code === 'secret_key_needed') { skWrap.style.display = ''; sk.focus() }
+      else { pw.select() }
+      if (r.code === 'wrong_password') hint.show()
+      err.textContent = unlockRefusal(r)
+    })
   }
   setTimeout(() => pw.focus(), 30)
   return h('div', {},
@@ -258,7 +249,7 @@ async function vaultView(st: State): Promise<HTMLElement> {
   showSite()
   setTimeout(() => q.focus(), 30)
 
-  const lock = iconButton(icon('lock'), 'Lock passwords', async () => { nextView(); await ask({ type: 'lock' }); void render() }, { 'data-testid': 'popup-lock' })
+  const lock = iconButton(icon('lock'), 'Lock passwords', /* no-busy: an icon key with no words; the view redraws locked as its answer */ async () => { nextView(); await ask({ type: 'lock' }); void render() }, { 'data-testid': 'popup-lock' })
   return h('div', {},
     h('div', { class: inView ? 'top top-sub view-bar' : 'top' }, inView ? viewBack() : backToAsk() ?? h('span', { class: 'logo' }, icon('key')), h('h1', {}, inView ? 'Passwords' : 'Walnut'),
       h('div', { class: 'top-tools' },
@@ -272,7 +263,7 @@ async function vaultView(st: State): Promise<HTMLElement> {
     list,
     h('div', { class: 'foot' },
       askButton(),
-      h('button', { class: 'btn', type: 'button', 'data-testid': 'popup-open-walnut', onclick: () => void ask({ type: 'open-walnut' }) }, icon('out'), h('span', {}, 'Open Walnut'))))
+      h('button', { class: 'btn', type: 'button', 'data-testid': 'popup-open-walnut', onclick: /* no-busy: opens Walnut in a tab and leaves */ () => void ask({ type: 'open-walnut' }) }, icon('out'), h('span', {}, 'Open Walnut'))))
 }
 
 function showSettings(st: State): Promise<void> {

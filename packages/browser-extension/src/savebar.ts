@@ -5,6 +5,7 @@
  * several; the login itself stays in the background until then.
  */
 import { ask as askBackground } from './ext'
+import { whileBusy } from './busy'
 import { avatar, h, icon } from './dom'
 import { frameGuard } from './frame-guard'
 import { currentNonce, onNonce, onUnlockChange } from './nonce'
@@ -42,7 +43,15 @@ function done(text: string, ms: number, ...extra: HTMLElement[]): void {
   setTimeout(() => void ask({ type: 'savebar-action', action: 'close' }), ms)
 }
 
-async function act(action: string, extra: Record<string, unknown> = {}, label = ''): Promise<void> {
+/** What the key that asked says while the answer is out. */
+const ACT_WORDS: Record<string, string> = { save: 'Saving\u2026', update: 'Updating\u2026', unlock: 'Unlocking\u2026', never: 'Saving\u2026', later: 'Closing\u2026' }
+
+/** One bar action; `key` is the control that started it: the only one that shows it waits (busy.ts). */
+async function act(key: HTMLElement, action: string, extra: Record<string, unknown> = {}, label = ''): Promise<void> {
+  await whileBusy(key, ACT_WORDS[action] ?? 'Working\u2026', () => actAnswered(action, extra, label))
+}
+
+async function actAnswered(action: string, extra: Record<string, unknown>, label: string): Promise<void> {
   const r = await ask<{ never?: string }>({ type: 'savebar-action', action, ...extra })
   if (!r.ok) {
     root.querySelector('.err')?.remove()
@@ -56,15 +65,10 @@ async function act(action: string, extra: Record<string, unknown> = {}, label = 
     // Said, with a way back: the entry also stays in Settings, where it can be removed later.
     const entry = r.never
     const undo = h('button', { class: 'btn btn-quiet bar-undo', type: 'button', 'data-testid': 'savebar-undo' }, 'Undo') as HTMLButtonElement
-    undo.onclick = guard.wrap(() => {
-      undo.disabled = true
-      undo.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
-      undo.textContent = 'Undoing\u2026'
-      void ask({ type: 'savebar-action', action: 'undo-never', entry }).then((u) => {
-        if (u.ok) done(`Walnut will offer to save logins on ${entry} again.`, 1800)
-        else { undo.disabled = false; undo.removeAttribute('aria-busy'); undo.textContent = 'Undo' }
-      })
-    })
+    undo.onclick = guard.wrap(() => void whileBusy(undo, 'Undoing\u2026', async () => {
+      const u = await ask({ type: 'savebar-action', action: 'undo-never', entry })
+      if (u.ok) done(`Walnut will offer to save logins on ${entry} again.`, 1800)
+    }))
     done(`Walnut won\u2019t offer to save logins on ${entry}. Settings lists it.`, 6000, undo)
   }
 }
@@ -100,19 +104,20 @@ async function render(): Promise<void> {
   const sub = d.username ? `${d.username} · ${d.site}` : d.site
   const head = (title: string | HTMLElement) => h('div', { class: 'bar-head' }, avatar(d.site),
     h('div', { class: 'row-text' }, typeof title === 'string' ? h('span', { class: 'bar-title' }, title) : title, h('span', { class: 'row-sub' }, sub)))
-  const later = h('button', { class: 'btn btn-quiet', type: 'button', onclick: guard.wrap(() => void act('later')) }, 'Not now')
+  const later = h('button', { class: 'btn btn-quiet', type: 'button' }, 'Not now') as HTMLButtonElement
+  later.onclick = guard.wrap(() => void act(later, 'later'))
   let body: HTMLElement
   // On another page than the login's (review R3-12): one short line that names where it was made,
   // so it never reads as saving the page on screen; Save takes it as sent, Edit opens the full bar.
   if (d.elsewhere && !expanded) {
     const update = d.kind === 'update'
-    const save = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': update ? 'savebar-update' : 'savebar-save' }, d.kind === 'locked' ? 'Unlock' : update ? 'Update' : 'Save')
+    const save = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': update ? 'savebar-update' : 'savebar-save' }, d.kind === 'locked' ? 'Unlock' : update ? 'Update' : 'Save') as HTMLButtonElement
     const edit = h('button', { class: 'btn btn-quiet', type: 'button', 'data-testid': 'savebar-expand' }, 'Edit')
     const label = distinctName(d.title, d.username, (d.choices ?? []).map((c) => c.title))
     save.onclick = guard.wrap(() => {
-      if (d.kind === 'locked') void act('unlock')
-      else if (update) void act('update', { username: d.username, password: d.password ?? '', itemId: d.itemId }, (d.choices ?? []).find((c) => c.id === d.itemId)?.title ?? '')
-      else void act('save', { username: d.username, password: d.password ?? '', title: label }, label || d.title)
+      if (d.kind === 'locked') void act(save, 'unlock')
+      else if (update) void act(save, 'update', { username: d.username, password: d.password ?? '', itemId: d.itemId }, (d.choices ?? []).find((c) => c.id === d.itemId)?.title ?? '')
+      else void act(save, 'save', { username: d.username, password: d.password ?? '', title: label }, label || d.title)
     })
     edit.onclick = guard.wrap(() => { expanded = true; void render() })
     body = h('div', { class: 'bar-in', 'data-testid': 'savebar-elsewhere' },
@@ -124,9 +129,11 @@ async function render(): Promise<void> {
     return
   }
   if (d.kind === 'locked') {
+    const unlock = h('button', { class: 'btn btn-primary', type: 'button' }, 'Unlock') as HTMLButtonElement
+    unlock.onclick = guard.wrap(() => void act(unlock, 'unlock'))
     body = h('div', { class: 'bar-in' }, head('Save this login to Walnut?'),
       h('p', { class: 'muted', style: 'margin:0' }, 'Unlock passwords first; the login waits here for a few minutes.'),
-      h('div', { class: 'bar-actions' }, later, h('button', { class: 'btn btn-primary', type: 'button', onclick: guard.wrap(() => void act('unlock')) }, 'Unlock')))
+      h('div', { class: 'bar-actions' }, later, unlock))
     root.replaceChildren(body)
     requestAnimationFrame(size)
     return
@@ -166,9 +173,11 @@ async function render(): Promise<void> {
   go.onclick = guard.wrap(() => {
     const fields = { username: user.value.trim(), password: pw.input.value }
     if (!fields.password) { pw.input.focus(); return }
-    if (target.value === NEW) void act('save', { ...fields, title: title.value.trim() }, title.value.trim() || d.title)
-    else void act('update', { ...fields, itemId: target.value }, choices.find((c) => c.id === target.value)?.title ?? '')
+    if (target.value === NEW) void act(go, 'save', { ...fields, title: title.value.trim() }, title.value.trim() || d.title)
+    else void act(go, 'update', { ...fields, itemId: target.value }, choices.find((c) => c.id === target.value)?.title ?? '')
   })
+  const never = h('button', { class: 'btn btn-quiet', type: 'button' }, 'Never for this site') as HTMLButtonElement
+  never.onclick = guard.wrap(() => void act(never, 'never'))
   body = h('div', { class: 'bar-in' },
     head(heading),
     h('div', { class: 'bar-fields' },
@@ -178,7 +187,7 @@ async function render(): Promise<void> {
       nameWrap),
     hint,
     h('div', { class: 'bar-actions' },
-      h('button', { class: 'btn btn-quiet', type: 'button', onclick: guard.wrap(() => void act('never')) }, 'Never for this site'),
+      never,
       h('span', { class: 'spacer' }), later, go))
   root.replaceChildren(body)
   sync()

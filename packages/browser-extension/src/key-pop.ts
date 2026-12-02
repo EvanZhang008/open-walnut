@@ -11,6 +11,7 @@
  * vault as the popup does: a Lock all elsewhere brings the row back.
  */
 import { ask, ext } from './ext'
+import { setBusy, whileBusy } from './busy'
 import { pageHost } from './unlock-words'
 import { avatar, h, icon } from './dom'
 import { errLine, hintLine } from './popup-ui'
@@ -103,19 +104,13 @@ export function keyPopover(o: {
 
   const row = (it: Item) => {
     const fill = h('button', { class: 'btn btn-sm key-pop-fill', type: 'button', 'data-testid': 'key-pop-fill', 'aria-label': `Fill ${it.title}` }, 'Fill') as HTMLButtonElement
-    fill.onclick = async () => {
-      fill.disabled = true
-      fill.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
-      fill.textContent = 'Filling\u2026'
+    fill.onclick = () => void whileBusy(fill, 'Filling\u2026', async () => {
       if (said) said.textContent = ''
       const ok = await fillTab(it, ctx())
-      fill.disabled = false
-      fill.removeAttribute('aria-busy')
-      fill.textContent = 'Fill'
       // Filled: the popover closes, as Fill does everywhere else, so the page under it shows its
       // filled form (review R3-9: in the popup's own window it stayed open with no word).
       if (ok) { close(); o.onEscape() }
-    }
+    }, `Filling ${it.title}\u2026`)
     return h('div', { class: 'key-pop-row', 'data-testid': 'key-pop-row' },
       avatar(it.site ?? it.title),
       h('span', { class: 'row-text' }, h('span', { class: 'row-title' }, it.title), h('span', { class: 'row-sub' }, it.username || it.site || '')),
@@ -141,23 +136,20 @@ export function keyPopover(o: {
     const hint = hintLine(status.ok ? status.status.hint : undefined, 'key-pop')
     const form = h('form', { class: 'key-pop-unlock', 'data-testid': 'key-pop-unlock-row' },
       h('span', { class: 'key-pop-locked' }, icon('lock'), h('span', {}, 'Locked')), pw, go)
-    form.onsubmit = async (e) => {
+    form.onsubmit = (e) => {
       e.preventDefault()
       if (!pw.value) { pw.focus(); return }
-      go.disabled = true
-      go.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
-      go.textContent = 'Unlocking…'
-      line.textContent = ''
-      // Walnut checking another unlock: this one waits its turn, never an error meanwhile.
-      const r = await sendUnlock(pw.value, sk.value.trim(), { onWait: () => { go.textContent = 'Checking…' } })
-      go.disabled = false
-      go.removeAttribute('aria-busy')
-      go.textContent = 'Unlock'
-      if (r.ok) { o.onVault(); void render(); return }
-      if (r.code && DISCONNECTED.has(r.code)) { line.textContent = 'This browser is no longer connected to Walnut.'; return }
-      if (r.code === 'secret_key_needed') { skWrap.hidden = false; sk.focus() } else pw.select()
-      if (r.code === 'wrong_password') hint.show()
-      line.textContent = unlockRefusal(r)
+      void whileBusy(go, 'Unlocking\u2026', async () => {
+        line.textContent = ''
+        // Walnut checking another unlock: this one waits its turn, never an error meanwhile.
+        const r = await sendUnlock(pw.value, sk.value.trim(), { onWait: () => setBusy(go, true, 'Checking\u2026') })
+        setBusy(go, false)
+        if (r.ok) { o.onVault(); void render(); return }
+        if (r.code && DISCONNECTED.has(r.code)) { line.textContent = 'This browser is no longer connected to Walnut.'; return }
+        if (r.code === 'secret_key_needed') { skWrap.hidden = false; sk.focus() } else pw.select()
+        if (r.code === 'wrong_password') hint.show()
+        line.textContent = unlockRefusal(r)
+      })
     }
     setTimeout(() => pw.focus(), 20)
     const note = unlockLine(length.ok ? length : {})

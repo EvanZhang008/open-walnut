@@ -26,7 +26,7 @@ async function agentSection(): Promise<HTMLElement> {
       : 'When this is on, your Walnut agents can open pages in this browser, signed in as you, read them, click and type. They use only tabs they open, in a window of their own, and ask you before they send, buy, post or delete anything in your name.')
   // Which sites they may open is chosen in Walnut itself.
   const sites = h('p', { class: 'group-note' }, 'You choose which sites they may open in Walnut. ',
-    h('button', { class: 'link-btn', type: 'button', 'data-testid': 'popup-agent-sites', onclick: () => void ask({ type: 'open-walnut', to: 'settings' }) }, 'Choose sites'))
+    h('button', { class: 'link-btn', type: 'button', 'data-testid': 'popup-agent-sites', onclick: /* no-busy: opens Walnut in a tab and leaves */ () => void ask({ type: 'open-walnut', to: 'settings' }) }, 'Choose sites'))
   const err = errLine()
   box.onchange = async () => {
     err.textContent = ''
@@ -63,11 +63,13 @@ async function trustedRow(): Promise<{ rows: HTMLElement[]; notes: HTMLElement[]
   live.checked = st.livePictures
   // Each switch's answer; the permission may have come or gone with it, which the other one reads.
   const reread = () => void trustedInputState().then((now) => { box.checked = now.on; live.checked = now.livePictures })
+  // no-busy: a switch, not a key (its checked state is its answer, read again by reread)
   box.onclick = () => {
     // Asked inside the click: nothing is awaited before the browser's permission request.
     const want = box.checked
     void setTrustedInput(want).then(reread)
   }
+  // no-busy: a switch, not a key (its checked state is its answer, read again by reread)
   live.onclick = () => {
     const want = live.checked
     void setLivePictures(want).then(reread)
@@ -92,7 +94,7 @@ async function neverSection(): Promise<HTMLElement> {
   if (!sites.length) { wrap.append(h('p', { class: 'group-note', style: 'margin-top:0' }, 'No sites yet. "Never for this site" on the save bar adds one here.')); return wrap }
   const group = h('div', { class: 'group' })
   for (const site of sites) {
-    const remove = iconButton(icon('x'), `Offer to save on ${site} again`, async () => {
+    const remove = iconButton(icon('x'), `Offer to save on ${site} again`, /* no-busy: an icon key with no words; the list redraws from storage as its answer */ async () => {
       const now = (await ext.storage.local.get('neverSave')).neverSave as string[] | undefined
       // Stored, and Settings draws the list again from it (settingsView follows `neverSave`).
       await ext.storage.local.set({ neverSave: (now ?? []).filter((s) => s !== site) })

@@ -221,7 +221,8 @@ const BUSY_WORDS = /\{\s*((?:[^{}?]|\?\.)+?)\s*\?(?!\.)\s*(['"`])([A-Z][a-z]+ing
  * The keys a page builds by hand (the browser extension's pages, no JSX) that are turned off while they
  * wait for their answer (`key.disabled = true`) without saying so to the page (`aria-busy` within the next
  * three lines) or in their words (a `textContent` there too: "Filling…"): off meanwhile, they would read as
- * off, not busy, and say nothing of what they do. The line numbers.
+ * off, not busy, and say nothing of what they do. A call to busy.ts (`setBusy`, `whileBusy`) beside the line
+ * counts: it sets all three. The line numbers.
  */
 export function busyKeysUnmarked(src: string): number[] {
   const lines = src.split('\n');
@@ -229,6 +230,8 @@ export function busyKeysUnmarked(src: string): number[] {
   lines.forEach((line, i) => {
     if (!/\.disabled\s*=\s*(?:true|on|busy)\b/.test(line)) return;
     const near = lines.slice(i, i + 4);
+    // The extension's one busy helper (busy.ts) sets all three; a call to it beside the line says so.
+    if (lines.slice(Math.max(0, i - 3), i + 4).some((l) => /\b(?:setBusy|whileBusy)\(/.test(l))) return;
     if (!near.some((l) => l.includes('aria-busy')) || !near.some((l) => l.includes('textContent'))) out.push(i + 1);
   });
   return out;

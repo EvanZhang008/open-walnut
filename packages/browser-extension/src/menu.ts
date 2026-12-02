@@ -89,7 +89,7 @@ function stateRow(ic: 'lock' | 'key', title: string, sub: string, button: string
   return h('div', { class: 'menu-state' },
     h('span', { class: 'logo' }, icon(ic)),
     h('div', { class: 'row-text' }, h('span', { class: 'row-title' }, title), h('span', { class: 'row-sub' }, sub)),
-    h('button', { class: 'btn btn-primary', type: 'button', onclick: guard.wrap(() => void ask({ type })) }, button))
+    h('button', { class: 'btn btn-primary', type: 'button', onclick: /* no-busy: the menu closes at once and the page takes the answer */ guard.wrap(() => void ask({ type })) }, button))
 }
 
 function setCurrent(i: number): void {
@@ -189,6 +189,7 @@ function emptyFor(d: Data): HTMLElement {
 function suggestionRow(value: string): HTMLElement {
   const shown = h('span', { class: 'row-sub mono suggestion', 'data-testid': 'menu-suggestion' }, value)
   const again = h('button', { class: 'icon-btn', type: 'button', tabindex: '-1', title: 'Make another', 'aria-label': 'Make another password', 'data-testid': 'menu-regenerate' }, icon('dice'))
+  // no-busy: an icon key with no words; the suggestion beside it changes as its answer
   again.addEventListener('click', guard.wrap((e: Event) => {
     e.stopPropagation()
     void ask<{ suggestion: string }>({ type: 'menu-regenerate' }).then((r) => { if (r.ok) shown.textContent = r.suggestion })

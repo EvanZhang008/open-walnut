@@ -97,7 +97,7 @@
     "styles/walnut-agent.css": 5,
     "styles/worker-fold.css": 2,
     "styles/workspaces.css": 5,
-    "../../examples/plugins/walnut-demo/src/web/styles.ts": 2,
+    "../../examples/plugins/walnut-demo/src/web/styles.ts": 1,
     "../../examples/plugins/walnut-time/src/web/styles-base.ts": 1,
     "../../examples/plugins/walnut-time/src/web/styles-task.ts": 2
   },
@@ -353,7 +353,7 @@
     "styles/unpaired-notice.css": 3,
     "styles/walnut-agent.css": 1,
     "styles/workspaces.css": 1,
-    "../../examples/plugins/walnut-demo/src/web/styles.ts": 15,
+    "../../examples/plugins/walnut-demo/src/web/styles.ts": 14,
     "../../plugin-store/notes-import/src/web/styles.ts": 16,
     "../../plugin-store/walnut-rhythm/src/web/styles.ts": 16
   },
@@ -595,10 +595,6 @@
   },
   "offOverridden": {},
   "bareButton": {
-    "../../examples/plugins/walnut-demo/src/web/lifecycle-section.tsx": 1,
-    "../../examples/plugins/walnut-demo/src/web/registry-section.tsx": 1,
-    "../../examples/plugins/walnut-demo/src/web/ui-kit.tsx": 1,
-    "../../examples/plugins/walnut-demo/src/web/views-section.tsx": 2,
     "../../examples/plugins/walnut-time/src/web/chapters.tsx": 1,
     "../../examples/plugins/walnut-time/src/web/lanes.tsx": 1,
     "../../examples/plugins/walnut-time/src/web/overview.tsx": 1,

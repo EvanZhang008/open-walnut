@@ -6,6 +6,7 @@
  * so the request is the first thing the Allow button does, with nothing awaited before it. Allow
  * stores live pictures on (trusted-switch.ts grantLivePictures), says it is done and closes the page.
  */
+import { whileBusy } from './busy'
 import { ext } from './ext'
 import { h } from './dom'
 import { followTheme } from './panel-theme'
@@ -34,19 +35,15 @@ export async function startGrantPage(root: HTMLElement): Promise<void> {
   await migrateRealInput().catch(() => false)
   const line = h('p', { class: 'grant-line', role: 'status', 'data-testid': 'grant-line' })
   const allow = h('button', { class: 'btn btn-primary btn-block', type: 'button', 'data-testid': 'grant-allow' }, 'Allow') as HTMLButtonElement
-  allow.onclick = () => {
-    // Asked inside the click: nothing is awaited before Chrome's permission request.
-    allow.disabled = true
-    allow.setAttribute('aria-busy', 'true') // waits for Chrome's answer: busy, not off
-    allow.textContent = 'Allowing\u2026'
+  // Asked inside the click: nothing is awaited before Chrome's permission request (whileBusy starts the work in the same turn).
+  allow.onclick = () => void whileBusy(allow, 'Allowing\u2026', async () => {
     // What real input is now is read inside this click (grantLivePictures), never kept from the page's opening.
-    void grantLivePictures().then((on) => {
-      if (!on) { line.textContent = GRANT_WORDS.no; allow.disabled = false; allow.removeAttribute('aria-busy'); allow.textContent = 'Allow'; return }
-      line.textContent = GRANT_WORDS.done
-      allow.remove()
-      setTimeout(closeSelf, CLOSE_MS)
-    })
-  }
+    const on = await grantLivePictures()
+    if (!on) { line.textContent = GRANT_WORDS.no; return }
+    line.textContent = GRANT_WORDS.done
+    allow.remove()
+    setTimeout(closeSelf, CLOSE_MS)
+  })
   root.append(h('main', { class: 'grant-page' },
     h('h1', {}, GRANT_WORDS.title), h('p', {}, GRANT_WORDS.body), h('p', { class: 'grant-note' }, GRANT_WORDS.bar), allow, line))
 }

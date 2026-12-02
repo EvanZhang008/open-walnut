@@ -75,7 +75,7 @@ export async function generatorView(root: HTMLElement, back: () => void): Promis
     topBar('Password generator', back),
     h('div', { class: 'pane' }, kinds, out,
       h('div', { style: 'display:flex;gap:6px;margin-top:10px' },
-        h('button', { class: 'btn btn-primary', type: 'button', style: 'flex:1', 'data-testid': 'gen-copy', onclick: () => void copySecret(out.textContent ?? '', 'Password') }, 'Copy'),
+        h('button', { class: 'btn btn-primary', type: 'button', style: 'flex:1', 'data-testid': 'gen-copy', onclick: /* no-busy: copies at once and says so in a toast */ () => void copySecret(out.textContent ?? '', 'Password') }, 'Copy'),
         iconButton(icon('dice'), 'Make another', () => void make(), { class: 'btn icon-only', 'data-testid': 'gen-again' })),
       options,
       h('p', { class: 'muted', style: 'font-size:12px;margin-top:14px' }, 'On a sign-up page, Walnut suggests a strong password in the field itself (made to fit what the field accepts). When you send the form, it asks whether to save the login.'))), g, 'neutral')
