@@ -177,21 +177,25 @@ describe('a plugin the lease stopped, and the placement ask once the leader is h
 
   it('no answer: it stays stopped, and is asked again PLACEMENT_ASK_EVERY_MS later', async () => {
     let calls = 0
-    const m = machine({ ask: async () => { calls += 1; if (calls === 1) throw new Error('the leader is away'); return true } })
+    let failing = -1
+    const m = machine({ ask: async () => { calls += 1; if (calls === failing) throw new Error('the leader is away'); return true } })
     await outOfReach(m)
+    // The first ask after the heal gets no answer (the one at this process's start said yes).
+    const base = calls
+    failing = base + 1
     m.s.linked = true
     await m.r.look()
     await flush()
     m.pass(PLACEMENT_ASK_EVERY_MS - 1_000)
     await m.r.look()
     await flush()
-    expect(calls).toBe(1)
+    expect(calls - base).toBe(1)
     expect(m.s.active).toEqual(['calendar'])
     m.pass(1_000)
     await m.r.look()
     await flush()
     await m.r.look()
-    expect(calls).toBe(2)
+    expect(calls - base).toBe(2)
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
   })
 

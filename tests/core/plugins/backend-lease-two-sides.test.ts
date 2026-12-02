@@ -232,6 +232,39 @@ describe('the machine starts again while the leader is away', () => {
     expect(m.overlaps).toEqual([])
   })
 
+  // Review round 1, finding 1: the server starts again after the heal, before the leader's new spec arrives. Its daemon
+  // has heard the leader just now, so the lease is in at its first look; only the ask may start what the old spec names.
+  for (const delay of [20, 60]) {
+    it(`its server, right after the heal, the new spec ${delay} s late: it asks before it loads anything, and the leader keeps it`, async () => {
+      const m = await machines({ specDelayMs: delay * SECOND })
+      for (let i = 0; i < 4; i++) await m.step()
+      expect(m.machineRuns()).toBe(true)
+      m.cut()
+      for (let i = 0; i < 60 && !m.leaderRuns.has('p'); i++) await m.step()
+      expect(m.leaderRuns.has('p')).toBe(true)
+      expect(m.machineRuns()).toBe(false)
+      m.rejoin()
+      await m.restart('server')
+      for (let i = 0; i < 30; i++) await m.step()
+      expect(m.overlaps).toEqual([])
+      expect(m.running.has('p')).toBe(false)
+      expect(m.leaderRuns.has('p')).toBe(true)
+    })
+  }
+
+  it('its server restarts while the plugin runs there and nothing was cut: the leader\'s yes starts it again at once', async () => {
+    const m = await machines()
+    for (let i = 0; i < 4; i++) await m.step()
+    expect(m.machineRuns()).toBe(true)
+    await m.restart('server')
+    let startedAfter = -1
+    for (let i = 0; i < 30 && startedAfter < 0; i++) { await m.step(SECOND); if (m.running.has('p')) startedAfter = (i + 1) * SECOND }
+    expect(startedAfter).toBeGreaterThan(0)
+    expect(startedAfter).toBeLessThanOrEqual(2 * SECOND)
+    expect(m.leaderRuns.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
+  })
+
   it('the whole machine, before the leader took it: nothing starts until the leader is heard, then its yes starts it there', async () => {
     const m = await machines({ specDelayMs: 45 * SECOND })
     for (let i = 0; i < 4; i++) await m.step()

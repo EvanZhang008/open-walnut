@@ -10,7 +10,8 @@
  *                                                                           after the first view taken since, as before
  *
  * never from the spec the daemon kept from before the cut (the leader may run the plugin itself since), and never on a
- * timer while the leader can be asked. The lease counts from the leader's last word as the daemon's view says it, also
+ * timer while the leader can be asked. A process's first look holds them the same way and asks: a server that starts
+ * again after the heal finds the leader heard just now and a spec from before the cut (review round 1, finding 1). The lease counts from the leader's last word as the daemon's view says it, also
  * in a server that starts while the leader is away (never from that start); with no such word (the daemon itself started
  * since: a machine restart) nothing the lease stops loads before the leader is heard once.
  */
@@ -60,6 +61,11 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   /** Looks that found the lease out: an answer asked before one of them is not the leader's word after the link came back. */
   let cuts = 0
   let ended = false
+  /**
+   * No look yet in this process. A server that starts (again) loads from the spec its daemon kept, which may be from before
+   * a cut the leader has since acted on, even when the daemon heard the leader just now: so it asks before it loads one.
+   */
+  let fresh = true
 
   /** Whether the link to the leader has been down for the lease, on whichever clock shows more. */
   function leaseOut(): boolean {
@@ -111,14 +117,21 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   return {
     async check({ named, stops }) {
       const out = leaseOut()
-      if (out) {
-        cuts += 1
-        relinkedAt = null
-        askedAt = -Infinity
-        leaderCannotSay = false
+      // The first look of a process holds what the lease stops as a lease that ran out would, wherever the ask is wired (a
+      // leader that cannot be asked then settles as after a relink).
+      const first = fresh && !!deps.askPlaced
+      fresh = false
+      if (out || first) {
+        if (out) {
+          cuts += 1
+          relinkedAt = null
+          askedAt = -Infinity
+          leaderCannotSay = false
+        }
         if (stopped.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
         for (const id of await stops()) stopped.add(id)
-      } else if (stopped.size > 0) {
+      }
+      if (!out && stopped.size > 0) {
         if (deps.askPlaced && !leaderCannotSay) {
           // Only the leader's yes, asked now that it is heard again, starts one again (the spec named it before the cut too).
           if (deps.linked?.() ?? true) askLeader([...stopped].filter((id) => named.has(id)))
