@@ -1,7 +1,7 @@
 /*
  * Drag a thread card onto another card or a parent card (experiment threads_layers,
  * ThreadLayerDrag.tsx): the grip in a card's tools, the card or parent card it would go under, and
- * its title under the pointer.
+ * its title beside the pointer (placed by chipAt).
  */
 .org-thread-layer-grip { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 24px; color: var(--fg-muted); cursor: grab; touch-action: none; }
 .org-thread-layer-grip:hover { color: var(--fg-secondary); }
@@ -9,4 +9,4 @@
 
 /* While a card is dragged: the card or parent card it would go under, and the title under the pointer. */
 [data-drop-target="true"] { box-shadow: 0 0 0 2px var(--accent); }
-.org-thread-layer-drag { display: inline-block; max-width: 280px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow-md); font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.org-thread-layer-drag { position: fixed; top: 0; left: 0; z-index: var(--z-menu); display: inline-block; max-width: 280px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow-md); font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

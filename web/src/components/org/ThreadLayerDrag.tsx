@@ -5,10 +5,13 @@
  * pointer only; a keyboard keeps the menu), and the drop hangs the card under the card or parent
  * under the pointer with the same write and Undo toast as the menu (useThreadLayerMove.ts). A card
  * dropped on a branch goes under that branch's parent; a drop on itself, its own parent or one of
- * its own branches does nothing.
+ * its own branches does nothing. The dragged title rides just outside the card it would go under (above
+ * it, else below it), so that card's title and summary stay readable, and never leaves the window
+ * (chipAt; 2026-12-02 review: it clipped at the right edge on pickup and covered the target's summary).
  */
-import { useRef, useState, type ReactNode } from 'react';
-import { DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { DndContext, PointerSensor, useDraggable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
 import { moveTargets, threadParents } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -34,6 +37,25 @@ export function dropTarget(t: OrgThread, all: readonly OrgThread[], x: number, y
   return { id: place.id, title: place.title, el };
 }
 
+/** Gap between the pointer and the dragged title, and between the title and the window's edge. */
+const CHIP_GAP = 16;
+const EDGE = 8;
+
+/**
+ * Where the dragged title's top-left goes for a pointer at `p`: just above the card it would go under
+ * (`over`, its top and bottom), else just below it, else above the pointer (no card, or one taller
+ * than the window); to the pointer's right, slid left at the right edge; always inside the window. Pure.
+ */
+export function chipAt(
+  p: { x: number; y: number }, chip: { w: number; h: number }, view: { w: number; h: number }, over?: { top: number; bottom: number } | null,
+): { x: number; y: number } {
+  const clamp = (v: number, hi: number) => Math.max(EDGE, Math.min(v, hi));
+  const fits = (y: number) => y >= EDGE && y + chip.h <= view.h - EDGE;
+  const ys = [...(over ? [over.top - EDGE - chip.h, over.bottom + EDGE] : []), p.y - CHIP_GAP - chip.h, p.y + CHIP_GAP];
+  const y = ys.find(fits) ?? p.y + CHIP_GAP;
+  return { x: clamp(p.x + CHIP_GAP, view.w - chip.w - EDGE), y: clamp(y, view.h - chip.h - EDGE) };
+}
+
 /** The point the pointer is at now: where the drag started, moved by its delta. */
 function pointOf(e: DragMoveEvent | DragEndEvent): { x: number; y: number } | null {
   const start = e.activatorEvent as PointerEvent | undefined;
@@ -46,16 +68,34 @@ export function LayerDragArea({ layers, children }: { layers: ThreadLayers | nul
   const move = useThreadLayerMove(layers?.state);
   const [dragging, setDragging] = useState<OrgThread | null>(null);
   const marked = useRef<HTMLElement | null>(null);
+  const chip = useRef<HTMLSpanElement | null>(null);
+  const point = useRef<{ x: number; y: number } | null>(null);
+  // Set straight on the element: the title follows every pointer move without a render.
+  const place = () => {
+    const el = chip.current;
+    const p = point.current;
+    if (!el || !p) return;
+    const over = marked.current?.getBoundingClientRect() ?? null;
+    const at = chipAt(p, { w: el.offsetWidth, h: el.offsetHeight }, { w: window.innerWidth, h: window.innerHeight }, over);
+    el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
+  };
+  useLayoutEffect(place, [dragging]);
   const mark = (el: HTMLElement | null) => {
     if (marked.current === el) return;
     marked.current?.removeAttribute(DROP_MARK);
     el?.setAttribute(DROP_MARK, 'true');
     marked.current = el;
   };
-  const onStart = useLeanCallback((e: DragStartEvent) => setDragging((e.active.data.current?.thread as OrgThread | undefined) ?? null), []);
+  const onStart = useLeanCallback((e: DragStartEvent) => {
+    const start = e.activatorEvent as PointerEvent | undefined;
+    point.current = start && typeof start.clientX === 'number' ? { x: start.clientX, y: start.clientY } : null;
+    setDragging((e.active.data.current?.thread as OrgThread | undefined) ?? null);
+  }, []);
   const onMove = useLeanCallback((e: DragMoveEvent) => {
     const p = pointOf(e);
+    point.current = p;
     mark(dragging && layers && p ? dropTarget(dragging, layers.all, p.x, p.y)?.el ?? null : null);
+    place();
   }, [dragging, layers]);
   const onEnd = useLeanCallback((e: DragEndEvent) => {
     const t = dragging;
@@ -71,9 +111,7 @@ export function LayerDragArea({ layers, children }: { layers: ThreadLayers | nul
   return (
     <DndContext sensors={sensors} onDragStart={onStart} onDragMove={onMove} onDragEnd={onEnd} onDragCancel={() => { mark(null); setDragging(null); }}>
       {children}
-      <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>
-        {dragging && <span className="org-thread-layer-drag" data-testid="org-thread-layer-drag">{dragging.title}</span>}
-      </DragOverlay>
+      {dragging && createPortal(<span ref={chip} className="org-thread-layer-drag" data-testid="org-thread-layer-drag">{dragging.title}</span>, document.body)}
     </DndContext>
   );
 }
