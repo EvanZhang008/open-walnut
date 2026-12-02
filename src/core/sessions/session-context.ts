@@ -610,7 +610,8 @@ export const THREADS_BRANCH_LINE = `${THREADS_BRANCH_RULE}\n\n`
 export const THREADS_BRANCH_TAG_LINE = `${THREADS_BRANCH_TAG_RULE}\n\n`
 export const withLayers = (text: string, tag: boolean): string => {
   if (!threadsLayersNow()) return text
-  const folded = text.replace(ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER).replace(ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER)
+  // A function, never a replacement string: a `$` in a rule's words would be read as a pattern (tests/unit/literal-replacement-ratchet.test.ts).
+  const folded = text.replace(ONE_MATTER_TAG_RULE, () => ONE_MATTER_TAG_RULE_UNDER).replace(ONE_MATTER_OP_RULE, () => ONE_MATTER_OP_RULE_UNDER)
   return folded !== text ? folded : text + (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE)
 }
 
