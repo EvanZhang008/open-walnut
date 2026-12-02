@@ -259,3 +259,16 @@ describe('the phone\'s session stream holds a reply until it is known to stay', 
     }
   })
 })
+
+// 2026-12-02: a progress line in another language is shown translated where he reads it
+// (core/sessions/step-translate.ts); the route a web view asks. No model runs under a test: nothing is
+// translated, and the view leaves the line out.
+describe('the progress-line translation route', () => {
+  it('answers what is translated, and refuses a body that is not a short list of lines', async () => {
+    const ok = await fetch(`${base}/api/v1/progress-lines/translate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: ['Running the focused tests now, then I will land it.'] }) })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ translations: {} })
+    const bad = await fetch(`${base}/api/v1/progress-lines/translate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: 'one line' }) })
+    expect(bad.status).toBe(400)
+  })
+})

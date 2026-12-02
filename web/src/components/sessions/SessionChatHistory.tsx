@@ -62,6 +62,7 @@ import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DEL
 import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow } from '@/stream/render-filter';
 import { heldReplies, useSentBackMsgIds, withHeldTailHidden, withHeldTailId, withSentBackHidden, withoutSentBackRows } from '@/stream/sent-back';
 import { useReplyHoldScript } from '@/api/reply-language';
+import { askStepTranslations, stepLinesToAsk, useStepTranslations, withTranslatedSteps } from '@/stream/step-translate';
 import { isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
 import { bubbleIndexOf, cardLiveRounds, liveLineOwners, midTurnQuestionLines, splitQueuedTail, takenLinesOf, type TakenLines } from '@/stream/chat-order';
 import { getFinishedAgentIds, subscribeFinishedAgentIds } from '@/cache/finished-agents-store';
@@ -934,15 +935,21 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // Replies the turn-end reply-language check sent back (stream/sent-back.ts): never drawn, from the
   // stream or from a history read that came while the rewrite was written.
   const ownStream = useSessionStream(readTimeline ? null : sessionId);
-  const { blocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
+  const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
   // read that came while it was held has it as a row: that row waits too.
   const holdScript = useReplyHoldScript();
+  // A progress line in another language is drawn translated once its translation is here
+  // (stream/step-translate.ts), and left out until then (heldReplies, withoutSentBackRows).
+  const stepVersion = useStepTranslations();
+  const blocks = useMemo(() => withTranslatedSteps(streamBlocks, holdScript), [streamBlocks, holdScript, stepVersion]);
+  useEffect(() => { askStepTranslations(stepLinesToAsk([], loadedMessages, holdScript)); }, [loadedMessages, holdScript]);
+  useEffect(() => { askStepTranslations(stepLinesToAsk(streamBlocks, [], holdScript)); }, [streamBlocks, holdScript]);
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
-  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript]);
+  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;

@@ -75,8 +75,9 @@ export function currentReplyLanguage(): string | null {
 export function replyLanguageLine(text: string | null): string {
   if (!text?.trim()) return ''
   const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
-  return versionedBlock(`Reply language, the user's setting (${version}): it covers every line the user reads, the short progress `
-    + 'lines between tool calls and what you send to other tasks (task_send, org_send, a reply) included: the user reads those chats too.',
+  // 2026-12-02: 79% of progress lines were in English though this named them; it now says when they are written.
+  return versionedBlock(`Reply language, the user's setting (${version}): it covers every line the user reads, from the first word of `
+    + 'the turn: the short line before each tool call too, and what you send to other tasks (task_send, org_send, a reply): the user reads those chats too.',
   version, text.split('\n').map((l) => l.trim()).join('\n'))
 }
 

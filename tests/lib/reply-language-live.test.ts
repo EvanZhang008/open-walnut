@@ -5,7 +5,7 @@
  * turn-end check sent back never goes out. Non-ASCII test data is written as \u escapes.
  */
 import { describe, expect, it } from 'vitest'
-import { LiveReplyHold, liveReplyVerdict, offLanguageStepIndices, stepMissesScript, withoutOffLanguageStepRows } from '../../src/lib/reply-language-live.js'
+import { LiveReplyHold, liveReplyVerdict, offLanguageStepIndices, offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../src/lib/reply-language-live.js'
 
 // "The fence is up and the deer stay out now." in the user's script.
 const ZH = '\u56f4\u680f\u5df2\u7ecf\u88c5\u597d\u4e86\uff0c\u73b0\u5728\u9e7f\u8fdb\u4e0d\u6765\u4e86\u3002'
@@ -225,5 +225,14 @@ describe('a progress line in another language (words a tool call follows)', () =
     expect(withoutOffLanguageStepRows(rows, null)).toBe(rows)
     const none = rows.slice(4)
     expect(withoutOffLanguageStepRows(none, 'han')).toBe(none)
+    // A line with a translation shows that instead (core/sessions/step-translate.ts); the lines to translate.
+    expect(offLanguageStepTexts(rows, 'han')).toEqual([EN])
+    expect(withoutOffLanguageStepRows(rows, 'han', (t) => t === EN ? ZH : undefined).map((r) => r.text)).toEqual(['How did it go?', ZH, 'Bash', 'thinking', ZH, 'Read', EN])
+    // The dropped line, once, for a view that shows it translated.
+    const h = new LiveReplyHold()
+    stream(h, 'm9', EN)
+    expect(h.toolStarts('han')).toBe('')
+    expect(h.takeDropped()).toBe(EN)
+    expect(h.takeDropped()).toBeUndefined()
   })
 })

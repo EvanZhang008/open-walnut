@@ -19,7 +19,7 @@
  * workflow transcript modal.
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { StreamingBlock } from '@/hooks/useSessionStream';
 import type { SessionHistoryMessage } from '@/types/session';
 import type { KnownAgent } from './BackgroundTasksPanel';
@@ -30,6 +30,9 @@ import {
   MergedHistoryToolRun, SystemGroupRun, systemGroupMemberFromHistory, type SystemGroupMember,
 } from './SessionMessage';
 import { WorkingIndicator, streamReplyText } from './StreamingBlockView';
+import { withoutSentBackRows } from '@/stream/sent-back';
+import { useReplyHoldScript } from '@/api/reply-language';
+import { askStepTranslations, stepLinesToAsk, useStepTranslations } from '@/stream/step-translate';
 
 interface LaneHandlers {
   sessionId: string;
@@ -263,6 +266,8 @@ function countHistoryChars(messages: readonly SessionHistoryMessage[]): number {
   return n;
 }
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
 export function LaneHistoryTimeline({ messages, live, startedAt, agentLabel, sessionId, sessionCwd, sessionHost, onSessionClick, onFileOpen }: LaneHandlers & {
   messages: readonly SessionHistoryMessage[];
   /** The agent is still running (the caller polls): show the working indicator. */
@@ -272,7 +277,12 @@ export function LaneHistoryTimeline({ messages, live, startedAt, agentLabel, ses
   /** Who is working, for the indicator ("Explore agent"). */
   agentLabel?: string;
 }) {
-  const parts = useMemo(() => laneHistoryParts(messages), [messages]);
+  // A progress line of the agent's in another language than the user's Reply language (words a tool
+  // call follows) is not drawn, as in the main chat (stream/sent-back.ts): he reads this lane too.
+  const holdScript = useReplyHoldScript();
+  const stepVersion = useStepTranslations();
+  useEffect(() => { askStepTranslations(stepLinesToAsk([], messages, holdScript)); }, [messages, holdScript]);
+  const parts = useMemo(() => laneHistoryParts(withoutSentBackRows(messages as SessionHistoryMessage[], NO_IDS, holdScript)), [messages, holdScript, stepVersion]);
   const handlers = { sessionId, sessionCwd, sessionHost, onSessionClick, onFileOpen };
   return (
     <>

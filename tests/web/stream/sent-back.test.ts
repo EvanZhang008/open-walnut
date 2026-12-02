@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { computeRenderFilter, allBlocksAbsorbed } from '@/stream/render-filter';
 import { noteSentBack, sentBackMsgIdsOf, resetSentBack, withSentBackHidden, sentBackBlockIndices, withoutSentBackRows, heldReplies, withHeldTailHidden, withHeldTailId } from '@/stream/sent-back';
 import type { StreamingBlock } from '@/stream/stream-reducer';
+import { resetStepTranslationsForTest, stepLinesToAsk, withTranslatedSteps } from '@/stream/step-translate';
 import type { SessionHistoryMessage } from '@/types/session';
 
 const text = (content: string, msgId?: string, parentToolUseId?: string): StreamingBlock => ({
@@ -136,6 +137,19 @@ describe('the streaming reply held for its language', () => {
     // Its words go, its steps stay; his language and a reply with no tools are left as they are.
     expect(withoutSentBackRows(rows, new Set(), 'han').map((r) => r.text)).toEqual(['Q', '', ZH, EN]);
     expect(withoutSentBackRows(rows, new Set(), null)).toBe(rows);
+    // Once its translation is here (stream/step-translate.ts) it is drawn translated, live and in history.
+    resetStepTranslationsForTest({ [EN]: ZH });
+    expect(withoutSentBackRows(rows, new Set(), 'han').map((r) => r.text)).toEqual(['Q', ZH, ZH, EN]);
+    const live = [text(EN, 'm30'), tool, text(EN, 'm31')];
+    const shown = withTranslatedSteps(live, 'han');
+    expect(shown.map((b) => (b as { content?: string }).content ?? '')).toEqual([ZH, '', EN]);
+    expect(heldReplies(shown, false, 'han')).toEqual([]);
+    expect(withTranslatedSteps(live, null)).toBe(live);
+    // What a view asks for: the lines of its stream and rows with no translation here (read in an effect).
+    expect(stepLinesToAsk([text('Checking the deploy log on the host now.', 'm32'), tool], rows, 'han')).toEqual(['Checking the deploy log on the host now.']);
+    resetStepTranslationsForTest();
+    expect(stepLinesToAsk(live, rows, 'han')).toEqual([EN]);
+    expect(stepLinesToAsk(live, rows, null)).toEqual([]);
   });
 
   it('a reply judged missing that another message follows with no tool between stays hidden, even when the turn ended', () => {

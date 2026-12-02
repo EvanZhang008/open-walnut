@@ -116,7 +116,7 @@ Read the split rows (tagged-reply-split.ts) or pageKeyOfBlock (live), never "the
     }
     const history = read('web/src/components/sessions/SessionChatHistory.tsx');
     // The split rows, less a reply the reply-language check holds or sent back (stream/sent-back.ts).
-    expect(history).toMatch(/const messages = useMemo\(\(\) => withoutSentBackRows\(splitTaggedReplies\(loadedMessages\), \w+(?:, \w+)?\), \[loadedMessages, \w+(?:, \w+)?\]\)/);
+    expect(history).toMatch(/const messages = useMemo\(\(\) => withoutSentBackRows\(splitTaggedReplies\(loadedMessages\), \w+(?:, \w+)?\), \[loadedMessages(?:, \w+)+\]\)/);
     expect(history).toMatch(/withPendingUserRows<ThreadTreeMessage>\(messages, optimisticMessages\)/);
     expect(history).toMatch(/buildThreadTree\(threadRows, tagAnchors\)/);
     expect(history).toMatch(/withTagAnchors\(threadRows as ThreadTreeMessage\[\]/);

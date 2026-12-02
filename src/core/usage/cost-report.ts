@@ -108,6 +108,7 @@ const FEATURE: Record<string, string> = {
   'privacy-check': 'Private task checks',
   'outbound-check': 'Personal-matter checks before a send',
   'ask-check': 'Readability checks of asks before the user sees them',
+  'progress-translate': 'Progress lines translated into the user\'s language',
   'thread-join-check': 'Subject checks of messages joined to a thread by timing',
   'same-ask-meaning': 'Checks that a new ask is not a decision already asked in other words',
   'thread-answered-check': 'Checks of whether a reply answers his question',

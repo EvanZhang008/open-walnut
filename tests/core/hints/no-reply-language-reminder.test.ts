@@ -70,6 +70,7 @@ describe('no reply-language reminder', () => {
       'src/core/sessions/reply-language-stop.ts': 'a chat reply with no word in his language goes back at the turn end, its note hidden from every chat (never a visible correction)',
       'src/core/sessions/reply-language-count.ts': 'the turn-end check\'s count and share of a reply (pure, shared with the live hold)',
       'src/lib/reply-language-live.ts': 'views that cannot take a word back hold a streaming reply the turn-end check may send back (display, never a note)',
+      'src/core/sessions/step-translate.ts': 'a progress line in another language is shown to him translated (display, never a note to the session)',
     }
     const users = sources().filter((f) => /from '[./]*(?:lib\/)?reply-language\.js'/.test(f.text) && f.rel !== 'src/lib/reply-language.ts').map((f) => f.rel)
     expect(users.filter((f) => !USERS[f])).toEqual([])

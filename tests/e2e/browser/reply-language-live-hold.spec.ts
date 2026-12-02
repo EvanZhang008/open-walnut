@@ -203,3 +203,49 @@ test('words before a tool show once the tool starts in his language, never in an
   expect(errors).toEqual([])
 })
 
+// 2026-12-02, Walnut VP for the user: a progress line in another language shows translated once its
+// translation is here (web/src/stream/step-translate.ts), never as written.
+test('a progress line in another language shows translated once its translation comes', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await pinHiddenLines(page, false)
+  await routeReplyLanguage(page)
+  const EN_STEP = 'RL_STEP_EN Let me read the rebase log first, and then I will explain what it did.'
+  // "First I read the rebase log, then I explain." in the user's script.
+  const ZH_STEP = 'RL_STEP_TR \u5148\u8bfb\u4e00\u4e0b rebase \u65e5\u5fd7\uff0c\u518d\u8bf4\u660e\u5b83\u505a\u4e86\u4ec0\u4e48\u3002'
+  let asked: string[] = []
+  await page.route('**/api/v1/progress-lines/translate', async (route) => {
+    asked = (route.request().postDataJSON() as { texts: string[] }).texts
+    // The translation comes a moment later, as a model's does.
+    await new Promise((r) => setTimeout(r, 800))
+    await route.fulfill({ json: { translations: Object.fromEntries(asked.map((t) => [t, ZH_STEP])) } })
+  })
+  await page.route(`**/api/sessions/${RL_SESSION_ID}/history**`, async (route) => {
+    const res = await route.fetch()
+    const body = await res.json() as { messages: unknown[] } & Record<string, unknown>
+    await route.fulfill({ response: res, json: { ...body, messages: body.messages.slice(0, 1), cursor: 1 } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
+  const row = page.locator(`.todo-panel-item[data-task-id="${RL_TASK_ID}"]`)
+  await expect(async () => {
+    await page.locator('.todo-search-input').fill(RL_TASK_ID)
+    await expect(row).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
+  await row.locator('.todo-item-title').click()
+  const hist = page.locator(`.session-panel[data-session-id="${RL_SESSION_ID}"] .session-history`)
+  await expect(hist).toContainText('RL_ASK', { timeout: 30_000 })
+  await page.waitForFunction(() => (window as unknown as { __capturedWs?: WebSocket }).__capturedWs?.readyState === WebSocket.OPEN, null, { timeout: 30_000 })
+  await page.waitForTimeout(800)
+  await watchFor(page, hist, 'RL_STEP_EN')
+
+  await stream(page, EN_STEP, 'msg_rl_step_en', 60)
+  await injectEvent(page, 'session:tool-use', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, toolName: 'Bash', toolUseId: 'toolu_rl_tr', input: { command: 'git log --oneline -3', description: 'Read the log' }, msgId: 'msg_rl_step_en' })
+  await hist.getByText(/Ran 1 tool/).click()
+  await expect(hist).toContainText('RL_STEP_TR', { timeout: 10_000 })
+  expect(asked).toEqual([EN_STEP])
+  // The line as written was never on screen, before or after its translation.
+  expect(await heldSeen(page)).toBe(0)
+  expect(errors).toEqual([])
+})
+

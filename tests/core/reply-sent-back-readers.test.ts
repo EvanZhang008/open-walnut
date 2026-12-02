@@ -118,12 +118,18 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     }
     // The phone's attach snapshot, transcript and chat rows leave such lines out too.
     expect(read('src/web/session-event-sse.ts')).toContain('offLanguageStepIndices(snapshot.blocks, script)')
-    expect(read('src/web/routes/api-v1.ts')).toContain('withoutOffLanguageStepRows(rows as Array<{ role: string; text: string; kind?: string }>, liveHoldScript())')
-    expect(read('src/web/routes/api-v1.ts')).toContain('for (const row of withoutOffLanguageStepRows(rows, liveHoldScript()))')
-    expect(read('src/web/routes/api-v1.ts')).toContain("stepMissesScript(textParts.join(''), liveHoldScript())")
+    // Each shows translated when its translation is kept (core/sessions/step-translate.ts), else not at all.
+    expect(read('src/web/routes/api-v1.ts')).toContain('withoutOffLanguageStepRows(typed, script, (t) => got.get(t) ?? translatedStep(t))')
+    expect(read('src/web/routes/api-v1.ts')).toContain('for (const row of withoutOffLanguageStepRows(rows, script, translatedStep))')
+    expect(read('src/web/routes/api-v1.ts')).toContain("stepMissesScript(said, liveHoldScript())")
     expect(read('web/src/voice/voice-answer.ts')).toContain('this.releaseHeld(this.turn, true)')
+    // A subagent's lane (the one renderer of a lane, live and saved) leaves them out too.
+    expect(read('web/src/components/sessions/LaneTimeline.tsx')).toContain('laneHistoryParts(withoutSentBackRows(messages as SessionHistoryMessage[], NO_IDS, holdScript))')
     // An agent's history read (task_history) keeps them: a review of the night's progress lines reads them there.
-    expect(read('src/web/routes/api-v1.ts')).toContain("Array.isArray(rows) && !req.get('x-walnut-caller-sid')")
+    expect(read('src/web/routes/api-v1.ts')).toContain("if (!Array.isArray(rows) || !script || req.get('x-walnut-caller-sid')) { send(body, rich, pageable); return }")
+    // The web chat and a lane draw them translated once here (stream/step-translate.ts).
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withTranslatedSteps(streamBlocks, holdScript)')
+    expect(read('web/src/stream/sent-back.ts')).toContain("stepTranslation(r.text!) ?? ''")
     expect(read('web/src/hooks/useVoiceConversation.ts')).toContain("useEvent('session:reply-sent-back', (data) => answer().onSentBack(data))")
     // The live chat draws no held tail either, nor its history row (stream/sent-back.ts heldTail).
     expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held)')

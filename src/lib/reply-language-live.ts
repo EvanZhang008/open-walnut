@@ -57,9 +57,25 @@ export function liveReplyVerdict(text: string, script: Script | null | undefined
  */
 export const STEP_MIN_WORDS = 3
 
+/** Lines judged, by script and words: a view judges a turn's earlier lines again on every increment. */
+const judged = new Map<string, boolean>()
+const JUDGED_MAX = 2_000
+
 /** Whether the words before a tool call read in another language than `script` (held, never shown). */
 export function stepMissesScript(text: string, script: Script | null | undefined): boolean {
   if (!script) return false
+  const key = `${script}\u0000${text}`
+  const seen = judged.get(key)
+  if (seen !== undefined) return seen
+  const miss = judgeStep(text, script)
+  if (text.length <= 4_000) {
+    judged.set(key, miss)
+    while (judged.size > JUDGED_MAX) judged.delete(judged.keys().next().value as string)
+  }
+  return miss
+}
+
+function judgeStep(text: string, script: Script): boolean {
   const c = countReplyWords(text)
   const words = c.han + c.latin
   if (words < STEP_MIN_WORDS) return false
@@ -93,19 +109,37 @@ export function offLanguageStepIndices(blocks: readonly StepBlock[], script: Scr
 /**
  * Transcript rows (core/session-projection.ts: a message's thinking row, its text row, then its tool
  * rows) without the progress lines in another language: an assistant text row a tool row follows.
+ * With `translate`, a line it has a translation of shows that instead (core/sessions/step-translate.ts).
  * The same array when none is.
  */
-export function withoutOffLanguageStepRows<T extends { role: string; text: string; kind?: string }>(rows: T[], script: Script | null | undefined): T[] {
-  if (!script) return rows
-  const drop = new Set<number>()
+export function withoutOffLanguageStepRows<T extends { role: string; text: string; kind?: string }>(rows: T[], script: Script | null | undefined, translate?: (text: string) => string | undefined): T[] {
+  const drop = stepRowIndices(rows, script)
+  if (!drop.size) return rows
+  const out: T[] = []
+  rows.forEach((r, i) => {
+    if (!drop.has(i)) { out.push(r); return }
+    const zh = translate?.(r.text)
+    if (zh) out.push({ ...r, text: zh })
+  })
+  return out
+}
+
+/** The progress lines in another language among transcript rows (as withoutOffLanguageStepRows finds them): to translate. */
+export function offLanguageStepTexts(rows: ReadonlyArray<{ role: string; text: string; kind?: string }>, script: Script | null | undefined): string[] {
+  return [...stepRowIndices(rows, script)].map((i) => rows[i]!.text)
+}
+
+function stepRowIndices(rows: ReadonlyArray<{ role: string; text: string; kind?: string }>, script: Script | null | undefined): Set<number> {
+  const out = new Set<number>()
+  if (!script) return out
   let after: string | undefined
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i]!
     if (r.kind === 'thinking') continue
-    if (r.role === 'assistant' && !r.kind && after === 'tool' && stepMissesScript(r.text, script)) drop.add(i)
+    if (r.role === 'assistant' && !r.kind && after === 'tool' && stepMissesScript(r.text, script)) out.add(i)
     after = r.role === 'assistant' ? r.kind ?? 'text' : r.role
   }
-  return drop.size ? rows.filter((_, i) => !drop.has(i)) : rows
+  return out
 }
 
 /** A reply is judged again once it grew this much (a long reply is not counted on every word). */
@@ -196,9 +230,19 @@ export class LiveReplyHold {
     if (c && c.pending && c.pending === c.text && stepMissesScript(c.text, script)) {
       if (c.id) this.remember(c.id)
       this.cur = null
+      this.droppedStep = c.text
       return ''
     }
     return this.flush()
+  }
+
+  private droppedStep: string | undefined
+
+  /** The progress line the last toolStarts dropped, once (a view may show it translated). */
+  takeDropped(): string | undefined {
+    const t = this.droppedStep
+    this.droppedStep = undefined
+    return t
   }
 
   /** The turn ended without a send-back: the held words, to show now. */

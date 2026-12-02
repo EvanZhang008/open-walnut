@@ -40,6 +40,7 @@ export type UsageSource =
   | 'thread-audit' // the thread check: which open cards are one subject (core/org/thread-audit.ts, experiment threads_audit)
   | 'thread-done-check' // whether an answered or done card line holds something for him (core/org/done-has-result.ts, experiment threads_done_has_result)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)
+  | 'progress-translate' // progress lines in another language than the user's, translated for him to read (core/sessions/step-translate.ts)
   | 'drawing'      // a drawing turned into a clean diagram, or a description drawn as one
   | 'reflection'   // an org node's reflection judging one moment of a session it manages (core/org/reflection)
   | 'avatar'       // an Org avatar drawn from a description (core/org/avatars)

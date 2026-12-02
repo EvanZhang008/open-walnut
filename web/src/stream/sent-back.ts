@@ -16,6 +16,7 @@ import { useSyncExternalStore } from 'react';
 import type { StreamingBlock } from '@/stream/stream-reducer';
 import { judgeAgainAt, liveReplyVerdict, stepMissesScript, type LiveVerdict } from '../../../src/lib/reply-language-live';
 import type { Script } from '../../../src/lib/reply-language';
+import { stepTranslation } from './step-translate';
 
 /** Sessions remembered; a held reply only matters while its turn's blocks are held. */
 const MAX_SESSIONS = 200;
@@ -100,7 +101,8 @@ export function withoutSentBackRows<T extends { role: string; msgId?: string; te
   const out: T[] = [];
   for (const r of rows) {
     if (sent(r)) { if (r.tools?.length) out.push({ ...r, text: '' }); continue; }
-    out.push(offLanguageStepRow(r, script) ? { ...r, text: '' } : r);
+    // Drawn translated once its translation is here (stream/step-translate.ts), '' until then.
+    out.push(offLanguageStepRow(r, script) ? { ...r, text: stepTranslation(r.text!) ?? '' } : r);
   }
   return out;
 }

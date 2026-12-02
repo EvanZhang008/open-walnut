@@ -148,13 +148,14 @@ describe('the node\'s own line wins over the answered check for its reply', () =
  * quotedEvidence); the others only refuse a claim or an ask, tell the node, or file his own words.
  * Enumerated from the source, the whole of src: a new judge fails here until it is listed with its bound.
  */
-const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards'; why: string }> = {
+const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards' | 'translates what he reads'; why: string }> = {
   'src/core/org/thread-answered-check.ts': { does: 'writes a card', why: 'marks his question answered with the reply: two reads, the second quoting the reply' },
   'src/core/org/thread-seen-check.ts': { does: 'refuses a claim', why: 'a node says he saw an answer; the judge can only refuse it, on the words of his it quotes' },
   'src/core/org/thread-audit-call.ts': { does: 'merges two cards', why: 'the thread check\'s reads: pairs proposed and judged one subject are told to the node; with threads_auto_merge a pair merges only after a second, independent read (MERGE), or with threads_merge_lossless when the merge loses nothing of his by rule; thread_split undoes it. Its matter read only refuses a node\'s new card' },
   'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/org/done-has-result.ts': { does: 'tells the node', why: 'a Done card that holds nothing for him goes back to the session once; its next line is written as given' },
+  'src/core/sessions/step-translate.ts': { does: 'translates what he reads', why: 'a progress line in another language is shown in his; a translation that still misses his script is dropped, no card or state is written on its word' },
   'src/core/sessions/unclear-ask.ts': { does: 'tells the node', why: 'an ask that does not read alone goes back to the session to rewrite; nothing is written on its word' },
 }
 

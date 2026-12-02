@@ -17,6 +17,7 @@
 import { emitSse } from './sse-channels.js'
 import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
 import { liveHoldScript } from '../core/reply-language-gate-setting.js'
+import { translatedStep, translateSteps } from '../core/sessions/step-translate.js'
 
 export function sessionChannelKey(sessionId: string): string {
   return `session:${sessionId}`
@@ -68,8 +69,16 @@ function release(key: string, sid: string, next = false): void {
 
 /** A tool starts: the words held before it were a progress line, shown unless they read in another language (stepMissesScript). */
 function releaseStep(key: string, sid: string): void {
-  const words = holds.get(sid)?.toolStarts(liveHoldScript()) ?? ''
-  if (words) emitSse(key, 'text-delta', { delta: words })
+  const h = holds.get(sid)
+  const words = h?.toolStarts(liveHoldScript()) ?? ''
+  // A dropped line goes out translated when its translation is kept; else one is started, for the
+  // reads of the transcript that follow (core/sessions/step-translate.ts).
+  const gone = h?.takeDropped()
+  const zh = gone ? translatedStep(gone) : undefined
+  if (gone && zh === undefined) void translateSteps([gone], 0).catch(() => {})
+  // Its own paragraph: the words after the tool start a new one.
+  const out = words + (zh ? `${zh}\n\n` : '')
+  if (out) emitSse(key, 'text-delta', { delta: out })
 }
 
 /** Emit the frames of one event of `sid` on its stream channel (nothing for an event the phone does not draw). */

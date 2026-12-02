@@ -19,7 +19,10 @@
 
 import { projectOrInbox } from '../../core/inbox-project.js'
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../../core/sessions/instruction-hook-parts.js'
-import { stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
+import { offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
+import { translatedStep, translateSteps } from '../../core/sessions/step-translate.js'
+/** How long a phone's transcript read waits for its progress lines' translations (the rest stay out). */
+const STEP_TRANSLATE_WAIT_MS = 2_500
 import { liveHoldScript, primeLiveHoldScript } from '../../core/reply-language-gate-setting.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -497,6 +500,8 @@ function userTurnText(raw: string): string {
  */
 export function normalizeEntries(entries: ChatEntry[]): ApiV1Message[] {
   const out: ApiV1Message[] = []
+  // Progress lines with no translation yet, asked for together once the rows are built (core/sessions/step-translate.ts).
+  const untranslated: string[] = []
   const push = (m: Omit<ApiV1Message, 'id'>) => {
     out.push({ id: `m${out.length}`, ...m })
   }
@@ -595,9 +600,13 @@ export function normalizeEntries(entries: ChatEntry[]): ApiV1Message[] {
     }
     // A progress line (its message goes on to tool calls) in another language than the user's Reply
     // language is no row (lib/reply-language-live.ts stepMissesScript).
-    const step = blocks.some((b) => b.type === 'tool_use') && stepMissesScript(textParts.join(''), liveHoldScript())
-    if (textParts.length > 0 && !step) {
-      push({ role: 'assistant', text: stripEntityRefs(textParts.join('')), createdAt, ...answeredBy })
+    // It shows translated when a translation is kept (core/sessions/step-translate.ts; one is started for the next read).
+    const said = textParts.join('')
+    const step = blocks.some((b) => b.type === 'tool_use') && stepMissesScript(said, liveHoldScript())
+    const zh = step ? translatedStep(said) : undefined
+    if (step && zh === undefined) untranslated.push(said)
+    if (textParts.length > 0 && (!step || zh)) {
+      push({ role: 'assistant', text: stripEntityRefs(zh ?? said), createdAt, ...answeredBy })
     }
     for (const block of blocks) {
       if (block.type !== 'tool_use' || typeof block.name !== 'string') continue
@@ -614,6 +623,7 @@ export function normalizeEntries(entries: ChatEntry[]): ApiV1Message[] {
       })
     }
   }
+  if (untranslated.length) void translateSteps(untranslated, 0).catch(() => {})
   return out
 }
 
@@ -925,8 +935,12 @@ function isPreSpawnSession(record: {
  */
 function laneTranscriptToApiV1(rows: ProjectedTranscriptMessage[]): Array<Omit<ApiV1Message, 'id'>> {
   const out: Array<Omit<ApiV1Message, 'id'>> = []
-  // A progress line in another language than the user's Reply language is no row (lib/reply-language-live.ts).
-  for (const row of withoutOffLanguageStepRows(rows, liveHoldScript())) {
+  // A progress line in another language than the user's Reply language shows translated, or is no row
+  // (lib/reply-language-live.ts, core/sessions/step-translate.ts: one not translated yet is, for the next read).
+  const script = liveHoldScript()
+  const untranslated = offLanguageStepTexts(rows, script).filter((t) => translatedStep(t) === undefined)
+  if (untranslated.length) void translateSteps(untranslated, 0).catch(() => {})
+  for (const row of withoutOffLanguageStepRows(rows, script, translatedStep)) {
     const role: 'user' | 'assistant' = row.role === 'user' ? 'user' : 'assistant'
     const createdAt = row.timestamp
     const raw = row.text ?? ''
@@ -4204,16 +4218,25 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
      * pin, and the thing that makes the sweep, the bridge push and this read one
      * shape). A client that did not ask has nothing to learn from it.
      */
+    const send = (body: object, rich: boolean, pageable: boolean): void => {
+      res.json(wantRich ? { ...body, rich, ...(pageable ? { pageable: true } : {}) } : body)
+    }
     const answer = (body: object, rich: boolean, pageable = false): void => {
       // Progress lines in another language than the user's Reply language are no row of the phone's
-      // (lib/reply-language-live.ts stepMissesScript): his setting names the progress lines too.
-      // A session's own read (task_history, which names its caller) keeps them: an agent reads the whole record.
+      // as written (lib/reply-language-live.ts stepMissesScript): his setting names the progress lines
+      // too. Each shows translated (core/sessions/step-translate.ts, waited for at most
+      // STEP_TRANSLATE_WAIT_MS), or not at all. A session's own read (task_history, which names its
+      // caller) keeps them as written: an agent reads the whole record.
       const rows = (body as { messages?: unknown }).messages
-      if (Array.isArray(rows) && !req.get('x-walnut-caller-sid')) {
-        const kept = withoutOffLanguageStepRows(rows as Array<{ role: string; text: string; kind?: string }>, liveHoldScript())
-        if (kept !== rows) body = { ...body, messages: kept }
-      }
-      res.json(wantRich ? { ...body, rich, ...(pageable ? { pageable: true } : {}) } : body)
+      const script = liveHoldScript()
+      if (!Array.isArray(rows) || !script || req.get('x-walnut-caller-sid')) { send(body, rich, pageable); return }
+      const typed = rows as Array<{ role: string; text: string; kind?: string }>
+      const texts = offLanguageStepTexts(typed, script)
+      if (texts.length === 0) { send(body, rich, pageable); return }
+      void translateSteps(texts, STEP_TRANSLATE_WAIT_MS)
+        .catch(() => new Map<string, string>())
+        .then((got) => send({ ...body, messages: withoutOffLanguageStepRows(typed, script, (t) => got.get(t) ?? translatedStep(t)) }, rich, pageable))
+        .catch(next)
     }
     // Just-created session (record seeded, CLI not spawned yet — no pid, no
     // outputFile): there is nothing to read, so answer 200-empty immediately.

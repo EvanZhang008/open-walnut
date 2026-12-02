@@ -147,7 +147,7 @@ describe('the system prompt carries it', () => {
   it('the block is the setting in its words, with what it covers, its version named once in its head', () => {
     const v = /\((v[0-9a-f]{8})\)/.exec(PROMPT_LINE)![1]
     // The words untagged (2026-11-19: models began replies with the tag), and a blank line ends the block.
-    expect(PROMPT_LINE).toBe(`${PROMPT_HEAD}${v}): it covers every line the user reads, the short progress lines between tool calls and what you send to other tasks (task_send, org_send, a reply) included: the user reads those chats too. This version (${v}) is the lines below, up to the next blank line:\n${RULE}`)
+    expect(PROMPT_LINE).toBe(`${PROMPT_HEAD}${v}): it covers every line the user reads, from the first word of the turn: the short line before each tool call too, and what you send to other tasks (task_send, org_send, a reply): the user reads those chats too. This version (${v}) is the lines below, up to the next blank line:\n${RULE}`)
     expect(replyLanguageLine(RULE).endsWith(`\n${RULE}\n\n`)).toBe(true)
     expect(replyLanguageLine('Answer in French.')).not.toContain(v)
     expect(replyLanguageLine(null)).toBe('')
