@@ -68,6 +68,8 @@ describe('no reply-language reminder', () => {
       'src/core/human-inbox/walnut-letters/languages.ts': 'the language of Walnut\'s own letters (no judging)',
       'src/core/org/reflection/language.ts': 'the daily reflection\'s wrong_language finding',
       'src/core/sessions/reply-language-stop.ts': 'a chat reply with no word in his language goes back at the turn end, its note hidden from every chat (never a visible correction)',
+      'src/core/sessions/reply-language-count.ts': 'the turn-end check\'s count and share of a reply (pure, shared with the live hold)',
+      'src/lib/reply-language-live.ts': 'views that cannot take a word back hold a streaming reply the turn-end check may send back (display, never a note)',
     }
     const users = sources().filter((f) => /from '[./]*(?:lib\/)?reply-language\.js'/.test(f.text) && f.rel !== 'src/lib/reply-language.ts').map((f) => f.rel)
     expect(users.filter((f) => !USERS[f])).toEqual([])
