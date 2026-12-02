@@ -97,6 +97,7 @@ const PASSING: Record<string, string> = {
   'components/tasks/ReleaseWorkerFlyout.tsx#filter': 'a typed search in a flyout',
   'components/tasks/TagEditor.tsx#showHidden': 'the tag editor, a popover',
   'components/tasks/TagEditor.tsx#showDropdown': 'the tag editor, a popover',
+  'components/tasks/CursorFlyout.tsx#filter': 'a typed search in a picker list',
   'components/tasks/TaskKebabMenu.tsx#filter': 'a typed search in a menu',
   'components/tasks/TasksPageTable.tsx#filter': 'a typed search in a cell menu',
   'components/tasks/TodoPanel.tsx#searchSection': 'the results of one search',

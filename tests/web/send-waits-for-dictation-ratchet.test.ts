@@ -251,6 +251,7 @@ const SELF_GATED: Record<string, Role> = {
   'components/tasks/PhoneSearchLayer.tsx|MicInput aria-label="Search tasks, sessions and notes"': FILTER,
   'components/tasks/ReleaseWorkerFlyout.tsx|MicInput aria-label="Filter workers"': FILTER,
   'components/tasks/TaskDetailEdits.tsx|MicInput placeholder="Search tasks to depend on..."': FILTER,
+  'components/tasks/CursorFlyout.tsx|MicInput aria-label=`Filter: ${ariaLabel}`': FILTER,
   'components/tasks/TaskKebabMenu.tsx|MicInput placeholder="Filter projects…"': FILTER,
   'components/tasks/TaskViewSurface.tsx|MicInput aria-label="Filter Plugin tasks"': FILTER,
   'components/tasks/TasksPageRail.tsx|MicInput placeholder="Project name…"': OWN_ENTER,

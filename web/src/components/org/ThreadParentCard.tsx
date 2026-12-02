@@ -98,7 +98,8 @@ export function ThreadParentCard({ entry }: { entry: ParentEntry<OrgThread> }) {
   };
   const open = (id: string | null) => {
     setInPlaceId(id);
-    if (id) requestAnimationFrame(() => bringIntoPane(rootRef.current?.querySelector<HTMLElement>(`[data-testid="org-thread-branch-card"][data-thread-id="${CSS.escape(id)}"]`) ?? null));
+    // Two frames on: the list's own hold (useThreadsHold) has put the page right for the card that came in by then, so this measures the settled place (in WebKit the hold's correction came after a one-frame wait and the two added up: the title ended above the pane).
+    if (id) requestAnimationFrame(() => requestAnimationFrame(() => bringIntoPane(rootRef.current?.querySelector<HTMLElement>(`[data-testid="org-thread-branch-card"][data-thread-id="${CSS.escape(id)}"]`) ?? null)));
   };
   const ackable = entry.ackable;
   const ackAll = () => {

@@ -33,8 +33,8 @@ export function layerMenuItems(t: OrgThread, all: readonly OrgThread[], run: (to
   const places = moveTargets(all, t.id);
   return [
     {
-      key: 'move-under', label: 'Move under…', value: current?.title ?? 'No parent',
-      disabled: !places.length, title: places.length ? 'Pick the thread to put it under' : 'No other open thread here',
+      key: 'move-under', label: 'Move under…', value: current?.title ?? 'None',
+      disabled: !places.length, title: places.length ? 'Pick the thread to put it under' : 'It has no other open thread to go under',
       onSelect: openPlaces,
     },
     { key: 'div', divider: true },
