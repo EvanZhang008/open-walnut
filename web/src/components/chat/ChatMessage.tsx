@@ -32,6 +32,7 @@ import { markdownToRichHtml } from '@/utils/markdown';
 import { badge, priorityTone } from '@/components/common/badge';
 import { DisclosureChevron } from '@/components/controls';
 import { SendFailedNote, TurnInterruptedRow } from './ChatRowLines';
+import '@/styles/chat-layer-order.css';
 
 export interface RouteInfo {
   direction: 'sent' | 'received';

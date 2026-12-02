@@ -52,6 +52,7 @@ import { injectedContextLabel } from '@open-walnut/walnut-added';
 import { framingLabel, splitComposedFraming } from '@open-walnut/composed-framing';
 import { splitRiders } from '@open-walnut/history-walnut-riders';
 import '@/styles/session-riders.css';
+import '@/styles/chat-layer-order.css';
 import { ProcessFoldRow } from './TurnFolds';
 import { TurnInterruptedRow } from '@/components/chat/ChatRowLines';
 import { CLI_ERROR_VARIANT, COMPACTION_PENDING_RUN_ID, envelopeSteps, foldStepsPhrase, systemRowVariant, systemRunDisclosureId, systemRunLabel, systemRunShows, type SystemRunIdentity } from './fold-steps';

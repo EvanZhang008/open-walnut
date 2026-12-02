@@ -1,0 +1,27 @@
+/* The boxes of a chat message are positioned (relative, no offset: nothing moves), so they paint
+   in the order they come and a code block being streamed never lies over a layer drawn earlier.
+   Every surface that streams a reply: a session message wherever it shows (the history, its
+   lanes and thread cards, the workflow transcript, triage) and a chat message (notes, plugins).
+
+   Measured in macOS WebKit (the Mac app's engine), 2026-12-02, through the Web Inspector's layer
+   tree (tests/e2e/browser/chat-layer-memory.ts, the "layers made per action" report): a reply
+   streaming a 20-line code block made and dropped 11 to 16 layers of 7 to 9 MB each, about 80 MB
+   for one short reply. Each delta draws the block as a new <div class="md-code">, a positioned
+   box inside static ones, and WebKit gave every copy a layer of its own ("overlap"). The Mac app's
+   page process keeps the memory of a dropped layer while the app maps it, so his page grew about
+   480 MB an hour while agents streamed (2.2 GB of graphics against 85 live layers) until the
+   watchdog's notice came. With these boxes positioned the same reply drops no block layer.
+   Every static box made relative also stops it; the sticky code header, the jump button, the
+   code status and every ::before do not (the report's variants).
+
+   The action strip goes with them: its opacity fade on hover made a layer per message the pointer
+   crossed, and positioned it makes none. The plain chat's own absolute strip and ⋮ beside the
+   person's bubble (session-plain-chat.css) outrank this rule and stay where they are.
+   Ratchet: tests/web/chat-layer-order.test.ts. */
+.session-msg,
+.session-msg .markdown-body,
+.session-msg-actions,
+.chat-message,
+.chat-message .markdown-body {
+  position: relative;
+}

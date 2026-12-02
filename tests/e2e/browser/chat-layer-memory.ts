@@ -298,19 +298,12 @@ export function chatLayerMemoryReport(): void {
         await page.evaluate(() => { for (const a of Array.from(document.querySelectorAll('a.churn-link'))) (a as HTMLElement).dataset.userState = 'done'; });
       }, out);
       // 2026-12-02, macOS: a streamed reply made and dropped 16 code-block layers (overlap, 9 MB
-      // each) in under two seconds, a new <div.md-code> per delta. Which rule makes it a layer:
-      // the same reply again under each one turned off.
+      // each) in under two seconds, a new <div.md-code> per delta, while the history's message
+      // boxes were static; positioned (chat-layer-order.css) it drops none. The same reply
+      // with that rule and without it, every run.
       const variants: [string, string][] = [
         ['as shipped', ''],
-        // 2026-12-02 macOS: every box in the history made position: relative (::before as shipped)
-        // stops it; sticky and absolute boxes alone (code header, jump button, code status) do
-        // not. So a box laid out static paints in an order that puts the block over a layer:
-        ['message boxes relative', '.session-msg, .session-msg-content, .markdown-body { position: relative !important; }'],
-        ['the code <pre> relative', '.md-code > pre { position: relative !important; }'],
-        ['the action strip relative', '.session-msg-actions { position: relative !important; }'],
-        ['the live row relative', '.session-live-row, .session-working-row, .session-working-indicator { position: relative !important; }'],
-        ['every static box relative', '.session-history *:not(.md-code-head):not(.scroll-to-bottom-btn):not(.scroll-to-bottom-badge):not(.md-code-status):not(.md-code-rail) { position: relative !important; }'],
-        ['boxes relative, pseudo-elements as shipped', '.session-history * { position: relative !important; top: auto !important; }'],
+        ['message boxes static again', '.session-msg, .session-msg .markdown-body, .session-msg-actions, .chat-message, .chat-message .markdown-body { position: static !important; }'],
       ];
       for (const [i, [name, css]] of variants.entries()) {
         await page.evaluate(({ css }) => {
@@ -327,10 +320,13 @@ export function chatLayerMemoryReport(): void {
           }
         }, out);
       }
+      const shipped = out['streamed code block, as shipped'] as { goneMB: number };
       const file = path.join('test-results', 'layer-churn.json');
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify(out, null, 2));
-      expect(Object.keys(out).length).toBe(12);
+      expect(Object.keys(out).length).toBe(7);
+      // The guard: a streamed code block leaves no dropped layers worth a frame's tiles.
+      expect(shipped.goneMB, 'MB of layers a streamed code block makes and drops').toBeLessThan(10);
     });
   });
 }
