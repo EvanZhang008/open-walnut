@@ -5,10 +5,12 @@
  * only inside `withOutwardSend`: the leader counts the send under a stable send id the plugin names,
  * so one send goes once across a retry, a handover and a restart, and the plugin sends nothing while
  * the leader is away. On the leader, a plugin it ever held for another machine (backend-record.ts)
- * counts its sends against the leader's own write permission under the same op ids, so a send counted
- * on one machine is never made on the other, after the placement ended too. Anywhere else (a plugin
- * never placed, no permit, a companion, a copy, the experiment off) this is `send()` itself and
- * nothing else changes.
+ * counts its sends in the counter that counts that machine's sends, under the same op ids: the
+ * leader's own write permission when the leader switch is set up, else its solo send ledger
+ * (leader/switch/local-sends.ts). So a send counted on one machine is never made on the other, after
+ * the placement ended too, and also when that machine made a send and its report was lost (a cut, a
+ * crash) before the leader took the plugin over. Anywhere else (a plugin never placed, a companion,
+ * a copy, the experiment off) this is `send()` itself and nothing else changes.
  *
  * Two pieces:
  *   - the plugin scope (an AsyncLocalStorage): which plugin the running code belongs to, and whether
@@ -27,7 +29,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomBytes } from 'node:crypto'
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
 import { beginOutwardSend, doorRefusal, knownOpState, permitCountsSends, replicaSendPathInstalled, reportOutwardSend, type OutwardDoorKind } from '../leader/switch/doors.js'
+import type { SendCounter } from '../leader/switch/local-sends.js'
 import { backendPlacedEver } from './backend-record.js'
+import { soloCounting } from './solo-counting.js'
 
 type Outcome = 'sent' | 'not-sent' | 'unknown'
 
@@ -260,18 +264,24 @@ export async function withOutwardSend<T>(sendId: string, send: () => Promise<T>,
   const outer = scopes.getStore()?.walnut ? undefined : scopes.getStore()
   const pluginId = o.pluginId ?? outer?.pluginId
   const onReplica = replicaSendPathInstalled()
-  // The leader counts a plugin's sends itself only once it held that plugin for another machine.
-  if (!onReplica && !(pluginId && permitCountsSends() && backendPlacedEver(pluginId))) return send()
+  // The leader counts a plugin's sends itself only once it held that plugin for another machine: under its permit, or, with
+  // no leader switch, in the solo send ledger that counts that machine's sends (its door counts none of its own otherwise).
+  const placedEver = !onReplica && !!pluginId && backendPlacedEver(pluginId)
+  const solo = placedEver && !permitCountsSends() && soloCounting()
+  if (!onReplica && !(placedEver && (permitCountsSends() || solo))) return send()
   if (!pluginId) throw doorRefusal('A plugin write has no plugin named: Walnut cannot tell which plugin it is for, so it did not act.')
   if (outer?.approved && outer.pluginId === pluginId) return send()
   const problem = pluginSendIdProblem(sendId)
   if (problem) throw doorRefusal(`${pluginId} wrote to an account but ${problem}: it did not act.`)
   const byResult = (o.outcomeBy ?? (onReplica ? 'writes' : 'result')) === 'result'
+  const counter = solo ? await soloCounter(pluginId) : null
+  const begin = (opId: string) => counter ? counter.beginSend(o.kind ?? 'plugin-fetch', opId, { pluginId }) : beginOutwardSend(o.kind ?? 'plugin-fetch', opId)
+  const report = (opId: string, outcome: Outcome) => { if (counter) counter.reportSend(opId, outcome); else reportOutwardSend(opId, outcome) }
 
   for (let attempt = 1; ; attempt++) {
     const opId = pluginSendOpId(pluginId, attempt === 1 ? sendId : `${sendId}#${attempt}`)
     try {
-      await beginOutwardSend(o.kind ?? 'plugin-fetch', opId)
+      await begin(opId)
     } catch (err) {
       if (knownOpState(err) === 'not-sent' && attempt < MAX_ATTEMPTS) continue
       throw err
@@ -283,14 +293,24 @@ export async function withOutwardSend<T>(sendId: string, send: () => Promise<T>,
     } catch (err) {
       let failedAs: Outcome | undefined
       try { failedAs = o.failed?.(err) } catch { failedAs = 'unknown' }
-      reportOutwardSend(opId, !byResult && scope.writes === 0 ? 'not-sent' : failedAs ?? errorOutcome(err))
+      report(opId, !byResult && scope.writes === 0 ? 'not-sent' : failedAs ?? errorOutcome(err))
       throw err
     }
     const left = byResult || scope.writes > 0
     let outcome: Outcome = left ? 'sent' : 'not-sent'
     // A settle that throws is the plugin's bug: the send is left as it is, never counted twice.
     if (left && o.settle) { try { outcome = o.settle(result, scope.writes) } catch { outcome = 'unknown' } }
-    reportOutwardSend(opId, outcome)
+    report(opId, outcome)
     return result
   }
+}
+
+/**
+ * The solo send ledger a leader with no leader switch counts a plugin's sends in (backend-leader-sends.ts leaderSendCounter):
+ * none, or one that cannot count now, refuses the send (it is never made uncounted, as the other machine's would not be).
+ */
+async function soloCounter(pluginId: string): Promise<SendCounter> {
+  const counter = await (await import('./backend-leader-sends.js')).leaderSendCounter()
+  if (!counter || counter.trial) throw doorRefusal(`${pluginId} wrote to an account, but this Walnut cannot count its send just now, so it did not act; it is tried again later.`)
+  return counter.runtime
 }

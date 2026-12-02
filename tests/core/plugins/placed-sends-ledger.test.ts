@@ -2,8 +2,8 @@
  * Once the leader held a plugin for the machine that led before (backend-record.ts), every outward
  * send of that plugin goes through the leader's one ledger under the same op key, wherever it runs
  * (plugins/outward-send.ts): a send counted on that machine is never made by the leader, and one the
- * leader made is never made there, after the placement ended too. A plugin never placed, or a leader
- * with no write permission, sends as before. The ledger is a fake permit that keeps what the real one
+ * leader made is never made there, after the placement ended too. A plugin never placed sends as
+ * before; a leader with no leader switch counts in its solo send ledger instead (solo-leader-own-sends.test.ts). The ledger is a fake permit that keeps what the real one
  * keeps, installed both as this server's own sender (doors.ts) and behind the replica's routes
  * (backend-leader-sends.ts), as one leader process holds them. Fake plugin names only.
  */
@@ -122,11 +122,12 @@ describe('as before', () => {
     expect(begun).toEqual([])
   })
 
-  it('a leader with no write permission sends with no count, even for a plugin it held once', async () => {
+  it('a leader with no leader switch counts a plugin it held once in its solo send ledger, not the permit (solo-leader-own-sends.test.ts)', async () => {
     noteBackendHeld('acme', 'host-a')
     leaderPermit(false)
     const sent: string[] = []
     await push('acme-create:t6', sent, 'B')
+    await expect(push('acme-create:t6', sent, 'B')).rejects.toThrow(/never sent again/)
     expect(sent).toEqual(['B acme-create:t6'])
     expect(begun).toEqual([])
   })

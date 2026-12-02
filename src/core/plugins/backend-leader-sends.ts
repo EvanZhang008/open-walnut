@@ -59,10 +59,15 @@ export function _setLeaderSendPermitForTest(fn: (() => Promise<SendPermit | null
   permitOverride = fn
 }
 
-async function defaultPermit(): Promise<SendPermit | null> {
+/**
+ * What counts this leader's plugin sends now: the routes' own counter, and the one the leader's own copy of a plugin it
+ * once held for another machine counts its sends in (outward-send.ts), so both machines' sends of one op id meet in it.
+ */
+export async function leaderSendCounter(): Promise<SendPermit | null> {
   if (permitOverride) return permitOverride()
   return (await import('../leader/switch/boot.js')).currentSendCounter()
 }
+const defaultPermit = leaderSendCounter
 
 /**
  * Why nothing counts here: a copy of the person's data (its account doors are closed) is `isolated`; a restore drill's trial
