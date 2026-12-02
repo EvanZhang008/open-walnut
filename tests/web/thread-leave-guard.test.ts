@@ -7,6 +7,9 @@
  * The class, read from the source of the web (comments left out):
  *  - a patch that closes or snoozes a thread (`.update(id, { close | snooze })`): only the store
  *    itself writes one; a card writes `leave.patch(...)`;
+ *  - a patch passed as a variable (`.update(id, patch)`) in a file that holds a node's thread state
+ *    (OrgThreadsState, useOrgThreads): what it writes cannot be read here, so it goes through
+ *    `leave.patch` too; and a direct `patchOrgThread(...)` outside the API module and the store;
  *  - his words sent on a card (`onFollowUp(t.id, ...)`, `replyOnOrgThread(...)`): each inside the
  *    `send` of a `leave.words(...)`;
  *  - an answer a card holds (a letter's, a Board choice's, the task's held ask): the letter and choice
@@ -55,14 +58,52 @@ function calls(code: string, re: RegExp): Array<{ name: string; from: number; to
 
 const FILES = walk('web/src').map((f) => f.split(path.sep).join('/')).filter((f) => !f.startsWith('web/src/api/') && !OWNERS.has(f))
 
+/** A file that holds a node's thread state: its `.update(` is the thread store's. */
+const holdsThreads = (code: string) => /\b(OrgThreadsState|useOrgThreads)\b/.test(code)
+/** The second argument of a call, as written (its first top-level comma to the next). */
+function secondArg(args: string): string {
+  let depth = 0
+  let start = -1
+  for (let i = 0; i < args.length; i++) {
+    const ch = args[i]
+    if ('({['.includes(ch)) depth++
+    else if (')}]'.includes(ch)) depth--
+    else if (ch === ',' && depth === 0) { if (start < 0) start = i + 1; else return args.slice(start, i).trim() }
+  }
+  return start < 0 ? '' : args.slice(start).trim()
+}
+
+/** The writes of one file that pass the path: a close or snooze patch, a patch in a variable, a direct patchOrgThread. */
+function writesPastPath(f: string, code: string): string[] {
+  const bad: string[] = []
+  for (const c of calls(code, /\.(update)\s*\(/g)) {
+    if (/\b(close|snooze)\s*:/.test(c.args)) bad.push(`${f}:${lineAt(code, c.from)} a close or snooze`)
+    else if (holdsThreads(code) && !/^\{/.test(secondArg(c.args))) bad.push(`${f}:${lineAt(code, c.from)} a patch in a variable`)
+  }
+  for (const c of calls(code, /\b(patchOrgThread)\s*\(/g)) bad.push(`${f}:${lineAt(code, c.from)} patchOrgThread(`)
+  return bad
+}
+
 describe('every control that takes a thread card out of his sight goes through useLeaveCard', () => {
-  it('no card writes a close or a snooze past the path', () => {
-    const bad: string[] = []
-    for (const f of FILES) {
-      const code = codeOf(f)
-      for (const c of calls(code, /\.(update)\s*\(/g)) if (/\b(close|snooze)\s*:/.test(c.args)) bad.push(`${f}:${lineAt(code, c.from)}`)
-    }
-    expect(bad, 'write leave.patch({ close | snooze }) from useLeaveCard').toEqual([])
+  it('no card writes a close or a snooze past the path, as a literal, a variable, or straight to the API', () => {
+    const bad = FILES.flatMap((f) => writesPastPath(f, codeOf(f)))
+    expect(bad, 'write leave.patch(...) from useLeaveCard').toEqual([])
+  })
+
+  it('the check catches each shape when it is added without the path', () => {
+    const card = `import type { OrgThreadsState } from './useOrgThreads'
+function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
+  const ok = () => void state.update(t.id, { reopen: true })
+  const watch = () => void state.update(t.id, { watch: true })
+  return null
+}`
+    expect(writesPastPath('card.tsx', card), 'today\'s own controls (Reopen, Watch) pass').toEqual([])
+    const add = (line: string) => writesPastPath('card.tsx', card.replace('  return null', `  ${line}\n  return null`))
+    expect(add('const ack = () => void state.update(t.id, { close: \'acked\' })')).toEqual(['card.tsx:5 a close or snooze'])
+    expect(add('const p = { close: \'acked\' as const }; const ack = () => void state.update(t.id, p)')).toEqual(['card.tsx:5 a patch in a variable'])
+    expect(add('const ack = () => void patchOrgThread(task, t.id, { close: \'acked\' })')).toEqual(['card.tsx:5 patchOrgThread('])
+    // Through the path it passes.
+    expect(add('const ack = () => void leave.patch({ close: \'acked\' })')).toEqual([])
   })
 
   it('every send of his words from a card is the send of a leave.words', () => {
