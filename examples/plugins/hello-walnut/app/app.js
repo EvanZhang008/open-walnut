@@ -127,6 +127,8 @@ async function resolveConversationId() {
   return created.id;
 }
 
+const restHint = el('say-hint').textContent;
+
 el('say-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = el('say-text');
@@ -137,8 +139,8 @@ el('say-form').addEventListener('submit', async (event) => {
 
   button.disabled = true;
   button.setAttribute('aria-busy', 'true'); // waits for its answer: busy, not off
-  button.textContent = 'Sending…';
-  hint.textContent = 'Sending…';
+  button.textContent = 'Sending…'; // the one place that says so; the line beside it reports the result or the error
+  hint.textContent = restHint;
   try {
     const conversationId = await resolveConversationId();
     await Walnut.api('POST', `/api/v1/conversations/${conversationId}/messages`, { text });

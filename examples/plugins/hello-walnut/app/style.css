@@ -17,7 +17,8 @@
   --radius: 10px;
   --on-accent: #ffffff;
   --off-text: #5e5e62;
-  --off-fill: rgba(28, 27, 25, 0.08);
+  /* The off fill is the theme's own text at 8%: one rule for both themes. */
+  --off-fill: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 [data-theme='dark'] {
@@ -32,7 +33,6 @@
   --bad: #e0806c;
   --on-accent: #17171a;
   --off-text: #aeaeb2;
-  --off-fill: rgba(236, 235, 232, 0.08);
 }
 
 * { box-sizing: border-box; }
