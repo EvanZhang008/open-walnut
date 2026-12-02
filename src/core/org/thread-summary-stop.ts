@@ -90,7 +90,7 @@ export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at
     // threads_each_question: a thread his question opened is never merged (thread-question.ts).
     + (isQuestionThread(his.thread) ? 'Same subject: his question stays its own thread, answered there. ' : 'Same subject: merge his message into it (thread_update merge_into). ')
     // threads_layers: another question of its matter hangs under it (thread-under.ts).
-    + (threadsLayersNow() ? 'Another question of its matter: branch_of on his message\'s thread. ' : '')
+    + (threadsLayersNow() ? 'A separate question of an open thread: branch_of on his message\'s thread. ' : '')
     + 'He read it and its work is done: close it (close: acked). '
     + 'He read it and it goes on: mark it known (known: "all") with a summary of where it stands now. Still waiting on him: keep only the one question left. '
     + 'His words did not touch it: leave it as it is.';

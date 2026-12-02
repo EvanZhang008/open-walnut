@@ -206,7 +206,7 @@ export function ownQuestionRefusal(
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
     + 'Once it is answered it may join a thread on the same matter; before that only when he asked you to combine them: send merge_into with user_words quoting his words.'
-    + (threadsLayersNow() ? ` Another question of ${into.id}'s matter may hang under it now: branch_of "${into.id}".` : '');
+    + (threadsLayersNow() ? ` A separate question of ${into.id} may hang under it now: branch_of "${into.id}".` : '');
 }
 
 /**

@@ -1788,7 +1788,9 @@ export interface MergeOptions {
    * under it as an earlier note (thread-one-matter.ts withEarlier), so the merge takes no result out of
    * his sight. Unset: with threads_merge_lossless on, every merge but his own carries it (a node's
    * merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges of a
-   * card with a summary lost it); off, only a caller that asks (Walnut's auto merge) carries it.
+   * card with a summary lost it); his own is his hand or a merge he asked for (`userWords`). Off, only
+   * a caller that asks (Walnut's auto merge) carries it. A result he already acknowledged never
+   * becomes the kept card's top (carrySummary).
    */
   carry?: boolean;
 }
@@ -1869,7 +1871,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     // Its writer as recorded with it (none recorded stays unknown, never guessed).
     setReply(next, clip(carried.text, THREAD_REPLY_MAX), carried.by ?? null, carried.sid ? { sid: carried.sid, ...(carried.host ? { host: carried.host } : {}) } : undefined);
     next.replyAt = carried.at;
-  } else if (opts.carry ?? (by !== 'human' && mergeLosslessNow())) carrySummary(next, from, into);
+  } else if (opts.carry ?? (by !== 'human' && !opts.userWords && mergeLosslessNow())) carrySummary(next, from, into);
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
   const threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
@@ -1900,18 +1902,27 @@ function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
   const moving = cardSummaryOf(from);
   if (!moving) return;
   const kept = cardSummaryOf(into);
-  // The kept card is no longer the write a line's mark names (thread-words-over.ts).
-  if (heldResult(into) !== undefined) delete next.wordsOver;
   const fromAt = from.replyAt ?? from.updatedAt;
   const intoAt = into.replyAt ?? into.updatedAt;
-  if (!kept || fromAt > intoAt) {
+  // A result he already acknowledged (his Acknowledge, or marked known since it was written) is no
+  // news: it never becomes the kept card's top, only its earlier note (none at all on a card with no summary).
+  const heKnew = resultKnown(from, fromAt);
+  if (heKnew && !kept) return;
+  // The kept card is no longer the write a line's mark names (thread-words-over.ts).
+  if (heldResult(into) !== undefined) delete next.wordsOver;
+  if ((!kept || fromAt > intoAt) && !heKnew) {
     setReply(next, withEarlierOf(moving, into, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
     next.replyAt = fromAt;
     if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
-  } else {
+  } else if (kept) {
     // The kept card's own summary stays on top, by its writer; only the note under it is new.
     setReply(next, withEarlierOf(kept, from, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
   }
+}
+
+/** He acknowledged the card's result, or it was marked known, after it was written (`at`). Pure. */
+function resultKnown(t: Pick<OrgThread, 'ackedAt' | 'known'>, at: string): boolean {
+  return (!!t.ackedAt && t.ackedAt >= at) || (!!t.known && t.known.at >= at);
 }
 
 export interface MoveEnd { task: string; title: string }

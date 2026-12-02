@@ -13,8 +13,8 @@
  *      own line saying why it is another subject (apart="<why>", 10+ characters, not the form's own
  *      words or filler). A plain line, or none, holds the turn once with the two lines to choose
  *      from (reply-card-stop.ts calls forNowAtStop; its nudge count says which it named). With
- *      threads_layers on there are three: the same question again (merge), another question of an
- *      open thread's matter (its line's under="th-...", or thread_update branch_of: thread-under.ts),
+ *      threads_layers on there are three: an ask that serves an open thread's work (merge), a separate
+ *      question of it (its line's under="th-...", or thread_update branch_of: thread-under.ts),
  *      another matter (apart); a thread waiting on his decision may take the branch, never the join.
  *   C. What is still unplaced at the turn end (no Stop check ran: an old hook, one that timed out;
  *      or the hold was not answered): off the reply path, the thread check's judge reads it against
@@ -169,7 +169,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       if (left.length) await writeMarks(input.taskId, left, new Map());
       return;
     }
-    const cards = readCardTags(input.reply).cards;
+    const cards = readCardTags(input.reply, { under: underNow() }).cards;
     // A line that keeps one apart names its thread as it is now (a merged id names the thread it is under).
     const now = cardsNow(file, cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });

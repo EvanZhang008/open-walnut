@@ -48,7 +48,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { underAlready } from './thread-under.js';
+import { underAlready, underNow } from './thread-under.js';
 import { opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
@@ -239,7 +239,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const checked = holdsCards(sessionId);
     const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
-    read = readCardTags(input.reply);
+    read = readCardTags(input.reply, { under: underNow() });
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.

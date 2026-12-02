@@ -39,8 +39,17 @@ const layersOn = () => threadsLayersFlag.set(true)
 afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false); setMergeLossless(false); setJoinLater(false) })
 
 describe('the card line reads under="th-..."', () => {
+  it('only when told the switch is on; off, refused in the words it had before', () => {
+    const line = 'Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>'
+    const off = readCardTags(line)
+    expect(off.cards).toEqual([])
+    expect(off.errors).toEqual(['"under" is no attribute of a card line (thread, state, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart)'])
+    expect(readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>').errors[0]).not.toMatch(/under/)
+    expect(readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>', { under: true }).errors[0]).toMatch(/apart, under\)/)
+  })
+
   it('beside a state, never with merge or apart, never itself or a non-id', () => {
-    const ok = readCardTags('Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>')
+    const ok = readCardTags('Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>', { under: true })
     expect(ok.errors).toEqual([])
     expect(ok.cards[0]).toEqual({ thread: 'th-aaaaaaaaaaa1', state: 'answered', under: 'th-aaaaaaaaaaa2' })
     for (const bad of [
@@ -48,7 +57,7 @@ describe('the card line reads under="th-..."', () => {
       '<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="the hull one"/>',
       '<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2" apart="the sail loft, not the hull"/>',
       '<walnut-card thread="th-aaaaaaaaaaa1" merge="th-aaaaaaaaaaa2" under="th-aaaaaaaaaaa3"/>',
-    ]) expect(readCardTags(`x\n${bad}`).cards, bad).toEqual([])
+    ]) expect(readCardTags(`x\n${bad}`, { under: true }).cards, bad).toEqual([])
   })
 })
 
@@ -128,9 +137,9 @@ describe('the Stop hold offers three outcomes', () => {
     expect(held.map((h) => h.candidates.map((c) => c.id))).toEqual([[hull.id]])
     const words = CARD_STOP_LINES.forNow(held[0]!)
     expect(words).toContain(`${hull.id} "Hull paint for the dinghy" (waits on his decision: under only)`)
-    expect(words).toMatch(/The same question again: .*merge="th-\.\.\."/)
-    expect(words).toMatch(/Another question of one's matter: .*under="th-\.\.\."/)
-    expect(words).toMatch(/Another matter: .*apart="<why>"/)
+    expect(words).toMatch(/Serves its work \(how a part works[^)]*\): .*merge="th-\.\.\."/)
+    expect(words).toMatch(/A separate question of it \(another part, a second decision\): .*under="th-\.\.\."/)
+    expect(words).toMatch(/Another matter \(another thing, a person, a story\): .*apart="<why>"/)
     expect(words).not.toMatch(/thread_update/)
     // Its line's under places it.
     expect(forNowAtStop(f, [card(coats.id, { under: hull.id })], SID, at(20))).toEqual([])
@@ -170,8 +179,8 @@ describe('the thread check knows layers', () => {
     expect(off).not.toMatch(/branch_of/)
     layersOn()
     const on = findingLine(f, false)
-    expect(on).toContain('The same question twice: thread_update {"id":"th-aaaaaaaaaaa1","merge_into":"th-aaaaaaaaaaa2"}')
-    expect(on).toContain('Another question of th-aaaaaaaaaaa2\'s matter: thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
+    expect(on).toContain('): thread_update {"id":"th-aaaaaaaaaaa1","merge_into":"th-aaaaaaaaaaa2"}')
+    expect(on).toContain('A separate question of it (another part, a second decision): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
     // Across tasks a branch cannot go (it is node-local): only the merge.
     expect(findingLine({ ...f, other: { ...f.other!, taskId: 'yard-crew' } }, false)).not.toMatch(/branch_of/)
   })
@@ -192,7 +201,7 @@ describe('the card check\'s words name the branch on this node', () => {
     expect(sameMatterWords(c, 'one job', false, true)).toContain('send it again with branch_of "th-aaaaaaaaaaa2" and separate_reason')
     expect(sameMatterWords({ ...c, taskId: 'yard-crew' }, 'one job', false, true)).not.toMatch(/branch_of/)
     expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job')).not.toMatch(/branch_of/)
-    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job', true)).toContain('Another question of that matter: thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
+    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job', true)).toContain('A separate question of it (another part, a second decision): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
   })
 })
 
@@ -211,6 +220,33 @@ describe('a merge never loses the moving card\'s summary', () => {
     expect(carried.startsWith('The keel takes three coats: it sits in water.')).toBe(true)
     expect(carried).toContain('Two coats of the white, dry by Friday.')
     expect(mergeThreads(f, moving.id, kept.id, 'human', at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
+  })
+
+  it('a merge he asked for is his own: nothing carried', () => {
+    setMergeLossless(true)
+    const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
+    const moving = { ...thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25) }), messages: [{ id: 'tm-eeeeeeeeeeee', at: at(20), text: 'Put the keel one with the hull one, please', via: 'chat' as const, sid: SID, answer: { text: 'Done.', at: at(21) } }] }
+    const f = file([kept, moving])
+    expect(mergeThreads(f, moving.id, kept.id, BY, at(30), { userWords: 'Put the keel one with the hull one, please' }).thread.reply).toBe('Two coats of the white, dry by Friday.')
+  })
+
+  it('a result he already acknowledged never becomes the kept card\'s top: the earlier note, or nothing', () => {
+    setMergeLossless(true)
+    const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
+    const acked = thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25), ackedAt: at(26) })
+    const primer = thread('Keel primer', { createdAt: at(20), reply: 'Epoxy primer under the keel paint.', replyAt: at(25) })
+    const known = { ...primer, known: { through: primer.messages[0]!.id, by: 'human' as const, at: at(27) } }
+    for (const moving of [acked, known]) {
+      const reply = mergeThreads(file([kept, moving]), moving.id, kept.id, BY, at(30)).thread.reply!
+      expect(reply.startsWith('Two coats of the white, dry by Friday.'), reply).toBe(true)
+      expect(reply).toContain(moving.reply!)
+      // No summary on the kept card: his known result is not put on top of it either.
+      const bare = thread('Hull paint', {})
+      expect(mergeThreads(file([bare, moving]), moving.id, bare.id, BY, at(30)).thread.reply).toBeUndefined()
+    }
+    // Acknowledged before a newer result was written: that newer one is news, and goes on top.
+    const newer = thread('Keel coats', { createdAt: at(20), reply: 'Now four coats: the yard found blisters.', replyAt: at(28), ackedAt: at(26) })
+    expect(mergeThreads(file([kept, newer]), newer.id, kept.id, BY, at(30)).thread.reply!.startsWith('Now four coats')).toBe(true)
   })
 })
 

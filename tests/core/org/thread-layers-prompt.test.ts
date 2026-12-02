@@ -1,46 +1,119 @@
 /**
- * The paragraph a keeper of Threads reads about parents (thread-rules.ts THREADS_BRANCH_RULE, and
- * THREADS_BRANCH_TAG_RULE for a session that writes card lines): only while threads_layers is on, and
- * only that many bytes. It names the third word beside merge and apart (thread-under.ts) and which
- * asks a join stands for now. Measured 2026-12-02: 128 bytes with its paragraph break before, 311 (op
- * form) and 299 (tag form) now. Off, every keeper's prompt is byte for byte what it was.
+ * What a keeper of Threads reads about parents (experiment threads_layers), only while the switch is
+ * on. With threads_one_matter on, ONE rule: the third way is a clause of the one-matter rule and an
+ * example of his pruning story (thread-rules.ts ONE_MATTER_*_RULE_UNDER), never a paragraph beside it
+ * that names "how a part works" a second time (2026-12-02 review); his joining sentence and his
+ * examples are byte for byte the same on and off. In the other modes, one sentence after the rules.
+ *
+ * Bytes, 2026-12-02 (switch on, one-matter on): today's rule plus its 126-byte sentence (128 with the
+ * paragraph break) became the rule alone, 120 bytes longer (card lines) or 115 (ops): 8 and 13 fewer.
+ *
+ * The three ways are named in one set of words (thread-asks.ts) by the rule, the Stop hold, the turn
+ * end's judge, the thread check's repeat notice and docs/reference/threads.md.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_BRANCH_LINE, THREADS_BRANCH_TAG_LINE } from '../../../src/core/sessions/session-context.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from '../../../src/core/org/thread-asks.js'
+import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { findingLine, judgeInput, type AuditFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { keeperPrompts } from './thread-rule-places.js'
 
-afterEach(() => { threadsLayersFlag.forget(); setReplyTag(false); setThreadsKept(false) })
+afterEach(() => { threadsLayersFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false) })
 
-const either = (text: string) => text.includes(THREADS_BRANCH_RULE) || text.includes(THREADS_BRANCH_TAG_RULE)
+/** His joining sentence (2026-11-30), as it was sent before threads_layers: never moved by it. */
+const JOINING = 'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
+  + 'works, a why, a number or method for it, an objection to or correction of your answer) joins it in that reply ('
+/** Today's (trunk) sentence beside the rules, 126 bytes. */
+const TODAY_SENTENCE = 'A thread that asks another question of an open thread\'s matter names it: branch_of "th-..." on thread_create or thread_update.'
+const bytes = (s: string) => Buffer.byteLength(s)
 
-describe('the parent rule in a keeper\'s prompt', () => {
+describe('the third way in a keeper\'s prompt', () => {
   for (const tag of [false, true]) {
-    it(`is carried by every keeper only with the switch on (${tag ? 'card lines' : 'ops'})`, () => {
-      setReplyTag(tag)
-      setThreadsKept(tag)
+    it(`one-matter on: folded into its rule, one rule only, within today's bytes (${tag ? 'card lines' : 'ops'})`, () => {
+      setOneMatter(true); setReplyTag(tag); setThreadsKept(tag)
+      const [rule, folded] = tag ? [ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER] : [ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER]
       const off = keeperPrompts().filter((k) => k.keeps)
-      for (const k of off) expect(either(k.text), k.name).toBe(false)
+      for (const k of off) { expect(k.text, k.name).toContain(rule); expect(k.text, k.name).not.toContain(folded) }
       threadsLayersFlag.set(true)
       const on = keeperPrompts().filter((k) => k.keeps)
-      const line = tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE
       for (const k of on) {
-        expect(k.text, k.name).toContain(tag ? THREADS_BRANCH_TAG_RULE : THREADS_BRANCH_RULE)
+        expect(k.text, k.name).toContain(folded)
+        expect(k.text, k.name).not.toContain(rule)
+        // No paragraph beside it: one rule names the ways.
+        expect(k.text, k.name).not.toContain(THREADS_BRANCH_RULE)
+        expect(k.text, k.name).not.toContain(THREADS_BRANCH_TAG_RULE)
+        expect(k.text.split(JOIN_ASKS).length - 1, k.name).toBe(1)
         const before = off.find((x) => x.name === k.name)!.text
-        expect(Buffer.byteLength(k.text) - Buffer.byteLength(before), k.name).toBe(Buffer.byteLength(line))
+        const grew = bytes(k.text) - bytes(before)
+        expect(grew, k.name).toBe(bytes(folded) - bytes(rule))
+        expect(grew, k.name).toBeLessThanOrEqual(bytes(TODAY_SENTENCE))
       }
     })
   }
 
-  it('names all three words in few bytes, and the branch both ways', () => {
-    expect(Buffer.byteLength(THREADS_BRANCH_LINE)).toBeLessThanOrEqual(315)
-    expect(Buffer.byteLength(THREADS_BRANCH_TAG_LINE)).toBeLessThanOrEqual(305)
-    expect(THREADS_BRANCH_RULE).toMatch(/merge_into[\s\S]*branch_of/)
-    expect(THREADS_BRANCH_TAG_RULE).toMatch(/under="th-\.\.\."/)
-    // A thread waiting on his decision may be a parent (a merge into it is refused).
-    for (const r of [THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE]) expect(r).toContain('waiting on his decision')
+  it('his joining sentence and examples are byte for byte the same on and off', () => {
+    for (const [off, on] of [[ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER], [ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER]]) {
+      expect(off.startsWith(JOINING)).toBe(true)
+      expect(on.startsWith(JOINING)).toBe(true)
+      expect(off).not.toMatch(/under|branch_of|which saw/)
+      // The on form is the off form with one clause and one example added, nothing else changed.
+      const clause = on.match(/ A separate question of it \([^)]*\) goes under it \([^)]*\)\./)![0]
+      expect(on.replace(clause, '').replace(`${UNDER_EG}: under it; `, '')).toBe(off)
+      for (const his of ['(another thing, a person, a story)', 'the saw\'s angle and when sap rises stay in it', '"who invented grafting": its own', '"no, I meant the roots" joins the pruning one'])
+        expect(on).toContain(his)
+    }
+  })
+
+  it('one-matter off: one short sentence after the rules, with the switch only', () => {
+    setReplyTag(true); setThreadsKept(true)
+    const off = keeperPrompts().filter((k) => k.keeps)
+    for (const k of off) expect(k.text, k.name).not.toContain(THREADS_BRANCH_TAG_RULE)
+    threadsLayersFlag.set(true)
+    for (const k of keeperPrompts().filter((x) => x.keeps)) {
+      expect(k.text, k.name).toContain(THREADS_BRANCH_TAG_RULE)
+      expect(bytes(k.text) - bytes(off.find((x) => x.name === k.name)!.text), k.name).toBe(bytes(THREADS_BRANCH_TAG_LINE))
+    }
+    for (const line of [THREADS_BRANCH_LINE, THREADS_BRANCH_TAG_LINE]) expect(bytes(line)).toBeLessThanOrEqual(bytes(TODAY_SENTENCE) + 2)
+  })
+})
+
+describe('every door names the three ways alike', () => {
+  const t = (id: string, title: string) => ({ id, title, state: 'answered', createdAt: '2026-12-02T09:00:00.000Z', updatedAt: '2026-12-02T09:00:00.000Z', messages: [] }) as unknown as OrgThread
+  const doors = (): Record<string, string> => {
+    threadsLayersFlag.set(true)
+    const hold = CARD_STOP_LINES.forNow({ thread: t('th-aaaaaaaaaaa1', 'Keel coats'), candidates: [t('th-aaaaaaaaaaa2', 'Hull paint')], under: true })
+    const pair = { key: 'k', a: { thread: t('th-aaaaaaaaaaa1', 'Keel coats'), taskId: 'n' }, b: { thread: t('th-aaaaaaaaaaa2', 'Hull paint'), taskId: 'n' }, why: 'meaning', score: 0 } as RepeatCandidate
+    const finding: AuditFinding = { kind: 'repeat', key: 'repeat:a+b', thread: { id: 'th-aaaaaaaaaaa1', title: 'Keel coats', state: 'answered', taskId: 'n' }, other: { id: 'th-aaaaaaaaaaa2', title: 'Hull paint', state: 'answered', taskId: 'n' }, why: 'both about the hull' }
+    return {
+      'rule (card lines)': ONE_MATTER_TAG_RULE_UNDER,
+      'rule (ops)': ONE_MATTER_OP_RULE_UNDER,
+      'Stop hold': hold,
+      'turn end judge': judgeInput([pair], 'M', { branch: true }),
+      'repeat notice': findingLine(finding, false),
+      'docs/reference/threads.md': fs.readFileSync(path.resolve(import.meta.dirname, '../../../docs/reference/threads.md'), 'utf8'),
+    }
+  }
+
+  it('each names every class with the same words and the same example', () => {
+    for (const [door, text] of Object.entries(doors()))
+      for (const words of [JOIN_ASKS, UNDER_ASKS, APART_ASKS, JOIN_EG, UNDER_EG, APART_EG]) expect(text, `${door}: ${words}`).toContain(words)
+  })
+
+  it('the judge\'s SAME is word for word what it was; BRANCH is carved out of DIFFERENT only', () => {
+    const pair = { key: 'k', a: { thread: t('th-aaaaaaaaaaa1', 'A'), taskId: 'n' }, b: { thread: t('th-aaaaaaaaaaa2', 'B'), taskId: 'n' }, why: 'meaning', score: 0 } as RepeatCandidate
+    const was = 'For each numbered pair below, decide whether both cards are about the SAME subject (one matter told twice, so the user would want one card), DIFFERENT subjects (separate matters, even in one product or area, or two steps the user decides apart), or UNSURE'
+    const three = judgeInput([pair], 'M')
+    const four = judgeInput([pair], 'M', { branch: true })
+    expect(three).toContain(`${was}.`)
+    expect(four).toContain(`${was};`)
+    expect(four).toMatch(/of DIFFERENT pairs, answer BRANCH/)
   })
 })

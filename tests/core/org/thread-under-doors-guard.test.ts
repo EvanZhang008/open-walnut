@@ -8,7 +8,9 @@
  *
  * Read from the source, two kinds:
  *   performers  every call under src/ of the merge itself (the model's mergeThreads, the store's
- *               mergeThread, mergeAcrossTree), by file and the declaration it is in;
+ *               mergeThread, mergeAcrossTree), by file, the declaration it is in, and its place among
+ *               that declaration's calls of the same kind (`#2` on: a new call in a door already
+ *               listed is a new entry);
  *   words       every string under src/ that names a merge for a node (merge_into, a line's merge=,
  *               "merge it into"), by file and declaration.
  * Each is listed: `knows` (its body is proved below to read the layers: under, branch_of, the switch or
@@ -31,6 +33,7 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card.ts writeCards mergeThread': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeAcrossTree': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeThread': KNOWS,
+  'src/core/org/thread-audit-merge.ts mergePair mergeThread #2': KNOWS,
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
   'src/core/org/thread-for-now.ts joinJudged mergeThread': 'the turn end\'s judge merges only its SAME; its fourth word BRANCH (judgeJoin) never merges, so its call is never reached for a branch',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
@@ -49,7 +52,7 @@ const PERFORMERS: Record<string, string> = {
   'src/web/routes/org-threads-v1.ts projected mergeThread': 'thread_update merge_into: the caller\'s own word that it is the same question; branch_of is the same op\'s other argument',
 }
 
-const RULE_BESIDE = 'an always-loaded rule: with threads_layers on the branch paragraph rides beside it in every keeper\'s prompt (session-context.ts threadsBranchLine), saying a join is for the same question only'
+const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-context.ts withLayers swaps in the one-matter rule\'s twin that names the third way (ONE_MATTER_*_RULE_UNDER), or adds the branch sentence in the other modes'
 
 const WORDS: Record<string, string> = {
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.forNow': KNOWS,
@@ -62,7 +65,7 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-question.ts ownQuestionRefusal': KNOWS,
   'src/core/org/thread-summary-stop.ts answeredBeforeHimReason': KNOWS,
   'src/core/org/threads-held.ts createdAnswer': KNOWS,
-  'src/core/org/thread-rules.ts THREADS_BRANCH_RULE': KNOWS,
+  'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_UNDER': KNOWS,
   'src/core/org/thread-rules.ts KEPT_BODY': RULE_BESIDE,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE': RULE_BESIDE,
   'src/core/org/thread-rules.ts TAG_BODY': RULE_BESIDE,
@@ -145,6 +148,7 @@ interface Found { key: string; body: string }
 function scan(): { performers: Map<string, Found>; words: Map<string, Found> } {
   const performers = new Map<string, Found>()
   const words = new Map<string, Found>()
+  const calls = new Map<string, number>()
   for (const file of files(SRC)) {
     const rel = path.relative(ROOT, file)
     const lines = code(file).split('\n')
@@ -152,7 +156,11 @@ function scan(): { performers: Map<string, Found>; words: Map<string, Found> } {
       for (const m of line.matchAll(/(?<![\w.])(?:store\.)?(mergeThreads|mergeThread|mergeAcrossTree)\(/g)) {
         if (/function\s+$/.test(line.slice(0, m.index))) continue
         const d = declOf(lines, i)
-        const key = `${rel} ${d.name} ${m[1]}`
+        // One entry per call: a second call of the same kind in one declaration is `#2`, so it is listed (and proved) on its own.
+        const base = `${rel} ${d.name} ${m[1]}`
+        const seen = (calls.get(base) ?? 0) + 1
+        calls.set(base, seen)
+        const key = seen === 1 ? base : `${base} #${seen}`
         performers.set(key, { key, body: lines.slice(d.start, d.end).join('\n') })
       }
       if (/['"`][^'"`\n]*?(?:merge_into|merge=\\?"|merge it into)/.test(line)) {
@@ -189,10 +197,20 @@ describe('every door for a thread that shares a matter with an open one knows th
     }
   })
 
-  it('the rules a node reads beside the branch paragraph: every keeper\'s prompt carries it with the switch on', () => {
+  it('the rules a node reads with the switch on: both prompt paths go through withLayers', () => {
     const ctx = code(path.join(ROOT, 'src/core/sessions/session-context.ts'))
-    // Both prompt paths (a task that keeps Threads, and Main or a lead) end with the branch paragraph.
-    expect(ctx.match(/threadsBranchLine\((?:replyTagNow\(\)|tag)\)/g)?.length).toBe(2)
+    // Both prompt paths (a task that keeps Threads, and Main or a lead) name the third way through it (tests/core/org/thread-layers-prompt.test.ts reads the result).
+    expect(ctx.match(/withLayers\(/g)?.length).toBe(2)
+  })
+
+  it('every door that knows the layers names the ways in the one-matter rule\'s words, never "the same question again"', () => {
+    // 2026-12-02 review: "the same question again" for the join put "how a part works" under the thread, against his rule (thread-asks.ts).
+    const OLD = /same question (?:again|twice)|asks? one (?:of your open threads )?again|another question of (?:one's|its|that|a thread's|[$]\{[^}]+\}'s) matter/i
+    for (const [k, why] of [...Object.entries(PERFORMERS), ...Object.entries(WORDS)]) {
+      if (why !== KNOWS) continue
+      const body = found.performers.get(k)?.body ?? found.words.get(k)?.body ?? ''
+      expect(body, k).not.toMatch(OLD)
+    }
   })
 
   it('Walnut\'s own placing keeps the node\'s apart: a thread kept apart is never placed (thread-layers-auto-rules.ts mayAutoPlace)', () => {

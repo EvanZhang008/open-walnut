@@ -6,7 +6,8 @@
  *
  *   1. a plain line for his second question: the Stop hold names three outcomes; the reply's
  *      under="..." places it under the open thread, its own state kept, its mark gone; with no Stop
- *      check that turn the judge's fourth word BRANCH neither merges it nor keeps it apart;
+ *      check that turn the judge's fourth word BRANCH neither merges it nor keeps it apart, and hands
+ *      it to Walnut's own grouping at once;
  *   2. the parent waits on his decision: a merge into it is refused with the branch offered, and the
  *      line's under places it there; the decision stays on its card;
  *   3. an under the store refuses (no such thread) holds the turn with the store's own words;
@@ -14,7 +15,7 @@
  *      reads them as before with the switch off;
  *   5. a node's merge_into carries the moving card's summary with threads_merge_lossless on, and
  *      its merged record keeps who opened it;
- *   6. switch off: the hold names two outcomes, a line's under is refused, nothing hangs anywhere.
+ *   6. switch off: the hold names two outcomes, a line's under is no attribute, nothing hangs anywhere.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines,
  * the thread check's pass. Mocked: constants, the daemon file reader, the CLI, the model's reads.
@@ -25,6 +26,12 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-under-doors', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+// Walnut's own grouping reads nothing on an ephemeral server: the hand-off to it is what is watched here.
+const turnPlaced = vi.hoisted(() => [] as Array<{ taskId: string; ids: string[] }>)
+vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/core/org/thread-layers-auto.js')>()),
+  noteTurnPlaced: async (taskId: string, ids: readonly string[]) => { turnPlaced.push({ taskId, ids: [...ids] }) },
+}))
 
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -87,9 +94,10 @@ describe('his second question about an open thread\'s matter', () => {
     const held = await stopHook(plain)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`${hull} "Dinghy hull sanding"`)
-    expect(held.reason).toContain(`The same question again: <walnut-card thread="${id}" merge="th-..."/>`)
-    expect(held.reason).toContain(`Another question of one's matter: <walnut-card thread="${id}" state="answered" under="th-..."/>`)
-    expect(held.reason).toContain('Another matter:')
+    expect(held.reason).toContain(`an objection to or correction of your answer): <walnut-card thread="${id}" merge="th-..."/>`)
+    expect(held.reason).toContain(`A separate question of it (another part, a second decision): <walnut-card thread="${id}" state="answered" under="th-..."/>`)
+    expect(held.reason).toContain('Another matter (another thing, a person, a story):')
+    expect(held.reason).toContain('which saw to buy goes under it')
     const placed = `Three on the keel, two above the waterline.\n\n${line(id, ` title="Keel coats" under="${hull}"`)}`
     const again = await stopHook(placed)
     expect(again.decision, again.reason).toBeUndefined()
@@ -107,7 +115,7 @@ describe('his second question about an open thread\'s matter', () => {
     expect(placedRows().filter((r) => r.provisional === id)).toEqual([expect.objectContaining({ by: 'session', how: 'branch', parent: hull, writer: `task:${flow.taskId}` })])
   }, 90_000)
 
-  it('1b. no Stop check that turn, the judge reads BRANCH: never merged, never kept apart, left for the grouping', async () => {
+  it('1b. no Stop check that turn, the judge reads BRANCH: never merged, never kept apart, handed to the grouping at once', async () => {
     const asked: string[] = []
     setAuditReadOverride('join', async (input) => { asked.push(input); return [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} BRANCH: a follow-up of the hull job`).join('\n') })
     try {
@@ -119,6 +127,8 @@ describe('his second question about an open thread\'s matter', () => {
       const t = await thread(id)
       expect(t.mergedInto).toBeUndefined()
       expect(t.apart).toBeUndefined()
+      // Its mark went in the write that handed it to Walnut's own grouping's read (thread-layers-auto.ts noteTurnPlaced).
+      await vi.waitFor(() => expect(turnPlaced.some((p) => p.taskId === flow.taskId && p.ids.includes(id))).toBe(true), { timeout: 5000 })
     } finally { setAuditReadOverride('join', null) }
   }, 90_000)
 
@@ -250,7 +260,8 @@ describe('6. switch off', () => {
     expect(held.reason).not.toContain('under=')
     const under = await stopHook(`Varnish, so the grain shows.\n\n${line(id, ` title="Tiller finish" under="${hull}"`)}`)
     expect(under.decision).toBe('block')
-    expect(under.reason).toContain('Threads under a parent are off')
+    // Off, under is no attribute: refused in the words it had before the switch existed.
+    expect(under.reason).toContain('"under" is no attribute of a card line (thread, state, title, summary, merge, seen, ask, options, kind, why, since, decision, words, apart)')
     await turnEnds(rows, `Varnish, so the grain shows.\n\n${line(id, ' title="Tiller finish" apart="the tiller wood, not the hull paint"')}`)
     await settled(id)
     expect((await thread(id)).branchOf).toBeUndefined()

@@ -40,6 +40,7 @@
  * tests/core/org/stop-checks-guard.test.ts lists every check and every text.
  */
 import { cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../lib/card-tag.js';
+import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
@@ -113,7 +114,7 @@ export const CARD_STOP_LINES = {
   gone: (why: string) => `${clause(why)}. That line is not written; give no line for it.`,
   /** A state line with no thread id where one belongs (lib/card-tag.ts `unnamed`): a placeholder, "none", a made-up id. */
   unnamed: (value: string) => `a card line named no thread (thread=${JSON.stringify(value)}): a line is only for a thread whose id you were given, in the note on his message or here. That line is not written; give no line for it.`,
-  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)}${/\buser_words\b/.test(why) ? ' In a merge line user_words is words="...".' : ''} Give it a line with its own state, or merge it into a thread that takes it${underNow() ? ' (another question of a thread\'s matter: under="th-..." on its line)' : ''}.`,
+  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)}${/\buser_words\b/.test(why) ? ' In a merge line user_words is words="...".' : ''} Give it a line with its own state, or merge it into a thread that takes it${underNow() ? ' (a separate question of it: under="th-..." on its line)' : ''}.`,
   /** A close on his words (state done with words) the store refused (reply-card-decision.ts applyCloseCard). */
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
@@ -126,20 +127,23 @@ export const CARD_STOP_LINES = {
   /**
    * A thread Walnut opened for his message that the reply neither joined nor kept apart saying why
    * (thread-for-now.ts, threads_one_matter). With threads_layers on (`h.under`) it names three
-   * outcomes: the same question again joins (merge), another question of one's matter hangs under it
-   * (under), another matter stays apart; a thread waiting on his decision takes only the branch.
+   * outcomes: an ask that serves an open thread's work joins it (merge), a separate question of it hangs
+   * under it (under), another matter stays apart; a thread waiting on his decision takes only the branch.
    */
   forNow: (h: ForNowHold) => {
     const head = `thread ${h.thread.id} ${JSON.stringify(h.thread.title)} is the thread Walnut opened for his message, and your reply did not place it yet.`;
     const merge = cardTagLine(h.thread.id).replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>');
     const apart = cardTagLine(h.thread.id).replace(/\/>$/, ' title="..." apart="<why>"/>');
     if (!h.under) return `${head} If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${merge}. If it is another subject, its own line says which: ${apart}.`;
-    return `${head} Open: ${h.candidates.map(candidateWords).join('; ')}. The same question again: ${merge}. Another question of one's matter: ${cardTagLine(h.thread.id).replace(/\/>$/, ' under="th-..."/>')}. Another matter: ${apart}.`;
+    // threads_layers: the three ways in the always-loaded rule's own words and examples (thread-asks.ts).
+    return `${head} Open: ${h.candidates.map(candidateWords).join('; ')}. Serves its work (${JOIN_ASKS}): ${merge}. `
+      + `A separate question of it (${UNDER_ASKS}): ${cardTagLine(h.thread.id).replace(/\/>$/, ' under="th-..."/>')}. `
+      + `Another matter (${APART_ASKS}): ${apart}. E.g. pruning practice: ${JOIN_EG} joins it, ${UNDER_EG} goes under it, ${APART_EG} is its own.`;
   },
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
-  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it asks another open thread\'s question again, its line with merge="th-..."; if another question of its matter, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
+  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it serves the work of another open thread, its line with merge="th-..."; if a separate question of it, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
@@ -197,7 +201,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([taskId]).catch(() => []))[0];
   if (!task || task.phase === 'COMPLETE' || !asksThreads(task)) return null;
-  const read = readCardTags(tail);
+  const read = readCardTags(tail, { under: underNow() });
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);
   // The shape is lossy by nature (an older hook keeps only a tag's first line, the 16-line window,

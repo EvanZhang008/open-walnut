@@ -79,7 +79,7 @@ export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'let
 export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter, heAsked: boolean): string | null {
   // Any word of his in it counts, whoever opened the moving thread (review 2026-11-30: a node's own thread holding his replies).
   if (!oneMatterNow() || by === 'human' || heAsked || !from.messages.length || !waitsOnHisDecision(into)) return null;
-  const under = threadsLayersNow() ? `if they ask another question of its matter, hang ${from.id} under it (under="${into.id}" on its line, or branch_of); else ` : '';
+  const under = threadsLayersNow() ? `if it is a separate question of it, hang ${from.id} under it (under="${into.id}" on its line, or branch_of); else ` : '';
   return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: ${under}leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
 }
 

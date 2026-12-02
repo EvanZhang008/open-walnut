@@ -7,8 +7,8 @@
  * often lost with it). With threads hanging under a parent (thread-layers.ts) each door now has
  * three outcomes:
  *
- *   merge   the same question again: one thread (a card line's merge, thread_update merge_into);
- *   under   another question of that thread's matter: a branch, drawn as a row of the parent's card
+ *   merge   an ask that serves that thread's work: one thread (a card line's merge, thread_update merge_into);
+ *   under   a separate question of it (thread-asks.ts): a branch, drawn as a row of the parent's card
  *           (a card line's under="th-...", thread_update or thread_create branch_of);
  *   apart   another matter: its own card (a card line's apart="<why>").
  *

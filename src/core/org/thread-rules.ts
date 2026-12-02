@@ -19,6 +19,7 @@
  */
 import { STATUS_QUESTION, THREAD_LINE_CHANNEL } from '../../lib/internal-lines.js';
 import { CARD_TAG_FORM } from '../../lib/card-tag.js';
+import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
 
 /**
  * With threads_kept_by_walnut on (threads-kept.ts; 2026-11-22, the user, on a VP that wrote a thread
@@ -90,14 +91,17 @@ export const THREADS_TAG_RULE = 'Walnut keeps your Threads from your chat reply 
  * each question is its own thread until answered. The example is the shape of his own day, in other
  * words: a practice question, a side topic it brought to mind, a third topic loosely linked with
  * several questions on it, and an objection to the answer just given. `join`: how the reply joins
- * (its merge line, or the op).
+ * (its merge line, or the op). `under` (threads_layers): how a separate question of the thread hangs
+ * under it; given, the rule names the third way in one clause and one example of his pruning story
+ * (thread-asks.ts), every other word as it was (tests/core/org/thread-layers-prompt.test.ts pins the
+ * joining sentence byte for byte, on and off).
  */
-export const oneMatterRule = (join: string, apart = ''): string =>
-  'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
-  + `works, a why, a number or method for it, an objection to or correction of your answer) joins it in that reply (${join}). `
-  + 'A tangent he is only curious about (another thing, a person, a story), even one your answer brought to mind, is '
+export const oneMatterRule = (join: string, apart = '', under = ''): string =>
+  `In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (${JOIN_ASKS}) joins it in that reply (${join}). `
+  + (under ? `A separate question of it (${UNDER_ASKS}) goes under it (${under}). ` : '')
+  + `A tangent he is only curious about (${APART_ASKS}), even one your answer brought to mind, is `
   + `its own thread${apart}, with his next asks on it; time decides nothing; never join a thread waiting on his decision. E.g. `
-  + 'pruning practice: the saw\'s angle and when sap rises stay in it; "who invented grafting": its own, with asks on '
+  + `pruning practice: ${JOIN_EG} and when sap rises stay in it; ${under ? `${UNDER_EG}: under it; ` : ''}${APART_EG}: its own, with asks on `
   + 'the inventor\'s life; "no, I meant the roots" joins the pruning one';
 /** How his messages are filed, said once at the head of the rules with threads_one_matter on (`where` he reads them). */
 export const oneMatterHead = (where: string): string =>
@@ -106,6 +110,9 @@ export const oneMatterHead = (where: string): string =>
 /** With card lines: a thread his message opened that stays its own says why on its line (thread-for-now.ts: the turn's end holds a reply that does neither). */
 export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line', ' (its line says why, apart="<why>")');
 export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
+/** The same two with threads_layers on: the third way folded in (session-context.ts withLayers swaps them). */
+export const ONE_MATTER_TAG_RULE_UNDER = oneMatterRule('its merge line', ' (its line says why, apart="<why>")', 'under="th-..."');
+export const ONE_MATTER_OP_RULE_UNDER = oneMatterRule('thread_update merge_into', '', 'branch_of');
 
 /**
  * The whole Threads rules of a node that writes card lines with threads_one_matter on (2026-11-30,
@@ -262,17 +269,14 @@ export const THREADS_MOVE_RULE =
 
 /**
  * Threads under a parent (experiment threads_layers, thread-layers.ts; 2026-12-02, the user: threads
- * of one matter that branched out belong to a parent thread). A paragraph of its own, carried only
- * while the switch is on (session-context.ts threadsBranchLine), so no keeper pays for it otherwise.
- * It names the third word beside merge and apart (thread-under.ts) and says which asks the one-matter
- * rule's join stands for now: the same question again only (2026-12-02, a day of real use: 30 cards
- * that were another question of an open card's matter were merged away or kept as second cards).
- * The tag form for a session that writes card lines, the op form otherwise.
+ * of one matter that branched out belong to a parent thread). With threads_one_matter on, the third
+ * way is a clause of that rule (oneMatterRule `under`), never a paragraph beside it; these are the
+ * sentence for the other modes (no join rule there), carried only while the switch is on
+ * (session-context.ts withLayers). The tag form for a session that writes card lines, the op form
+ * otherwise.
  */
-const BRANCH_WHICH = 'Of asks serving an open thread\'s work, only its same question again (a why, an objection, a correction) joins it';
-const BRANCH_UNDER = '; another question of it (how a part works, a number for it) goes under it as a row of its card, even one waiting on his decision: ';
-export const THREADS_BRANCH_RULE = `${BRANCH_WHICH} (merge_into)${BRANCH_UNDER}branch_of "th-..." on thread_create or thread_update.`;
-export const THREADS_BRANCH_TAG_RULE = `${BRANCH_WHICH}${BRANCH_UNDER}under="th-..." on its line (thread_create: branch_of).`;
+export const THREADS_BRANCH_RULE = `A separate question of an open thread (${UNDER_ASKS}) hangs under it: thread_update branch_of "th-...".`;
+export const THREADS_BRANCH_TAG_RULE = `A separate question of an open thread (${UNDER_ASKS}) hangs under it: under="th-..." on its line.`;
 
 /**
  * The source-check rule (core-instructions.ts SOURCE_CHECK_RULE) at the moment of writing, in every tool that writes what the

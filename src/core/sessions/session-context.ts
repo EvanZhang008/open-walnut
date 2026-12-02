@@ -97,7 +97,7 @@
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER } from '../org/thread-rules.js'
 import { threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -555,7 +555,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   // With threads_reply_tag on, its line for a thread is the card line at the end of its reply: the status question asks such a task either way (status-threads.ts asksThreads).
   const only = threadsOnlyFor(task)
   const lines = (settleNow() ? (only ? TASK_ONLY_LINES_KINDS : TASK_LINES_KINDS) : (only ? TASK_ONLY_LINES : TASK_LINES))[modeNow()]
-  if (keepsThreads(task)) return [['org-role', (replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain) + threadsBranchLine(replyTagNow())]]
+  if (keepsThreads(task)) return [['org-role', withLayers(replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain, replyTagNow())]]
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
   return []
@@ -597,13 +597,22 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
   const lines = (settleNow() ? ORG_LINES_KINDS : ORG_LINES)[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
-  return (kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine + threadsBranchLine(tag) + MESSAGE_ABOUT_LINE
+  return withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag) + MESSAGE_ABOUT_LINE
 }
 
-/** Threads under a parent (experiment threads_layers): one paragraph, only while the switch is on; `tag`: the session writes card lines. */
+/**
+ * Threads under a parent (experiment threads_layers), only while the switch is on: with
+ * threads_one_matter the third way is a clause of its rule (thread-rules.ts ONE_MATTER_*_RULE_UNDER
+ * swapped in, never a paragraph beside it: 2026-12-02 review, two rules naming "how a part works"
+ * apart); in the other modes one sentence after the rules. `tag`: the session writes card lines.
+ */
 export const THREADS_BRANCH_LINE = `${THREADS_BRANCH_RULE}\n\n`
 export const THREADS_BRANCH_TAG_LINE = `${THREADS_BRANCH_TAG_RULE}\n\n`
-const threadsBranchLine = (tag: boolean): string => (threadsLayersNow() ? (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE) : '')
+export const withLayers = (text: string, tag: boolean): string => {
+  if (!threadsLayersNow()) return text
+  const folded = text.replace(ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER).replace(ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER)
+  return folded !== text ? folded : text + (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE)
+}
 
 /** Main's or a lead's role lines, a task's Threads rules when it keeps them ('' for any other task). */
 export function orgRoleLine(task: OrgRoleTask): string {

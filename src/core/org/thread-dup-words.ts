@@ -146,7 +146,7 @@ export function sameMatterWords(c: NamedCard, why: string, decision: boolean, un
       + '(its earlier result stays under the new question)'
     : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
   // threads_layers (`under`): another question of that card's matter hangs under it, on this node only (a branch is node-local).
-  const branch = under && !c.taskId ? ` If it is another question of that matter, send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
+  const branch = under && !c.taskId ? ` If it is a separate question of it (another part, a second decision), send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
   return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `
     + `Write it there instead: ${call}.${branch} If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
 }
@@ -161,6 +161,6 @@ export function sameMatterOpenedWords(made: { id: string; title: string }, c: Na
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const head = `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `;
   // threads_layers (`under`): a branch is node-local, so only for a card on this node.
-  if (under && !c.taskId) return `${head}The same question: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. Another question of that matter: thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
+  if (under && !c.taskId) return `${head}Serves its work (how a part works, a why, an objection): thread_update {"id":"${made.id}","merge_into":"${c.id}"}. A separate question of it (another part, a second decision): thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
   return `${head}If it is that matter, merge them: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. If it is another matter, leave both.`;
 }

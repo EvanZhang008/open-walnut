@@ -54,7 +54,7 @@ export function hiddenPieces(text: string): HiddenPiece[] {
     const end = ends.get(i);
     const tag = end === undefined ? lines[i] : lines.slice(i, end + 1).join('\n');
     if (end !== undefined) i = end;
-    if (end === undefined || !readCardTags(tag).cards[0]) { run += tag; continue; }
+    if (end === undefined || !readCardTags(tag, { under: true }).cards[0]) { run += tag; continue; }
     let at = 0;
     for (const m of tag.matchAll(ID_ATTRIBUTE)) {
       const start = m.index + m[1].length;

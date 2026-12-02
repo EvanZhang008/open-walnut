@@ -38,9 +38,10 @@
  *            ways when the line can update). A line carries them, so no call is needed for either.
  *   apart    why this thread his message opened is another subject than the open ones (threads_one_matter,
  *            org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
- *   under    the open thread whose matter this one asks another question of (threads_layers): it hangs
- *            under that thread as a row of its card, with its own state (org/thread-under.ts); the
- *            store's own layer rules write it, and with the switch off it is refused, never applied
+ *   under    the open thread this one is a separate question of (threads_layers): it hangs under that
+ *            thread as a row of its card, with its own state (org/thread-under.ts); the store's own
+ *            layer rules write it. Read only when the caller says the switch is on (CardReadOptions):
+ *            otherwise it is no attribute, refused in the words it was before the switch existed
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
@@ -75,6 +76,10 @@ const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
+/** What a reader that was not told threads_layers is on reads: every attribute but `under`, refused as before the switch existed. */
+const ATTRIBUTES_NO_UNDER: readonly Attribute[] = ATTRIBUTES.filter((a) => a !== 'under');
+/** How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under another (the server says; a page reading lines only to hide them says yes). */
+export interface CardReadOptions { under?: boolean }
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -108,7 +113,7 @@ export interface CardTag {
   words?: string;
   /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
   apart?: string;
-  /** The open thread whose matter this one asks another question of: it hangs under it (threads_layers, org/thread-under.ts). */
+  /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */
   under?: string;
 }
 
@@ -170,7 +175,8 @@ function unreadOf(raw: string, error: string): CardUnread | null {
 }
 
 /** One card line as its tag, or why it is none. Pure. */
-function parseCardLine(raw: string): { card: CardTag } | { error: string; unnamed?: string } {
+function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag } | { error: string; unnamed?: string } {
+  const known = opts.under ? ATTRIBUTES : ATTRIBUTES_NO_UNDER;
   const line = raw.trim();
   if (!line.endsWith('/>')) return { error: `a card line is one self-closing tag, written ${CARD_TAG_FORM}` };
   const body = line.slice(HEAD.length, -2);
@@ -181,7 +187,7 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
     const m = ATTRIBUTE.exec(body);
     if (!m) break;
     const name = (CARD_ALIASES[m[1]] ?? m[1]) as Attribute;
-    if (!ATTRIBUTES.includes(name)) return { error: `"${m[1]}" is no attribute of a card line (${ATTRIBUTES.join(', ')})` };
+    if (!known.includes(name)) return { error: `"${m[1]}" is no attribute of a card line (${known.join(', ')})` };
     if (got.has(name)) return { error: `a card line names ${name} once` };
     got.set(name, name === 'summary' ? keptLines(m[2]) : oneLine(m[2]));
     at = ATTRIBUTE.lastIndex;
@@ -219,7 +225,7 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   if (decision !== undefined && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same" or "new", not "${decision}"` };
   const under = got.get('under');
   if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
-  if (under !== undefined && got.has('apart')) return { error: `${thread}: under (another question of that thread's matter) or apart (another matter), not both` };
+  if (under !== undefined && got.has('apart')) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
   // Choices split on ";" (a full-width one too), the recommended one first. A choice marked the
   // status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes
   // first (2026-11-25, a live session: his button read "Raised bed (recommended)", marked twice).
@@ -302,7 +308,7 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
  * line, wherever it stood: a line that showed until more of the reply came would flash up while it
  * streams. Pure.
  */
-export function readCardTags(text: string | undefined): CardRead {
+export function readCardTags(text: string | undefined, opts: CardReadOptions = {}): CardRead {
   const src = text ?? '';
   if (!src.includes(HEAD)) return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false };
   const lines = src.split('\n');
@@ -333,7 +339,7 @@ export function readCardTags(text: string | undefined): CardRead {
     const s = spans[n];
     if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); continue; }
     const raw = tagOf(s);
-    const r = parseCardLine(raw);
+    const r = parseCardLine(raw, opts);
     if ('card' in r) { read.push(r.card); continue; }
     if (r.unnamed !== undefined) { unnamed.push(r.unnamed); continue; }
     notRead(raw, r.error);
@@ -358,7 +364,7 @@ export function readCardTags(text: string | undefined): CardRead {
   spans.forEach((s, n) => {
     if (inTail.has(n)) return;
     if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); return; }
-    const r = parseCardLine(tagOf(s));
+    const r = parseCardLine(tagOf(s), opts);
     if ('card' in r && !named.has(r.card.thread)) {
       named.add(r.card.thread);
       errors.push(`the card line for ${r.card.thread} is not among the reply's last lines: move it to the end`);
