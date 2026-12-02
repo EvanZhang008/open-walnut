@@ -416,6 +416,15 @@ export function reconcileHostServer(hostKey: string): Promise<void> {
   return manager?.reconcile(hostKey, { soft: true }) ?? Promise.resolve()
 }
 
+/**
+ * The plugin backends the spec `hostKey`'s daemon last took named, and when (manager.ts `backendsTaken`): a reconcile that
+ * resolved does not say a spec reached the host (one not connected, or a setup that failed, resolves too). Null while no
+ * manager runs or before any configure there.
+ */
+export function hostServerBackendsTaken(hostKey: string): { at: number; named: string[] } | null {
+  return manager?.backendsTaken(hostKey) ?? null
+}
+
 export function hostServerConnected(host: HostServerHost): Promise<void> {
   return getHostServerManager()?.connected(host) ?? Promise.resolve()
 }

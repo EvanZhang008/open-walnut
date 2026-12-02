@@ -57,7 +57,7 @@ describe('Runs on with plugins on other machines turned off', () => {
     expect(runsOnView(off({ experimentOn: true, heldBy: 'home-pc', chosen: 'home-mac', placedOn: 'home-mac', runsHereNow: false })).hold?.words)
       .toBe('Its sign-in changed on home-pc, so IMAP Mail runs neither here nor on home-pc now.')
     // The plugin's own status line (the loader's reason) says the same.
-    expect(wroteSecretHoldWords('home-pc', false)).toMatch(/^Its sign-in changed on home-pc while it ran there, and the new one is only on home-pc, so it does not run here, and it does not run on home-pc now either/)
+    expect(wroteSecretHoldWords('home-pc', false)).toMatch(/^Its sign-in changed on home-pc while it ran there, and the new one is only on home-pc, so it runs neither here nor on home-pc now\./)
     expect(wroteSecretHoldWords('home-pc')).toMatch(/so it runs there and not here\./)
   })
 
@@ -96,6 +96,15 @@ describe('Runs on while a machine it waits for has not said it asks first', () =
     }))
     expect(v.help.text).toBe('Starting on home-pc: it has not answered yet. It is not run here until home-pc answers.')
     expect(v.help.text.length).toBeLessThanOrEqual(120)
-    expect(v.details).toContain('An older Walnut on home-pc could start Acme Relay again by itself when it comes back, so Walnut waits for its answer.')
+    expect(v.details).toContain('Walnut on home-pc may be an older one, which starts Acme Relay again by itself when it comes back, so Walnut waits for its answer. If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts.')
+  })
+
+  it('coming back here while it waits for such a machine: never "nothing to do", and the details say how to end the wait', () => {
+    const v = runsOnView(off({
+      plugin: { id: 'acme', name: 'Acme Relay', requires: [], hasBackend: true, hasJobs: false }, experimentOn: true, strict: true, chosen: null,
+      runsHereNow: false, handover: { stage: 'confirming', waitingOn: ['home-pc'], silent: false, unasked: ['home-pc'] },
+    }))
+    expect(v.help.text).toBe('Waiting for home-pc to confirm it stopped. It starts here on cloud-box next.')
+    expect(v.details).toContain('If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts.')
   })
 })

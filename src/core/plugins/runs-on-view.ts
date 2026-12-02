@@ -19,7 +19,7 @@ import { clause } from '../../utils/format.js'
 import { missingRequires } from './plugin-requires.js'
 import type { PlacedNow } from './backend-placement.js'
 import { sendGateMenuWords, sendGateWords, type SendGateWhy } from './send-gate-words.js'
-import { AFTER_CLOSE_WORDS, LEASE_WORDS, handoverWords, type SilenceHeld } from './backend-handover.js'
+import { AFTER_CLOSE_WORDS, LEASE_WORDS, goneWords, handoverWords, type SilenceHeld } from './backend-handover.js'
 import { ownSignInStep, placedLimits, placedMenuWords } from './own-sign-in.js'
 
 export const RUNS_ON_LOCAL = '__local__'
@@ -79,7 +79,7 @@ export interface RunsOnInput {
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
   fellBack?: { host: string; why: string; kind?: 'code' | 'load' | 'silent'; detail?: string }
   /** Where its handover waits while it is blocked: stopping on this machine first, or for machines to confirm their stop (a machine that has gone silent: `silent`). */
-  handover?: { stage: 'stopping-here' | 'confirming'; waitingOn: readonly string[]; silent: boolean }
+  handover?: { stage: 'stopping-here' | 'confirming'; waitingOn: readonly string[]; silent: boolean; unasked?: readonly string[] }
   /** The machine it is placed on has no report standing, but its link is up, so the leader never takes it over (backend-handover-gate.ts silenceHeld). */
   waitHeld?: SilenceHeld
   /** The host its backend is placed on now (backend-places.ts whereBackendRuns), or null: Walnut's own machine. */
@@ -410,7 +410,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     } else
     help = input.handover?.stage === 'stopping-here' ? `Stopping here first. ${startsNext}: nothing to do.`
       : input.handover?.stage === 'confirming'
-        ? `Waiting for ${names} to confirm it stopped. ${startsNext}: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
+        ? input.handover.unasked?.length ? `Waiting for ${names} to confirm it stopped. ${startsNext}.`
+          : `Waiting for ${names} to confirm it stopped. ${startsNext}: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
         : input.reportStands ? `Starting on ${there}.`
           : input.waitHeld === 'updating' ? `Walnut on ${there} is updating: ${name} stays on ${there} and is not run here meanwhile.`
             : input.waitHeld === 'link-up' ? `Starting on ${there}: it has not answered yet. If the link to ${there} closes, it runs here about ${AFTER_CLOSE_WORDS} later.`
@@ -528,7 +529,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   function detailsOf(): string | null {
     const parts: string[] = []
     if (switchedOff && (chosen || !works || held)) parts.push(`Turn on ${OTHER_MACHINES_SWITCH} to run ${name} on another machine.`)
-    if (input.strict && placedElsewhere && input.waitHeld === 'unasked' && !input.liveThere) parts.push(`An older Walnut on ${labelOf(placedElsewhere)} could start ${name} again by itself when it comes back, so Walnut waits for its answer.`)
+    // Only an answer ends the wait (or the machine's removal): what may be there, and the way out for a machine gone for good.
+    const unaskedOn = input.strict ? [...(placedElsewhere && input.waitHeld === 'unasked' && !input.liveThere ? [labelOf(placedElsewhere)] : []), ...(input.handover?.unasked ?? [])] : []
+    for (const there of new Set(unaskedOn)) parts.push(`Walnut on ${there} may be an older one, which starts ${name} again by itself when it comes back, so Walnut waits for its answer. ${goneWords(there)}`)
     if (fellBack) {
       const kind = kindOf(fellBack)
       if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${clause(fellBack.detail)}.`)

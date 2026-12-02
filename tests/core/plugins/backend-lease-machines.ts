@@ -75,6 +75,8 @@ export interface MachinesOptions {
   inWalnut?: () => boolean
   /** After a rejoin, how long the leader's new spec takes to reach the machine (its link set up again first). */
   specDelayMs?: number
+  /** The wiring before the delivery fix: the leader has no record of what the daemon took, so a respec that resolved counts as delivered. */
+  trustsRespec?: boolean
 }
 
 type Cut =
@@ -142,6 +144,20 @@ export async function machines(o: MachinesOptions = {}) {
   } as unknown as Parameters<typeof createLeaderLease>[0]
   /** The spec the replica holds: what the leader last delivered through the tunnel (its daemon keeps it across a restart). */
   let held: string[] = []
+  /** What the leader's host-server manager saw the daemon take last (host-server/manager.ts backendsTaken), and when. */
+  let taken: { at: number; named: string[] } | null = null
+  /** A respec resolved without reaching the machine: the manager's reconcile on the next connect sends the spec then. */
+  let owed = false
+  /** Whether a spec sent now reaches the machine's daemon (as manager.ts configure does on a connected host). */
+  const deliverable = () => reachesMachine() && !closed() && cut.kind !== 'install' && t.now - rejoinedAt >= (o.specDelayMs ?? 0)
+  /** The spec the leader's runner names for the machine now reaches it. */
+  const deliver = async () => {
+    held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
+    taken = { at: t.now, named: [...held] }
+    owed = false
+    for (const cb of listeners) cb()
+    await replica.look()
+  }
   /** One server process on the machine: its own lease of the daemon's view, its own module. */
   const startServer = () => {
     const lease = createLeaderLease(link, () => t.now)
@@ -217,14 +233,12 @@ export async function machines(o: MachinesOptions = {}) {
     labelOf: () => 'Home PC',
     ...(o.noLinkState ? {} : { linkOf: () => (o.rowsApart ? ownLink() : mergeMachineLinks(ownLink(), [otherLink()])) }),
     ...(o.inWalnut ? { inWalnut: o.inWalnut } : {}),
-    // The spec reaches the machine only through the tunnel: cut, the send fails and is tried again later.
+    // As host-server/manager.ts reconcile does: it resolves whether or not the spec reached the machine (a host not connected
+    // waits for its connect, an install goes first), and what the daemon took is the manager's own record.
+    ...(o.trustsRespec ? {} : { delivered: () => taken }),
     respec: async () => {
-      if (!reachesMachine() || closed()) throw new Error('the tunnel is down')
-      if (cut.kind === 'install') throw new Error('a reconcile runs there (the install): the spec waits for it')
-      if (t.now - rejoinedAt < (o.specDelayMs ?? 0)) throw new Error('the host\'s link is still being set up')
-      held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
-      for (const cb of listeners) cb()
-      await replica.look()
+      if (!deliverable()) { owed = true; return }
+      await deliver()
     },
   })
   let runner = buildRunner()
@@ -234,6 +248,8 @@ export async function machines(o: MachinesOptions = {}) {
   const step = async (ms = 5_000) => {
     t.now += ms
     // A server that is down looks at nothing.
+    // The manager's own reconcile on a connect sends a spec a respec could not (host-server/manager.ts connected).
+    if (owed && deliverable()) await deliver()
     if (cut.kind !== 'down' && t.now - lastMachineLook >= (o.machineEveryMs ?? 0)) { lastMachineLook = t.now; await replica.look() }
     if (t.now - lastLeaderLook >= (o.leaderEveryMs ?? 0)) { lastLeaderLook = t.now; await runner.look() }
     sample()
@@ -268,6 +284,8 @@ export async function machines(o: MachinesOptions = {}) {
     installDone: async () => {
       cut = { kind: 'none' }
       held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
+      taken = { at: t.now, named: [...held] }
+      owed = false
       await replica.stop()
       replica = startServer()
       await replica.look()

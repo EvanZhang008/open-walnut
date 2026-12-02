@@ -54,8 +54,10 @@ machine's daemon, it cannot tell that, and counts the 3 minutes from that machin
 whose Walnut is too old to ask is not given such a plugin: update Walnut there first. A machine this
 Walnut has never heard ask (one that was cut off while this Walnut updated, so it still runs an older
 build) is waited for instead of counted as stopped: the plugin runs nowhere until it answers, because an
-older build starts the plugin again by itself when it comes back. Remove or turn off that machine in
-Settings > Remote Hosts to run the plugin here after the 3 minutes.
+older build starts the plugin again by itself when it comes back. The same holds for a plugin moved off
+such a machine while it is cut off: it counts as stopped there only once that machine took a placement
+without it (a reconcile that did not reach it does not count). Remove or turn off that machine in Settings >
+Remote Hosts (every row of it) to run the plugin here after the 3 minutes.
 
 With **Plugins on other machines** turned off (Settings > Experimental), every plugin runs on this
 machine whatever its Runs on says; the pick is kept for when it is turned on again. A plugin whose sign-in

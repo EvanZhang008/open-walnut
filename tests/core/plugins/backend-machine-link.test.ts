@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { machineLinkOf, machineRows, mergeMachineLinks, type MachineLinkConn } from '../../../src/core/plugins/backend-machine-link.js'
+import { machineInWalnut, machineLinkOf, machineRows, mergeMachineLinks, type MachineLinkConn } from '../../../src/core/plugins/backend-machine-link.js'
 import type { SessionLink } from '../../../src/core/plugins/backend-handover-gate.js'
 
 const conn = (link: SessionLink | null, daemonInstanceId: string | null = null): MachineLinkConn => ({ sessionWriteBound: () => link, daemonInstanceId })
@@ -55,13 +55,28 @@ describe('a machine\'s rows taken together', () => {
   it('a row not pooled at all (never dialled here) with a recorded twin that is up: up through the twin', () => {
     expect(machineLinkOf('home-pc', deps({ 'home-pc-ssh': conn({ open: true }, 'd') }, { 'home-pc': ['home-pc-ssh'] }))).toEqual({ open: true, other: true })
   })
+
+  it('one of Walnut\'s while any row of the machine is: a row removed or turned off with its twin still on is still dialled', () => {
+    const pool = { 'home-pc-ssh': conn({ open: false, downSince: 1 }, 'd'), 'home-pc': conn({ open: false, downSince: 2 }, 'd'), olddev: conn({ open: true }, 'e') }
+    const rows = deps(pool)
+    expect(machineInWalnut('home-pc-ssh', rows, (k) => k === 'home-pc')).toBe(true)
+    expect(machineInWalnut('home-pc-ssh', rows, (k) => k === 'olddev')).toBe(false)
+    // Removed: its key is gone from the config, the recorded twin still names the other row.
+    expect(machineInWalnut('gone', deps({}, { gone: ['home-pc'] }), (k) => k === 'home-pc')).toBe(true)
+  })
 })
 
 describe('the runner reads every row of the machine', () => {
   const root = path.resolve(__dirname, '../../../src')
   it('the leader\'s runner builds the gate\'s link with machineLinkOf, and no other file hands the gate a link of one row', () => {
     const runner = fs.readFileSync(path.join(root, 'core/plugins/backend-runner.ts'), 'utf8')
-    expect(runner).toMatch(/linkOf: \(hostKey\) => machineLinkOf\(hostKey, \{ peek: peekDaemonConnection, twins: daemonTwinsOfNow,/)
+    expect(runner).toMatch(/\blinkOf:\s*\(hostKey\)\s*=>\s*machineLinkOf\(hostKey,/)
+    expect(runner).toMatch(/peek:\s*peekDaemonConnection,\s*twins:\s*daemonTwinsOfNow\b/)
+    // A machine is one of Walnut's while any row of it is; a drop is delivered by what the daemon took, never by a respec that resolved.
+    expect(runner).toMatch(/\binWalnut:\s*\(hostKey\)\s*=>\s*machineInWalnut\(hostKey,/)
+    expect(runner).toMatch(/\bdelivered:\s*\(hostKey\)\s*=>\s*hosts\.hostServerBackendsTaken\(hostKey\)/)
+    // The hosts are read again at each fresh look also with the experiment off: a lingering runner's wait ends when its machine goes.
+    expect(runner).not.toMatch(/placed:\s*\(\)\s*=>\s*\(?\s*off\s*\?/)
     // Every `sessionWriteBound()` read in the source is the connection's own getter or the machine link's read of each row.
     const readers: string[] = []
     const walk = (dir: string) => {
@@ -97,6 +112,28 @@ describe('the gate, with only another row of the machine up', () => {
       link = { open: false, downSince: now }
       for (let i = 0; i < 30; i++) { gate.gate(new Map([['p', 'h']])); now += 5_000 }
       expect(gate.fellBack('p')?.kind).toBe('silent')
+    } finally {
+      _forgetBackendRecordForTesting()
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('the placed row\'s own view (its server switch turned off there, which sends nothing while it is down) is never the machine\'s answer', async () => {
+    const os = await import('node:os')
+    const { createHandoverGate } = await import('../../../src/core/plugins/backend-handover-gate.js')
+    const { noteBackendNamed, noteBackendHostAsks, _forgetBackendRecordForTesting } = await import('../../../src/core/plugins/backend-record.js')
+    _forgetBackendRecordForTesting()
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-link-off-'))
+    try {
+      noteBackendNamed('p', 'h', home)
+      noteBackendHostAsks('h', true, home)
+      let now = 1_000_000
+      for (const phase of ['off', 'unsupported', 'not-eligible'] as const) {
+        const gate = createHandoverGate({ strict: () => true, view: () => ({ phase, program: 'replica', server: null }) as never, now: () => now, home, specNamed: () => 'p', away: () => true, look: () => {}, linkOf: () => ({ open: true, other: true }) })
+        for (let i = 0; i < 60; i++) { gate.gate(new Map([['p', 'h']])); now += 5_000 }
+        expect(gate.fellBack('p'), phase).toBeNull()
+        expect(gate.silenceHeld('h'), phase).toBe('link-up')
+      }
     } finally {
       _forgetBackendRecordForTesting()
       fs.rmSync(home, { recursive: true, force: true })

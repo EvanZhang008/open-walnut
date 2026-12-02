@@ -38,7 +38,7 @@ describe('an older machine cut off while the leader restarts', () => {
     expect(m.runner.fellBack('p')).toBeNull()
     // Said as what it waits for, never as a time it will not keep.
     expect(m.runner.silenceHeld('h')).toBe('unasked')
-    expect(m.runner.elsewhere('p')).toMatch(/It is not run here until Home PC answers: an older Walnut there could start it again by itself/)
+    expect(m.runner.elsewhere('p')).toMatch(/It is not run here until Home PC answers: Walnut there may be an older one, which starts it again by itself when it comes back\. If Home PC is gone for good, remove it or turn it off in Settings > Remote Hosts\./)
     expect(m.runner.elsewhere('p')).not.toMatch(/3 minutes/)
     m.rejoin()
     await run(m, 200)
@@ -132,12 +132,27 @@ describe('an older machine the plugin moves away from, cut off before the spec t
     m.placed.delete('p')
     await run(m, 300)
     expect(m.leaderRuns.has('p')).toBe(false)
-    expect(m.runner.elsewhere('p')).toMatch(/an older Walnut on Home PC could start it again by itself when it comes back, so only its answer ends the wait/)
+    expect(m.runner.elsewhere('p')).toMatch(/Walnut on Home PC may be an older one, which starts it again by itself when it comes back, so only its answer ends the wait, or removing it in Settings > Remote Hosts/)
+    expect(m.runner.handoverStage('p')).toMatchObject({ stage: 'confirming', unasked: ['Home PC'] })
     m.rejoin()
     await run(m, 200)
     // Its spec arrived and it confirmed the stop: only then the leader runs it.
     expect(m.running.has('p')).toBe(false)
     expect(m.leaderRuns.has('p')).toBe(true)
     expect(m.overlaps).toEqual([])
+  })
+
+  it('the check can see the fault: a leader that takes a respec that resolved as delivered runs it, and both run it after the heal', async () => {
+    // A reconcile of a host that is not connected resolves at once (host-server/manager.ts: waiting-for-host); the leader
+    // before the fix counted that as the drop delivered, so the silence counted and it took the plugin over.
+    const m = await machines({ noAsk: true, trustsRespec: true, specDelayMs: 120 * SECOND })
+    await run(m, 20)
+    m.cut()
+    m.placed.delete('p')
+    await run(m, 300)
+    expect(m.leaderRuns.has('p')).toBe(true)
+    m.rejoin()
+    await run(m, 200)
+    expect(m.overlaps.length).toBeGreaterThan(0)
   })
 })

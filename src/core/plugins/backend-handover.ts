@@ -34,7 +34,10 @@ export const AFTER_CLOSE_WORDS = `${Math.ceil((INSTALLED_PLUGIN_LEASE_MS + INSTA
 export type SilenceHeld = 'updating' | 'link-up' | 'unasked'
 
 /** Why a plugin is not run here while `label` is silent and not known to ask first (SilenceHeld `unasked`). */
-export const UNASKED_WORDS = (label: string): string => `It is not run here until ${label} answers: an older Walnut there could start it again by itself when it comes back.`
+export const UNASKED_WORDS = (label: string): string => `It is not run here until ${label} answers: Walnut there may be an older one, which starts it again by itself when it comes back. ${goneWords(label)}`
+
+/** The way out of a wait only an answer ends, for a machine that is gone for good. */
+export const goneWords = (label: string): string => `If ${label} is gone for good, remove it or turn it off in Settings > Remote Hosts.`
 
 /** Where a handover stands, and what the runner does next. */
 export interface HandoverStep {
@@ -91,7 +94,7 @@ function untilSilent(unconfirmed: HandoverInput['unconfirmed']): string {
   const unasked = unconfirmed.filter((u) => u.held === 'unasked').map((u) => u.label)
   if (updating.length === 0 && linked.length === 0 && unasked.length === 0) return `about ${LEASE_WORDS} if it does not answer`
   return [
-    ...(unasked.length ? [`an older Walnut on ${listOf(unasked)} could start it again by itself when it comes back, so only ${unasked.length > 1 ? 'their answers end' : 'its answer ends'} the wait`] : []),
+    ...(unasked.length ? [`Walnut on ${listOf(unasked)} may be an older one, which starts it again by itself when it comes back, so only ${unasked.length > 1 ? 'their answers end' : 'its answer ends'} the wait, or removing ${unasked.length > 1 ? 'them' : 'it'} in Settings > Remote Hosts`] : []),
     ...(updating.length ? [`Walnut on ${listOf(updating)} ${updating.length > 1 ? 'are' : 'is'} updating`] : []),
     ...(linked.length ? [linked.length > 1 ? `if ${listOf(linked)} do not answer, about ${AFTER_CLOSE_WORDS} after their links close` : `if ${linked[0]} does not answer, about ${AFTER_CLOSE_WORDS} after its link closes`] : []),
   ].join('; ')

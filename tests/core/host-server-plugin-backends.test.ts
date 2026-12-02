@@ -152,6 +152,30 @@ describe('the replica spec and placed plugin backends', () => {
     expect('pluginBackends' in old.specs[0]!.settings).toBe(false)
   })
 
+  // What a handover counts a drop as delivered by (plugins/backend-handover-gate.ts delivered): only a configure the daemon
+  // answered, never a reconcile that resolved without one (a host not connected waits for its connect).
+  it('what the daemon took: both lists after a configure it answered, unchanged by a reconcile while the host is away', async () => {
+    let clock = 1_000
+    settings = { ...settings, pluginBackends: ['calendar'], pluginBackendsOwn: ['mail'] }
+    const m = createHostServerManager({ ...deps(), now: () => clock })
+    expect(m.backendsTaken('devbox')).toBeNull()
+    const host = replicaHost()
+    await m.connected(host)
+    expect(m.backendsTaken('devbox')).toEqual({ at: 1_000, named: ['calendar', 'mail'] })
+    // Away: the reconcile resolves, nothing reaches the host, and the record still names what the daemon holds.
+    host.connected = false
+    m.disconnected('devbox')
+    settings = { ...settings, pluginBackends: [], pluginBackendsOwn: [] }
+    clock = 2_000
+    await m.reconcile('devbox', { soft: true })
+    expect(m.backendsTaken('devbox')).toEqual({ at: 1_000, named: ['calendar', 'mail'] })
+    // Back: its configure carries the spec with neither.
+    host.connected = true
+    clock = 3_000
+    await m.connected(host)
+    expect(m.backendsTaken('devbox')).toEqual({ at: 3_000, named: [] })
+  })
+
   // Each list is named by what the program is, not by whether the merge happened to return a new object:
   // a replica names both whenever it has them, any other program names none, and neither list is ever dropped by the other.
   it('a list is named whenever the program is the replica and has it, whatever the other list holds; any other program names none', async () => {

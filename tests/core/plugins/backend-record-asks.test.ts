@@ -56,3 +56,28 @@ describe('the record of machines that ask first', () => {
     expect(fs.statSync(backendRecordFile(home)).mtimeMs).toBe(before)
   })
 })
+
+describe('what the gate learns of the ask from a report', () => {
+  const view = (server: Record<string, unknown>) => ({ phase: 'running', program: 'replica', lastReportAt: 1_000, server }) as never
+  async function gateWith(server: Record<string, unknown>) {
+    const { createHandoverGate } = await import('../../../src/core/plugins/backend-handover-gate.js')
+    const gate = createHandoverGate({ strict: () => true, view: () => view(server), now: () => 1_000, home, specNamed: () => 'p', away: () => true, look: () => {} })
+    gate.gate(new Map([['p', 'h']]))
+  }
+
+  it('a report that runs no placed plugin (no applied list, no flag, whatever its build) says nothing: the record stays', async () => {
+    noteBackendNamed('p', 'h', home)
+    noteBackendHostAsks('h', true, home)
+    await gateWith({})
+    expect(backendHostAsked('h', home)).toBe(true)
+  })
+
+  it('a report with an applied list and no flag (a build from before the ask) takes it off; one with the flag puts it back', async () => {
+    noteBackendNamed('p', 'h', home)
+    noteBackendHostAsks('h', true, home)
+    await gateWith({ pluginBackendsApplied: [] })
+    expect(backendHostAsked('h', home)).toBe(false)
+    await gateWith({ pluginBackendsApplied: ['p'], pluginBackendsAsksPlacement: true })
+    expect(backendHostAsked('h', home)).toBe(true)
+  })
+})

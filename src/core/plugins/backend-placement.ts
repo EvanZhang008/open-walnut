@@ -139,7 +139,7 @@ export function moveBackRefusal(pluginName: string, host: string): string {
  */
 export function wroteSecretHoldWords(host: string, there = true): string {
   const now = there ? 'so it runs there and not here'
-    : `so it does not run here, and it does not run on ${host} now either: it runs there only while it is set to run there and plugins on other machines are turned on (Settings > Experimental)`
+    : `so it runs neither here nor on ${host} now`
   return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, ${now}. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
 }
 

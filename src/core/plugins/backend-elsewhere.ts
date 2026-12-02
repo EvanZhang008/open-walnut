@@ -9,6 +9,7 @@
  */
 import { backendWroteSecretOn, recordHold } from './backend-record.js'
 import type { SilenceHeld } from './backend-handover.js'
+import type { HandoverStage } from './backend-handover-gate.js'
 import { credentialConfigKeys } from './credential-places.js'
 import { getByPath } from '../hooks/settings.js'
 
@@ -22,7 +23,7 @@ export interface PluginBackendAnswers {
   /** The machine `pluginId` is picked on but runs here instead, with why (backend-handover-gate.ts), or null. */
   fellBack?(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
   /** Where a blocked handover of `pluginId` stands (backend-handover-gate.ts stageOf), or null. */
-  handoverStage?(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
+  handoverStage?(pluginId: string): HandoverStage | null
   /** The machine `pluginId` is named to whose Walnut is too old to run it (it stays stopped), or null. */
   tooOldOn?(pluginId: string): string | null
   /** The machine `pluginId` is being tried on again after a retry, nothing confirmed since; or null. */
@@ -104,7 +105,7 @@ export function pluginBackendSilenceHeld(hostKey: string): SilenceHeld | null {
 }
 
 /** Where `pluginId`'s handover stands while it waits (stopping here first, or for machines to confirm their stop), or null. */
-export function pluginBackendHandoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null {
+export function pluginBackendHandoverStage(pluginId: string): HandoverStage | null {
   return ask((a) => a.handoverStage?.(pluginId) ?? null)
 }
 

@@ -162,6 +162,12 @@ export function createHostServerManager(deps: ManagerDeps) {
    * runs on the reconnect, before this host's reconcile has configured it again.
    */
   const configured = new Map<string, { command: string; args: string[] }>()
+  /**
+   * Per host, the plugin backends the spec its daemon last took named (both lists), and when (this server's clock): what a
+   * handover counts a drop as delivered by (plugins/backend-handover-gate.ts `delivered`). Only a configure the daemon
+   * answered sets it: a reconcile of a host that is not connected, or a setup that failed, resolves without one.
+   */
+  const backendsTaken = new Map<string, { at: number; named: string[] }>()
   /** Per host running an older build than this Mac's: why (the view's `notice`). */
   const notices = new Map<string, string>()
   /** The spawn template each host's daemon process holds, by hash (kept across a reconnect to the same process). */
@@ -462,6 +468,9 @@ export function createHostServerManager(deps: ManagerDeps) {
     if (reply.ok !== true) throw new Error(`the host's daemon refused the server: ${String(reply.error ?? '')}`)
     asked.set(hostKey, replica ? 'replica' : 'host-server')
     configured.set(hostKey, { command: spec.command, args: [...spec.args] })
+    const given = (spec.settings ?? {}) as { pluginBackends?: unknown; pluginBackendsOwn?: unknown }
+    const listed = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
+    backendsTaken.set(hostKey, { at: deps.now(), named: [...listed(given.pluginBackends), ...listed(given.pluginBackendsOwn)] })
     set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus) })
     const link = links.get(hostKey) ?? {}
     link.spec = spec
@@ -1281,6 +1290,11 @@ export function createHostServerManager(deps: ManagerDeps) {
       return p ? { command: p.command, args: [...p.args] } : null
     },
     view: (hostKey: string): HostServerView => ({ ...view(hostKey) }),
+    /** The plugin backends the spec `hostKey`'s daemon last took named, and when; null before any configure there. */
+    backendsTaken: (hostKey: string): { at: number; named: string[] } | null => {
+      const t = backendsTaken.get(hostKey)
+      return t ? { at: t.at, named: [...t.named] } : null
+    },
     followerFact,
     /** Ask the host server to start its tunnel again now (a new retry count in its settings). */
     async retryExpose(hostKey: string): Promise<void> {

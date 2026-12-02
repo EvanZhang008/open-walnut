@@ -60,3 +60,11 @@ export function machineLinkOf(hostKey: string, d: MachineLinkDeps): SessionLink 
   const own = d.peek(hostKey)?.sessionWriteBound() ?? null
   return mergeMachineLinks(own, machineRows(hostKey, d).map((key) => d.peek(key)?.sessionWriteBound() ?? null))
 }
+
+/**
+ * Whether the machine `hostKey` names is still one of Walnut's: any row of it is (`rowIn`). A row removed or turned off is
+ * never dialled again, but another row of that machine still on is, and the machine hears this leader there.
+ */
+export function machineInWalnut(hostKey: string, d: MachineLinkDeps, rowIn: (hostKey: string) => boolean): boolean {
+  return rowIn(hostKey) || machineRows(hostKey, d).some(rowIn)
+}

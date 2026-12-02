@@ -16,8 +16,8 @@
 import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, backendWroteSecretOn, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
-import { createHandoverGate, reported, type SessionLink } from './backend-handover-gate.js'
-import { machineLinkOf } from './backend-machine-link.js'
+import { createHandoverGate, reported, type HandoverStage, type SessionLink } from './backend-handover-gate.js'
+import { machineInWalnut, machineLinkOf } from './backend-machine-link.js'
 import type { SilenceHeld } from './backend-handover.js'
 
 export interface LeaderBackendRunnerDeps {
@@ -65,6 +65,8 @@ export interface LeaderBackendRunnerDeps {
   linkOf?(hostKey: string): SessionLink | null
   /** Whether a machine is still one of Walnut's (backend-handover-gate.ts inWalnut); absent: every machine is. */
   inWalnut?(hostKey: string): boolean
+  /** The plugin backends the spec a host's daemon last took named, and when (backend-handover-gate.ts delivered); absent: a respec that resolved delivered it. */
+  delivered?(hostKey: string): { at: number; named: readonly string[] } | null
 }
 
 export interface LeaderBackendRunner {
@@ -81,7 +83,7 @@ export interface LeaderBackendRunner {
   /** The machine `pluginId` is picked on that cannot run it, so it runs here, with why; or null. */
   fellBack(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
   /** Where a blocked handover of `pluginId` stands, or null. */
-  handoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
+  handoverStage(pluginId: string): HandoverStage | null
   /** The machine `pluginId` is named to whose Walnut is too old to run it with its own sign-in (it stays stopped), or null. */
   tooOldOn(pluginId: string): string | null
   /** The machine `pluginId` is being tried on again after a retry, nothing confirmed since; or null. */
@@ -126,6 +128,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   const gateState = createHandoverGate({
     strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log, linkOf: deps.linkOf,
     ...(deps.inWalnut ? { inWalnut: deps.inWalnut } : {}),
+    ...(deps.delivered ? { delivered: deps.delivered } : {}),
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
   })
 
@@ -411,9 +414,12 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
   let off = false
   /** Walnut's machines as the config last read them (null before the first read: every machine counts as one of them). */
   let labels: Record<string, { label?: string; enabled?: unknown } | undefined> | null = null
+  const rows = { peek: peekDaemonConnection, twins: daemonTwinsOfNow, hostKeys: () => Object.keys(labels ?? {}) }
   const runner = createLeaderBackendRunner({
-    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => { labels = (c.hosts ?? {}) as NonNullable<typeof labels>; return readPlacedBackends(c, { ...placeability, leaseRefusedOn: undefined }) })
-      .catch((err) => { placed = null; throw err }))),
+    // The hosts are read at every fresh look, also with the experiment off (a runner that lingers for a stop still waits on
+    // them: a machine removed meanwhile ends its wait).
+    placed: () => (placed ??= getConfig().then((c) => { labels = (c.hosts ?? {}) as NonNullable<typeof labels>; return off ? new Map<string, string>() : readPlacedBackends(c, { ...placeability, leaseRefusedOn: undefined }) })
+      .catch((err) => { placed = null; throw err })),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,
     ...(o.held ? { held: o.held } : {}),
@@ -426,8 +432,10 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     leaseRefused: placeability.leaseRefusedOn,
     labelOf: (hostKey) => labels?.[hostKey]?.label?.trim() || hostKey,
     // Every row that reaches that machine's daemon: it hears this leader on any of them (backend-machine-link.ts).
-    linkOf: (hostKey) => machineLinkOf(hostKey, { peek: peekDaemonConnection, twins: daemonTwinsOfNow, hostKeys: () => Object.keys(labels ?? {}) }),
-    inWalnut: (hostKey) => labels === null || (Object.hasOwn(labels, hostKey) && labels[hostKey]?.enabled !== false),
+    linkOf: (hostKey) => machineLinkOf(hostKey, rows),
+    // One of Walnut's while any row of that machine is: a row still on dials it again, and the machine hears this leader there.
+    inWalnut: (hostKey) => machineInWalnut(hostKey, rows, (key) => labels === null || (Object.hasOwn(labels, key) && labels[key]?.enabled !== false)),
+    delivered: (hostKey) => hosts.hostServerBackendsTaken(hostKey),
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
   const graceEnd = bootHeld.size ? setTimeout(() => { void lookThenMaybeStop() }, BACKEND_BOOT_GRACE_MS + 1_000) : null
@@ -463,6 +471,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
   return {
     async giveBack() {
       off = true
+      placed = null
       await runner.look()
       if (!runner.pending()) stop()
     },

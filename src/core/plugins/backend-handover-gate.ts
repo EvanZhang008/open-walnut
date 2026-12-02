@@ -5,7 +5,7 @@
  * (backend-runner.ts) asks `gate` for the placements it may act on now, and `stepOf` for what a
  * plugin waits for.
  */
-import { BACKEND_REPORT_FRESH_MS, backendReportStands, codeHeldOn, codeMissingWords, type BackendHostView, type PluginBackendReport } from './backend-placement.js'
+import { BACKEND_REPORT_FRESH_MS, asksPlacementOn, backendReportStands, codeHeldOn, codeMissingWords, type BackendHostView, type PluginBackendReport } from './backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
 import { backendHostAsked, backendNamedUnconfirmed, noteBackendHostAsks, noteBackendNamed, noteBackendStopConfirmed } from './backend-record.js'
 import { AFTER_CLOSE_WORDS, LEASE_WORDS, UNASKED_WORDS, handoverStep, stopConfirmed, type HandoverStep, type SilenceHeld } from './backend-handover.js'
@@ -40,6 +40,12 @@ export interface HandoverGateDeps {
    * that is not, so it never hears this leader again and its silence counts as its stop. Absent: every machine is.
    */
   inWalnut?(hostKey: string): boolean
+  /**
+   * The plugin backends the spec `hostKey`'s daemon last took named, and when (host-server/manager.ts `backendsTaken`): what a
+   * drop is delivered by. A respec that resolved says nothing of it: a host that is not connected, or a setup that failed,
+   * resolves too. Absent (a gate with no host-server manager behind it): a respec that resolved delivered its spec.
+   */
+  delivered?(hostKey: string): { at: number; named: readonly string[] } | null
 }
 
 /**
@@ -58,7 +64,10 @@ export type SessionLink = { open: true; epoch?: number; other?: true } | { open:
  * and may run what an earlier process of this leader named there.
  */
 function answeredNotRunning(view: BackendHostView | undefined, current: boolean, other = false): boolean {
-  if (!view) return !other
+  // Only another row is up: the placed row's view is this leader's own bookkeeping of a row it does not reach (a server
+  // switch turned off there sends nothing to the machine), never the machine's answer (review of the rows, S4).
+  if (other) return false
+  if (!view) return true
   if (view.phase === 'off' || view.phase === 'unsupported' || view.phase === 'not-eligible') return true
   if (!current) return false
   const state = (view.daemon as { state?: unknown } | null | undefined)?.state
@@ -68,6 +77,9 @@ function answeredNotRunning(view: BackendHostView | undefined, current: boolean,
 }
 
 export type HandoverState = HandoverStep & { target: string | null }
+
+/** Where a blocked handover stands for the row (stageOf): its stage, the machines it waits for, and which of them only an answer (or their removal) ends the wait for. */
+export interface HandoverStage { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean; unasked?: string[] }
 
 /** Why a pick fell back to this machine: its code is not there, it could not load it, or it did not answer for the lease. */
 export type FellBackKind = 'code' | 'load' | 'silent'
@@ -81,6 +93,10 @@ export function createHandoverGate(d: HandoverGateDeps) {
   for (const [id, hosts] of backendNamedUnconfirmed(d.home)) told.set(id, new Set(hosts))
   /** When the spec that dropped `host\0plugin` was delivered (the leader's clock). */
   const droppedAt = new Map<string, number>()
+  /** When a spec naming `host\0plugin` was last asked for: only a spec that machine took after it drops the plugin. */
+  const namedAskAt = new Map<string, number>()
+  /** When the leader last asked again for the spec of a machine told the plugin before (at most one a minute: the ask changes the view, which looks again). */
+  const nudgedAt = new Map<string, number>()
   /** When `host\0plugin` was named to that machine. */
   const namedAt = new Map<string, number>()
   const asking = new Set<string>()
@@ -134,8 +150,10 @@ export function createHandoverGate(d: HandoverGateDeps) {
     const current = onThisLink(view, link)
     if (reported(view, now)) {
       silentSince.delete(host); floor.delete(host); held.delete(host)
-      const asks = (view?.server as { pluginBackendsAsksPlacement?: unknown } | null | undefined)?.pluginBackendsAsksPlacement === true
-      if (asksSeen.get(host) !== asks) { asksSeen.set(host, asks); noteBackendHostAsks(host, asks, d.home) }
+      // Learnt only from a report that runs placed plugins: a replica whose spec names none sends neither the flag nor an
+      // applied list, whatever its build (asksPlacementOn null), and says nothing of it.
+      const asks = asksPlacementOn(view, now)
+      if (asks !== null && asksSeen.get(host) !== asks) { asksSeen.set(host, asks); noteBackendHostAsks(host, asks, d.home) }
       return
     }
     if (!silentSince.has(host)) silentSince.set(host, now)
@@ -159,6 +177,20 @@ export function createHandoverGate(d: HandoverGateDeps) {
    */
   const silenceCounts = (id: string, host: string): boolean =>
     leaseOver(host) && (asksKnown(host) || droppedAt.has(`${host}\0${id}`) || d.inWalnut?.(host) === false)
+  /**
+   * The spec that dropped `id` reached `host`: the last spec its daemon took does not name it, and came after the last spec
+   * that did was asked for. Read from what the host-server manager saw configured, never from a respec that resolved.
+   */
+  function noteDelivered(host: string, id: string): void {
+    const key = `${host}\0${id}`
+    if (!d.delivered) return
+    const taken = d.delivered(host)
+    const at = taken && !taken.named.includes(id) && taken.at >= (namedAskAt.get(key) ?? -Infinity) ? taken.at : undefined
+    if (at === undefined) { droppedAt.delete(key); return }
+    if (droppedAt.get(key) === at) return
+    droppedAt.set(key, at)
+    d.log?.('info', 'plugin backend: a spec that drops the plugin was delivered', { pluginId: id, host })
+  }
   /** What a wait for `host` about `id` depends on, for words: none once its silence counts in the end (`unasked` with its drop delivered). */
   const heldFor = (id: string, host: string): SilenceHeld | undefined => {
     const wait = held.get(host)
@@ -179,6 +211,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
         if (!d.strict?.(id)) continue
         told.set(id, (told.get(id) ?? new Set()).add(host))
         noteBackendNamed(id, host, d.home)
+        namedAskAt.set(`${host}\0${id}`, d.now())
         // Named after its report said it asks first: the record keeps that for this plugin too (asksSeen writes only on a change).
         if (asksSeen.get(host) === true) noteBackendHostAsks(host, true, d.home)
         droppedAt.delete(`${host}\0${id}`)
@@ -191,6 +224,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
     sent(host: string, named: ReadonlySet<string>, before: ReadonlySet<string>): void {
       for (const id of before) {
         if (named.has(id) || !d.strict?.(id)) continue
+        if (d.delivered) { noteDelivered(host, id); continue }
         droppedAt.set(`${host}\0${id}`, d.now())
         d.log?.('info', 'plugin backend: a spec that drops the plugin was delivered', { pluginId: id, host })
       }
@@ -240,15 +274,17 @@ export function createHandoverGate(d: HandoverGateDeps) {
           if (host === target) continue
           const key = `${host}\0${id}`
           watch(host)
+          noteDelivered(host, id)
           if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home, { forget: true }); continue }
           // Out of reach for the lease and the margin: it stopped the plugin by itself (replica/plugin-backends.ts), and a
           // machine that comes back finds its spec no longer names it.
           if (silenceCounts(id, host)) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }
           // Told once (before a restart), and its spec was never dropped by this runner: send it again
           // (it no longer names the plugin), and a report after that confirms.
-          if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id)) {
+          if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id) && !(d.now() - (nudgedAt.get(key) ?? -Infinity) < 60_000)) {
             asking.add(key)
-            void d.respec(host).then(() => { droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
+            nudgedAt.set(key, d.now())
+            void d.respec(host).then(() => { if (d.delivered) noteDelivered(host, id); else droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
           }
           const wait = heldFor(id, host)
           unconfirmed.push({ host, label: d.labelOf?.(host) ?? host, ...(wait ? { held: wait } : {}) })
@@ -290,13 +326,15 @@ export function createHandoverGate(d: HandoverGateDeps) {
     pending: (): boolean => [...handover.values()].some((step) => !step.may),
     fellBack: (id: string): { host: string; why: string; kind: FellBackKind; detail?: string } | null => { const f = fellBack.get(id); return f ? { host: f.host, why: f.why, kind: f.kind, ...(f.detail ? { detail: f.detail } : {}) } : null },
     /** Where a blocked handover stands for the row, with whether a machine it waits for has gone silent; null when nothing blocks it. */
-    stageOf: (id: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null => {
+    stageOf: (id: string): HandoverStage | null => {
       const step = handover.get(id)
       if (!step || step.may || step.stage === 'go') return null
       // Silent: a timeout follows. Not while a machine's link is up (it may hear this leader still): then none ends the wait.
       const waits = [...(told.get(id) ?? [])].filter((host) => host !== step.target)
       const silent = step.stage === 'confirming' && waits.some((host) => silentSince.has(host)) && !waits.some((host) => heldFor(id, host) !== undefined)
-      return { stage: step.stage, waitingOn: step.waitingOn, silent }
+      // The machines only an answer ends the wait for (or their removal from Walnut): the row says how to end it.
+      const unasked = step.stage === 'confirming' ? waits.filter((host) => heldFor(id, host) === 'unasked').map((host) => d.labelOf?.(host) ?? host) : []
+      return { stage: step.stage, waitingOn: step.waitingOn, silent, ...(unasked.length ? { unasked } : {}) }
     },
     /** Whether `id` is named to `host` (its target) whose Walnut is too old to run it: it stays stopped here and starts nowhere. */
     tooOldOn: (id: string, view: (host: string) => BackendHostView | undefined): string | null => {
