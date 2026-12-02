@@ -23,6 +23,7 @@
 import { nearestToOthers } from './find-near-words';
 import { liveRange, rangeViewPosition, revealRange, type OverflowCache } from './page-find-geometry';
 import { isWebKitEngine } from './webkit-engine';
+import { insideLayerRelease, isLayerReleaseStyleWrite } from './layer-release-mark';
 
 export { liveRange } from './page-find-geometry';
 
@@ -176,7 +177,8 @@ function makeVisibilityCheck(): (el: Element) => boolean {
     let v = cache.get(el);
     if (v !== undefined) return v;
     const e = el as Element & { checkVisibility?: (o?: object) => boolean };
-    v = typeof e.checkVisibility === 'function'
+    // A session row out of the layout for one frame (layer-release-mark.ts) is back the next.
+    v = insideLayerRelease(el) ? true : typeof e.checkVisibility === 'function'
       ? e.checkVisibility({ visibilityProperty: true })
       : el.getClientRects().length > 0;
     cache.set(el, v);
@@ -792,6 +794,8 @@ export function prefersBoxPaint(): boolean {
 
 /** A change BoxPaint made itself, which a find's MutationObserver must not recount on. */
 export function isBoxPaintMutation(r: MutationRecord): boolean {
+  // A session row's own height write while its content is out for a frame changes no text.
+  if (isLayerReleaseStyleWrite(r)) return true;
   const inLayer = (n: Node | null) => !!n && (n instanceof Element ? n : n.parentElement)?.closest(`.${BOX_LAYER_CLASS}`) != null;
   if (inLayer(r.target)) return true;
   if (r.type !== 'childList') return false;

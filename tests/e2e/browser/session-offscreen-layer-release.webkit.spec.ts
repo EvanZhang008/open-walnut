@@ -469,7 +469,10 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
     expect(timer.clearedAt, 'the unmount cleared the wait before it ran').toBeDefined();
     expect(timer.firedAt, 'the wait never ran').toBeUndefined();
     expect(w.events.filter((e) => e.t > endedAt), 'no row marked after the column closed').toEqual([]);
-    expect(await stillMarked(page)).toEqual({ inPage: 0, everMarked: 0, leftMarked: 0 });
+    // The pass after the rows were first drawn may have run before the reply (everMarked counts
+    // it); what the close must leave is no row marked, in the page or detached.
+    const left = await stillMarked(page);
+    expect({ inPage: left.inPage, leftMarked: left.leftMarked }).toEqual({ inPage: 0, leftMarked: 0 });
     expect(s.errors).toEqual([]);
   });
 

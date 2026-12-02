@@ -2171,6 +2171,11 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   flex-shrink: 0 !important;
 }
 .session-history > [data-layer-release] > * { display: none !important; }
+/* Each time a history enters the page's drawing again (its first draw, its column moved among the
+   others, a hidden panel shown), WebKit builds and paints its layers anew, rows off the view too: this
+   empty animation starts then, and its start asks for a release pass (release-offscreen-layers.ts). */
+@keyframes session-history-drawn { from { --session-history-drawn: 0; } to { --session-history-drawn: 1; } }
+.session-history { animation: session-history-drawn 1ms; }
 /* Mac WebKit: a hidden line wider than 2048 px keeps the history's content layer tiled from its
    first frame, whatever its height; a layer that crosses 2048 px swaps, and the app keeps the old
    one's surfaces until it quits (utils/webkit-layer-tiling.ts). The history only scrolls up and

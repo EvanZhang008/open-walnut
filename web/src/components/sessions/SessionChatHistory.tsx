@@ -1532,8 +1532,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // never at the bottom, so new rows below leave what the reader reads in place.
   const ownAtBottom = useRef(true);
   const isAtBottom = readerPane ? NEVER_AT_BOTTOM : ownAtBottom;
-  // WebKit keeps old layer surfaces for rows that scroll away while replies stream in: drop them
-  // after each reply settles (release-offscreen-layers.ts).
+  // WebKit keeps old layer surfaces for rows off the view: drop them after each reply settles, after
+  // rows are drawn, and after the column's width changes (release-offscreen-layers.ts).
   useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom);
   // Selection guard: every auto-scroll write shifts content under the cursor,
   // which mid-drag makes the browser extend the selection to the bottom (the
