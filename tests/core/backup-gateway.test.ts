@@ -68,6 +68,24 @@ describe('backup gateway', () => {
     expect(written[0]!.error).toMatch(/^The answer is 16\.0 MB/)
   })
 
+  it('a start of a task it holds is refused with the task named and when it can start; one it does not hold is not found; never "needs the Walnut server"', async () => {
+    // 2026-12-02: a task this box made while it led answered "no such task" to a start from its host.
+    const asked: string[] = []
+    const h = harness({ executeOp: async (name) => { asked.push(name); return { ok: true, result: {} } } })
+    await h.gw.handle('devbox', h.frame({ name: 'task_start', args: { id: 'mtaskbbb' } }))
+    const held = h.answer()!
+    expect(held).toMatchObject({ relayId: 7, errorCode: 'internal', api: { status: 503, code: 'start_waits_for_mac' }, detail: { taskId: 'mtaskbbb-0002', execution: { state: 'not_started' } } })
+    expect(held.error).toContain('Task "Fix the build" (mtaskbbb-0002) exists but did not start')
+    expect(held.error).toContain(`task_start '{"id":"mtaskbbb-0002"}'`)
+    expect(held.error).not.toMatch(/needs the Walnut server/)
+    await h.gw.handle('devbox', h.frame({ name: 'task_start', args: { id: 'mnothere-0009' } }))
+    expect(h.answer()).toMatchObject({ errorCode: 'internal', api: { status: 404, code: 'not_found' }, error: 'Task mnothere-0009 not found' })
+    await h.gw.handle('devbox', h.frame({ name: 'task_start', args: { id: 'mtaskdup' } }))
+    expect(h.answer()).toMatchObject({ errorCode: 'bad_request' })
+    // Nothing ran on the replica for any of them.
+    expect(asked).toEqual([])
+  })
+
   it('routes a send to the newest live session of the task, naming the sender and its host', async () => {
     const h = harness()
     await h.gw.handle('devbox', h.frame({ name: 'task_send', args: { to: 'mtaskbbb', text: 'status?', expect_reply: true, reply_timeout: 600 } }))

@@ -225,3 +225,14 @@ export function startNeedsLeaderWords(err: unknown): string | null {
   const message = err instanceof Error ? err.message.replace(/^Walnut API error \(needs_leader\):\s*/, '').trim() : ''
   return message || 'starting it needs your Mac.'
 }
+
+/**
+ * The words of a start refused by a server that runs no session starts (`not_supported_cloud`: the
+ * cloud companion answering while your Mac is away, task-v1.ts), or null for any other failure. A
+ * definite "no" for a task that exists, never an unconfirmed start (2026-12-02: a create there said
+ * "starting work was not confirmed" and its task read "no such task" on the caller's host).
+ */
+export function startRunsOnMacWords(err: unknown): string | null {
+  if (!err || typeof err !== 'object' || (err as { code?: unknown }).code !== 'not_supported_cloud') return null
+  return 'your Mac is away, and the cloud companion that answers meanwhile runs no sessions. Your Mac takes the task in when it is back.'
+}

@@ -334,6 +334,16 @@ answers, a write the host journals, a client that chose not to wait (`waitMs: 0`
 A leader that drops without the notice (asleep, network gone, an older server) is answered as before,
 at once. E2E: `tests/providers/leader-restart-hold-twins-e2e.test.ts`.
 
+**A task the companion made while it leads is never a phantom on a host** (2026-12-02: a create the
+host's own server refused went to the companion, and then that host answered "no such task" to
+task_get and task_start of it). While the companion leads, a host's copy no longer holds every task:
+a call of the host's own sessions naming a task neither its copy nor its journal holds (a read by id,
+a bulk read, a write, a start) answers `needs_leader {why:'made_while_away'}`, final, so the daemon asks
+the companion (`src/replica/row-source.ts` copyMayLackTasks, `away-reads.ts`, `away-writes.ts`,
+`away-starts.ts`); the companion answers reads and writes from its replica and refuses a start with the
+task named and when it can start (`backup-gateway.ts` startWhileAway). A host's task list says such
+tasks are not listed yet. Integration: `tests/integration/companion-made-task-twins.test.ts`.
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

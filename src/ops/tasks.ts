@@ -14,7 +14,7 @@ import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult 
 import { materializeBinding } from './executor.js'
 import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
-import { startNeedsLeaderWords, startTask, TASK_START_INPUT, taskView } from './task-execution.js'
+import { startNeedsLeaderWords, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase.js'
 import { isInboxProject } from '../core/inbox-project.js'
 import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-status.js'
@@ -786,8 +786,9 @@ defineOp({
         )
       }
       // Refused before anything ran because the start needs the leader (a host's own server while
-      // the Mac is away): a definite "no" for a task that exists, kept for the Mac when it was made here.
-      const needsMac = startNeedsLeaderWords(err)
+      // the Mac is away, or the cloud companion, which runs no sessions): a definite "no" for a task
+      // that exists, kept for the Mac when it was made here.
+      const needsMac = startNeedsLeaderWords(err) ?? startRunsOnMacWords(err)
       if (needsMac !== null) {
         const kept = (created as { queued?: unknown }).queued === true
         const said = `Task ${id} was created${kept ? ' and is kept on this host for your Mac' : ''}, but it did not start: ${needsMac}`

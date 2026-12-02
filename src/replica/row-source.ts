@@ -14,8 +14,45 @@
  * `missing` is the source's answer for a write on a task it does not hold: the copy holds every
  * task of the Walnut, so such a task does not exist (`not_found`); the slice holds only this
  * host's, so such a task needs the leader (`no_copy`).
+ *
+ * Except while the cloud companion leads (copyMayLackTasks): it makes tasks and edits of its own
+ * (core/leader/backup-gateway.ts, kept in its journal until the Mac's drain), which no copy round
+ * brings here before the Mac is back. A task the copy does not hold may then be the companion's,
+ * so it is `needs_leader {why:'made_while_away'}`, final: the daemon asks the companion, which
+ * holds it (follower-gateway-core.ts askElsewhere), never "not found" for a task that exists
+ * (2026-12-02: a task the companion made answered "no such task" to task_get and task_start here).
  */
-import { refusalAnswer, type PortAnswer, type TaskRow } from './write-port.js'
+import { leaderPresence } from '../core/server-role.js'
+import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow } from './write-port.js'
+
+/** Its words, when nobody else answers the call (an older companion, no link to it). */
+export const MADE_WHILE_AWAY_MESSAGE = 'This host does not hold that task. While your Mac is away the cloud companion leads, and a task it made or changed meanwhile reaches this host only once your Mac has taken it in. Nothing was done here. If you made the task a moment ago, it exists: do not create it again.'
+
+/**
+ * Whether this host's copy may lack a task that exists: the cloud companion leads (presence.ts
+ * `companion-leads`, as front.ts tells server-role.ts), so the tasks it makes are on it alone.
+ */
+export function copyMayLackTasks(): boolean {
+  const p = leaderPresence()
+  return !p.answers && p.why === 'companion-leads'
+}
+
+/** Whether the copy holds a task with this id, or one whose id starts with it (as task_get resolves it). */
+export async function copyHoldsTask(id: string): Promise<boolean> {
+  try {
+    const { getTask } = await import('../core/task-manager.js')
+    await getTask(id)
+    return true
+  } catch (err) {
+    // An ambiguous prefix names tasks this copy holds.
+    return /matches \d+ tasks/.test(err instanceof Error ? err.message : '')
+  }
+}
+
+/** A copy's answer for a task it does not hold: not found, or the companion's while it leads. */
+export function copyMissing(id: string): PortAnswer {
+  return copyMayLackTasks() ? needsLeaderAnswer('made_while_away', MADE_WHILE_AWAY_MESSAGE) : refusalAnswer('not_found', `Task ${id} not found`)
+}
 
 /** A Board document as a source keeps it (the store's shape: the page and its parts, no overlay). */
 export interface BoardDoc {
@@ -70,6 +107,6 @@ export function copyRowSource(): RowSource {
     kind: 'copy',
     task: copyTask,
     board: copyBoard,
-    missing: (id) => refusalAnswer('not_found', `Task ${id} not found`),
+    missing: copyMissing,
   }
 }

@@ -44,6 +44,8 @@ export interface AwayWritesDeps {
   actorOf(req: Request): WriteActor | null
   /** A task as this replica shows it (copy plus overlay), or null. */
   task(id: string): Promise<TaskRow | null>
+  /** The answer for a write on a task `task` has not (row-source.ts missing); absent: not found. */
+  missing?(id: string): PortAnswer
   /** The Focus bar this replica shows (the copy's tiers with the overlay folded in, away-reads.ts overlayTiers). */
   tiers(): Promise<TierBody>
   /** Whether a session runs on this host (its writes go to the daemon); false: a Mac session. */
@@ -106,6 +108,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     for (const k of keys) if (typeof b[k] === 'string') return b[k] as string
     return undefined
   }
+  const missing = (id: string): PortAnswer => (deps.missing ? deps.missing(id) : refusalAnswer('not_found', `Task ${id} not found`))
   const textField = (field: 'note' | 'description' | 'summary'): Handler => (req, w, actor, p) => {
     const b = body(req)
     const value = text(b, 'content', field, 'text')
@@ -114,7 +117,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
   }
   const toggle: Handler = async (_req, w, actor, p) => {
     const row = await deps.task(p.id!)
-    if (!row) return refusalAnswer('not_found', `Task ${p.id} not found`)
+    if (!row) return missing(p.id!)
     return row.phase === 'COMPLETE' ? port.taskUpdate(w, actor, p.id!, { phase: 'TODO' }) : port.taskComplete(w, actor, p.id!)
   }
   /** A Focus bar write's answer: the bar as it shows now (the write is in the overlay already). */
@@ -126,7 +129,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
   // The Mac's checks first (focus.ts, task-v1.ts): a write the drain would skip is refused here, never shown kept.
   const pin = (pinned: boolean): Handler => async (_req, w, actor, p) => {
     const row = await deps.task(p.id!)
-    if (!row) return refusalAnswer('not_found', `Task ${p.id} not found`)
+    if (!row) return missing(p.id!)
     const bar = await deps.tiers()
     // Pinning a pinned task, or unpinning one that is not: the bar as it is, nothing journaled.
     if (bar.pinned_tasks.includes(p.id!) === pinned) return { answered: false, status: 200, body: { pinned_tasks: bar.pinned_tasks } }
@@ -148,7 +151,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     if (typeof t !== 'string' || (!BUILTIN_TIERS.includes(migrateFocusTier(t)) && !customIds.includes(t))) {
       return refusalAnswer('bad_request', `tier must be one of: ${[...BUILTIN_TIERS, ...customIds].join(', ')}`)
     }
-    if (!(await deps.task(p.id!))) return refusalAnswer('not_found', `Task ${p.id} not found`)
+    if (!(await deps.task(p.id!))) return missing(p.id!)
     if (!bar.pinned_tasks.includes(p.id!)) return refusalAnswer('bad_request', `Task is not pinned: ${p.id}`)
     // A retired built-in name ('backlog') is journaled as its successor, the tier the Mac lands it in.
     return withTiers(await port.taskMove(w, actor, p.id!, null, customIds.includes(t) ? t : migrateFocusTier(t)))

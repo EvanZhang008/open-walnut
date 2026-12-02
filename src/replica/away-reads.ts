@@ -24,6 +24,11 @@
  *       /sessions/task/:taskId                      here is read first; the route answers
  *   GET /tasks/:id/<any other>, /v1/...             a task made here that the route cannot
  *                                                   find: 503 needs_leader, never "not found"
+ *   any read of one task, or a bulk read naming it,  while the cloud companion leads, a task
+ *   that neither the copy nor the overlay holds      the copy may lack it: the companion made it
+ *                                                   (row-source.ts copyMayLackTasks), so 503
+ *                                                   needs_leader `made_while_away`, which the
+ *                                                   daemon asks the companion; never "not found"
  *   GET /v1/sessions                                this host's sessions with their live state
  *                                                   (follower.sessions), a task made here named
  *   GET /v1/search                                  the tasks made here that match, first
@@ -50,6 +55,7 @@ import { createBoardOffline, type OfflineSliceBoard } from '../providers/offline
 import type { Overlay } from './overlay.js'
 import { createdRow } from './write-port.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../core/replication/needs-leader.js'
+import { MADE_WHILE_AWAY_MESSAGE } from './row-source.js'
 import { awayStatus, withHostSessions, withTasksMadeHere } from './away-read-folds.js'
 import type { HostSessionsNow } from './ask-launch.js'
 import { withShownStatus } from './away-status.js'
@@ -79,10 +85,24 @@ export interface AwayReadsDeps {
   shownStatus?(): Promise<ReadonlyMap<string, UserStatus>>
   /** A service that keeps no copy (kinds/gate.ts keepsNoCopy): its status says so, and a task list says whose tasks it holds. */
   noCopy?: boolean
+  /**
+   * Whether a task neither the copy nor the overlay holds may exist all the same (row-source.ts
+   * copyMayLackTasks: the cloud companion leads and makes tasks of its own); absent: never.
+   */
+  mayLackTasks?(): boolean
+  /**
+   * Whether the copy holds the task (an id or the start of one): a 404 of a read UNDER one task
+   * (its memory file, its sessions) is the companion's only when the task itself is not here.
+   * Absent: such a read keeps its own answer.
+   */
+  holdsTask?(id: string): Promise<boolean>
 }
 
 /** What a task list answered without a copy says of its rows (task_list shows it as `visibility_note`). */
 export const NO_COPY_LIST_NOTE = 'Your Mac is away and this host keeps no copy of your data: only the tasks of the sessions on this host (with their parents and children) are listed.'
+
+/** What a task list says of its rows while the cloud companion leads (a copy lacks what it made). */
+export const COMPANION_LIST_NOTE = 'Your Mac is away and the cloud companion leads meanwhile: a task it made or changed since is not listed here until your Mac takes it in. task_get reads one by its id.'
 
 type Row = Record<string, unknown> & { id: string }
 
@@ -400,6 +420,13 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
         make().then((b) => { if (!res.headersSent) json(b) }, () => { if (!res.headersSent) json(fallback) })
         return res
       }
+      /** A task this host does not hold while the companion leads: the companion's to answer (the daemon asks it). */
+      const companionBody = (): unknown => {
+        res.status(503)
+        for (const [k, v] of Object.entries(NEEDS_LEADER_HEADERS)) res.setHeader(k, v)
+        return needsLeaderBody('made_while_away', MADE_WHILE_AWAY_MESSAGE)
+      }
+      const companionHolds = (): Response => json(companionBody())
       /** Rows only the overlay holds, with the Mac's session enrichment, then the answer (its rows as folded when that fails). */
       const sendEnriched = (rows: Row[], answer: (enriched: Row[]) => unknown, fallback: unknown): Response => {
         if (!enrichHere || !rows.length) return json(fallback)
@@ -409,7 +436,12 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
         try {
           if (!b || typeof b !== 'object' || Array.isArray(b)) return json(b)
           const out = { ...(b as Record<string, unknown>) }
-          if (bulk) return json(res.statusCode < 300 && bulkProject ? overlayBulk(out, deps.overlay, bulkProject) : out)
+          if (bulk) {
+            const folded = res.statusCode < 300 && bulkProject ? overlayBulk(out, deps.overlay, bulkProject) : out
+            // An id still not found after the fold may be the companion's: it answers the whole read.
+            const unknown = Array.isArray(folded.tasks) && (folded.tasks as Array<Record<string, unknown>>).some((t) => t?.error === 'not found')
+            return unknown && deps.mayLackTasks?.() === true ? companionHolds() : json(folded)
+          }
           if (boardHit) {
             // `?team=1` answers the team owner's Board (board-v1.ts board_task_id), and the
             // console writes to that id, so the overlay is keyed by it, not by the URL's task.
@@ -419,6 +451,16 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
           if (focus) return json(res.statusCode < 300 ? overlayTiers(out, deps.overlay) : out)
           // A task made here is not in the copy its route reads: answered from the overlay, or the Mac's.
           const made = idOf && res.statusCode === 404 ? deps.overlay.taskForReaders(decode(idOf[1]!), null) as Row | null : null
+          // Neither the copy nor the overlay holds it, and the companion may: never "not found".
+          if (idOf && res.statusCode === 404 && !made && deps.mayLackTasks?.() === true) {
+            // The task's own read: not found means the task is not here.
+            if (one) return companionHolds()
+            // A read under it: only when the task itself is not here (a missing file of a held task stays 404).
+            if (deps.holdsTask) {
+              const id = decode(idOf[1]!)
+              return later(async () => ((await deps.holdsTask!(id)) ? out : companionBody()), out)
+            }
+          }
           if (sessionsHit) {
             if (!made || !deps.taskSessions) return json(out)
             res.status(200)
@@ -441,7 +483,8 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
             return json(out)
           }
           if (Array.isArray(out.tasks)) {
-            if (deps.noCopy && LIST_PATHS.has(path)) out.visibility_note = typeof out.visibility_note === 'string' && out.visibility_note ? `${out.visibility_note} ${NO_COPY_LIST_NOTE}` : NO_COPY_LIST_NOTE
+            const note = !LIST_PATHS.has(path) ? null : deps.noCopy ? NO_COPY_LIST_NOTE : deps.mayLackTasks?.() === true ? COMPANION_LIST_NOTE : null
+            if (note) out.visibility_note = typeof out.visibility_note === 'string' && out.visibility_note ? `${out.visibility_note} ${note}` : note
             const fromCopy = new Set((out.tasks as Row[]).map((r) => r?.id))
             const tasks = overlayList(req, out.tasks as Row[], deps.overlay).map((r) => (r && typeof r.id === 'string' ? withShownStatus(r, shown) : r))
             out.tasks = tasks

@@ -525,6 +525,18 @@ describe('a failed launch keeps the task and the id', () => {
     expect(plain).not.toHaveProperty('queued')
   })
 
+  it('a start the cloud companion refused (it runs no sessions while the Mac is away) is a definite "did not start", never unconfirmed', async () => {
+    // task-v1.ts POST /tasks/:id/start on a replica: 501 not_supported_cloud (2026-12-02: the create said
+    // "starting work was not confirmed" and the agent went looking for a task it could not read).
+    const noRunner = () => Object.assign(new Error('Walnut API error (not_supported_cloud): Starting a session for a task runs on the primary box only'), { code: 'not_supported_cloud' })
+    const created = await createRunner({ start: async () => { throw noRunner() } }).speak({ title: TASK.title, message: 'Review it.' })
+    expect(rec(created.execution).state).toBe('not_started')
+    expect(String(created.start_error)).toMatch(new RegExp(`^Task ${TASK.id} was created, but it did not start: your Mac is away, and the cloud companion`))
+    expect(String(created.start_error)).not.toContain('primary box')
+    expect(created.next).toContain(`Do not create another task: it exists as ${TASK.id}.`)
+    expect(created.next).toContain(`task_start '{"id":"${TASK.id}"}'`)
+  })
+
   // Handler contract only: the handler RETURNS the payload (task + start_error)
   // instead of throwing, so the created task is never hidden from the caller.
   // Turning that payload into a failed call ({ ok: false, message, result }) for

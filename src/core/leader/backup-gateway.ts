@@ -13,6 +13,12 @@
  *     replica through the op registry, on the same routes the phone's calls
  *     reach (writes reach the primary through the replica's own task queue;
  *     the calls prove themselves with this server's self-call credential).
+ *     A task this box made while it leads is on it alone until the primary's
+ *     drain: the host's copy lacks it, so the host sends its calls on that task here
+ *     (replica/row-source.ts copyMayLackTasks) and this box's replica answers them;
+ *   - a start (task_start): this box runs no sessions, so a start of a task it
+ *     holds is refused here with when it can run, and one of a task it does not
+ *     hold is "not found" (2026-12-02: a task made here read "no such task" on its host).
  * Everything else needs the primary and says so.
  */
 
@@ -59,6 +65,18 @@ export const LEADER_OPS = [
 ] as const
 
 const DELIVER_TIMEOUT_MS = 15_000
+/** The API code of a start refused while this box leads: it runs no sessions. */
+export const START_WAITS_CODE = 'start_waits_for_mac'
+
+/**
+ * The words of a start this box cannot run (task_start from a host while it leads):
+ * the task exists, nothing started, and when it can.
+ */
+export function startWaitsWords(task: { id: string; title?: string }): string {
+  const named = task.title ? `"${task.title}" (${task.id})` : task.id
+  return `Task ${named} exists but did not start: your Mac is away and the cloud companion, which leads meanwhile, runs no sessions. `
+    + `Your Mac takes the task in when it is back; start it then with task_start '{"id":"${task.id}"}'. Do not create another task, and do not do its work yourself.`
+}
 const LIVE_STATUSES = new Set(['running', 'idle', 'processing', 'waiting', 'starting'])
 
 /** How the Walnut names a host in envelopes ('local' = the primary box) → its bridge alias. */
@@ -182,6 +200,25 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
   }
 
+  /**
+   * task_start while this box leads: it starts no session, so the answer says so for a task it holds,
+   * with when it can start, and is "not found" for one it does not (the host's copy lacked it too).
+   * Coded as any op's refusal is through a leader's gateway (capability-router.ts: `internal` with
+   * how the API answered), so an older daemon shows the words as they are.
+   */
+  async function startWhileAway(args: Record<string, unknown>): Promise<Outcome> {
+    const ref = typeof args.id === 'string' ? args.id.trim() : ''
+    if (!ref) return { ok: false, code: 'bad_request', message: 'task_start needs "id"' }
+    const task = await deps.findTask(ref)
+    if (task && 'ambiguous' in task) return { ok: false, code: 'bad_request', message: `"${ref}" matches ${task.ambiguous} tasks; pass the whole id` }
+    if (!task) return { ok: false, code: 'internal', message: `Task ${ref} not found`, api: { status: 404, code: 'not_found' } }
+    return {
+      ok: false, code: 'internal', api: { status: 503, code: START_WAITS_CODE },
+      message: startWaitsWords(task),
+      detail: { taskId: task.id, execution: { state: 'not_started' } },
+    }
+  }
+
   async function answer(host: string, raw: GatewayRequestFrame): Promise<Outcome> {
     // An ACP session's worker runtime id names its session record from here on.
     const frame = typeof raw.callerSid === 'string' && raw.callerSid.startsWith('acp-')
@@ -208,6 +245,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const args = asRecord(payload.args)
     if (typeof payload.argsFile === 'string') return needsPrimary('A call whose arguments ride in a file')
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
+    if (name === 'task_start') return startWhileAway(args)
     if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     // The caller's call id (src/lib/op-call-id.ts): a resend runs it once here too.

@@ -26,7 +26,7 @@ import type { FollowerLink } from '../core/link/follower-link.js'
 import type { DeviceCopy } from '../host-server/device-copy.js'
 import { ANSWERED_VIA_HEADER } from './dispatch.js'
 import { createOverlay, watchMaxAgeMs, type Overlay, type OverlayKind } from './overlay.js'
-import { createWritePort, type BoardBase, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
+import { createWritePort, type BoardBase, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import { awayWrites } from './away-writes.js'
 import { awayNotes } from './away-notes.js'
 import { awayReads, overlayBoard, overlayTiers, SYNC_FIELD } from './away-reads.js'
@@ -37,7 +37,7 @@ import type { SessionRecord } from '../core/types.js'
 import type { AwayStart } from '../core/offline-merge/task-row-fold.js'
 import type { CallerTaskRow } from '../core/sessions/caller-placement.js'
 import type { AskLaunch } from './ask-launch.js'
-import { copyRowSource, type RowSource } from './row-source.js'
+import { copyHoldsTask, copyMayLackTasks, copyRowSource, type RowSource } from './row-source.js'
 
 /** The daemon capability note writes away ride on (WP11). */
 const NOTE_JOURNAL_CAP = 'note-journal-v1'
@@ -62,6 +62,8 @@ export interface AwayWiring {
   actorOf(req: Request): WriteActor | null
   /** A task as this replica shows it (copy plus overlay). */
   task(id: string): Promise<TaskRow | null>
+  /** The answer for a call on a task `task` has not (row-source.ts missing): its source's word. */
+  missing(id: string): PortAnswer
   /** Whether a session runs on this host. */
   sessionHere(sid: string): Promise<boolean>
   /** The one reader of this host's live sessions (ask-launch.ts look): task and session reads, the session list. */
@@ -200,7 +202,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
     localCalls: () => opts.localCalls?.() === true,
   })
   const writes = awayWrites({
-    port, actorOf, task: shownTask, sessionHere,
+    port, actorOf, task: shownTask, sessionHere, missing: (id) => source.missing(id),
     tiers: async () => {
       const { getTierSplit } = await import('../core/task-manager.js')
       await overlay.refresh(500)
@@ -230,6 +232,8 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
     // The tasks whose sessions this host runs and judges read the status derived now, not the copy's.
     ...(opts.hostKey ? { shownStatus: hostAwayStatus(opts.hostKey).current } : {}),
     ...(source.kind === 'slice' ? { noCopy: true } : {}),
+    // A copy holds every task but the ones the cloud companion makes while it leads (row-source.ts).
+    ...(source.kind === 'copy' ? { mayLackTasks: copyMayLackTasks, holdsTask: copyHoldsTask } : {}),
   })
   opts.setRpcAnswer(wsWrites({
     port, sessionHere, linked,
@@ -254,6 +258,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
   log.web.info('replica: away writes wired', { hostKey: opts.hostKey, home: WALNUT_HOME })
   return {
     overlay, port, reads, writes, notes, actorOf, task: shownTask, sessionHere,
+    missing: (id) => source.missing(id),
     setSessionLooks(l) { looks = l },
     stop() {
       clearInterval(watch)

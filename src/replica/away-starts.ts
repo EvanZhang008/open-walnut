@@ -56,6 +56,12 @@ export interface AwayStartsDeps {
   actorOf(req: Request): WriteActor | null
   /** A task as this replica shows it (copy plus overlay), or null. */
   task(id: string): Promise<TaskRow | null>
+  /**
+   * The answer for a start of a task `task` has not: its row source's (row-source.ts missing: a
+   * copy's not found, or `needs_leader` while the cloud companion leads, which may hold it; a
+   * slice's no_copy). Absent: not found.
+   */
+  missing?(id: string): PortAnswer
   /** The Mac's name for this host. */
   hostKey: string | null
   capabilities(): readonly string[] | null
@@ -159,7 +165,7 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
   async function startFree(req: Request, w: ReplicaWrite, actor: WriteActor, taskId: string, capped: SessionMode | undefined, job: VouchedJob | null): Promise<PortAnswer> {
     const b = bodyOf(req)
     const task = await deps.task(taskId)
-    if (!task) return refusalAnswer('not_found', `Task ${taskId} not found`)
+    if (!task) return deps.missing ? deps.missing(taskId) : refusalAnswer('not_found', `Task ${taskId} not found`)
     const message = str(b.message)
     const sessions = await deps.sessionsOfTask(taskId)
     const own = sessions.filter(here)
@@ -306,7 +312,7 @@ export async function frameAsCaller(text: string, actor: WriteActor, task: (id: 
 
 /** The real dependencies on a host replica (server.ts mounts the handler before away.writes). */
 export function wireAwayStarts(o: {
-  away: { port: WritePort; actorOf(req: Request): WriteActor | null; task(id: string): Promise<TaskRow | null>; overlay: { createPending(id: string): boolean } }
+  away: { port: WritePort; actorOf(req: Request): WriteActor | null; task(id: string): Promise<TaskRow | null>; missing?(id: string): PortAnswer; overlay: { createPending(id: string): boolean } }
   hostKey: string | null
   started: AwayStartsDeps['started']
   continued?: AwayStartsDeps['continued']
@@ -317,6 +323,7 @@ export function wireAwayStarts(o: {
     port: o.away.port,
     actorOf: (req) => o.away.actorOf(req),
     task: (id) => o.away.task(id),
+    ...(o.away.missing ? { missing: (id: string) => o.away.missing!(id) } : {}),
     hostKey: o.hostKey,
     capabilities: o.capabilities,
     request: o.request,
