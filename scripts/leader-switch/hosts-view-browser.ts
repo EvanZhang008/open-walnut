@@ -12,7 +12,8 @@
  * Each engine LEADER_HOSTS_BROWSER_ENGINES names (chromium, webkit; default chromium) walks it: the Mac app is a
  * WKWebView. Screenshots and the recordings go to `<out>/<label>/<engine>/`; the MP4 paths are returned.
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, webkit, type Browser, type BrowserContext, type BrowserType, type Page } from '@playwright/test'
@@ -140,7 +141,11 @@ export class Walk {
     if (!webm || !fs.existsSync(webm)) return null
     const mp4 = path.join(this.dir, `${name}.mp4`)
     try {
-      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4])
+      // Never synchronous: this process carries every link between the machines (remote-world.ts, its proxies), and a
+      // blocked loop forwards nothing. 2026-12-02: a 20 to 27 s ffmpeg under load left A's links to B's and H's
+      // daemons silent past their keepalive (8 beats of the rehearsal's 1 s), and B's daemon closed the copy link held
+      // for A's switch stop, so its final batch could not finish and the switch rolled back.
+      await promisify(execFile)('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4])
       return mp4
     } catch {
       return webm
