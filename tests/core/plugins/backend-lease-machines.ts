@@ -13,7 +13,10 @@
  *                        daemon until its link closes, but no answer comes back;
  *   - `cutOneWay('requests', ...)`  only the way there (leader to machine): the daemon hears nothing, its own
  *                        frames still reach the leader, so the leader's link stays up until the daemon drops it;
- *   - `serverDown()`     nothing is cut: the server there ended, and its daemon answers each poll that it is not running.
+ *   - `serverDown()`     nothing is cut: the server there ended, and its daemon answers each poll that it is not running;
+ *   - `install()`        nothing is cut: the leader installs a new build there (host-server/manager.ts, phase `installing`): its
+ *                        polls wait for that reconcile and so does any spec, while the old server runs on and hears the leader;
+ *                        `installDone()` starts the new build's server with the spec the install's configure step carries.
  * And `restart('server' | 'machine')`: the machine's server starts again mid-cut from the spec its daemon kept, the daemon
  * too for a machine (it has not heard the leader since it started).
  */
@@ -63,6 +66,7 @@ type Cut =
   | { kind: 'answers'; at: number; pollFailsAt: number; lastFrameAt: number; closeAt: number }
   | { kind: 'requests'; at: number; pollFailsAt: number; closeAt: number }
   | { kind: 'down'; at: number; closeAt: number }
+  | { kind: 'install'; at: number; closeAt: number }
 
 export async function machines(o: MachinesOptions = {}) {
   _forgetBackendRecordForTesting()
@@ -77,11 +81,11 @@ export async function machines(o: MachinesOptions = {}) {
   /** Whether the leader's link to the daemon is down now (its own ping loop closed it, or the daemon dropped it). */
   const closed = () => cut.kind !== 'none' && t.now >= cut.closeAt
   /** Whether the leader's frames reach the daemon now (its request, its spec, its pings). */
-  const reachesMachine = () => cut.kind === 'none' || (cut.kind === 'answers' && t.now < Math.min(cut.lastFrameAt, cut.closeAt))
+  const reachesMachine = () => cut.kind === 'none' || cut.kind === 'install' || (cut.kind === 'answers' && t.now < Math.min(cut.lastFrameAt, cut.closeAt))
   /** When the last rejoin was (the leader's spec reaches the machine `specDelayMs` after it). */
   let rejoinedAt = -Infinity
   /** Whether the machine's frames reach the leader now (its ask). */
-  const reachesLeader = () => cut.kind === 'none' || cut.kind === 'down' || (cut.kind === 'requests' && t.now < cut.closeAt)
+  const reachesLeader = () => cut.kind === 'none' || cut.kind === 'down' || cut.kind === 'install' || (cut.kind === 'requests' && t.now < cut.closeAt)
   /** Whether a poll of the leader is answered now. */
   const answered = () => cut.kind === 'none' || ((cut.kind === 'answers' || cut.kind === 'requests') && t.now < cut.pollFailsAt)
 
@@ -96,7 +100,7 @@ export async function machines(o: MachinesOptions = {}) {
         return { primaryConnected: t.now < cut.closeAt, primaryHeardAgoMs: Math.max(0, t.now - last) }
       }
       case 'requests': return { primaryConnected: t.now < cut.closeAt && t.now - cut.at < 60_000, primaryHeardAgoMs: t.now - cut.at }
-      case 'down': return { primaryConnected: true, primaryHeardAgoMs: 0 }
+      case 'down': case 'install': return { primaryConnected: true, primaryHeardAgoMs: 0 }
     }
   }
   /** When the daemon itself last started while the leader was away (a machine restart): it has not heard the leader since. */
@@ -165,6 +169,8 @@ export async function machines(o: MachinesOptions = {}) {
     }
     // The daemon answers that its server is not running; a poll with no answer leaves no daemon status; a dropped link leaves the host waiting.
     if (cut.kind === 'down') return { phase: 'error', program: 'replica', lastReportAt, daemon: { state: 'retrying' }, server: null } as BackendHostView
+    // An install keeps the last poll's daemon answer; no poll runs while it does.
+    if (cut.kind === 'install') return { phase: 'installing', program: 'replica', lastReportAt, daemon: { state: 'running' }, server: null } as BackendHostView
     return { phase: closed() ? 'waiting-for-host' : 'error', program: 'replica', lastReportAt, server: null } as BackendHostView
   }
   const placed = new Map<string, string>([['p', 'h']])
@@ -183,6 +189,7 @@ export async function machines(o: MachinesOptions = {}) {
     // The spec reaches the machine only through the tunnel: cut, the send fails and is tried again later.
     respec: async () => {
       if (!reachesMachine() || closed()) throw new Error('the tunnel is down')
+      if (cut.kind === 'install') throw new Error('a reconcile runs there (the install): the spec waits for it')
       if (t.now - rejoinedAt < (o.specDelayMs ?? 0)) throw new Error('the host\'s link is still being set up')
       held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
       for (const cb of listeners) cb()
@@ -214,6 +221,15 @@ export async function machines(o: MachinesOptions = {}) {
     },
     /** The server on the machine stops (its process ended: it runs nothing); its daemon answers each poll that it is not running. */
     serverDown: () => { cut = { kind: 'down', at: t.now, closeAt: Infinity }; running.clear(); stoppingUntil = 0 },
+    install: () => { cut = { kind: 'install', at: t.now, closeAt: Infinity } },
+    /** The install's configure step: the spec it carries now, and the new build's server in place of the old one. */
+    installDone: async () => {
+      cut = { kind: 'none' }
+      held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
+      await replica.stop()
+      replica = startServer()
+      await replica.look()
+    },
     rejoin: () => { cut = { kind: 'none' }; daemonBootAt = null; rejoinedAt = t.now; for (const cb of listeners) cb() },
     /** The server on the machine starts again (its daemon kept its spec); `machine`: the daemon too (it has not heard the leader since). */
     restart: async (what: 'server' | 'machine') => {

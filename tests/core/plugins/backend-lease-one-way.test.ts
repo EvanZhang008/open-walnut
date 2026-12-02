@@ -58,6 +58,54 @@ describe('only the answers are lost: the machine still hears the leader until th
     await through(m, () => m.cutOneWay('answers', { pollFails: 10 * SECOND, lastFrame: 58 * SECOND, close: 60 * SECOND }))
     expect(m.overlaps.length).toBeGreaterThan(0)
   })
+
+  // A loss in the network itself, not in a hop that forwards one way: the leader's TCP gets no acknowledgement back, so
+  // after one retransmission timeout it resends only its oldest segment and nothing new reaches the machine. Here a poll in
+  // flight at the cut times out at +10 s, and the next ping (+15 s) is the last frame that arrives.
+  it('a loss in the network: the frames stop about one retransmission after the leader next writes, and the margin holds', async () => {
+    const tcp = { pollFails: 10 * SECOND, lastFrame: 16 * SECOND, close: 50 * SECOND }
+    const before = await machines({ ...WORST, noLinkState: true })
+    const old = await through(before, () => before.cutOneWay('answers', tcp))
+    // The rule before the floor did not overlap here either: the clock started at the failed poll, before the last frame.
+    expect(before.overlaps).toEqual([])
+    expect(old.started - old.stopped).toBeGreaterThan(0)
+    const m = await machines(WORST)
+    const now = await through(m, () => m.cutOneWay('answers', tcp))
+    expect(m.overlaps).toEqual([])
+    // With the floor its clock starts once the link closed: the margin grows by about the time the link took to close.
+    expect(now.started - now.stopped).toBeGreaterThanOrEqual(LEASE_MARGIN_MS)
+  })
+})
+
+describe('nothing is cut: an install on the machine outlasts the lease', () => {
+  // The leader installs its new build there (host-server/manager.ts, phase `installing`): no poll runs and no spec goes out
+  // until that reconcile ends, while the old server there runs the plugin and hears the leader, so its lease never runs out.
+  async function install(o: MachinesOptions) {
+    const m = await machines(o)
+    for (let i = 0; i < 12; i++) await m.step(SECOND)
+    expect(m.machineRuns()).toBe(true)
+    m.install()
+    let tookIt = false
+    for (let i = 0; i < 300; i++) { await m.step(SECOND); tookIt ||= m.leaderRuns.has('p') }
+    const during = m.overlaps.length
+    await m.installDone()
+    for (let i = 0; i < 30; i++) await m.step(SECOND)
+    return { m, tookIt, during }
+  }
+
+  it('the leader never takes it over while its link is up: it runs there before, during and after the install', async () => {
+    const { m, tookIt } = await install(WORST)
+    expect(tookIt).toBe(false)
+    expect(m.overlaps).toEqual([])
+    expect(m.machineRuns()).toBe(true)
+    expect(m.leaderRuns.has('p')).toBe(false)
+  })
+
+  it('the check can see the fault: with the leader told nothing of its link, both run it from the lease to the install\'s end', async () => {
+    const { tookIt, during } = await install({ ...WORST, noLinkState: true })
+    expect(tookIt).toBe(true)
+    expect(during).toBeGreaterThan(150)
+  })
 })
 
 describe('only the requests are lost: the machine hears nothing, the leader still hears the machine until its daemon drops the link', () => {
