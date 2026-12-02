@@ -5,7 +5,8 @@
  *
  *   item 1  planThreadWrites with the answer's bound (org/reply-card-op.ts answerBound): the op's
  *           thread takes no line (`same` when it says what stands, else `yielded`); the bound is when
- *           the turn asked about began, from the turn ends kept in memory, else the stored report
+ *           the turn asked about began, from the turn ends kept in memory, else the session record's
+ *           `turnEnds` (only a turn's end writes it; never the stored report, which moves mid-turn)
  *   item 2  the status question leaves that thread's row out, unless something is told on it
  *   item 3  a later working or waiting line over the node's own picture on a hidden card puts its
  *           words above it (threads_line_words_current; off: as before)
@@ -52,15 +53,30 @@ describe('item 1: the status answer\'s bound', () => {
     expect(answerBound(SID, null, ms(30), true)).toEqual({ sid: SID, since: at(20) })
   })
 
-  it('after a restart (only this turn\'s end noted, or none): the stored report of this session, older than that end', () => {
-    const report = { session_id: SID, turn_ended_at: at(5) }
+  it('after a restart (only this turn\'s end noted, or none): the session record\'s turn ends, older than that end', () => {
+    const rec = { turnEnds: { last: at(20), prev: at(5) } }
     noteTurnEnd(SID, ms(20))
-    expect(answerBound(SID, report, ms(20))).toEqual({ sid: SID, since: at(5) })
+    expect(answerBound(SID, rec, ms(20))).toEqual({ sid: SID, since: at(5) })
     resetTurnEnds()
-    expect(answerBound(SID, report, ms(20))).toEqual({ sid: SID, since: at(5) })
-    // A report of this very turn, or another session's, bounds nothing: none known, the op stands.
-    expect(answerBound(SID, { session_id: SID, turn_ended_at: at(20) }, ms(20))).toEqual({ sid: SID })
-    expect(answerBound(SID, { session_id: 'another', turn_ended_at: at(5) }, ms(20))).toEqual({ sid: SID })
+    expect(answerBound(SID, rec, ms(20))).toEqual({ sid: SID, since: at(5) })
+    // Mid-turn after a restart: the latest end the record holds.
+    expect(answerBound(SID, rec, ms(30), true)).toEqual({ sid: SID, since: at(20) })
+    // A record holding only this very turn's end, or an older build's record with none: the op stands.
+    expect(answerBound(SID, { turnEnds: { last: at(20) } }, ms(20))).toEqual({ sid: SID })
+    expect(answerBound(SID, {}, ms(20))).toEqual({ sid: SID })
+    expect(answerBound(SID, null, ms(20))).toEqual({ sid: SID })
+  })
+
+  it('a report written mid-turn (task_report_set, a watch answer) cannot move it: only a turn\'s end writes the record', () => {
+    // The reviewer's case: turn N-1 ended 12:40, the op wrote 12:57, task_report_set stored a report
+    // at 12:58, a restart, turn N ended 13:01. The report is no input; the record still says 12:40.
+    const bound = answerBound(SID, { turnEnds: { last: at(61), prev: at(40) } }, ms(61))
+    expect(bound).toEqual({ sid: SID, since: at(40) })
+    // Before turn N's end reached the record, too.
+    expect(answerBound(SID, { turnEnds: { last: at(40) } }, ms(61))).toEqual({ sid: SID, since: at(40) })
+    const { f, id } = byOp(57)
+    expect(plan(f, id, 'working', 'Shelves: brackets ordered.', bound).outcomes[0].why).toBe('yielded')
+    expect(fs.readFileSync('src/core/org/reply-card-op.ts', 'utf8')).not.toMatch(/status_report|turn_ended_at/)
   })
 })
 

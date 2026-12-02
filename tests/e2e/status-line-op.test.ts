@@ -8,6 +8,9 @@
  *
  *   - the op writes the card in the turn, the server restarts before the turn ends, the turn ends:
  *     the status question does not ask that thread, and the card still holds the op's summary;
+ *   - restart + task_report_set: the op, then a report the session set mid-turn, a restart, the
+ *     turn's end: the bound is the session record's turn ends (only a turn's end writes them), so
+ *     the question still leaves the thread out and the card holds the op's summary;
  *   - a row of that thread is told something (here a card line of the reply that could not be
  *     read), so the question lists it, and the answer gives it other words: the line yields, the
  *     card holds the op's summary, and the session is told.
@@ -27,9 +30,11 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { getTask } from '../../src/core/task-manager.js'
+import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
+import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0a75'
@@ -38,6 +43,7 @@ const TITLE = 'Kitchen shelves'
 const PICTURE = 'Kitchen shelves: the wall is plasterboard, so the brackets go into the two studs at 40 cm and 80 cm. Left: the third shelf, waiting on longer screws. Drawing at /tmp/kitchen/shelves.png'
 const PICTURE2 = 'Kitchen shelves, revised: the third shelf moves to the left stud pair, because the pipe runs behind the right one. Screws: 6 x 80 mm, ordered for Friday. Drawing at /tmp/kitchen/shelves-2.png'
 const SHORT = 'Shelves: brackets ordered.'
+const PICTURE3 = 'Kitchen shelves: the 6 x 80 mm screws came; all three shelves are up and level, the third on the left stud pair. Left: the paint touch-up around the brackets. Photo at /tmp/kitchen/shelves-3.png'
 
 const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 const op = async (args: Record<string, unknown>) => {
@@ -47,8 +53,19 @@ const op = async (args: Record<string, unknown>) => {
 const refOf = (prompt: string): string | undefined => new RegExp(`\\b(t\\d+) "${TITLE}" \\(`).exec(prompt)?.[1]
 /** The session's answer: its state, and a line with other words for the shelves thread when the question lists it. */
 const answer = (prompt: string): string => { const ref = refOf(prompt); return ref ? `${WORKING}\nFOR_USER_THREAD: ${ref} | working | ${SHORT}` : WORKING }
-/** The server starts again: what it kept of turns in memory is gone. */
-const restart = () => { resetTurnEnds(); resetHeldCards() }
+/** The session sets its task's report mid-turn (task_report_set), as the reviewer's case did. */
+const reportSet = async () => {
+  const r = await executeOp('task_report_set', { id: flow.taskId, report: { state: 'working', next: 'Fitting the shelves.' } }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+}
+/**
+ * The server starts again: what it kept of turns in memory is gone, the hooks' cached task and
+ * session record too (a stale cached task hid the stored report from the old bound).
+ */
+const restart = () => {
+  resetTurnEnds(); resetHeldCards()
+  ;(getSessionHookDispatcher() as unknown as { payloadBuilder: { clearAll(): void } } | null)?.payloadBuilder.clearAll()
+}
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Kitchen helper', project: 'Home' })
@@ -76,6 +93,20 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
     const q = await questionAfter(await turnEnds(rows, 'I have drawn it up.'))
     expect(refOf(q.prompt)).toBeUndefined()
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE })
+  }, 40_000)
+
+  it('restart + task_report_set: the op, a report the session set mid-turn, a restart, the turn end: the question leaves the thread out, the card holds', async () => {
+    expect((await getSessionByClaudeId(SID))?.turnEnds?.last).toEqual(expect.any(String))
+    await say('Did the screws come?', id)
+    const rows = await cliTakes()
+    await op({ id, state: 'working', reply: PICTURE3 })
+    await reportSet()
+    // The report now says a turn ended after the op: a bound read from it would count the op as an earlier turn's.
+    expect(Date.parse((await getTask(flow.taskId)).status_report!.turn_ended_at!)).toBeGreaterThan(Date.parse((await card(id)).replyAt!))
+    restart()
+    const q = await questionAfter(await turnEnds(rows, 'They came; all up.'))
+    expect(refOf(q.prompt)).toBeUndefined()
+    expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE3 })
   }, 40_000)
 
   it('a row told something is listed, and its line with other words yields: the card holds, the session is told', async () => {

@@ -53,7 +53,7 @@ import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
-import { lastTurnEnd } from '../sessions/turn-ends.js';
+import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -171,12 +171,15 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // When the turn before this one ended, read before any await: a check that outlives the hook's
   // wait runs on after this turn's end is noted (session-hooks/builtins.ts noteTurnEnd), and read
   // then the bound would be this turn's own end, older than none of its ops (review 2026-12-02).
-  const prevEnd = endOf(lastTurnEnd(sid));
+  const prevMem = lastTurnEnd(sid);
   const { isFollower } = await import('../server-role.js');
   if (isFollower() || !(await replyTagOn())) return null;
   const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const taskId = (await getSessionByClaudeId(sid).catch(() => null))?.taskId;
+  const rec = await getSessionByClaudeId(sid).catch(() => null);
+  const taskId = rec?.taskId;
   if (!taskId) return null;
+  // After a restart: the record's turn ends from before this check began (only a turn's end writes them).
+  const prevEnd = endOf(prevMem ?? recordedEndBefore(rec, nowMs));
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([taskId]).catch(() => []))[0];
   if (!task || task.phase === 'COMPLETE' || !asksThreads(task)) return null;
@@ -242,7 +245,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       noteStopWrite(sid, turn, needsKey(c), true);
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
-        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, task.status_report, prevEnd))).yielded) asked.push(needsKey(c));
+        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);

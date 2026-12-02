@@ -63,6 +63,8 @@ export const SESSION_FIELD_OWNER = {
   title: L, archived: L, archive_reason: L, human_note: L, output_mode: L, threadAnchors: L, threadMeta: L,
   pinnedMessages: L, passageComments: L, summary: L, summaryGeneratedAt: L, recap: L, recapAt: L, overview: L,
   overviewAt: L,
+  // The turn ends the leader's turn-complete hook notes (sessions/turn-ends.ts persistTurnEnd).
+  turnEnds: L,
 } as const satisfies Record<keyof SessionRecord, SessionFieldOwner>
 
 export type LeaderSessionField = { [K in keyof typeof SESSION_FIELD_OWNER]: typeof SESSION_FIELD_OWNER[K] extends 'leader' ? K : never }[keyof typeof SESSION_FIELD_OWNER]

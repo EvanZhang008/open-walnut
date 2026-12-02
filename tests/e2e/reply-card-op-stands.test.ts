@@ -7,10 +7,11 @@
  *   - a later turn: the op wrote the card's whole summary in one turn, and a later turn's answered
  *     line gave other, shorter words; with threads_line_words_current on, those words go above the
  *     op's summary, kept whole;
- *   - one turn, after a restart: the op and a line in the same turn, with the server's memory of the
- *     turn before gone; the stored report bounds the turn, and with no report the op stands too. The
- *     session is told its line was not written either way.
- *   - the bound after a restart is the report's: a line in the turn after the op's, with the memory
+ *   - one turn, after a restart (restart + task_report_set): the op, then a report the session set
+ *     mid-turn, a restart, the turn's end with a line; the session record's turn ends bound the turn
+ *     (only a turn's end writes them, never task_report_set), so the op stands; with none on the
+ *     record (an older build's) the op stands too. The session is told its line was not written.
+ *   - the bound after a restart is the record's: a line in the turn after the op's, with the memory
  *     gone, writes as usual (an unknown bound would have kept it out).
  *
  * What's real: server, routes, task and threads stores, the op through the executor as the CLI calls
@@ -27,11 +28,13 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { getTask } from '../../src/core/task-manager.js'
+import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { lineWordsCurrentNow } from '../../src/core/sessions/status-thread-line.js'
 import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
+import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c0a75'
@@ -48,8 +51,19 @@ const op = async (args: Record<string, unknown>) => {
   expect(r.ok, JSON.stringify(r)).toBe(true)
 }
 const line = (id: string, summary?: string) => `<walnut-card thread="${id}" state="answered"${summary ? ` summary="${summary}"` : ''}/>`
-/** The server starts again: what it kept of turns in memory is gone. */
-const restart = () => { resetTurnEnds(); resetHeldCards() }
+/** The session sets its task's report mid-turn (task_report_set), as the reviewer's case did. */
+const reportSet = async () => {
+  const r = await executeOp('task_report_set', { id: flow.taskId, report: { state: 'working', next: 'Fitting the rack.' } }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+}
+/**
+ * The server starts again: what it kept of turns in memory is gone, the hooks' cached task and
+ * session record too (a stale cached task hid the stored report from the old bound).
+ */
+const restart = () => {
+  resetTurnEnds(); resetHeldCards()
+  ;(getSessionHookDispatcher() as unknown as { payloadBuilder: { clearAll(): void } } | null)?.payloadBuilder.clearAll()
+}
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bike corner helper', project: 'Garage' })
@@ -80,23 +94,24 @@ describe('a card line never replaces the op\'s fuller summary', () => {
     expect(t.reply).toContain(LONG)
   }, 40_000)
 
-  it('the op and a line in one turn, the turn before forgotten by a restart: the report bounds the turn, the op stands, the session is told', async () => {
-    const report = (await getTask(flow.taskId)).status_report
-    expect(report).toMatchObject({ session_id: SID, turn_ended_at: expect.any(String) })
-    restart()
+  it('restart + task_report_set: the op, a report the session set mid-turn, a restart, the turn end: the record bounds the turn, the op stands, the session is told', async () => {
+    expect((await getSessionByClaudeId(SID))?.turnEnds?.last).toEqual(expect.any(String))
     await say('Where is the manual for the rack?', id)
     const rows = await cliTakes()
     await op({ id, state: 'answered', reply: LONG2 })
+    await reportSet()
+    // The report now says a turn ended after the op: a bound read from it would count the op as an earlier turn's.
+    expect(Date.parse((await getTask(flow.taskId)).status_report!.turn_ended_at!)).toBeGreaterThan(Date.parse((await rack(id)).replyAt!))
+    restart()
     await questionAfter(await turnEnds(rows, `In the garage.\n\n${line(id, 'Manual in the garage drawer.')}`))
     expect((await rack(id)).reply).toBe(LONG2)
     expect(ridingKeys(SID)).toContain(`card-line:${id}:yielded`)
   }, 40_000)
 
-  it('with no turn end known at all (no report of its own either), the op stands', async () => {
+  it('with no turn end known at all (a record an older build wrote has none), the op stands', async () => {
     restart()
-    const task = await getTask(flow.taskId)
-    await updateTaskRaw(flow.taskId, { status_report: { ...task.status_report!, turn_ended_at: undefined } }, { source: 'test' })
-    expect((await getTask(flow.taskId)).status_report?.turn_ended_at).toBeUndefined()
+    await updateSessionRecord(SID, { turnEnds: undefined })
+    expect((await getSessionByClaudeId(SID))?.turnEnds).toBeUndefined()
     await say('And the pump?', id)
     const rows = await cliTakes()
     await op({ id, state: 'answered', reply: LONG3 })
@@ -104,10 +119,10 @@ describe('a card line never replaces the op\'s fuller summary', () => {
     expect((await rack(id)).reply).toBe(LONG3)
   }, 40_000)
 
-  it('after a restart, a line in the turn after the op\'s writes as usual: the bound came from the report', async () => {
+  it('after a restart, a line in the turn after the op\'s writes as usual: the bound came from the record', async () => {
     await setTag(true, { threads_reminder: true, threads_line_words_current: false })
     await vi.waitFor(() => { expect(lineWordsCurrentNow()).toBe(false) }, { timeout: 5000 })
-    expect((await getTask(flow.taskId)).status_report?.turn_ended_at).toEqual(expect.any(String))
+    await vi.waitFor(async () => { expect((await getSessionByClaudeId(SID))?.turnEnds?.last).toEqual(expect.any(String)) }, { timeout: 5000 })
     restart()
     await questionAfter(await noticeTurnEnds(NOTICE, `Both hooks are up.\n\n${line(id, 'Both hooks are up.')}`))
     expect((await rack(id)).reply).toBe('Both hooks are up.')

@@ -3,8 +3,8 @@
  * (src/core/org/reply-card-op.ts; 2026-12-02, production: a card line's short summary replaced the
  * whole summary the session's own op had written in the same turn, once right after a restart).
  *
- *   member 1  the turn's bound after a restart: the stored report's `turn_ended_at`, and with
- *             nothing known the op stands (the line yields, and is told)
+ *   member 1  the turn's bound after a restart: the session record's `turnEnds` (never the stored
+ *             report, which a mid-turn write moves), and with nothing known the op stands
  *   member 2  a summary thread_create wrote (no `lineReplyAt` at all) is the op's
  *   member 4  a decision line of the same turn writes nothing over the op's decision card
  */
@@ -21,7 +21,7 @@ import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { refusalText, yieldedText, yieldedUnboundedText } from '../../../src/core/org/reply-card-told.js'
-import { lastTurnEnd, noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
+import { lastTurnEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -50,16 +50,23 @@ function byCreate(m: number): { f: ThreadsFile; id: string } {
 const answeredLine = (id: string) => readCardTags(`Done.\n\n<walnut-card thread="${id}" state="answered" summary="Oven is in, preheat nine minutes."/>`).cards
 
 describe('member 1: the turn\'s bound survives a restart', () => {
-  it('the memory\'s turn end first, else the stored report\'s when it is this session\'s, else none', () => {
-    expect(turnBound(SID, { session_id: SID, turn_ended_at: at(5) }, at(8))).toEqual({ sid: SID, since: at(8) })
-    expect(turnBound(SID, { session_id: SID, turn_ended_at: at(5) })).toEqual({ sid: SID, since: at(5) })
-    expect(turnBound(SID, { session_id: 'another-session', turn_ended_at: at(5) })).toEqual({ sid: SID })
-    expect(turnBound(SID, null)).toEqual({ sid: SID })
+  it('the memory\'s turn end first, else the session record\'s, which only a turn\'s end writes; else none', () => {
+    expect(turnBound(SID, at(8))).toEqual({ sid: SID, since: at(8) })
+    expect(turnBound(SID)).toEqual({ sid: SID })
+    const rec = { turnEnds: { last: at(5), prev: at(2) } }
+    expect(recordedEndBefore(rec)).toBe(Date.parse(at(5)))
+    // The status answer, about the turn that ended at 5, reads the end before it.
+    expect(recordedEndBefore(rec, Date.parse(at(5)))).toBe(Date.parse(at(2)))
+    expect(recordedEndBefore(rec, Date.parse(at(2)))).toBeUndefined()
+    // A record an older build wrote has no turn ends: the op stands.
+    expect(recordedEndBefore({})).toBeUndefined()
+    expect(recordedEndBefore(null)).toBeUndefined()
   })
 
-  it('after a restart, the report bounds the turn: the op of this turn stands and the line is told; an op before it does not', () => {
+  it('after a restart, the record bounds the turn: the op of this turn stands and the line is told; an op before it does not', () => {
     setThreadsKept(true)
-    const bound = turnBound(SID, { session_id: SID, turn_ended_at: at(5) })
+    const ms = recordedEndBefore({ turnEnds: { last: at(5) } })!
+    const bound = turnBound(SID, new Date(ms).toISOString())
     const now = byUpdate(10)
     const out = cardLines(now.f, answeredLine(now.id), ALL, bound)
     expect(out.fields.threads).toBeUndefined()
@@ -72,7 +79,7 @@ describe('member 1: the turn\'s bound survives a restart', () => {
     setThreadsKept(true)
     const { f, id } = byUpdate(10)
     expect(opWroteThisTurn(f.threads[0], { sid: SID })).toBe(true)
-    const out = cardLines(f, answeredLine(id), ALL, turnBound(SID, undefined))
+    const out = cardLines(f, answeredLine(id), ALL, turnBound(SID))
     expect(out.fields.threads).toBeUndefined()
     expect(out.refused.map((r) => r.kind)).toEqual(['yielded'])
     // Told in words of its own: that op may be from any turn, never "of this turn" (review 2026-12-02).
@@ -165,7 +172,7 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
 
   it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
-    expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, task\.status_report, prevEnd\)\)\)\.yielded/)
+    expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, prevEnd\)\)\)\.yielded/)
     const end = src('reply-card.ts')
     expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
     expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since\)\)/)

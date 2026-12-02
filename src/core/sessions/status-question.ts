@@ -200,7 +200,7 @@ async function saveStatusAnswer(
   const { askScopeOf } = await import('../org/ask-threads.js');
   // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound),
   // bounded by the report before this one (`prev`) once a restart forgot that turn's start.
-  const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, prev, turnEndedMs, !!opts.midTurn);
+  const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, !!opts.midTurn);
   await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
@@ -299,7 +299,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const { readThreadLines } = await import('./status-threads.js');
     // The turn it asks about began then (org/reply-card-op.ts answerBound): read once, for the question and its answer.
     const askedMidTurn = why === 'watch' && sessionRunner.isTurnRunning(sessionId);
-    const bound = (await import('../org/reply-card-op.js')).answerBound(sessionId, task.status_report, turnEndedMs, askedMidTurn);
+    const bound = (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, askedMidTurn);
     const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, bound, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
     // What it handed the nodes above it to put before the user: its ask may be one (handed-asks.ts).
     const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');

@@ -319,7 +319,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const needs = cards.filter((y) => y.state === 'needs');
   const current = needs.length ? (await store.readThreads(task.id)).threads : [];
   // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
-  const bound = turnBound(sessionId, task.status_report, x.prevEndedAt);
+  const bound = turnBound(sessionId, x.prevEndedAt);
   const yielded: string[] = [];
   for (const c of needs) {
     // One write per line: refused by the check before the turn's end after its answer was given up

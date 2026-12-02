@@ -12,24 +12,21 @@
  * the op's (it leaves `lineReplyAt` unset). So the bound falls back to the stored report, and a
  * summary is a line's only while `lineReplyAt` equals its `replyAt` (as thread-ended.ts reads it).
  */
-import type { StatusReport } from '../user-status.js';
 import type { OrgThread } from './threads-model.js';
-import { endBefore, lastTurnEnd } from '../sessions/turn-ends.js';
+import type { SessionRecord } from '../types.js';
+import { endBefore, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 /** The session whose lines are read, and when its turn before this one ended (none known: undefined). */
 export interface TurnBound { sid: string; since?: string }
 
 /**
- * The bound of the turn of `sid` that runs or just ended: when its turn before ended, as this server
- * saw it (`prevEndedAt`), else as the task's stored report says (`turn_ended_at`, when the report is
- * this session's: a restart forgets the first, never the second). Pure.
+ * The bound of the turn of `sid` that runs or just ended: when its turn before ended
+ * (`prevEndedAt`: the server's memory, else the session record's `turnEnds`, which only a turn's
+ * end writes: session-hooks/builtins.ts). None known: the op stands. Pure.
  */
-export function turnBound(sid: string, report?: Pick<StatusReport, 'session_id' | 'turn_ended_at'> | null, prevEndedAt?: string): TurnBound {
-  const since = prevEndedAt ?? (report?.session_id === sid ? report.turn_ended_at : undefined);
-  return { sid, ...(since ? { since } : {}) };
+export function turnBound(sid: string, prevEndedAt?: string): TurnBound {
+  return { sid, ...(prevEndedAt ? { since: prevEndedAt } : {}) };
 }
-
-const iso = (ms: number | undefined): string | undefined => (ms === undefined ? undefined : new Date(ms).toISOString());
 
 /**
  * The bound of the turn a status answer is about (2026-12-02, production: the status answer of the
@@ -37,15 +34,13 @@ const iso = (ms: number | undefined): string | undefined => (ms === undefined ? 
  * its own after that turn, so "the turn before this one" is not its bound: the bound is when the
  * turn it is about began, the end noted before `endedMs` (turn-ends.ts endBefore). A question asked
  * mid-turn (`midTurn`) is about the running turn, which began at the latest end. After a restart, or
- * for an end this server did not note: the stored report, while it is this session's and older than
- * `endedMs` (the report before this answer, about the turn before); else none, and the op stands. Pure
- * but for the memory.
+ * for an end this server did not note: the session record's turn ends before `endedMs` (`rec`,
+ * written only at a turn's end, so a task_report_set or a watch answer mid-turn never moves it;
+ * review 2026-12-02); else none, and the op stands. Pure but for the memory.
  */
-export function answerBound(sid: string, report: Pick<StatusReport, 'session_id' | 'turn_ended_at'> | null | undefined, endedMs: number, midTurn = false): TurnBound {
-  const mem = midTurn ? lastTurnEnd(sid) : endBefore(sid, endedMs);
-  const stored = report?.session_id === sid && report.turn_ended_at && (midTurn || Date.parse(report.turn_ended_at) < endedMs) ? report.turn_ended_at : undefined;
-  const since = iso(mem) ?? stored;
-  return { sid, ...(since ? { since } : {}) };
+export function answerBound(sid: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined, endedMs: number, midTurn = false): TurnBound {
+  const ms = (midTurn ? lastTurnEnd(sid) : endBefore(sid, endedMs)) ?? recordedEndBefore(rec, midTurn ? Infinity : endedMs);
+  return { sid, ...(ms !== undefined ? { since: new Date(ms).toISOString() } : {}) };
 }
 
 /** A line that says what the op left standing: its state, and its words if it gives any (`waiting` is pending). Pure. */

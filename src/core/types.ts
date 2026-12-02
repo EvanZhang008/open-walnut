@@ -4366,6 +4366,13 @@ export interface SessionRecord {
   usageLimitContinued?: SessionUsageLimitContinued;
   /** When a person (console, phone, CLI, a letter) last sent this session a message. */
   humanInputAt?: string;
+  /**
+   * When this session's last two turns ended, as the server noted them at each turn's end
+   * (sessions/turn-ends.ts): the start of a turn for the rule that a line yields to the session's own
+   * op of that turn (org/reply-card-op.ts), after a restart too. Only a turn's end writes it, never a
+   * report written mid-turn. Absent on a record written before 2026-12-02: the op stands.
+   */
+  turnEnds?: { last: string; prev?: string };
   /** When a person last typed into this session's chat (console, phone, CLI; never a letter's answer):
    *  the user's presence in it (org/user-away.ts). */
   chatInputAt?: string;
