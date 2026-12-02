@@ -302,13 +302,13 @@ export function chatLayerMemoryReport(): void {
       // the same reply again under each one turned off.
       const variants: [string, string][] = [
         ['as shipped', ''],
-        // 2026-12-02 macOS: churn stopped only with every box in the history made relative; the
-        // code header alone not sticky did not stop it. The history's other sticky box is the
-        // jump-to-end button (frosted glass, z-index 10), there even while it is hidden.
-        ['jump button not sticky', '.scroll-to-bottom-btn { position: relative !important; }'],
-        ['jump button without its glass', '.scroll-to-bottom-btn { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }'],
-        ['jump button gone while hidden', '.scroll-to-bottom-btn:not(.visible) { display: none !important; }'],
-        ['jump button and code header not sticky', '.scroll-to-bottom-btn { position: relative !important; } .md-code-head { position: relative !important; top: auto !important; }'],
+        // 2026-12-02 macOS: churn stopped only with every box and ::before in the history made
+        // position: relative; the jump button and the code header alone did not. Halves of that:
+        ['boxes relative, pseudo-elements as shipped', '.session-history * { position: relative !important; top: auto !important; }'],
+        ['only ::before relative', '.session-history *::before { position: relative !important; top: auto !important; }'],
+        ['only the code header cover relative', '.md-code-head::before { position: relative !important; }'],
+        ['only the code status relative', '.md-code-status { position: relative !important; }'],
+        ['only the message times relative', '.msg-time, .msg-time::after { position: static !important; }'],
         ['nothing sticky', '.session-history *, .session-history *::before { position: relative !important; top: auto !important; }'],
       ];
       for (const [i, [name, css]] of variants.entries()) {
@@ -329,7 +329,7 @@ export function chatLayerMemoryReport(): void {
       const file = path.join('test-results', 'layer-churn.json');
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify(out, null, 2));
-      expect(Object.keys(out).length).toBe(11);
+      expect(Object.keys(out).length).toBe(12);
     });
   });
 }
