@@ -18,13 +18,17 @@
  *  - rule 7: a named parent goes when its last other branch closes; the last one is a card "Under";
  *  - Move under... and Take out from the card menu, each with an Undo toast that puts it back exactly;
  *  - off: the same threads draw as plain cards, and the stored parents are kept.
- * The fixture is shared: this file makes its own projects and tasks, and puts the flags back.
+ * The fixture is shared: this file makes its own projects and tasks; the switches that choose what
+ * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the move
+ * route's threads_layers gate) is held with every other spec that needs it (server-flags.ts).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags, type PageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -181,7 +185,7 @@ async function menuPick(page: Page, threadId: string, label: string): Promise<vo
   await list.getByRole('option', { name: label }).click()
 }
 
-async function walk(page: Page, request: APIRequestContext, project: string, lead: string, full: boolean): Promise<void> {
+async function walk(page: Page, request: APIRequestContext, project: string, lead: string, full: boolean, flags: PageFlags): Promise<void> {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await openLead(page, project)
@@ -342,11 +346,11 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONE)?.branchOf, { timeout: 15_000 }).toMatchObject({ id: GARDEN, name: 'Garden plans', by: 'node' })
 
   // Off (said alone: every_experiment never turns an experiment on that he set off): plain cards again, and the stored parents kept.
-  await send(request, 'put', '/api/config', { experimental: { threads_layers: false } })
+  await flags.set({ threads_layers: false })
   await expect(page.getByTestId('org-thread-parent')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.getByTestId('org-thread-under')).toHaveCount(0)
   await expect((await stored(request, lead)).find((t) => t.id === DESKS)?.branchOf?.id).toBe(NAMED)
-  await send(request, 'put', '/api/config', { experimental: { threads_layers: true } })
+  await flags.set({ threads_layers: true })
   expect(errors).toEqual([])
 }
 
@@ -364,6 +368,9 @@ function manyFile(lead: string) {
 
 const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
 const leads = { wide: '', narrow: '', flat: '', many: '', moves: '' }
+/** What these pages draw by: his switches and grouped Threads (the Brief off), pinned on each page (page-flags.ts). */
+const VIEW = { ...HIS, brief_off: true }
+let release: RestoreServerFlags | undefined
 
 test.beforeAll(async ({ request }) => {
   leads.wide = await seedLead(request, PROJECTS.wide)
@@ -371,53 +378,53 @@ test.beforeAll(async ({ request }) => {
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
   leads.many = await seedLead(request, PROJECTS.many, manyFile)
   leads.moves = await seedLead(request, PROJECTS.moves, manyFile)
-  await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
+  // The one switch the server acts on here (its move route's gate), held with every spec that needs it (server-flags.ts).
+  release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
 })
 
 test.afterAll(async ({ request }) => {
-  await request.put('/api/config', { data: { experimental: { every_experiment: false, threads_close_settled: false, threads_done_group: false, brief_off: false, threads_layers: false } } })
+  await release?.(request)
   for (const id of made) await removeTask(request, id)
 })
 
 test('a parent card at 1440x900: every rule he can see, the menu moves, and off', async ({ page, request }) => {
   await isolateUiPrefs(page)
+  const flags = await pinPageFlags(page, VIEW)
   await loadHome(page)
-  await walk(page, request, PROJECTS.wide, leads.wide, true)
+  await walk(page, request, PROJECTS.wide, leads.wide, true, flags)
 })
 
 test('the same parent card at 800 wide', async ({ page, request }) => {
   await page.setViewportSize({ width: 800, height: 900 })
   await isolateUiPrefs(page)
+  const flags = await pinPageFlags(page, VIEW)
   await loadHome(page)
-  await walk(page, request, PROJECTS.narrow, leads.narrow, false)
+  await walk(page, request, PROJECTS.narrow, leads.narrow, false, flags)
 })
 
-test('the flat layout (the Brief on): Show on the Needs you card opens the folded list and brings the parent card into view', async ({ page, request }) => {
-  await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: false } })
-  try {
-    await isolateUiPrefs(page)
-    await loadHome(page)
-    await openLead(page, PROJECTS.flat, false)
-    const big = parentCard(page, P)
-    // The parent card sits in the folded Snoozed list: not drawn yet.
-    await expect(page.getByTestId('org-thread-list-snoozed')).toHaveCount(0)
-    await expect(big).toHaveCount(0)
-    const needsCard = page.getByTestId('org-thread-list').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)
-    await expect(needsCard.getByTestId('org-thread-under')).toContainText('Belongs to “Release the spring catalogue”')
-    await needsCard.getByTestId('org-thread-under-jump').click()
-    await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)).toBeVisible()
-    await expect(big).toHaveAttribute('data-focused', 'true')
-    await expect(big).toBeInViewport()
-    // Its row waiting on him keeps the Needs you red dot here too, by its kind, not its list.
-    await expect(big.locator(`[data-testid="org-thread-branch"][data-thread-id="${NEEDS}"] .org-thread-branch-dot`)).toHaveCSS('background-color', RED)
-    await viewShot(page, 'flat-reveal')
-  } finally {
-    await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
-  }
+test('the flat layout (the Brief on): Show on the Needs you card opens the folded list and brings the parent card into view', async ({ page }) => {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, { ...VIEW, brief_off: false })
+  await loadHome(page)
+  await openLead(page, PROJECTS.flat, false)
+  const big = parentCard(page, P)
+  // The parent card sits in the folded Snoozed list: not drawn yet.
+  await expect(page.getByTestId('org-thread-list-snoozed')).toHaveCount(0)
+  await expect(big).toHaveCount(0)
+  const needsCard = page.getByTestId('org-thread-list').locator(`[data-testid="org-thread"][data-thread-id="${NEEDS}"]`)
+  await expect(needsCard.getByTestId('org-thread-under')).toContainText('Belongs to “Release the spring catalogue”')
+  await needsCard.getByTestId('org-thread-under-jump').click()
+  await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)).toBeVisible()
+  await expect(big).toHaveAttribute('data-focused', 'true')
+  await expect(big).toBeInViewport()
+  // Its row waiting on him keeps the Needs you red dot here too, by its kind, not its list.
+  await expect(big.locator(`[data-testid="org-thread-branch"][data-thread-id="${NEEDS}"] .org-thread-branch-dot`)).toHaveCSS('background-color', RED)
+  await viewShot(page, 'flat-reveal')
 })
 
 test('two moves in a row leave one Undo toast, and its Undo puts the latest move back', async ({ page, request }) => {
   await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page, PROJECTS.moves)
   // The newest cards first: batch 30 under batch 29, then batch 28 under batch 27.
@@ -445,6 +452,7 @@ for (const width of [1440, 1100, 800]) {
   test(`the Move under list holds at most 8 rows and scrolls inside itself at ${width} wide`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 })
     await isolateUiPrefs(page)
+    await pinPageFlags(page, VIEW)
     await loadHome(page)
     await openLead(page, PROJECTS.many)
     const list = await openPlaces(page, MANY[0])

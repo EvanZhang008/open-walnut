@@ -5,16 +5,59 @@
  * meanwhile: a spec that turned ack_means_known on for its whole run made thread-groups-folds'
  * Closed card land in Acknowledged (2026-11-25), and one putting the groups back took them off
  * another's rail. A flag that only chooses what the page draws is pinned on the page's config reads
- * instead; only a flag the server itself acts on is set there.
+ * instead; only a flag the server itself acts on is set there (server-flags.ts holdServerFlags).
+ *
+ * A spec that turns a pinned flag over while its page is open (`set`) tells only that page, the way
+ * the server tells every page when Settings changes one: a `config:changed` on the page's own socket,
+ * so it reads its flags again. A server write to do that turned the switch for every other spec's page
+ * too (2026-12-02: thread-layers-auto turned threads_layers_auto off and on, and at its end
+ * threads_layers and brief_off off, under thread-layers' 800-wide walk, whose rows went away mid-test).
  */
 import type { Page } from '@playwright/test'
 
-export async function pinPageFlags(page: Page, flags: readonly string[]): Promise<void> {
-  await page.route('**/api/config', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const res = await route.fetch()
-    const body = await res.json() as { config?: { experimental?: Record<string, boolean> } }
-    body.config = { ...body.config, experimental: { ...body.config?.experimental, ...Object.fromEntries(flags.map((f) => [f, true])) } }
-    await route.fulfill({ response: res, json: body })
+export interface PageFlags {
+  /** Turns these flags over on this page only, at once: it reads its flags again. */
+  set(flags: Record<string, boolean>): Promise<void>
+}
+
+/** Pins `flags` (names pinned on, or each flag's value) on the page. Register BEFORE the first load. */
+export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>): Promise<PageFlags> {
+  const pinned: Record<string, boolean> = Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : { ...flags }
+  // The page's own socket, for `set` (the app opens one at /ws).
+  await page.addInitScript(() => {
+    const Original = window.WebSocket
+    if ((Original as unknown as { pinnedFlags?: boolean }).pinnedFlags) return
+    const Tracked = class extends Original {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (new URL(String(url), location.href).pathname === '/ws') (window as unknown as { __pinnedFlagsWs?: WebSocket }).__pinnedFlagsWs = this
+      }
+    } as typeof WebSocket
+    for (const key of Object.getOwnPropertyNames(Original)) {
+      if (!['prototype', 'length', 'name'].includes(key)) {
+        try { (Tracked as unknown as Record<string, unknown>)[key] = (Original as unknown as Record<string, unknown>)[key] } catch { /* a read-only static */ }
+      }
+    }
+    ;(Tracked as unknown as { pinnedFlags?: boolean }).pinnedFlags = true
+    window.WebSocket = Tracked
   })
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue().catch(() => {})
+    // A read still out when the test ends (one `set` started, say): the page is gone, nothing to answer.
+    const res = await route.fetch().catch(() => null)
+    if (!res) return
+    const body = await res.json().catch(() => ({})) as { config?: { experimental?: Record<string, boolean> } }
+    body.config = { ...body.config, experimental: { ...body.config?.experimental, ...pinned } }
+    await route.fulfill({ response: res, json: body }).catch(() => {})
+  })
+  return {
+    async set(next) {
+      Object.assign(pinned, next)
+      await page.waitForFunction(() => (window as unknown as { __pinnedFlagsWs?: WebSocket }).__pinnedFlagsWs?.readyState === WebSocket.OPEN)
+      await page.evaluate(() => {
+        const socket = (window as unknown as { __pinnedFlagsWs: WebSocket }).__pinnedFlagsWs
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'config:changed', data: { key: 'experimental' }, seq: Date.now() }) }))
+      })
+    },
+  }
 }

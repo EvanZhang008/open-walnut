@@ -10,13 +10,17 @@
  *  - the switch off: Walnut's rows are cards of their own at once (the session's row stays in the
  *    card), nothing stored changes; on again, they are rows again.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
- * fixture is shared: this file makes its own project and tasks, and puts the flags back.
+ * fixture is shared: this file makes its own project and tasks; the switches that only choose what
+ * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the
+ * move route's threads_layers gate) is held with every other spec that needs it (server-flags.ts).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -68,7 +72,10 @@ function threadsFile(lead: string) {
   ] }
 }
 
+/** What these pages draw by: grouped Threads, the layers, and Walnut's placements drawn. */
+const VIEW = { brief_off: true, threads_layers: true, threads_layers_auto: true }
 let lead = ''
+let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Service the bikes ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
@@ -76,11 +83,11 @@ test.beforeAll(async ({ request }) => {
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead)))
-  await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true, threads_layers_auto: true } })
+  release = await holdServerFlags(request, walnutHome, { threads_layers: true })
 })
 
 test.afterAll(async ({ request }) => {
-  await request.put('/api/config', { data: { experimental: { brief_off: false, threads_layers: false, threads_layers_auto: false } } })
+  await release?.(request)
   for (const id of made) {
     for (let i = 0; i < 10; i++) {
       const res = await request.delete(`/api/tasks/${id}?force=true`)
@@ -105,6 +112,7 @@ test('a row Walnut placed: quiet mark, one-click Take out, and Undo', async ({ p
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
   const card = page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)
@@ -138,6 +146,7 @@ test('a branch drawn as its own card says Walnut put it there, and takes it out 
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
   const card = page.locator(`[data-testid="org-thread"][data-thread-id="${ROUTE}"]`).first()
@@ -165,6 +174,7 @@ test('the switch off draws Walnut\'s rows as their own cards at once; on again, 
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
+  const flags = await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
   await expect(row(page, TYRE)).toBeVisible()
@@ -172,7 +182,7 @@ test('the switch off draws Walnut\'s rows as their own cards at once; on again, 
   // What is stored (the parent and his no), not the list's drawn `parent`, which follows the switch.
   const kept = async () => JSON.stringify(await Promise.all([TYRE, CHAIN].map(async (id) => { const t = await stored(request, lead, id); return [t?.branchOf, t?.branchRefused] })))
   const before = await kept()
-  await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: false } })
+  await flags.set({ threads_layers_auto: false })
   // Off: no Walnut row, each its own card; the session's row stays under its parent.
   await expect(row(page, TYRE)).toHaveCount(0)
   await expect(row(page, CHAIN)).toHaveCount(0)
@@ -184,7 +194,7 @@ test('the switch off draws Walnut\'s rows as their own cards at once; on again, 
   await page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`).screenshot({ path: `${SHOTS}/switch-off.png` })
   expect(await kept()).toBe(before)
   // On again: rows again, as they were.
-  await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: true } })
+  await flags.set({ threads_layers_auto: true })
   await expect(row(page, TYRE)).toBeVisible()
   await expect(row(page, CHAIN).getByTestId('org-thread-branch-takeout')).toBeVisible()
   expect(errors).toEqual([])

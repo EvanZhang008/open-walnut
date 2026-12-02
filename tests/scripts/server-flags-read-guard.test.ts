@@ -58,4 +58,52 @@ describe('server experimental flags in browser specs', () => {
     expect(flag(`const cfg = await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }`)).toBe(false)
     expect(flag(`const on = (await (await request.get('/api/config')).json()).config.experimental`)).toBe(false)
   })
+
+  // A switch written to the shared server by hand turns it for every other spec's page too, and its
+  // "put back" turns it off under them (2026-12-02: thread-layers-auto turned threads_layers_auto off
+  // and on, then threads_layers and brief_off off, under thread-layers' 800-wide walk). A switch that
+  // chooses what the page draws is pinned on the page (page-flags.ts pinPageFlags); one the server
+  // acts on is held (server-flags.ts holdServerFlags). These files still write by hand: the list only shrinks.
+  it('no new spec writes experiment switches to the shared server by hand', () => {
+    const handWrites = (fs.readdirSync(DIR, { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.ts') && f !== 'server-flags.ts')
+      .filter((f) => HAND_WRITE.test(fs.readFileSync(path.join(DIR, f), 'utf8')))
+    expect(handWrites.filter((f) => !HAND_WRITERS.has(f)), 'pin what the page draws with pinPageFlags (page-flags.ts); hold what the server acts on with holdServerFlags (server-flags.ts)').toEqual([])
+    expect([...HAND_WRITERS].filter((f) => !handWrites.includes(f)), 'this file no longer writes by hand: take it off HAND_WRITERS').toEqual([])
+  })
+
+  it('reads each hand write: request.put, a send helper, a whole-config map', () => {
+    expect(HAND_WRITE.test(`await request.put('/api/config', { data: { experimental: { brief_off: false } } })`)).toBe(true)
+    expect(HAND_WRITE.test(`await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: false } })`)).toBe(true)
+    expect(HAND_WRITE.test(`await request.put(\`\${API}/api/config\`, { data: { experimental: on } })`)).toBe(true)
+    expect(HAND_WRITE.test(`await request.put('/api/config', { data: { ui: { show_priority: true } } })`)).toBe(false)
+  })
 })
+
+/** A write of experiment switches to the server's config: PUT /api/config with an `experimental` body. */
+const HAND_WRITE = /\/api\/config[`'"]\s*,\s*\{\s*(?:data:\s*\{\s*)?experimental\b/
+
+const HAND_WRITERS = new Set([
+  'apps-home.spec.ts',
+  'apps-page.spec.ts',
+  'brief-off-threads.spec.ts',
+  'drawing-narration-layout-scenario.ts',
+  'drawing-narration.spec.ts',
+  'hidden-card-lines.spec.ts',
+  'host-judged-session-parity.spec.ts',
+  'lead-threads-helpers.ts',
+  'letters-as-threads.spec.ts',
+  'notes-hidden.spec.ts',
+  'notes-locked.spec.ts',
+  'one-card-helpers.ts',
+  'org-thread-watching.spec.ts',
+  'project-first-start-helpers.ts',
+  'reply-thread-line.spec.ts',
+  'thread-ack-means-known.spec.ts',
+  'thread-approval.spec.ts',
+  'thread-card-whole-summary.spec.ts',
+  'thread-groups-folds.spec.ts',
+  'thread-origin.spec.ts',
+  'threads-modes.spec.ts',
+  'threads-pop-up.spec.ts',
+])
