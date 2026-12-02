@@ -25,6 +25,7 @@ import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
 import { usePointerHold } from './hold-order';
 import { isTypingField } from '@/utils/focus-unless-typing';
+import { scrollBoxOf } from '@/utils/open-at-newest';
 
 /** The cards a person reads by: the anchor is the first one in view. */
 export const THREAD_CARD_ROWS = '[data-testid="org-thread"]';
@@ -36,14 +37,8 @@ export const threadRowKey = (row: Element): string | null => {
   return id ? `${id}|${row.getAttribute('data-group') ?? ''}` : null;
 };
 
-/** The nearest box above `el` that scrolls vertically (the rail's or the session pane's body). */
-export function scrollBoxOf(el: HTMLElement | null): HTMLElement | null {
-  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
-    const y = getComputedStyle(p).overflowY;
-    if (y === 'auto' || y === 'scroll') return p;
-  }
-  return null;
-}
+/** The nearest box above `el` that scrolls vertically: one finder for the hold and a conversation's open (utils/open-at-newest.ts). */
+export { scrollBoxOf };
 
 /** `list` in the order `at` gives (the held order), each card not in it after the rest in its own order. Pure. */
 export function inHeldOrder(list: readonly OrgThread[], at: ReadonlyMap<string, number>): OrgThread[] {

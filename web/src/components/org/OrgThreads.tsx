@@ -102,6 +102,7 @@ import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
+import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -236,6 +237,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
 }) {
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
+  // Opened, it shows its newest message (in its own box above the chat, else brought into view in the list).
+  const conversationRef = useRef<HTMLOListElement>(null);
+  useOpenAtNewest(conversationRef, open);
   /** The answers he has not seen, unfolded under the summary (folded by default). */
   const [unfolded, setUnfolded] = useState(false);
   const closed = !!t.closed;
@@ -398,7 +402,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </DisclosureButton>
       )}
       {open && (
-        <ol id={`${domId}-conversation`} className="org-thread-conversation" data-testid="org-thread-messages">
+        <ol ref={conversationRef} id={`${domId}-conversation`} className="org-thread-conversation" data-testid="org-thread-messages">
           {exchanges.map((x) => <Exchange key={x.messages[0]?.id ?? 'opener'} x={x} t={t} name={name} state={state} now={now} shared={x.messages.some((m) => shared.has(m.id))} />)}
         </ol>
       )}

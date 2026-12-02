@@ -1,6 +1,7 @@
 /**
  * His own action on a thread card takes the card out of his sight in the frame of the action
- * (experiment threads_leave_at_once, web/src/components/org/thread-left.ts).
+ * (experiment threads_leave_at_once, web/src/components/org/thread-left.ts), and a conversation
+ * opens at its newest message (web/src/utils/open-at-newest.ts).
  *
  * A task with Threads on, its Threads pane beside its chat, every write the card makes held back
  * 1.5 s (the thread PATCH over HTTP, the Follow up's session:send over the socket), so a card that
@@ -14,6 +15,8 @@
  *  3. A write that fails brings the card back where it was, with his words in the box and the error.
  *  4. A card he followed up on comes back once its answer arrives (news after his action); a
  *     background change still holds the card under the pointer in its place.
+ *  5. A card with 12 messages opens its Conversation with its last message in view: in the Threads
+ *     pane (inline) and above the chat (its own scroll area), again after he scrolled up.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
@@ -384,4 +387,70 @@ test('flag on: an answer after his Follow up brings the card back; a background 
   await video.caption('A change he did not make: the card under the pointer keeps its place')
   await video.hold(1500)
   await video.stop('thread-leaves-hold')
+})
+
+/** The last message's box against the visible part of every box that clips it, and of the window. */
+async function lastInView(page: Page, list: string): Promise<boolean> {
+  return page.evaluate((sel) => {
+    const items = document.querySelectorAll(`${sel} [data-testid="org-thread-message"]`)
+    const last = items[items.length - 1]
+    if (!last) return false
+    const r = last.getBoundingClientRect()
+    let top = 0
+    let bottom = window.innerHeight
+    for (let p = last.parentElement; p; p = p.parentElement) {
+      const y = getComputedStyle(p).overflowY
+      if (y === 'auto' || y === 'scroll' || y === 'hidden') { const b = p.getBoundingClientRect(); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom) }
+    }
+    return r.top >= top - 1 && r.bottom <= bottom + 1
+  }, list)
+}
+
+test('a conversation of 12 messages opens at its newest, in the pane and above the chat', async ({ page, request }) => {
+  const video = await startProofVideo(page)
+  const long = await answered(request, 'Long talk')
+  for (let k = 2; k <= 12; k++) {
+    await call(request, 'post', threadsUrl(), { thread: long, text: `Message ${k} on the long talk ${STAMP}: ${'the hedge needs a trim along the north side, past the gate and round the old pear tree, '.repeat(4)}` })
+  }
+  await call(request, 'patch', `${threadsUrl()}/${long}`, { reply: `The long talk ${STAMP} is summed up here.`, state: 'answered' })
+  const { pane } = await openPane(page, ['top_thread'])
+  const card = cardOf(page, long)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-count')).toHaveText('12 messages')
+  const list = `${CARD(long)} [data-testid="org-thread-messages"]`
+
+  // In the pane: the conversation unfolds in place, its newest message brought into view.
+  await card.getByTestId('org-thread-history').scrollIntoViewIfNeeded()
+  await video.caption('He opens the conversation of a card with 12 messages')
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages')).toBeVisible()
+  await expect.poll(() => lastInView(page, list), { timeout: 1_000 }).toBe(true)
+  await video.caption('Its newest message is in view at once')
+  await video.hold(1500)
+  // Scrolled up, closed and opened again: the newest again.
+  await pane.locator('.session-threads-body').evaluate((el) => { el.scrollTop = 0 })
+  await card.getByTestId('org-thread-history').scrollIntoViewIfNeeded()
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages')).toHaveCount(0)
+  await card.getByTestId('org-thread-history').click()
+  await expect.poll(() => lastInView(page, list), { timeout: 1_000 }).toBe(true)
+  await video.caption('Opened again after scrolling up: the newest again')
+  await video.hold(1200)
+  await card.getByTestId('org-thread-history').click()
+
+  // Above the chat (top_thread): the card's conversation scrolls in its own box, which starts at its end.
+  // The top of the chat shows a thread only while the Threads pane is closed.
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
+  await panel.getByTestId('session-threads-chip').click()
+  await expect(pane).toHaveCount(0)
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toBeVisible({ timeout: 15_000 })
+  // Its first thread is the newest change: the long talk, just answered (or step to it).
+  for (let k = 0; k < 60 && (await top.getAttribute('data-thread-id')) !== long; k++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', long)
+  await top.getByTestId('org-thread-history').click()
+  await expect.poll(() => lastInView(page, '[data-testid="top-thread"]'), { timeout: 1_000 }).toBe(true)
+  await video.caption('Above the chat: its own box starts at the newest message')
+  await video.hold(1500)
+  await video.stop('thread-conversation-newest')
 })

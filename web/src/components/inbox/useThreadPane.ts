@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { clampShare, distanceFromEnd, docPaneMax, FOLLOW_WITHIN } from './thread-pane-model';
+import { scrollToEnd } from '@/utils/open-at-newest';
 
 interface Anchor { el: Element; top: number }
 
@@ -130,7 +131,7 @@ export function useThreadPane({ letterId, turns, enabled }: {
     const el = scrollRef.current;
     if (!el) return;
     if (following.current) {
-      el.scrollTop = el.scrollHeight;
+      scrollToEnd(el);
     } else {
       const a = anchor.current;
       if (a && a.el.isConnected) {
@@ -206,7 +207,7 @@ export function useThreadPane({ letterId, turns, enabled }: {
       return;
     }
     // Not the reader's doing: they were at the end, so they stay there.
-    el.scrollTop = el.scrollHeight;
+    scrollToEnd(el);
     noteSize(el);
   }, []);
 
@@ -217,7 +218,7 @@ export function useThreadPane({ letterId, turns, enabled }: {
     setNewBelow(false);
     const el = scrollRef.current;
     if (el) {
-      el.scrollTop = el.scrollHeight;
+      scrollToEnd(el);
       noteSize(el);
     }
   }, []);
