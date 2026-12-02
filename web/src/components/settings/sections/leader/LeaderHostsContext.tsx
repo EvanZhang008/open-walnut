@@ -102,7 +102,9 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
     setCheckError(null);
   }, []);
 
-  const names = useMemo<Names>(() => ({ local: localHostLabel(), localWords: localHostWords(), host: (alias: string) => labels[alias] ?? alias }), [labels]);
+  // A phone or a browser elsewhere is not "this computer": there the main Walnut's machine is named.
+  const elsewhere = facts?.canAct === false && facts.here?.name ? facts.here.name : null;
+  const names = useMemo<Names>(() => ({ local: elsewhere ?? localHostLabel(), localWords: elsewhere ?? localHostWords(), host: (alias: string) => labels[alias] ?? alias }), [labels, elsewhere]);
   const value = useMemo<LeaderHostsValue>(() => ({ facts, names, open, setOpen, check, checkError }), [facts, names, open, setOpen, check, checkError]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

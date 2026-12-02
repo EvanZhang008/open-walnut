@@ -15,8 +15,13 @@ import { lockHolder, switchLockFile } from './records.js'
 import { readSwitchState, type SourceStep } from './flow.js'
 import type { ReadinessDeps, WayBackReach } from './readiness.js'
 
-/** The whole readiness check: the candidate's own check (150 s, switch-checks.ts), the catch-up's budget, the rest. */
-export const READINESS_DEADLINE_MS = 300_000
+/**
+ * The whole readiness check: the candidate's own check (150 s, CHECK_DEADLINE_MS in switch-checks.ts), the catch-up,
+ * which can take up to the commit window, and a minute for the begin's checks and the witness reads.
+ */
+export function readinessDeadlineMs(commitWindowMs: number): number {
+  return 150_000 + commitWindowMs + 60_000
+}
 /** The witness read waits its turn behind the permission's own work (runtime.ts serial): never longer than this. */
 const WITNESS_READ_DEADLINE_MS = 15_000
 /** A switch record on this home at one of these steps is a switch under way (preflight, done and rolled back are not). */
@@ -59,7 +64,7 @@ export function productionReadinessDeps(): ReadinessDeps {
     newSwitchId: () => newSwitchId(),
     olderVersion: (a, b) => !!a && !!b && olderVersion(a, b),
     switchUnderWay: () => switchUnderWayAt(WALNUT_HOME),
-    deadlineMs: () => READINESS_DEADLINE_MS,
+    deadlineMs: () => readinessDeadlineMs(settings()?.commitWindowMs ?? 300_000),
     now: () => Date.now(),
   }
 }

@@ -229,7 +229,7 @@ export function checkHead(c: ReadinessCheck | null, target: string, n: Names): C
     return {
       tone: 'warn',
       text: relay ? `${head}. This stays so until the way back was run on real machines.`
-        : back?.why ? `${head}: ${back.why}.`
+        : back?.why ? `${head}: ${back.why.replace(/[.\s]+$/, '')}.`
           : `${head}, which would not reach enough witnesses on its own.`,
     };
   }

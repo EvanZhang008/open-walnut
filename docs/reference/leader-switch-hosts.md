@@ -59,7 +59,8 @@ the way back; ready when all passed. A part counts as passed only when the candi
 never reached waits, and a problem in its report that no part names refuses the check on a row of its own, so the
 window never says ready where the command would refuse. While this server is not leading, or a switch runs from this
 home (its job's lock, or its record mid-way), nothing reaches the standby: those rows wait. The whole check has one
-deadline (300 s): a part still checking then is refused, and its late answer changes nothing. One-way is the state today on a Mac whose majority needs the companion's relay:
+deadline (the candidate's 150 s, the commit window for the catch-up, and a minute): a part still checking then is
+refused, and its late answer changes nothing (the part itself may still run to its own end). One-way is the state today on a Mac whose majority needs the companion's relay:
 the panel says "Moving is not offered here yet: your main Walnut could not move back to this Mac. This stays so until
 the way back was run on real machines." A ready verdict names the command that moves it now
 (`walnut leader switch --to <machine>`).
@@ -78,7 +79,7 @@ standby copy), `not_a_machine` (the standby is not in `leader_switch.machines`).
 - The rehearsal (`scripts/leader-switch/hosts-view-rehearsal.ts`, real servers and daemons): `--remote` runs
   `hosts-view` first (a dev world: ready) and in `mac-shaped` the refused check before the switch (B reaches a majority
   only through the relay) and the one-way check once B leads with `relay_commit` off. With
-  `LEADER_HOSTS_BROWSER=<dir>` each is walked in Chromium (`hosts-view-browser.ts`) at the Mac app's window size and
+  `LEADER_HOSTS_BROWSER=<dir>` each is walked in a browser (`hosts-view-browser.ts`; `LEADER_HOSTS_BROWSER_ENGINES=chromium,webkit`) at the Mac app's window size and
   as a phone, recorded.
 
 ## Not built yet

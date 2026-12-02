@@ -9,12 +9,13 @@
  * (dist/web/static: `cd web && bun x vite build`) from disk for the page and its files, and every other request (/api, the
  * event socket) goes to the leader as it would from its own address.
  *
- * Screenshots and the two recordings go to `<out>/<label>/`; the MP4 paths are returned.
+ * Each engine LEADER_HOSTS_BROWSER_ENGINES names (chromium, webkit; default chromium) walks it: the Mac app is a
+ * WKWebView. Screenshots and the recordings go to `<out>/<label>/<engine>/`; the MP4 paths are returned.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { chromium, webkit, type Browser, type BrowserContext, type BrowserType, type Page } from '@playwright/test'
 import type { Checks } from './rehearsal.js'
 
 export interface HostsBrowserWalk {
@@ -49,12 +50,12 @@ class Walk {
   errors: string[] = []
   failedRequests: string[] = []
   failed: string[] = []
-  constructor(readonly w: HostsBrowserWalk, readonly dir: string, readonly phone: boolean) {}
+  constructor(readonly w: HostsBrowserWalk, readonly dir: string, readonly phone: boolean, readonly engine: BrowserType = chromium) {}
 
   async open(): Promise<void> {
     fs.mkdirSync(this.dir, { recursive: true })
     const v = this.phone ? PHONE : DESKTOP
-    this.browser = await chromium.launch({ headless: true })
+    this.browser = await this.engine.launch({ headless: true })
     this.context = await this.browser.newContext({
       viewport: v, recordVideo: { dir: path.join(this.dir, 'video'), size: v },
       ...(this.phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2, extraHTTPHeaders: { 'x-walnut-origin': 'remote-http' } } : {}),
@@ -83,11 +84,11 @@ class Walk {
   async step(name: string, fn: () => Promise<string | void>): Promise<boolean> {
     try {
       const detail = await fn()
-      return this.w.c.add(`${this.w.label}: browser${this.phone ? ' (phone)' : ''}: ${name}`, true, detail ?? '')
+      return this.w.c.add(`${this.w.label}: ${this.engine.name()}${this.phone ? ' (phone)' : ''}: ${name}`, true, detail ?? '')
     } catch (err) {
       const file = await this.shot(`fail-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 60)}`).catch(() => '')
       this.failed.push(name)
-      return this.w.c.add(`${this.w.label}: browser${this.phone ? ' (phone)' : ''}: ${name}`, false, `${err instanceof Error ? err.message.split('\n')[0] : String(err)}${file ? ` (${file})` : ''}`)
+      return this.w.c.add(`${this.w.label}: ${this.engine.name()}${this.phone ? ' (phone)' : ''}: ${name}`, false, `${err instanceof Error ? err.message.split('\n')[0] : String(err)}${file ? ` (${file})` : ''}`)
     }
   }
 
@@ -153,8 +154,8 @@ const HEAD_WORDS: Record<HostsBrowserWalk['expect'], RegExp> = {
   refused: /^Checked .+\. Not ready: /,
 }
 
-async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null> {
-  const k = new Walk(w, dir, false)
+async function desktop(w: HostsBrowserWalk, dir: string, engine: BrowserType): Promise<string | null> {
+  const k = new Walk(w, dir, false, engine)
   let mp4: string | null = null
   try {
     await k.open()
@@ -187,7 +188,7 @@ async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null>
     })
     await k.step(`the readiness check finishes and says ${w.expect}`, async () => {
       const head = p.getByTestId('rh-leader-head')
-      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 300_000 })
+      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 600_000 })
       const text = (await head.innerText()).trim()
       if (!HEAD_WORDS[w.expect].test(text)) throw new Error(`head: ${text}`)
       const rows = await p.locator('[data-testid^="rh-leader-row-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')!.slice('rh-leader-row-'.length)}=${e.getAttribute('data-check-state')}`))
@@ -202,7 +203,7 @@ async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null>
       const before = await p.getByTestId('rh-leader-head').innerText()
       await p.getByTestId('rh-leader-check').click()
       await p.waitForFunction(() => /^Checking/.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {})
-      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 300_000 })
+      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 600_000 })
       const after = (await p.getByTestId('rh-leader-head').innerText()).trim()
       if (!HEAD_WORDS[w.expect].test(after)) throw new Error(`head again: ${after}`)
       return `${before.slice(0, 20)}... then ${after.slice(0, 40)}...`
@@ -219,7 +220,7 @@ async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null>
       await k.row(w.otherHost).getByTestId('rh-row-more').click()
       await p.getByRole('menuitem', { name: 'Move main Walnut here...' }).click()
       await p.getByTestId('rh-leader-panel').waitFor({ state: 'visible', timeout: 10_000 })
-      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 300_000 })
+      await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 600_000 })
       await p.getByTestId('rh-leader-close').click()
       await p.getByTestId('rh-leader-panel').waitFor({ state: 'detached', timeout: 10_000 })
     })
@@ -233,8 +234,8 @@ async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null>
   return mp4
 }
 
-async function phone(w: HostsBrowserWalk, dir: string): Promise<string | null> {
-  const k = new Walk(w, dir, true)
+async function phone(w: HostsBrowserWalk, dir: string, engine: BrowserType): Promise<string | null> {
+  const k = new Walk(w, dir, true, engine)
   let mp4: string | null = null
   try {
     await k.open()
@@ -249,6 +250,9 @@ async function phone(w: HostsBrowserWalk, dir: string): Promise<string | null> {
       const help = p.getByTestId('rh-leader-hosts-help')
       const text = (await help.isVisible().catch(() => false)) ? await help.innerText() : ''
       if (text && !/To move it, open Remote Hosts in Walnut on /.test(text)) throw new Error(`help: ${text}`)
+      // The phone is not "this computer": the line names the main Walnut's machine.
+      const said = await p.getByTestId('rh-leader-hosts').innerText()
+      if (/\bthis (computer|Mac)\b/i.test(said)) throw new Error(`the phone's line says this computer: ${said}`)
       await k.row(w.otherHost).getByText('Standby copy', { exact: true }).waitFor({ state: 'visible', timeout: 15_000 })
       await k.row(w.otherHost).scrollIntoViewIfNeeded()
       await k.shot('06-phone')
@@ -273,11 +277,15 @@ async function phone(w: HostsBrowserWalk, dir: string): Promise<string | null> {
 }
 
 export async function hostsViewBrowser(w: HostsBrowserWalk): Promise<string[]> {
-  const dir = path.join(w.out, w.label)
+  const names = (process.env.LEADER_HOSTS_BROWSER_ENGINES || 'chromium').split(',').map((x) => x.trim())
   const out: string[] = []
-  const d = await desktop(w, dir)
-  if (d) out.push(d)
-  const ph = await phone(w, dir)
-  if (ph) out.push(ph)
+  for (const name of names) {
+    const engine = name === 'webkit' ? webkit : chromium
+    const dir = path.join(w.out, w.label, engine.name())
+    for (const walk of [desktop, phone]) {
+      const mp4 = await walk(w, dir, engine)
+      if (mp4) out.push(mp4)
+    }
+  }
   return out
 }

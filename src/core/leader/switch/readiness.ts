@@ -180,6 +180,11 @@ async function runChecks(st: ReadinessCheckState, deps: ReadinessDeps): Promise<
 
   try {
     await linkedParts(st, deps, p)
+  } catch (err) {
+    // Said on the rows at once: the way back may still run up to the deadline, which must not cover this reason.
+    const why = err instanceof Error ? err.message : String(err)
+    for (const r of st.rows) if (r.state === 'checking' && r.key !== 'way-back') { r.state = 'refused'; r.why = why }
+    throw err
   } finally {
     // A part that threw still lets the way back land before the check finishes (nothing rewrites it after).
     await wayBack
