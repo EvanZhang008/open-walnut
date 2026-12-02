@@ -1,0 +1,159 @@
+/**
+ * Threads under a parent on a real server (experiment threads_layers; core/org/thread-layers.ts,
+ * routes src/web/routes/org-threads-v1.ts and thread-parents-v1.ts, ops thread_update, thread_create
+ * and thread_parent):
+ *
+ *   1. off, a stored parent is kept and nothing reads it: the list carries no `parent`;
+ *   2. on, the user moves a thread under another (PATCH branch_of): recorded `by: human`, `via: moved`,
+ *      and the list carries `parent` { id, title, named } on each branch; a branch of a branch hangs
+ *      under the same parent; a cycle is refused 409; take out ("") and an exact Undo;
+ *   3. the lead's session names the thread a new one branched from (thread_create's branch_of) and
+ *      names a parent over two siblings (thread_parent), renames it: `by: task:<lead>`, `via: said`;
+ *   4. a split puts the new thread under its source; a merge hands the merged thread's branches to
+ *      the thread it went into;
+ *   5. the counts (`shown_count`) are what they are without layers.
+ * Only the Claude CLI is mocked (no CLI runs). Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-layers'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+
+const LEAD_SID = '77777777-6666-4777-8888-999999999999'
+let base = ''
+let leadId = ''
+
+type Listed = OrgThread & { parent?: { id: string; title: string; named: boolean } }
+
+async function api(method: string, p: string, body?: unknown, sid?: string): Promise<{ status: number; json: any }> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
+  return { status: res.status, json: await res.json().catch(() => null) }
+}
+const threadsPath = () => `/api/v1/tasks/${leadId}/threads`
+async function list(): Promise<{ threads: Listed[]; shown_count: number }> {
+  const r = await api('GET', threadsPath())
+  expect(r.status).toBe(200)
+  return r.json
+}
+const byId = async (id: string) => (await list()).threads.find((t) => t.id === id)!
+/** His words, filed as a new thread of their own. */
+async function ask(text: string): Promise<OrgThread> {
+  const r = await api('POST', threadsPath(), { text })
+  expect(r.status).toBe(201)
+  return r.json.thread
+}
+const patch = (id: string, body: unknown, sid?: string) => api('PATCH', `${threadsPath()}/${id}`, body, sid)
+const setLayers = async (on: boolean) => expect((await api('PUT', '/api/config', { experimental: { threads_layers: on } })).status).toBe(200)
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  leadId = (await ensureProjectLead('Garden')).id
+  await createSessionRecord(LEAD_SID, leadId, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(LEAD_SID, { process_status: 'stopped' })
+})
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  await stopServer()
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('Threads under a parent', () => {
+  let beds: OrgThread
+  let soil: OrgThread
+  let edging: OrgThread
+
+  it('off: a stored parent is kept and not read', async () => {
+    await setLayers(false)
+    beds = await ask('Plan the raised beds for spring')
+    soil = await ask('Which soil for the raised beds')
+    const r = await patch(soil.id, { branch_of: beds.id })
+    expect(r.status).toBe(200)
+    expect(r.json.thread.branchOf).toMatchObject({ id: beds.id, by: 'human', via: 'moved' })
+    const shown = await byId(soil.id)
+    expect(shown.parent).toBeUndefined()
+    expect(shown.branchOf?.id).toBe(beds.id)
+  })
+
+  it('on: the list carries each branch\'s parent; one level only; no cycle; take out and an exact Undo', async () => {
+    await setLayers(true)
+    expect((await byId(soil.id)).parent).toEqual({ id: beds.id, title: beds.title, named: false })
+    edging = await ask('Edging for the beds: wood or steel')
+    // Under the branch: stored under its root (rule 1).
+    expect((await patch(edging.id, { branch_of: soil.id })).json.thread.branchOf.id).toBe(beds.id)
+    // The parent under its own branch: refused, nothing written.
+    const cycle = await patch(beds.id, { branch_of: soil.id })
+    expect(cycle.status).toBe(409)
+    expect(JSON.stringify(cycle.json)).toMatch(/never hangs under its own branch/)
+    expect((await byId(beds.id)).branchOf).toBeUndefined()
+    // Take out, then the Undo the card's toast sends (the same parent again).
+    const before = (await byId(edging.id)).branchOf
+    expect((await patch(edging.id, { branch_of: '' })).json.thread.branchOf).toBeUndefined()
+    expect((await byId(edging.id)).parent).toBeUndefined()
+    expect((await patch(edging.id, { branch_of: before!.id })).status).toBe(200)
+    expect((await byId(edging.id)).parent?.id).toBe(beds.id)
+    // A bad id is refused with the fix named.
+    expect((await patch(edging.id, { branch_of: 'nope' })).status).toBe(400)
+  })
+
+  it('the lead\'s session names a branch when it opens one, names a parent over siblings, renames it', async () => {
+    const opened = await api('POST', `${threadsPath()}/open`, { title: 'Bed watering timer', text: 'The timer for the raised beds is in: it waters at six.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)
+    expect(opened.status).toBe(201)
+    expect(opened.json.thread.branchOf).toMatchObject({ id: beds.id, by: `task:${leadId}`, via: 'said' })
+    // A parent named over two siblings of one matter.
+    const seeds = await ask('Order the tomato seeds')
+    const bulbs = await ask('Order the tulip bulbs')
+    const named = await api('POST', `/api/v1/tasks/${leadId}/thread-parents`, { name: 'Spring orders', threads: [seeds.id, bulbs.id] }, LEAD_SID)
+    expect(named.status).toBe(201)
+    const pid = named.json.parent.id as string
+    expect(pid).toMatch(/^tp-/)
+    expect((await byId(seeds.id)).parent).toEqual({ id: pid, title: 'Spring orders', named: true })
+    const renamed = await api('PATCH', `/api/v1/tasks/${leadId}/thread-parents/${pid}`, { name: 'Orders for spring' })
+    expect(renamed.status).toBe(200)
+    expect((await byId(bulbs.id)).parent?.title).toBe('Orders for spring')
+    expect((await byId(bulbs.id)).branchOf?.by).toBe('human')
+    // A thread moved under the named parent by id, by the user.
+    const pots = await ask('Order clay pots')
+    expect((await patch(pots.id, { branch_of: pid })).json.thread.branchOf).toMatchObject({ id: pid, name: 'Orders for spring' })
+    // An unknown named parent: refused.
+    expect((await api('PATCH', `/api/v1/tasks/${leadId}/thread-parents/tp-000000000000`, { name: 'x' })).status).toBe(404)
+  })
+
+  it('a split hangs under its source; a merge hands the branches to the thread it went into', async () => {
+    // His second message filed under the beds thread, then split out.
+    const filed = await api('POST', threadsPath(), { text: 'also the shed roof leaks', thread: beds.id })
+    expect(filed.status).toBe(200)
+    const split = await api('POST', `${threadsPath()}/${beds.id}/split`, { message: filed.json.message.id, keep_open: true })
+    expect(split.status).toBe(201)
+    expect(split.json.thread.branchOf).toMatchObject({ id: beds.id, via: 'split' })
+    // A second beds thread with a branch of its own merges into the first.
+    const bedsAgain = await ask('Raised beds again: the north side')
+    const north = await ask('North bed shade cloth')
+    expect((await patch(north.id, { branch_of: bedsAgain.id })).status).toBe(200)
+    expect((await patch(bedsAgain.id, { merge_into: beds.id })).status).toBe(200)
+    expect((await byId(north.id)).parent?.id).toBe(beds.id)
+  })
+
+  it('counts are threads: shown_count is the same with the layers off', async () => {
+    const on = (await list()).shown_count
+    await setLayers(false)
+    expect((await list()).shown_count).toBe(on)
+    await setLayers(true)
+  })
+})

@@ -1284,6 +1284,23 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `POST .../threads/open` with state needs stores its ask as the task's report (the report door's
   refusals apply) and answers `201 { task_id, thread, report }`; any other state answers
   `409 threads_off`, and every other route refuses as before. Off, all of them refuse again.
+- Threads under a parent (additive, 2026-12-02, experiment `threads_layers`): a thread may carry
+  `branchOf: { id, name?, by, at, via? }` (stored): `id` the thread (`th-...`) or named parent
+  (`tp-...`) it branched from, `name` a named parent's name (for a thread, its title then), `by` the
+  writer, `via` `said` (a session), `moved` (the user) or `split`. With the experiment on, each thread
+  of `GET .../threads` under a parent also carries `parent: { id, title, named }` (projected: the
+  root, one level only, `title` the parent thread's title or the named parent's name). `PATCH
+  .../threads/:thread` takes `branch_of` (a `th-` or `tp-` id; `""` takes it out) and `branch_name`
+  (a named parent's name, for an Undo of its last branch); `POST .../threads/open` takes `branch_of`.
+  A branch of a branch is stored under its root; a thread under its own branch answers `409
+  bad_input`, an unknown id `404 no_thread`, a closed thread `409 thread_closed`, a malformed id
+  `400`. `POST /api/v1/tasks/:id/thread-parents { name, threads: [th-...] }` names a parent over them
+  (`201 { task_id, parent: { id, name }, threads }`), `PATCH /api/v1/tasks/:id/thread-parents/:parent
+  { name }` renames it (`404 no_thread` for one no thread carries). Moving or merging carries
+  `branchOf` with the thread; the merged thread's branches hang under the thread it went into.
+  Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older
+  client ignores both fields; an older server keeps `branchOf` on the threads it rewrites. Ops
+  `thread_update` and `thread_create` (`branch_of`), `thread_parent`.
 - Thread check (additive, 2026-11-25, experiment `threads_audit`): `GET /api/v1/thread-audit[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }`, newest day first
   (N from 1 to 60, default 7), where counts = `{ passes, found, reported, fixed, calls, callMs }` and

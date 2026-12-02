@@ -80,6 +80,7 @@ import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedStat
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { branchesAfterMerge, normalizeBranchOf, type ThreadBranchOf } from './thread-layers.js';
 
 export { isPlainReaction };
 
@@ -431,6 +432,8 @@ export interface OrgThread {
   joinAfter?: ThreadJoinAfter;
   /** Out of his sight under the new decision that superseded it, its answer kept on that card (experiment threads_decision_one_card, thread-decision-fold.ts). An older version keeps it unread. */
   foldedUnder?: ThreadFoldedUnder;
+  /** It branched out of that thread or named parent of the same matter (experiment threads_layers, thread-layers.ts); stored by threads-store.ts, never by updateThread. An older version keeps it unread. */
+  branchOf?: ThreadBranchOf;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
   wordsOver?: ThreadWordsOver;
   messages: ThreadMessage[];
@@ -696,6 +699,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
   if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
   if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }
+  if (next.branchOf !== undefined) { const b = normalizeBranchOf(next.branchOf, next.id); if (b) next.branchOf = b; else delete next.branchOf; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
@@ -1207,6 +1211,10 @@ export interface ThreadPatch {
   line_done?: boolean;
   /** A status line's words written above a result he has not read: that result, stored as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
   words_over?: string;
+  /** The thread (th-...) or named parent (tp-...) it branched from, "" takes it out: stored as `branchOf` by threads-store.ts (thread-layers.ts), never by updateThread. */
+  branch_of?: string;
+  /** With branch_of a named parent no thread carries any more (an Undo of the last one taken out): its name. */
+  branch_name?: string;
 }
 
 /**
@@ -1823,7 +1831,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     next.replyAt = carried.at;
   } else if (opts.carry) carrySummary(next, from, into);
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
-  return { file: { ...file, threads: threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false) }, thread: next };
+  // Its branches hang under the thread it went into (thread-layers.ts).
+  const threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
+  return { file: { ...file, threads }, thread: threads.find((t) => t.id === intoId) ?? next };
 }
 
 /**
@@ -1888,7 +1898,7 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
   const gone: OrgThread = pointerOnly
-    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}) }
+    ? { id: cur.id, title: cur.title, state: cur.state, messages: [], createdAt: cur.createdAt, updatedAt: at, by, closed, movedTo, ...(cur.letter ? { letter: cur.letter } : {}), ...(cur.choice ? { choice: cur.choice } : {}), ...(cur.branchOf ? { branchOf: cur.branchOf } : {}) }
     : { ...rest, updatedAt: at, by, closed, movedTo };
   return { file: replace(file, gone, at), thread: cur };
 }
@@ -1910,6 +1920,7 @@ export function relocateThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by
  * earlier move away is replaced (the thread came back). `prior` is what was here before, for an undo.
  */
 export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work', owners?: string): { file: ThreadsFile; thread: OrgThread; prior?: OrgThread } {
+  // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   const { closed: _c, movedTo: _t, recheck: _r, ...rest } = thread;
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,

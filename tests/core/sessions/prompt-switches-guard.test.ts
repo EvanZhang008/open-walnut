@@ -46,6 +46,7 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   oneMatterNow: { setter: 'setOneMatter', id: 'threads_one_matter' },
   settleNow: { setter: 'setSettle', id: 'threads_close_settled' },
   briefOffNow: { setter: 'setBriefOff', id: 'brief_off' },
+  threadsLayersNow: { setter: 'setThreadsLayers', id: 'threads_layers' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

@@ -46,7 +46,8 @@ const RULES_IN_PROMPT = 'Main, a VP, a lead and a task with Threads on read the 
   + 'Writing another node\'s Threads without it: his answer counts as known only once he reacted; the summary goes latest first, never a log; '
   + 'news about a thread goes to that thread only, never also a letter; its proof (a path or URL) goes in the summary.'
 
-async function ownTask(args: { task?: unknown }, call: OpCall): Promise<string> {
+/** The node a thread op acts on: `task` as named, else the caller's own (org-thread-parents.ts shares it). */
+export async function ownTask(args: { task?: unknown }, call: OpCall): Promise<string> {
   const id = typeof args.task === 'string' && args.task.trim()
     ? args.task.trim()
     : ((await call('GET', '/me')) as { task?: { id?: string } } | undefined)?.task?.id
@@ -320,6 +321,9 @@ async function patchThreadCall(call: OpCall, taskId: string, threadId: string, p
   return await call('PATCH', `/tasks/${encodeURIComponent(taskId)}/threads/${encodeURIComponent(threadId)}`, patch) as PatchAnswer
 }
 
+/** The thread a thread branched from (experiment threads_layers, core/org/thread-layers.ts). */
+const BRANCH_OF_ARG = z.string().max(40).optional().describe('Another question of the matter of: this thread (th-...) or named parent (tp-...); "" takes it out')
+
 /** Thread_update's arguments, named here so a refusal can list them. */
 const UPDATE_INPUT = {
   id: THREAD_ID.describe('The thread (th-...)'),
@@ -350,6 +354,8 @@ const UPDATE_INPUT = {
   watch: z.boolean().optional().describe('true adds it to his Watching group; false removes it. You cannot unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open thread (same subject); alone in its call'),
+  branch_of: BRANCH_OF_ARG,
+  branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries now: its name'),
   task: TASK_ARG,
 }
 
@@ -416,6 +422,7 @@ const CREATE_INPUT = {
   supersedes: SUPERSEDES_ARG,
   separate_reason: CREATE_SEPARATE_REASON_ARG,
   tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks it is about'),
+  branch_of: BRANCH_OF_ARG,
   task: TASK_ARG,
 }
 

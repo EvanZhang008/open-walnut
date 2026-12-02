@@ -1,0 +1,31 @@
+/**
+ * Named parents of a node's threads (experiment threads_layers, thread-layers.ts): a session or the
+ * user names a parent over sibling threads, and renames it. Each runs under the threads lock and
+ * emits the change (threads-store.ts writeThreadsFor). Moving one thread under a parent or out of one
+ * is thread_update's `branch_of` (threads-store.ts patchThread).
+ */
+import { writeThreadsFor } from './threads-store.js';
+import { nameParent, renameParent, withLayerErrors, type BranchVia } from './thread-layers.js';
+import { threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
+
+const viaOf = (by: ThreadWriter): BranchVia => (by === 'human' ? 'moved' : 'said');
+
+/** A new named parent over `ids` (merged ids read as the thread they are under now). */
+export async function nameThreadParent(taskId: string, name: string, ids: readonly string[], by: ThreadWriter): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
+  const at = new Date().toISOString();
+  return writeThreadsFor(taskId, (cur) => {
+    const now = [...new Set(ids.map((id) => threadIdNow(cur, id)))];
+    const r = withLayerErrors(() => nameParent(cur, name, now, by, at, viaOf(by)));
+    return { file: r.file, out: { parent: r.parent, threads: r.file.threads.filter((t) => now.includes(t.id)) }, changed: { kind: 'updated', threadId: now[0]! } };
+  });
+}
+
+/** A named parent's new name on every branch it has. */
+export async function renameThreadParent(taskId: string, parentId: string, name: string, by: ThreadWriter): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
+  const at = new Date().toISOString();
+  return writeThreadsFor(taskId, (cur) => {
+    const file = withLayerErrors(() => renameParent(cur, parentId, name, by, at));
+    const threads = file.threads.filter((t) => t.branchOf?.id === parentId);
+    return { file, out: { parent: { id: parentId, name: threads[0]!.branchOf!.name! }, threads }, changed: { kind: 'updated', threadId: threads[0]!.id } };
+  });
+}

@@ -1627,6 +1627,8 @@ async function experimentSwitched(): Promise<boolean> {
   const briefOffMoved = briefOffSeen !== undefined && briefOffSeen !== briefOff;
   briefOffSeen = briefOff;
   setBriefOff(briefOff);
+  // Threads under a parent (org/thread-layers.ts): read by the split and the prompt.
+  (await import('./org/thread-layers-switch.js')).setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }

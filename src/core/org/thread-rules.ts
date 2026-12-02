@@ -261,6 +261,14 @@ export const THREADS_MOVE_RULE =
   + 'lead\'s team now. It closes on yours as moved and you stop following it.';
 
 /**
+ * Threads under a parent (experiment threads_layers, thread-layers.ts; 2026-12-02, the user: threads
+ * of one matter that branched out belong to a parent thread). A paragraph of its own, carried only
+ * while the switch is on (session-context.ts threadsBranchLine), so no keeper pays for it otherwise.
+ */
+export const THREADS_BRANCH_RULE =
+  'A thread that asks another question of an open thread\'s matter names it: branch_of "th-..." on thread_create or thread_update.';
+
+/**
  * The source-check rule (core-instructions.ts SOURCE_CHECK_RULE) at the moment of writing, in every tool that writes what the
  * user reads: a Brief, a thread, a letter (2026-11-19: one VP marked an unchecked claim in 34 of 127 chat replies, in 0 of 50
  * Brief writes and 5 of 77 thread updates). Any task can send a letter, so it names no team.

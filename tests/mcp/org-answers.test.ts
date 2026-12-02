@@ -328,7 +328,7 @@ describe('a thread refusal says the call that goes through', () => {
   it('any other bad input lists the keys the op takes', async () => {
     const refusal = Object.assign(new Error('snooze: not a time.'), { status: 400, code: 'bad_input' })
     const r = run('thread_update', { id: 'th-a0a0a0', snooze: 'later' }, { 'PATCH /tasks/vp-1/threads/': () => { throw refusal } })
-    await expect(r).rejects.toThrow(/thread_update takes: id, title, ask, state, .*merge_into, task\./)
+    await expect(r).rejects.toThrow(/thread_update takes: id, title, ask, state, .*merge_into, branch_of, branch_name, task\./)
   })
 })
 

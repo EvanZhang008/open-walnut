@@ -407,6 +407,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_layers',
+    name: 'Threads under a parent thread',
+    description: 'Threads that branched out of one matter hang under one parent: the parent is one card in your Threads, each branch one row in it showing its title and latest line. Rows with a new result show; the rest fold into "N more in progress". A click on a row opens that branch in place as its own card. A branch that waits on your decision is drawn alone in Needs you, marked with the parent it belongs to. An agent names the thread a new one branched from, and the card menu moves a thread under another ("Move under...") or takes it out, with Undo. Counts and badges still count threads, never parents. Off: every thread is its own card, as before; the parents stay stored. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    summary: 'Threads of one matter hang under one parent card, one row each; counts stay per thread.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
   id: 'threads_dup_record',
   name: 'Duplicate checks under Threads',
   description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',

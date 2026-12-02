@@ -5,13 +5,15 @@
  * action can be done by agent also").
  *
  *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N]
- *                                                        { task_id, threads, closed_count, shown_count }  (open first; each message with
+ *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
+ *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
  *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica)
  *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
  *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
- *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, reopen?, snooze?, watch?, watch_at?, merge_into? }
+ *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? }
+ *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
  *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart)
@@ -84,7 +86,7 @@ export const orgThreadsV1Router = Router()
  * on model reads (the same-ask meaning read, the whole-card read), and none of them may run past
  * the moment its caller stops waiting (2026-11-30: three thread_create calls given up at 10 s).
  */
-function route(fn: (req: Request, res: Response) => Promise<void>) {
+export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
     withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
@@ -104,7 +106,7 @@ function ownLineThreads(task: Task, stored: readonly { closed?: unknown; heldAsk
     .filter((t) => !t.line.item || !held.has(t.line.item))
 }
 
-async function nodeTask(req: Request): Promise<Task> {
+export async function nodeTask(req: Request): Promise<Task> {
   return keeperOnly(await resolveTask(param(req.params.id)))
 }
 
@@ -132,7 +134,7 @@ function keeperOnly(task: Task): Task {
 }
 
 /** The writer and its verified session, from the header alone; none is the user only for his own request (changed-by.ts). */
-async function callerOf(req: Request): Promise<ThreadCaller> {
+export async function callerOf(req: Request): Promise<ThreadCaller> {
   return resolveThreadCaller(callerSidOrOutside(req))
 }
 
@@ -295,8 +297,12 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
   // a client's count of its list (the phone's Threads tab) is the badge's. Both additive.
   const forHim = new Set<unknown>(threadsForHim([...mine, ...below], now))
+  // threads_layers: the parent each thread hangs under, read over all of the node's own (core/org/thread-layers-view.ts).
+  const { threadsLayersOn } = await import('../../core/org/thread-layers-switch.js')
+  const parents = await threadsLayersOn() ? (await import('../../core/org/thread-layers-view.js')).threadParents(mine) : null
   const out = [
     ...threads.map((t) => ({
+      ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
       ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax), shared),
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
@@ -483,7 +489,10 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const b = body(req)
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
-  const thread = await openNodeThread(task.id, {
+  // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
+  const branchOf = str(b, 'branch_of')
+  if (branchOf) await checkBranchTarget(task.id, branchOf, by)
+  const opened = await openNodeThread(task.id, {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
     ...(str(b, 'state') ? { state: str(b, 'state') as ThreadState } : {}),
@@ -499,7 +508,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }, by, source, { sameSubject: true, author: true })
-  log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from })
+  let thread = opened
+  if (branchOf) thread = await patchThread(task.id, opened.id, { branch_of: threadIdNow(await readThreads(task.id), branchOf) }, by, source, { author: true })
+  log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, branchOf: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
@@ -530,6 +541,15 @@ async function openAskOnly(req: Request, res: Response, task: Task, b: Record<st
   }
 }
 
+/** A branch_of a new thread may take: refused (as a write of it would be) before the thread is opened. */
+async function checkBranchTarget(taskId: string, target: string, by: ThreadWriter): Promise<void> {
+  const { branchFor, withLayerErrors } = await import('../../core/org/thread-layers.js')
+  const file = await readThreads(taskId)
+  const id = THREAD_ID_RE.test(target) ? threadIdNow(file, target) : target
+  // Checked as for a thread not on the node yet: any id of its own cannot be named.
+  withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
+}
+
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
   return (await withKnownAwaits(await withTaskAsks(taskId, [thread])))[0] ?? thread
@@ -542,10 +562,12 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const { by, source } = await callerOf(req)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }
+  // A merged id names the thread it is under now (threadIdNow), as every other id here does.
+  if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = threadIdNow(await readThreads(task.id), patch.branch_of)
   const tasks = ids(b, 'tasks')
   const addTasks = ids(b, 'add_tasks')
   const supersedes = ids(b, 'supersedes')
@@ -575,6 +597,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
+  if (there && patch.branch_of !== undefined) {
+    throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
+  }
   if (there) {
     thread = await patchThread(there.node, id, patch, by, source, { author: true })
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })

@@ -3380,6 +3380,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Before the threads routes: its /tasks/:id/threads/duplicates is no thread id of theirs.
   app.use('/api/v1', (await import('./routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('./routes/org-threads-v1.js')).orgThreadsV1Router)
+  // Named parents of a node's Threads (experiment threads_layers, core/org/thread-parents.ts).
+  app.use('/api/v1', (await import('./routes/thread-parents-v1.js')).threadParentsV1Router)
   // Topics: group chats of tasks, org nodes and people (core/topics/; experiment topics, 404 while off).
   app.use('/api', (await import('./routes/topics-v1.js')).topicsV1Router)
   // Private tasks: make a synced task local, send a local one to its project's service (core/private-tasks/).

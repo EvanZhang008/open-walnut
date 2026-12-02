@@ -42,6 +42,7 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
+import { branchFor, splitBranch, withLayerErrors } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -511,7 +512,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
  */
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
-  const { ask_owner: ownerId, place, place_why: placeWhy, ...rest } = patch;
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, ...rest } = patch;
   const at = new Date().toISOString();
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && rest.close) ? await import('./thread-ack.js') : null;
@@ -597,6 +598,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const { askOwner: _gone, ...kept } = next;
       next = kept;
     }
+    // threads_layers: the thread it branched from, checked against the file as it is now (thread-layers.ts).
+    if (branchTo !== undefined) {
+      const branch = withLayerErrors(() => branchFor(r.file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: by === 'human' ? 'moved' : 'said' }, by, at));
+      const { branchOf: _was, ...plain } = next;
+      next = branch ? { ...plain, branchOf: branch } : plain;
+    }
     if (next === r.thread) return { file: r.file, out: next };
     return { file: { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) }, out: next };
   });
@@ -679,7 +686,10 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const r = into
       ? splitMessageInto(cur, threadId, messageId, into, by, at, lang, keep)
       : splitThreadMessage(cur, threadId, messageId, by, at, undefined, lang, keep);
-    return { file: r.file, out: { thread: r.thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
+    // threads_layers: a thread split out of another hangs under it, or under its parent (thread-layers.ts).
+    const file = into ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
+    const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
+    return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
   });
   emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
   return res;
