@@ -140,7 +140,7 @@ import { SessionForkButton } from './SessionForkButton';
 import { HEADER_TOOL_CLASS, headerPlanFacts, headerTaskPresence, recordGateReason, TASK_SLOT_IDS, TASK_SLOT_SPACER } from './header-record-gate';
 import { useTaskControlSlot } from './useTaskControlSlot';
 import { useBoardTab } from './useBoardTab';
-import { noteShownTask, panelTaskCopy } from './panel-task-copy';
+import { copyAfterTaskEvent, noteShownTask, panelTaskCopy } from './panel-task-copy';
 import { SessionKebabSection, type SessionViewItemsProps } from './SessionKebabSection';
 import { SessionMenuOpen } from './SessionMenuOpen';
 import { PinnedSessionFacts } from './SessionMetaFacts';
@@ -220,7 +220,7 @@ import '@/styles/session-plain-chat.css';
 import '@/styles/session-scroll-glass.css';
 import { IslandHostContext, type IslandHost } from '@/components/chat/island-host';
 import { MessageAboutContext } from './message-about';
-import { ReplyThreadContext, type ReplyThreadHost } from './reply-thread-line';
+import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from './reply-thread-line';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { dropSavedColumn } from '@/utils/layout-record';
@@ -247,8 +247,8 @@ import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
-import { useOrgThreads } from '@/components/org/useOrgThreads';
-import { threadCounts } from '@open-walnut/thread-groups';
+import { orgThreadsNow } from '@/components/org/useOrgThreads';
+import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
@@ -581,6 +581,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // half a second, each was a read and a redraw (2026-11-16, task 9bceb9f2: four a send). One read
   // for a burst, one more if an event lands while it is out, and an unchanged record keeps its object.
   const recordSidRef = useCommittedRef(sessionId);
+  const recordHeldRef = useCommittedRef(sessionRecord);
   const rereadRecord = useCoalescedRefresh(async () => {
     const sid = recordSidRef.current;
     // Replaced while the read waited (a Codex thread that failed to load got a new one, and its
@@ -588,7 +589,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     // would only answer 404.
     if (sessionReplaced(sid)) return;
     const s = await fetchSession(sid);
-    if (s && sid === recordSidRef.current) setSession((prev) => (sameJson(prev, s) ? prev : s));
+    // Nothing is set for a record the panel already holds: an updater that hands back its own state still draws the panel once (a body of over a thousand hooks) to learn it.
+    if (s && sid === recordSidRef.current && !sameJson(recordHeldRef.current, s)) setSession((prev) => (sameJson(prev, s) ? prev : s));
   }, RECORD_REREAD_COALESCE_MS).request;
   const session = useResolvedSessionRecord(sessionRecord);
   // A host replica with the Mac away: a session that runs on the Mac (or another host) cannot be written to.
@@ -931,8 +933,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && (!sessionTask.org_role || leaderNode);
   const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
   const threadsReadable = (threadsKept || (leaderNode && threadsModes && threadsMode === 'only')) && !threadsSaving;
-  const taskThreads = useOrgThreads(threadsReadable ? sessionTask?.id : undefined, threadsReadable);
-  const threadsShown = useMemo(() => (taskThreads.threads ? threadCounts(taskThreads.threads).shown : 0), [taskThreads.threads]);
+  // Not read by this panel's own body: a read of the threads (a send opens one, files its delivery,
+  // and the node titles it) would draw the panel and its whole chat each time. What shows them reads
+  // them itself: the chip's count (ThreadsChipCount), the thread lines (ThreadsOfChat), the panes.
   const threadsOnly = threadsChoice && threadsMode === 'only' && threadsReadable;
   const [onlyChat, setOnlyChat] = useState<{ sid: string; shown: boolean }>({ sid: sessionId, shown: false });
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
@@ -1155,14 +1158,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // Keep the fallback copy in sync with real-time task events. When the store
   // carries the row this is redundant (the store applies the same events); it
   // matters for a task the list does not have.
-  useEvent('task:updated', (data) => {
+  const copyFromTaskEvent = (data: unknown) => {
     const d = data as { task?: import('@open-walnut/core').Task };
-    if (d.task && session?.taskId && d.task.id === session.taskId) setFetchedTask(d.task);
-  });
-  useEvent('task:completed', (data) => {
-    const d = data as { task?: import('@open-walnut/core').Task };
-    if (d.task && session?.taskId && d.task.id === session.taskId) setFetchedTask(d.task);
-  });
+    if (!d.task || !session?.taskId || d.task.id !== session.taskId) return;
+    const next = copyAfterTaskEvent(fetchedTask, d.task, !!storeTask);
+    if (next !== fetchedTask) setFetchedTask(next);
+  };
+  useEvent('task:updated', copyFromTaskEvent);
+  useEvent('task:completed', copyFromTaskEvent);
 
   useEvent('session:result', (data) => {
     const d = data as { sessionId?: string };
@@ -1944,10 +1947,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     const id = sessionTask?.id;
     if (!id) return null;
     if (outerReplyHost?.chat === id) return outerReplyHost;
-    if (threadsKept) return { chat: id, threads: taskThreads.threads, showOwn: showOwnThreads };
-    if (sessionTask.org_role && keepsThreads(sessionTask)) return { chat: id, threads: null, showOwn: showOwnThreads };
+    if (threadsKept || (sessionTask.org_role && keepsThreads(sessionTask))) return { chat: id, showOwn: showOwnThreads };
     return null;
-  }, [sessionTask, outerReplyHost, threadsKept, taskThreads.threads, showOwnThreads]);
+  }, [sessionTask, outerReplyHost, threadsKept, showOwnThreads]);
   // A link asked for this task's Threads (a thread push): open them once the task shows them on.
   // The ask is taken first, so one already answered (the view is up) never reopens it later.
   const threadsAskTick = useThreadsViewAskTick();
@@ -2732,10 +2734,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const noteOnly = useLeanCallback((message: string) => {
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
-      sessionId, text: message, at: Date.now(), known: new Set((taskThreads.threads ?? []).map((t) => t.id)),
+      sessionId, text: message, at: Date.now(), known: new Set((orgThreadsNow(sessionTask?.id) ?? []).map((t) => t.id)),
       from: box ? { left: box.left, top: box.top, width: box.width } : null,
     });
-  }, [sessionId, taskThreads.threads]);
+  }, [sessionId, sessionTask?.id]);
   const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
     noteOnly(message);
     return handleComposerSend(message, images, origin);
@@ -3352,6 +3354,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
 
   return (
     <ReplyThreadContext.Provider value={replyHost}>
+    <ThreadsOfChat taskId={threadsReadable ? sessionTask?.id : undefined}>
     <SessionUsageOpenContext.Provider value={openUsageFor}>
     <PlanContentContext.Provider value={planContentValue}>
     <SessionPinsContext.Provider value={pinsApi}>
@@ -3538,7 +3541,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
                     data-header-id="threads"
                     data-hidden={hid('threads')}
                   >
-                    Threads{threadsShown > 0 && <span className="badge badge-count badge-accent session-action-chip-count" data-testid="session-threads-chip-count">{threadsShown}</span>}
+                    Threads{threadsReadable && sessionTask && <ThreadsChipCount taskId={sessionTask.id} />}
                   </button>
                 )}
                 {/* The App this session opened beside its chat (Drawing): its tab, like Files, from
@@ -4150,7 +4153,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
                       <SessionThreadsPane
                         task={sessionTask}
                         sessionId={sessionId}
-                        threads={taskThreads}
                         barRightSlot={chatBarSlot}
                       />
                     )}
@@ -4396,7 +4398,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             )}
         {threadsOnly && sessionTask && (
           <Suspense fallback={null}>
-            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} threads={taskThreads} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
+            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
           </Suspense>
         )}
         <div className="session-panel-body" ref={bodyRef}>
@@ -4650,6 +4652,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     </SessionPinsContext.Provider>
     </PlanContentContext.Provider>
     </SessionUsageOpenContext.Provider>
+    </ThreadsOfChat>
     </ReplyThreadContext.Provider>
   );
 });

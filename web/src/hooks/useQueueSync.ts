@@ -75,6 +75,8 @@ export function useQueueSync(
   toBubble: (row: QueueRowWire) => OptimisticMessage | null,
 ): QueueSync {
   const [state, setState] = useState<QueueSyncState>({});
+  // What `state` says now, so a read that changes it is the only one that sets it (an updater that returns its own state still draws the panel).
+  const errorRef = useRef<string | undefined>(undefined);
   const sidRef = useRef(sessionId);
   sidRef.current = sessionId;
   const retired = useRef(new Set<string>());
@@ -86,6 +88,7 @@ export function useQueueSync(
   useResetOnChange(sessionId, () => {
     retired.current = new Set();
     touched.current = new Map();
+    errorRef.current = undefined;
     setState({});
   });
 
@@ -101,16 +104,19 @@ export function useQueueSync(
       if (sidRef.current !== sid) return;
       const touchedNow = new Set<string>();
       for (const [id, at] of touched.current) if (at >= startedAt) touchedNow.add(id);
-      setMsgs((prev) => reconcileWithQueue(prev, res?.messages ?? [], {
+      const reconcile = (prev: OptimisticMessage[]) => reconcileWithQueue(prev, res?.messages ?? [], {
         known, touched: touchedNow, retired: retired.current, now: Date.now(), toBubble,
         ...(res?.partial ? { partial: true } : {}),
-      }));
-      setState((s) => (s.error === undefined ? s : {}));
+      });
+      // An answer that changes nothing sets nothing: an updater that returns its own state still
+      // draws the panel once to learn that (every poll and every queue event of a waiting panel).
+      if (reconcile(msgsRef.current) !== msgsRef.current) setMsgs(reconcile);
+      if (errorRef.current !== undefined) { errorRef.current = undefined; setState({}); }
     } catch (e) {
       if (sidRef.current !== sid) return;
       const error = (e as Error).message;
       log.warn('send', 'queue read failed', { sessionId: sid, error });
-      setState((s) => (s.error === error ? s : { error }));
+      if (errorRef.current !== error) { errorRef.current = error; setState({ error }); }
     } finally {
       inFlight.current = false;
       if (again.current) { again.current = false; void read(); }

@@ -12,22 +12,22 @@ import { useTaskStoreActions, useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import type { ImageAttachment } from '@/api/chat';
 import { OrgThreads } from '@/components/org/OrgThreads';
-import type { OrgThreadsState } from '@/components/org/useOrgThreads';
+import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { ICON_EYE_OFF } from '@/components/common/Icons';
 import '@/styles/session-threads.css';
 
-export function SessionThreadsPane({ task, sessionId, threads, barRightSlot }: {
+export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   task: Task;
   sessionId: string;
-  /** The task's threads, read by the panel (its chip counts them too). */
-  threads: OrgThreadsState;
   /** Chat segment of the full-width bar (see SessionFileExplorer.barRightSlot). */
   barRightSlot?: ReactNode;
 }) {
   const { tasks } = useTasksContext();
-  const { send } = useSessionSend(sessionId);
+  // Read here, not by the panel: a read of the threads draws this pane, never the whole panel and its chat.
+  const threads = useOrgThreads(task.id, true);
+  const { send } = useSessionSend(sessionId, { sendOnly: true });
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
   const barRef = useHeaderFit();

@@ -168,9 +168,12 @@ export function OrgPage() {
   }), [failedAnswers, predictStatus]);
   // Stopping a watch from the Org list: Home's eye, the same write (WatchToggle), shown on the click.
   // A hold ends when the task asks again or its session's prompt moves (a new ask shows at once).
+  const answeredNow = useCommittedRef(answered);
   useEffect(() => {
-    setAnswered((prev) => settleHolds(prev, allTasks, (t) => promptKey(probe(t)), Date.now()));
-  }, [allTasks, epoch]);
+    // Set only when a hold ends: an updater that hands back its own state still draws the page, on every task write.
+    const settled = (prev: AnsweredHolds) => settleHolds(prev, allTasks, (t) => promptKey(probe(t)), Date.now());
+    if (settled(answeredNow.current) !== answeredNow.current) setAnswered(settled);
+  }, [allTasks, epoch, answeredNow]);
   // A held answer lapses on its own: the minute clock is too coarse for a one-minute hold.
   useEffect(() => {
     if (!answered.size) return;
@@ -307,6 +310,7 @@ export function OrgPage() {
   // cannot read is dropped, never drawn as an empty panel. Every node's pins are here; the strip
   // shows the selected node's (`shownPins`).
   const [pins, setPins] = useState<OrgPin[]>(() => readColumns('orgColumns').filter((s) => s.locked && !!parseSideTarget(s.id)));
+  const pinsNow = useCommittedRef(pins);
   // Panels a restore brought back (the saved pins, the remembered open panel): one whose session
   // is gone closes itself instead of drawing "Session not found" (SessionPanel onRestoredGone).
   const restoredSide = useRef<Set<string> | null>(null);
@@ -353,8 +357,11 @@ export function OrgPage() {
     if (tasksUnknown || nodeArriving) return;
     const ownerOf = (id: string) => { const task = slotTask(id, tasks); return task ? rowKeyOf(task) : undefined; };
     const known = (node: string) => rowOf(channels, node)?.key === node;
-    setPins((prev) => { const next = adoptLegacyPins(prev, ownerOf, selected.key, known); return next === prev ? prev : [...next]; });
-  }, [tasksUnknown, nodeArriving, tasks, rowKeyOf, channels, selected.key]);
+    // Set only when a pin moves (an updater that hands back its own state still draws the page, on every task write).
+    if (adoptLegacyPins(pinsNow.current, ownerOf, selected.key, known) !== pinsNow.current) {
+      setPins((prev) => { const next = adoptLegacyPins(prev, ownerOf, selected.key, known); return next === prev ? prev : [...next]; });
+    }
+  }, [tasksUnknown, nodeArriving, tasks, rowKeyOf, channels, selected.key, pinsNow]);
   // The pins of the node shown: one locked under another node stands only beside that node. None
   // while the named node is still arriving (the page would draw Main's for a moment), and none beside
   // a topic: no node is shown then (`selected` is only the default the page would fall back to).

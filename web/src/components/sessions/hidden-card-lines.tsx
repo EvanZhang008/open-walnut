@@ -9,14 +9,13 @@
  */
 import { useContext, useMemo } from 'react';
 import { ThreadIdMark } from '@/components/org/ThreadIdMark';
-import { ReplyThreadContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
+import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { FILED_WORDS, filedRow, hiddenPieces, threadNow } from './hidden-card-lines-model';
 
 export function HiddenCardLines({ text }: { text: string }) {
-  const host = useContext(ReplyThreadContext);
+  const threads = useContext(ReplyThreadsContext);
   const pieces = useMemo(() => hiddenPieces(text), [text]);
-  const threads = host?.threads ?? null;
   return (
     <div className="chat-hidden-lines" data-testid="hidden-lines-text" data-find-skip="">
       {pieces.map((p, i) => (p.kind === 'text'
@@ -34,8 +33,9 @@ export function HiddenCardLines({ text }: { text: string }) {
 export function FiledThreadLine({ hints, sentAt }: { hints: Parameters<typeof filedRow>[0]; sentAt?: string }) {
   const on = useShowHiddenLines();
   const host = useContext(ReplyThreadContext);
+  const threads = useContext(ReplyThreadsContext);
   const openReply = useOpenReplyThread();
-  const row = useMemo(() => (on ? filedRow(hints, host?.threads ?? null, sentAt) : null), [on, hints, host?.threads, sentAt]);
+  const row = useMemo(() => (on ? filedRow(hints, threads, sentAt) : null), [on, hints, threads, sentAt]);
   if (!row) return null;
   return (
     <div className="msg-reply-thread is-user msg-filed-thread" data-testid="msg-filed-thread" data-card-thread={row.thread.id} data-how={row.how} data-gone={row.thread.gone ? 'true' : undefined}>

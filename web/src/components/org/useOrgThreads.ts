@@ -9,6 +9,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { statusWithThreads } from '@/hooks/status-prediction';
 import { useExperimental } from '@/hooks/useExperimental';
+import { threadCounts } from '@open-walnut/thread-groups';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
@@ -296,6 +297,27 @@ function ownerReadSoon(taskId: string): void {
     node.ownerReadAt = Date.now();
     void readNode(taskId, 'owner-changed');
   }, wait);
+}
+
+/** A node's threads as the page last drew them (null: not read yet), for a handler that reads them when it runs and draws nothing for them. */
+export function orgThreadsNow(taskId: string | undefined): readonly OrgThread[] | null {
+  return taskId ? nodes.get(taskId)?.drawn ?? null : null;
+}
+
+const shownOf = new WeakMap<readonly OrgThread[], number>();
+/**
+ * How many of a node's threads show for him now (threadCounts `shown`), from what the page last drew.
+ * Starts no read: whatever shows the node's threads reads them (useOrgThreads). A count that did not
+ * move draws nothing, so a chip with this count stays still while a thread's title or state changes.
+ */
+export function useOrgThreadsShown(taskId: string | undefined): number {
+  return useSyncExternalStore(subscribe, () => {
+    const drawn = taskId ? nodes.get(taskId)?.drawn : null;
+    if (!drawn) return 0;
+    let n = shownOf.get(drawn);
+    if (n === undefined) { n = threadCounts(drawn).shown; shownOf.set(drawn, n); }
+    return n;
+  });
 }
 
 /** Test seam: forget every node (a module store outlives a test's page). */

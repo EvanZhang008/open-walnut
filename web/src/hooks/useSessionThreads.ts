@@ -386,14 +386,24 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
   const { viewMode, setViewMode } = useSessionViewMode(sessionId);
   const [tree, setTreeState] = useState<ThreadTree>(emptyThreadTree);
   const [historyComplete, setHistoryComplete] = useState(false);
+  // What the three states below hold, kept beside them: only these functions (and the reset) set
+  // them. A publish that matches sets nothing: a setter given an updater that returns the state
+  // it was given still draws the panel (a body of over a thousand hooks), and the chat publishes
+  // after every send, its answer and its delivery (2026-12-02: three draws of the panel a send).
+  const held = useRef<{ tree: ThreadTree; complete: boolean; derived: ThreadDerived }>({ tree, complete: false, derived: EMPTY_DERIVED });
   const setTree = useCallback((next: ThreadTree, complete?: boolean) => {
     // A rebuild with the same threads and rows keeps the held tree: the context stays as it was.
-    setTreeState((prev) => (sameThreadTree(prev, next) ? prev : next));
-    setHistoryComplete(complete ?? true);
+    if (!sameThreadTree(held.current.tree, next)) { held.current.tree = next; setTreeState(next); }
+    const done = complete ?? true;
+    if (held.current.complete !== done) { held.current.complete = done; setHistoryComplete(done); }
   }, []);
   const [derived, setDerived] = useState<ThreadDerived>(EMPTY_DERIVED);
   // A rebuild with the same contents keeps the held value, so the context does not change (sameThreadDerived).
-  const publishDerived = useLeanCallback((next: ThreadDerived) => setDerived((prev) => (sameThreadDerived(prev, next) ? prev : next)), []);
+  const publishDerived = useLeanCallback((next: ThreadDerived) => {
+    if (sameThreadDerived(held.current.derived, next)) return;
+    held.current.derived = next;
+    setDerived(next);
+  }, []);
   const [pinJump, setPinJump] = useState<{ pinKey: string; seq: number; at?: number } | null>(null);
   /** Key to when this tab last sent into that question (its mark waits from then). */
   const [askedAt, setAskedAt] = useState<ReadonlyMap<string, number>>(() => new Map());
@@ -401,7 +411,9 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
     setAskedAt((m) => new Map(m).set(key, Date.now()));
   }, []);
   useResetOnChange(sessionId, () => {
-    setTreeState(emptyThreadTree()); setHistoryComplete(false); setDerived(EMPTY_DERIVED); setPinJump(null); setAskedAt(new Map());
+    const fresh = emptyThreadTree();
+    held.current = { tree: fresh, complete: false, derived: EMPTY_DERIVED };
+    setTreeState(fresh); setHistoryComplete(false); setDerived(EMPTY_DERIVED); setPinJump(null); setAskedAt(new Map());
   });
   const hiddenKeys = useMemo(() => hiddenKeysOf(tree, meta.index), [tree, meta.index]);
 

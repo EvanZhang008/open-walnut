@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { Task } from '@open-walnut/core'
-import { noteShownTask, panelTaskCopy, shownTaskOf } from '../../web/src/components/sessions/panel-task-copy'
+import { copyAfterTaskEvent, noteShownTask, panelTaskCopy, shownTaskOf } from '../../web/src/components/sessions/panel-task-copy'
 
 const task = (id: string, extra: Partial<Task> = {}) => ({ id, title: `Task ${id}`, ...extra }) as Task
 
@@ -62,5 +62,32 @@ describe('noteShownTask / shownTaskOf: the column copy the keys read before the 
   it('a panel with no task notes nothing', () => {
     noteShownTask('s2', null)()
     expect(shownTaskOf('s2')).toBeUndefined()
+  })
+})
+
+describe('copyAfterTaskEvent', () => {
+  it('with the row in the store, an event that leaves ext as it was keeps the copy (no second draw of the panel)', () => {
+    const copy = task('t1', { ext: { k: 1 } as Task['ext'] })
+    const event = task('t1', { title: 'Renamed', ext: { k: 1 } as Task['ext'] })
+    expect(copyAfterTaskEvent(copy, event, true)).toBe(copy)
+    expect(copyAfterTaskEvent(task('t1'), task('t1', { title: 'Renamed' }), true)).not.toBe(event)
+  })
+
+  it('with the row in the store, an event that moves ext replaces the copy (the donor stays current)', () => {
+    const event = task('t1', { ext: { k: 2 } as Task['ext'] })
+    expect(copyAfterTaskEvent(task('t1', { ext: { k: 1 } as Task['ext'] }), event, true)).toBe(event)
+    expect(copyAfterTaskEvent(task('t1'), event, true)).toBe(event)
+  })
+
+  it('a task the store does not hold is shown from the copy, so every event replaces it', () => {
+    const copy = task('t1', { ext: { k: 1 } as Task['ext'] })
+    const event = task('t1', { title: 'Renamed', ext: { k: 1 } as Task['ext'] })
+    expect(copyAfterTaskEvent(copy, event, false)).toBe(event)
+    expect(copyAfterTaskEvent(null, event, true)).toBe(event)
+  })
+
+  it('an event of another task than the copy replaces it', () => {
+    const event = task('t2')
+    expect(copyAfterTaskEvent(task('t1'), event, true)).toBe(event)
   })
 })

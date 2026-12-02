@@ -133,7 +133,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
   decisions?: readonly ActionItem[];
 }) {
-  const { send } = useSessionSend(sessionId);
+  const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [hidden, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   const all = threads.threads;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);

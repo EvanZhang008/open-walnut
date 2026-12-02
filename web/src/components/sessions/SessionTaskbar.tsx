@@ -361,7 +361,7 @@ function PeekCard({ sessionId, task, title, state, running, anchorRef, processSt
   const cardRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(true, anchorRef, cardRef, { align: 'start', preferSide: 'up', minHeight: 160, onAnchorLost: onDismiss });
   const lastReply = useLastReply(sessionId, processStatus);
-  const { send } = useSessionSend(sessionId);
+  const { send } = useSessionSend(sessionId, { sendOnly: true });
   const needsText = task?.user_status ? needsLineText(task.user_status) : '';
   const line = needsText || task?.user_status?.now || '';
   // The status line is the task's stored words: their recorded writer, never this card's session.

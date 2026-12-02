@@ -35,7 +35,7 @@ import type { Task } from '@open-walnut/core';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { threadsModeOf } from '@/components/sessions/session-threads-model';
 import { threadFocusAsk, topShows, useThreadFocusTick } from './thread-focus';
-import { ReplyThreadContext, type ReplyThreadHost } from '@/components/sessions/reply-thread-line';
+import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from '@/components/sessions/reply-thread-line';
 import { OrgPaneHandle } from './OrgPaneHandle';
 import { TaskBoardPane } from '@/components/board/TaskBoardPane';
 import { LiveActivityLine } from '@/components/board/LiveActivityLine';
@@ -343,7 +343,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
     onTabUsed(row.key);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask
   }, [initialTab]);
-  const { send } = useSessionSend(sessionId);
+  const { send } = useSessionSend(sessionId, { sendOnly: true });
   // The user's own requests to this node (core/org/threads-model.ts), read while its view is shown.
   // Read whenever the node keeps them, so the Threads tab can say it has news (2026-11-02, the user:
   // "if this thread has something new, it should show").
@@ -361,9 +361,10 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const followUp = sessionId ? (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId }) : null;
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */
   const showOwnThreads = useLeanCallback(() => { setRailHidden(false); setTopPick('threads'); }, [setRailHidden, setTopPick]);
+  // Whose chat this is, never the threads (they ride ReplyThreadsContext): the chat draws when they move only where a thread's title is printed.
   const replyHost = useMemo<ReplyThreadHost | null>(() => (threadsId
-    ? { chat: threadsId, threads: threads.threads, showOwn: showOwnThreads }
-    : null), [threadsId, threads.threads, showOwnThreads]);
+    ? { chat: threadsId, showOwn: showOwnThreads }
+    : null), [threadsId, showOwnThreads]);
   // A thread line clicked in another chat (Home, Ask Walnut, another node's) asked for one of this
   // node's threads: the side bar shows Threads, which then brings that card into view (thread-focus.ts).
   // One the chat's top shows already (TopThread) steps there instead.
@@ -565,7 +566,9 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
         {shown === 'chat' && (sessionId ? (
           <div ref={chatHostRef} className="org-chat-host" data-testid="org-chat">
             <ReplyThreadContext.Provider value={replyHost}>
-              <SessionPanel key={sessionId} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
+              <ReplyThreadsContext.Provider value={threads.threads}>
+                <SessionPanel key={sessionId} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
+              </ReplyThreadsContext.Provider>
             </ReplyThreadContext.Provider>
           </div>
         ) : (

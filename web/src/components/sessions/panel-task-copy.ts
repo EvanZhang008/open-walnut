@@ -22,6 +22,18 @@ export function panelTaskCopy(
 }
 
 /**
+ * The panel's REST copy after a task event for its task. With the row in the store the copy is read
+ * only for its `ext` (panelTaskCopy), so an event that leaves `ext` as it was changes nothing the
+ * panel shows and returns the copy itself: replacing it drew the panel's whole body a second time for
+ * every update of its task (2026-12-02, an Org node's chat: the store's copy, then this one). A task
+ * the store does not hold is shown from the copy, so the event replaces it.
+ */
+export function copyAfterTaskEvent(copy: Task | null, event: Task, storeHasRow: boolean): Task {
+  if (!storeHasRow || !copy || copy.id !== event.id) return event;
+  return JSON.stringify(copy.ext ?? null) === JSON.stringify(event.ext ?? null) ? copy : event;
+}
+
+/**
  * The task each open panel shows, by session id. The keys that act on a column (mod+shift+D,
  * MainPage) read the board's list, which a slow load brings after the columns are up: until it
  * has come, the column's own copy stands in, as it does for the header's Complete

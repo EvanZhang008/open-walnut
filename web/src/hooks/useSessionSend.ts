@@ -323,7 +323,13 @@ export function useSessionSend(activeSessionId: string | null, options?: {
    *  handlers): a send that failed for the connection waits for it and goes out by itself. Any other
    *  surface keeps the old failed state, its own error line and its words. */
   autoResend?: boolean;
+  /** This caller only sends and draws no bubbles (it uses `send` alone). It keeps no queue in step:
+   *  no read of the session's queue on a mount or on a queue event, which the panel that does draw
+   *  the bubbles already makes (a second reader per host was one more `session:get-queue` for every
+   *  event, and a state change that drew the host again: 2026-12-02, an Org node's chat). */
+  sendOnly?: boolean;
 }): UseSessionSendReturn {
+  const sendOnly = !!options?.sendOnly;
   const autoResend = !!options?.autoResend && !!activeSessionId;
   // Seeded in the initializer, not the effect: the first frame of a freshly
   // promoted panel must already hold the message the pending column showed.
@@ -355,7 +361,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   // one starts 'delivered' (a delivery never marks some other bubble by count).
   const deliveredEarlyRef = useRef<Set<string>>(new Set());
   // The bubbles follow the server's queue, not only its events (useQueueSync, queue-reconcile.ts).
-  const sync = useQueueSync(activeSessionId, optimisticMsgs, msgsRef, setOptimisticMsgs, queueRowBubble);
+  const sync = useQueueSync(sendOnly ? null : activeSessionId, optimisticMsgs, msgsRef, setOptimisticMsgs, queueRowBubble);
   const { touch, retire, hold, release, request: requestQueueRead } = sync;
 
   /** The bubble `clientId` after its accepted answer (a lost answer's stand-in included: api/session-send.ts). */
@@ -387,7 +393,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // or the launch prompt, of the session it just left.
     let stale = false;
 
-    if (activeSessionId) {
+    if (activeSessionId && !sendOnly) {
       const sid = activeSessionId;
       wsClient.sendRpc<{
         messages: QueueRowWire[];
@@ -419,7 +425,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       });
     }
     return () => { stale = true; };
-  }, [activeSessionId]);
+  }, [activeSessionId, sendOnly]);
 
   /** A send from a box replaces that box's refused rows (optimistic-dedup.ts failedFromSameBox). */
   const dropSupersededFailed = useCallback((origin: DraftOrigin | undefined) => {

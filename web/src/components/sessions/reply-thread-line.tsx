@@ -25,9 +25,6 @@ import '@/styles/reply-thread-line.css';
 export interface ReplyThreadHost {
   /** The task whose chat this is. */
   chat: string;
-  /** Its threads as last read (useOrgThreads), so a title renamed since the rows came reads new;
-   *  `was` the ids merged into each, `movedTo` the task one moved on to (OrgThread). */
-  threads: ReadonlyArray<HostThread> | null;
   /** Bring this chat's own Threads into view. */
   showOwn: () => void;
 }
@@ -35,7 +32,20 @@ export interface ReplyThreadHost {
 /** One of the chat's threads as the host read it (the one shape, hidden-card-lines-model.ts LiveThread). */
 export type HostThread = LiveThread;
 
+/**
+ * Whose chat this is and how to open its Threads. Its value moves only with the chat, never with the
+ * threads: the chat's history and every message read it, and a value that changed on each read of the
+ * threads drew them all again for a send (2026-12-02, an Org node's chat drew its history 3 more
+ * times for the thread a send opens).
+ */
 export const ReplyThreadContext = createContext<ReplyThreadHost | null>(null);
+
+/**
+ * The chat's threads as last read (useOrgThreads), so a title renamed since the rows came reads new;
+ * `was` the ids merged into each, `movedTo` the task one moved on to (OrgThread). Read by the two
+ * leaves that print a thread's title (ReplyThreadLine, hidden-card-lines.tsx), never by the chat.
+ */
+export const ReplyThreadsContext = createContext<ReadonlyArray<HostThread> | null>(null);
 
 /** Is the line drawn at all (the experiment)? Off: the chat looks as it always did. */
 export function useReplyThreadLineOn(): boolean {
@@ -107,8 +117,8 @@ export function ReplyThreadLine({ thread, side, tasks }: {
   /** The answer's tasks (its About), the chat's own left out. */
   tasks?: readonly string[];
 }) {
-  const host = useContext(ReplyThreadContext);
-  const live = !thread.node ? host?.threads?.find((x) => x.id === thread.id) : undefined;
+  const hostThreads = useContext(ReplyThreadsContext);
+  const live = !thread.node ? hostThreads?.find((x) => x.id === thread.id) : undefined;
   const title = (live && !live.movedTo ? live.title : undefined) ?? thread.title ?? 'A thread';
   return (
     <div className={`msg-reply-thread is-${side}`} data-testid="msg-reply-thread" data-thread-id={thread.id} data-side={side}>

@@ -30,7 +30,7 @@ import { usePageViewOf } from '@/utils/view-memory';
 import { TRIAGE_LABEL } from '@/components/org/thread-triage';
 import { ThreadState } from '@/components/org/ThreadState';
 import type { ThreadBadge } from '@/components/org/thread-badge';
-import type { OrgThreadsState } from '@/components/org/useOrgThreads';
+import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { dropOnlySend, filedUnder, onlySendsNow, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
@@ -64,10 +64,9 @@ function PendingCard({ id, text }: { id: number; text: string }) {
   );
 }
 
-export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowChat, onNarrow }: {
+export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarrow }: {
   task: Task;
   sessionId: string;
-  threads: OrgThreadsState;
   /** The ⋮ menu's Show chat is on: in a narrow column the chat takes the place and this is only its way back. */
   chatShown: boolean;
   onShowChat: (shown: boolean) => void;
@@ -75,6 +74,8 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   onNarrow: (narrow: boolean) => void;
 }) {
   const { tasks } = useTasksContext();
+  // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
+  const threads = useOrgThreads(task.id, true);
   const { send } = useSessionSend(sessionId);
   // The same view as his Threads under On: a leader's is its Org rail tab, grouped by state once the
   // Brief is off (OrgTaskRail byState), any other task's the pane beside its chat (SessionThreadsPane).
