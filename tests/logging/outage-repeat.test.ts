@@ -209,11 +209,14 @@ describe("a link failure this machine's own wake explains", () => {
  * alarm again. A new member (a new "... connect failed" / "dial failed" warn) fails here
  * until it carries the field, or is listed below with why it is not about a host link.
  */
-describe('every dial-failure warn names its failure for the fold', () => {
+describe('every dial-failure or silent-link warn names its failure for the fold', () => {
   const NOT_A_HOST_LINK = new Set([
     'backup: google drive connect failed', // a cloud drive's API, no host link
+    'expose: the address stopped answering, restarting the provider', // a public URL, no host link
   ]);
-  const DIAL_FAILED = /\b(?:connect|reconnect|ControlMaster|dial) failed\b/;
+  // A dial that failed, or a host link found silent: both are told by every caller that meets
+  // them (2026-12-02: one silent link cut nine reads, each warned, and the log-spike alarm rang).
+  const DIAL_FAILED = /\b(?:(?:connect|reconnect|ControlMaster|dial) failed|stopped answering)\b/;
 
   function sourceFiles(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -251,12 +254,12 @@ describe('every dial-failure warn names its failure for the fold', () => {
         const where = `${path.relative(root, file)}: ${messages.join(' | ')}`;
         found.push(where);
         // The fold keys by host (a dial failure this machine's own wake explains, a repeat).
-        if (!/\blinkFailure\b/.test(args) || !/\bhost\s*:/.test(args)) missing.push(where);
+        if (!/\blinkFailure\b/.test(args) || !/[{,]\s*host\s*[:,}]/.test(args)) missing.push(where);
       }
     }
     expect(missing).toEqual([]);
     // The scan itself still sees the members this guard was written for.
-    for (const known of ['connect failed (full error logged once', 'ControlMaster failed', 'reconnect failed, will retry', 'host warmup: connect failed', 'stream lane: dial failed']) {
+    for (const known of ['connect failed (full error logged once', 'ControlMaster failed', 'reconnect failed, will retry', 'host warmup: connect failed', 'stream lane: dial failed', 'host read answered degraded: the host stopped answering']) {
       expect(found.some((f) => f.includes(known))).toBe(true);
     }
   });

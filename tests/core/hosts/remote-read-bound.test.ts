@@ -24,6 +24,9 @@ import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { log } from '../../../src/logging/index.js'
 import { RemoteReadError } from '../../../src/core/hosts/remote-read-error.js'
 import { HistoryReadFailedError } from '../../../src/core/session-history.js'
+import { setLogLevelTap } from '../../../src/logging/subsystem.js'
+import { resetOutageRepeatsForTests } from '../../../src/logging/outage-repeat.js'
+import { clearThawReader, setThawReader } from '../../../src/providers/daemon-reconnect-cause.js'
 
 /** What a degraded answer must never carry: an errno, a URL, the dial's own words (gate links F1). */
 const RAW = /\bE[A-Z]{3,}\b|wss?:\/\/|https?:\/\/|url=|host=|\bssh[: ]|Command failed|WebSocket|tunnel failed|refused/
@@ -161,6 +164,34 @@ describe('boundHostRead', () => {
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err).toMatchObject({ message: 'devbox is not answering', statusCode: 503, extra: { code: HOST_RECONNECTING } })
     expect(Date.now() - t0).toBeLessThan(1_000)
+  })
+
+  // 2026-12-02: one silent clouddev link cut nine reads in one millisecond, each wrote
+  // "the host stopped answering" at warn, 31 an hour, and the log-spike alarm rang.
+  it('one silence cuts many reads: the health tap hears one warn per host, none when the Mac just woke', async () => {
+    const warns: string[] = []
+    setLogLevelTap((level, subsystem, message) => { if (level === 'warn' && message.includes('stopped answering')) warns.push(subsystem) })
+    resetOutageRepeatsForTests()
+    const cutAll = (host: string, n: number) => Promise.all(Array.from({ length: n }, () => boundHostRead(host, () => later(5_000, 'never'), {
+      wouldWait: () => 'connected', silent: () => true, quietMs: 2_000, probe: async () => { await later(20, null); return false }, label,
+    }).catch((e) => e)))
+    try {
+      const cut = await cutAll('devbox', 9)
+      expect(cut.every((e) => e instanceof HostReconnectingError)).toBe(true)
+      expect(warns).toEqual(['web'])
+      await cutAll('buildbox', 3)
+      expect(warns).toEqual(['web', 'web'])
+      // Right after this machine's own wake every link is silent: that is the Mac, not the host.
+      resetOutageRepeatsForTests()
+      warns.length = 0
+      const thawed = () => true
+      setThawReader(thawed)
+      try { await cutAll('devbox', 4) } finally { clearThawReader(thawed) }
+      expect(warns).toEqual([])
+    } finally {
+      setLogLevelTap(null)
+      resetOutageRepeatsForTests()
+    }
   })
 
   it('a link a probe found silent moments ago: the next read asks it at once, and a link that came back since is answered', async () => {

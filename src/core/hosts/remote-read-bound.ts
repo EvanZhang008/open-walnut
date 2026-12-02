@@ -460,8 +460,13 @@ async function connectedRead<T>(
       // "Reconnecting" there described something that was not happening.
       const name = await label()
       const kept = wouldWait(host) === 'connected'
+      // Every read waiting on the link hears the same silent verdict, so one silence
+      // wrote this once per read: 9 in one millisecond on 2026-12-02 after the Mac
+      // woke, 31 an hour, and the log-spike alarm rang. `linkFailure` puts it in the
+      // outage fold (outage-repeat.ts): the first per host per window is a warn, its
+      // repeats and any the Mac's own wake explains go at info, saying why.
       log.web.warn('host read answered degraded: the host stopped answering', {
-        host, waitedMs: Date.now() - startedAt, linkKept: kept,
+        host, waitedMs: Date.now() - startedAt, linkKept: kept, linkFailure: 'the host stopped answering',
       })
       throw kept ? new HostReconnectingError(host, name, `${name} is not answering`) : new HostReconnectingError(host, name)
     }
