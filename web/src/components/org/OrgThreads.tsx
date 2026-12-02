@@ -55,7 +55,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, forHimInList, listedForHim, orderedForHim, overdueLine, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, forHimInList, listedForHim, orderedForHim, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -66,7 +66,7 @@ import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStandInSource, threadSummarySource } from './thread-text-source';
 import { fullTime, timeAgo } from '@/utils/time';
 import { isBoolean, usePageView } from '@/utils/view-memory';
-import { useExperimental } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
@@ -268,7 +268,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A reply is its thread's reply (experiment threads_reply_tag): the stand-in note says less (standInNote).
   const replyTag = useExperimental('threads_reply_tag');
   // The reply is the card (experiment threads_reply_is_card, thread-reply-card.tsx): two titles and the reply whole.
-  const replyCard = useExperimental('threads_reply_is_card');
+  // In force as the server reads it: only with card lines and one matter on too (thread-reply-view.ts replyIsCardIn).
+  const replyCard = replyIsCardIn(useExperimentalFlags());
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
   const letter = answersLetter(t);

@@ -37,7 +37,9 @@ export function linesOnly(reply: string | undefined): boolean {
  * a part of its own stays; one for a thread `earlier` has a line for gets that line's part; any
  * other gets `earlier`'s whole text, its lines out. `file`: the threads now, so a line of `earlier`
  * that names an id a merge put under another thread speaks for that thread (cardsNow), as the
- * cards do. Pure.
+ * cards do. A card with a summary of its own takes none: its summary stays its description, as
+ * before the switch (else an older line's card would read the turn's last words, and its summary
+ * would be cut to the latest line). Pure.
  */
 export function earlierParts(cards: readonly CardTag[], earlier: string, file?: ThreadsFile): CardTag[] {
   const read = readCardTags(earlier, { reply: true });
@@ -45,7 +47,8 @@ export function earlierParts(cards: readonly CardTag[], earlier: string, file?: 
   // Its lines out: each leaves a blank line, folded as the chat shows paragraphs.
   const whole = replyPartText(withoutWalnutControl(earlier).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n'));
   return cards.map((c) => {
-    if (replyPartText(c.part)) return c;
+    // A line that gives its own summary (a session that still holds the older rule) keeps it as its words.
+    if (replyPartText(c.part) || c.summary?.trim()) return c;
     const part = own.has(c.thread) ? own.get(c.thread)! : whole;
     return part.trim() ? { ...c, part } : c;
   });

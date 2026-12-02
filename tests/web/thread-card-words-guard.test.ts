@@ -160,7 +160,7 @@ describe('thread card words', () => {
     }
     // And only behind its switch: every mount in OrgThreads sits under `replyCard &&`, read from the experiment.
     const org = read(path.join(ORG, 'OrgThreads.tsx'))
-    expect(org).toMatch(/const replyCard = useExperimental\('threads_reply_is_card'\)/)
+    expect(org).toMatch(/const replyCard = replyIsCardIn\(useExperimentalFlags\(\)\)/)
     const mounts = org.split('\n').filter((l) => /<ThreadReplyDescription\b/.test(l))
     expect(mounts.length).toBeGreaterThan(0)
     const at = org.indexOf('<ThreadReplyDescription')

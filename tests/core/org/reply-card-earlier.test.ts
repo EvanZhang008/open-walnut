@@ -55,6 +55,14 @@ describe('the parts taken from the turn\'s last message with words', () => {
     expect(earlierParts([own], EARLIER)).toEqual([own])
   })
 
+  it('a card with a summary of its own takes no part: an older line keeps its summary as its words', () => {
+    const older = { thread: FENCE, state: 'answered', summary: 'Posts are in; the gate hangs Friday.' } as CardTag
+    const newer = { thread: SEEDS, state: 'answered' } as CardTag
+    const out = earlierParts([older, newer], EARLIER)
+    expect(out[0]).toEqual(older)
+    expect(out[1].part?.trim()).toBe(seedsPart)
+  })
+
   it('the newest row of words before the turn\'s end: tool rows, the lines-only row, rows after the end and engine errors are no words', () => {
     const rows = [
       row('Looking at the plan.', 1), row(EARLIER, 2), row('tool output', 3, { kind: 'tool' }),
