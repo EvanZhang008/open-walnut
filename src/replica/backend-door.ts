@@ -29,7 +29,7 @@ import type { IntegrationRegistry } from '../core/integration-registry.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH } from '../lib/plugin-backend-names.js'
 import { LOCAL_ORIGIN, ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, UNKNOWN_ORIGIN } from '../lib/caller-origin.js'
 import { asForwardedCall } from '../core/plugins/forwarded-call.js'
-import { withActionId } from '../core/plugins/outward-send.js'
+import { opCallActionId, routeWriteActionId, withActionId } from '../core/plugins/outward-send.js'
 import { isCallId } from '../lib/op-call-id.js'
 
 /** The largest JSON body an op call takes (plugin-control-relay.ts MAX_PLUGIN_OP_ARGS_BYTES and some). */
@@ -79,14 +79,9 @@ const routeOrigin = (req: { headers: IncomingMessage['headers'] }): string => fo
 
 const PLUGIN_ROUTE = /^\/api\/plugins\/([^/?#]+)(?:[/?#]|$)/
 
-/** A client write's op id as the web client sends it (web/middleware/op-id.ts OP_ID_RE). */
-const OP_ID = /^[A-Za-z0-9_-]{1,80}$/
-const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
-
-/** The action a forwarded route write is: its client op id, or none (a read, an older client). */
+/** The action a forwarded route write is: its client op id, or none (a read, an older client); the leader derives the same. */
 function routeActionId(req: IncomingMessage): string | undefined {
-  const opId = req.headers['x-walnut-op-id']
-  return WRITE_METHODS.has(req.method ?? '') && typeof opId === 'string' && OP_ID.test(opId) ? `op:${opId}` : undefined
+  return routeWriteActionId(req.method, req.headers['x-walnut-op-id'])
 }
 
 /** True when the path is one this door answers for the plugin backends (the leader door asks first). */
@@ -145,7 +140,7 @@ export function createBackendDoor(deps: BackendDoorDeps): (req: IncomingMessage,
     if (getOpOwner(opName) !== pluginId) { sendJson(res, 404, { ok: false, message: `${pluginId} has no op ${opName || '(none named)'} on this machine` }); return }
     const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {}
     const { callPluginOp, parsePluginOpCaller } = await import('../core/plugins/server-api.js')
-    const callId = isCallId(body.callId) ? `call:${body.callId}` : undefined
+    const callId = isCallId(body.callId) ? opCallActionId(body.callId) : undefined
     const r = await withActionId(callId, () => callPluginOp(pluginId, opName, args, forwardedOrigin(body.origin), parsePluginOpCaller(body.caller)))
     sendJson(res, 200, r)
   }

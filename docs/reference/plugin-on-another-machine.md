@@ -30,7 +30,10 @@ counts them itself in a small file of its own data (`cache/solo-send-ledger.json
 setting up. One that was begun and never saw its end (a restart in between) is never sent again, and
 Walnut Health says to check it by hand. Once a plugin ran on another machine, this Walnut counts its own
 sends of that plugin in the same file, so a send the other machine made just before the link failed
-(its "sent" never arrived) is not made again here when this Walnut takes the plugin back. With [the leader switch](leader-switch.md#setting-it-up) set
+(its "sent" never arrived) is not made again here when this Walnut takes the plugin back, also when an
+agent asks for the same action again. Such a plugin's send that ended unclear here (a timeout, a server
+error after it was sent) is never tried again under its id either: Walnut Health lists it to check by
+hand, as it does for the other machine's. With [the leader switch](leader-switch.md#setting-it-up) set
 up, its write permission counts them, and it takes over what that file holds. A built-in plugin is placed on a machine only when
 that machine's Walnut stops it at the lease (an older Walnut there is refused: update it first).
 

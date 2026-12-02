@@ -2487,8 +2487,9 @@ export function pluginPlacementGroup(registry: IntegrationRegistry, pluginId: st
 /**
  * Whether `pluginId`'s handover between machines must never overlap: a plugin the person installed,
  * whose sends nothing counts, and every plugin on a leader that counts with the solo send ledger
- * (`solo`, default soloCounting()): its own doors are not counted there, so the leader's copy and the
- * host's copy of a plugin are never both running (plugins/backend-handover.ts). A built-in plugin
+ * (`solo`, default soloCounting()): its own mail send and its writes with no send id are not counted
+ * there (only the sends of a plugin it once placed elsewhere are, outward-send.ts), so the leader's copy
+ * and the host's copy of a plugin are never both running (plugins/backend-handover.ts). A built-in plugin
  * under the leader switch's permit counts the leader's own sends too, under the same op id, so its two
  * runners may overlap for a moment and nothing is sent twice.
  */

@@ -27,4 +27,8 @@ describe('unknownSendWords', () => {
     expect(isMailPlugin('mail-imap')).toBe(true)
     expect(isMailPlugin('calendar')).toBe(false)
   })
+
+  it('a send this Walnut made itself names this machine', async () => {
+    expect((await unknownSendWords({ id: 'plugin-backend:acme:k', plugin: 'acme', host: '__local__' })).title).toBe('acme may not have finished a change from this machine')
+  })
 })

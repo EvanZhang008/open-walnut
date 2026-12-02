@@ -14,10 +14,12 @@
  *
  * Whose it is. There is one writer (this leader), so no witnesses are asked. What this guards is a
  * retry after a lost answer and a plugin's handover between machines, which happen with or without
- * a switch. The doors of the leader itself (its own mail send, its own plugins) are NOT counted
- * here: nothing is written for a person who never placed a plugin elsewhere (the ledger is opened
- * by the first counted send of a placed plugin, never at boot). Because the leader's own doors are
- * not counted, a plugin's handover on a solo leader never overlaps (integration-loader.ts
+ * a switch. The leader's own doors are counted here only for a plugin it once placed on another
+ * machine (outward-send.ts withOutwardSend, under the same op ids, so a send that machine made just
+ * before its report was lost is never made again here); its own mail send and every plugin never
+ * placed are not: nothing is written for a person who never placed a plugin elsewhere (the ledger is
+ * opened by the first counted send of a placed plugin, never at boot). Because the leader's other
+ * doors are not counted, a plugin's handover on a solo leader never overlaps (integration-loader.ts
  * pluginBackendHandoverStrict): the leader's copy and the host's copy are never both running.
  *
  * The file is `cache/solo-send-ledger.json` in the data home: leader data, so the standby copy
@@ -177,7 +179,7 @@ export class SoloSendLedger implements SendCounter {
     if (this.blockedWhy) {
       throw doorRefusal(this.blockedCause === 'error'
         ? `the send ledger could not be read just now (${this.blockedWhy}); try again`
-        : `the send ledger is damaged and cannot be read (${this.blockedWhy}); no send from another machine is counted until you check it in Walnut Health`)
+        : `the send ledger is damaged and cannot be read (${this.blockedWhy}); no send of a plugin that ran on another machine is counted until you check it in Walnut Health`)
     }
     const known = this.ops.get(opId)
     if (known) throw doorRefusal(`op ${opId} is ${known.state} already: never sent again`, known.state as KnownOpState)

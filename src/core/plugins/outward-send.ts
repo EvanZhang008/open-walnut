@@ -234,6 +234,30 @@ export function withActionId<T>(id: string | undefined, fn: () => T): T {
   return id ? actionIds.run({ id, sends: new Map() }, fn) : fn()
 }
 
+/**
+ * `fn` as the action `id` names unless the running code is in one already (the replica's door set it), on every machine
+ * the same: the leader running a plugin's op or route write itself derives the same send ids as the machine it forwards
+ * that action to, so a copy of it asked again after the leader took the plugin over (an agent's retry of a call whose answer
+ * the cut lost) is the send that machine may have made, counted once.
+ */
+export function inActionUnlessOne<T>(id: string | undefined, fn: () => T): T {
+  return actionIds.getStore() ? fn() : withActionId(id, fn)
+}
+
+/** A client write's op id as the web client sends it (web/middleware/op-id.ts OP_ID_RE). */
+const CLIENT_OP_ID = /^[A-Za-z0-9_-]{1,80}$/
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** The action a plugin route write is: its client op id (`op:<id>`), or none (a read, an older client). */
+export function routeWriteActionId(method: string | undefined, opId: unknown): string | undefined {
+  return WRITE_METHODS.has((method ?? '').toUpperCase()) && typeof opId === 'string' && CLIENT_OP_ID.test(opId) ? `op:${opId}` : undefined
+}
+
+/** The action a plugin op call is: its call id (`call:<id>`, a write's: ops/executor.ts), or none. */
+export function opCallActionId(callId: string | undefined): string | undefined {
+  return callId ? `call:${callId}` : undefined
+}
+
 /** The most attempts under one send id (each after a 'not-sent' one). */
 const MAX_ATTEMPTS = 5
 
@@ -256,6 +280,15 @@ export interface OutwardSendOptions<T> {
 }
 
 /**
+ * Whether a write a plugin's own code makes on the leader with `walnut.http.fetch` (a plugin the person installed) goes
+ * through withOutwardSend here: once the leader held that plugin for another machine, and only under a send id the plugin
+ * names. With none, that machine refused the write (it counts only a named one), so nothing here can repeat one made there.
+ */
+export function leaderCountsOwnWrite(pluginId: string, sendId: string | undefined): boolean {
+  return !!sendId && !replicaSendPathInstalled() && backendPlacedEver(pluginId)
+}
+
+/**
  * Run one outward send of a placed plugin: the leader counts it under `sendId` first (a refusal
  * throws with nothing sent), `send` runs, and its outcome is reported. A send already counted in
  * the running scope (a nested call) runs as it is.
@@ -275,7 +308,8 @@ export async function withOutwardSend<T>(sendId: string, send: () => Promise<T>,
   if (problem) throw doorRefusal(`${pluginId} wrote to an account but ${problem}: it did not act.`)
   const byResult = (o.outcomeBy ?? (onReplica ? 'writes' : 'result')) === 'result'
   const counter = solo ? await soloCounter(pluginId) : null
-  const begin = (opId: string) => counter ? counter.beginSend(o.kind ?? 'plugin-fetch', opId, { pluginId }) : beginOutwardSend(o.kind ?? 'plugin-fetch', opId)
+  // This machine's own send: the Health words for one left unclear name it (leader/switch/local-sends-notices.ts).
+  const begin = (opId: string) => counter ? counter.beginSend(o.kind ?? 'plugin-fetch', opId, { pluginId, host: '__local__' }) : beginOutwardSend(o.kind ?? 'plugin-fetch', opId)
   const report = (opId: string, outcome: Outcome) => { if (counter) counter.reportSend(opId, outcome); else reportOutwardSend(opId, outcome) }
 
   for (let attempt = 1; ; attempt++) {

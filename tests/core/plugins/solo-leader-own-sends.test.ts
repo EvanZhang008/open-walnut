@@ -82,6 +82,9 @@ describe('a solo leader takes over a plugin it held for another machine', () => 
     await leaderPush('acme-create:t3', sent)
     expect(sent).toEqual(['acme-create:t3'])
     expect(await state('acme-create:t3')).toBe('sent')
+    await settled()
+    const file = JSON.parse(fs.readFileSync(soloLedgerFile(WALNUT_HOME), 'utf8')) as unknown
+    expect(JSON.stringify(file)).toContain('"host":"__local__"')
     const again = await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'acme-create:t3' })
     expect(again.status).toBe(409)
     expect(again.json).toMatchObject({ known: 'sent', refused: 'known' })
@@ -95,6 +98,52 @@ describe('a solo leader takes over a plugin it held for another machine', () => 
     await leaderPush('acme-create:t4', sent)
     expect(sent).toEqual(['acme-create:t4'])
     expect(await state('acme-create:t4#2')).toBe('sent')
+  })
+})
+
+describe('the same action is the same send on both machines', () => {
+  it('an op call asked again under its call id after the takeover is the send the machine began, never made again here', async () => {
+    noteBackendHeld('acme', 'host-a')
+    // The machine ran the call the leader forwarded under its call id (replica/backend-door.ts) and began its send.
+    const there = outward.withActionId(outward.opCallActionId('c-1'), () => outward.actionSendId('acme-event'))
+    expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: there })).status).toBe(200)
+    // The answer was lost in the cut; the agent asks again with the same call id, and the leader runs it itself now.
+    const sent: string[] = []
+    await expect(outward.inActionUnlessOne(outward.opCallActionId('c-1'), () => leaderPush(outward.actionSendId('acme-event'), sent))).rejects.toThrow(/never sent again/)
+    expect(sent).toEqual([])
+    // Another call is another action.
+    await outward.inActionUnlessOne(outward.opCallActionId('c-2'), () => leaderPush(outward.actionSendId('acme-event'), sent))
+    expect(sent).toHaveLength(1)
+  })
+
+  it('a route write keeps its client op id as its action, as the machine\'s door does', () => {
+    expect(outward.routeWriteActionId('POST', 'w_1')).toBe('op:w_1')
+    expect(outward.routeWriteActionId('get', 'w_1')).toBeUndefined()
+    expect(outward.routeWriteActionId('POST', 'bad id!')).toBeUndefined()
+    const a = outward.withActionId('op:w_1', () => outward.actionSendId('acme-route'))
+    expect(outward.inActionUnlessOne('op:w_1', () => outward.actionSendId('acme-route'))).toBe(a)
+    // Inside an action already (the machine's door set it), the inner one keeps it.
+    expect(outward.withActionId('op:w_1', () => outward.inActionUnlessOne('op:other', () => outward.actionSendId('acme-route')))).toBe(a)
+  })
+
+  it('the leader runs a plugin\'s op and its route writes inside their action (source)', async () => {
+    const path = await import('node:path')
+    const root = path.resolve(import.meta.dirname, '../../..')
+    const api = fs.readFileSync(path.join(root, 'src/core/plugins/server-api.ts'), 'utf8')
+    expect(api).toMatch(/inActionUnlessOne\(opCallActionId\(caller\?\.callId\), async \(\) => structuredOpResult\(await spec\.handler\(/)
+    const routes = fs.readFileSync(path.join(root, 'src/web/plugin-route-dispatcher.ts'), 'utf8')
+    expect(routes).toMatch(/inActionUnlessOne\(action, \(\) => router\(req, res,/)
+  })
+})
+
+describe('a write an installed plugin makes with walnut.http.fetch on the leader', () => {
+  it('is counted once the leader held the plugin for another machine, and only under a send id it names', () => {
+    expect(outward.leaderCountsOwnWrite('acme', 'k1')).toBe(false)
+    noteBackendHeld('acme', 'host-a')
+    expect(outward.leaderCountsOwnWrite('acme', 'k1')).toBe(true)
+    // No send id: the machine refused it, so nothing here can repeat one made there.
+    expect(outward.leaderCountsOwnWrite('acme', undefined)).toBe(false)
+    expect(outward.leaderCountsOwnWrite('other', 'k1')).toBe(false)
   })
 })
 

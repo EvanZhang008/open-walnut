@@ -35,6 +35,7 @@ export async function unknownSendWords(op: Pick<SoloOp, 'id' | 'plugin' | 'host'
   const pluginId = pluginOfOp(op)
   const name = await nameOf(pluginId)
   const { hostLabel } = await import('../../notifications/health-items.js')
+  // This Walnut's own sends of a plugin it once placed elsewhere name its own machine (`__local__`, outward-send.ts).
   const machine = op.host ? await hostLabel(op.host) : 'another machine'
   if (isMailPlugin(pluginId)) {
     return {
@@ -62,8 +63,8 @@ export async function tellLedgerRecovered(o: { count: number; fromBackup: boolea
   const { raiseHealthItem } = await import('../../notifications/health-items.js')
   await raiseHealthItem({
     kind: 'operation-error', severity: 'warning', category: CATEGORY,
-    title: 'Walnut\'s record of sends from other machines was damaged',
-    body: `Walnut read it back as far as it could (${o.count} send${o.count === 1 ? '' : 's'}${o.scraped ? `, ${o.scraped} of them with no known outcome` : ''}${o.fromBackup ? ', from the last good copy' : ''}). Nothing it knows of is sent again. A send it had no record of is not known to it: check the Sent folder of your mail accounts, and the outside services your plugins write to, for anything sent from another machine just before the damage.`,
+    title: 'Walnut\'s record of the sends of plugins that ran on another machine was damaged',
+    body: `Walnut read it back as far as it could (${o.count} send${o.count === 1 ? '' : 's'}${o.scraped ? `, ${o.scraped} of them with no known outcome` : ''}${o.fromBackup ? ', from the last good copy' : ''}). Nothing it knows of is sent again. A send it had no record of is not known to it: check the Sent folder of your mail accounts, and the outside services your plugins write to, for anything such a plugin sent just before the damage.`,
     dedupKey: `solo-send-ledger-recovered:${Date.now()}`,
   }, SOURCE, { once: true })
 }
@@ -71,13 +72,13 @@ export async function tellLedgerRecovered(o: { count: number; fromBackup: boolea
 /** The one call of the button on the blocked item: the person's own click (the route needs it to be the person: plugin-jobs-routes.ts); it is on NOTIFICATION_CALL_PATHS, the only paths a `call` button may run. */
 export const RESET_PATH: NotificationCallPath = '/api/plugin-runtime/send-ledger/reset'
 
-/** The ledger's file could not be read at all: no send from another machine is counted until the person says they checked. */
+/** The ledger's file could not be read at all: no send it counts goes until the person says they checked. */
 export async function tellLedgerBlocked(why: string): Promise<void> {
   const { raiseHealthItem } = await import('../../notifications/health-items.js')
   await raiseHealthItem({
     kind: 'operation-error', severity: 'error', category: CATEGORY,
-    title: 'Plugins on other machines cannot send until you check one thing',
-    body: `Walnut's record of what its plugins sent from other machines is damaged (${why}) and nothing could be read back from it, so it cannot tell a send it already made from a new one: it refuses every send from another machine rather than risk sending twice. Check the Sent folder of your mail accounts and the outside services your plugins write to, then press "I checked, start again" to start the record again.`,
+    title: 'Plugins that ran on another machine cannot send until you check one thing',
+    body: `Walnut's record of what its plugins sent while one of them ran on another machine is damaged (${why}) and nothing could be read back from it, so it cannot tell a send it already made from a new one: it refuses every send of a plugin that ran on another machine, there or here, rather than risk sending twice. Check the Sent folder of your mail accounts and the outside services your plugins write to, then press "I checked, start again" to start the record again.`,
     dedupKey: BLOCKED_KEY, recoveryKey: BLOCKED_KEY,
     actions: [{ kind: 'call', label: 'I checked, start again', path: RESET_PATH, args: { checked: true } }],
   }, SOURCE)
@@ -97,8 +98,8 @@ export async function tellLedgerUnreadable(why: string): Promise<void> {
   unreadableRaised = true
   await raiseHealthItem({
     kind: 'operation-error', severity: 'warning', category: CATEGORY,
-    title: 'Plugins on other machines cannot send for now',
-    body: `Walnut could not read its record of what its plugins sent from other machines just now (${why}), so it refuses their sends until it can. It reads the record again at the next send; nothing needs doing unless this stays.`,
+    title: 'Plugins that ran on another machine cannot send for now',
+    body: `Walnut could not read its record of what its plugins sent while they ran on another machine just now (${why}), so it refuses the sends of those plugins, there or here, until it can. It reads the record again at the next send; nothing needs doing unless this stays.`,
     dedupKey: UNREADABLE_KEY, recoveryKey: UNREADABLE_KEY,
   }, SOURCE)
 }
