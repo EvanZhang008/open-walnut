@@ -302,14 +302,15 @@ export function chatLayerMemoryReport(): void {
       // the same reply again under each one turned off.
       const variants: [string, string][] = [
         ['as shipped', ''],
-        // 2026-12-02 macOS: churn stopped only with every box and ::before in the history made
-        // position: relative; the jump button and the code header alone did not. Halves of that:
+        // 2026-12-02 macOS: every box in the history made position: relative (::before as shipped)
+        // stops it; sticky and absolute boxes alone (code header, jump button, code status) do
+        // not. So a box laid out static paints in an order that puts the block over a layer:
+        ['message boxes relative', '.session-msg, .session-msg-content, .markdown-body { position: relative !important; }'],
+        ['the code <pre> relative', '.md-code > pre { position: relative !important; }'],
+        ['the action strip relative', '.session-msg-actions { position: relative !important; }'],
+        ['the live row relative', '.session-live-row, .session-working-row, .session-working-indicator { position: relative !important; }'],
+        ['every static box relative', '.session-history *:not(.md-code-head):not(.scroll-to-bottom-btn):not(.scroll-to-bottom-badge):not(.md-code-status):not(.md-code-rail) { position: relative !important; }'],
         ['boxes relative, pseudo-elements as shipped', '.session-history * { position: relative !important; top: auto !important; }'],
-        ['only ::before relative', '.session-history *::before { position: relative !important; top: auto !important; }'],
-        ['only the code header cover relative', '.md-code-head::before { position: relative !important; }'],
-        ['only the code status relative', '.md-code-status { position: relative !important; }'],
-        ['only the message times relative', '.msg-time, .msg-time::after { position: static !important; }'],
-        ['nothing sticky', '.session-history *, .session-history *::before { position: relative !important; top: auto !important; }'],
       ];
       for (const [i, [name, css]] of variants.entries()) {
         await page.evaluate(({ css }) => {
