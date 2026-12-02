@@ -63,7 +63,6 @@ describe('a reply whose thread moved', () => {
     expect(_pendingWakes()).not.toContain(TO)
     expect(_pendingWakes()).not.toContain(FROM)
     // The old owner read it: the reply is delivered on the node that owns its thread now.
-    await new Promise((r) => setTimeout(r, 50))
     bus.emit(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: OLD_SID, messageIds: [qm] }, ['session-runner'], { source: 'test' })
     await vi.waitFor(async () => expect((await deliveryOn(TO, moved.message.id))?.state).toBe('delivered'), { timeout: 5000, interval: 25 })
   })
