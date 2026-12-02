@@ -37,7 +37,30 @@ export function turnBound(sid: string, report?: Pick<StatusReport, 'session_id' 
  * stands, since then the line could only lose the op's summary, while a line that yields is told
  * (refusal.yielded) and loses nothing. No `op` at all (a caller that reads no turn): false. Pure.
  */
-export function opWroteThisTurn(t: Pick<OrgThread, 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'>, op?: TurnBound): boolean {
-  if (!op || !t.reply || !t.replyAt || t.reply_sid !== op.sid || t.lineReplyAt === t.replyAt) return false;
+export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'>, op?: TurnBound): boolean {
+  if (!op || !t.reply || !t.replyAt || t.reply_sid !== op.sid || t.lineReplyAt === t.replyAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
   return !op.since || t.replyAt > op.since;
+}
+
+/**
+ * The summaries a decision line wrote (reply-card-decision.ts applyNeedsCard), by thread and
+ * `replyAt`, in memory. That write goes through the op's own store write, so it leaves no line mark
+ * (`lineReplyAt`), and the turn's end writes it after the turn's recorded end: read from stored
+ * fields alone, the next turn's line took it for an op of its own turn (the e2e of a decision asked
+ * again, 2026-12-02). Kept here instead of a stored mark, which every reader of `lineReplyAt` would
+ * read as a status line's (a line may not write there once he acknowledged it). After a restart it
+ * is gone: such a summary then reads as the op's for one turn, and that line is told it yielded.
+ */
+const lineWrote = new Set<string>();
+const LINE_WROTE_MAX = 2000;
+
+/** A decision line wrote these threads' summaries (their `replyAt` as stored). */
+export function noteLineWrote(threads: ReadonlyArray<Pick<OrgThread, 'id' | 'replyAt'> | null | undefined>): void {
+  for (const t of threads) if (t?.replyAt) lineWrote.add(`${t.id}@${t.replyAt}`);
+  while (lineWrote.size > LINE_WROTE_MAX) lineWrote.delete(lineWrote.values().next().value!);
+}
+
+/** Tests only. */
+export function resetLineWrote(): void {
+  lineWrote.clear();
 }

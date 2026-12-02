@@ -138,7 +138,7 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(lines).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?\} else threads\.push\(/)
     expect(lines.match(/threads\.push\(/g)).toHaveLength(1)
     // Both decision callers pass the turn's bound.
-    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, lineWrote\.has\(c\.thread\) \? undefined : bound\)/)
+    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
     expect(read(`${ORG}/reply-card-stop.ts`)).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(/)
   })
 })

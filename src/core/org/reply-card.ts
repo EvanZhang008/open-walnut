@@ -46,7 +46,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { opWroteThisTurn, turnBound, type TurnBound } from './reply-card-op.js';
+import { opWroteThisTurn, resetLineWrote, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
@@ -205,6 +205,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
 export function resetHeldCards(): void {
   clearHeld();
   readUpTo.clear();
+  resetLineWrote();
   resetToldRefusals();
   resetDoneReadsShared();
 }
@@ -292,7 +293,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * The writes of applyReplyCards for the lines it read: each line that is not written goes to
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it.
  */
-async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { cards: readonly CardTag[]; asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; unwritten: LineUnwritten[]; prevEndedAt?: string }): Promise<void> {
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; unwritten: LineUnwritten[]; prevEndedAt?: string }): Promise<void> {
   const { task, sessionId, cards, mine, refuse, stillWriting } = x;
   const { applied, opened } = x.out;
   const store = await import('./threads-store.js');
@@ -313,8 +314,6 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const current = needs.length ? (await store.readThreads(task.id)).threads : [];
   // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
   const bound = turnBound(sessionId, task.status_report, x.prevEndedAt);
-  // A decision the check before the turn's end wrote is a line's, not an op's: a corrected line for it writes.
-  const lineWrote = new Set(mine.cards.filter((h) => h.state === 'needs' && mine.asked.has(needsKey(h))).map((h) => h.thread));
   const yielded: string[] = [];
   for (const c of needs) {
     // One write per line: refused by the check before the turn's end after its answer was given up
@@ -333,7 +332,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       continue;
     }
     try {
-      const r = await applyNeedsCard(task.id, sessionId, c, lineWrote.has(c.thread) ? undefined : bound);
+      const r = await applyNeedsCard(task.id, sessionId, c, bound);
       if (r.yielded) { refuse(refusal.yielded(c)); yielded.push(c.thread); continue; }
       applied.push(c.thread);
       // A new decision is its own thread: named, so the status question after this turn lists it.

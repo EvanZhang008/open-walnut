@@ -21,7 +21,7 @@ import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { settledByWalnut } from './thread-settle.js';
-import { opWroteThisTurn, type TurnBound } from './reply-card-op.js';
+import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -189,7 +189,8 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
     opened = await openNewDecision(taskId, before, card, patch, source);
     target = opened;
   } else {
-    await store.patchThread(taskId, card.thread, patch, by, source, { author: true });
+    // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -220,12 +221,13 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   // never an answered card with no decision behind it (review 2026-11-25).
   const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) {
-    await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source);
+    noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source)]);
     // threads_card_full: its `since` words are the answered card's summary, read after the turn like a line.
     (await import('./card-full.js')).readThreadLater({ taskId, ...(source?.sid ? { sessionId: source.sid } : {}), before, door: 'decision_since' });
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
   const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, matter: first.matter, whole: first.judged });
+  noteLineWrote([opened]);
   return opened.id;
 }

@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { opWroteThisTurn, turnBound } from '../../../src/core/org/reply-card-op.js'
+import { noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
@@ -122,11 +122,30 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
     expect(after).toMatchObject({ reply: LONG, ask: before.ask, options: before.options })
   })
 
+  it('a summary a decision line wrote (the op\'s own store write, after the turn\'s recorded end) is no op\'s for the next line', () => {
+    resetLineWrote()
+    const { f } = byUpdate(10)
+    const t = f.threads[0]
+    expect(opWroteThisTurn(t, { sid: SID, since: at(8) })).toBe(true)
+    noteLineWrote([t])
+    expect(opWroteThisTurn(t, { sid: SID, since: at(8) })).toBe(false)
+    // A later write of the summary is the op's again.
+    expect(opWroteThisTurn({ ...t, replyAt: at(12) }, { sid: SID, since: at(8) })).toBe(true)
+    resetLineWrote()
+    // Every summary a decision line writes is noted.
+    const decision = fs.readFileSync(path.join('src', 'core', 'org', 'reply-card-decision.ts'), 'utf8')
+    // All but the close on his words (its thread is closed, no line writes there again).
+    expect(decision.match(/await store\.patchThread\(/g)).toHaveLength(3)
+    expect(decision.match(/noteLineWrote\(\[await store\.patchThread\(/g)).toHaveLength(2)
+    expect(decision).toMatch(/\n  await store\.patchThread\(taskId, card\.thread, \{ close: 'acked'/)
+    expect(decision).toMatch(/noteLineWrote\(\[opened\]\)/)
+  })
+
   it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
     expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, task\.status_report, endOf\(lastTurnEnd\(sid\)\)\)\)\)\.yielded/)
     const end = src('reply-card.ts')
-    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, lineWrote\.has\(c\.thread\) \? undefined : bound\)/)
+    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
     expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c\)\)/)
   })
 })
