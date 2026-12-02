@@ -3970,6 +3970,8 @@ export interface SafeguardSwitchState {
   owed?: Array<{ text: string; at: string; sentBy?: 'person' | 'agent' }>;
   /** A switch is under way since then: a restart runs it again. */
   switchingAt?: string;
+  /** Families that refused this session lately (safeguard-switch.ts REFUSED_MEMORY_MS), kept across clean turns. */
+  refused?: Array<{ family: string; at: string }>;
 }
 
 /**

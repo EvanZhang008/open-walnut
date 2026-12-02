@@ -490,6 +490,14 @@ if (inputFormat === 'stream-json') {
           // The real CLI restarts the named server and answers once it is connected (2.1.322).
           failedMcpServers.delete(parsed.request.serverName);
           process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: parsed.request_id } }) + '\n');
+        } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'list_models' && process.env.MOCK_LIST_MODELS) {
+          // MOCK_LIST_MODELS="opus=Opus 5.5,gpt-6.2-sol=GPT-6.2 Sol": the CLI's model menu (2.1.322 list_models),
+          // as a host whose Claude Code also routes another maker's models offers it. Unset: no answer, as before.
+          const models = process.env.MOCK_LIST_MODELS.split(',').filter((p) => p.includes('=')).map((p) => {
+            const [value, displayName] = p.split('=');
+            return { value: value.trim(), displayName: displayName.trim(), resolvedModel: value.trim() };
+          });
+          process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: parsed.request_id, response: { models } } }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_status') {
           // The real CLI's per-server status (2.1.322): name, status, serverInfo, the config it runs,
           // and a connected server's tools by name and annotations. MOCK_CLAUDE_MCP_STATUS="walnut=failed" (or a file

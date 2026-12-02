@@ -84,7 +84,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
-  for (const k of ['WALNUT_IDLE_COMPACTION', 'MOCK_SAFEGUARD_REFUSE_MODELS']) delete process.env[k]
+  for (const k of ['WALNUT_IDLE_COMPACTION', 'MOCK_SAFEGUARD_REFUSE_MODELS', 'MOCK_LIST_MODELS']) delete process.env[k]
   sessionRunner.setTestDaemonUrl(undefined)
   bus.unsubscribe('safeguard-e2e-results')
   await stopServer()
@@ -136,4 +136,43 @@ describe('a session the model\'s safeguards refuse', () => {
     // The lead's next message carries one line about it.
     expect(ridingKeys(lead.sid)).toContain(`safeguard-switch:${w.taskId}`)
   }, 120_000)
+
+  // 2026-12-01: a refusal every Claude model shares ([cyber] on Opus, Fable and Sonnet within a minute).
+  // The host's Claude Code also offers GPT; the words reach it, and the user reads Walnut's lines in Chinese.
+  it('every Claude model refuses: the session reaches the GPT model on its menu, and the user reads it in his language', async () => {
+    const { updateConfig } = await import('../../src/core/config-manager.js')
+    await updateConfig({ session: { reply_language: 'Talk to the user in Chinese.' } } as never)
+    const notes: string[] = []
+    bus.subscribe('safeguard-e2e-notes', (e) => {
+      const d = e.data as { message?: string }
+      if (typeof d.message === 'string') notes.push(d.message)
+    }, { global: true, interest: [EventNames.SESSION_SYSTEM_EVENT] })
+    try {
+      process.env.MOCK_SAFEGUARD_REFUSE_MODELS = 'mock-model,opus,fable,sonnet'
+      process.env.MOCK_LIST_MODELS = 'opus=Opus 5.5,fable=Fable,sonnet=Sonnet 5.5,haiku=Haiku 5.5,gpt-6.2-sol=GPT-6.2 Sol'
+      const started = await req('POST', '/api/sessions/quick-start', { cwd: '/tmp', message: 'hello' })
+      expect(started.status, JSON.stringify(started.json)).toBe(200)
+      const w = { sid: started.json.sessionId as string, taskId: started.json.taskId as string }
+      await until('first refusal', async () => results.get(w.sid) ?? [], (l) => l.filter((r) => r.refused).length === 1)
+      await until('idle after the first', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
+      await sendMessageToSession(w.sid, 'rename it and fork', { source: 'ui', taskId: w.taskId })
+      // The switch list is written after the model is applied: wait for both.
+      const rec = await until('on the GPT model', () => getSessionByClaudeId(w.sid),
+        (r) => (r?.cliModel ?? '').includes('gpt-6.2-sol') && r?.safeguardSwitch?.switches?.at(-1)?.toId === 'gpt-6.2-sol', 90_000)
+      const moves = rec!.safeguardSwitch!.switches!.map((x) => x.toId)
+      expect(moves).not.toContain('haiku')
+      // Its answer is clean, and the user's words were in what it answered.
+      await until('a clean answer', async () => results.get(w.sid) ?? [], (l) => !l[l.length - 1]!.isError)
+      const last = sentTexts(w.sid).filter((t) => t.includes('Walnut switched this session')).pop()!
+      expect(last).toContain('rename it and fork')
+      // Walnut's own lines, in Chinese.
+      const zh = notes.filter((n) => n.includes('Walnut \u5df2\u628a'))
+      expect(zh.length).toBeGreaterThanOrEqual(1)
+      expect(zh.some((n) => n.includes('GPT-6.2 Sol'))).toBe(true)
+    } finally {
+      bus.unsubscribe('safeguard-e2e-notes')
+      delete process.env.MOCK_LIST_MODELS
+      process.env.MOCK_SAFEGUARD_REFUSE_MODELS = 'mock-model'
+    }
+  }, 180_000)
 })

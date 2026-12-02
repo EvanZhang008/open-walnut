@@ -10,7 +10,7 @@
  *        └► streak reaches REFUSALS_BEFORE_SWITCH (2), or the new model refuses the resend itself
  *           (the same words refused again: the second refusal for it):
  *             pick the next family on the session's own menu (safeguard-stop.ts pickFallbackModel:
- *             Opus, Fable, Sonnet; never the current one, never one tried since it last worked)
+ *             Opus, Fable, Sonnet, then another maker's (GPT Sol, Astra); never the current one, never one tried since it last worked)
  *             ─► switch it live (session-controls.ts applySessionModelChange, as the model picker)
  *             ─► one note into the session: which model and why, with the messages that got no
  *                answer (its transcript keeps it: the task's timeline line), a live line for open
@@ -34,15 +34,23 @@ import { reportHeldTurnFailed } from './context-full-recovery.js'
 import { noteTurnAttempt, turnRetryEnded, type TurnRetrier } from './turn-run.js'
 import { ANTHROPIC_DEFAULT_WINDOW, resolveContextWindow } from '../../providers/context-window.js'
 import {
-  FALLBACK_FAMILIES, modelFamilyOf, modelName, pickFallbackModel, REFUSALS_BEFORE_SWITCH, resendNoteText, rowFamily, switchedLine,
+  carryNoteText, FALLBACK_FAMILIES, modelFamilyOf, modelName, pickFallbackModel, REFUSALS_BEFORE_SWITCH, resendNoteText, rowFamily, switchedLine,
   type ModelFamily, type ModelRow, type OwedWords, type SafeguardStopFacts,
 } from './safeguard-stop.js'
+import { safeguardWords, type SafeguardWords } from './safeguard-words.js'
+import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 
 /** The send source of the note that tells the session it moved (an agent's, never a person's). */
 export const SAFEGUARD_SWITCH_SOURCE = 'safeguard-switch'
 /** Switches one session may make by itself in a day: a session every model refuses stops there. */
 export const MAX_SWITCHES_PER_DAY = 6
 const DAY_MS = 24 * 60 * 60_000
+/**
+ * How long a family that refused this session is skipped, clean turns between or not: the same work
+ * comes back after the one-turn hold puts the session on its own model again (2026-12-01: a second
+ * round started over from Opus and spent the day's switches on the families that had just refused).
+ */
+export const REFUSED_MEMORY_MS = 6 * 60 * 60_000
 const KEEP_ROWS = 20
 const KEEP_CHARS = 20_000
 /** What the record keeps of the owed words, for a restart mid-switch. */
@@ -81,6 +89,8 @@ export interface SafeguardSwitchDeps {
   tellLead: (rec: SessionRecord, line: string) => Promise<void>
   /** Walnut stopped switching after holding the turn: the server raises the error card and moves the phase. */
   gaveUp: (rec: SessionRecord, words: string) => Promise<void>
+  /** The user's letter language, for what the switch writes for him (safeguard-words.ts). */
+  language: () => Promise<LetterLang>
 }
 
 function defaultDeps(): SafeguardSwitchDeps {
@@ -144,7 +154,13 @@ function defaultDeps(): SafeguardSwitchDeps {
       log.session.info('safeguard switch: no lead with a session to tell', { sessionId: rec.claudeSessionId, taskId: task.id, parent: task.parent_task_id })
     },
     gaveUp: async () => {},
+    language: async () => (await import('../human-inbox/walnut-letters/languages.js')).walnutLetterLanguage(),
   }
+}
+
+/** The families that refused this session within REFUSED_MEMORY_MS. Pure. */
+export function recentlyRefused(state: Pick<SafeguardSwitchState, 'refused'> | undefined, nowMs: number): string[] {
+  return [...new Set((state?.refused ?? []).filter((r) => nowMs - Date.parse(r.at) < REFUSED_MEMORY_MS).map((r) => r.family))]
 }
 
 /** Why a session is not one Walnut switches, or null. Pure. */
@@ -172,6 +188,10 @@ export class SafeguardSwitch {
   private readonly running = new Map<string, Run>()
   /** Sessions Walnut stopped switching (every family refused, or the day's cap): until a clean turn. */
   private readonly gaveUpOn = new Set<string>()
+  /** sessionId → the first row of the owed words that went out once after a give-up: that batch goes out no more. */
+  private readonly carried = new Map<string, string>()
+  /** sessionId → its recent refusals (mirrors record.safeguardSwitch.refused), read synchronously at a refusal. */
+  private readonly refusedState = new Map<string, Pick<SafeguardSwitchState, 'refused'>>()
   /** sessionId → the note's queue row, until a clean turn. */
   private readonly resendRow = new Map<string, { id: string; taken?: boolean }>()
   private readonly linesKnown = new Set<string>()
@@ -290,15 +310,30 @@ export class SafeguardSwitch {
   private onClean(sessionId: string): void {
     this.takeTurnRows(sessionId)
     const hadState = this.streak.has(sessionId) || this.owed.has(sessionId) || this.gaveUpOn.has(sessionId)
+    const answered = this.resendRow.get(sessionId)?.taken === true
+    // Walnut gave up on words no model would answer; the session works again now: they go out once more
+    // (2026-12-01: the user's two messages to a VP were dropped at the give-up, and answered 6 hours later
+    // only because he asked again).
+    const owedNow = this.owed.get(sessionId) ?? []
+    if (this.gaveUpOn.has(sessionId) && owedNow.length && this.carried.get(sessionId) !== batchKey(owedNow) && !answered) {
+      this.gaveUpOn.delete(sessionId)
+      this.streak.delete(sessionId)
+      this.carried.set(sessionId, batchKey(owedNow))
+      void this.carry(sessionId, owedNow)
+      return
+    }
+    // The owed words are over here (answered, or dropped by a clean turn of its own): so is their mark.
+    this.carried.delete(sessionId)
     this.owed.delete(sessionId)
     // A note still queued stays the session's next turn: its refusal must still read as the resend's.
-    if (this.resendRow.get(sessionId)?.taken) this.resendRow.delete(sessionId)
+    if (answered) this.resendRow.delete(sessionId)
     this.gaveUpOn.delete(sessionId)
     this.streak.delete(sessionId)
     if (!hadState) return
     // The session works again: its streak, the families it tried and its owed words are over (its switches stay).
     this.writeState(sessionId, (prior) => {
       if (!prior || (!prior.streak && !prior.tried?.length && !prior.gaveUpAt && !prior.owed?.length && !prior.switchingAt)) return null
+      // `refused` stays: a family that refused this session is skipped for REFUSED_MEMORY_MS, clean turns or not.
       const { since: _s, category: _c, tried: _t, gaveUpAt: _g, owed: _o, switchingAt: _w, ...rest } = prior
       return { ...rest, streak: 0 }
     })
@@ -322,14 +357,19 @@ export class SafeguardSwitch {
       families: [...new Set([...(prev?.families ?? []), ...(family ? [family] : [])])],
     }
     this.streak.set(sessionId, next)
+    const nowMs = this.deps.now()
+    // A family that refused this session a while ago refuses the same work again: one refusal is enough.
+    const again = !!family && recentlyRefused(this.refusedState.get(sessionId), nowMs).includes(family)
+    this.refusedState.set(sessionId, withRefused(this.refusedState.get(sessionId), family, now, nowMs))
     this.writeState(sessionId, (prior) => ({
       ...(prior ?? { streak: 0 }), streak: next.count, since: next.since,
       ...(next.category ? { category: next.category } : {}),
       tried: [...new Set([...(prior?.tried ?? []), ...next.families])],
       owed: owedForRecord(owed),
+      ...(withRefused(prior, family, now, nowMs).refused?.length ? { refused: withRefused(prior, family, now, nowMs).refused } : {}),
     }))
-    log.session.info('safeguard switch: refused turn', { sessionId, taskId, streak: next.count, category: next.category, resendRefused })
-    if (next.count < REFUSALS_BEFORE_SWITCH || this.running.has(sessionId) || this.gaveUpOn.has(sessionId)) return
+    log.session.info('safeguard switch: refused turn', { sessionId, taskId, streak: next.count, category: next.category, resendRefused, again })
+    if ((next.count < REFUSALS_BEFORE_SWITCH && !again) || this.running.has(sessionId) || this.gaveUpOn.has(sessionId)) return
     this.startRun(sessionId, turnGen)
   }
 
@@ -351,14 +391,14 @@ export class SafeguardSwitch {
       // The turn was held: an end that cannot be switched hands its error to the user; a stopped,
       // closed or gone one only lets go.
       if (rec && HANDS_BACK.has(outcome)) {
-        await this.handBack(sessionId, run, rec, `The model's safeguards refused ${REFUSALS_BEFORE_SWITCH} turns in a row, and Walnut did not switch its model (${outcome}).`)
+        await this.handBack(sessionId, run, rec, (await this.words()).notSwitched(this.streak.get(sessionId)?.count || 1, outcome))
       } else {
         this.release(sessionId, run, rec?.taskId, `The safeguard switch ended: ${outcome}.`)
       }
     }, async (err) => {
       log.session.warn('safeguard switch: failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
       const rec = await this.deps.getSession(sessionId).catch(() => null)
-      if (rec) await this.handBack(sessionId, run, rec, `The model's safeguards refused ${REFUSALS_BEFORE_SWITCH} turns in a row, and Walnut could not switch its model: ${err instanceof Error ? err.message : String(err)}`)
+      if (rec) await this.handBack(sessionId, run, rec, (await this.words()).couldNotSwitch(this.streak.get(sessionId)?.count || 1, err instanceof Error ? err.message : String(err)))
       else this.release(sessionId, run, undefined, 'The session is gone.')
     }).catch(() => {}).finally(() => {
       if (this.running.get(sessionId) === run) this.running.delete(sessionId)
@@ -415,11 +455,12 @@ export class SafeguardSwitch {
     if (why) { log.session.info('safeguard switch: not switched', { sessionId, why }); return why }
     // A turn that worked since (a clean result after a restart's rerun was armed) leaves nothing to switch.
     const streak = this.streak.get(sessionId)
-    if (!streak || streak.count < REFUSALS_BEFORE_SWITCH) return 'stale'
+    if (!streak || streak.count < 1) return 'stale'
     const prior = rec!.safeguardSwitch
     const nowMs = this.deps.now()
+    const say = await this.words()
     if (switchesToday(prior, nowMs) >= MAX_SWITCHES_PER_DAY) {
-      return this.giveUp(sessionId, run, rec!, `Walnut already switched its model ${MAX_SWITCHES_PER_DAY} times today, and the safeguards still refuse it.`)
+      return this.giveUp(sessionId, run, rec!, say.capReached(MAX_SWITCHES_PER_DAY), `the day's cap of ${MAX_SWITCHES_PER_DAY} switches`)
     }
     const menu = await this.deps.modelOptions(sessionId)
     const currentRow = menu.models.find((m) => m.id === menu.current) ?? null
@@ -439,12 +480,17 @@ export class SafeguardSwitch {
       recordWindow: rec!.modelMaxWindow, observedTokens: rec!.contextTokens,
     })
     const wide = (window?.window ?? 0) > ANTHROPIC_DEFAULT_WINDOW
-    const tried = new Set<string>([...(prior?.tried ?? []), ...streak.families, ...(currentFamily ? [currentFamily] : [])])
+    // The family that refused is the one the turn ran on: a menu row Claude Code did not run (its own
+    // fallback answered on Opus) never refused anything, so it stays a place to move to.
+    const ranFamily = elsewhere ? refusedFamily : currentFamily
+    const tried = new Set<string>([
+      ...(prior?.tried ?? []), ...streak.families, ...recentlyRefused(prior, nowMs), ...(ranFamily ? [ranFamily] : []),
+    ])
     const originalCliModel = rec!.cliModel
     let picked: { row: ModelRow; family: ModelFamily } | null = null
     let attempted = false
     for (let i = 0; i < FALLBACK_FAMILY_COUNT; i++) {
-      const pick = pickFallbackModel(menu.models, { id: menu.current ?? null, family: currentFamily, wide }, [...tried])
+      const pick = pickFallbackModel(menu.models, { id: menu.current ?? null, family: ranFamily, wide }, [...tried])
       if (!pick) break
       const again = await this.refusal(sessionId, await this.deps.getSession(sessionId), run)
       if (again) return again
@@ -468,7 +514,7 @@ export class SafeguardSwitch {
     if (!picked) {
       // A refused value the change stored would start the next process on it: the record keeps the model it had.
       if (attempted) await this.deps.saveSession(sessionId, { cliModel: originalCliModel }).catch(() => {})
-      return this.giveUp(sessionId, run, rec!, `Walnut found no other model to move it to (tried: ${[...tried].join(', ') || 'none'}).`)
+      return this.giveUp(sessionId, run, rec!, say.noneLeft([...tried].join(', ')), `no other model (tried: ${[...tried].join(', ') || 'none'})`)
     }
     const toName = modelName(picked.row)
     const owed = this.owed.get(sessionId) ?? []
@@ -488,9 +534,8 @@ export class SafeguardSwitch {
       }].slice(-KEEP_SWITCHES),
     }))
     const line = switchedLine(fromName, toName, streak.count, streak.category)
-    this.deps.emitNote(sessionId, rec!.taskId, `${line} ${owed.length
-      ? `It resent the ${owed.length === 1 ? 'message' : `${owed.length} messages`} that got no answer.`
-      : 'It asked the session to carry on.'}`, 'info')
+    this.deps.emitNote(sessionId, rec!.taskId,
+      `${say.switched(fromName, toName, streak.count, streak.category)} ${owed.length ? say.resent(owed.length) : say.carryOn}`, 'info')
     const rowId = `qm-safeguard-switch-${randomUUID()}`
     this.resendRow.set(sessionId, { id: rowId })
     try {
@@ -508,7 +553,7 @@ export class SafeguardSwitch {
       // The model is switched; only the note did not go out. The next message reaches the new model.
       log.session.warn('safeguard switch: switched, but the note was not sent', { sessionId, error: err instanceof Error ? err.message : String(err) })
       if (run.stopped) { this.release(sessionId, run, rec!.taskId, 'The session was stopped.'); return 'stopped' }
-      await this.handBack(sessionId, run, rec!, `${line} Its note to the session could not be sent: ${err instanceof Error ? err.message : String(err)}`)
+      await this.handBack(sessionId, run, rec!, say.noteNotSent(say.switched(fromName, toName, streak.count, streak.category), err instanceof Error ? err.message : String(err)))
       return 'send-failed'
     }
     // The switch is over once its note is in: the new model's own results are nobody's to hold.
@@ -520,17 +565,59 @@ export class SafeguardSwitch {
     return 'switched'
   }
 
-  private async giveUp(sessionId: string, run: Run, rec: SessionRecord, reason: string): Promise<string> {
+  /** `reason` is the user's sentence (his language), `logReason` the log's. */
+  private async giveUp(sessionId: string, run: Run, rec: SessionRecord, reason: string, logReason: string): Promise<string> {
     this.gaveUpOn.add(sessionId)
     const at = new Date(this.deps.now()).toISOString()
     this.writeState(sessionId, (p) => ({ ...(p ?? { streak: 0 }), gaveUpAt: at }))
     const streak = this.streak.get(sessionId)
-    const words = `The model's safeguards refused ${Math.max(streak?.count ?? 0, REFUSALS_BEFORE_SWITCH)} turns in a row${streak?.category ? ` ([${streak.category}])` : ''}. ${reason}`
-    this.deps.emitNote(sessionId, rec.taskId, `${words} Rephrase the request, or start a new session for this task.`, 'error')
+    const say = await this.words()
+    const words = `${say.refused(Math.max(streak?.count ?? 0, 1), streak?.category)} ${reason}`
+    // The words go out once more after the next turn that works, unless this batch went out already.
+    const owedNow = this.owed.get(sessionId) ?? []
+    const willCarry = owedNow.length > 0 && this.carried.get(sessionId) !== batchKey(owedNow)
+    this.deps.emitNote(sessionId, rec.taskId, `${words} ${willCarry ? say.nextStep : say.nextStepNoCarry}`, 'error')
     // The turn was held while Walnut looked: the error is the user's now, and its error edge tells the lead.
     await this.handBack(sessionId, run, rec, words)
-    log.session.warn('safeguard switch: gave up', { sessionId, taskId: rec.taskId, reason })
+    log.session.warn('safeguard switch: gave up', { sessionId, taskId: rec.taskId, reason: logReason })
     return 'gave-up'
+  }
+
+  private async words(): Promise<SafeguardWords> {
+    return safeguardWords(await this.deps.language().catch(() => 'en' as const))
+  }
+
+  /** The words Walnut gave up on go out once more, now that the session answered a turn. */
+  private async carry(sessionId: string, owed: SeenRow[]): Promise<void> {
+    try {
+      const rec = await this.deps.getSession(sessionId)
+      if (notSwitchable(rec) || (rec!.taskId && !(await this.deps.taskOpen(rec!.taskId)))) { this.owed.delete(sessionId); return }
+      const fence = await this.fenceNow(sessionId)
+      if (fence === undefined) { this.carryAgainLater(sessionId); return }
+      const rowId = `qm-safeguard-switch-${randomUUID()}`
+      this.resendRow.set(sessionId, { id: rowId })
+      this.writeState(sessionId, (p) => {
+        if (!p) return null
+        const { gaveUpAt: _g, ...rest } = p
+        return { ...rest, streak: 0 }
+      })
+      await this.deps.send(sessionId, carryNoteText(owed), {
+        source: SAFEGUARD_SWITCH_SOURCE, ...(rec!.taskId ? { taskId: rec!.taskId } : {}), messageId: rowId,
+        stopFence: fence, stillWanted: () => !this.stopped,
+      })
+      this.deps.emitNote(sessionId, rec!.taskId, (await this.words()).carried(owed.length), 'info')
+      log.session.info('safeguard switch: carried the refused words', { sessionId, taskId: rec!.taskId, rows: owed.length })
+    } catch (err) {
+      if (this.resendRow.get(sessionId)) this.resendRow.delete(sessionId)
+      this.carryAgainLater(sessionId)
+      log.session.warn('safeguard switch: refused words not carried', { sessionId, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  /** The carry did not go out: the words stay owed, and the next turn that works tries once more. */
+  private carryAgainLater(sessionId: string): void {
+    this.carried.delete(sessionId)
+    if (this.owed.get(sessionId)?.length) this.gaveUpOn.add(sessionId)
   }
 
   /** Change the record's state, one write at a time per session (every caller reads the newest). */
@@ -560,6 +647,12 @@ export class SafeguardSwitch {
     let n = 0
     for (const rec of await listSessions()) {
       const s = rec.safeguardSwitch
+      if (s?.refused?.length) this.refusedState.set(rec.claudeSessionId, { refused: s.refused })
+      // A record a restart caught between a switch and its next clean turn (streak 0, tried kept): the
+      // clean turn must still find state to clear, or `tried` stays and a later refusal finds no family.
+      if (!s?.streak && !s?.switchingAt && (s?.tried?.length || s?.owed?.length) && !this.streak.has(rec.claudeSessionId)) {
+        this.streak.set(rec.claudeSessionId, { count: 0, since: s.since ?? new Date(this.deps.now()).toISOString(), families: [] })
+      }
       if (!s?.streak && !s?.switchingAt) continue
       const sid = rec.claudeSessionId
       // A refusal counted since boot is newer than the record: keep it.
@@ -570,7 +663,7 @@ export class SafeguardSwitch {
         const t = setTimeout(() => {
           if (this.stopped || this.running.has(sid) || this.gaveUpOn.has(sid)) return
           // A clean turn meanwhile (onClean drops the streak and the mark) means the session works again.
-          if ((this.streak.get(sid)?.count ?? 0) < REFUSALS_BEFORE_SWITCH) return
+          if ((this.streak.get(sid)?.count ?? 0) < 1) return
           void this.deps.getSession(sid).then((now) => {
             if (now?.safeguardSwitch?.switchingAt && !this.stopped && !this.running.has(sid)) this.startRun(sid)
           }).catch(() => {})
@@ -599,6 +692,8 @@ export class SafeguardSwitch {
   }
 
   forget(sessionId: string): void {
+    this.refusedState.delete(sessionId)
+    this.carried.delete(sessionId)
     this.seen.delete(sessionId)
     this.owed.delete(sessionId)
     this.streak.delete(sessionId)
@@ -682,4 +777,15 @@ export function startSafeguardSwitch(deps: Partial<SafeguardSwitchDeps> = {}): {
 function omitSwitching(state: SafeguardSwitchState): SafeguardSwitchState {
   const { switchingAt: _w, ...rest } = state
   return rest
+}
+
+/** The state with one more refusal of `family` (none for an unknown model), older than REFUSED_MEMORY_MS dropped. Pure. */
+function withRefused(state: Pick<SafeguardSwitchState, 'refused'> | undefined, family: string | null, at: string, nowMs: number): Pick<SafeguardSwitchState, 'refused'> {
+  const kept = (state?.refused ?? []).filter((r) => nowMs - Date.parse(r.at) < REFUSED_MEMORY_MS && r.family !== family)
+  return { refused: family ? [...kept, { family, at }].slice(-12) : kept }
+}
+
+/** Which batch of owed words this is: its first row (a new refusal adds rows after it). Pure. */
+function batchKey(rows: ReadonlyArray<{ id: string }>): string {
+  return rows[0]?.id ?? ''
 }

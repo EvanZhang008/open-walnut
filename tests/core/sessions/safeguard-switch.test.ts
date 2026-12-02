@@ -14,7 +14,11 @@ import {
   modelFamilyOf, pickFallbackModel, resendNoteText, safeguardStopOfAcpStopReason, safeguardStopOfCliLine, safeguardStopOfResult,
   type ModelRow,
 } from '../../../src/core/sessions/safeguard-stop.js';
-import { startSafeguardSwitch, safeguardSwitchHolds, MAX_SWITCHES_PER_DAY, type SafeguardSwitchDeps } from '../../../src/core/sessions/safeguard-switch.js';
+import { startSafeguardSwitch, safeguardSwitchHolds, MAX_SWITCHES_PER_DAY, REFUSED_MEMORY_MS, type SafeguardSwitchDeps } from '../../../src/core/sessions/safeguard-switch.js';
+import { FALLBACK_FAMILIES } from '../../../src/core/sessions/safeguard-stop.js';
+import { SAFEGUARD_WORDS } from '../../../src/core/sessions/safeguard-words.js';
+import { LETTER_LANGUAGES } from '../../../src/core/human-inbox/walnut-letters/languages.js';
+import { DEFAULT_PRICING } from '../../../src/core/usage/pricing.js';
 import { beginQuietTurn, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
 import type { SessionRecord } from '../../../src/core/types.js';
 
@@ -54,12 +58,17 @@ describe('reading a refusal from what the engine marks', () => {
 });
 
 describe('the model a refused session moves to', () => {
-  it('families from ids, aliases and labels; other vendors and `default` have none', () => {
+  it('families from ids, aliases and labels, another maker\'s tiers too; `default` has none', () => {
     expect(modelFamilyOf('global.anthropic.claude-opus-5-5[1m]')).toBe('opus');
     expect(modelFamilyOf('claude-fable-5-2')).toBe('fable');
     expect(modelFamilyOf('sonnet')).toBe('sonnet');
     expect(modelFamilyOf('Haiku 5.5')).toBe('haiku');
-    expect(modelFamilyOf('gpt-6-astra')).toBeNull();
+    expect(modelFamilyOf('gpt-6-astra')).toBe('astra');
+    expect(modelFamilyOf('gpt-6.2-sol')).toBe('sol');
+    expect(modelFamilyOf('GPT-6.2 Sol')).toBe('sol');
+    // The model a Claude Code turn names on the proxy's GPT route (the VP's transcript, 2026-12-01).
+    expect(modelFamilyOf('converse/global.openai.gpt-6.1-sol')).toBe('sol');
+    expect(modelFamilyOf('gpt-6-luna')).toBe('luna');
     expect(modelFamilyOf('default')).toBeNull();
   });
 
@@ -68,8 +77,13 @@ describe('the model a refused session moves to', () => {
     expect(pickFallbackModel(MENU, { id: 'global.anthropic.claude-fable-5-2[1m]', family: 'fable' }, [])?.row.id).toBe('opus');
     expect(pickFallbackModel(MENU, { id: 'sonnet', family: 'sonnet' }, [])?.row.id).toBe('opus');
     expect(pickFallbackModel(MENU, { id: 'global.anthropic.claude-fable-5-2[1m]', family: 'fable' }, ['opus'])?.row.id).toBe('sonnet');
-    // Every family tried: no move (Haiku and other vendors are never picked).
-    expect(pickFallbackModel(MENU, { id: 'sonnet', family: 'sonnet' }, ['opus', 'fable'])).toBeNull();
+    // Every Claude family tried: another maker's model on the menu (MENU has GPT-6 Astra).
+    expect(pickFallbackModel(MENU, { id: 'sonnet', family: 'sonnet' }, ['opus', 'fable'])?.row.id).toBe('gpt-6-astra');
+    // Every family tried: no move (Haiku and Luna are never picked).
+    expect(pickFallbackModel(MENU, { id: 'sonnet', family: 'sonnet' }, ['opus', 'fable', 'astra'])).toBeNull();
+    expect(pickFallbackModel([...MENU, { id: 'gpt-6-luna', label: 'GPT-6 Luna' }], { id: 'sonnet', family: 'sonnet' }, ['opus', 'fable', 'astra'])).toBeNull();
+    // Sol comes before Astra.
+    expect(pickFallbackModel([...MENU, { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }], { id: 'sonnet', family: 'sonnet' }, ['opus', 'fable'])?.row.id).toBe('gpt-6.2-sol');
     // A 1M session keeps a 1M row where the family has one.
     const wide: ModelRow[] = [{ id: 'opus', resolvedModel: 'claude-opus-5-5' }, { id: 'opus[1m]', resolvedModel: 'claude-opus-5-5' }];
     expect(pickFallbackModel(wide, { id: 'sonnet[1m]', family: 'sonnet' }, [])?.row.id).toBe('opus[1m]');
@@ -101,7 +115,7 @@ const until = async (done: () => boolean, what: string) => {
 };
 const pause = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5)); };
 
-function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; sendFails?: boolean; menu?: ModelRow[]; current?: string } = {}) {
+function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; sendFails?: boolean; menu?: ModelRow[]; current?: string; lang?: 'en' | 'zh' } = {}) {
   let rec = { claudeSessionId: SID, taskId: 't-sg', process_status: 'idle', cliModel: opts.current ?? 'opus' } as SessionRecord;
   let current = opts.current ?? 'opus';
   const sends: Array<{ text: string; source: string; messageId?: string }> = [];
@@ -129,6 +143,7 @@ function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; 
     emitNote: (_s, _t, message, variant) => { notes.push({ message, variant }); },
     tellLead: async (_r, line) => { lead.push(line); },
     gaveUp: async (_r, words) => { gaveUp.push(words); },
+    language: async () => opts.lang ?? 'en',
   };
   const handle = startSafeguardSwitch(deps);
   stops.push(handle.stop);
@@ -153,6 +168,8 @@ function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; 
   return {
     handle, sends, applied, notes, lead, gaveUp, queued, refused, clean, tookNote, refusedNoGen,
     rec: () => rec, setNow: (ms: number) => { now = ms; }, gen: () => gen,
+    /** The one-turn hold put the session back on its own model (model-restore.ts). */
+    setCurrent: (id: string) => { current = id; },
   };
 }
 
@@ -370,8 +387,11 @@ describe('the safeguard switch', () => {
     await until(() => h.sends.length === 2, 'second switch');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet']);
     h.refused(); h.refused();
+    await until(() => h.sends.length === 3, 'third switch, to the other maker');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra']);
+    h.refused(); h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
-    expect(h.sends).toHaveLength(2);
+    expect(h.sends).toHaveLength(3);
     expect(h.gaveUp[0]).toContain('no other model');
     expect(h.notes.some((n) => n.variant === 'error')).toBe(true);
     // Given up: more refusals do not try again until the session works.
@@ -418,10 +438,10 @@ describe('the safeguard switch', () => {
   });
 
   it('every model the CLI refuses: the record keeps the model it had, and the error is the user\'s', async () => {
-    const h = harness({ reject: ['global.anthropic.claude-fable-5-2[1m]', 'sonnet'] });
+    const h = harness({ reject: ['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra'] });
     h.refused(); h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
-    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet']);
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra']);
     expect(h.rec().cliModel).toBe('opus');
     expect(h.sends).toEqual([]);
   });
@@ -461,5 +481,180 @@ describe('the safeguard switch', () => {
     await again.instance.rebuild(async () => [rec]);
     h.refused();
     await until(() => sends.length === 1, 'the resend after a restart');
+  });
+});
+
+/** The menu of the Walnut VP's session on 2026-12-01 (GET /api/v1/sessions/:id/model-options). */
+const VP_MENU: ModelRow[] = [
+  { id: 'default', label: 'Default', resolvedModel: 'global.anthropic.claude-opus-5-5' },
+  { id: 'sonnet', label: 'Sonnet 5.5', resolvedModel: 'global.anthropic.claude-sonnet-5-5' },
+  { id: 'global.anthropic.claude-fable-5-2[1m]', label: 'Fable', resolvedModel: 'global.anthropic.claude-fable-5-2' },
+  { id: 'opus', label: 'Opus 5.5', resolvedModel: 'global.anthropic.claude-opus-5-5' },
+  { id: 'haiku', label: 'Haiku 5.5', resolvedModel: 'global.anthropic.claude-haiku-5-5' },
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', resolvedModel: 'gpt-6.2-astra' },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', resolvedModel: 'gpt-6.2-sol' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna', resolvedModel: 'gpt-6-luna' },
+];
+
+describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', () => {
+  it('replays the VP session: Opus, Fable and Sonnet refuse, the words reach GPT-6.2 Sol', async () => {
+    // The menu's row was GPT-6.2 Sol, but the turns ran on Opus (Claude Code's fallback).
+    const h = harness({ menu: VP_MENU, current: 'gpt-6.2-sol' });
+    h.queued('m1', 'rename it and fork');
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.sends.length === 1, 'first switch');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
+    h.tookNote(0); h.refused('claude-fable-5-2');
+    await until(() => h.sends.length === 2, 'second switch');
+    h.tookNote(1); h.refused('claude-sonnet-5-5');
+    await until(() => h.sends.length === 3, 'third switch');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6.2-sol']);
+    expect(h.sends[2]!.text).toContain('rename it and fork');
+    expect(h.gaveUp).toEqual([]);
+  });
+
+  it('a family that refused lately is skipped and one refusal is enough, until REFUSED_MEMORY_MS passed', async () => {
+    const h = harness({ menu: VP_MENU });
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.sends.length === 1, 'first switch');
+    h.tookNote(0); h.clean();
+    await h.handle.instance.settled(SID);
+    // The one-turn hold put it back on Opus; the same work comes back an hour later.
+    h.setCurrent('opus');
+    h.setNow(Date.parse('2026-11-11T07:00:00Z'));
+    h.refused('claude-opus-5-5');
+    await until(() => h.sends.length === 2, 'the switch after one refusal');
+    expect(h.applied[1]).toBe('global.anthropic.claude-fable-5-2[1m]');
+    h.tookNote(1); h.clean();
+    await h.handle.instance.settled(SID);
+    h.setCurrent('opus');
+    h.setNow(Date.parse('2026-11-11T07:00:00Z') + REFUSED_MEMORY_MS + 60_000);
+    h.refused('claude-opus-5-5');
+    await pause();
+    expect(h.sends).toHaveLength(2);
+  });
+
+  it('given up: the words go out once more after the next turn that works, and the user reads it in his language', async () => {
+    const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }], lang: 'zh' });
+    h.queued('m1', 'go');
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 1, 'the give-up');
+    const error = h.notes.find((n) => n.variant === 'error')!.message;
+    expect(error).toContain('\u5b89\u5168\u68c0\u67e5'); // "safety check"
+    expect(error).not.toContain('safeguards');
+    // Another message works: the refused words go out again.
+    h.queued('m2', 'status?');
+    h.clean();
+    await until(() => h.sends.length === 1, 'the carry');
+    expect(h.sends[0]!.text).toContain('go');
+    expect(h.notes.some((n) => n.variant === 'info' && n.message.includes('Walnut'))).toBe(true);
+    // Refused again: given up again, and not carried a second time.
+    h.tookNote(0); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 2, 'the second give-up');
+    h.clean();
+    await pause();
+    expect(h.sends).toHaveLength(1);
+  });
+
+  it('a new batch of refused words after an earlier carry is carried too', async () => {
+    const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] });
+    h.queued('m1', 'first ask');
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 1, 'the give-up');
+    h.clean();
+    await until(() => h.sends.length === 1, 'the carry');
+    h.tookNote(0); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 2, 'the second give-up');
+    expect(h.notes.filter((n) => n.variant === 'error').pop()!.message).toContain('already sent these words again once');
+    h.clean(); // a turn of its own works: the first batch is dropped
+    await pause();
+    expect(h.sends).toHaveLength(1);
+    // Hours later, other words, refused again: they go out once more after the next turn that works.
+    h.setNow(Date.parse('2026-11-11T12:00:00Z'));
+    h.queued('m2', 'second ask');
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 3, 'the third give-up');
+    h.clean();
+    await until(() => h.sends.length === 2, 'the second carry');
+    expect(h.sends[1]!.text).toContain('second ask');
+  });
+
+  it('a carry that could not be sent is tried again after the next turn that works', async () => {
+    const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] });
+    let fail = true;
+    const send = h.handle.instance['deps'].send;
+    h.handle.instance['deps'].send = async (...a: Parameters<typeof send>) => { if (fail) throw new Error('queue refused'); return send(...a); };
+    h.queued('m1', 'the ask');
+    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    await until(() => h.gaveUp.length === 1, 'the give-up');
+    h.clean();
+    await pause();
+    expect(h.sends).toHaveLength(0);
+    fail = false;
+    h.clean();
+    await until(() => h.sends.length === 1, 'the second try');
+    expect(h.sends[0]!.text).toContain('the ask');
+  });
+
+  it('a record a restart caught right after a switch (streak 0, tried kept) is cleared by the next clean turn', async () => {
+    let saved = { claudeSessionId: SID, taskId: 't-sg', process_status: 'idle', cliModel: 'fable',
+      safeguardSwitch: { streak: 0, tried: ['opus', 'fable', 'sonnet', 'sol', 'astra'] } } as SessionRecord;
+    const again = startSafeguardSwitch({
+      getSession: async () => saved, saveSession: async (_id, u) => { saved = { ...saved, ...u }; }, now: () => Date.parse('2026-11-11T06:10:00Z'),
+      language: async () => 'en',
+    });
+    stops.push(again.stop);
+    await again.instance.rebuild(async () => [saved]);
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: 't-sg', turnGen: 1, result: 'done', isError: false }, ['*'], { source: 'session-runner' });
+    await until(() => !saved.safeguardSwitch?.tried, 'tried cleared');
+  });
+
+  it('the switch line reads in the user\'s language', async () => {
+    const h = harness({ lang: 'zh' });
+    h.refused(); h.refused();
+    await until(() => h.sends.length === 1, 'the switch');
+    const info = h.notes.find((n) => n.variant === 'info')!.message;
+    expect(info).toContain('\u6362\u5230 Fable'); // "switched to Fable"
+    // The session itself still reads English.
+    expect(h.sends[0]!.text).toContain('Walnut switched this session');
+  });
+
+  it('every phrase has every letter language', () => {
+    for (const lang of LETTER_LANGUAGES) {
+      const w = SAFEGUARD_WORDS[lang];
+      expect(Object.keys(w).sort()).toEqual(Object.keys(SAFEGUARD_WORDS.en).sort());
+      for (const [k, v] of Object.entries(w)) {
+        const out = typeof v === 'function' ? (v as (...a: unknown[]) => string)('A', 'B', 2, 'cyber') : v;
+        expect(out, `${lang}.${k}`).toBeTruthy();
+      }
+    }
+  });
+});
+
+/**
+ * Guard: every model Walnut knows (the pricing table) has a place in the fallback order or a reason
+ * it is never picked. A new model family fails here until it is ranked or set aside, so a refusal
+ * never again runs out of models while the session's menu still has one that would answer.
+ */
+describe('every known model family has a place in the fallback order', () => {
+  const NEVER_PICKED: Record<string, string> = {
+    haiku: 'the smallest Claude tier: too weak to carry a task',
+    luna: 'the smallest GPT tier: too weak to carry a task',
+  };
+  /** Patterns with no family at all, by what they start with, each with why. */
+  const NO_FAMILY: Array<[RegExp, string]> = [
+    [/^claude-mythos-/, 'a research tier no session menu offers'],
+    [/^gpt-5\./, 'the GPT generation before 6: its GPT-6 tiers rank instead'],
+    [/^glm-/, 'Zhipu models, priced for direct API calls; no Claude Code session menu offers them'],
+    [/^sonar/, 'Perplexity search models, not a coding model'],
+    [/^jev$/, 'a decision model (System One), not a coding model'],
+  ];
+  it('each pricing pattern maps to a fallback family, a never-picked one, or is listed', () => {
+    const unplaced = DEFAULT_PRICING.map((p) => p.pattern).filter((pattern) => {
+      const fam = modelFamilyOf(pattern);
+      if (!fam) return !NO_FAMILY.some(([re]) => re.test(pattern));
+      return !(FALLBACK_FAMILIES as readonly string[]).includes(fam) && !(fam in NEVER_PICKED);
+    });
+    expect(unplaced, 'rank the family in FALLBACK_FAMILIES (safeguard-stop.ts) or list it here with why').toEqual([]);
   });
 });
