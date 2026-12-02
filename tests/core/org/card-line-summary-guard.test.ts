@@ -2,7 +2,7 @@
  * Guard, the class: a card line's write sets a thread's summary over the fuller word the session's
  * own op wrote (2026-12-02, production, two cards: a later turn's answered line, and a line in the
  * op's own turn right after a restart; src/core/org/reply-card-op.ts,
- * src/core/sessions/status-thread-line.ts answeredSummary).
+ * src/core/sessions/status-thread-line.ts lineSummary).
  *
  * Read from the source, not listed by hand:
  *  (a) every store write the card-line modules make (patchThread, updateThread, openThread,
@@ -16,11 +16,16 @@
  *      goes through the rule (RULE, and the function is checked to reach it) or is an exception
  *      with its reason (EXEMPT). A new one with neither fails; so does an entry nothing matches, and
  *      so does any assignment of a summary there (`patch.reply = x`).
+ *  (c) the status-question path (2026-12-02: a status answer's line replaced the op's summary of
+ *      the turn it was about): every call in src of a line planner (planThreadWrites, lineOutcome,
+ *      patchForLine) outside its own module is named, and every applyThreadLines call either writes a
+ *      reply's card lines (held to the rule by cardLines) or hands the status answer's turn bound on;
+ *      planThreadWrites asks opWroteThisTurn before it plans a line.
  * What it cannot see: a summary built in one of those modules as a whole object and spread into a
- * patch (`...own.patch`: answeredSummary's and composeAbove's, checked by the functions RULE trusts),
+ * patch (`...own.patch`: lineSummary's and composeAbove's, checked by the functions RULE trusts),
  * and a module outside these that is handed a line's words to write.
  * The rule itself: a state line is held by cardLines' opWroteThisTurn before it is planned; a
- * decision line by applyNeedsCard's, before needsPatch; a later line's words by answeredSummary.
+ * decision line by applyNeedsCard's, before needsPatch; a later line's words by lineSummary.
  * Its behaviour is tests/core/org/reply-card-op.test.ts, tests/core/sessions/status-thread-line-own.test.ts
  * and tests/e2e/reply-card-op-stands.test.ts.
  */
@@ -64,8 +69,8 @@ const STORE_WRITES: Record<string, string> = {
 
 /** (b) Each `reply` a line's patch sets, `file fn: expression`: through the rule, or why not. */
 const RULE: Record<string, string> = {
-  'src/core/sessions/status-thread-line.ts linePatch: reply: words': 'an answered line\'s words come from answeredSummary',
-  'src/core/sessions/status-thread-line.ts answeredSummary: reply: words': 'the rule itself: no own result holds, so the words are the summary as before',
+  'src/core/sessions/status-thread-line.ts linePatch: reply: words': 'an answered line\'s words come from lineSummary',
+  'src/core/sessions/status-thread-line.ts lineSummary: reply: words': 'the rule itself: no own result holds, so the words are the summary as before',
   'src/core/sessions/status-thread-line.ts composeAbove: reply#1': 'the rule itself: the words above the result kept whole',
   'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
@@ -100,7 +105,42 @@ function summariesSet(): string[] {
   return out
 }
 
+/** Every src file's text, by its path under src. */
+const srcFiles = (): Array<[string, string]> => fs.readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => [f, read(path.join('src', f))])
+
+/** (c) Each call of a line planner outside status-thread-line.ts, `file fn planner`, with what holds it to the rule. */
+const PLANNER_CALLS: Record<string, string> = {
+  'core/sessions/status-threads.ts applyThreadLines planThreadWrites': 'hands on `op`, the status answer\'s bound, for every line that is not a reply\'s card line',
+}
+
 describe('class guard: no card line sets a summary over the op\'s fuller word unchecked', () => {
+  it('(c) the status answer\'s lines go through the op rule too', () => {
+    const found = new Set<string>()
+    const writes: string[] = []
+    for (const [f, src] of srcFiles()) {
+      if (f === 'core/sessions/status-thread-line.ts') continue
+      for (const m of src.matchAll(/\b(planThreadWrites|lineOutcome|patchForLine)\(/g)) {
+        const lineStart = src.lastIndexOf('\n', m.index!) + 1
+        if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, m.index!))) continue
+        found.add(`${f} ${fnAt(src, m.index!)} ${m[1]}`)
+      }
+      for (const m of src.matchAll(/\bapplyThreadLines\(([^\n]*)\)/g)) {
+        const lineStart = src.lastIndexOf('\n', m.index!) + 1
+        if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, m.index!)) || /function applyThreadLines\($/.test(src.slice(lineStart, m.index! + 'applyThreadLines('.length))) continue
+        const args = m[1]
+        if (!/'reply card lines'/.test(args) && !/, bound\)?$/.test(args)) writes.push(`${f}: applyThreadLines(${args})`)
+      }
+    }
+    expect([...found].filter((k) => !PLANNER_CALLS[k]), 'a new caller of a line planner: hand it the turn bound (reply-card-op.ts) and name it here').toEqual([])
+    expect(Object.keys(PLANNER_CALLS).filter((k) => !found.has(k)), 'named, and no longer called').toEqual([])
+    expect(writes, 'a status answer\'s lines written with no turn bound: pass answerBound\'s bound').toEqual([])
+    const threads = read(`${SESSIONS}/status-threads.ts`)
+    expect(body(threads, 'applyThreadLines')).toMatch(/planThreadWrites\(cur, a\.lines, opened, a\.marks, !from, from \? undefined : op\)/)
+    const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
+    expect(plan.indexOf('opWroteThisTurn(t, op)')).toBeGreaterThan(0)
+    expect(plan.indexOf('opWroteThisTurn(t, op)')).toBeLessThan(plan.indexOf('lineOutcome('))
+  })
+
   it('(a) every store write of a card-line module is named, and none named is gone', () => {
     const found = new Set<string>()
     for (const file of lineModules()) {
@@ -145,10 +185,10 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
 
   it('the functions RULE trusts reach the rule', () => {
     const line = read(`${SESSIONS}/status-thread-line.ts`)
-    expect(body(line, 'linePatch')).toMatch(/answeredSummary\(t, reply, settled\)/)
-    expect(body(line, 'answeredSummary')).toMatch(/ownResult\(t\)[\s\S]*composeAbove\(t, words\)/)
+    expect(body(line, 'linePatch')).toMatch(/lineSummary\(t, reply, settled\)/)
+    expect(body(line, 'lineSummary')).toMatch(/ownResult\(t\)[\s\S]*composeAbove\(t, words\)/)
     // The fallback of a refused close keeps the result too.
-    expect(body(line, 'planThreadWrites')).toMatch(/answeredSummary\(t, words\)/)
+    expect(body(line, 'planThreadWrites')).toMatch(/lineSummary\(t, words\)/)
     const decision = read(`${ORG}/reply-card-decision.ts`)
     const apply = body(decision, 'applyNeedsCard')
     expect(apply.indexOf('opWroteThisTurn(')).toBeGreaterThan(0)

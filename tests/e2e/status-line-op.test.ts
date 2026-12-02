@@ -1,0 +1,91 @@
+/**
+ * A status answer's line never replaces the summary the session's own op wrote in the turn the
+ * answer is about (src/core/org/reply-card-op.ts answerBound, src/core/sessions/status-thread-line.ts
+ * planThreadWrites, src/core/sessions/status-thread-question.ts). The production case of 2026-12-02
+ * (a working card's whole summary, written by the op shortly before a restart and the turn's end,
+ * replaced by the status answer's short line), replayed with invented data on a real server through
+ * the real turn end and status question (tests/helpers/reply-card-flow.ts):
+ *
+ *   - the op writes the card in the turn, the server restarts before the turn ends, the turn ends:
+ *     the status question does not ask that thread, and the card still holds the op's summary;
+ *   - a row of that thread is told something (here a card line of the reply that could not be
+ *     read), so the question lists it, and the answer gives it other words: the line yields, the
+ *     card holds the op's summary, and the session is told.
+ *
+ * What's real: server, routes, stores, the op through the executor, the turn end, the card lines,
+ * the status question and its answer. Mocked: constants, the daemon file reader, the CLI. A restart
+ * is the server's in-memory turn state emptied, as a new process starts with.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-status-line-op', { IS_EPHEMERAL: true }))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { getTask } from '../../src/core/task-manager.js'
+import { ridingKeys } from '../../src/core/sessions/status-riding.js'
+import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
+import { resetHeldCards } from '../../src/core/org/reply-card.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000d0a75'
+const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Fitting the kitchen shelves.'
+const TITLE = 'Kitchen shelves'
+const PICTURE = 'Kitchen shelves: the wall is plasterboard, so the brackets go into the two studs at 40 cm and 80 cm. Left: the third shelf, waiting on longer screws. Drawing at /tmp/kitchen/shelves.png'
+const PICTURE2 = 'Kitchen shelves, revised: the third shelf moves to the left stud pair, because the pipe runs behind the right one. Screws: 6 x 80 mm, ordered for Friday. Drawing at /tmp/kitchen/shelves-2.png'
+const SHORT = 'Shelves: brackets ordered.'
+
+const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+const op = async (args: Record<string, unknown>) => {
+  const r = await executeOp('thread_update', args, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+}
+const refOf = (prompt: string): string | undefined => new RegExp(`\\b(t\\d+) "${TITLE}" \\(`).exec(prompt)?.[1]
+/** The session's answer: its state, and a line with other words for the shelves thread when the question lists it. */
+const answer = (prompt: string): string => { const ref = refOf(prompt); return ref ? `${WORKING}\nFOR_USER_THREAD: ${ref} | working | ${SHORT}` : WORKING }
+/** The server starts again: what it kept of turns in memory is gone. */
+const restart = () => { resetTurnEnds(); resetHeldCards() }
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Kitchen helper', project: 'Home' })
+  await setTag(true)
+  flow.statusAnswer = answer
+}, 40_000)
+afterAll(stopFlow)
+
+describe('a status answer\'s line never replaces the op\'s summary of its turn', () => {
+  let id = ''
+
+  it('a first turn: the thread is answered, and the status answer stores this session\'s report', async () => {
+    await say('Can you plan the kitchen shelves?')
+    const rows = await cliTakes()
+    id = filedUnder(rows[0])
+    await questionAfter(await turnEnds(rows, `On it.\n\n<walnut-card thread="${id}" state="working" title="${TITLE}" summary="Measuring the wall."/>`))
+    expect((await getTask(flow.taskId)).status_report).toMatchObject({ session_id: SID, turn_ended_at: expect.any(String) })
+  }, 40_000)
+
+  it('the op writes the card, the server restarts, the turn ends: the question leaves the thread out, the card holds', async () => {
+    await say('What about the third shelf?', id)
+    const rows = await cliTakes()
+    await op({ id, state: 'working', reply: PICTURE })
+    restart()
+    const q = await questionAfter(await turnEnds(rows, 'I have drawn it up.'))
+    expect(refOf(q.prompt)).toBeUndefined()
+    expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE })
+  }, 40_000)
+
+  it('a row told something is listed, and its line with other words yields: the card holds, the session is told', async () => {
+    await say('Does the pipe change anything?', id)
+    const rows = await cliTakes()
+    await op({ id, state: 'working', reply: PICTURE2 })
+    // A card line the reply gave that could not be read: told on the thread's row of the question.
+    const q = await questionAfter(await turnEnds(rows, `Yes, it moves.\n\n<walnut-card thread="${id}" state="working" summary="Moved." colour="red"/>`))
+    expect(refOf(q.prompt)).toBeDefined()
+    expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE2 })
+    expect(ridingKeys(SID)).toContain(`card-line:${id}:yielded`)
+  }, 40_000)
+})

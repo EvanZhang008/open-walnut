@@ -47,6 +47,8 @@ afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
 const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']
+/** Told by a refusal of its own (refusal.yielded), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
+const YIELDED: readonly LineReason[] = ['yielded']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
   same: 'nothing new: the same state and words again',
   asks_him: 'told by the status question that follows, which names the line (status-thread-asked.ts noteLineAsks)',
@@ -59,7 +61,7 @@ const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
 
 describe('(a) every reason is classified once', () => {
   it('each reason of the union is WRITTEN, TOLD or QUIET, exactly once, and QUIET says why', () => {
-    const all = [...WRITTEN, ...TOLD, ...Object.keys(QUIET)]
+    const all = [...WRITTEN, ...TOLD, ...YIELDED, ...Object.keys(QUIET)]
     expect([...all].sort()).toEqual([...LINE_REASONS].sort())
     expect(new Set(all).size).toBe(all.length)
     for (const [why, because] of Object.entries(QUIET)) expect(because!.length, why).toBeGreaterThan(20)
@@ -67,6 +69,11 @@ describe('(a) every reason is classified once', () => {
 
   it('the code tells exactly the TOLD reasons', () => {
     expect([...LINE_TOLD].sort()).toEqual([...TOLD].sort())
+  })
+
+  it('a yielded line is told as refusal.yielded by the status answer\'s write', () => {
+    const src = fs.readFileSync('src/core/sessions/status-threads.ts', 'utf8')
+    expect(src).toMatch(/o\.why === 'yielded'[\s\S]{0,900}refusal\.yielded\(\{ thread: id \}, !op\?\.since\)/)
   })
 })
 
