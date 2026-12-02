@@ -12,6 +12,8 @@ import { fullTime, timeAgo } from '@/utils/time';
 import { GROUP_DOT } from './thread-badge';
 import { askThreadFocus } from './thread-focus';
 import { DisclosureButton } from '@/components/controls';
+import type { OrgThreadsState } from './useOrgThreads';
+import { useLeftNow } from './useLeaveCard';
 
 /** The card's latest line as one plain line: the node's summary, else Walnut's stand-in (thread-view.ts cardView). Pure. */
 export function latestLine(t: OrgThread): string {
@@ -19,15 +21,26 @@ export function latestLine(t: OrgThread): string {
   return text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, ' ').replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim();
 }
 
-export function ThreadBranchRow({ row, now, node, onOpen }: { row: LayerRow<OrgThread>; now: number; node: string | undefined; onOpen: (id: string) => void }) {
+export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, onOpen }: {
+  row: LayerRow<OrgThread>; now: number; node: string | undefined;
+  /** The list's threads and the parent card's id: a row Acknowledge all took leaves in the frame of the click (useLeaveCard.ts). */
+  state: OrgThreadsState; cardId: string;
+  /** It arrived since he last unfolded the card: a quiet New beside its title. */
+  isNew?: boolean;
+  onOpen: (id: string) => void;
+}) {
   const t = row.thread;
+  const left = useLeftNow(state, t.id, cardId);
   const moved = row.kind === 'moved';
   const needs = row.kind === 'needs';
   const dot = moved ? 'var(--fg-muted, #86868B)' : GROUP_DOT[row.group as keyof typeof GROUP_DOT] ?? 'var(--fg-muted, #86868B)';
   const line = needs || moved ? '' : latestLine(t);
   const words = (
     <span className="org-thread-branch-words">
-      <span className="org-thread-branch-title" data-testid="org-thread-branch-title">{t.title}</span>
+      <span className="org-thread-branch-title" data-testid="org-thread-branch-title">
+        {t.title}
+        {isNew && <span className="badge org-thread-branch-new" data-testid="org-thread-branch-new">New</span>}
+      </span>
       {needs && (
         <span className="org-thread-branch-where">
           <span className="badge badge-error" data-testid="org-thread-branch-needs">In Needs you</span>
@@ -40,6 +53,7 @@ export function ThreadBranchRow({ row, now, node, onOpen }: { row: LayerRow<OrgT
   );
   const dotMark = <i className="org-thread-branch-dot" style={{ background: dot }} aria-hidden="true" />;
   const time = <span className="org-thread-branch-time" title={fullTime(t.updatedAt)}>{timeAgo(t.updatedAt, { now })}</span>;
+  if (left) return null;
   return (
     <li className={`org-thread-branch is-${row.kind}`} data-testid="org-thread-branch" data-thread-id={t.id} data-kind={row.kind} data-group={row.group}>
       {needs || moved

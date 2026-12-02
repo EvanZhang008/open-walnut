@@ -4,11 +4,8 @@
  * (ThreadUnderMark.tsx) and a group's note. A row is its title in bold and its latest line in grey,
  * as the design page drew it; labels are the console's one badge (badge.css).
  */
-.org-thread-parent {
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 4px 6px; background: var(--bg);
-  display: flex; flex-direction: column; min-width: 0;
-}
-.org-thread-parent.is-focused { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
+/* The parent card wears the card's own frame (.org-thread: its border, corner, padding and gap), as the cards beside it. */
+.org-thread-parent { gap: 2px; }
 
 /* The head (a block disclosure): its chevron, the parent's title with its mark, the time; the roll-up under the title. */
 .org-thread-parent-head { align-items: flex-start; }
@@ -28,8 +25,12 @@
 .org-thread-branch-words { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .org-thread-branch-title { font-size: var(--font-size-md); font-weight: 600; line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; }
 .org-thread-branch-where { align-self: flex-start; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.org-thread-branch-line { font-size: var(--font-size-sm); font-weight: 400; line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.org-thread-branch-line { font-size: var(--font-size-sm); font-weight: 400; line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .org-thread-branch-time { flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 20px; }
+.org-thread-branch-new { margin-left: 6px; vertical-align: 1px; }
+/* The parent's own thread, under the head: its latest line and the way to its card. */
+.org-thread-parent-self { margin: 0 0 0 18px; font-size: var(--font-size-sm); color: var(--fg-secondary); overflow-wrap: anywhere; }
+.org-thread-branches.is-self { border-top: 0; }
 .org-thread-branch.is-moved .org-thread-branch-title { color: var(--fg-secondary); font-weight: 500; }
 /* A branch opened in place: its own full card where its row stood. */
 .org-thread-branch-open { margin: 4px 0; }
@@ -44,8 +45,8 @@
 .org-thread-under { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 .org-thread-layer-note { font-size: var(--font-size-sm); color: var(--fg-muted); padding: 2px 4px; }
 
-/* The ⋯ of Move under / Take out, at the end of a card's tools. */
-.org-thread-layer-anchor { display: inline-flex; }
+/* The ⋯ of Move under / Take out (and the drag grip, thread-layer-drag.css), at the end of a card's tools. */
+.org-thread-layer-anchor { display: inline-flex; align-items: center; gap: 2px; }
 
 @media (max-width: 860px) {
   .org-thread-branches, .org-thread-parent-foot { margin-left: 6px; }
