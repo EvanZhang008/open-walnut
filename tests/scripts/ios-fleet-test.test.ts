@@ -365,6 +365,15 @@ describe('ios-fleet-test.sh', () => {
     const named = run(['--host', 'mac-self', 'unit'], bin)
     expect(named.status).toBe(64)
     expect(named.stderr).toContain('mac-self is the computer this script runs on')
+    // The @ios selector picks: the next Mac takes it.
+    const picked = run(['--host', '@ios', 'unit'], bin)
+    expect(picked.status, picked.stderr).toBe(0)
+    expect(picked.stderr).toContain('not using mac-self: it is the computer this script runs on')
+    // The only Mac left is this computer: the wait says so, never "busy".
+    const alone = fakeWalnut([{ host: 'mac-self', loadPerCpu: 0.05 }], outTgz(), { localIsRemote: true, selfHost: 'mac-self' })
+    const r2 = run(['unit'], alone)
+    expect(r2.status).toBe(75)
+    expect(r2.stderr).toContain('never this computer (mac-self)')
   })
 
   // 2026-11-07: a unit run (3a2e35ef) waited 110 minutes for this Mac's load to fall under 0.75 per

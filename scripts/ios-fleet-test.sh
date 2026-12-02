@@ -307,6 +307,8 @@ SKIPS_SAID=""; BUSY_LAST=" "
 # (2026-12-02: a run from a session on another Mac picked that Mac and died "could not send the
 # sources"). Found by the refused copy, as host_list does not say which host is this one.
 SELF=" "
+# Said with a wait when the computer this script runs on was the one left.
+self_note() { [ "$SELF" = " " ] || printf '; never this computer (%s), where Walnut runs nothing through itself' "$(echo $SELF)"; }
 pick() {
   if [ -n "$HOST" ] && [ "${HOST#@}" = "$HOST" ]; then
     PICKS=$(printf '%s\tnamed with --host\n' "$HOST"); return
@@ -401,7 +403,8 @@ while IFS=$'\t' read -r H NOTE; do
       if ! sent=$(copy "$(python3 -c 'import json,sys; print(json.dumps({"from": sys.argv[1], "to_host": sys.argv[2], "to": sys.argv[3]}))' "$LOCAL/src.tgz" "$H" "$REMOTE/src.tgz")" 2>"$LOCAL/.copy-err"); then
         if [ "$H" != __local__ ] && grep -q same_host "$LOCAL/.copy-err"; then
           SELF="$SELF$H "; SENT=${SENT/ $H / }
-          [ -z "$HOST" ] || die "$H is the computer this script runs on, where Walnut runs nothing through itself: name another Mac with --host, or run ios-native/tests/fleet/remote-run.sh here" 64
+          # A Mac named with --host (not the @ios selector, which picks the next one) is refused.
+          [ -z "$HOST" ] || [ "${HOST#@}" != "$HOST" ] || die "$H is the computer this script runs on, where Walnut runs nothing through itself: name another Mac with --host, or run ios-native/tests/fleet/remote-run.sh here" 64
           say "not using $H: it is the computer this script runs on, where Walnut runs nothing through itself; trying the next Mac"
           continue
         fi
@@ -514,9 +517,9 @@ while IFS=$'\t' read -r H NOTE; do
 done <<< "$PICKS"
 [ "$RAN" = 0 ] || break
 BUSY_LAST=$BUSY_NOW
-wait_turn "every iOS Mac that could take it is busy"
+wait_turn "every iOS Mac that could take it is busy$(self_note)"
 pick
-while [ -z "$PICKS" ]; do wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)"; pick; done
+while [ -z "$PICKS" ]; do wait_turn "no iOS Mac can take a run now (each is busy, offline, or has no simulator runtime)$(self_note)"; pick; done
 done
 
 if [ -f "$LOCAL/out/summary.json" ]; then
