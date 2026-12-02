@@ -2,13 +2,17 @@
  * Threads under a parent (experiment threads_layers, variant A: a parent thread is one card and its
  * branches are rows inside it; core/org/thread-layers-view.ts, web/src/components/org/ThreadParentCard.tsx).
  * Real clicks only after the first load, in a node's grouped Threads (brief_off, the view the user
- * runs), at 1440x900 and at 800 wide, with a parent of 20 branches:
+ * runs, with his switches: every_experiment and the Done group on, so the first group reads "To review"), at 1440x900
+ * and at 800 wide, with a parent of 20 branches:
  *  - rule 10: folded, the card shows the rows with something new and "N more"; its head lists 10
  *    rows, then "Show 10 more"; a row opens the branch in place as its card, its × folds it back,
  *    its Acknowledge takes the row out of the card;
  *  - rule 4: a group's count counts threads, never the card; rule 6: the card sits in To review;
  *  - rule 5: the branch waiting on him is its own card in Needs you, "Belongs to" jumps to the parent
- *    card, its row in the card says "In Needs you" and "Go there" jumps back;
+ *    card, its row in the card says "In Needs you" and "Open in Needs you" jumps back; only the latest
+ *    destination is outlined; the row keeps the Needs you red dot in the flat layout too;
+ *  - one summary line on the card (no badge beside it), its part waiting on him in red;
+ *  - the dragged title stays inside the window and off the card it would go under;
  *  - rule 9: a branch that moved to another lead's list is a row with that lead's name;
  *  - rule 8: Acknowledge all acknowledges only the rows with a result;
  *  - rule 7: a named parent goes when its last other branch closes; the last one is a card "Under";
@@ -62,7 +66,9 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
   }
 }
 
-interface Stored { id: string; closed?: unknown; branchOf?: { id: string; name?: string; by: string } }
+interface Stored { id: string; closed?: unknown; ackedAt?: string; branchOf?: { id: string; name?: string; by: string } }
+/** He acknowledged it: closed, or (ack_means_known, one of his switches) Acknowledged while its work is open. */
+const acked = (t: Stored | undefined) => !!t?.closed || !!t?.ackedAt
 async function stored(request: APIRequestContext, lead: string): Promise<Stored[]> {
   return ((await (await request.get(`/api/v1/tasks/${lead}/threads?closed=all`)).json()) as { threads: Stored[] }).threads
 }
@@ -107,6 +113,14 @@ async function seedLead(request: APIRequestContext, project: string, threads: (l
   return lead
 }
 
+/** The Needs you red (--error), as the browser reports it. */
+const RED = 'rgb(255, 59, 48)'
+/**
+ * His switches as he runs them: every experiment on (Settings' first switch) and the ones that keep
+ * their own switch set on by him, Threads' Done group with its rule among them (so the first group
+ * reads "To review"); the layers.
+ */
+const HIS = { every_experiment: true, threads_close_settled: true, threads_done_group: true, threads_layers: true }
 const group = (page: Page, g: string) => page.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
 const parentCard = (page: Page, id: string) => page.locator(`[data-testid="org-thread-parent"][data-parent-id="${id}"]`)
 const rowsOf = (page: Page, id: string) => parentCard(page, id).getByTestId('org-thread-branch').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
@@ -159,11 +173,15 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   // Rule 6: the parent card sits in To review (its branches with a result), never Working.
   await expect(group(page, 'read').locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)).toBeVisible()
   await expect(group(page, 'read').locator(`[data-testid="org-thread-parent"][data-parent-id="${NAMED}"]`)).toBeVisible()
+  // With his switches the group reads To review (threads_done_group, which he turned on).
+  await expect(group(page, 'read').locator('.org-thread-group-label')).toHaveText('To review')
   // Rule 4: To review counts its 5 threads, not its 3 entries.
   await expect(group(page, 'read').getByTestId('org-thread-group-count')).toHaveText('5')
-  // Its 20 branches; the parent's own thread is no branch (2026-12-02 review).
-  await expect(big.getByTestId('org-thread-parent-mark')).toHaveText('1 waiting on you, 3 new results, 1 new branch')
-  await expect(big.getByTestId('org-thread-parent-roll')).toHaveText('20 branches: 1 waiting on you, 3 with results, 15 in progress, 1 in other lists')
+  // Its 20 branches in one summary line, said once (2026-12-02 review: a badge said them again);
+  // the parent's own thread is no branch; the part waiting on him is red, the new one stays.
+  await expect(big.getByTestId('org-thread-parent-mark')).toHaveCount(0)
+  await expect(big.getByTestId('org-thread-parent-roll')).toHaveText('20 branches: 1 waiting on you, 3 with results, 15 in progress, 1 in other lists, 1 new')
+  await expect(big.getByTestId('org-thread-parent-needs')).toHaveCSS('color', RED)
 
   // Rule 10, folded: the rows with something new (the one that just arrived marked New), then the rest in one row.
   await expect.poll(() => rowsOf(page, P)).toEqual([NEEDS, ...RESULTS, ARRIVED])
@@ -184,11 +202,16 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await needsCard.getByTestId('org-thread-under-jump').click()
   await expect(big).toHaveAttribute('data-focused', 'true')
   await expect(big).toBeInViewport()
-  // ... and its row in the card says it waits in Needs you; Go there jumps back.
+  // ... and its row in the card says it waits in Needs you; Open in Needs you jumps back.
   await expect(big.locator(`[data-thread-id="${NEEDS}"] [data-testid="org-thread-branch-needs"]`)).toHaveText('In Needs you')
-  await big.locator(`[data-thread-id="${NEEDS}"] [data-testid="org-thread-branch-go"]`).click()
+  const go = big.locator(`[data-thread-id="${NEEDS}"] [data-testid="org-thread-branch-go"]`)
+  await expect(go).toHaveText('Open in Needs you')
+  await go.click()
   await expect(needsCard).toHaveAttribute('data-focused', 'true')
   await expect(needsCard).toBeInViewport()
+  // Only the latest destination is outlined: the second jump cleared the first.
+  await expect(big).not.toHaveAttribute('data-focused', 'true')
+  await expect(page.locator('[data-focused="true"]')).toHaveCount(1)
 
   // Rule 10, unfolded by its head: 10 rows, then Show 10 more, kept as his view choice.
   await big.getByTestId('org-thread-parent-head').click()
@@ -217,6 +240,8 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect(inPlace.getByTestId('org-thread-title')).toHaveText('Proof the index pages')
   // Its title stays in view inside the pane, with its actions as far as they fit (at 800 wide too).
   await expect(inPlace.getByTestId('org-thread-title')).toBeInViewport()
+  // The jump's outline is brief (FOCUS_MARK_MS): by now no card is outlined.
+  await expect(page.locator('[data-focused="true"]')).toHaveCount(0)
   await viewShot(page, 'open-in-place')
   await inPlace.getByTestId('org-thread-close').click()
   await expect(inPlace).toHaveCount(0)
@@ -226,7 +251,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await inPlace.getByTestId('org-thread-ack').click()
   await expect.poll(() => rowsOf(page, P)).toEqual([NEEDS, RESULTS[0], RESULTS[2]])
   await expect(group(page, 'read').getByTestId('org-thread-group-count')).toHaveText('4')
-  await expect.poll(async () => !!(await stored(request, lead)).find((t) => t.id === RESULTS[1])?.closed, { timeout: 15_000 }).toBe(true)
+  await expect.poll(async () => acked((await stored(request, lead)).find((t) => t.id === RESULTS[1])), { timeout: 15_000 }).toBe(true)
   if (!full) { expect(errors).toEqual([]); return }
 
   // Move under... from the card menu, with an Undo that puts it back exactly.
@@ -243,8 +268,8 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
 
   // Rule 8: Acknowledge all acknowledges the two rows with a result, nothing in progress.
   await big.getByTestId('org-thread-parent-ack-all').click()
-  await expect.poll(async () => (await stored(request, lead)).filter((t) => [RESULTS[0], RESULTS[2]].includes(t.id) && t.closed).length, { timeout: 15_000 }).toBe(2)
-  const open = (await stored(request, lead)).filter((t) => (WORKING.includes(t.id) || t.id === NEEDS || t.id === P) && !t.closed)
+  await expect.poll(async () => (await stored(request, lead)).filter((t) => [RESULTS[0], RESULTS[2]].includes(t.id) && acked(t)).length, { timeout: 15_000 }).toBe(2)
+  const open = (await stored(request, lead)).filter((t) => (WORKING.includes(t.id) || t.id === NEEDS || t.id === P) && !acked(t))
   expect(open.length).toBe(17)
   // Rule 6 again: with no result left, the card goes to Working (folded until he opens it).
   await expect(group(page, 'read').locator(`[data-parent-id="${P}"]`)).toHaveCount(0)
@@ -281,6 +306,14 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   const to = (await target.boundingBox())!
   await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 12 })
   await expect(big).toHaveAttribute('data-drop-target', 'true')
+  // The dragged title: inside the window, and off the card it would go under (its title and summary readable).
+  const chip = (await page.getByTestId('org-thread-layer-drag').boundingBox())!
+  const view = page.viewportSize()!
+  expect(chip.x >= 0 && chip.y >= 0 && chip.x + chip.width <= view.width && chip.y + chip.height <= view.height).toBe(true)
+  for (const part of ['org-thread-parent-title', 'org-thread-parent-roll']) {
+    const box = (await big.getByTestId(part).boundingBox())!
+    expect(chip.y + chip.height <= box.y || chip.y >= box.y + box.height, part).toBe(true)
+  }
   await viewShot(page, 'drag')
   await page.mouse.up()
   await expect(page.getByText('Moved under “Release the spring catalogue”')).toBeVisible()
@@ -289,7 +322,7 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   // Back as it was: under its named parent, hung there by the node, not by him.
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === LONE)?.branchOf, { timeout: 15_000 }).toMatchObject({ id: GARDEN, name: 'Garden plans', by: 'node' })
 
-  // Off: plain cards again, and the stored parents kept.
+  // Off (said alone: every_experiment never turns an experiment on that he set off): plain cards again, and the stored parents kept.
   await send(request, 'put', '/api/config', { experimental: { threads_layers: false } })
   await expect(page.getByTestId('org-thread-parent')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.getByTestId('org-thread-under')).toHaveCount(0)
@@ -305,11 +338,11 @@ test.beforeAll(async ({ request }) => {
   leads.wide = await seedLead(request, PROJECTS.wide)
   leads.narrow = await seedLead(request, PROJECTS.narrow)
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
-  await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true } })
+  await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
 })
 
 test.afterAll(async ({ request }) => {
-  await request.put('/api/config', { data: { experimental: { brief_off: false, threads_layers: false } } })
+  await request.put('/api/config', { data: { experimental: { every_experiment: false, threads_close_settled: false, threads_done_group: false, brief_off: false, threads_layers: false } } })
   for (const id of made) await removeTask(request, id)
 })
 
@@ -327,7 +360,7 @@ test('the same parent card at 800 wide', async ({ page, request }) => {
 })
 
 test('the flat layout (the Brief on): Show on the Needs you card opens the folded list and brings the parent card into view', async ({ page, request }) => {
-  await send(request, 'put', '/api/config', { experimental: { brief_off: false, threads_layers: true } })
+  await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: false } })
   try {
     await isolateUiPrefs(page)
     await loadHome(page)
@@ -342,8 +375,10 @@ test('the flat layout (the Brief on): Show on the Needs you card opens the folde
     await expect(page.getByTestId('org-thread-list-snoozed').locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)).toBeVisible()
     await expect(big).toHaveAttribute('data-focused', 'true')
     await expect(big).toBeInViewport()
+    // Its row waiting on him keeps the Needs you red dot here too, by its kind, not its list.
+    await expect(big.locator(`[data-testid="org-thread-branch"][data-thread-id="${NEEDS}"] .org-thread-branch-dot`)).toHaveCSS('background-color', RED)
     await viewShot(page, 'flat-reveal')
   } finally {
-    await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true } })
+    await send(request, 'put', '/api/config', { experimental: { ...HIS, brief_off: true } })
   }
 })
