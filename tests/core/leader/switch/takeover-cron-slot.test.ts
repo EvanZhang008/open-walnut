@@ -160,6 +160,15 @@ async function stored(machine: string, id: string): Promise<CronJob> {
 /** A is killed now: its door lines are what its home holds at this moment (a killed server writes no more). */
 const killA = (): MayActLine[] => readMayAct(home('machine-a'))
 
+/**
+ * The killed A's server ends as a crash leaves it: it stops once its lease ran out with the witnesses unreachable, so
+ * its stop gives nothing back (a release, or the outcomes a release carries, landing at a witness that comes back).
+ */
+async function endKilledA(a: PermitRuntime): Promise<void> {
+  await until('A\'s lease to run out', () => !a.mayAct())
+  await a.stop()
+}
+
 /** B takes over from its copy: its takeover's grant over A's last record, then its boot catch-up runs what the copy says is due. */
 async function bTakesOver(): Promise<MayActLine[]> {
   forgetLocalWitnesses()
@@ -183,10 +192,13 @@ describe('a routine slot across an automatic takeover with the old leader killed
     await until('A to take the slot', async () => typeof (await stored('machine-a', id)).state.runningAtMs === 'number')
     await new Promise((r) => setTimeout(r, 300))
     const linesA = killA()
+    // Killed with its begin still on its way (no refusal yet, which would end it): no door line of the slot at all,
+    // and none that says it passed.
+    expect(linesA.filter((l) => l.event === 'door' && l.kind === 'cron-fire' && l.opId === `${id}:${D1}`)).toEqual([])
     // The real A never gets further; this one's begin is refused once it gives up, and it runs nothing.
     await running
     expect(executed['machine-a']).toEqual([])
-    await a.stop()
+    await endKilledA(a)
     witnessesOn()
 
     const linesB = await bTakesOver()
@@ -208,7 +220,7 @@ describe('a routine slot across an automatic takeover with the old leader killed
     witnessesOff()
     const linesA = killA()
     expect(linesA.some((l) => l.event === 'door' && l.kind === 'cron-fire' && l.opId === `${id}:${D1}` && l.why === 'send')).toBe(true)
-    await a.stop()
+    await endKilledA(a)
     release?.()
     await running
     witnessesOn()
