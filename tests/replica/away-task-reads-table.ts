@@ -126,6 +126,7 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/sessions/:sessionId/supervision': { answer: 'unchanged', why: RECORD_FIELDS },
   'GET /api/v1/sessions/:id/thread-ai-calls': { answer: 'unchanged', why: RECORD_FIELDS },
   'GET /api/v1/sessions/:id/queue': { answer: 'unchanged', why: 'this replica\'s own message queue for the session (empty: a message here goes through follower.send)' },
+  'GET /api/v1/sessions/:id/saved': { answer: 'unchanged', why: 'the session\'s saved messages (Save for later) from this replica\'s copy of the store; saving, editing or sending one is a write and needs the Mac' },
   'GET /api/sessions/:sessionId/model-catalog': { answer: 'unchanged', why: 'the engine\'s model list from this replica\'s config copy' },
   'GET /api/sessions/:sessionId/models': { answer: 'unchanged', why: 'the engine\'s model list from this replica\'s config copy' },
   'GET /api/v1/sessions/:id/model-options': { answer: 'unchanged', why: 'the engine\'s model list from this replica\'s config copy' },
