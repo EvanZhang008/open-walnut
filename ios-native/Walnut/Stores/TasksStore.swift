@@ -365,6 +365,9 @@ final class TasksStore {
     /// Task ids whose delete came back 409 (active sessions) — the next
     /// delete confirm for these offers "Stop Sessions & Delete".
     var deleteNeedsForceIds: Set<String> = []
+    /// Workers released from a leader on this phone (worker id -> the leader it left), from the
+    /// tap on: a task page's relations, read before it, hide the link (`TasksStoreTeam.swift`).
+    var releasedLeaders: [String: String] = [:]
 
     // MARK: - Live events feed (GET /api/v1/events)
     //
@@ -992,11 +995,15 @@ final class TasksStore {
         var watchedAt: String? = nil
         /// Background (2026-11-11): an ISO time moves it there, "" takes it out (`setBackground`).
         var backgroundAt: String? = nil
+        /// Leave the team: the row drops its leader (`TasksStoreTeam.swift`, the unlink key). Its
+        /// own PATCH (`parent_task_id: ""`), never part of `patchTask`; here so a feed row or a
+        /// list read that predates the release is replayed without its leader.
+        var leaveLeader = false
 
         var isEmpty: Bool {
             status == nil && priority == nil && dueDate == nil && startDate == nil
                 && endDate == nil && project == nil && title == nil && unread == nil
-                && watchedAt == nil && backgroundAt == nil
+                && watchedAt == nil && backgroundAt == nil && !leaveLeader
         }
     }
 
@@ -1048,7 +1055,7 @@ final class TasksStore {
                 : (edit.endDate.map { $0.isEmpty ? nil : $0 } ?? task.endDate),
             // nil = read, the projection's own encoding (it omits a false marker).
             unread: edit.unread.map { $0 ? true : nil } ?? task.unread,
-            parentTaskId: task.parentTaskId,
+            parentTaskId: edit.leaveLeader ? nil : task.parentTaskId,
             userStatus: task.userStatus,
             orgRole: task.orgRole,
             briefAt: task.briefAt,
@@ -1090,7 +1097,8 @@ final class TasksStore {
     /// arriving mid-PATCH (server emitted for an unrelated reason, content
     /// still pre-edit) replays the in-flight edit on top of the server row, so
     /// the optimistic value never visibly flashes back to the old one.
-    @ObservationIgnored private var inFlightEdits: [String: TaskEdit] = [:]
+    /// Internal for `TasksStoreTeam.swift` (a release replays as `leaveLeader`).
+    @ObservationIgnored var inFlightEdits: [String: TaskEdit] = [:]
 
     /// Optimistic update: swap the row locally, PATCH, then adopt the server's
     /// authoritative row. On failure the original row is restored and the

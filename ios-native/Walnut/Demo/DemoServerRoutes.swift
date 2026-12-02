@@ -299,6 +299,11 @@ extension DemoServer {
                 state.tasks[i].backgroundAt = background
                 if background != nil, !watchesNow { state.tasks[i].watchedAt = nil }
             }
+            // Adopt / release, as the server: a leader's id makes it a worker, "" lets it go.
+            if let leader = body["parent_task_id"] as? String {
+                if leader.isEmpty { state.tasks[i].parentId = nil }
+                else if leader != id, state.taskIndex(leader) != nil { state.tasks[i].parentId = leader }
+            }
             state.tasks[i].updatedAt = nowISO
             return state.tasks[i].wire
         }

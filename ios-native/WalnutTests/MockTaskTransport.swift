@@ -132,6 +132,19 @@ final class MockTaskTransport: WalnutTaskTransport, @unchecked Sendable {
         )
     }
 
+    /// releaseFromLeader answer builder: defaults to a row with no leader.
+    var releaseResult: ((String) -> WalnutTask)?
+
+    func releaseFromLeader(id: String) async throws -> WalnutTask {
+        try await checkpoint("releaseFromLeader", [id])
+        if let releaseResult { return releaseResult(id) }
+        return WalnutTask(
+            id: id, title: "t", status: "todo", phase: "TODO", priority: "none", project: "",
+            dueDate: nil, createdAt: "2026-08-16T00:00:00Z", updatedAt: "2026-08-16T00:00:01Z",
+            completedAt: nil, starred: nil, pinned: nil, tags: nil, summary: nil
+        )
+    }
+
     func batchSetPhase(taskIds: [String], phase: String) async throws -> BatchPhaseResult {
         try await checkpoint("batchSetPhase", taskIds + [phase])
         return batchPhaseResult

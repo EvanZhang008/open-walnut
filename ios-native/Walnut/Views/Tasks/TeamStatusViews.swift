@@ -165,6 +165,11 @@ struct TeamStatusSection: View {
     @State private var teamBusy = false
     @State private var teamError: String?
     @State private var confirmStop = false
+    /// Workers whose release is out: their key waits, so a second tap sends nothing.
+    @State private var releasing: Set<String> = []
+    @State private var releaseError: String?
+    /// A worker left the team from here: the sheet reads its relations again.
+    var onReleased: (_ workerId: String) -> Void = { _ in }
 
     var body: some View {
         let board = TeamStatusModel.build(ownerId: ownerId, tasks: tasks.tasks, includeOwner: false)
@@ -187,6 +192,10 @@ struct TeamStatusSection: View {
                 if let teamError {
                     Text(teamError).font(.caption).foregroundStyle(.red)
                 }
+                if let releaseError {
+                    Text(releaseError).font(.caption).foregroundStyle(Theme.danger)
+                        .accessibilityIdentifier("task.team.unlink.error")
+                }
                 brief(board)
                 chips(board)
                     // A thumb that lands just below a chip filters, it does not open the first row.
@@ -200,12 +209,20 @@ struct TeamStatusSection: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(rows) { row in
-                            Button { onOpenTask(row.task.id, AskProjectName.displayTitle(row.task.title, project: row.task.project, orgRole: row.task.orgRole)) } label: { TeamStatusRowView(row: row, flat: shown != nil) }
-                                .buttonStyle(.plain)
-                                // On the button, not its label: the row keeps its own id, and
-                                // `.contain` keeps the ids inside (.checked, .due, .live, .partial).
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("task.team.row")
+                            let title = AskProjectName.displayTitle(row.task.title, project: row.task.project, orgRole: row.task.orgRole)
+                            // The unlink key on the row's first line, beside the row's own button:
+                            // a tap on it never opens the task.
+                            HStack(alignment: .top, spacing: 0) {
+                                Button { onOpenTask(row.task.id, title) } label: { TeamStatusRowView(row: row, flat: shown != nil) }
+                                    .buttonStyle(.plain)
+                                    // On the button, not its label: the row keeps its own id, and
+                                    // `.contain` keeps the ids inside (.checked, .due, .live, .partial).
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("task.team.row")
+                                TeamUnlinkButton(id: "task.team.unlink.\(row.task.id)", label: "Release \(title) from \(leaderName(of: row))", disabled: releasing.contains(row.task.id)) { release(row.task.id) }
+                                    .padding(.top, -4)
+                                    .padding(.trailing, -10)
+                            }
                             Divider()
                         }
                     }
@@ -222,6 +239,26 @@ struct TeamStatusSection: View {
             } message: {
                 Text("Every working task in it stops, and its triggers and wake clocks go off until you resume it.")
             }
+        }
+    }
+
+    /// A worker's worker leaves its own leader, not this page's task.
+    private func leaderName(of row: TeamStatusRow) -> String {
+        guard row.depth > 1, let id = row.task.parentTaskId, let lead = tasks.tasks.first(where: { $0.id == id }) else {
+            return tasks.tasks.first(where: { $0.id == ownerId }).map { AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole) } ?? "its leader"
+        }
+        return AskProjectName.displayTitle(lead.title, project: lead.project, orgRole: lead.orgRole)
+    }
+
+    /// Release one worker from its leader: its row leaves the list at once (the store drops the
+    /// link before the server answers) and comes back with a line if the server refuses.
+    private func release(_ id: String) {
+        guard releasing.insert(id).inserted else { return }
+        releaseError = nil
+        Task {
+            releaseError = await tasks.releaseFromLeader(id: id)
+            releasing.remove(id)
+            if releaseError == nil { onReleased(id) }
         }
     }
 

@@ -27,6 +27,8 @@ protocol WalnutTaskTransport {
         project: String?, title: String?, description: String?, unread: Bool?,
         watchedAt: String?, backgroundAt: String?
     ) async throws -> WalnutTask
+    /// Release a worker from its leader (`parent_task_id: ""`): the team rows' unlink key.
+    func releaseFromLeader(id: String) async throws -> WalnutTask
     func batchSetPhase(taskIds: [String], phase: String) async throws -> BatchPhaseResult
     func batchDeleteTasks(taskIds: [String], force: Bool) async throws -> BatchDeleteResult
 

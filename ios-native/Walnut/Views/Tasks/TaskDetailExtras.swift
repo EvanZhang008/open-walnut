@@ -26,7 +26,10 @@ struct TaskDetailExtras: View {
     /// The editors' Save waits for words still being spoken or transcribed into
     /// them (`DictationSendGate`). One sheet shows at a time, so one gate.
     @State private var confirmDelete = false
-    /// A Parent, Subtask or Blocked-by row the user tapped: it opens as every task tap does.
+    /// Workers whose release is out: their key waits, so a second tap sends nothing.
+    @State private var releasing: Set<String> = []
+    @State private var releaseError: String?
+    /// A Leader, Worker or Blocked-by row the user tapped: it opens as every task tap does.
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -148,23 +151,53 @@ struct TaskDetailExtras: View {
                 }
             }
         }
-        if let parent = detail.parent {
+        // The team, by the words the console uses: this task's Leader, and its Workers. Each row
+        // ends with the unlink key; a link released from this phone leaves at once.
+        let me = controller.taskId
+        if let parent = detail.parent, !tasks.wasReleased(me, from: parent.id) {
             VStack(alignment: .leading, spacing: 6) {
-                sectionHeader("Parent")
-                relativeRow(parent)
+                sectionHeader("Leader")
+                relativeRow(parent, unlink: (worker: me, leader: parent.id, label: "Leave \(title(of: parent))"))
             }
         }
-        if let children = detail.children, !children.isEmpty {
+        let workers = (detail.children ?? []).filter { !tasks.wasReleased($0.id, from: me) }
+        if !workers.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                sectionHeader("Subtasks")
-                ForEach(children) { child in
-                    relativeRow(child)
+                sectionHeader("Workers")
+                ForEach(workers) { child in
+                    relativeRow(child, unlink: (worker: child.id, leader: me, label: "Release \(title(of: child)) from this team"))
                 }
             }
         }
+        if let releaseError {
+            Text(releaseError)
+                .font(.caption)
+                .foregroundStyle(Theme.danger)
+                .accessibilityIdentifier("task.relative.unlink.error")
+        }
     }
 
-    private func relativeRow(_ relative: TaskDetail.Relative) -> some View {
+    private func title(of relative: TaskDetail.Relative) -> String {
+        let full = tasks.tasks.first(where: { $0.id == relative.id })
+        return AskProjectName.displayTitle(full?.title ?? relative.title, project: full?.project, orgRole: full?.orgRole)
+    }
+
+    /// Release one worker from its leader; the page reads its relations again once it is done.
+    private func release(worker: String, leader: String) {
+        guard releasing.insert(worker).inserted else { return }
+        releaseError = nil
+        Task {
+            releaseError = await tasks.releaseFromLeader(id: worker, leaderId: leader)
+            releasing.remove(worker)
+            guard releaseError == nil else { return }
+            // Its relations read again: once they did, the server's answer says it, not this phone.
+            controller.errorMessage = nil
+            await controller.load()
+            if controller.errorMessage == nil { tasks.forgetRelease(worker) }
+        }
+    }
+
+    private func relativeRow(_ relative: TaskDetail.Relative, unlink: (worker: String, leader: String, label: String)? = nil) -> some View {
         // The one status the user reads (TeamStatusModel), as the Team section shows it, from
         // the live store; the detail snapshot's phase only for a task this phone has not loaded.
         let full = tasks.tasks.first(where: { $0.id == relative.id })
@@ -187,7 +220,7 @@ struct TaskDetailExtras: View {
         let chevron = Image(systemName: "chevron.right")
             .font(.caption.weight(.semibold))
             .foregroundStyle(.tertiary)
-        return Button {
+        let open = Button {
             onOpenTask(relative.id, shownTitle)
         } label: { Group {
             if typeSize.isAccessibilitySize {
@@ -210,6 +243,16 @@ struct TaskDetailExtras: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("task.relative.\(relative.id)")
+        // The unlink key beside the row's own button, so a tap on it never opens the task.
+        return HStack(alignment: .center, spacing: 0) {
+            open
+            if let unlink {
+                TeamUnlinkButton(id: "task.relative.unlink.\(unlink.worker)", label: unlink.label, disabled: releasing.contains(unlink.worker)) {
+                    release(worker: unlink.worker, leader: unlink.leader)
+                }
+                .padding(.trailing, -10)
+            }
+        }
     }
 
     // MARK: - Description / note readback + editing

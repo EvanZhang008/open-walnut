@@ -101,7 +101,7 @@ WALNUT_SIM_QUEUE_NAME="${WALNUT_SIM_QUEUE_NAME:-inbox-items}"
 # shellcheck source=machine-gate-wait.sh
 . "$(dirname "${BASH_SOURCE[0]}")/machine-gate-wait.sh"
 GATE_RUN=no
-if [ "${WALNUT_UITEST_INBOX_ITEMS:-}" = 1 ] || [ "${WALNUT_UITEST_PRIVATE_TASKS:-}" = 1 ]; then GATE_RUN=yes; fi
+if [ "${WALNUT_UITEST_INBOX_ITEMS:-}" = 1 ] || [ "${WALNUT_UITEST_PRIVATE_TASKS:-}" = 1 ] || [ "${WALNUT_UITEST_TEAM_UNLINK:-}" = 1 ]; then GATE_RUN=yes; fi
 check_gate_device() {
   [ "$(walnut_sim_upper "$1")" = "$(walnut_sim_upper "${WALNUT_UITEST_GATE_UDID:-}")" ] \
     || die "simulator must match explicit WALNUT_UITEST_GATE_UDID"
@@ -244,6 +244,7 @@ say "xctestrun $XCTESTRUN"
 if [ -n "$ALLOW_SPRINGBOARD" ] || [ -n "$ROW_ID" ] || [ -n "$ROW_QUERY" ] \
   || [ "${WALNUT_UITEST_INBOX_ITEMS:-}" = 1 ] \
   || [ "${WALNUT_UITEST_PRIVATE_TASKS:-}" = 1 ] \
+  || [ "${WALNUT_UITEST_TEAM_UNLINK:-}" = 1 ] \
   || [ "${WALNUT_UITEST_REAL_SERVER:-}" = 1 ] \
   || [ "${WALNUT_UITEST_MAY_ERASE_APP_DATA:-}" = 1 ] \
   || [ -n "${WALNUT_UITEST_LETTER_VIDEO:-}" ] || [ -n "${WALNUT_UITEST_VIDEO_MARKS:-}" ] \
@@ -267,9 +268,12 @@ def inject(target):
         env['WALNUT_UITEST_TOKEN'] = token
         if os.environ.get('WALNUT_UITEST_INBOX_ITEMS') == '1':
             env['WALNUT_UITEST_INBOX_ITEMS'] = '1'
-        # The private tasks walk: its opt-in and the fixture's three task ids. Talk against a
-        # real paired server (TalkRealServerUITests): its opt-in.
+        # The private tasks walk: its opt-in and the fixture's three task ids. The team unlink
+        # walk: its opt-in and the fixture's team. Talk against a real paired server
+        # (TalkRealServerUITests): its opt-in.
         for name in ('WALNUT_UITEST_PRIVATE_TASKS', 'WALNUT_UITEST_SYNCED_TASK', 'WALNUT_UITEST_KEPT_TASK', 'WALNUT_UITEST_HELD_TASK',
+                     'WALNUT_UITEST_TEAM_UNLINK', 'WALNUT_UITEST_TEAM_LEADER', 'WALNUT_UITEST_TEAM_FIRST',
+                     'WALNUT_UITEST_TEAM_SECOND', 'WALNUT_UITEST_TEAM_OWN', 'WALNUT_UITEST_TEAM_CONTROL',
                      'WALNUT_UITEST_REAL_SERVER', 'WALNUT_UITEST_LETTER_VIDEO', 'WALNUT_UITEST_VIDEO_MARKS',
                      'WALNUT_UITEST_MAY_ERASE_APP_DATA'):
             if os.environ.get(name):

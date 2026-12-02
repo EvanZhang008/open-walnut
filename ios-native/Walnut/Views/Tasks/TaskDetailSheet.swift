@@ -71,7 +71,15 @@ struct TaskDetailSheet: View {
                     // The one user status, then a lead's team (TeamStatusViews.swift).
                     TaskStatusCard(task: current)
                     // A team row opens that task's conversation (its task page only when it has none).
-                    TeamStatusSection(ownerId: task.id) { openedTask = TaskOpenTarget(id: $0, title: $1) }
+                    // A worker released there leaves the Workers list below too: its relations read again.
+                    TeamStatusSection(ownerId: task.id, onOpenTask: { openedTask = TaskOpenTarget(id: $0, title: $1) },
+                                      onReleased: { worker in
+                                          Task {
+                                              detailController.errorMessage = nil
+                                              await detailController.load()
+                                              if detailController.errorMessage == nil { tasks.forgetRelease(worker) }
+                                          }
+                                      })
                     if let editError {
                         Label(editError, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)

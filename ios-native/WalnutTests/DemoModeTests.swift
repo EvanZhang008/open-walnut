@@ -111,6 +111,9 @@ final class DemoModeTests: XCTestCase {
         let sources = try await api.projectSources()
         XCTAssertTrue(sources.contains(WalnutProjectSource(name: "Home", source: "local")),
                       "every demo project is local, so nothing offers Local or a service")
+        // The unlink key on a team row: "" lets a worker go (a task with no leader stays as it is).
+        let released = try await api.releaseFromLeader(id: created.id)
+        XCTAssertEqual(released.id, created.id)
         _ = try await api.backfillTask(id: created.id, title: "Route check task, renamed")
         _ = try await api.taskDetail(id: "t-crash")
         _ = try await api.toggleTaskStar(id: created.id)
