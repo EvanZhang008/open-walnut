@@ -312,8 +312,14 @@ describe('plugin jobs routes', () => {
       // The row greys that machine with the same truth.
       const row = await api('GET', '/api/plugin-runtime/mail/runs-on')
       expect(row.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining('Update Walnut on Dev box first') });
-      // A build that says it stops leased built-ins is accepted; a machine that did not report is not known to lack it.
-      peek.mockReturnValue(view({ pluginBackends: {}, pluginBackendsLeasesBuiltins: true }))
+      // A build that stops leased built-ins and runs placed plugins (it sends an applied list) but does not ask before it starts one
+      // again is refused the same way (review round 1, finding 3).
+      peek.mockReturnValue(view({ pluginBackends: {}, pluginBackendsApplied: [], pluginBackendsLeasesBuiltins: true }))
+      const noAsk = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(noAsk.status).toBe(400)
+      expect(noAsk.data.error).toBe(refused.data.error)
+      // A build that says both is accepted; a machine that did not report is not known to lack it.
+      peek.mockReturnValue(view({ pluginBackends: {}, pluginBackendsApplied: [], pluginBackendsLeasesBuiltins: true, pluginBackendsAsksPlacement: true }))
       expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
       await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })
       peek.mockReturnValue([])

@@ -315,7 +315,7 @@ export function backendsOwnPlacedOn(hostKey: string, o: Parameters<typeof placed
 export interface BackendHostView {
   phase: string
   program?: string
-  server?: { pluginBackends?: unknown; installedPlugins?: unknown; pluginBackendsLeasesBuiltins?: unknown } | null
+  server?: { pluginBackends?: unknown; installedPlugins?: unknown; pluginBackendsLeasesBuiltins?: unknown; pluginBackendsAsksPlacement?: unknown } | null
   /** When its replica last reported (ms since the epoch). */
   lastReportAt?: number
   /** Its daemon's answer to the last status poll (host-server/manager.ts refreshStatus); absent when that poll got none. */
@@ -364,11 +364,41 @@ export function codeHeldOn(view: BackendHostView | undefined, pluginId: string, 
  * stands (not known: never read as a lack).
  */
 export function leaseHonouredOn(view: BackendHostView | undefined, now: number = Date.now()): boolean | null {
-  if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return null
-  return view.server?.pluginBackendsLeasesBuiltins === true
+  return reportSays(view, 'pluginBackendsLeasesBuiltins', now)
 }
 
-/** The refusal of a pick of a machine whose Walnut does not stop a built-in plugin at its lease: nothing is copied, nothing stops. */
+/**
+ * Whether the machine `view` is of asks this leader before it starts again a plugin its lease stopped, or one its spec names
+ * when its server starts (replica/plugin-lease.ts): true when its replica says so, false when its replica reports an applied
+ * list and does not (a build that runs placed plugins from before the ask: it starts one again from the spec it kept while
+ * the leader may run it too), null when no report stands or it sends no applied list (older still: the gate keeps such a
+ * plugin stopped as too old, backend-handover-gate.ts tooOld). Every plugin whose handover never overlaps needs it there
+ * (review round 1, finding 3).
+ */
+export function asksPlacementOn(view: BackendHostView | undefined, now: number = Date.now()): boolean | null {
+  const says = reportSays(view, 'pluginBackendsAsksPlacement', now)
+  return says === false && !Array.isArray((view?.server as { pluginBackendsApplied?: unknown } | null | undefined)?.pluginBackendsApplied) ? null : says
+}
+
+/** A capability a standing report of a replica carries: true, false (it reports without it), or null (no report stands). */
+function reportSays(view: BackendHostView | undefined, key: 'pluginBackendsLeasesBuiltins' | 'pluginBackendsAsksPlacement', now: number): boolean | null {
+  if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return null
+  return view.server?.[key] === true
+}
+
+/**
+ * Whether a plugin whose handover never overlaps is kept off the machine `view` is of, and the leader keeps running it: a
+ * built-in one on a leader with no leader switch until that machine reports it stops it at its lease (`leaseNeeded`), and
+ * every one while that machine reports without asking before it starts one again. `known`: only what a report says,
+ * never a missing report (the pick's refusal and the row's words).
+ */
+export function strictPlacementRefused(view: BackendHostView | undefined, o: { leaseNeeded: boolean; known?: boolean }, now: number = Date.now()): boolean {
+  const lease = leaseHonouredOn(view, now)
+  if (o.leaseNeeded && (o.known ? lease === false : lease !== true)) return true
+  return asksPlacementOn(view, now) === false
+}
+
+/** The refusal of a pick of a machine whose Walnut cannot hand a strict plugin over (strictPlacementRefused): nothing is copied, nothing stops. */
 export function leaseMissingRefusal(pluginName: string, hostLabel: string): string {
   return `${pluginName} cannot run on ${hostLabel}. Walnut on ${hostLabel} is too old to hand a plugin over without running it on two machines at once: update Walnut there first. Nothing was copied, and nothing was stopped.`
 }

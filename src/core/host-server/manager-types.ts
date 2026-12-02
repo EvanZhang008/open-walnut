@@ -166,6 +166,8 @@ export interface HostServerView {
     pluginBackendsApplied?: string[]
     /** This build stops a leased built-in plugin at its lease (an older replica does not say: a leader with no leader switch places no built-in plugin there). */
     pluginBackendsLeasesBuiltins?: true
+    /** This build asks the leader before it starts a plugin its lease stopped (an older replica does not say: no plugin whose handover never overlaps is placed there). */
+    pluginBackendsAsksPlacement?: true
     /** The installed plugins whose code its data dir holds (only while the leader asks: settings.reportInstalledPlugins). */
     installedPlugins?: string[]
   } | null

@@ -5,7 +5,7 @@
  * the one rule), and the plugin is never running on both sides. Fake hosts, a fake host link and fake plugins only.
  */
 import { describe, expect, it } from 'vitest'
-import { backendPlaceOf } from '../../../src/core/plugins/backend-placement.js'
+import { asksPlacementOn, backendPlaceOf, strictPlacementRefused, type BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { placesOf } from '../../../src/core/plugins/backend-places.js'
 import { world } from './backend-handover-world.js'
 
@@ -70,6 +70,23 @@ describe('the runner places a built-in plugin only where the lease is honoured',
     expect(w.overlaps).toEqual([])
   })
 
+  // Review round 1, finding 3: a build from before the placement ask starts a plugin its lease stopped again from the spec it kept,
+  // so no plugin whose handover never overlaps goes to it, whatever the leader counts with.
+  it('a plugin the person installed is never named to a build that does not ask before it starts one again; once that machine says so, it moves there', async () => {
+    const w = world(['p'], [], { noAsk: ['h'] })
+    w.placed.set('p', 'h')
+    await w.runner.look(); await w.runner.look()
+    expect(w.specOf('h').has('p')).toBe(false)
+    expect(w.applied.get('h')!.has('p')).toBe(false)
+    expect(w.leaderRuns.has('p')).toBe(true)
+    w.upgrade('h')
+    w.tick()
+    await w.runner.look(); await w.runner.look()
+    expect(w.applied.get('h')!.has('p')).toBe(true)
+    expect(w.leaderRuns.has('p')).toBe(false)
+    expect(w.overlaps).toEqual([])
+  })
+
   it('a machine downgraded after the placement: the plugin returns to the leader, only after that machine stopped it, never on both sides', async () => {
     const w = world(['p'], [], { checkLease: true })
     w.placed.set('p', 'h')
@@ -91,5 +108,27 @@ describe('the runner places a built-in plugin only where the lease is honoured',
     expect(w.leaderRuns.has('p')).toBe(true)
     expect(w.order.slice(-2)).toEqual(['h stops p', 'leader starts p'])
     expect(w.overlaps).toEqual([])
+  })
+})
+
+describe('what a machine\'s report says it can hand over', () => {
+  const view = (server: Record<string, unknown> | null, phase = 'running'): BackendHostView => ({ phase, program: 'replica', lastReportAt: Date.now(), server })
+  it('asks before it starts one again: said, not said by a build that runs placed plugins, unknown without a report or from a build older still', () => {
+    expect(asksPlacementOn(view({ pluginBackendsApplied: [], pluginBackendsAsksPlacement: true }))).toBe(true)
+    expect(asksPlacementOn(view({ pluginBackendsApplied: [] }))).toBe(false)
+    expect(asksPlacementOn(view({ pluginBackends: {} }))).toBeNull()
+    expect(asksPlacementOn(view(null, 'error'))).toBeNull()
+    expect(asksPlacementOn(undefined)).toBeNull()
+  })
+  it('kept off: a build that does not ask, for every strict plugin; a built-in one on a solo leader also until the lease is said', () => {
+    const current = view({ pluginBackendsApplied: [], pluginBackendsLeasesBuiltins: true, pluginBackendsAsksPlacement: true })
+    const noAsk = view({ pluginBackendsApplied: [], pluginBackendsLeasesBuiltins: true })
+    expect(strictPlacementRefused(current, { leaseNeeded: true })).toBe(false)
+    expect(strictPlacementRefused(noAsk, { leaseNeeded: false })).toBe(true)
+    expect(strictPlacementRefused(noAsk, { leaseNeeded: true, known: true })).toBe(true)
+    // No report: a built-in one waits (the leader keeps it), an installed one is placed as before; neither is said to lack it.
+    expect(strictPlacementRefused(undefined, { leaseNeeded: true })).toBe(true)
+    expect(strictPlacementRefused(undefined, { leaseNeeded: false })).toBe(false)
+    expect(strictPlacementRefused(undefined, { leaseNeeded: true, known: true })).toBe(false)
   })
 })

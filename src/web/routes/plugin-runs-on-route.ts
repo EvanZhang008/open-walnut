@@ -89,7 +89,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ...await sendGateInput(loader.pluginPlacementGroup(registry, pluginId)),
     ...(strict ? { strict: true, ...(installed ? { homeKeepers: keepers } : {}) } : {}),
     ...(strict ? await handoverGapOf(pluginId, hostServer, installed) : {}),
-    ...(strict && !installed ? await leaseGapOf(hostServer, config.plugin_jobs?.[pluginId]?.run_on) : {}),
+    ...(strict ? await leaseGapOf(hostServer, config.plugin_jobs?.[pluginId]?.run_on, !installed) : {}),
     ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
     ...(placedOn && pluginBackendTryingOn(pluginId) === placedOn ? { tryingAgain: true } : {}),
     ...await mailCalendarApartInput(pluginId, former),
@@ -137,25 +137,30 @@ async function handoverGapOf(pluginId: string, hostServer: typeof import('../../
   return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}), ...(stage ? { handover: stage } : {}) }
 }
 
-/** For a built-in plugin on a leader with no leader switch: the machines whose Walnut does not stop it at its lease (a build older than this rule). */
-async function leaseGapOf(hostServer: typeof import('../../core/host-server/index.js'), chosen: unknown): Promise<Pick<RunsOnInput, 'leaseMissing' | 'leaseUnreported'>> {
-  const { leaseHonouredOn } = await import('../../core/plugins/backend-placement.js')
+/**
+ * For a plugin whose handover never overlaps: the machines whose Walnut cannot hand it over (backend-placement.ts
+ * strictPlacementRefused: a build older than that rule, by what its report says), and for a built-in one on a leader with
+ * no leader switch (`leaseNeeded`) the picked machine that has not reported yet.
+ */
+async function leaseGapOf(hostServer: typeof import('../../core/host-server/index.js'), chosen: unknown, leaseNeeded: boolean): Promise<Pick<RunsOnInput, 'leaseMissing' | 'leaseUnreported'>> {
+  const { leaseHonouredOn, strictPlacementRefused } = await import('../../core/plugins/backend-placement.js')
   const views = hostServer.peekHostServerViews()
-  const missing = views.filter((v) => leaseHonouredOn(v) === false).map((v) => v.hostKey)
+  const missing = views.filter((v) => strictPlacementRefused(v, { leaseNeeded, known: true })).map((v) => v.hostKey)
   // The machine picked and not reported: nothing is placed there yet (the leader keeps the plugin), and the row says so.
   const pick = typeof chosen === 'string' && chosen.trim() && chosen.trim() !== '__local__' ? chosen.trim() : null
-  const unreported = pick && leaseHonouredOn(views.find((v) => v.hostKey === pick)) === null ? [pick] : []
+  const unreported = leaseNeeded && pick && leaseHonouredOn(views.find((v) => v.hostKey === pick)) === null ? [pick] : []
   return { ...(missing.length ? { leaseMissing: missing } : {}), ...(unreported.length ? { leaseUnreported: unreported } : {}) }
 }
 
-/** Whether a built-in plugin's strict handover (a leader with no leader switch) cannot be kept on `host`: its Walnut reports and does not stop leased built-ins (never a guess). */
+/** Whether a plugin whose handover never overlaps cannot be handed to `host`: its Walnut reports, and is too old for it (never a guess). */
 export async function leaseMissingOn(pluginId: string, host: string): Promise<boolean> {
-  const [loader, { registry }, { leaseHonouredOn }, hostServer] = await Promise.all([
+  const [loader, { registry }, { strictPlacementRefused }, hostServer] = await Promise.all([
     import('../../core/integration-loader.js'), import('../../core/integration-registry.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])
-  if (!loader.pluginBackendHandoverStrict(registry, pluginId) || loader.pluginBackendHandoverStrict(registry, pluginId, false)) return false
-  return leaseHonouredOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host)) === false
+  if (!loader.pluginBackendHandoverStrict(registry, pluginId)) return false
+  const leaseNeeded = !loader.pluginBackendHandoverStrict(registry, pluginId, false)
+  return strictPlacementRefused(hostServer.peekHostServerViews().find((v) => v.hostKey === host), { leaseNeeded, known: true })
 }
 
 /** Whether `host`'s replica said it does not hold installed plugin `pluginId`'s code (never a guess). */

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll } from 'vitest'
 import { addRecordBootHolds, createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { leaseHonouredOn, type BackendHostView } from '../../../src/core/plugins/backend-placement.js'
+import { strictPlacementRefused, type BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS } from '../../../src/lib/plugin-backend-names.js'
 import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 
@@ -25,6 +25,8 @@ export interface WorldExtra {
   checkLease?: boolean
   /** Machines whose replica does not report that (an older build), from the start. */
   noLease?: string[]
+  /** Machines whose replica reports an applied list and does not say it asks before it starts a plugin again (a build before the ask). */
+  noAsk?: string[]
 }
 
 /** A world of one leader and two hosts: what each runs, by its own records. */
@@ -56,6 +58,7 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
   }
   let slow = false
   const noLease = new Set(extra.noLease ?? [])
+  const noAsk = new Set(extra.noAsk ?? [])
   // An older build (oldHosts) ignores the own list and sends no applied list.
   /** Machines the leader cannot reach: no report of theirs stands, and their replica stops an installed plugin by itself at the lease. */
   const silent = new Map<string, number>()
@@ -68,13 +71,14 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
       pluginBackends: Object.fromEntries([...ids].map((id) => [id, entryOf(h, id)])),
       pluginBackendsApplied: [...ids].sort(),
       ...(noLease.has(h) ? {} : { pluginBackendsLeasesBuiltins: true }),
+      ...(noLease.has(h) || noAsk.has(h) ? {} : { pluginBackendsAsksPlacement: true }),
       ...(extra.installed?.[h] ? { installedPlugins: extra.installed[h] } : {}),
     },
   } as BackendHostView]))
-  /** A built-in plugin on a solo leader is placed only on a machine whose report carries the lease bit (backend-places.ts loaderPlaceability asks the same of the real views). */
-  const leaseRefused = (id: string, h: string) => strictIds.includes(id) && leaseHonouredOn(views().get(h), clock) !== true
+  /** A strict plugin is placed only where its handover can be kept (backend-places.ts loaderPlaceability asks the same of the real views): with `checkLease`, a built-in one on a solo leader. */
+  const leaseRefused = (id: string, h: string) => strictIds.includes(id) && strictPlacementRefused(views().get(h), { leaseNeeded: !!extra.checkLease }, clock)
   const respecNames = (host: string) => {
-    const now = new Set([...placed].filter(([id, h]) => h === host && !(extra.checkLease && leaseRefused(id, h)) && runner.namesOn(id, h)).map(([id]) => id))
+    const now = new Set([...placed].filter(([id, h]) => h === host && !leaseRefused(id, h) && runner.namesOn(id, h)).map(([id]) => id))
     named.set(host, now)
     return now
   }
@@ -87,7 +91,7 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
     log: () => {},
     now: () => clock,
     strict: (id) => strictIds.includes(id),
-    ...(extra.checkLease ? { leaseRefused } : {}),
+    leaseRefused,
     labelOf: (h) => (h === 'a' ? 'Old Mac' : 'Home Mac'),
     respec: async (host) => {
       const now = respecNames(host)
@@ -138,6 +142,8 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
     setSlow: (v: boolean) => { slow = v },
     /** The machine's Walnut is replaced by an older build: it goes on reporting, without the lease bit. */
     downgrade: (host: string) => { noLease.add(host) },
+    /** The machine's Walnut is updated to a build that asks before it starts a plugin again. */
+    upgrade: (host: string) => { noAsk.delete(host) },
     applyNow: (host: string) => apply(host, named.get(host)!),
   }
 }

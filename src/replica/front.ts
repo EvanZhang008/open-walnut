@@ -435,11 +435,16 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
     }
   }
 
-  function pluginBackendsField(): { pluginBackends?: Record<string, unknown>; pluginBackendsApplied?: string[]; pluginBackendsLeasesBuiltins?: true } {
+  function pluginBackendsField(): { pluginBackends?: Record<string, unknown>; pluginBackendsApplied?: string[]; pluginBackendsLeasesBuiltins?: true; pluginBackendsAsksPlacement?: true } {
     const backends = opts.pluginBackends?.() ?? null
     const applied = opts.pluginBackendsApplied?.() ?? null
     // This build stops a leased built-in plugin at its lease (replica/plugin-backends.ts `leased`): a leader with no leader switch places a built-in plugin only on a host that says so.
-    return { ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}), ...(opts.pluginBackends ? { pluginBackendsLeasesBuiltins: true as const } : {}) }
+    // And it asks the leader before it starts one its lease stopped, or one its spec names when its server starts (replica/plugin-lease.ts):
+    // a plugin whose handover never overlaps is placed only on a host that says so (backend-placement.ts asksPlacementOn).
+    return {
+      ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}),
+      ...(opts.pluginBackends ? { pluginBackendsLeasesBuiltins: true as const, pluginBackendsAsksPlacement: true as const } : {}),
+    }
   }
 
   function installedPluginsField(): { installedPlugins?: string[] } {

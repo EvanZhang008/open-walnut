@@ -69,6 +69,12 @@ describe('the replica report and plugin backends', () => {
     expect(front(() => ({ jira: { state: 'live' } })).status().pluginBackendsLeasesBuiltins).toBe(true)
   })
 
+  // Review round 1, finding 3: a plugin whose handover never overlaps goes only to a machine that asks before it starts one again.
+  it('says that it asks the leader before it starts a plugin again whenever it runs plugin backends, and says nothing of it otherwise', () => {
+    expect(front().status().pluginBackendsAsksPlacement).toBeUndefined()
+    expect(front(() => null).status().pluginBackendsAsksPlacement).toBe(true)
+  })
+
   it('says per named plugin whether it runs here', () => {
     const report = { jira: { state: 'live' }, calendar: { state: 'not-loaded', why: 'no settings for it in the handed-over home' } }
     expect(front(() => report).status().pluginBackends).toEqual(report)

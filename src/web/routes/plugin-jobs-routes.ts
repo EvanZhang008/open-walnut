@@ -87,8 +87,9 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   if (!toLeader && await (await import('./plugin-runs-on-route.js')).codeMissingOn(pluginId, runOn)) {
     return { ok: false, why: (await import('../../core/plugins/backend-placement.js')).codeMissingRefusal(name, label?.trim() || runOn) }
   }
-  // A built-in plugin on a leader with no leader switch hands over strictly, which needs the machine's Walnut to stop it at its lease:
-  // an older build is refused with that (backend-placement.ts leaseHonouredOn; a machine that did not report is accepted).
+  // A plugin whose handover never overlaps needs the machine's Walnut to hand it over (stop a built-in one at its lease on a leader with
+  // no leader switch; ask before it starts one again): an older build is refused with that (backend-placement.ts strictPlacementRefused;
+  // a machine that did not report is accepted).
   if (!toLeader && await (await import('./plugin-runs-on-route.js')).leaseMissingOn(pluginId, runOn)) {
     return { ok: false, why: (await import('../../core/plugins/backend-placement.js')).leaseMissingRefusal(name, label?.trim() || runOn) }
   }

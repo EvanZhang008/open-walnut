@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost, readFormerLeaderHost, readFormerLeaderHosts } from './plugins-on-hosts.js'
-import { backendPlaceOf, leaseHonouredOn, type BackendPlace } from './backend-placement.js'
+import { backendPlaceOf, strictPlacementRefused, type BackendPlace } from './backend-placement.js'
 import { placePlugin, type PlacementHost } from './plugin-placement.js'
 import { withoutConfigKeys } from './credential-places.js'
 import { isSecretField, type PluginFieldSchema } from './plugin-config-schema.js'
@@ -27,7 +27,7 @@ export interface Placeability {
   placeableOwn?: (pluginId: string) => boolean
   /** A plugin the person installed is refused in `own` mode on a machine that keeps a handed-over home (every former leader). */
   ownRefusedOn?: (pluginId: string, host: string) => boolean
-  /** A built-in plugin on a solo leader is named in a machine's spec, and handed to it, only while that machine reports it stops such a plugin at its lease (backend-placement.ts leaseHonouredOn). The row of Runs on keeps showing the pick (whereBackendRuns does not ask this). */
+  /** A plugin whose handover never overlaps is named in a machine's spec, and handed to it, only while that machine can hand it over (backend-placement.ts strictPlacementRefused: a built-in one on a solo leader needs it to report it stops such a plugin at its lease, every one that it asks before it starts one again). The row of Runs on keeps showing the pick (whereBackendRuns does not ask this). */
   leaseRefusedOn?: (pluginId: string, host: string) => boolean
 }
 
@@ -187,7 +187,7 @@ export async function loaderPlaceability(): Promise<Placeability & { strict: (pl
     // An installed plugin only (its sends nothing counts): the solo ledger's strictness does not move a built-in plugin's sign-in.
     ownRefusedOn: (id, host) => keepers.includes(host) && pluginBackendHandoverStrict(registry, id, false),
     // Read at each question, never kept: a machine downgraded after it was placed on, or one that has not reported, is not placed on.
-    leaseRefusedOn: (id, host) => leaseNeeded(id) && leaseHonouredOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host)) !== true,
+    leaseRefusedOn: (id, host) => pluginBackendHandoverStrict(registry, id) && strictPlacementRefused(hostServer.peekHostServerViews().find((v) => v.hostKey === host), { leaseNeeded: leaseNeeded(id) }),
     placeable: (id) => pluginBackendPlaceable(registry, id, 'home'),
     placeableOwn: (id) => pluginBackendPlaceable(registry, id, 'own'),
     strict: (id) => pluginBackendHandoverStrict(registry, id),
