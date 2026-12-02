@@ -209,6 +209,8 @@ describe('scripts/ci-start.mjs against a fake gh', () => {
     rerun?: Run
     /** a POST whose endpoint holds this is refused (HTTP 422) */
     refuse?: string
+    /** the commit npm's last nightly was built from (no registry answer without it) */
+    nightly?: string
   }
   /** A fake `gh` answering from `state.json` in `dir`, refusing every branch or status list. */
   function fakeGh(dir: string) {
@@ -248,10 +250,12 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ci-start-'))
     try {
       fs.writeFileSync(path.join(tmp, 'state.json'), JSON.stringify(state))
+      if (state.nightly) fs.writeFileSync(path.join(tmp, 'nightly.json'), JSON.stringify({ version: '0.0.1-nightly.1', gitHead: state.nightly }))
       fakeGh(tmp)
       const run = (args: string[] = []) => {
         const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci-start.mjs'), ...args], {
-          encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5' },
+          encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5',
+          CI_START_NIGHTLY_URL: `file://${path.join(tmp, 'nightly.json')}` },
         })
         return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` }
       }
@@ -365,6 +369,36 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       expect(r.code).toBe(0)
       expect(posts(calls())).toContain('-X POST repos/{owner}/{repo}/actions/workflows/leak-audit.yml/dispatches -f ref=main -f inputs[run_id]=1 -f inputs[run_attempt]=1')
     })
+  })
+
+  it('asks for a release check again once no Release run goes, when the newest green commit is not the last nightly', () => {
+    // 9efe7928's review, 2026-12-02: with no gap between nightlies, a green run's check that stood
+    // down for an older Release run still building waited for the next run of main to end.
+    const green = run(1, HEAD, 'completed', bot)
+    const checked = { display_title: 'Release check after CI run 1', status: 'completed', created_at: '2026-11-26T02:00:00Z' }
+    const audited = [{ display_title: 'Leak audit of run 1 attempt 1', created_at: '2026-11-26T00:00:00Z' }]
+    const hunted = [{ display_title: 'Flake hunt after CI run 1' }]
+    const state = { head: HEAD, chain: [HEAD], bySha: { [HEAD]: [green] }, nightly: OLD,
+      lists: { 'ci.yml': [green], 'leak-audit.yml': audited, 'flake-hunt.yml': hunted, 'release.yml': [checked] } }
+    const again = '-X POST repos/{owner}/{repo}/actions/workflows/release.yml/dispatches -f ref=main -f inputs[check]=true -f inputs[ci_run]=1'
+    withState(state, (go, calls) => {
+      const r = go()
+      expect(r.code).toBe(0)
+      expect(posts(calls())).toEqual([again])
+    })
+    // Not while a Release run goes, not once the nightly is that commit, not a third time.
+    for (const release of [[checked, { display_title: 'Release', status: 'in_progress', created_at: '2026-11-26T03:00:00Z' }], [checked, checked]]) {
+      withState({ ...state, lists: { ...state.lists, 'release.yml': release } }, (go, calls) => {
+        expect(go().code).toBe(0)
+        expect(posts(calls())).toEqual([])
+      })
+    }
+    for (const nightly of [HEAD, undefined]) {
+      withState({ ...state, nightly }, (go, calls) => {
+        expect(go().code).toBe(0)
+        expect(posts(calls())).toEqual([])
+      })
+    }
   })
 
   it('a refused follower dispatch fails its job after the rest is done: main still gets its next run', () => {

@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
-import { BOT, CI_WORKFLOW, FOLLOWED, RELEASE_RUNS, auditTitle, auditsDue, checkTitle, endedRun, huntDue, huntTitle, releaseDue } from '../../scripts/ci-start.mjs'
+import { BOT, CI_WORKFLOW, FOLLOWED, RELEASE_RUNS, auditTitle, auditsDue, catchUpDue, checkTitle, endedRun, huntDue, huntTitle, releaseDue } from '../../scripts/ci-start.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const DIR = path.join(ROOT, '.github/workflows')
@@ -160,5 +160,26 @@ describe('huntDue, releaseDue and endedRun', () => {
     expect(endedRun([main(1, 'completed', 'failure'), main(2, 'completed', 'success')])).toMatchObject({ id: 2 })
     expect(endedRun([main(1, 'completed', 'failure'), main(2, 'in_progress', null)])).toBeNull()
     expect(endedRun([])).toBeNull()
+  })
+})
+
+describe('catchUpDue: a release check again for a green commit no nightly has yet', () => {
+  const main = (id: number, conclusion: string, sha: string) => ({ id, status: 'completed', conclusion, event: 'workflow_dispatch', head_branch: 'main', head_sha: sha, created_at: `2026-12-02T0${id}:00:00Z` })
+  const check = (id: number, status = 'completed') => ({ display_title: `Release check after CI run ${id}`, status })
+  const X = 'x'.repeat(40), Y = 'y'.repeat(40)
+
+  it('is the newest green run once no Release run goes and its commit is not the last nightly', () => {
+    // X's nightly built while Y turned green; Y's check stood down for it.
+    expect(catchUpDue([main(1, 'success', X), main(2, 'success', Y)], [check(1), check(2)], X)).toMatchObject({ id: 2 })
+    // A red run after it does not hide the green one.
+    expect(catchUpDue([main(2, 'success', Y), main(3, 'failure', 'z'.repeat(40))], [check(2)], X)).toMatchObject({ id: 2 })
+  })
+
+  it('is none while a Release run goes, once the nightly is that commit, after its second check, or with no nightly known', () => {
+    expect(catchUpDue([main(2, 'success', Y)], [check(2), { display_title: 'Release', status: 'queued' }], X)).toBeNull()
+    expect(catchUpDue([main(2, 'success', Y)], [check(2)], Y)).toBeNull()
+    expect(catchUpDue([main(2, 'success', Y)], [check(2), check(2)], X)).toBeNull()
+    expect(catchUpDue([main(2, 'success', Y)], [check(2)], '')).toBeNull()
+    expect(catchUpDue([main(2, 'failure', Y)], [], X)).toBeNull()
   })
 })

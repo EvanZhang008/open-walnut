@@ -111,6 +111,21 @@ export function releaseDue(run, releases) {
   return !!run && !(releases ?? []).some((h) => titleOf(h) === checkTitle(run))
 }
 
+/**
+ * The newest green run of main whose commit is not the last nightly yet (`nightlySha`, npm's
+ * gitHead for the nightly tag), once no Release run goes. Its own check may have stood down for an
+ * older Release run still building a nightly (release.yml's in-flight check), and with no gap
+ * between nightlies nothing else asks again before the next run of main ends, hours on a quiet
+ * day. One check again per run: a second that stands down does so for a reason a third would meet
+ * too. None without the last nightly's commit.
+ */
+export function catchUpDue(ciRuns, releases, nightlySha) {
+  if (!nightlySha || (releases ?? []).some((r) => GOING.has(r.status))) return null
+  const green = mainRuns(ciRuns ?? []).filter((r) => r.status === 'completed' && r.conclusion === 'success').sort(newestFirst)[0]
+  if (!green || green.head_sha === nightlySha) return null
+  return (releases ?? []).filter((r) => titleOf(r) === checkTitle(green)).length < 2 ? green : null
+}
+
 /** The newest run of main among a commit's runs, once it has ended; null while it goes or with none. */
 export function endedRun(runs) {
   const newest = mainRuns(runs).sort(newestFirst)[0]
@@ -200,8 +215,20 @@ function lastRuns(head) {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pollMs = () => Number(process.env.CI_START_POLL_MS) || 5000
 
-/** Dispatches the audits, the hunt and the release check due (`auditsDue`, `huntDue`, `releaseDue`). */
-function follow(ended, dryRun) {
+/** The commit npm's last nightly was built from, or '' when the registry does not say. */
+function lastNightlySha() {
+  const url = process.env.CI_START_NIGHTLY_URL || 'https://registry.npmjs.org/open-walnut/nightly'
+  try {
+    const out = execFileSync('curl', ['-fsSL', '--max-time', '30', '-H', 'cache-control: no-cache', url], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 })
+    return String(JSON.parse(out).gitHead ?? '')
+  } catch (err) {
+    console.log(`the last nightly's commit is unknown (${String(err?.message ?? err).split('\n')[0]}): no release check again this ask`)
+    return ''
+  }
+}
+
+/** Dispatches the audits, the hunt and the release checks due (`auditsDue`, `huntDue`, `releaseDue`, `catchUpDue`). */
+function follow(ended, dryRun, nightlySha) {
   const list = (file, n, page = 1) => (gh([`repos/{owner}/{repo}/actions/workflows/${file}/runs?per_page=${n}&page=${page}`]).workflow_runs ?? [])
     .map((r) => ({ ...r, workflow_file: file }))
   // Two pages of audits: about ten hours of them on a busy day, the window `auditsDue` trusts.
@@ -220,7 +247,10 @@ function follow(ended, dryRun) {
   }
   if (due.length > MAX_AUDITS_PER_ASK) console.log(`${due.length - MAX_AUDITS_PER_ASK} more audits are due: the next ask dispatches them`)
   if (huntDue(ended, followed['flake-hunt.yml'])) dispatch('flake-hunt.yml', { sha: ended.head_sha, ci_run: String(ended.id) }, huntTitle(ended))
-  if (releaseDue(ended, followed['release.yml'])) dispatch('release.yml', { check: 'true', ci_run: String(ended.id) }, checkTitle(ended))
+  const checked = releaseDue(ended, followed['release.yml'])
+  if (checked) dispatch('release.yml', { check: 'true', ci_run: String(ended.id) }, checkTitle(ended))
+  const again = checked ? null : catchUpDue(followed[CI_WORKFLOW], followed['release.yml'], nightlySha)
+  if (again) dispatch('release.yml', { check: 'true', ci_run: String(again.id) }, `${checkTitle(again)}, again: ${short(again.head_sha)} is green and not the last nightly`)
 }
 
 /**
@@ -262,7 +292,7 @@ function main() {
       return onError
     }
   }
-  own('dispatching what follows the runs of main', () => follow(ended, dryRun), undefined)
+  own('dispatching what follows the runs of main', () => follow(ended, dryRun, lastNightlySha()), undefined)
   if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, dryRun), true)) return
   const verdict = decide({ head, runs })
   console.log(verdict.reason)
