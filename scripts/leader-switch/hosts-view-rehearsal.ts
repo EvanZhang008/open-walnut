@@ -33,7 +33,13 @@ const ELSEWHERE = { 'x-walnut-origin': 'remote-http' }
 
 export async function hostsView(k: HostsViewKit, label: string, expect: 'ready' | 'one-way' | 'refused', witnesses = 3): Promise<void> {
   const { c, leader: L, other: O } = k
-  const r = await k.api(L, 'GET', '/api/leader-hosts')
+  // The page reads the witnesses at most every 15 s, as the permission's runtime last reached them: a witness behind a
+  // relay that just came up is counted from the next read on, so the count is waited for (up to 90 s), then checked.
+  const first = await k.api(L, 'GET', '/api/leader-hosts')
+  const r = first.json?.witnesses?.naming === witnesses ? first : await k.waitFor(`${L.id}'s page to count ${witnesses} witnesses`, async () => {
+    const g = await k.api(L, 'GET', '/api/leader-hosts')
+    return g.json?.witnesses?.naming === witnesses ? g : null
+  }, 90_000, 5_000).catch(() => first)
   const f = r.json
   c.add(`${label}: ${L.id}'s page names it the main Walnut, ${O.id} the standby copy and a switch target, and ${witnesses} witnesses holding its record`,
     r.status === 200 && f?.on === true && f.canAct === true && f.here?.leads === true && f.here?.permit?.state === 'leading'
