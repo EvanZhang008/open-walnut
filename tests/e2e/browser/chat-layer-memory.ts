@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { MOCK_SESSION_ID, mockSession } from './mock-session-harness';
+import { MOCK_SESSION_ID, injectEvent, mockSession, streamTools, waitForStream } from './mock-session-harness';
 
 const TURNS = 40;
 
@@ -97,6 +97,58 @@ async function report(page: Page, label: string, out: Record<string, unknown>, t
   const entry = { layers: rows.length, totalMB: MB(total), byReason, top, proc };
   out[label] = entry;
   console.log(`[chat-layers] ${label}: ${rows.length} layers, ${MB(total)} MB\n  ${top.join('\n  ')}\n  by reason ${JSON.stringify(byReason)}\n  ${proc}`);
+}
+
+/**
+ * The layers an action makes, read every 150 ms while it runs: on Evan's Mac the page's graphics
+ * grew about 480 MB an hour of use (2026-12-01, 20:43 to 00:12) while its live layers stayed near
+ * 400, and the app process mapped 1,296 surfaces against 85 layers with contents. A layer that is
+ * made and torn down leaves its surfaces held by the app (the full-screen sheet, 2026-11-29), so
+ * what grows is the count of layers made, not the count alive. Per action: how many layers it made,
+ * how many of those are gone again by its end, and their largest backing memory.
+ */
+async function layerChurn(page: Page, label: string, action: () => Promise<void>, out: Record<string, unknown>) {
+  const s = inspector(page);
+  await s.send('LayerTree.enable').catch(() => {});
+  const snap = async () => {
+    const doc = await s.send('DOM.getDocument');
+    return (await s.send('LayerTree.layersForNode', { nodeId: doc.root.nodeId })).layers as any[];
+  };
+  const before = new Set((await snap()).map((l) => l.layerId));
+  const made = new Map<string, { mem: number; w: number; h: number; what: string }>();
+  let done = false;
+  const poll = (async () => {
+    while (!done) {
+      for (const l of await snap().catch(() => [])) {
+        if (before.has(l.layerId)) continue;
+        const seen = made.get(l.layerId);
+        if (seen) { seen.mem = Math.max(seen.mem, l.memory ?? 0); continue; }
+        const reasons = Object.keys((await s.send('LayerTree.reasonsForCompositingLayer', { layerId: l.layerId }).catch(() => ({}))).compositingReasons ?? {}).join('+') || '?';
+        let node = l.pseudoElement ? `::${l.pseudoElement}` : '';
+        try {
+          const o = await s.send('DOM.resolveNode', { nodeId: l.nodeId });
+          const c = await s.send('Runtime.callFunctionOn', { objectId: o.object.objectId, returnByValue: true,
+            functionDeclaration: 'function(){return (this.tagName||"#")+"."+String(this.className||"").trim().split(/\\s+/).slice(0,2).join(".")}' });
+          node = `${c.result.value}${node}`;
+        } catch { /* a node gone */ }
+        made.set(l.layerId, { mem: l.memory ?? 0, w: Math.round(l.bounds.width), h: Math.round(l.bounds.height), what: `${reasons} ${node}` });
+      }
+      await page.waitForTimeout(150);
+    }
+  })();
+  await action();
+  await page.waitForTimeout(1500);
+  done = true;
+  await poll;
+  const after = new Set((await snap()).map((l) => l.layerId));
+  const rows = [...made.entries()].map(([id, r]) => ({ ...r, gone: !after.has(id) }));
+  const gone = rows.filter((r) => r.gone);
+  const kinds: Record<string, { n: number; mb: number }> = {};
+  for (const r of gone) { kinds[r.what] ??= { n: 0, mb: 0 }; kinds[r.what].n++; kinds[r.what].mb = Math.round((kinds[r.what].mb + MB(r.mem)) * 10) / 10; }
+  const top = Object.entries(kinds).sort((a, b) => b[1].mb - a[1].mb || b[1].n - a[1].n).slice(0, 8).map(([k, v]) => `${v.n}x ${v.mb} MB ${k}`);
+  const entry = { made: rows.length, gone: gone.length, goneMB: MB(gone.reduce((a, r) => a + r.mem, 0)), madeMB: MB(rows.reduce((a, r) => a + r.mem, 0)), top };
+  out[label] = entry;
+  console.log(`[layer-churn] ${label}: made ${entry.made} layers (${entry.madeMB} MB at their largest), ${entry.gone} gone again (${entry.goneMB} MB)\n  ${top.join('\n  ')}`);
 }
 
 /** Registers the report in the spec that calls it (a WebKit spec, at a Retina scale). */
@@ -196,6 +248,59 @@ export function chatLayerMemoryReport(): void {
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify(out, null, 2));
       expect(Object.keys(out).length).toBe(9);
+    });
+
+    test('layers made per action at the Mac app window size: reading, streaming, tools, hover, working links', async ({ page, browserName }) => {
+      test.setTimeout(600_000);
+      expect(browserName).toBe('webkit');
+      const msgs: unknown[] = [];
+      for (let i = 0; i < TURNS; i++) {
+        msgs.push({ role: 'user', text: `Question ${i}: look at part ${i}.`, msgId: `u-${i}`, timestamp: at(i * 2) });
+        msgs.push({ role: 'assistant', text: longReply(i), msgId: `a-${i}`, timestamp: at(i * 2 + 1) });
+      }
+      await mockSession(page, msgs, 'running');
+      await page.setViewportSize({ width: 2560, height: 1378 });
+      await page.goto(`/sessions?id=${MOCK_SESSION_ID}`);
+      const hist = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"] .session-history`);
+      await hist.waitFor({ timeout: 60_000 });
+      await page.getByText(`End ${TURNS - 1}.`).waitFor({ timeout: 60_000 });
+      await waitForStream(page);
+      await page.waitForTimeout(2500);
+      const out: Record<string, unknown> = {};
+      await layerChurn(page, 'read up a long chat and back with the wheel', async () => {
+        await hist.hover();
+        for (let k = 0; k < 40; k++) { await page.mouse.wheel(0, -1200); await page.waitForTimeout(80); }
+        for (let k = 0; k < 50; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(80); }
+      }, out);
+      await layerChurn(page, 'a reply streams in (prose, a code block, a table)', async () => {
+        const parts = ['Streaming reply: checking the parts.\n\n', '```ts\n', ...Array.from({ length: 20 }, (_, i) => `const streamed_${i} = compute("a long argument that is wider than the column ${i}");\n`), '```\n\n',
+          '| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n', ...Array.from({ length: 10 }, (_, i) => `| cell ${i} | cell | cell | cell | cell | cell |\n`), '\nDone.'];
+        for (const delta of parts) { await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId: 'churn-stream' }); await page.waitForTimeout(120); }
+      }, out);
+      await layerChurn(page, 'ten tool calls run', async () => {
+        await streamTools(page, Array.from({ length: 10 }, (_, i) => [`churn-tool-${i}`, `ls -la /tmp/part-${i}`, `file-${i}\n`.repeat(20)] as const));
+        await page.waitForTimeout(1000);
+      }, out);
+      await layerChurn(page, 'the pointer moves over the chat', async () => {
+        const box = await hist.boundingBox();
+        if (!box) return;
+        for (let k = 0; k < 40; k++) { await page.mouse.move(box.x + 40 + (k % 5) * 200, box.y + 30 + k * (box.height - 60) / 40); await page.waitForTimeout(60); }
+      }, out);
+      await layerChurn(page, 'cited tasks start working, then stop', async () => {
+        await page.evaluate(() => {
+          for (const [i, r] of Array.from(document.querySelectorAll('.session-msg')).slice(-12).entries()) {
+            const a = document.createElement('a');
+            a.className = 'task-link churn-link'; a.dataset.userState = 'working'; a.href = '#'; a.textContent = ` task ${i} `;
+            (r.querySelector('p') ?? r).appendChild(a);
+          }
+        });
+        await page.waitForTimeout(2000);
+        await page.evaluate(() => { for (const a of Array.from(document.querySelectorAll('a.churn-link'))) (a as HTMLElement).dataset.userState = 'done'; });
+      }, out);
+      const file = path.join('test-results', 'layer-churn.json');
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, JSON.stringify(out, null, 2));
+      expect(Object.keys(out).length).toBe(5);
     });
   });
 }
