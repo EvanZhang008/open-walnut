@@ -541,4 +541,5 @@ export async function copyResult(params: { copy_id?: unknown; wait_ms?: unknown 
 export function resetHostCopyForTest(): void {
   jobs.clear()
   targets.clear()
+  lastHoldMs = undefined
 }

@@ -238,6 +238,13 @@ describe('ids in escaped markup attributes stay source', () => {
     syncTasks([{ id: A, title: TITLE_A }, { id: B, title: TITLE_B }]);
   });
 
+  it('a raw tag with a bare < in it stays one tag, as the browser reads it, and gets no link inside', () => {
+    // The browser reads `<y ID <b>` as one start tag (attribute names `ID` and `<b`): an anchor
+    // put inside it would break the markup. The linear tag scan (splitHtml) keeps that reading.
+    const html = `<p>x<y ${A} <b>z</b></p>`;
+    expect(link(html)).toBe(html);
+  });
+
   it('every quote form, unquoted values, a &gt; inside a value, several tags', () => {
     const unchanged = [
       `<code>send &lt;task-ref id=&quot;${A}&quot; label=&quot;Old title&quot;/&gt;</code>`,

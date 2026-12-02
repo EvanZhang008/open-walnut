@@ -38,8 +38,8 @@ export async function growth(input: (n: number) => string, run: (text: string) =
   const long = input(10 * n)
   const short = input(n)
   let salt = 0
-  const onceLong = () => { run(`${long} ${salt++}`) }
-  const tenShort = () => { for (let k = 0; k < 10; k++) run(`${short} ${salt++}`) }
+  const onceLong = async () => { await run(`${long} ${salt++}`) }
+  const tenShort = async () => { for (let k = 0; k < 10; k++) await run(`${short} ${salt++}`) }
   let bestLong = Infinity
   let bestShort = Infinity
   for (let r = 0; r < rounds; r++) {
@@ -111,8 +111,11 @@ export function watchTimers(delayMs: number): { armed: () => number; fired: () =
  * (Date, setImmediate, I/O) stay real.
  */
 export async function withTimersStopped<T>(fn: () => Promise<T>): Promise<T> {
-  const { vi } = await import('vitest')
+  const { vi, onTestFinished } = await import('vitest')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  // A step that hangs (the failure this proves) never reaches `finally`: the test's end puts the
+  // real timers back, so the tests after it in the file do not hang on a stopped clock.
+  onTestFinished(() => { vi.useRealTimers() })
   try { return await fn() } finally { vi.useRealTimers() }
 }
 
@@ -122,11 +125,12 @@ export type DaemonLogLine = Record<string, unknown> & { msg: string }
 /**
  * A session daemon's log lines (`daemon-*.log` in its dir) logged at or after `since` (its clock is
  * this machine's), parsed, in order, until the first one `until` matches; that line itself excluded.
- * Waits for it up to `timeoutMs`. The daemon writes its log in order, so once that line is there every
+ * Waits for it as long as the test runs (a line that never comes fails on the test's own timeout,
+ * not on a span of wall clock), or up to `timeoutMs` when given. Needs real timers. The daemon writes its log in order, so once that line is there every
  * line before it is too: a call that took the slow path (relayed, waited) logged it before its answer
  * (`expect(before.filter((l) => /waiting for/.test(l.msg))).toEqual([])`).
  */
-export async function daemonLogUntil(dir: string, since: number, until: (l: DaemonLogLine) => boolean, timeoutMs = 10_000): Promise<DaemonLogLine[]> {
+export async function daemonLogUntil(dir: string, since: number, until: (l: DaemonLogLine) => boolean, timeoutMs = Infinity): Promise<DaemonLogLine[]> {
   const fs = await import('node:fs')
   const path = await import('node:path')
   const read = (): DaemonLogLine[] => fs.readdirSync(dir).filter((n) => /^daemon-.*\.log$/.test(n)).sort()

@@ -29,7 +29,6 @@ import toml from 'refractor/lang/toml.js';
 import graphql from 'refractor/lang/graphql.js';
 import powershell from 'refractor/lang/powershell.js';
 import hcl from 'refractor/lang/hcl.js';
-import { TAG_SRC } from './bare-task-ids';
 
 for (const grammar of [tsx, jsx, docker, toml, graphql, powershell, hcl]) {
   if (!refractor.registered(grammar.displayName)) refractor.register(grammar);
@@ -303,7 +302,7 @@ const VOID_TAGS = /^<(?:area|base|br|col|embed|hr|img|input|link|meta|param|sour
 /** One tag, quotes respected: an older engine's serializer leaves `>` raw in
  *  an attribute value, and a tag cut there would turn the rest of the
  *  attribute into "text". A `<` that starts no whole tag is text. */
-const TAG_OR_TEXT_RE = new RegExp(`${TAG_SRC}|<|[^<]+`, 'g');
+const TAG_OR_TEXT_RE = /<(?:[^>"']|"[^"]*"|'[^']*')*>|<|[^<]+/g;
 
 /** Prism token types code-block.css gives a color (or weight). Keep in step. */
 const STYLED_TOKENS = new Set([

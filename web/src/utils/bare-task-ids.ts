@@ -71,12 +71,9 @@ export const NO_LINK_ELEMENTS = new Set([
 ]);
 
 /** A tag, quote-aware: a `>` inside an attribute value (`title="a > b"`) does
- *  not end it, or the rest of the value would be read as text and linked. A bare
- *  `<` ends the try (marked's tag grammar allows none outside quotes either): with it
- *  allowed, every `<` of prose with no `>` after it (`a<b a<b ...`) scanned to the end
- *  of the text, and a long reply cost the square of its length (2026-12-02). */
-export const TAG_SRC = String.raw`<(?:[^<>"']|"[^"]*"|'[^']*')*>`;
-const TAG_RE = new RegExp(TAG_SRC, 'g');
+ *  not end it, or the rest of the value would be read as text and linked. Sticky:
+ *  splitHtml tries it only at a `<` that has some `>` after it. */
+const TAG_RE = /<(?:[^>"']|"[^"]*"|'[^']*')*>/y;
 export const TAG_NAME_RE = /^<\/?([a-zA-Z][\w-]*)/;
 /** Open `<a …>` that is not self-closing. */
 const A_OPEN_RE = /<a(?:>|\s[^>]*[^/>]>)/gi;
@@ -86,12 +83,18 @@ export type Part = { tag: boolean; s: string; at: number };
 export function splitHtml(html: string): Part[] {
   const parts: Part[] = [];
   let last = 0;
-  TAG_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = TAG_RE.exec(html)) !== null) {
-    if (m.index > last) parts.push({ tag: false, s: html.slice(last, m.index), at: last });
-    parts.push({ tag: true, s: m[0], at: m.index });
-    last = m.index + m[0].length;
+  // The tags a global search would find, in order, without its cost: a `<` with no `>` after it
+  // can start no tag, and a search from each such `<` to the end of the text made prose full of
+  // them (`a<b a<b ...`, 2026-12-02) cost the square of its length.
+  const lastClose = html.lastIndexOf('>');
+  for (let at = html.indexOf('<'); at !== -1 && at < lastClose; at = html.indexOf('<', at + 1)) {
+    TAG_RE.lastIndex = at;
+    const m = TAG_RE.exec(html);
+    if (!m) continue;
+    if (at > last) parts.push({ tag: false, s: html.slice(last, at), at: last });
+    parts.push({ tag: true, s: m[0], at });
+    last = at + m[0].length;
+    at = last - 1;
   }
   if (last < html.length) parts.push({ tag: false, s: html.slice(last), at: last });
   return parts;
