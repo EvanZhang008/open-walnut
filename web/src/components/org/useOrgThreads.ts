@@ -80,7 +80,7 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
   // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
   if (patch.branch_of !== undefined) {
     const { branchOf: _b, ...rest } = t;
-    return patch.branch_of ? { ...rest, branchOf: { id: patch.branch_of, ...(patch.branch_name ? { name: patch.branch_name } : {}), by: 'human', at, via: 'moved' } } : rest;
+    return patch.branch_of ? { ...rest, branchOf: { id: patch.branch_of, ...(patch.branch_name ? { name: patch.branch_name } : {}), by: patch.branch_was?.by ?? 'human', at: patch.branch_was?.at ?? at, via: patch.branch_was?.via ?? 'moved' } } : rest;
   }
   if (patch.snooze !== undefined) {
     const { snoozed: _s, ...rest } = t;

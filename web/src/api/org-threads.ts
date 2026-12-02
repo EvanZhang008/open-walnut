@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost } from './client';
 import type { ImageRef } from './image-upload';
-import type { AckPlaced, AckWaits, LayerParent, ThreadBranchOf } from '@open-walnut/thread-groups';
+import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf } from '@open-walnut/thread-groups';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -149,6 +149,8 @@ export interface OrgThreadPatch {
   branch_of?: string;
   /** With branch_of a named parent no thread carries any more: its name (an Undo). */
   branch_name?: string;
+  /** With branch_of, an Undo: who hung it there and how, kept as it was. */
+  branch_was?: { by: string; at: string; via?: BranchVia };
 }
 
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<OrgThread> {
