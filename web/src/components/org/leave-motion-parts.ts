@@ -60,6 +60,17 @@ export function watchInput(): void {
   document.addEventListener('pointermove', onPointer, { capture: true, passive: true });
   document.addEventListener('pointerover', onPointer, { capture: true, passive: true });
   document.documentElement.addEventListener('pointerleave', () => { pointer = null; }, { passive: true });
+  document.addEventListener('visibilitychange', () => { for (const fn of [...onVisibility]) fn(); });
+}
+
+/**
+ * Each run's end of what it plays, at a change of the page's visibility: a hidden page draws no frame,
+ * so a close it was playing would stall as a grey shell until he comes back.
+ */
+const onVisibility = new Set<() => void>();
+export function whenVisibilityChanges(fn: () => void): () => void {
+  onVisibility.add(fn);
+  return () => { onVisibility.delete(fn); };
 }
 
 let pointer: { x: number; y: number } | null = null;

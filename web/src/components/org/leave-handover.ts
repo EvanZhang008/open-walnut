@@ -65,7 +65,8 @@ export function handOver(motion: LeaveMotion, was?: Link | null): void {
 function settle(): void {
   const batch = handed;
   handed = [];
-  const view = performance.now() - viewChangedAt() < VIEW_CHANGE_MS;
+  // His own change of the view, or a hidden page (no frame would play it): no close.
+  const view = document.hidden || performance.now() - viewChangedAt() < VIEW_CHANGE_MS;
   const closes = new Map<HTMLElement, { link: Link; h: Handoff }>();
   for (const h of batch) {
     if (view || h.root.isConnected) continue;

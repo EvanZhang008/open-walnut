@@ -161,3 +161,32 @@ describe('a close in a list of 200 cards', () => {
     run.stop()
   })
 })
+
+describe('a hidden page', () => {
+  it('lets a card leave at once while hidden', async () => {
+    const ul = list(5)
+    const run = motion.attachLeaveMotion(ul)
+    hidden = true
+    ul.firstElementChild!.remove()
+    await flush()
+    expect(ul.querySelector('[data-leaving]')).toBeNull()
+    expect(played).toEqual([])
+    run.stop()
+  })
+
+  it('finishes a close still running once the page is hidden or shown again', async () => {
+    const ul = list(5)
+    const run = motion.attachLeaveMotion(ul)
+    ul.firstElementChild!.remove()
+    await flush()
+    expect(ul.querySelector('[data-leaving]')).not.toBeNull()
+    hidden = true
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    hidden = false
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    await flush()
+    expect(ul.querySelector('[data-leaving]')).toBeNull()
+    expect(ul.children.length).toBe(4)
+    run.stop()
+  })
+})

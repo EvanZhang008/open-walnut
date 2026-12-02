@@ -39,7 +39,7 @@ import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, dropParent, focusKeeper, focusNearest, gapOf, hideAround,
-  leftByHimAt, markLeaving, pointerNow, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
+  leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -186,7 +186,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     }
     // A card drawn again (a write that failed brings it back) takes its copy away at once.
     if (arrivals.size) for (const g of ghosts) if (g.state !== 'hold' && drawnAgain(g.ids)) cancel(g);
-    if (!removed.length || motionMode() === 'off') { holdBeside(others); return; }
+    // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off.
+    if (!removed.length || motionMode() === 'off' || document.hidden) { holdBeside(others); return; }
     for (const r of removed) {
       if (r.node.isConnected) continue;
       const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
@@ -327,6 +328,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   }
   const listen = !surface;
   const keeper = focusKeeper(root, listen);
+  // Hidden, or shown again: what it still plays ends at once (its copies go, the rows are in place).
+  const unwatchVisibility = whenVisibilityChanges(() => { for (const g of [...ghosts]) cancel(g); });
   const mo = new MutationObserver((records) => process(records, true));
   // A surface's box: its own children only (the chat's body holds the whole timeline).
   mo.observe(root, { childList: true, subtree: !surface });
@@ -336,6 +339,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (stopped) return;
     stopped = true;
     mo.disconnect();
+    unwatchVisibility();
     if (leaveWatched) root.removeEventListener('pointerleave', onLeave);
     keeper.stop();
     box?.removeEventListener('scroll', onScroll);
