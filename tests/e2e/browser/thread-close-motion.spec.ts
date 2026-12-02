@@ -25,7 +25,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { serveProductionBundle } from './production-bundle'
-import { OUT, STAMP, call, denseSample, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -124,6 +124,14 @@ test('his Acknowledge: a grey box by 80 ms that fades out, then the cards below 
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-ack.json`, JSON.stringify(r))
   await video.hold(800)
+  await video.stop('close-motion-ack')
+  // At the end, judged everywhere: it took the place of the card that left; the card above and the scroll never moved.
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+  expect(Math.abs(r.frames.at(-1)!.cards[below]! - from.y)).toBeLessThanOrEqual(1.5)
+  expect(maxMove(r, above)).toBeLessThanOrEqual(1)
+  expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
   // A clearly grey box by 80 ms, its words at a third under the grey.
   // Read as the box stands at 80 ms (a frame a busy page drew late is never read at its later opacity).
   const read = greyAt80(r)
@@ -142,16 +150,10 @@ test('his Acknowledge: a grey box by 80 ms that fades out, then the cards below 
   for (const f of early) expect(Math.abs((f.cards[below] ?? start) - start), `the card below at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
   const step = peakStep(r, below)
   expect(step).toBeLessThanOrEqual(21)
-  // It took the place of the card that left; the card above and the scroll never moved.
-  expect(Math.abs(r.frames.at(-1)!.cards[below]! - from.y)).toBeLessThanOrEqual(1.5)
-  expect(maxMove(r, above)).toBeLessThanOrEqual(1)
-  expect(scrollJump(r)).toBeLessThanOrEqual(1)
   const gone = goneAt(r, below)
   expect(gone, 'gone and at rest by about 0.6 s').toBeLessThan(700)
   measured.ack = { longestFrameMs: Math.round(longestFrame(r)), greyAtMs: Math.round(since(r, grey)), greyFill: g.fill, painted: painted.map(Math.round), peakStepPx: +step.toFixed(1), goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
   console.log('close motion, his Acknowledge', JSON.stringify(measured.ack))
-  await video.stop('close-motion-ack')
-  expect(errors).toEqual([])
 })
 
 test('a close from the server above the card under his pointer keeps that card still until he leaves', async ({ page, request }) => {
@@ -181,6 +183,7 @@ test('a close from the server above the card under his pointer keeps that card s
     return { held, after: await stopFrames(page), above: above!, reading: reading!, was }
   }, (x) => [[x.held, 900], [x.after, 700]])
   await video.hold(800)
+  await video.stop('close-motion-background')
   expect(maxMove(held, reading), 'the card under the pointer').toBeLessThanOrEqual(1)
   expect(maxMove(held, above)).toBeLessThanOrEqual(1)
   expect(scrollJump(held)).toBeLessThanOrEqual(1)
@@ -189,11 +192,11 @@ test('a close from the server above the card under his pointer keeps that card s
   expect(after.frames.at(-1)!.ghosts.length).toBe(0)
   expect(after.frames.at(-1)!.cards[reading]!).toBeLessThan(was.y - 50)
   expect(maxMove(after, above)).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
   expect(peakStep(after, reading)).toBeLessThanOrEqual(21)
   measured.background = { readingMovedPx: maxMove(held, reading), aboveMovedPx: maxMove(held, above), keptRoom: true, closedUpMs: Math.round(goneAt(after, reading)), peakStepPx: +peakStep(after, reading).toFixed(1) }
   console.log('close motion, a close from the server', JSON.stringify(measured.background))
-  await video.stop('close-motion-background')
-  expect(errors).toEqual([])
 })
 
 test('two closes in a row both play, the second pressed on its moving button', async ({ page, request }) => {
@@ -221,17 +224,18 @@ test('two closes in a row both play, the second pressed on its moving button', a
     return { r: await stopFrames(page), first: first!, second: second!, third: third! }
   }, (x) => [[x.r, 1_100]])
   await video.hold(800)
-  expect(r.frames.some((f) => f.ghosts.length === 2), 'both on their way out at once').toBe(true)
+  await video.stop('close-motion-two')
   const end = r.frames.at(-1)!
   expect(end.cards[first]).toBeNull()
   expect(end.cards[second]).toBeNull()
   expect(end.ghosts.length).toBe(0)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
+  expect(r.frames.some((f) => f.ghosts.length === 2), 'both on their way out at once').toBe(true)
   expect(peakStep(r, third)).toBeLessThanOrEqual(21)
   measured.twoInARow = { bothAtOnce: true, peakStepPx: +peakStep(r, third).toFixed(1), scrollJumpPx: scrollJump(r) }
   console.log('close motion, two in a row', JSON.stringify(measured.twoInARow))
-  await video.stop('close-motion-two')
-  expect(errors).toEqual([])
 })
 
 test('a close by keyboard leaves the focus on a control in view, at every frame', async ({ page, request }) => {
@@ -256,18 +260,20 @@ test('a close by keyboard leaves the focus on a control in view, at every frame'
     return { r: await stopFrames(page), above: above! }
   }, (x) => [[x.r, 900]])
   await video.hold(800)
+  await video.stop('close-motion-keyboard')
   const after = r.frames.filter((f) => since(r, f) > 20)
+  expect(maxMove(r, above)).toBeLessThanOrEqual(1)
+  expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  expect(after.at(-1)!.active, 'in the list and in view at the end').toMatchObject({ inPane: true, visible: true })
+  expect(after.at(-1)!.active!.testid, 'on the head of the card that took its place').toBe('org-thread-head')
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
   for (const f of after) {
     expect(f.active, `focus at ${Math.round(since(r, f))} ms`).not.toBeNull()
     expect(f.active!.inPane && f.active!.visible, `focus on ${f.active!.tag} ${f.active!.testid} at ${Math.round(since(r, f))} ms: in the list and in view`).toBe(true)
   }
-  expect(maxMove(r, above)).toBeLessThanOrEqual(1)
-  expect(scrollJump(r)).toBeLessThanOrEqual(1)
-  expect(after.at(-1)!.active!.testid, 'on the head of the card that took its place').toBe('org-thread-head')
   measured.keyboard = { focusOn: after.at(-1)!.active, frames: after.length }
   console.log('close motion, by keyboard', JSON.stringify(measured.keyboard))
-  await video.stop('close-motion-keyboard')
-  expect(errors).toEqual([])
 })
 
 test('the last card at the end of a scrolled list: the scroll and the cards above stay', async ({ page, request }) => {
@@ -332,18 +338,20 @@ test('Reduce Motion: the card only fades where it is and nothing slides', async 
   await video.caption('Reduce Motion: the card fades in place, then the list is set at once')
   const { r, above, below } = await denseSample('Reduce Motion', (n) => ackSecond(page, request, 'Six', n, 700), (x) => [[x.r, 300]])
   await video.hold(800)
-  expect(r.frames.some((f) => f.ghosts.length), 'it fades where it is').toBe(true)
+  await video.stop('close-motion-reduced')
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
   expect(r.frames.every((f) => f.ghosts.every((g) => g.fill === null)), 'no grey box').toBe(true)
-  const tops = new Set(r.frames.map((f) => f.cards[below]).filter((x): x is number => typeof x === 'number').map((x) => Math.round(x)))
-  expect(tops.size, 'the card below is where it was, then where it goes: never in between').toBeLessThanOrEqual(2)
   expect(maxMove(r, above)).toBeLessThanOrEqual(1)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
+  expect(r.frames.some((f) => f.ghosts.length), 'it fades where it is').toBe(true)
+  const tops = new Set(r.frames.map((f) => f.cards[below]).filter((x): x is number => typeof x === 'number').map((x) => Math.round(x)))
+  expect(tops.size, 'the card below is where it was, then where it goes: never in between').toBeLessThanOrEqual(2)
   const gone = goneAt(r, below)
   expect(gone).toBeLessThan(250)
   measured.reduced = { belowPlaces: tops.size, goneMs: Math.round(gone) }
   console.log('close motion, Reduce Motion', JSON.stringify(measured.reduced))
-  await video.stop('close-motion-reduced')
-  expect(errors).toEqual([])
 })
 
 test('the switch off: the card is gone in the frame of his action, as before', async ({ page, request }) => {
@@ -356,13 +364,16 @@ test('the switch off: the card is gone in the frame of his action, as before', a
   // Dense until the motion would have ended its fade: a copy, had there been one, is seen.
   const { r, target } = await denseSample('the switch off', (n) => ackSecond(page, request, 'Seven', n, 600), (x) => [[x.r, 400]])
   await video.hold(800)
+  await video.stop('close-motion-off')
+  expect(r.frames.at(-1)!.cards[target], 'gone').toBeNull()
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
   expect(r.frames.every((f) => f.ghosts.length === 0), 'no card on its way out').toBe(true)
   const firstAfter = r.frames.find((f) => since(r, f) > 0)!
   expect(firstAfter.cards[target], 'gone in the first frame after the press').toBeNull()
   measured.off = { ghosts: 0, goneInFirstFrame: true, longestFrameMs: Math.round(longestFrame(r)) }
   console.log('close motion, switch off', JSON.stringify(measured.off))
-  await video.stop('close-motion-off')
-  expect(errors).toEqual([])
 })
 
 interface TopFrame { at: number; ghost: { opacity: number; fill: number | null } | null; card: string | null }
@@ -407,18 +418,19 @@ test('the card above the chat fades as a grey box too, over the next thread', as
     return { r, first }
   }, (x) => [[x.r, 600]])
   await video.hold(800)
-  const grey = r.frames.find((f) => f.at - r.t0 >= 80 && f.ghost)
-  expect(grey, 'its card on its way out by 80 ms').toBeTruthy()
-  expect(grey!.ghost!.fill).toBeGreaterThanOrEqual(0.95)
+  await video.stop('close-motion-top')
   const end = r.frames.at(-1)!
   expect(end.ghost).toBeNull()
   expect(end.card, 'the next thread in its place').not.toBe(first)
   expect(end.card).not.toBeNull()
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
+  const grey = r.frames.find((f) => f.at - r.t0 >= 80 && f.ghost)
+  expect(grey, 'its card on its way out by 80 ms').toBeTruthy()
+  expect(grey!.ghost!.fill).toBeGreaterThanOrEqual(0.95)
   const gone = r.frames.find((f, i) => f.at > r.t0 && !f.ghost && r.frames.slice(i).every((x) => !x.ghost))!
   measured.top = { greyAtMs: Math.round(grey!.at - r.t0), goneMs: Math.round(gone.at - r.t0) }
   console.log('close motion, above the chat', JSON.stringify(measured.top))
-  await video.stop('close-motion-top')
-  expect(errors).toEqual([])
 })
 
 test('the only card left: its list goes with it, and the card still fades whole', async ({ page, request }) => {
@@ -439,16 +451,17 @@ test('the only card left: its list goes with it, and the card still fades whole'
     return { r: await stopFrames(page) }
   }, (x) => [[x.r, 600]])
   await video.hold(800)
+  await video.stop('close-motion-only')
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+  expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  await expect(page.locator(PANE).getByTestId('org-threads-empty')).toBeVisible()
+  expect(errors).toEqual([])
+  if (!framesJudged()) return
   // Still there, a grey box, after the commit that took its list away (the lists follow a frame later).
   const late = r.frames.filter((f) => since(r, f) > 120 && since(r, f) < 250)
   expect(late.length).toBeGreaterThan(0)
   for (const f of late) expect(f.ghosts.length, `at ${Math.round(since(r, f))} ms`).toBe(1)
   expect(Math.max(...late.map((f) => f.ghosts[0]!.fill ?? 0))).toBeGreaterThanOrEqual(0.95)
-  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
-  expect(scrollJump(r)).toBeLessThanOrEqual(1)
-  await expect(page.locator(PANE).getByTestId('org-threads-empty')).toBeVisible()
   measured.onlyCard = { goneMs: Math.round(goneAt(r)) }
   console.log('close motion, the only card', JSON.stringify(measured.onlyCard))
-  await video.stop('close-motion-only')
-  expect(errors).toEqual([])
 })

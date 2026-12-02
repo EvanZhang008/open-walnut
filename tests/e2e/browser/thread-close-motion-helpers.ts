@@ -4,7 +4,7 @@
  * the numbers read from it.
  */
 import os from 'node:os'
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -196,6 +196,22 @@ export const DENSE_FRAME_MS = 100
 /** How many times a sample too sparse to judge is taken again (the action on a fresh card). */
 export const MEASURE_TRIES = 3
 
+/**
+ * Where frames are judged. Linux WebKit (Playwright's headless build on a Linux host) composites in
+ * software. Measured 2026-12-02 on a 48-core dev host at load 14 to 35: at rest it draws 60 frames a
+ * second (45 in 700 ms, worst gap 17 ms), but after a click each frame that repaints takes about 200 ms
+ * (177 to 254 ms with the motion off, 261 to 916 ms with it on), while the main thread stays idle (a
+ * 4 ms heartbeat kept beating through those gaps; the motion's own steps take 9 to 49 ms). No close
+ * there is ever dense enough to judge. macOS WebKit composites on the GPU and judges them, as
+ * Chromium does; on Linux WebKit a test still checks what does not depend on frames (the card gone at
+ * the end, the cards below at rest where they belong, nothing above moved, where the focus went, no
+ * page error), and says that its frames were not judged.
+ */
+export const FRAMES_NOT_JUDGED = 'frames not judged on Linux WebKit: it composites in software, about 200 ms a repaint after a click with the main thread idle (motion off too, 60 fps at rest); macOS WebKit and Chromium judge them'
+export function framesJudged(): boolean {
+  return !(test.info().project.use.browserName === 'webkit' && process.platform === 'linux')
+}
+
 interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
 /** The longest the page went without a frame from the press (`t0`) until `until` ms after it, the press itself counting as the start. */
 export function frameGap(r: Timed, until: number): number {
@@ -216,8 +232,15 @@ export function frameGap(r: Timed, until: number): number {
  * fresh card each time); `windows` names each record and how long after its press its frames must be
  * dense (DENSE_FRAME_MS). A sample too sparse is taken again, up to MEASURE_TRIES; when none is dense
  * the test fails with what it saw, never passing blind. The sample returned is then judged as before.
+ * Where frames are not judged (framesJudged), one sample is taken and the test says so.
  */
 export async function denseSample<S>(what: string, take: (n: number) => Promise<S>, windows: (s: S) => Array<[Timed, number]>): Promise<S> {
+  if (!framesJudged()) {
+    const info = test.info()
+    if (!info.annotations.some((a) => a.type === 'frames not judged')) info.annotations.push({ type: 'frames not judged', description: FRAMES_NOT_JUDGED })
+    console.log(`${what}: ${FRAMES_NOT_JUDGED}`)
+    return take(0)
+  }
   const tries: string[] = []
   for (let n = 0; n < MEASURE_TRIES; n++) {
     const s = await take(n)

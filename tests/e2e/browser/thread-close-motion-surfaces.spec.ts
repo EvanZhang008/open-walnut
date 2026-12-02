@@ -25,7 +25,7 @@ import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { serveProductionBundle } from './production-bundle'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, call, closeEnd, denseSample, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -87,10 +87,17 @@ async function markChat(panel: Locator): Promise<void> {
 }
 const chat = () => ({ chip: '[data-cm="chip"]', first: '[data-cm="first"]', last: '[data-cm="last"]', composer: `.main-page-session-column .session-panel[data-session-id="${ids.sid}"] .session-panel-input .chat-input-box` })
 
-/** The common bar every surface meets: grey by 80 ms, gone by about 0.6 s, `below` still until the box is faint and never over about 20 px a frame. */
+/**
+ * The common bar every surface meets: no copy left at the end and `still` never moved, and where
+ * frames are judged (framesJudged) a grey box by 80 ms, gone by about 0.6 s, `below` still until the
+ * box is faint and never over about 20 px a frame.
+ */
 function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string): Record<string, unknown> {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/frames-${name}.json`, JSON.stringify(r))
+  expect(r.frames.at(-1)!.ghosts.length, 'no copy left at the end').toBe(0)
+  for (const id of still) expect(maxMove(r, id), `${id} never moves`).toBeLessThanOrEqual(1)
+  if (!framesJudged()) return { framesJudged: false, movedPx: Object.fromEntries(still.map((id) => [id, +maxMove(r, id).toFixed(1)])) }
   const grey = greyAt80(r)
   expect(grey, 'a copy with its grey layer by 80 ms').toBeTruthy()
   expect(grey!.ghost.fill, 'the grey layer at full by 80 ms').toBeGreaterThanOrEqual(0.95)
@@ -102,7 +109,6 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
     for (const f of early) expect(Math.abs((f.cards[id] ?? start) - start), `${id} at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
     expect(peakStep(r, id), `${id}: px a frame`).toBeLessThanOrEqual(21)
   }
-  for (const id of still) expect(maxMove(r, id), `${id} never moves`).toBeLessThanOrEqual(1)
   const gone = goneAt(r)
   // About 0.6 s for a card of the usual height, later for a taller glide (closeEnd). A frame the page
   // itself held back (its own render work, as long with the motion off) shows the end only when it is
@@ -313,14 +319,16 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
   await expect(view.locator(GROUP('needs'))).toHaveCount(0)
   measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last')
   // The head: where it stood until it was faint, and fading on the box's own curve, never alone.
-  const head = rb.frames.filter((f) => typeof f.cards['~needsHead'] === 'number' && f.ghosts.length)
-  expect(head.length, 'the head drawn while its card fades').toBeGreaterThan(1)
-  const top0 = head[0]!.cards['~needsHead']!
-  for (const f of head.filter((x) => x.ghosts[0]!.opacity > 0.15)) {
-    expect(Math.abs(f.cards['~needsHead']! - top0), `the head at ${Math.round(since(rb, f))} ms`).toBeLessThanOrEqual(1)
-    expect(Math.abs((f.opacity?.['~needsHead'] ?? 1) - f.ghosts[0]!.opacity), 'the head fades with its card').toBeLessThanOrEqual(0.12)
+  if (framesJudged()) {
+    const head = rb.frames.filter((f) => typeof f.cards['~needsHead'] === 'number' && f.ghosts.length)
+    expect(head.length, 'the head drawn while its card fades').toBeGreaterThan(1)
+    const top0 = head[0]!.cards['~needsHead']!
+    for (const f of head.filter((x) => x.ghosts[0]!.opacity > 0.15)) {
+      expect(Math.abs(f.cards['~needsHead']! - top0), `the head at ${Math.round(since(rb, f))} ms`).toBeLessThanOrEqual(1)
+      expect(Math.abs((f.opacity?.['~needsHead'] ?? 1) - f.ghosts[0]!.opacity), 'the head fades with its card').toBeLessThanOrEqual(0.12)
+    }
+    ;(measured.groupedLast as Record<string, unknown>).head = { framesDrawn: head.length, movedBeforeFaintPx: 0, fadesWithCard: true }
   }
-  ;(measured.groupedLast as Record<string, unknown>).head = { framesDrawn: head.length, movedBeforeFaintPx: 0, fadesWithCard: true }
   console.log('close motion, Threads only, the last card of a group', JSON.stringify(measured.groupedLast))
   await video.stop('close-motion-grouped')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
@@ -363,7 +371,7 @@ test('Threads only under the see-through header: the card nearest the top leaves
   await video.hold(800)
   const m = expectClose(r, ['second'], ['header'], 'under-glass')
   const checked = r.frames.flatMap((f) => f.ghosts).filter((g) => g.under !== null && g.under !== undefined)
-  expect(checked.length, 'frames with the copy under the header').toBeGreaterThan(3)
+  if (framesJudged()) expect(checked.length, 'frames with the copy under the header').toBeGreaterThan(3)
   expect(checked.every((g) => g.under), 'the copy is drawn under the glass at every frame').toBe(true)
   expect(Math.max(...r.frames.map((f) => Math.abs(f.scrollTop - r.frames[0]!.scrollTop))), 'the scroll').toBeLessThanOrEqual(1)
   measured.underGlass = { ...m, framesUnderGlass: checked.length, overGlass: 0 }
