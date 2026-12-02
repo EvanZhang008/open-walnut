@@ -34,6 +34,7 @@ import { toDisplayedUserText } from '../sessions/reference-cards.js';
 import { isAwaitingTurnEnd } from '../sessions/self-complete-stop.js';
 import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentMemoryField, splitAgentMemory } from '../sessions/agent-memory.js';
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
+import { lastTurnEnd, noteTurnEnd, resetTurnEnds } from '../sessions/turn-ends.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
 
 /** The summary's own hold on the report: a session whose status the turn-end side question asks
@@ -59,9 +60,6 @@ const TRIAGE_COOLDOWN_MS = 5_000; // 5 seconds — normal triage cycle takes 10-
 // reap). Key: sessionId, Value: pending timer. The map self-bounds: every armed
 // timer either fires (and self-deletes) or is cancelled (and deletes).
 const triageDebounceTimers = new Map<string, NodeJS.Timeout>();
-/** When each session's latest turn ended (its last onTurnComplete): the report's phase write
- *  (sessions/report-phase.ts) never goes over a move made after it. Bounded like the timers. */
-const turnEndedAt = new Map<string, number>();
 const DEFAULT_TRIAGE_DEBOUNCE_MS = 4 * 60_000; // 4 minutes
 // (2026-07-25) A first-note fast path (empty note → 20s window) shipped briefly
 // and was reverted the same day on user direction: the first note should wait
@@ -81,7 +79,7 @@ export function __resetTriageRateLimiter(): void {
   lastNotifiedSignal.clear();
   selfReportInFlight.clear();
   triageRuns.clear();
-  turnEndedAt.clear();
+  resetTurnEnds();
   finalSummaries.clear();
   finalSummaryWaiters.clear();
   __resetReportPending();
@@ -1190,7 +1188,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     if (statusReport) {
       try {
         // When the turn it reports on ended: the report itself may be read minutes later.
-        await applyStatusAnswer(taskId, p.sessionId, statusReport, turnEndedAt.get(p.sessionId) ?? askedAt);
+        await applyStatusAnswer(taskId, p.sessionId, statusReport, lastTurnEnd(p.sessionId) ?? askedAt);
       } catch (err) {
         log.session.debug('turn-complete-summary: status report persist skipped', {
           sessionId: p.sessionId, taskId, error: err instanceof Error ? err.message : String(err),
@@ -1321,10 +1319,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
 
     // Skip triage for embedded subagent sessions (provider='embedded').
     if (p.session?.provider === 'embedded') return;
-    if (turnEndedAt.size > 500) turnEndedAt.clear();
-    // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card.ts cardLines).
-    const prevEnded = turnEndedAt.get(p.sessionId);
-    turnEndedAt.set(p.sessionId, Date.now());
+    // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card-op.ts).
+    const prevEnded = noteTurnEnd(p.sessionId, Date.now());
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
