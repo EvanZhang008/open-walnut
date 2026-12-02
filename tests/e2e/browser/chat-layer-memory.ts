@@ -385,5 +385,45 @@ export function chatLayerMemoryReport(): void {
       }
       expect(Object.keys(out).length).toBe(variants.length * 2);
     });
+
+    // Evan's Home has three session columns of about 840 px at 2560x1378, where agents' code lines
+    // and tables overflow and each overflowing block is a scroller WebKit composites on its own
+    // (overflowScrollingTouch, 21 MB for one block at 2x in an earlier run). One such column, read
+    // with the wheel, per rule: the layers it keeps and what reading makes and drops.
+    test('one of his Home columns: what code and table scrollers keep and drop', async ({ page, browserName }) => {
+      test.setTimeout(900_000);
+      expect(browserName).toBe('webkit');
+      const msgs: unknown[] = [];
+      for (let i = 0; i < TURNS; i++) {
+        msgs.push({ role: 'user', text: `Question ${i}: look at part ${i}.`, msgId: `u-${i}`, timestamp: at(i * 2) });
+        msgs.push({ role: 'assistant', text: longReply(i), msgId: `a-${i}`, timestamp: at(i * 2 + 1) });
+      }
+      await mockSession(page, msgs, 'idle');
+      await page.setViewportSize({ width: 900, height: 1378 });
+      await page.goto(`/sessions?id=${MOCK_SESSION_ID}`);
+      const hist = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"] .session-history`);
+      await page.getByText(`End ${TURNS - 1}.`).waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(2500);
+      const out: Record<string, unknown> = {};
+      const variants: [string, string][] = [
+        ['as shipped', ''],
+        ['code and tables do not scroll', '.session-msg pre, .session-msg .md-code, .session-msg table, .session-msg .table-wrap { overflow: visible !important; }'],
+        ['code wraps', '.session-msg pre, .session-msg pre code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }'],
+      ];
+      for (const [name, css] of variants) {
+        await page.evaluate(({ css }) => {
+          document.getElementById('column-variant')?.remove();
+          const st = document.createElement('style'); st.id = 'column-variant'; st.textContent = css; document.head.appendChild(st);
+        }, { css });
+        await page.waitForTimeout(1500);
+        await report(page, `column kept, ${name}`, out, 8);
+        await layerChurn(page, `column read with the wheel, ${name}`, async () => {
+          await hist.hover();
+          for (let k = 0; k < 40; k++) { await page.mouse.wheel(0, -1200); await page.waitForTimeout(80); }
+          for (let k = 0; k < 50; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(80); }
+        }, out);
+      }
+      expect(Object.keys(out).length).toBe(variants.length * 2);
+    });
   });
 }
