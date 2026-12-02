@@ -369,8 +369,8 @@ function manyFile(lead: string) {
   })) }
 }
 
-const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}`, motion: `Catalogue motion ${STAMP}` }
-const leads = { wide: '', narrow: '', flat: '', many: '', moves: '', motion: '' }
+const PROJECTS = { wide: `Catalogue wide ${STAMP}`, narrow: `Catalogue narrow ${STAMP}`, flat: `Catalogue flat ${STAMP}`, many: `Catalogue many ${STAMP}`, moves: `Catalogue moves ${STAMP}` }
+const leads = { wide: '', narrow: '', flat: '', many: '', moves: '' }
 /** What these pages draw by: his switches and grouped Threads (the Brief off), pinned on each page (page-flags.ts). */
 const VIEW = { ...HIS, brief_off: true }
 let release: RestoreServerFlags | undefined
@@ -381,7 +381,6 @@ test.beforeAll(async ({ request }) => {
   leads.flat = await seedLead(request, PROJECTS.flat, flatFile)
   leads.many = await seedLead(request, PROJECTS.many, manyFile)
   leads.moves = await seedLead(request, PROJECTS.moves, manyFile)
-  leads.motion = await seedLead(request, PROJECTS.motion)
   // The one switch the server acts on here (its move route's gate), held with every spec that needs it (server-flags.ts).
   release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
 })
@@ -446,7 +445,10 @@ async function watchLeaving(page: Page): Promise<() => Promise<string[]>> {
 // With the close motion on too: a thread still drawn after a layer change (a card that became a
 // row, a row that became a card, a card dropped under a parent) never leaves, so no grey copy plays
 // and nothing keeps its room.
-test('with the close motion on, Move under, Take out and a drop play no leave', async ({ page, request }) => {
+test('with the close motion on, Move under, Take out and a drop play no leave', async ({ page, request }, info) => {
+  // A node of its own each run (a repeat starts from the threads as seeded).
+  const project = `Catalogue motion ${STAMP} ${info.repeatEachIndex}`
+  const lead = await seedLead(request, project)
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, ['threads_close_motion'])
@@ -456,8 +458,7 @@ test('with the close motion on, Move under, Take out and a drop play no leave', 
     await route.continue()
   })
   await loadHome(page)
-  await openLead(page, PROJECTS.motion)
-  const lead = leads.motion
+  await openLead(page, project)
   const leaving = await watchLeaving(page)
   const rested = async () => {
     await expect(page.locator('[data-leaving]')).toHaveCount(0)
