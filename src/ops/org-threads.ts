@@ -2,7 +2,7 @@
  * Ops for an Org node's Threads (src/core/org/threads-model.ts, routes src/web/routes/org-threads-v1.ts):
  * the user's own requests to Main, a VP or a lead, one thread per subject.
  */
-import { longTextHint } from '../core/org/ask-clarity.js'
+import { summaryLengthHint } from '../core/org/card-full.js'
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
@@ -384,7 +384,7 @@ defineOp({
     try {
       body = await patchThreadCall(call, id, String(threadId), patch)
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
-    const long = cardNext(body, longTextHint(typeof patch.reply === 'string' ? patch.reply : undefined))
+    const long = cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -436,7 +436,7 @@ defineOp({
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
-    const long = cardNext(body, longTextHint(typeof open.reply === 'string' ? open.reply : undefined))
+    const long = cardNext(body, await summaryLengthHint(typeof open.reply === 'string' ? open.reply : undefined))
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
     const { same_matter: sameMatter, card_note: _note, card_whole: _whole, ...opened } = body
     const others = opened.open_threads?.length ? ` Your other open threads are listed in open_threads. ${sameMatter ?? ''}` : ''

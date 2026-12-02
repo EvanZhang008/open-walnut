@@ -21,6 +21,7 @@
  * Doors: tests/core/org/card-full-doors.test.ts.
  */
 import { log } from '../../logging/index.js';
+import { longTextHint } from './ask-clarity.js';
 import { experimentCache } from '../experimental-cache.js';
 import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, type CardFace, type WholeJudgement } from './card-whole.js';
 import { cardView } from './thread-view.js';
@@ -123,6 +124,16 @@ export async function askReadNow(): Promise<{ rules: string; maxTokens: number }
  */
 export async function lineSummaryMax(): Promise<number | undefined> {
   return (await cardFullOn()) ? THREAD_REPLY_MAX : undefined;
+}
+
+/**
+ * The op's "long, cut it" hint on a card's summary (ask-clarity.ts longTextHint): none while the switch
+ * is on. The telling asks for the whole picture up to the store's cap (fullNote), and the op's input
+ * takes no summary past that cap, so the hint only contradicted it (2026-12-02: a card rewritten as told,
+ * 805 characters, was then told to cut it). Off: today's hint.
+ */
+export async function summaryLengthHint(text: string | undefined): Promise<string | null> {
+  return (await cardFullOn()) ? null : longTextHint(text);
 }
 
 /** What status lines lost to that cap, told to the session that wrote them (its next message, its next question's row). */
