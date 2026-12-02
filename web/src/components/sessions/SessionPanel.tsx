@@ -92,6 +92,8 @@ import { UserMessagesSummary } from './UserMessagesSummary';
 import { typedUserText } from '@open-walnut/history-injected-banner';
 // PlanPreviewSection replaced by inline plan popover in meta bar
 import { ChatInput } from '@/components/chat/ChatInput';
+import { SavedStrip } from '@/components/chat/SavedStrip';
+import { useSavedMessages } from '@/hooks/useSavedMessages';
 import { keepCommandFirst } from '@/components/chat/leading-command';
 import type { PrefillMode } from '@/components/chat/prefill-place';
 import { SideQuestionDrawer } from '@/components/sessions/SideQuestionDrawer';
@@ -2627,6 +2629,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   const voiceOn = useExperimental('voice_conversation');
   const sendVoice = useLeanCallback((text: string) => send(sessionId, text, undefined, { hints: { 'voice-reply': {} } }), [send, sessionId]);
   const voice = useVoiceConversation(sessionId, sendVoice);
+  // Save for later (experimental): words put aside above the composer, sent only when the person
+  // sends them, each exactly as a typed send (useSavedMessages, SavedStrip).
+  const saveForLaterOn = useExperimental('chat_save_for_later');
+  const savedSendRef = useRef<(text: string, images: ImageAttachment[] | undefined, origin: DraftOrigin) => void | Promise<boolean>>(() => Promise.resolve(false));
+  const saved = useSavedMessages(sessionId, saveForLaterOn, (text, images, origin) => savedSendRef.current(text, images, origin));
 
   const mainQuickActions = useMainQuickPlusActions(
     onQuestionPage ? null : sessionTask,
@@ -2733,6 +2740,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     noteOnly(message);
     return handleComposerSend(message, images, origin);
   }, [noteOnly, handleComposerSend]);
+  // A saved message goes as a plain send: never with the page's pending quotes (withComments).
+  savedSendRef.current = (message: string, images: ImageAttachment[] | undefined, origin: DraftOrigin) => {
+    if (threadsOnly) noteOnly(message);
+    return handleSend(message, images, origin);
+  };
   const interruptFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
     noteOnly(message);
     return handleInterruptSend(message, images, origin);
@@ -4542,6 +4554,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             onSend={threadsOnly ? sendFromOnly : handleComposerSend}
             onInterruptSend={threadsOnly ? interruptFromOnly : handleInterruptSend}
             {...(reader.api && !reader.shown ? { onSendInSplit: sendInSplit } : {})}
+            {...(saveForLaterOn && session && !plainChat ? {
+              onSaveForLater: saved.save,
+              savedSlot: <SavedStrip sessionId={sessionId} saved={saved} />,
+            } : {})}
             // Pending quotes and comments are a message by themselves.
             allowEmptySend={ownPendingComments.length > 0}
             onStop={stopVoiceAware}

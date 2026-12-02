@@ -1575,6 +1575,7 @@ export interface EventPayloadMap {
   'session:batch-failed': SessionBatchFailedEvent;
   'session:delivery-held': SessionDeliveryHeldEvent;
   'session:message-queued': SessionMessageQueuedEvent;
+  'saved-messages:changed': { sessionId: string };
   'session:system-event': SessionSystemEventPayload;
   'session:user-line': SessionUserLinePayload;
   'session:background-tasks': SessionBackgroundTasksPayload;

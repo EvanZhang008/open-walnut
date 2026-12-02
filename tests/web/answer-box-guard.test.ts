@@ -48,6 +48,7 @@ const BOXES: Record<string, Kind> = {
   // Forms and editors: settings, code, instructions, never an answer to an ask.
   'components/common/AnswerBox.tsx': form('the shared box itself'),
   'components/drawing/DrawingWorkspace.tsx': form('the Text to diagram description, turned into shapes in the drawing; never an answer to an ask'),
+  'components/chat/SavedStrip.tsx': form('a saved message edited in place; it is sent later as a message through the composer, mic included'),
   'components/chat/ClassicDrawingPad.tsx': form('a canvas label editor, committed into the drawing before it is attached'),
   'components/agents/AgentForm.tsx': form("an agent's instructions"),
   'components/commands/CommandForm.tsx': form("a command's prompt text"),

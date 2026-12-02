@@ -1,0 +1,132 @@
+/* Saved messages above the composer (components/chat/SavedStrip.tsx): one frosted line that opens
+   into the list. The frosted look is the notices' (wn-glass-frost); buttons and the count are the
+   shared .btn and .badge. */
+.saved-strip-wrap {
+  /* Its own full-width line in the composer's wrapping flex row, above the box. */
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0 0 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The stack: one or two edges peek above the line when more than one waits. */
+.saved-strip-edges { display: flex; flex-direction: column; align-items: center; margin-bottom: -2px; }
+.saved-strip-edges i {
+  display: block;
+  height: 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom: none;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0; /* shape: the top edge of a card in the stack, not a key */
+  background: var(--bg-tertiary);
+}
+.saved-strip-edges i:first-child { width: calc(100% - 32px); opacity: 0.55; }
+.saved-strip-edges i:last-child { width: calc(100% - 16px); }
+.saved-strip-edges[data-n='1'] i:first-child { display: none; }
+
+.saved-strip {
+  border-radius: var(--radius-md); /* shape: a card above the composer (one line that opens into a list), not a key */
+  overflow: hidden;
+  color: var(--fg);
+}
+.saved-strip-compact {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding-right: 4px;
+  font-size: var(--font-size-md);
+}
+/* The part that opens the list: everything on the line but Undo. */
+.saved-strip-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0 4px 0 10px;
+  cursor: pointer;
+  outline: none;
+}
+.saved-strip-open:hover { background-color: var(--bg-hover); }
+.saved-strip-open:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.saved-strip-gone { padding-left: 10px; }
+.saved-strip-count { flex: none; }
+.saved-strip-label { font-weight: 600; flex: none; }
+.saved-strip-state { color: var(--fg-secondary); white-space: nowrap; flex: none; }
+.saved-strip-sep { width: 1px; height: 16px; background: var(--border-strong); flex: none; }
+.saved-strip-first { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saved-strip-first.is-muted { color: var(--fg-secondary); }
+.saved-strip-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--accent-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.saved-strip-chev { color: inherit; }
+/* Collapsed, the list opens upward: the fold's chevron points up. */
+.saved-strip-chev.is-up { transform: rotate(-90deg); }
+
+.saved-strip-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 4px 2px 10px; font-size: var(--font-size-md); }
+.saved-strip-spacer { flex: 1; }
+.saved-strip-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--glass-frost-border);
+}
+.saved-strip[data-editing] .saved-strip-rows { max-height: min(420px, 50vh); }
+.saved-strip-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 4px 6px 12px;
+  border-bottom: 1px solid var(--glass-frost-border);
+  font-size: var(--font-size-md);
+}
+.saved-strip-row:last-child { border-bottom: none; }
+.saved-strip-n { flex: none; width: 12px; padding-top: 4px; color: var(--fg-muted); font-size: var(--font-size-xs); }
+.saved-strip-text { flex: 1; min-width: 0; padding-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.saved-strip-row.is-deleted { align-items: center; color: var(--fg-secondary); }
+.saved-strip-row.is-deleted .saved-strip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0; }
+.saved-strip-tools { display: flex; gap: 2px; flex: none; }
+.saved-strip-pics { margin-left: 6px; }
+.saved-strip-sending { margin-left: 6px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.saved-strip-row.is-editing { flex-direction: column; align-items: stretch; }
+.saved-strip-edit {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+.saved-strip-edit-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.saved-strip-newer { flex: 1; min-width: 0; color: var(--fg-secondary); font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-strip-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding: 2px 4px 2px 10px;
+  font-size: var(--font-size-sm);
+  color: var(--fg-secondary);
+}
+.saved-strip-notice span { flex: 1; min-width: 0; }
+.saved-strip-confirm { margin: 8px 0 0; padding-left: 20px; max-height: 50vh; overflow-y: auto; text-align: left; }
+.saved-strip-confirm li { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A phone: every control is at least 44 px to touch. */
+@media (pointer: coarse) {
+  .saved-strip-compact { height: 44px; }
+  .saved-strip-head { min-height: 48px; }
+  .saved-strip[data-editing] .saved-strip-rows { max-height: min(260px, 40vh); }
+}

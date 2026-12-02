@@ -21,6 +21,8 @@ import { cloudSend } from './cloud-session-send.js'
 import { sendError } from './cloud-send-words.js'
 import { MAX_SESSION_IMAGES, checkImagePayloads, compressImagesInMemory, fitsImageSaveLimits, isImageAttachError, savePicturesToDisk } from './images.js'
 import { log } from '../../logging/index.js'
+import { isFollower } from '../../core/server-role.js'
+import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -57,6 +59,16 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     if (!SID_RE.test(sessionId)) {
       sendError(res, 400, 'bad_request', 'Invalid session id')
       return
+    }
+    // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
+    // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
+    // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
+    const savedClaim = req.body?.savedClaim
+    if (savedClaim && !isFollower()) {
+      res.once('finish', () => {
+        if (res.statusCode !== 202) return
+        void settleSentSaved(sessionId, savedClaim).catch((err) => log.web.warn('v1 send: saved removal failed', { sessionId, error: err instanceof Error ? err.message : String(err) }))
+      })
     }
     // Additive: `images` allows an otherwise-empty text turn. Old clients that
     // send no images keep the exact 400-on-empty-text behavior.

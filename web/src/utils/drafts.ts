@@ -157,6 +157,9 @@ export interface DraftOrigin {
   readonly key: string; readonly text: string; readonly sent: number;
   /** The recordings dictated into the draft whose words it sent, with the box's own text (utils/dictation-takes.ts): the send carries them. */
   readonly dictation?: SentDictation;
+  /** A saved message (Save for later) sent under its claim: the server removes it with the send, and
+   *  a failed send leaves no bubble to retry (the saved one stays the only copy). */
+  readonly saved?: { readonly id: string; readonly token: string };
 }
 
 export function draftOriginOf(key: string, text: string, dictation?: SentDictation | null): DraftOrigin {

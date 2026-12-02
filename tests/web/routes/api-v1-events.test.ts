@@ -178,6 +178,10 @@ describe('GET /api/v1/events', () => {
       bus.emit('focus-space:changed', { active: null }, ['web-ui'], { source: 'focus-spaces' })
       const focus = await sse.waitFor((e) => e.event === 'focus-changed')
       expect(focus.data).toEqual({})
+      // A session's saved messages (Save for later) changed: its phone strip reads them again.
+      bus.emit('saved-messages:changed', { sessionId: 'sess-1' }, ['web-ui'], { source: 'saved-messages' })
+      const saved = await sse.waitFor((e) => e.event === 'saved-changed')
+      expect(saved.data).toEqual({ session_id: 'sess-1' })
     } finally {
       sse.close()
     }

@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, useLayoutEffect } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
-import { ICON_AT, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS } from '@/components/common/Icons';
+import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS } from '@/components/common/Icons';
 import { returnInsertsNewline } from './touch-return';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { searchCommands, getCommand } from '@/commands/index';
@@ -280,6 +280,11 @@ interface ChatInputProps {
    *  usual (onSend), so the session's chat splits first and its reading pane keeps
    *  what the reader sees now (reader-split.tsx). Absent: no such item. */
   onSendInSplit?: () => void;
+  /** The Send menu's "Save for later": the box's words and pictures are put aside instead of
+   *  sent (useSavedMessages); false keeps them in the box. Absent: no such item. */
+  onSaveForLater?: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
+  /** What sits right above the composer card (the saved messages, SavedStrip). */
+  savedSlot?: React.ReactNode;
   onClearQueue?: () => void;
   disabled?: boolean;
   /**
@@ -485,7 +490,7 @@ export function ChatInput(props: ChatInputProps) {
   );
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -1166,6 +1171,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     sent: ComposerAttachment[],
     /** The box's own words as the person typed them (a pill as its `@[label]` token). */
     boxText: string,
+    /** 'save': the words are put aside (Save for later), not sent: ↑ recall does not offer them. */
+    kind: 'send' | 'save' = 'send',
   ) => {
     const imgs = sentImages(sent);
     // The files go as words: the header naming where each one was saved.
@@ -1182,7 +1189,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // The recordings dictated into this draft whose words go now, with the box's own text (not the
     // message Walnut builds from it): the send carries them (origin).
     const dictation = claimDictation(sentKey, boxText);
-    const accepted = () => { if (recallKey) noteSentPrompt(recallKey, text); dictation.settle(); };
+    const accepted = () => { if (recallKey && kind === 'send') noteSentPrompt(recallKey, text); dictation.settle(); };
     // The words being sent are the draft until the send settles (a reload now
     // keeps them), written at once: the save the debounce still owes would fire
     // during the send and put them back in the emptied box (2026-10-30).
@@ -1217,7 +1224,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       // A session send's refused words live on in their own row (origin, useSessionSend): words
       // typed (or arrived) since the send stay in the box, alone. With no row to hold them,
       // restoreInput puts the failed words back in front of what was typed.
-      if (here && origin && composeRefs(valueRef.current, tableRef.current).trim()) return;
+      // A refused save has no such row: its words always come back.
+      if (here && origin && kind === 'send' && composeRefs(valueRef.current, tableRef.current).trim()) return;
       // The failed words are the draft again unless it was edited since the send (drafts.ts).
       const restored = origin ? claimFailedDraft(origin) : 0;
       if (origin && !restored) return;
@@ -2023,9 +2031,19 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     dispatchSend(onInterruptSend, text, attachments.items, cur);
   };
 
+  // Save for later: the words and pictures go aside, not to the session; a refused save puts them back.
+  const saveNow = () => {
+    const cur = liveText();
+    setSendMenuOpen(false);
+    const text = composeRefs(cur, tableRef.current);
+    if ((!text && !hasAttachments) || disabled || sendBlocked || !onSaveForLater || attachments.failed > 0 || attachments.pending > 0) return;
+    dispatchSend(onSaveForLater, text, attachments.items, cur, 'save');
+  };
+
   // Send (the button, Enter, Interrupt & send) waits for a live dictation's words.
   const sendGate = useSendAfterDictation([micControlRef], sendNow, draftKey);
   const interruptGate = useSendAfterDictation([micControlRef], interruptNow, draftKey);
+  const saveGate = useSendAfterDictation([micControlRef], saveNow, draftKey);
   const autoSendRef = useRef({ send: sendGate.send, interrupt: interruptGate.send });
   autoSendRef.current = { send: sendGate.send, interrupt: interruptGate.send };
   useEffect(() => {
@@ -2063,6 +2081,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const hasInput = !!(value.trim() || hasAttachments);
   // A live dictation counts as input: its words are on their way, and Send waits for them.
   const canSend = !disabled && !sendBlocked && !queueFull && attachments.failed === 0 && (hasInput || !!allowEmptySend || sendGate.micBusy || sendGate.waiting);
+  // Saving needs words, not a free queue: a full queue is just when putting one aside helps.
+  const canSave = !disabled && !sendBlocked && attachments.failed === 0 && attachments.pending === 0 && (hasInput || saveGate.micBusy || saveGate.waiting);
 
   // Claude-style primary action swap: while a turn is streaming and the composer is
   // EMPTY, the primary button is a square STOP (there is nothing to send anyway).
@@ -2086,7 +2106,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // The split-menu is only useful mid-turn with something composed (Interrupt & send /
   // Stop turn). When stop IS the primary button, the menu would be redundant.
   // "Send in split" is there whether or not a turn runs.
-  const showSendMenu = !showStopPrimary && ((!!isStreaming && (!!onInterruptSend || !!onStop)) || !!onSendInSplit);
+  const showSendMenu = !showStopPrimary && ((!!isStreaming && (!!onInterruptSend || !!onStop)) || !!onSendInSplit || (!!onSaveForLater && hasInput));
 
   // The primary action, built once: the full controls row wraps it in the split
   // group (with the "▾" menu beside it), the compact one-liner puts it straight
@@ -2198,6 +2218,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           text row on top; controls row below: [+] · slot (Bypass/btw/Note) ·
           spacer · mic · send. Mic stays next to send. */}
       <ComposerCamera camera={camera} />
+      {savedSlot}
       <div className="chat-input-row">
         <div className={`chat-input-box wn-input${light || compact ? ' is-line' : ''}`} data-mic-bubble-anchor="" data-light={light ? 'true' : undefined}>
           {noteSlot}
@@ -2518,6 +2539,21 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
               </button>
               {sendMenuOpen && (
                 <div ref={sendMenuRef} className="chat-send-menu wn-overlay wn-menu" role="menu" onPointerDown={(event) => event.stopPropagation()} style={menuPlacementStyle(sendPlacement)}>
+                  {onSaveForLater && (
+                    <button
+                      className="chat-send-menu-item"
+                      onClick={() => { setSendMenuOpen(false); saveGate.send(); }}
+                      disabled={!canSave}
+                      {...dictationWaitProps(saveGate)}
+                      type="button"
+                      role="menuitem"
+                      data-testid="save-for-later"
+                      title={attachments.pending > 0 ? 'Wait for the pictures to upload' : 'Keep it above the box; it is sent only when you send it'}
+                    >
+                      {ICON_BOOKMARK}
+                      <span>Save for later</span>
+                    </button>
+                  )}
                   {isStreaming && onInterruptSend && (
                     <button
                       className="chat-send-menu-item"

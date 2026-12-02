@@ -455,6 +455,10 @@ export async function migrateSessionQueue(
   try { (await import('./sessions/status-riding.js')).moveRiding(oldSessionId, newSessionId); } catch (err) {
     log.session.warn('status riding: not moved with the queue', { oldSessionId, newSessionId, error: err instanceof Error ? err.message : String(err) });
   }
+  // The session's saved messages (Save for later) follow it too (sessions/saved-messages.ts).
+  await (await import('./sessions/saved-messages.js')).moveSaved(oldSessionId, newSessionId).catch((err: unknown) => {
+    log.session.warn('saved messages: not moved with the queue', { oldSessionId, newSessionId, error: err instanceof Error ? err.message : String(err) });
+  });
   if (movedIds.length === 0) return { movedIds: [] };
   log.session.info('session message queue identity migrated', {
     oldSessionId,

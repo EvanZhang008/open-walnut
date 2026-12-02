@@ -283,6 +283,13 @@ path on the companion".
 | GET | `/api/v1/sessions/:id/queue` | Queued messages (cloud relays). A row may carry `sentBy` (`person` \| `agent`, read from the send's source; additive, absent on older rows). Additive (2026-11-06): `stage` (`waiting`: Walnut cannot vouch that it is in the CLI yet; `written`: Walnut wrote its line into the CLI's stdin, which reads it after its current step; `taken`: the CLI read it, only the answer is to come), `delivered` (`stage === 'taken'`: the chat already shows it), `words` (only what the person typed: no attachment headers, no Walnut notices in front), `images` (`[{ path, url }]`, `url` a `/api/v1/media?path=…&session=…` path) and `files` (`[{ path, name }]`). `message` keeps its meaning (the text without hint blocks and reference cards, attachment headers included), so a client that resends it as it is keeps the pictures. A `PATCH` with words alone keeps the row's attachment headers and notices; one whose text carries its own headers keeps those. Additive (2026-11-24): for a session its host runs, the rows that host keeps parked come after the server's own, each with `onHost: true` (a `DELETE` of one removes it there, `POST /messages/:id/send-now` sends it there); `partial: true` on the answer when that host did not answer in time, the host rows then being its last answer |
 | PATCH | `/api/v1/sessions/:id/queue/:messageId` | Edit a queued message (cloud relays) |
 | DELETE | `/api/v1/sessions/:id/queue/:messageId` | Delete a queued message (cloud relays) |
+| GET | `/api/v1/sessions/:id/saved` | Saved messages (Save for later) of a session, oldest first: `{ items: [{ id, text, images?, createdAt, updatedAt, version, sending? }] }`. Never sent by themselves (cloud relays) |
+| POST | `/api/v1/sessions/:id/saved` | Save words `{ text, images?: [{ url: '/api/images/…', mediaType, name }], clientId? }` → 201 `{ item }`; the same `clientId` again answers the same item; 409 `full` past 100 (cloud relays) |
+| PATCH | `/api/v1/sessions/:id/saved/:savedId` | Edit `{ text, version }` → `{ item }`; 409 `changed` (another version: `item` is the newer one), `sending`, `gone` (cloud relays) |
+| DELETE | `/api/v1/sessions/:id/saved/:savedId` | Delete → `{ item }`; `?token=` removes one whose send was accepted (no Undo then) (cloud relays) |
+| POST | `/api/v1/sessions/:id/saved/:savedId/restore` | Undo a delete within a minute → `{ item }` in its old place; 409 `gone` after (cloud relays) |
+| POST | `/api/v1/sessions/:id/saved/:savedId/claim` | Hold one for a send `{ version, token }` → `{ item }`; 409 `changed` / `sending` / `gone`. Claiming again with the same token renews it. Then send its words as usual (`POST /sessions/:id/messages`) with `savedClaim: { id, token }`: an accepted send removes it on the server; DELETE it with the token as well (already gone is fine), or `release` it when the send was refused. An unsettled claim lapses after 2 minutes (cloud relays) |
+| POST | `/api/v1/sessions/:id/saved/:savedId/release` | `{ token }`: the send was refused, it is saved again (cloud relays) |
 | GET | `/api/v1/files/list?path=&host=` | One directory level of a session file tree (cloud relays) |
 | GET | `/api/v1/files/resolve-path?rel=&cwd=&host=` | Resolve a transcript-mentioned path (cloud relays) |
 | GET | `/api/v1/files/locate?ref=&cwd=&host=&sessionId=` | Which host a tapped path lives on, the session's or another (cloud relays) |
@@ -3147,7 +3154,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3162,6 +3169,10 @@ primary box the same endpoints serve directly — no bridge involved.
     words without it, so a client announces the thread first with `PUT
     /tasks/:id/threads/:thread/follow-ups/:messageId` (below) and sends with that
     `messageId`.
+  - `savedClaim` (additive, 2026-12; experiment `chat_save_for_later`): `{ id, token }` of a saved
+    message claimed for this send (`POST /sessions/:id/saved/:savedId/claim`). An accepted send
+    removes that saved message on the primary box. A client still DELETEs it with the token
+    afterwards (a relayed send may not carry the claim); already gone is fine.
   - `answeredChoice` (additive, 2026-11; experiment `brief_off`): `{ board, id, threadId }`
     when the named thread holds a Board choice still waiting on him and his words answered it
     on its Board (a bare yes picks the recommended option, words naming an option pick it,
@@ -4965,6 +4976,9 @@ One long-lived SSE stream that pushes slim updates so the app can keep its task 
    - `event: focus-changed` (added 2026-11-21) — `data: {}`: the person entered, changed or left a
      focus space (experiment `focus_workspace`). Read `GET /focus-spaces` again; an older client
      ignores the frame.
+   - `event: saved-changed` (added 2026-12-02) — `data: {session_id}`: that session's saved
+     messages (Save for later, experiment `chat_save_for_later`) changed on some device. Read
+     `GET /sessions/:id/saved` again; an older client ignores the frame.
 3. `: ping` comment every ~25s (heartbeat; ignore).
 
 **Client contract:** on (re)connect, apply the snapshot as a full replace, then apply live events incrementally. This feed keeps **no replay ring** and ignores `Last-Event-ID` — replaying pre-snapshot history would regress the fresh snapshot (a completed task flipping back to todo). Clients need no replay logic; every gap heals on the next snapshot.

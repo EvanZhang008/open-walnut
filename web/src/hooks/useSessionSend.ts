@@ -495,6 +495,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.hints ? { hints: opts.hints } : {}),
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
+        ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
@@ -526,6 +527,13 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       return true;
     } catch (e) {
       const err = e as Error;
+      // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
+      // a second copy, and the saved one stays (useSavedMessages releases it).
+      if (opts?.draftOrigin?.saved) {
+        log.warn('send', 'saved message send failed', { sessionId, savedId: opts.draftOrigin.saved.id, error: err.message });
+        setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
+        return false;
+      }
       // The connection was down: the bubble waits for it and goes out by itself (send-auto-retry.ts).
       const waits = autoResend && waitsForConnectionAfter(err.message, { userUuid: opts?.userUuid });
       log.error('send', 'RPC failed', { sessionId, error: err.message, ...(waits ? { waitsForConnection: true } : {}) });

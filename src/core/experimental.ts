@@ -18,6 +18,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'chat_save_for_later',
+    name: 'Save for later in session chats',
+    description: 'A "Save for later" item in the Send menu puts the words aside instead of sending them. Saved messages wait above the composer in one line (how many, and the first one); open it to send one, edit, delete or send them all. They never go out until you send them: Stop, a restart or a reconnect never touches them.',
+    summary: 'Put a message aside and send it yourself later; several can wait.',
+    default: false,
+  },
+  {
     id: 'chat_reading_split',
     name: 'Reading split in session chats',
     description: 'Read a message on top while you ask below: "Send in split" in the Send menu, and "Read in split" on a message (its hover strip and its right-click menu). The pane on top keeps its place while the chat below goes on.',

@@ -1009,6 +1009,8 @@ export type SessionControlAction =
   | 'side-questions' | 'side-question.ask' | 'side-question.promote' | 'side-question.delete'
   | 'workflow' | 'plan' | 'subagent-history' | 'execute-compact'
   | 'queue' | 'queue.edit' | 'queue.delete'
+  // Saved messages (Save for later): the store is the leader's (sessions/saved-messages.ts, routes/session-saved-v1.ts).
+  | 'saved' | 'saved.add' | 'saved.edit' | 'saved.delete' | 'saved.restore' | 'saved.claim' | 'saved.release'
   // The companion asks whether this Mac's queue holds a phone message it
   // relayed, removing a pending one (core/sessions/mobile-relay-ledger.ts).
   | 'message.withdraw'
@@ -1459,6 +1461,18 @@ export async function handleSessionControlRelay(
         if (!/^qm-[A-Za-z0-9-]{1,64}$/.test(messageId)) throw new SessionControlError('messageId is required', 400);
         const { withdrawMobileMessage } = await import('./mobile-relay-ledger.js');
         result = await withdrawMobileMessage(sessionId, messageId);
+        break;
+      }
+      case 'saved': case 'saved.add': case 'saved.edit': case 'saved.delete':
+      case 'saved.restore': case 'saved.claim': case 'saved.release': {
+        const { runSavedAction } = await import('./saved-messages.js');
+        try {
+          result = await runSavedAction(action, sessionId, p);
+        } catch (err) {
+          const { SavedMessageInputError } = await import('./saved-messages.js');
+          if (err instanceof SavedMessageInputError) throw new SessionControlError(err.message, 400);
+          throw err;
+        }
         break;
       }
       case 'queue.delete': {

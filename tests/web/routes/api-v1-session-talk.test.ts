@@ -148,6 +148,20 @@ describe('POST /api/v1/sessions/:id/messages', () => {
     expect(queued?.message.startsWith('hello from the phone')).toBe(true)
   })
 
+  it('a saved message sent under its claim is removed with the accepted send; a refused one stays', async () => {
+    const post = (path: string, body: unknown) => fetch(apiUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const saved = await (await post(`/api/v1/sessions/${SID}/saved`, { text: 'saved words' })).json() as { item: { id: string } }
+    const id = saved.item.id
+    expect((await post(`/api/v1/sessions/${SID}/saved/${id}/claim`, { version: 1, token: 'token-talk-1' })).status).toBe(200)
+    // Refused (no words): the saved one is untouched.
+    expect((await post(`/api/v1/sessions/${SID}/messages`, { text: '', savedClaim: { id, token: 'token-talk-1' } })).status).toBe(400)
+    const list = async () => ((await (await fetch(apiUrl(`/api/v1/sessions/${SID}/saved`))).json()) as { items: Array<{ id: string }> }).items.map((m) => m.id)
+    expect(await list()).toEqual([id])
+    // Accepted: it goes with the send, no client removal needed.
+    expect((await post(`/api/v1/sessions/${SID}/messages`, { text: 'saved words', savedClaim: { id, token: 'token-talk-1' } })).status).toBe(202)
+    await vi.waitFor(async () => expect(await list()).toEqual([]), { timeout: 5_000 })
+  })
+
   it('404 for an unknown session', async () => {
     const res = await fetch(apiUrl('/api/v1/sessions/does-not-exist/messages'), {
       method: 'POST',

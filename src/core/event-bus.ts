@@ -87,6 +87,8 @@ export const EventNames = {
   SESSION_BATCH_FAILED: 'session:batch-failed',
   SESSION_DELIVERY_HELD: 'session:delivery-held',
   SESSION_MESSAGE_QUEUED: 'session:message-queued',
+  // A session's saved messages (Save for later) changed: browsers re-read them (sessions/saved-messages.ts).
+  SAVED_MESSAGES_CHANGED: 'saved-messages:changed',
   SESSION_SYSTEM_EVENT: 'session:system-event',
   SESSION_USER_LINE: 'session:user-line',
   SESSION_BACKGROUND_TASKS: 'session:background-tasks',

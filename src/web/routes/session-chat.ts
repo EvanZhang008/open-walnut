@@ -6,6 +6,7 @@
  * SessionRunner (subscribed to the bus) handles the actual session management.
  */
 
+import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { registerMethod } from '../ws/handler.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { VALID_SESSION_EFFORT_IDS, resolveModelSwitchValue } from '../../core/types.js'
@@ -134,7 +135,19 @@ export function registerSessionChatRpc(): void {
     // A send that took a second or more says which step held it (2026-12-01: four sends waited 4 to
     // 21 s before they were queued while the loop itself never stalled a second).
     const clock = stepClock()
-    return oneSendAtATime(sendKeyOf(payload), () => { clock.mark('turn'); return sendRpc(payload, clock) })
+    return oneSendAtATime(sendKeyOf(payload), async () => {
+      clock.mark('turn')
+      const answer = await sendRpc(payload, clock)
+      // A saved message (Save for later) sent under its claim leaves the saved ones in this same
+      // request: sent and still saved can never both be true (core/sessions/saved-messages.ts).
+      const p = payload as { sessionId?: unknown; savedClaim?: unknown }
+      // A replica holds no saved messages of its own: there the client's removal (relayed) does it.
+      if (p.savedClaim && typeof p.sessionId === 'string' && !(await import('../../core/server-role.js')).isFollower()) {
+        await settleSentSaved(p.sessionId, p.savedClaim)
+          .catch((err) => log.web.warn('session:send saved removal failed', { sessionId: p.sessionId, error: err instanceof Error ? err.message : String(err) }))
+      }
+      return answer
+    })
       .finally(() => {
         const slow = clock.slow(SLOW_SEND_MS)
         if (slow) log.web.warn('session:send slow', { sessionId: (payload as { sessionId?: unknown } | null)?.sessionId, ...slow })
