@@ -129,6 +129,12 @@ function callArgs(src: string, open: number): string[] {
   }
   return args.map((a) => a.trim()).filter((a, i, all) => a || i < all.length - 1)
 }
+/** (c) The latest `const bound =` before `at` in its function builds it with answerBound or turnBound. */
+function boundBuilt(src: string, at: number): boolean {
+  const fn = src.lastIndexOf(`function ${fnAt(src, at)}(`, at)
+  const decls = [...src.slice(fn, at).matchAll(/\bconst bound = ([^;]*);/g)]
+  return !!decls.length && /\b(answerBound|turnBound)\(/.test(decls[decls.length - 1][1])
+}
 /** (c) A reply's card lines (held by cardLines), or a status answer's lines with its turn bound last. */
 const passesBound = (args: string[]): boolean => args[3] === "'reply card lines'" || (args.length >= 8 && args[7] === 'bound')
 
@@ -146,6 +152,11 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(passesBound(callArgs('applyThreadLines(t, f, r, undefined, sid, scope, undefined)', 17))).toBe(false)
     expect(passesBound(callArgs("applyThreadLines(t, f, undefined, 'reply card lines', undefined, undefined, said)", 17))).toBe(true)
     expect(callArgs("x(')', \"(\", `a,b`)", 2)).toEqual(["')'", '"("', '`a,b`'])
+    const built = (decl: string) => { const f = `\nasync function f() {\n${decl}  await applyThreadLines(a, b, c, undefined, sid, s, undefined, bound)\n}`; return boundBuilt(f, f.indexOf('applyThreadLines')) }
+    expect(built('  const bound = opts.bound ?? answerBound(sid, rec, ms);\n')).toBe(true)
+    expect(built('  const bound = turnBound(sid, prev);\n')).toBe(true)
+    expect(built('  const bound = { sid };\n')).toBe(false)
+    expect(built('')).toBe(false)
   })
 
   it('(c) the status answer\'s lines go through the op rule too', () => {
@@ -163,6 +174,8 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
         if (/^\s*(\*|\/\/)/.test(src.slice(lineStart, m.index!)) || /function applyThreadLines\($/.test(src.slice(lineStart, m.index! + 'applyThreadLines('.length))) continue
         const args = callArgs(src, m.index! + m[0].length)
         if (!passesBound(args)) writes.push(`${f}: applyThreadLines(${args.join(', ')})`)
+        // The bound handed on is one the op rule builds, not any value under that name.
+        else if (args[3] !== "'reply card lines'" && !boundBuilt(src, m.index!)) writes.push(`${f}: applyThreadLines(..., bound) with a bound not built by answerBound or turnBound`)
       }
     }
     expect([...found].filter((k) => !PLANNER_CALLS[k]), 'a new caller of a line planner: hand it the turn bound (reply-card-op.ts) and name it here').toEqual([])
