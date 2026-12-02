@@ -100,9 +100,12 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
   const gone = goneAt(r)
   // About 0.6 s for a card of the usual height. A taller one glides further, and its glide keeps to
   // about 20 px a frame (close-motion.ts glideMs: 1.35 ms a px from 220 ms), so it ends that much later.
+  // A frame the page itself held back (its own render work, as long with the motion off) shows the
+  // end only when it is drawn: that wait counts on top.
   const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
-  const bound = Math.max(700, 275.5 + 1.35 * far + 120)
-  expect(gone, `gone by about 0.6 s, or ${Math.round(bound)} ms for a glide of ${Math.round(far)} px`).toBeLessThan(bound)
+  const held = Math.max(0, longestFrame(r) - 50)
+  const bound = Math.max(700, 275.5 + 1.35 * far + 120) + held
+  expect(gone, `gone by about 0.6 s, or ${Math.round(bound)} ms for a glide of ${Math.round(far)} px and a frame held ${Math.round(held)} ms`).toBeLessThan(bound)
   return {
     // The longest the page went without a frame from his action on (its own render work: the motion
     // is timed, so a late frame shows it as far as it has come).
