@@ -13,6 +13,7 @@ import path from 'node:path'
 import { startHostPluginBackends, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
 import { createLeaderLease } from '../../src/replica/leader-lease.js'
 import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
+import { stopConfirmed } from '../../src/core/plugins/backend-handover.js'
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-backends-lease-')) })
@@ -59,9 +60,10 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
     m.pass(2_000)
     await m.r.look()
-    // The installed one stopped; the built-in did not; the applied list says so for the leader.
+    // The installed one stopped; the built-in did not. The applied list still names it while the spec does (a yes may
+    // start it again), so the leader counts no stop from it.
     expect(m.s.active).toEqual(['calendar'])
-    expect(m.r.applied()).toEqual(['calendar'])
+    expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
     expect(m.r.runs('acme-relay')).toBe(false)
     // Still down: a later look does not start it again.
     m.pass(600_000)
@@ -214,6 +216,42 @@ describe('a plugin the lease stopped, and the placement ask once the leader is h
     expect(m.s.active).toEqual(['calendar'])
   })
 
+  // Review round 1, finding 4: a yes still on its way while the person moves the plugin away. The leader confirms a stop by
+  // a report whose applied list no longer names the plugin; one the lease holds is still named here, and may start on that yes.
+  it('one the lease holds stays in the applied list while the spec names it: the leader confirms its stop only once this machine read the spec that dropped it', async () => {
+    const answers: Array<(v: boolean) => void> = []
+    const m = machine({ ask: (id) => (answers.length === 0 && id ? (answers.push(() => {}), Promise.resolve(true)) : new Promise<boolean>((r) => { answers.push(r) })) })
+    await m.r.look()
+    await flush()
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    const confirmed = () => stopConfirmed({ phase: 'running', program: 'replica', lastReportAt: 2, server: { pluginBackends: m.r.report() ?? {}, pluginBackendsApplied: m.r.applied() ?? [] } } as Parameters<typeof stopConfirmed>[0], 'acme-relay', 1, () => true)
+    // Held, and still named: it may start again on the leader's yes, so it is not a stop the leader can count on.
+    expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
+    expect(confirmed()).toBe(false)
+    // Heard again: the ask goes, and its yes is on its way.
+    m.s.linked = true
+    await m.r.look()
+    await flush()
+    expect(answers.length).toBe(2)
+    // The person moves it away: the spec that drops it reaches this machine, and only then is the stop confirmed.
+    m.s.own = ['calendar']
+    m.s.views += 1
+    expect(confirmed()).toBe(false)
+    await m.r.look()
+    expect(m.r.applied()).toEqual(['calendar'])
+    expect(confirmed()).toBe(true)
+    // The late yes starts nothing the spec no longer names.
+    answers[1]!(true)
+    await flush()
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+  })
+
   it('a leader that has no such ask (an older build): this relink waits RELINK_SETTLE_MS for its spec, as before', async () => {
     const m = machine({ ask: async () => null })
     await outOfReach(m)
@@ -315,6 +353,10 @@ describe('an unload that fails or hangs', () => {
     fail = false
     await m.r.look()
     expect(m.s.active).toEqual(['calendar'])
+    // Stopped now, and still named by the spec (held by the lease): listed until a spec drops it.
+    expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
+    m.s.own = ['calendar']
+    await m.r.look()
     expect(m.r.applied()).toEqual(['calendar'])
   })
 

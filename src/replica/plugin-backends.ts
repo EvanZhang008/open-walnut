@@ -11,7 +11,8 @@
  *     back runs it with the leader's own sign-in. A plugin the person installed runs from this
  *     server's own `plugins/<id>` folder (its code is not a credential, and is not read from anywhere else).
  * Each plugin's report (`pluginBackends`) says whether it runs, and `applied` lists what the last
- * apply named, so the leader can tell when a plugin it moved away has stopped here.
+ * apply named, so the leader can tell when a plugin it moved away has stopped here; a plugin the lease holds stopped
+ * while the spec still names it is listed too, since the leader's yes may start it again (review round 1, finding 4).
  *
  *   - The list or the home changed (the leader named another set, the home stopped standing):
  *     everything loaded goes, and the named plugins load again from the home as it reads now.
@@ -163,6 +164,8 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   let ownWanted = new Set<string>()
   /** What the last finished apply named (both lists); null before the first. */
   let appliedList: string[] | null = null
+  /** What the spec named at the last look that the lease holds stopped: named still, so not a stop the leader may count. */
+  let heldNamed: string[] = []
   let refused: Record<string, string> = {}
   const seeded = new Set<string>()
   const wrote = new Set<string>()
@@ -338,6 +341,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       },
     })
     const keep = (id: string) => lease.allows(id)
+    heldNamed = [...named].filter((id) => !keep(id))
     // A plugin named in both lists signs in here on its own: the home is never read for it (the safer one).
     const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter(keep)
     const ids = backendIdList(Array.isArray(namedList) ? namedList : []).filter((id) => !own.includes(id)).filter(keep)
@@ -412,7 +416,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     look,
     report,
     runs: (pluginId) => report()?.[pluginId]?.state === 'live',
-    applied: () => (appliedList ? [...appliedList] : null),
+    applied: () => (appliedList ? [...new Set([...appliedList, ...heldNamed])].sort() : null),
     async stop() {
       stopped = true
       lease.stop()
