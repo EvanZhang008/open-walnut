@@ -35,10 +35,12 @@ const S2 = 'eeeeeeee-5555-4555-8555-555555555555'
 /** The home that started S2 on the dev box: a Walnut other than the Mac's (never one that exists). */
 const ANOTHER_HOME = path.join(os.tmpdir(), 'walnut-pso-another-walnut')
 
-/** The Mac files S2 as its own (the CEO's chat), on the dev box beside S, in S's folder. */
+/** The Mac files S2 as its own (the CEO's chat: a task of its own, a task has one session), on the
+ * dev box beside S, in S's folder. */
 const FIRST_BOOT = `
   const beside = await st.getSessionByClaudeId(${JSON.stringify(S)})
-  await st.createSessionRecord(${JSON.stringify(S2)}, task.id, 'Acme', beside.cwd, { host: ${JSON.stringify(KEEPER)}, title: 'The CEO', initialProcessStatus: 'idle' })
+  const ceo = (await tm.addTask({ title: 'The CEO', project: 'Acme' })).task
+  await st.createSessionRecord(${JSON.stringify(S2)}, ceo.id, 'Acme', beside.cwd, { host: ${JSON.stringify(KEEPER)}, title: 'The CEO', initialProcessStatus: 'idle' })
   out.s2 = ${JSON.stringify(S2)}
 `
 

@@ -3,7 +3,8 @@ import Foundation
 
 /// One id per send the person may try again, kept on disk until the server took it, so a
 /// retry after a lost answer is the same send (the server runs an id once) and never a
-/// second message: also after the page was left and opened again, or Walnut was relaunched.
+/// second message: also after the page was left and opened again, or Walnut was relaunched
+/// (its words: pictures the box no longer holds make another send).
 ///
 /// 2026-12-02: the Needs you answers kept their id in a view's `@State` and a thread's Follow
 /// up minted one per try, so leaving the page (or tapping Send again) after an answer the
@@ -52,11 +53,33 @@ enum SendAttemptIds {
         return id
     }
 
-    /// The server took the send under `key`: the next send there is a new one.
-    static func taken(_ key: String, defaults: UserDefaults = AppPrefs.defaults) {
+    /// The server took the send `id` under `key`: the next send there is a new one. Only that
+    /// id goes: another send on the key meanwhile (other words on the same ask) keeps its own.
+    static func taken(_ key: String, id: String, defaults: UserDefaults = AppPrefs.defaults) {
         var kept = read(defaults, now: Date())
-        guard kept.removeValue(forKey: key) != nil else { return }
+        guard kept[key]?.id == id else { return }
+        kept[key] = nil
         write(kept, defaults)
+    }
+
+    /// The try of `id` under `key` failed with `error`. An answer that settles the id for good
+    /// (a refusal; a 409 that it was settled before, `not_sent`, `send_expired`,
+    /// `delivery_unknown`) spends it, so the next try is a new send and never refused again
+    /// under it. No answer, a "not now" (`SendRetryPolicy.isRetryable`) or a 5xx keeps it: the
+    /// server may have it, and the retry must be the same send.
+    static func settle(_ key: String, id: String, after error: Error, defaults: UserDefaults = AppPrefs.defaults) {
+        guard spends(error) else { return }
+        taken(key, id: id, defaults: defaults)
+    }
+
+    /// The server answered this try for good (see `settle`).
+    static func spends(_ error: Error) -> Bool {
+        if SendRetryPolicy.isRetryable(error) { return false }
+        switch error as? APIError {
+        case .server(let status, _, _, _, _)?: return status < 500
+        case .unauthorized?: return true
+        default: return false
+        }
     }
 
     private static func read(_ defaults: UserDefaults, now: Date) -> [String: Kept] {

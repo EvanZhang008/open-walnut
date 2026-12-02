@@ -26,9 +26,32 @@ final class SendAttemptIdsTests: XCTestCase {
         let first = SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint)
         // Retried: the page was left and opened again (nothing in memory), the same words.
         XCTAssertEqual(SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint), first)
-        SendAttemptIds.taken("ask:a", defaults: defaults)
+        SendAttemptIds.taken("ask:a", id: first, defaults: defaults)
         XCTAssertNotEqual(SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint), first,
                           "once the server took it, the same words again are a new send")
+    }
+
+    func testOnlyTheTakenSendLeavesItsPlace() {
+        let first = SendAttemptIds.id("ask:a", fingerprint: SendAttemptIds.fingerprint("Ship it"), defaults: defaults, mint: mint)
+        // Other words on the same ask went out meanwhile and are still out.
+        let other = SendAttemptIds.id("ask:a", fingerprint: SendAttemptIds.fingerprint("Hold it"), defaults: defaults, mint: mint)
+        SendAttemptIds.taken("ask:a", id: first, defaults: defaults)
+        XCTAssertEqual(SendAttemptIds.id("ask:a", fingerprint: SendAttemptIds.fingerprint("Hold it"), defaults: defaults, mint: mint), other,
+                       "the first one's answer must not take the other's id")
+    }
+
+    /// An answer that settles the id for good spends it; no answer or a "not now" keeps it.
+    func testARefusalForGoodSpendsTheIdAndNoAnswerKeepsIt() {
+        let words = SendAttemptIds.fingerprint("Ship it")
+        let first = SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint)
+        SendAttemptIds.settle("ask:a", id: first, after: APIError.network(underlying: URLError(.timedOut)), defaults: defaults)
+        SendAttemptIds.settle("ask:a", id: first, after: APIError.server(status: 503, code: "bridge_offline", message: "", serverHash: nil, serverContent: nil), defaults: defaults)
+        SendAttemptIds.settle("ask:a", id: first, after: APIError.server(status: 502, code: "bad_gateway", message: "", serverHash: nil, serverContent: nil), defaults: defaults)
+        XCTAssertEqual(SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint), first, "the server may have it: the retry is the same send")
+        // 2026-12-02 review: a held send the companion let go after a day answers its id
+        // "not sent" for good; the same words again must go as a new send, not be refused forever.
+        SendAttemptIds.settle("ask:a", id: first, after: APIError.server(status: 409, code: "send_expired", message: "", serverHash: nil, serverContent: nil), defaults: defaults)
+        XCTAssertNotEqual(SendAttemptIds.id("ask:a", fingerprint: words, defaults: defaults, mint: mint), first)
     }
 
     func testOtherWordsOrPicturesAreANewSend() {

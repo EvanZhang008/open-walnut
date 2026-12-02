@@ -347,9 +347,14 @@ struct ActionNeededView: View {
                                images: [ImagePayload]) async throws -> SessionSendReceipt {
         let key = "ask-send:\(task.id):\(item.id)"
         let messageId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: images))
-        let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId)
-        SendAttemptIds.taken(key)
-        return receipt
+        do {
+            let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId)
+            SendAttemptIds.taken(key, id: messageId)
+            return receipt
+        } catch {
+            SendAttemptIds.settle(key, id: messageId, after: error)
+            throw error
+        }
     }
 
     /// The server keeps the answer for an away Mac: its page says so under what was said.
@@ -593,8 +598,14 @@ struct ActionNeededView: View {
                 // One id per reply until it is taken, so a retry after a lost answer is the same reply.
                 let key = "ask-letter-reply:\(item.id)"
                 let clientId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: payloads), mint: { UUID().uuidString })
-                let result = try await api.replyToLetter(id: item.id, text: text, clientId: clientId, images: payloads)
-                SendAttemptIds.taken(key)
+                let result: LetterActionResult
+                do {
+                    result = try await api.replyToLetter(id: item.id, text: text, clientId: clientId, images: payloads)
+                } catch {
+                    SendAttemptIds.settle(key, id: clientId, after: error)
+                    throw error
+                }
+                SendAttemptIds.taken(key, id: clientId)
                 markAnswered(item, said: text)
                 markHeld(item, result.delivery?.isHeldForMac == true)
             case .approvalNote:

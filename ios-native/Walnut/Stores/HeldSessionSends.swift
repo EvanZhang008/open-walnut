@@ -212,7 +212,10 @@ enum HeldSessionSends {
             ))
         case .thread(let key)?:
             // Back in the box it was typed in, after whatever is being written there now, and the
-            // box says why (`ComposerDrafts.returnNote`).
+            // box says why (`ComposerDrafts.returnNote`). Its old id is spent (the server answers it
+            // "not sent" for good), so the same words sent again go under a new one, even when Walnut
+            // ended before the held answer let go of it (`SendAttemptIds`).
+            SendAttemptIds.taken(key, id: record.messageId)
             let draft = drafts.draft(key)
             drafts.setDraft(draft.isEmpty ? record.text : draft + "\n\n" + record.text, key: key)
             drafts.setReturnNote(reason, key: key)

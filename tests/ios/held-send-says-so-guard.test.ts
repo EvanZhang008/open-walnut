@@ -75,17 +75,33 @@ export function holdableSends(files: Source[] = appFiles): Holdable[] {
   return [...out.values()].sort((a, b) => `${a.name}${a.label}`.localeCompare(`${b.name}${b.label}`))
 }
 
-export interface Call { file: string; line: number; name: string; holdable: Holdable; before: string; args: string; after: string; body: string }
+export interface Call {
+  file: string; line: number; name: string; holdable: Holdable; before: string; args: string; after: string; body: string
+  /** The `@State` properties of its file (a view's memory, gone when the page goes). */
+  state?: string[]
+}
+
+/** Where the function that starts at `fn` ends: its closing brace (or the end of the source). */
+function funcEnd(src: string, fn: number): number {
+  let i = src.indexOf('{', fn)
+  if (i < 0) return src.length
+  for (let depth = 0; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}' && --depth === 0) return i
+  }
+  return src.length
+}
 
 /** Each call of a holdable send in a sender: what comes before it on its line, its arguments,
- * what follows its closing paren (enough to see the answer used), and the function it is in
- * (up to the call). */
+ * what follows its closing paren up to the end of its function (where the answer must be used),
+ * and the function it is in up to the call. */
 export function callsOf(holdable: Holdable[], files: Source[] = appFiles): Call[] {
   const out: Call[] = []
   const names = [...new Set(holdable.map((h) => h.name))]
   if (!names.length) return out
   const re = new RegExp(`(?<![\\w])(?<!func\\s)(${names.join('|')})\\(`, 'g')
   for (const f of files.filter((x) => isSender(x.rel))) {
+    const state = [...f.src.matchAll(/@State\s+(?:private\s+)?var\s+(\w+)/g)].map((x) => x[1])
     for (const m of f.src.matchAll(re)) {
       const at = m.index ?? 0
       let depth = 0
@@ -100,11 +116,11 @@ export function callsOf(holdable: Holdable[], files: Source[] = appFiles): Call[
       const h = holdable.find((x) => x.name === m[1] && x.label === label)
       if (!h) continue
       const lineStart = f.src.lastIndexOf('\n', at) + 1
-      const fn = f.src.lastIndexOf('func ', at)
+      const fn = Math.max(0, f.src.lastIndexOf('func ', at))
       out.push({
         file: f.rel, line: f.src.slice(0, at).split('\n').length, name: m[1], holdable: h,
-        before: f.src.slice(lineStart, at), args, after: f.src.slice(end + 1, end + 3000),
-        body: f.src.slice(fn < 0 ? 0 : fn, at),
+        before: f.src.slice(lineStart, at), args, after: f.src.slice(end + 1, Math.max(end + 1, funcEnd(f.src, fn))),
+        body: f.src.slice(fn, at), state,
       })
     }
   }
@@ -116,7 +132,7 @@ export function callsOf(holdable: Holdable[], files: Source[] = appFiles): Call[
 export function readsAnswer(c: Pick<Call, 'before' | 'after'> & { body?: string }): boolean {
   const before = c.before.trim()
   // The whole body of a function that answers it (Swift's implicit return): `{ await attempt(...) }`.
-  if (c.body !== undefined && /->[^{}]*\{\s*(?:try\??\s+)?(?:await\s+)?(?:[\w.]+\.)?$/.test(c.body) && /^\s*\}/.test(c.after)) return true
+  if (c.body !== undefined && /->[^{}]*\{\s*(?:try\??\s+)?(?:await\s+)?(?:[\w.]+\.)?$/.test(c.body) && /^\s*\}?\s*$/.test(c.after)) return true
   if (/(^|[^\w])_\s*=/.test(before)) return false
   // `(try? await send(...)) != nil`: whether it went, never whether it was held.
   if (/^\s*\)*\s*[!=]=\s*nil\b/.test(c.after)) return false
@@ -128,18 +144,25 @@ export function readsAnswer(c: Pick<Call, 'before' | 'after'> & { body?: string 
   return new RegExp(`\\b${name}\\b`).test(c.after)
 }
 
-/** The id this session send carries is the same on a retry: named, not nil, not minted on the spot. */
-export function idProblem(c: Pick<Call, 'args' | 'body' | 'holdable'>): string | null {
+const MINT = /^(SendRetryPolicy\.newMessageId\(\)|UUID\(\)\.uuidString)$/
+
+/** The id this send carries is the same on a retry: named, not nil, not minted on the spot, and
+ * not kept only in a view's `@State` (gone when the page goes, so a retry after it is a new id). */
+export function idProblem(c: Pick<Call, 'args' | 'body' | 'holdable'> & { state?: string[] }): string | null {
   if (!c.holdable.takesId) return null
   const field = c.holdable.kind === 'session' ? 'messageId' : 'clientId'
-  if (!new RegExp(`\\b${field}\\s*:`).test(c.args)) return `no ${field}`
-  if (new RegExp(`\\b${field}\\s*:\\s*nil\\b`).test(c.args)) return `${field}: nil`
-  if (/\b(messageId|clientId)\s*:\s*(SendRetryPolicy\.newMessageId\(\)|UUID\(\)\.uuidString)/.test(c.args)) return `${field} minted in the call`
-  // `let id = SendRetryPolicy.newMessageId()` in the sending function: a new id on every try.
-  // A fallback for an id the send does not have yet (`kept ?? SendRetryPolicy.newMessageId()`) is not.
-  for (const m of c.body.matchAll(/(\?\?|=)\s*(SendRetryPolicy\.newMessageId\(\)|UUID\(\)\.uuidString)/g)) {
-    if (m[1] === '=') return `${field} minted fresh in the sending function`
-  }
+  const passed = new RegExp(`\\b${field}\\s*:\\s*([^,)\\n]+)`).exec(c.args)?.[1]?.trim()
+  if (!passed) return `no ${field}`
+  if (passed === 'nil') return `${field}: nil`
+  if (MINT.test(passed)) return `${field} minted in the call`
+  if (!/^\w+$/.test(passed)) return null
+  // What the sending function sets the id to before the call (its last assignment).
+  const sets = [...c.body.matchAll(new RegExp(`(?:\\b(?:let|var)\\s+)?\\b${passed}\\b(?:\\s*:\\s*[\\w?]+)?\\s*=(?!=)\\s*([^\\n]+)`, 'g'))]
+  const rhs = sets.at(-1)?.[1]?.trim()
+  if (!rhs) return null
+  if (MINT.test(rhs)) return `${field} minted fresh in the sending function`
+  const kept = /^([\w.]+)[^?]*\?\?\s*(SendRetryPolicy\.newMessageId\(\)|UUID\(\)\.uuidString)$/.exec(rhs)?.[1]
+  if (kept && (c.state ?? []).includes(kept.split('.')[0])) return `${field} kept only in the view's @State (${kept.split('.')[0]})`
   return null
 }
 
@@ -211,13 +234,26 @@ describe('a send the server keeps for an away Mac says so where it was sent', ()
         'func c() async { let r = try await api.sendSessionMessage(id: s, text: t, messageId: nil)\n show(r) }',
         'func d() async { let r = try await api.postNote(taskId: t)\n show(r) }',
         'func e() async { try await api.postNote(taskId: t) }',
+        'func g() async { let receipt = try await api.sendSessionMessage(id: s, text: t, messageId: m) }',
+        'func h() { print(receipt) }',
+        'struct V: View {',
+        '  @State private var ids: [String: String] = [:]',
+        '  func i() async { let bubble = UUID().uuidString',
+        '    let id = ids[k] ?? SendRetryPolicy.newMessageId()',
+        '    let r = try await api.sendSessionMessage(id: s, text: t, messageId: id)',
+        '    show(r.queued, bubble) }',
+        '}',
       ].join('\n') },
     ]
     const h = holdableSends(planted)
     expect(h.map((x) => `${x.name}(${x.label}:`)).toEqual(['postNote(taskId:', 'sendSessionMessage(id:'])
     const c = callsOf(h, planted)
-    expect(c).toHaveLength(5)
-    expect(c.filter((x) => !readsAnswer(x)).map((x) => x.line)).toEqual([1, 9])
-    expect(c.map((x) => idProblem(x)).filter(Boolean)).toEqual(['messageId minted fresh in the sending function', 'messageId: nil'])
+    expect(c).toHaveLength(7)
+    // a, e, and g (its answer is named in another function only).
+    expect(c.filter((x) => !readsAnswer(x)).map((x) => x.line)).toEqual([1, 9, 10])
+    // b mints per try, c sends nil, i keeps its id in @State; i's own bubble id is not the send's.
+    expect(c.map((x) => idProblem(x)).filter(Boolean)).toEqual([
+      'messageId minted fresh in the sending function', 'messageId: nil', "messageId kept only in the view's @State (ids)",
+    ])
   })
 })

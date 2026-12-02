@@ -490,8 +490,10 @@ final class OrgThreadsStore {
             receipt = try await WalnutAPI().sendThreadFollowUp(
                 sessionId: sessionId, threadId: threadId, text: words, images: payloads,
                 messageId: messageId)
-            SendAttemptIds.taken(draftKey)
+            SendAttemptIds.taken(draftKey, id: messageId)
         } catch {
+            // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
+            SendAttemptIds.settle(draftKey, id: messageId, after: error)
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
