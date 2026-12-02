@@ -4,7 +4,8 @@
  * source by what a write does, not by a marker: each call of the store's thread writes
  * (patchThread, openNodeThread, openNodeThreadChecks, writeThreadsFor, writeOwnThreads) whose patch,
  * input or mutation can set a summary (`reply`) or the answered state, or is a variable that can.
- * Each is named below: read (a read call beside it), or why it puts no session summary in his sight.
+ * Each is named below: read (a read site of its own in the same top-level declaration, a helper's
+ * definition never counting as one), or why it puts no session summary in his sight.
  * A new one fails here until it is read or says why (2026-12-02 review: a routine letter filed as an
  * answered card, and a decision line's `since` words, were written unread and the old guard, which
  * listed only `author: true` calls, could not see them).
@@ -52,20 +53,83 @@ const READ = /\b(?:opCardRead|readLinesLater|readThreadLater|readFiledLater)\(/
 /** It can set a summary or the answered state: it says so, or it is a variable that may. */
 const canShow = (write: string, arg: string) => write === 'writeOwnThreads' || /\breply\b|answered/i.test(arg) || /^[\w.]+$/.test(arg)
 
+type Source = { f: string; s: string }
+type Write = { key: string; f: string; at: number; result?: string }
+
 /** Every write that can put a summary in his sight, by file, the write and what it carries. */
-function showingWrites(): Array<{ key: string; near: string }> {
-  const out: Array<{ key: string; near: string }> = []
-  for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts' && a.f !== 'core/org/threads-model.ts')) {
+function showingWrites(sources: readonly Source[]): Write[] {
+  const out: Write[] = []
+  for (const { f, s } of sources.filter((a) => a.f !== 'core/org/threads-store.ts' && a.f !== 'core/org/threads-model.ts')) {
     for (const m of calls(s, WRITES)) {
       const arg = splitArgs(argsAt(s, m.index! + m[0].length))[CARRIES[m[1]!]!] ?? ''
-      if (canShow(m[1]!, arg)) out.push({ key: `${f}: ${m[1]}(${short(arg)})`, near: s.slice(Math.max(0, m.index! - 2_000), m.index! + 2_000) })
+      if (!canShow(m[1]!, arg)) continue
+      // The name its result is kept under, if any (`opened = await ...`): a later write of `opened.id` carries its read.
+      const result = /(?:const|let)?\s*(\w+)\s*=\s*await\s+[\w.]*$/.exec(s.slice(Math.max(0, m.index! - 80), m.index!))?.[1]
+      out.push({ key: `${f}: ${m[1]}(${short(arg)})`, f, at: m.index!, ...(result ? { result } : {}) })
     }
   }
   return out
 }
 
+/** The top-level declaration holding `at`: from its first line (at column 0) to the line that closes it. */
+function regionOf(s: string, at: number): { start: number; end: number } {
+  let start = s.lastIndexOf('\n', at) + 1
+  while (start > 0 && !/^(?:export |async |function |const |let |class |[A-Za-z_$][\w$.]*\()/.test(s.slice(start, start + 40))) start = s.lastIndexOf('\n', start - 2) + 1
+  const close = /\n[})][^\n]*/g
+  close.lastIndex = at
+  const m = close.exec(s)
+  return { start, end: m ? m.index + m[0].length : s.length }
+}
+
+/**
+ * A region's read sites: each call of a read, or of a local helper whose own body holds one; the
+ * helper's definition is taken out first, so it never stands for a call (2026-12-02 review: the
+ * thread_update route's `cardRead` helper sat within 2,000 characters of both writes).
+ */
+function readSites(region: string): number {
+  let text = region
+  const helpers: string[] = []
+  for (const m of [...region.matchAll(/const (\w+) = (?:async )?\([^)]*\)(?:: [^=]+)? => /g)].reverse()) {
+    const from = m.index! + m[0].length
+    const body = text[from] === '{' ? `{${argsAt(text, from + 1)}}` : text.slice(from, text.indexOf('\n', from))
+    if (!READ.test(body)) continue
+    helpers.push(m[1]!)
+    text = text.slice(0, m.index!) + text.slice(from + body.length)
+  }
+  const helperCall = helpers.length ? new RegExp(`\\b(?:${helpers.join('|')})\\(`, 'g') : null
+  return [...text.matchAll(new RegExp(READ.source, 'g'))].length + (helperCall ? [...text.matchAll(helperCall)].length : 0)
+}
+
+/**
+ * The writes named `read` that no read is bound to: in each top-level declaration, every such write
+ * needs its own read site there, except one whose kept result a later write of the same thread
+ * carries on (`opened` then patchThread(opened.id)). Bound by the declaration, never by distance.
+ */
+function unreadWrites(sources: readonly Source[], mustRead: ReadonlySet<string>): string[] {
+  const writes = showingWrites(sources).filter((w) => mustRead.has(w.key))
+  const byRegion = new Map<string, { region: string; writes: Write[] }>()
+  for (const w of writes) {
+    const s = sources.find((x) => x.f === w.f)!.s
+    const r = regionOf(s, w.at)
+    const k = `${w.f}@${r.start}`
+    const cur = byRegion.get(k) ?? { region: s.slice(r.start, r.end), writes: [] }
+    cur.writes.push(w)
+    byRegion.set(k, cur)
+  }
+  const out: string[] = []
+  for (const { region, writes: ws } of byRegion.values()) {
+    // A write whose kept result is the thread a later write of the same region writes again (its `.id` in that write's arguments).
+    const src0 = sources.find((x) => x.f === ws[0]!.f)!.s
+    const argsOf = (w: Write) => argsAt(src0, src0.indexOf('(', w.at) + 1)
+    const all0 = showingWrites([{ f: ws[0]!.f, s: src0 }]).filter((x) => x.at > (ws[0]?.at ?? 0) - region.length && x.at < (ws[0]?.at ?? 0) + region.length)
+    const own = ws.filter((w) => !(w.result && all0.some((x) => x.at > w.at && new RegExp(`\\b${w.result}\\.id\\b`).test(argsOf(x)))))
+    if (readSites(region) < own.length) out.push(...own.map((w) => w.key))
+  }
+  return out
+}
+
 describe('every write that can put a session\'s summary in his sight is read', () => {
-  it('found from the source by what it writes: each is read beside it, or says why it shows him no session summary', () => {
+  it('found from the source by what it writes: each is bound to a read of its own, or says why it shows him no session summary', () => {
     const READ_HERE = 'read'
     const NEEDS = 'a decision line (needs): read as a card that asks him, at the doors of card-whole.ts'
     const DOORS: Array<[string, string]> = [
@@ -84,10 +148,43 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['web/routes/org-threads-v1.ts: patchThread(patch)', READ_HERE],
       ['web/routes/org-threads-v1.ts: patchThread(patch)', READ_HERE],
     ]
-    const found = showingWrites()
+    const found = showingWrites(all)
     expect(found.map((w) => w.key).sort(), 'a new write that can put a summary in his sight: read it (card-full.ts) or say why here').toEqual(DOORS.map(([k]) => k).sort())
-    const how = new Map(DOORS)
-    expect(found.filter((w) => how.get(w.key) === READ_HERE && !READ.test(w.near)).map((w) => w.key), 'no read beside these').toEqual([])
+    const mustRead = new Set(DOORS.filter(([, how]) => how === READ_HERE).map(([k]) => k))
+    expect(unreadWrites(all, mustRead), 'no read bound to these').toEqual([])
+
+    // Proof the guard binds each read: take out each read site of each door, one at a time, in a
+    // copy of its source text, and the guard names that door.
+    const files = [...new Set(found.filter((w) => mustRead.has(w.key)).map((w) => w.f))]
+    const removed: string[] = []
+    const seen = new Set<string>()
+    for (const f of files) {
+      const s = src(f)
+      for (const w of found.filter((x) => x.f === f && mustRead.has(x.key))) {
+        const r = regionOf(s, w.at)
+        if (seen.has(`${f}@${r.start}`)) continue
+        seen.add(`${f}@${r.start}`)
+        const region = s.slice(r.start, r.end)
+        // Every call of a read (inside a helper's definition too) and every call of a read helper.
+        const helpers = [...region.matchAll(/const (\w+) = (?:async )?\([^)]*\)(?:: [^=]+)? => /g)].map((m) => m[1]!)
+          .filter((h) => readSites(region) > readSites(region.replace(new RegExp(`\\b${h}\\(`, 'g'), 'removedRead(')))
+        const sites = [...region.matchAll(/\b(\w+)\(/g)].filter((m) => READ.test(`${m[1]}(`) || helpers.includes(m[1]!))
+        for (const m of sites) {
+          const at = r.start + m.index!
+          const mutated = s.slice(0, at) + 'removedRead' + s.slice(at + m[1]!.length)
+          const unread = unreadWrites(all.map((a) => (a.f === f ? { f, s: mutated } : a)), mustRead)
+          expect(unread.filter((k) => k.startsWith(`${f}: `)), `${f}: the read at ${m[1]}( taken out`).not.toEqual([])
+          removed.push(`${f}: ${m[1]}`)
+        }
+      }
+    }
+    // Each read site of each door was taken out once, and each time the guard named its door.
+    expect(removed.sort()).toEqual([
+      'core/human-inbox/letter-to-thread.ts: done', 'core/human-inbox/letter-to-thread.ts: done', 'core/human-inbox/letter-to-thread.ts: opCardRead',
+      'core/org/reply-card-decision.ts: readThreadLater',
+      'core/sessions/status-threads.ts: readLinesLater',
+      'web/routes/org-threads-v1.ts: cardRead', 'web/routes/org-threads-v1.ts: cardRead', 'web/routes/org-threads-v1.ts: opCardRead', 'web/routes/org-threads-v1.ts: opCardRead',
+    ])
   })
 
   it('status lines and card lines: their one write hands the threads it changed to the read', () => {
