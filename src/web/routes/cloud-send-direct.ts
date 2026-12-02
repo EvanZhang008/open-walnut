@@ -93,6 +93,11 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
     await answerHeld(ctx, 'an earlier message of the session may still wait on the Mac', { provablyUnsent: true, macLinkDown: true })
     return
   }
+  if (gate === 'closed') {
+    // The host takes this session only through the Mac: held, and the Mac's relay delivers it once its link is back.
+    await answerHeld(ctx, 'the host takes it only through the Mac', { provablyUnsent: true, macLinkDown: true })
+    return
+  }
   log.web.info('mobile send falling back to direct bridge sequence', { sessionId, host, messageId })
   // Deliberately carries NO message hint: a hint has to be paired with advancing
   // `hintState` on the session record, which lives on the primary, and this path

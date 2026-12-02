@@ -418,7 +418,8 @@ async function deliverBankedDirect(
       await settleUnsendable({ ...op, provablyUnsent: true }, file, 'session_stopped', STOPPED_AFTER_SEND, 'the session was stopped');
       return 'dropped';
     }
-    if (gate === 'hold') return 'hold-session';
+    // 'closed': the host takes the session only through the Mac, so the row stays the relay's.
+    if (gate === 'hold' || gate === 'closed') return 'hold-session';
   }
   if (op.provablyUnsent !== true) {
     // The Mac will not deliver it: from here on only this path may, so the row says so first.
@@ -465,6 +466,18 @@ async function deliverBankedDirect(
     log.session.error('send-queue: direct delivery of a banked send lost its answer; not sending it again', {
       opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, err: outcome.message,
     });
+    return 'dropped';
+  }
+  // The host takes the session only through the Mac, and the Mac gave this one back (it
+  // refuses its id now): no path is left, so the phone hears it now, not a day later
+  // (2026-12-02: rows the Mac fenced before the gate asked directPathShut).
+  if (outcome.notOwner && (await readSendOutcome(op.sessionId, op.messageId))?.state === 'withdrawn') {
+    log.session.warn('send-queue: the host takes this session only through the Mac, which gave the send back; telling the phone', {
+      opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId,
+    });
+    await settleUnsendable(op, file, 'not_deliverable',
+      `Not sent: ${host} takes this conversation only through your Mac, which gave this message back. Send it again.`,
+      'no path is left for it');
     return 'dropped';
   }
   // What kept it out is this session's (another Walnut's session, a prompt): the host's

@@ -81,6 +81,7 @@ const READERS: Record<string, string> = {
   'src/core/session-channel/host-boot.ts': 'statusReplyAlive: an error reply is null, which keeps the row this host\'s (the stranded-row sweep gives back only a row whose CLI the runtime says is dead)',
   'src/core/sessions/auto-recover-env.ts': 'ok checked: no evidence (null)',
   'src/core/sessions/host-work.ts': 'hostWorkFrom: ok checked, an error reply is null (no answer): the silent-target notice waits, never told on it',
+  'src/core/send-direct-gate.ts': 'directPathShut: only an error reply with errorKind not_owner shuts the direct path; any other error reply, or no answer, leaves it open as far as it knows, and the delivery\'s own precheck decides',
   'src/core/sessions/direct-host-send.ts': 'the phone\'s direct send: an error reply (ok false) sends nothing and is a transport failure the phone retries, never session_dead',
   'src/web/routes/session-lifecycle-v1.ts': 'exists === true checked: an error reply leaves the projection as it is',
   'src/providers/service-set-move-checks.ts': 'the service set move\'s quiet check (judge): hostWorkFrom checks ok, so an error reply is null and the session reads busy (the move waits); only ok with exists false is no CLI there',

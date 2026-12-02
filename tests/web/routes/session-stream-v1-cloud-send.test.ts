@@ -269,10 +269,11 @@ describe('direct fallback (old daemon / primary down)', () => {
       .send({ text: 'fallback live' })
     expect(res.status).toBe(202)
     const cmds = callsByCmd()
-    // The Mac is asked first whether an earlier message of the session waits
-    // in its queue (the order rule); it cannot answer here, and nothing earlier
-    // was relayed, so the message goes.
-    expect(cmds).toEqual(['session.message', 'session.control', 'status', 'send', 'appendUserMarker'])
+    // The host is asked first whether it takes the session directly at all
+    // (send-direct-gate.ts directPathShut), then the Mac whether an earlier
+    // message of the session waits in its queue (the order rule); it cannot
+    // answer here, and nothing earlier was relayed, so the message goes.
+    expect(cmds).toEqual(['session.message', 'status', 'session.control', 'status', 'send', 'appendUserMarker'])
     // Loss-safe order is the ghost-bubble fix: marker strictly AFTER send.
     expect(cmds.indexOf('send')).toBeLessThan(cmds.indexOf('appendUserMarker'))
   })
@@ -294,7 +295,7 @@ describe('direct fallback (old daemon / primary down)', () => {
       .send({ text: 'fallback resume' })
     expect(res.status).toBe(202)
     const cmds = callsByCmd()
-    expect(cmds).toEqual(['session.message', 'session.control', 'status', 'bridgeResume', 'appendUserMarker'])
+    expect(cmds).toEqual(['session.message', 'status', 'session.control', 'status', 'bridgeResume', 'appendUserMarker'])
     expect(cmds.indexOf('bridgeResume')).toBeLessThan(cmds.indexOf('appendUserMarker'))
   })
 

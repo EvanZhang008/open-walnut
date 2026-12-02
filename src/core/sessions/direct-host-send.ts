@@ -48,9 +48,10 @@ export type DirectSendOutcome =
    * (an error to `status`, a session another Walnut runs, a write it refused before
    * any byte): the message may be held and tried again later. `sessionOnly`: what kept it
    * out is this session's (another Walnut's, a prompt waiting, a write refused), so the
-   * host's other sessions are not held behind it (send-queue-sweep.ts).
+   * host's other sessions are not held behind it (send-queue-sweep.ts). `notOwner`: the host
+   * takes this session only through another Walnut's relay, never by this path.
    */
-  | { ok: false; kind: 'transport'; offline: boolean; ambiguous: boolean; message: string; hostJudged?: true; notSent?: true; sessionOnly?: true };
+  | { ok: false; kind: 'transport'; offline: boolean; ambiguous: boolean; message: string; hostJudged?: true; notSent?: true; sessionOnly?: true; notOwner?: true };
 
 export interface DirectSendInput {
   host: string;
@@ -169,7 +170,7 @@ async function deliverOnce(input: DirectSendInput): Promise<DirectSendOutcome> {
       log.web.info('mobile send: the host answered status with an error; not sent', { sessionId, host, error: typeof status.error === 'string' ? status.error : undefined });
       return {
         ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true,
-        ...(status.errorKind === 'not_owner' ? { sessionOnly: true as const } : {}),
+        ...(status.errorKind === 'not_owner' ? { sessionOnly: true as const, notOwner: true as const } : {}),
         message: `The host is busy (${String(status.error ?? 'no answer')}); try again`,
       };
     }
@@ -226,7 +227,7 @@ async function deliverOnce(input: DirectSendInput): Promise<DirectSendOutcome> {
     }
     if (!resumed.pid && resumed.errorKind === 'not_owner') {
       // Another Walnut's session: this host takes it only through that Walnut, so it is no death.
-      return notStarted({ ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, message: String(resumed.error ?? 'a session of another Walnut') });
+      return notStarted({ ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, notOwner: true, message: String(resumed.error ?? 'a session of another Walnut') });
     }
     if (!resumed.pid) {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_dead', message: String(resumed.error ?? 'resume failed') });

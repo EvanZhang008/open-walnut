@@ -149,7 +149,35 @@ export function resetMarkerFindMemo(): void {
   noMarkerFind.clear();
 }
 
-export type DirectGate = 'go' | 'hold' | 'delivered' | 'removed' | 'stopped';
+/** How long the host is asked whether it takes the session directly at all. */
+const SHUT_ASK_TIMEOUT_MS = 3_000;
+
+/**
+ * Is the host's direct path shut for this session, whatever the Mac answers?
+ * The reason, or null when it is open or the host could not say (the
+ * delivery's own precheck then decides, as before). Shut: its host judges it
+ * (session-channel/host-judged-direct.ts), or the host's daemon refuses the
+ * companion's link for it (`not_owner`: a session another Walnut started,
+ * which it takes only through that Walnut's relay).
+ *
+ * Asked before the Mac is asked to give a message back (2026-12-02, the live
+ * twin-Mac e2e): the Mac fences what it gives back, so a message given back
+ * for a path that then refuses it could go nowhere, and sat held until it
+ * expired a day later, the Mac back and its relay working.
+ */
+export async function directPathShut(host: string, sessionId: string, timeoutMs = SHUT_ASK_TIMEOUT_MS): Promise<string | null> {
+  const { directToDaemonAllowed } = await import('./session-channel/host-judged-direct.js');
+  if (!(await directToDaemonAllowed(sessionId, 'send-direct-gate'))) return 'its host judges it';
+  try {
+    const { bridgeRequest } = await import('../web/ws/bridge-registry.js');
+    const status = await bridgeRequest(host, 'status', { sid: sessionId }, Math.max(500, timeoutMs));
+    if (status.ok === false && status.errorKind === 'not_owner') return String(status.error ?? 'a session of another Walnut');
+  } catch { /* no answer: open as far as this question knows */ }
+  return null;
+}
+
+/** 'closed': the host takes this session only through the Mac's relay (directPathShut). */
+export type DirectGate = 'go' | 'hold' | 'closed' | 'delivered' | 'removed' | 'stopped';
 
 /** What one sweep pass learned about the Mac, shared by its rows. */
 export interface GatePass { macUnreachable: boolean }
@@ -159,7 +187,9 @@ export interface GatePass { macUnreachable: boolean }
  * it, so the Mac's queue may hold it and only the Mac's answer frees it.
  * `budgetMs` bounds the questions (the route answers the phone by a deadline).
  * A 'go' records the message 'withdrawn' first: from here only the direct path
- * may deliver it, and it is never relayed again (the Mac fenced it).
+ * may deliver it, and it is never relayed again (the Mac fenced it). So a
+ * session whose host refuses the direct path is 'closed' before the Mac is
+ * asked: it stays the relay's (directPathShut).
  */
 export async function directDeliveryGate(
   op: { opId?: string; host: string; sessionId: string; messageId: string },
@@ -174,6 +204,14 @@ export async function directDeliveryGate(
       opId: op.opId, sessionId: op.sessionId, messageId: op.messageId,
     });
     return 'hold';
+  }
+  // A path that refuses the message anyway is never opened by fencing it on the Mac.
+  const shut = await directPathShut(op.host, op.sessionId, Math.min(SHUT_ASK_TIMEOUT_MS, end - Date.now()));
+  if (shut) {
+    log.session.info('send-queue: the host takes this session only through the Mac; holding for its relay', {
+      opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, why: shut,
+    });
+    return 'closed';
   }
   // A Mac that did not answer once this pass is not asked again for every row.
   const verdict = opts.pass?.macUnreachable ? 'unreachable' : await askMacToWithdraw(op, Math.min(WITHDRAW_TIMEOUT_MS, end - Date.now()));
