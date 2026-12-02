@@ -180,22 +180,35 @@ export function showAgain(hid: Array<{ el: HTMLElement; display: string }>): voi
   for (const h of hid.splice(0)) h.el.style.display = h.display;
 }
 
-/** Everything a card's leaving the flow moves: what follows it, at each level up to `scope`. */
-export function followersOf(el: HTMLElement, scope: Element): HTMLElement[] {
+/** Where a close's glide is seen: the window, and one screen below it. */
+export interface Near { top: number; bottom: number }
+export const nearView = (): Near => ({ top: 0, bottom: 2 * window.innerHeight });
+
+/**
+ * Everything a card's leaving the flow moves that is seen moving: what follows it, at each level up
+ * to `scope`, within `near`. Below it, so is all that follows in the flow: that takes its new place
+ * as it is, with no glide (a close in a list of 200 cards glides the few on screen).
+ */
+export function followersOf(el: HTMLElement, scope: Element, near: Near): HTMLElement[] {
   const out: HTMLElement[] = [];
+  let past = false;
   const add = (s: Element) => {
-    if (!(s instanceof HTMLElement)) return;
+    if (past || !(s instanceof HTMLElement)) return;
     const cs = getComputedStyle(s);
     // A box drawn as its children (the chat's stack around its timeline): they are what moves.
     if (cs.display === 'contents') { for (const c of Array.from(s.children)) add(c); return; }
     if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'sticky') return;
     // Placed apart from the flow, it stays where it is, unless it is a box that scrolls by itself: its
     // content moves when the room it pads its top by goes (the chat's timeline under a floating top).
-    if (cs.position === 'absolute' && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
+    const apart = cs.position === 'absolute';
+    if (apart && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
+    const r = s.getBoundingClientRect();
+    if (r.top >= near.bottom) { if (!apart) past = true; return; }
+    if (r.bottom <= near.top) return;
     out.push(s);
   };
-  for (let node: HTMLElement | null = el; node && node !== scope && node !== document.body; node = node.parentElement) {
-    for (let s = node.nextElementSibling; s; s = s.nextElementSibling) add(s);
+  for (let node: HTMLElement | null = el; node && !past && node !== scope && node !== document.body; node = node.parentElement) {
+    for (let s = node.nextElementSibling; s && !past; s = s.nextElementSibling) add(s);
   }
   return out;
 }

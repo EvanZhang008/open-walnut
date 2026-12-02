@@ -142,3 +142,22 @@ describe('a hundred task rows, each with its own run', () => {
     for (const r of runs) r.stop()
   })
 })
+
+describe('a close in a list of 200 cards', () => {
+  it('glides only the cards in view and one screen below', async () => {
+    const ul = list(200)
+    const run = motion.attachLeaveMotion(ul)
+    ul.firstElementChild!.remove()
+    await flush()
+    expect(ul.querySelector('[data-leaving]')).not.toBeNull()
+    await runTimers((ms) => ms > 200 && ms < 400)
+    const moved = new Set(glides().map((a) => a.el))
+    const near = Math.floor((2 * VIEW_H) / (CARD_H + GAP))
+    console.log('leave motion costs, 200 cards', JSON.stringify({ cardsBelow: 199, glides: moved.size }))
+    expect(moved.size).toBeGreaterThan(near - 3)
+    expect(moved.size).toBeLessThanOrEqual(near + 1)
+    // The rest take their places as they are, with no transform.
+    expect(moved.has(ul.lastElementChild!)).toBe(false)
+    run.stop()
+  })
+})

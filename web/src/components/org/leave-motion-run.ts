@@ -9,7 +9,7 @@ import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -100,12 +100,13 @@ export function leftFlow(g: Ghost): void {
 }
 
 /**
- * The faded card leaves the flow and what follows it glides up over its place. `b`: the box the list
+ * The faded card leaves the flow and what follows it glides up over its place: only what is in view
+ * or within a screen below (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
  */
 export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, wasHeld: boolean): void {
   const out = g.wrap ?? g.el;
-  const followers = followersOf(out, b ?? document.body);
+  const followers = followersOf(out, b ?? document.body, nearView());
   for (const f of followers) stopSlide(f);
   const before = spotsOf(followers);
   const st0 = b?.scrollTop ?? 0;
