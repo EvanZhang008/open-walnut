@@ -27,9 +27,11 @@
  *                placed by Walnut again, and never grouped with the threads it was taken from; so
  *                is one Walnut placed that anyone took out or moved (thread-layers.ts hisNo);
  *   node's word  a thread the node kept apart (`apart`, a card line's apart="..." or the turn
- *                end's judge, thread-for-now.ts) is never placed, nor grouped with the threads it
- *                was kept apart from; one still waiting for the turn that answers it (`forNow`)
- *                waits: that turn's lines come first (thread-layers-auto.ts).
+ *                end's judge, thread-for-now.ts) is never placed with the threads it was kept
+ *                apart from (`apart.from` names them), nor under their parent or beside their
+ *                rows; it may still go under another matter's thread. One still waiting for the
+ *                turn that answers it (`forNow`) waits: that turn's lines come first
+ *                (thread-layers-auto.ts).
  * Pure.
  */
 import { extractJson } from '../ai/ai-prompt.js';
@@ -190,11 +192,12 @@ const isParentNow = (file: Pick<ThreadsFile, 'threads'>, id: string): boolean =>
 /**
  * May Walnut put this thread under a parent? Open, its own, under nothing yet (a parent by a session,
  * by him or a split is final; one of Walnut's own is placed already), not a parent itself, not one
- * taken out of a parent (rule 10), not one the node kept apart, and not one still waiting for the
- * turn that answers his message (the node's word comes first). Pure.
+ * taken out of a parent (rule 10), and not one still waiting for the turn that answers his message
+ * (the node's word comes first). One the node kept apart may be placed, only never with what it
+ * was kept apart from (apartOf, placeable). Pure.
  */
 export function mayAutoPlace(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
-  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !t.apart && !t.forNow && !isParentNow(file, t.id);
+  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !t.forNow && !isParentNow(file, t.id);
 }
 
 /**

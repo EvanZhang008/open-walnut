@@ -165,8 +165,9 @@ export function oneLevel<T extends OrgThread>(threads: T[]): T[] {
 
 /**
  * The key to a parent that reads as Walnut's own (`via` walnut): held by Walnut's one writer
- * (thread-layers-auto-rules.ts applyAutoPlans) and by the Undo that puts its placement back
- * (threads-store.ts patchThread with `branch_was`). Any other write of such a parent is refused.
+ * (thread-layers-auto-rules.ts applyAutoPlans) and by a PERSON's Undo of taking out a row Walnut
+ * placed (threads-store.ts patchThread with `branch_was`). Any other write of such a parent is
+ * refused, and only that Undo takes a refusal off (hisNo): nothing a session sends clears it.
  */
 export const WALNUT_PLACES: unique symbol = Symbol('walnut places');
 
@@ -180,10 +181,13 @@ export const REFUSED_APART_MAX = 40;
 const walnutsOwn = (b: Pick<ThreadBranchOf, 'via' | 'by'> | undefined): boolean => !!b && branchViaOf(b.via, b.by) === 'walnut';
 
 /**
- * The thread's parent changed (rule 10): it had a parent and now has another or none, by his own
- * hand or, for a parent Walnut placed, by anyone's, so Walnut never places it again and never groups
- * it with that parent or the threads that hung beside it (`branchRefused.apart`). An Undo that puts
- * back Walnut's own placement takes the refusal of that parent off again. Pure.
+ * The thread's parent changed (rule 10): it had a parent and now has another or none, so Walnut
+ * never places it again and never groups it with that parent or the threads that hung beside it
+ * (`branchRefused.apart`). Recorded when what was taken away is Walnut's placement of this thread
+ * (by anyone: him, or a session taking it out for him), or a parent someone else gave it that he
+ * took away himself (a session's or a split's); never when he takes back a move of his own (his
+ * Undo of putting it under a parent: 2026-12-02 review, a no he never said). A person's Undo that
+ * puts back Walnut's own placement takes the refusal of that parent off again. Pure.
  */
 function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, actor: BranchActor): OrgThread[] {
   const was = before.threads.find((t) => t.id === threadId);
@@ -194,12 +198,14 @@ function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, actor:
   const to = now.branchOf?.id;
   // Walnut's guess undone (taken out, or put elsewhere by a hand that is not Walnut's writer): final as his own move.
   const undone = walnutsOwn(was.branchOf) && !walnutsOwn(now.branchOf);
-  if (from && from !== to && (actor.by === 'human' || undone)) {
+  // He took away a parent someone else gave it (a session, a split), not a move of his own.
+  const hisOwnMove = was.branchOf?.by === 'human' && was.branchOf.via === 'moved';
+  if (from && from !== to && (undone || (actor.by === 'human' && !hisOwnMove))) {
     const beside = before.threads.filter((t) => t.id !== threadId && rootOf(t, byId)?.id === from).map((t) => t.id);
     const apart = [...new Set([...(was.branchRefused?.apart ?? []), from, ...beside])].slice(-REFUSED_APART_MAX);
     return after.map((t) => (t.id === threadId ? { ...t, branchRefused: { at: actor.at, apart } } : t));
   }
-  if (to && walnutsOwn(now.branchOf) && now.branchRefused && actor.walnut === WALNUT_PLACES && !walnutsOwn(was.branchOf)) {
+  if (to && walnutsOwn(now.branchOf) && now.branchRefused && actor.walnut === WALNUT_PLACES && actor.by === 'human' && !walnutsOwn(was.branchOf)) {
     // The Undo of a take-out: the parent and its rows are no longer apart from it.
     const back = new Set([to, ...after.filter((t) => t.branchOf?.id === to).map((t) => t.id)]);
     const apart = now.branchRefused.apart.filter((id) => !back.has(id));

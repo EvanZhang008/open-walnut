@@ -9,7 +9,9 @@
  *   2. the turn keeps it apart (apart="..."): never read, never placed, by either read;
  *   3. a thread Walnut placed that the turn keeps apart loses that parent, and the no is kept;
  *   4. a session that takes a thread Walnut placed out, or puts it under another, records the no:
- *      the next group read does not place it again.
+ *      the next group read does not place it again;
+ *   5. only a person's Undo holds Walnut's key: a session's `branch_was` naming Walnut, at the route
+ *      or at the store, is written as the session's own placement and never clears his no.
  * What's real: server, routes, task and threads stores, the send path, the turn end, the card lines.
  * Mocked: constants, the daemon file reader, the CLI, and the thread check's model (its seams).
  */
@@ -136,5 +138,33 @@ describe('the node\'s word comes first', () => {
     await groupAllNodes()
     expect((await thread(saw.id)).branchOf).toBeUndefined()
     expect((await thread(id)).branchOf?.id).toBe(other.id)
+  }, 60_000)
+
+  it('5. a session\'s branch_was naming Walnut is its own placement and never clears his no; a person\'s Undo is Walnut\'s', async () => {
+    const at = new Date().toISOString()
+    const row: OrgThread = { id: 'th-0000000b0a75', title: 'Pear tree ladder', state: 'answered', createdAt: at, updatedAt: at, by: 'human', messages: [{ id: 'tm-0000000b0a75', at, text: 'Which ladder for the pear tree?', via: 'chat' }], reply: 'A tripod ladder.', branchOf: { id: pear, name: PEAR, by: 'agent', at, via: 'walnut' } }
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, row] }, out: null }))
+    // He takes Walnut's row out: his no names the pear thread.
+    await patchThread(flow.taskId, row.id, { branch_of: '' }, 'human')
+    expect((await thread(row.id)).branchRefused?.apart).toContain(pear)
+    const walnutWas = { by: 'agent', at, via: 'walnut' }
+    // The node's session sends the Undo's body through the route: refused by nobody, written as its own.
+    const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${row.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ branch_of: pear, branch_was: walnutWas }) })
+    expect(res.status, await res.clone().text()).toBe(200)
+    const bySession = await thread(row.id)
+    expect(bySession.branchOf).toMatchObject({ id: pear, by: `task:${flow.taskId}`, via: 'said' })
+    expect(bySession.branchRefused?.apart).toContain(pear)
+    // The same at the store, by an untracked caller (the writer name Walnut's own placements carry).
+    await patchThread(flow.taskId, row.id, { branch_of: '' }, 'agent')
+    await patchThread(flow.taskId, row.id, { branch_of: pear, branch_was: walnutWas as never }, 'agent')
+    expect((await thread(row.id)).branchOf).toMatchObject({ id: pear, by: 'agent', via: 'said' })
+    expect((await thread(row.id)).branchRefused?.apart).toContain(pear)
+    // His own Undo of taking Walnut's row out: Walnut's placement back, his no of it gone.
+    await patchThread(flow.taskId, row.id, { branch_of: '' }, 'human')
+    const back = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${row.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ branch_of: pear, branch_was: walnutWas }) })
+    expect(back.status, await back.clone().text()).toBe(200)
+    const undone = await thread(row.id)
+    expect(undone.branchOf).toMatchObject({ id: pear, by: 'agent', via: 'walnut' })
+    expect(undone.branchRefused?.apart ?? []).not.toContain(pear)
   }, 60_000)
 })

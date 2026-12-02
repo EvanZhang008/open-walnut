@@ -610,9 +610,15 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // threads_layers: the thread it branched from, checked against the file as it is now, its own
     // branches hung on the new root in the same write (thread-layers.ts withBranch, one level).
     if (branchTo === undefined) return { file, out: next };
-    // An Undo that puts Walnut's own placement back holds its key (thread-layers.ts WALNUT_PLACES); the route takes `via` walnut only with `by` Walnut.
-    const actor: BranchActor = branchWas?.via === 'walnut' ? { by, at, walnut: WALNUT_PLACES } : { by, at };
-    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at), actor));
+    // Walnut's key (thread-layers.ts WALNUT_PLACES) goes only to a person's Undo of taking out a row
+    // Walnut placed: the thread under no parent now, its no naming the parent it goes back to. Any
+    // other `branch_was` naming Walnut (a session's, say) is written as the caller's own placement,
+    // so it can neither pass a placement off as Walnut's nor clear his no.
+    const now = file.threads.find((t) => t.id === id);
+    const walnutsUndo = branchWas?.via === 'walnut' && by === 'human' && !now?.branchOf && !!branchTo && !!now?.branchRefused?.apart.includes(branchTo);
+    const was = branchWas?.via === 'walnut' && !walnutsUndo ? undefined : branchWas;
+    const actor: BranchActor = walnutsUndo ? { by, at, walnut: WALNUT_PLACES } : { by, at };
+    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor));
     return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
   });
   emit({ taskId, kind: 'updated', threadId: id });

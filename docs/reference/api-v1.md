@@ -1305,7 +1305,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `branchRefused: { at, apart: [ids] }` (Walnut never places it again, nor groups it with `apart`),
   and one Walnut's read judged carries
   `layersRead` (ISO time). `PATCH` with `branch_was.via: "walnut"` (the Undo of a take-out) is kept
-  only with `branch_was.by: "agent"`, and takes `branchRefused` off again.
+  only with `branch_was.by: "agent"` from a person, on a thread whose refusal names that parent, and
+  takes `branchRefused` off again; from a session it is written as the session's own placement.
   Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older
   client ignores both fields; an older server keeps `branchOf` on the threads it rewrites. Ops
   `thread_update` and `thread_create` (`branch_of`), `thread_parent`.

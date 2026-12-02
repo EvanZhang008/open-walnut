@@ -193,13 +193,18 @@ describe('his no is final, and Walnut writes its parents in one place', () => {
     expect(withBranch(file([a, c]), c.id, { id: a.id, by: 'agent', at: AT, via: 'said' }, { by: 'agent', at: AT }).threads.find((t) => t.id === c.id)?.branchOf?.via).toBe('said')
   })
 
-  it('withBranch and nameParent by his hand record his no; a session\'s take-out of a parent that is not Walnut\'s does not', () => {
-    const a = thread('Apple trees'); const c = thread('Prune the apples', { branchOf: under(a) }); const d = thread('Pick the apples', { branchOf: under(a) })
+  it('his take-out of a parent someone else gave it records his no; his Undo of his own move, and a session\'s take-out of a parent not Walnut\'s, do not', () => {
+    const said = (p: { id: string }): ThreadBranchOf => ({ id: p.id, by: 'task:orchard-lead', at: AT, via: 'said' })
+    const a = thread('Apple trees'); const c = thread('Prune the apples', { branchOf: said(a) }); const d = thread('Pick the apples', { branchOf: said(a) })
     const out = withBranch(file([a, c, d]), c.id, null, { by: 'human', at: AT })
     expect(out.threads.find((t) => t.id === c.id)?.branchRefused?.apart.sort()).toEqual([a.id, d.id].sort())
     const named = nameParent(file([a, c, d]), 'Orchard', [c.id], 'human', AT, 'moved', 'tp-bbbbbbbbbbbb').file
     expect(named.threads.find((t) => t.id === c.id)?.branchRefused?.apart).toContain(a.id)
     for (const by of ['agent', 'task:orchard-lead'] as const) expect(withBranch(file([a, c, d]), c.id, null, { by, at: AT }).threads.find((t) => t.id === c.id)?.branchRefused).toBeUndefined()
+    // He moved it under a parent (one Walnut named, say), then took that back: no no he never said.
+    const mine = thread('Ladders', { branchOf: { id: 'tp-cccccccccccc', name: 'Orchard', by: 'human', at: AT, via: 'moved' } })
+    const walnuts = thread('Pears', { branchOf: { id: 'tp-cccccccccccc', name: 'Orchard', by: 'agent', at: AT, via: 'walnut' } })
+    expect(withBranch(file([mine, walnuts]), mine.id, null, { by: 'human', at: AT }).threads.find((t) => t.id === mine.id)?.branchRefused).toBeUndefined()
   })
 
   it('Walnut\'s writer places none of a refused, a final, or a parent thread, and keeps one level', () => {
