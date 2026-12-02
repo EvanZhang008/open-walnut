@@ -83,7 +83,7 @@ import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
-import { descriptionOf } from './thread-reply-view.js';
+import { asideStale, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 
 export { isPlainReaction };
@@ -425,6 +425,12 @@ export interface OrgThread {
    */
   replyEarlier?: string;
   /**
+   * The digest of the `reply` the whole and the note were written beside (thread-reply-view.ts
+   * replyKeyOf): with another `reply` they read as absent, and the next write drops them. An older
+   * version keeps it unread.
+   */
+  replyKey?: string;
+  /**
    * One line under the subject: what is newest on it (his newest question while it waits for an
    * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
    * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
@@ -696,13 +702,17 @@ function normalizeReplySource(t: OrgThread): void {
   if (s) { t.reply_sid = s.sid; if (s.host) t.reply_host = s.host; }
 }
 
-/** The summary written: its writer goes with it. Called only when the words change. */
-/** `by` null: a word whose writer was never recorded stays unknown (mergeThreads), never guessed. */
-function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
+/**
+ * The summary written: its writer goes with it. Called only when the words change. The one writer of
+ * a thread's `reply` (tests/core/org/reply-writers-guard.test.ts).
+ * `by` null: a word whose writer was never recorded stays unknown (mergeThreads), never guessed.
+ */
+export function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | null, source: ThreadTextSource | undefined): void {
   // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
   delete next.replyIs;
   delete next.replyWhole;
   delete next.replyEarlier;
+  delete next.replyKey;
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
   delete next.latest;
   delete next.latest_at;
@@ -1709,7 +1719,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (full !== descriptionOf(cur)) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
-      if (text && whole) { next.replyIs = 'reply'; if (full !== text) next.replyWhole = full; if (earlier) next.replyEarlier = earlier; }
+      if (text && whole) {
+        next.replyIs = 'reply';
+        if (full !== text) next.replyWhole = full;
+        if (earlier) next.replyEarlier = earlier;
+        // Tied to the `reply` they were written beside (thread-reply-view.ts replyKeyOf).
+        if (next.replyWhole !== undefined || next.replyEarlier) next.replyKey = replyKeyOf(text);
+      }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;
@@ -1717,6 +1733,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       if (opts.line && text && isStr(patch.words_over) && patch.words_over.trim()) next.wordsOver = wordsOverMark(cur, patch.words_over, at); else delete next.wordsOver;
     } else if (text && !next.replyAt) next.replyAt = legacySummaryAt(cur);
   }
+  // A whole or a note written beside another `reply` (an older version's write, a rollback) goes now.
+  if (asideStale(next)) { delete next.replyWhole; delete next.replyEarlier; delete next.replyKey; }
   applyLatest(next, cur, patch.latest, at);
   if (patch.state !== undefined) next.state = patch.state;
   // Its answer taken off: the question waits again, on the node.

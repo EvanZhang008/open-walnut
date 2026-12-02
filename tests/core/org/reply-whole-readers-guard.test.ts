@@ -26,9 +26,9 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Each code line that names the field, by file, with what it does. */
 const NAMED: Record<string, string> = {
-  'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader; the view thread type names it for that reader',
+  'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
-  'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part) and setReply, which drops it on any other write',
+  'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out: the phone draws the head',
 }
 
@@ -42,13 +42,15 @@ describe('a reply whole is read only through descriptionOf', () => {
 
   it('the readers that need the reply itself ask descriptionOf; the store writes it in one place and drops it in setReply', () => {
     const view = code('src/core/org/thread-reply-view.ts')
-    expect(view.match(/\breplyWhole\b/g)?.length).toBe(2)
-    expect(view).toMatch(/return t\.replyWhole \?\? t\.reply;/)
+    expect(view.match(/\breplyWhole\b/g)?.length).toBe(4)
+    expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyWhole\b/g)?.length).toBe(3)
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
     expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
     expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
+    expect(model).toMatch(/if \(next\.replyWhole !== undefined \|\| next\.replyEarlier\) next\.replyKey = replyKeyOf\(text\);/)
+    expect(model).toMatch(/if \(asideStale\(next\)\) \{ delete next\.replyWhole; delete next\.replyEarlier; delete next\.replyKey; \}/)
     expect(code('src/web/routes/org-threads-v1.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     // The readers named in the design: the card view, the one-reply merge, the line pipeline's compares.
     for (const [f, re] of [
@@ -67,8 +69,9 @@ describe('a reply whole is read only through descriptionOf', () => {
  * only. A new writer or reader fails here until it is listed.
  */
 const EARLIER: Record<string, string> = {
-  'src/core/org/threads-model.ts': 'the type, its one writer (a reply\'s part, from replyEarlierOf) and setReply, which drops it',
-  'src/core/org/thread-view.ts': 'the view thread type, and cardView, which draws it under the part while the summary is unread',
+  'src/core/org/threads-model.ts': 'the type, its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
+  'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
+  'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
 }
 
 describe('the earlier note beside a part has one writer and one reader', () => {
@@ -79,13 +82,14 @@ describe('the earlier note beside a part has one writer and one reader', () => {
 
   it('the store writes it only with a part, from replyEarlierOf, and drops it in setReply', () => {
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(3)
+    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(5)
     expect(model).toMatch(/const earlier = full && whole \? replyEarlierOf\(cur, full, /)
     expect(model).toMatch(/if \(earlier\) next\.replyEarlier = earlier;/)
     expect(model).toMatch(/delete next\.replyWhole;\s*delete next\.replyEarlier;/)
     // The kept-result composes of the other doors never run on a part: its earlier result is the note, never inside it.
     expect(model).toMatch(/if \(handing && !part && by !== 'human' && cardCheckNow\(\)/)
     expect(model).toMatch(/\} else if \(!handing && !part && by !== 'human' && !opts\.line/)
-    expect(code('src/core/org/thread-view.ts')).toMatch(/t\.replyEarlier\?\.trim\(\) && summaryUnread\(t\)/)
+    expect(code('src/core/org/thread-view.ts')).toMatch(/const note = earlierNoteOf\(t\);\s*const earlier = note && summaryUnread\(t\) \? note : undefined;/)
+    expect(code('src/core/org/thread-reply-view.ts')).toMatch(/return t\.replyEarlier\?\.trim\(\) && besideReply\(t\) \? t\.replyEarlier\.trim\(\) : undefined;/)
   })
 })

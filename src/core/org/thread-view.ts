@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, earlierHeadFor, replyDescription } from './thread-reply-view.js';
+import { answerIsDescription, earlierHeadFor, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -97,6 +97,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   replyWhole?: string;
   /** The result that part replaced while he had not seen it, its head (OrgThread.replyEarlier): drawn under it while the summary is unread. */
   replyEarlier?: string;
+  /** The digest of the `reply` those two were written beside (OrgThread.replyKey): read through thread-reply-view.ts. */
+  replyKey?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;
@@ -358,7 +360,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   if (described?.exchange) summary = { text: described.text, by: 'node', from: 'answer', exchange: described.exchange, whole: true, ...at };
   else if (described) {
     // The result this part replaced, while he has not seen it: one earlier note under the reply (reply-earlier.ts).
-    const earlier = t.replyEarlier?.trim() && summaryUnread(t) ? t.replyEarlier.trim() : undefined;
+    const note = earlierNoteOf(t);
+    const earlier = note && summaryUnread(t) ? note : undefined;
     const text = earlier ? `${described.text}\n\n${earlierHeadFor(described.text, earlier)} ${earlier}` : described.text;
     summary = { text, by: 'node', whole: true, ...at, ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
   }

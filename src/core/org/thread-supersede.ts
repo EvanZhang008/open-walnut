@@ -23,7 +23,7 @@
  * that waits on him: on any other write it is refused, never ignored.
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-import { movedAway, ThreadError } from './threads-model.js';
+import { movedAway, setReply, ThreadError } from './threads-model.js';
 import { answerUnread, heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
 import { clause } from '../../utils/format.js';
 
@@ -278,7 +278,9 @@ export function setAsideNamed(file: ThreadsFile, id: string, line: string, by: T
   if (why) return { file, out: 'held', why };
   if (t.state !== 'needs') return { file, out: 'gone' };
   const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, askOwner: _owner, ...rest } = t;
-  const base = { ...rest, reply: line, replyAt: at, reply_by: by, updatedAt: at };
+  const base: OrgThread = { ...rest, replyAt: at, updatedAt: at };
+  // The store's one writer of `reply`: it drops what was kept beside the words it replaces.
+  setReply(base, line, by, undefined);
   const aside = answerUnread(t) || heldWhy(t, Date.parse(at)) === 'watch';
   const next: OrgThread = aside ? { ...base, state: 'pending' } : { ...base, closed: { how: 'dropped', at, by, told: true } };
   return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? next : x)) }, out: aside ? 'aside' : 'closed', changed: { kind: 'updated', threadId: id } };
@@ -352,6 +354,7 @@ export function closeReplaced(file: ThreadsFile, id: string, line: string, by: T
   if (!t || t.closed || t.movedTo || t.state !== 'needs') return { file, out: 'gone' };
   if (holdsHim(t, Date.parse(at), letterSettled ? 'letter' : undefined) || answerUnread(t)) return { file, out: 'held' };
   const { snoozed: _s, options: _o, reply_sid: _sid, reply_host: _host, ...rest } = t;
-  const next: OrgThread = { ...rest, reply: line, replyAt: at, reply_by: by, updatedAt: at, closed: { how: 'dropped', at, by, told: true } };
+  const next: OrgThread = { ...rest, replyAt: at, updatedAt: at, closed: { how: 'dropped', at, by, told: true } };
+  setReply(next, line, by, undefined);
   return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? next : x)) }, out: 'closed', changed: { kind: 'updated', threadId: id } };
 }

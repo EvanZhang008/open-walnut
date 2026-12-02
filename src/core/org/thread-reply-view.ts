@@ -42,14 +42,38 @@ export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5
 export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
 
 /**
- * A card's description whole: the reply's part kept whole (`replyWhole`, threads_reply_is_card) when
- * it is longer than `reply` holds, else `reply`. `reply` stays what every other reader knows (at
- * most THREAD_REPLY_MAX); only the readers that need the reply itself ask here
- * (tests/core/org/reply-whole-readers-guard.test.ts). Pure.
+ * A short digest of `reply` (FNV-1a over its UTF-16 units, 8 hex digits). The whole and the earlier
+ * note are kept with the digest of the `reply` they were written beside (`replyKey`): a `reply`
+ * written since by any other way (an older version's writer, a rollback, a writer that went round
+ * the store's) no longer matches, and they read as absent (review round 1, M3). Pure.
  */
-export interface Described { reply?: string; replyWhole?: string }
+export function replyKeyOf(reply: string | undefined): string {
+  let h = 0x811c9dc5;
+  const s = reply ?? '';
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
+export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string }
+/** The whole and the note were written beside the `reply` it holds now. Pure. */
+const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey === replyKeyOf(t.reply);
+/** It holds a whole or a note written beside another `reply`: the next write drops them. Pure. */
+export const asideStale = (t: Described): boolean => (t.replyWhole !== undefined || t.replyEarlier !== undefined || t.replyKey !== undefined) && !besideReply(t);
+
+/**
+ * A card's description whole: the reply's part kept whole (`replyWhole`, threads_reply_is_card) when
+ * it is longer than `reply` holds and was written beside this `reply`, else `reply`. `reply` stays
+ * what every other reader knows (at most THREAD_REPLY_MAX); only the readers that need the reply
+ * itself ask here (tests/core/org/reply-whole-readers-guard.test.ts). Pure.
+ */
 export function descriptionOf(t: Described): string | undefined {
-  return t.replyWhole ?? t.reply;
+  return t.replyWhole !== undefined && besideReply(t) ? t.replyWhole : t.reply;
+}
+
+/** The earlier note a part keeps (`replyEarlier`, reply-earlier.ts), when written beside this `reply`. Pure. */
+export function earlierNoteOf(t: Described): string | undefined {
+  return t.replyEarlier?.trim() && besideReply(t) ? t.replyEarlier.trim() : undefined;
 }
 
 /**
