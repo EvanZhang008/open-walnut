@@ -170,6 +170,9 @@ export function createPluginRouteDispatcher(
     // One away answer per plugin is the signal; the ones a page or a check polls after it are repeats.
     const awayKey = `plugin-route-away\u0000${pluginId}`
     const forward = async (send: (request: PluginHttpRelayRequest) => Promise<PluginHttpRelayResponse>) => {
+      // Whether the caller hung up before any answer was written ('close' also follows a normal end).
+      let hungUp = false
+      res.once('close', () => { hungUp = !res.writableEnded })
       try {
         const response = await send({
           pluginId,
@@ -189,7 +192,9 @@ export function createPluginRouteDispatcher(
         if (http.retryAfterS) res.set('Retry-After', String(http.retryAfterS))
         // A page or a check that polls a route whose machine stays away gets the same answer each
         // time: the first is the signal (warn), the next ones log at info until it answers again.
-        if (http.body.code && HOST_AWAY_CODES.has(http.body.code) && noteFinalAnswer(awayKey) > 0) markRepeatAnswer(res)
+        // An answer nobody read is neither: a check that gives up before the door's own deadline
+        // took the outage's one warn with it (2026-12-02), so the next answer read is the first.
+        if (!hungUp && http.body.code && HOST_AWAY_CODES.has(http.body.code) && noteFinalAnswer(awayKey) > 0) markRepeatAnswer(res)
         res.status(http.status).json(http.body)
       }
     }

@@ -292,12 +292,16 @@ describe('through the real request logger: the job\'s machine away is unreachabl
   })
 
   /** One plugin per case, each with the real door over a host that fails that way. */
-  type Case = { away: true } | { kind: LinkFailureKind } | { refusal: string } | { silent: true } | { flaps: true }
+  type Case = { away: true } | { kind: LinkFailureKind } | { refusal: string } | { silent: true } | { flaps: true } | { held: true }
   /** The `flaps` case's host: away, or answering. */
   let flapsUp = false
+  /** The `held` case's host: connected and holding each request until the test drops its link, or away. */
+  let heldUp = false
+  let held: Array<() => void> = []
   const cases: Record<string, Case> = {
     'not-connected': { away: true },
     flaps: { flaps: true },
+    'hangs-up': { held: true },
     ...Object.fromEntries(LINK_FAILURE_KINDS.map((kind) => [`link-${kind}`, { kind }])),
     'never-answers': { silent: true },
     'job-down': { refusal: 'not_running' },
@@ -311,13 +315,16 @@ describe('through the real request logger: the job\'s machine away is unreachabl
           if ('flaps' in c) return { ok: true, status: 200, headers: { 'content-type': 'application/json' }, size: 2, data: Buffer.from('{}').toString('base64') }
           if ('kind' in c) throw markLinkFailure(new Error(`link trouble ${c.kind}`), c.kind)
           if ('silent' in c) return new Promise<Record<string, unknown>>(() => {})
+          if ('held' in c) return new Promise<Record<string, unknown>>((_ok, fail) => { held.push(() => fail(markLinkFailure(new Error('the link closed'), 'lost'))) })
           return { ok: false, error: 'the job "worker" is not running', errorKind: (c as { refusal: string }).refusal }
         },
         uploadFile: async () => ({}),
       }
+      const away = () => 'away' in c || ('flaps' in c && !flapsUp) || ('held' in c && !heldUp)
       return (r: PluginHttpRelayRequest) => forwardJobRoute({
-        home: '/home/tester/.open-walnut', timeoutMs: 100,
-        serveTarget: async () => ('away' in c || ('flaps' in c && !flapsUp) ? { error: 'Dev box is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true as const } : { handle, where: 'Dev box' }),
+        // The held host fails only when the test drops its link, never on the door's own clock.
+        home: '/home/tester/.open-walnut', timeoutMs: 'held' in c ? 60_000 : 100,
+        serveTarget: async () => (away() ? { error: 'Dev box is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true as const } : { handle, where: 'Dev box' }),
       }, r)
     }
     const forwards = Object.fromEntries(Object.entries(cases).map(([id, c]) => [id, jobsOf(c)]))
@@ -325,6 +332,8 @@ describe('through the real request logger: the job\'s machine away is unreachabl
     const registry = new IntegrationRegistry()
     const app = express()
     readAs = {}
+    heldUp = false
+    held = []
     app.use(requestLogger)
     app.use((req, res, next) => {
       res.on('finish', () => { (readAs[req.originalUrl.split('/')[3]!] ??= []).push(isHostUnreachableAnswer(res)) })
@@ -407,5 +416,29 @@ describe('through the real request logger: the job\'s machine away is unreachabl
     // Five answers, five lines: two outages are two warns, their repeats and the 200 are info.
     await vi.waitFor(() => expect(lines(warn.mock.calls) + lines(info.mock.calls)).toBe(5))
     expect(lines(warn.mock.calls)).toBe(2)
+  })
+
+  it('an away answer nobody read (the caller hung up first) is not the outage\'s first: the next one read warns', async () => {
+    const port = await listen()
+    const warn = vi.spyOn(log.web, 'warn')
+    const info = vi.spyOn(log.web, 'info')
+    const url = `http://127.0.0.1:${port}/api/plugins/hangs-up/status`
+    const lines = (calls: unknown[][]) => calls.filter(([m]) => String(m).startsWith('GET /api/plugins/hangs-up/status ')).length
+    // A check asks while the host holds the request, and gives up before any answer.
+    heldUp = true
+    const gone = new AbortController()
+    const first = fetch(url, { signal: gone.signal }).then(() => 'answered', () => 'hung up')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    gone.abort()
+    expect(await first).toBe('hung up')
+    // The server has seen the caller go: the logger writes that request's line then.
+    await vi.waitFor(() => expect(lines(info.mock.calls)).toBe(1))
+    // Only now does the link drop: an away answer with nobody left to read it.
+    heldUp = false
+    held[0]!()
+    expect([(await fetch(url)).status, (await fetch(url)).status]).toEqual([503, 503])
+    // Three requests, three lines: the first answer anyone read is the outage's one warn.
+    await vi.waitFor(() => expect(lines(warn.mock.calls) + lines(info.mock.calls)).toBe(3))
+    expect(lines(warn.mock.calls)).toBe(1)
   })
 })
