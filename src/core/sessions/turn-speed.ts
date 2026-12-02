@@ -48,6 +48,13 @@ const CHARS_PER_TOKEN = 4;
 
 /** Below this many tokens a burst is ordinary (a short tool call), not a whole answer. */
 const WHOLE_ANSWER_MIN_TOKENS = 50;
+/**
+ * A call faster than this arrived whole. Sustained streams the model proxy timed over three days
+ * (200+ tokens over 2+ s) stayed under it at p99 for Claude (Haiku 408, Sonnet 439, Opus 317,
+ * Fable 176); GPT-6.2 Sol's few streamed calls reached 681, while its whole answers read 1,000
+ * to 10,000 and some short ones 500 to 650 (85 tokens in 167 ms).
+ */
+const WHOLE_ANSWER_TPS = 500;
 
 /**
  * Did `tokens` over `windowMs` arrive faster than any stream? Then the call arrived whole.
@@ -55,11 +62,11 @@ const WHOLE_ANSWER_MIN_TOKENS = 50;
  * proxy, 2026-12-01: the first byte came 7.8 s after the request and the last 7 ms later), so
  * message_start and message_stop land together and their window says nothing about decoding
  * (5,990 tokens read as 1,165 tok/s). Such a call is timed from its request instead, the same
- * window the proxy itself can measure for it. The fastest streamed rate the proxy saw on a day
- * of real traffic was under 400 tok/s at p95 (MAX_STREAMED_TPS, speed-totals.ts).
+ * window the proxy itself can measure for it (WHOLE_ANSWER_TPS). Replayed on a real Sol turn of
+ * 15 calls (2026-12-02): 627 tok/s before, 117 after, against the proxy's 111 request to end.
  */
 export function arrivedWhole(tokens: number | undefined, windowMs: number): boolean {
-  return typeof tokens === 'number' && tokens >= WHOLE_ANSWER_MIN_TOKENS && tokens * 1000 > windowMs * MAX_STREAMED_TPS;
+  return typeof tokens === 'number' && tokens >= WHOLE_ANSWER_MIN_TOKENS && tokens * 1000 > windowMs * WHOLE_ANSWER_TPS;
 }
 
 interface MessageUsage {
@@ -250,6 +257,8 @@ export class TurnSpeedMeter {
   messageStop(now: number): void {
     if (this.finalSnapshot || !this.open) return;
     this.closeOpen(now);
+    // With no tool to run, the CLI sends the next call at once; a tool result moves the mark.
+    this.callInputAt = now;
   }
 
   private closeOpen(now: number): void {

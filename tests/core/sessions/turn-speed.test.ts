@@ -829,6 +829,22 @@ describe('TurnSpeedMeter: answers that arrive whole', () => {
     expect(tokensPerSecond(m.snapshot(4_300))).toBeNull();
   });
 
+  it('a call right after another with no tool between is timed from the previous answer\'s end', () => {
+    // A real Sol turn (2026-12-02): 85 tokens in 167 ms, 1.3 s after the previous call ended.
+    const m = new TurnSpeedMeter();
+    m.startTurn(0);
+    m.messageStart(1_000, SOL, {});
+    m.messageUsage({ output_tokens: 31 });
+    m.messageStop(1_063);
+    m.messageStart(2_350, SOL, {});
+    m.messageUsage({ output_tokens: 85 });
+    m.messageStop(2_517);
+    const s = m.finish(2_600, {});
+    expect(s.generationMs).toBe(63 + (2_517 - 1_063));
+    expect(s.wholeCalls).toBe(1);
+    expect(s.partial).toBeUndefined();
+  });
+
   it('marks partial a whole answer whose request it never saw (attached mid-turn)', () => {
     const m = new TurnSpeedMeter();
     m.messageStart(100, SOL, {});
