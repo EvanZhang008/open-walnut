@@ -661,7 +661,7 @@ describe('daemon command drain', () => {
       ...stopRunDefaults(), standbyWatch, launcherBeat,
       daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
       releaseGatewayRelays: () => { order.push('relays') },
-      noteRestarting: () => { order.push('mark') },
+      noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {},
       cronRuntime: { close: vi.fn(() => cron.promise) },
       netSupervisor: { stop: vi.fn(async () => {}) },
       persistRegistryDurable: async () => { order.push('persist') },
@@ -701,7 +701,7 @@ describe('daemon command drain', () => {
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
       daemonCommands, hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
-      releaseGatewayRelays: () => { order.push('relays') }, noteRestarting: () => { order.push('mark') },
+      releaseGatewayRelays: () => { order.push('relays') }, noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {},
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}) },
       // A wedged pool: an async write never settles.
       persistRegistryDurable: () => new Promise(() => {}), persistRegistryNow: () => { order.push('persist') },
@@ -731,7 +731,7 @@ describe('daemon command drain', () => {
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
       daemonCommands: createDrain(), hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
-      releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(),
+      releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {},
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}) },
       persistRegistryDurable: async () => { throw new Error('EIO: fsync') }, persistRegistryNow: vi.fn(),
       cleanup: (opts: { registrySaved?: boolean }) => { order.push(`cleanup:${opts.registrySaved}`) },
@@ -756,7 +756,7 @@ describe('daemon command drain', () => {
     const hostFix = throws ? { cancel: () => { throw new Error('cancel exploded') } } : claude.fix
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
-      daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(), noteRestarting: vi.fn(), releaseGatewayRelays: vi.fn(),
+      daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {}, releaseGatewayRelays: vi.fn(),
       cronRuntime: { close: async () => {} }, netSupervisor: { stop: async () => {} },
       persistRegistryDurable: async () => {}, cleanup: () => {}, server: { stop: () => {} }, httpServer: { close: () => {} },
       daemonInstanceLock: { release: async () => {} },

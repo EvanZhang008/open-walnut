@@ -72,7 +72,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
-import { LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderRestartHoldMs, leaderTakesCalls, restartHoldUntil } from './leader-restart-hold.js'
+import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
@@ -2367,6 +2367,38 @@ const heldCatalogs = createHeldCatalogs()
 const LEADER_RESTART_WINDOW_MS = leaderRestartHoldMs(daemonEnv.WALNUT_LEADER_RESTART_HOLD_MS)
 /** The Walnuts whose leader said it stops (leader-restart-hold.ts): their calls that need it wait for its next run. */
 const leaderStopMarks = createLeaderStopMarks({ windowMs: () => LEADER_RESTART_WINDOW_MS, sameWalnut: (a, b) => gatewayIdentity.sameWalnut(a, b) })
+/** Where a stopping daemon tells the next one which leaders were linked (leader-restart-hold.ts leaderLinksText). */
+const LEADER_LINKS_FILE = path.join(DAEMON_DIR, LEADER_LINKS_FILE_NAME)
+/**
+ * This daemon stops for a successor (its sessions stay): the Walnuts whose leader takes calls through
+ * it now, or is restarting, go in the file, so the next daemon holds their calls until the leader dials
+ * in again. Written only while daemon.pid is ours or gone (noteRestarting's rule).
+ */
+function noteLeaderLinks(): void {
+  if (!stopsForSuccessor()) return
+  const now = Date.now()
+  // The Walnuts restarting now, their links dropped already, and those whose leader takes calls here.
+  const walnuts = leaderStopMarks.walnuts(now)
+  for (const client of wsClients) {
+    const home = isServerClient(client) ? gatewayClientHomes.get(client) : undefined
+    if (home && !walnuts.includes(home) && leaderTakesNow(home)) walnuts.push(home)
+  }
+  try {
+    if (walnuts.length > 0) fs.writeFileSync(LEADER_LINKS_FILE, leaderLinksText(now, walnuts), { mode: 0o600 })
+    else fs.rmSync(LEADER_LINKS_FILE, { force: true })
+  } catch { /* a convenience: without it the calls fail at once, as before */ }
+}
+/** At the start: the leaders the last daemon had linked are marked, so their calls wait for them to dial in again. */
+function takeLeaderLinks(): void {
+  let text: string | null = null
+  try { text = fs.readFileSync(LEADER_LINKS_FILE, 'utf8') } catch { return }
+  try { fs.rmSync(LEADER_LINKS_FILE, { force: true }) } catch { /* read once anyway */ }
+  const now = Date.now()
+  const walnuts = leaderLinksAtStart(text, now, LEADER_RESTART_WINDOW_MS)
+  for (const walnut of walnuts) leaderStopMarks.note(walnut, now)
+  if (walnuts.length === 0) logMsg('info', 'gateway: the last daemon\'s leader links are too old or unreadable; nothing waits for them', { bytes: text.length, windowMs: LEADER_RESTART_WINDOW_MS })
+  else logMsg('info', 'gateway: this daemon restarted while a leader was linked; calls that need it wait for it to dial in again', { walnuts: walnuts.map((w) => walnutScope.label(w)), windowMs: LEADER_RESTART_WINDOW_MS })
+}
 /** Its server said it stops, within the window: no new call goes to it (gatewayCandidates). */
 function serverStopping(ws: ServerWebSocket<WsData>, now = Date.now()): boolean {
   const at = ws.data?.stoppingAt
@@ -4671,11 +4703,16 @@ function waitForPrimary(
  * read of the missing file threw, no mark was ever left, and every `walnut` call made in the ~6 s
  * of a deploy's restart failed at once (93 hub_unreachable in a day, 55 restarts).
  */
-function noteRestarting(): void {
-  if (shouldReapOnExit()) return
+/** This daemon stops for a successor that adopts its sessions, and daemon.pid is ours or gone (no successor wrote it yet). */
+function stopsForSuccessor(): boolean {
+  if (shouldReapOnExit()) return false
   let owner = 0
   try { owner = parseInt(fs.readFileSync(PID_FILE, 'utf-8').trim(), 10) } catch { /* none: a runtime in a server */ }
-  if (owner > 0 && owner !== process.pid && pidExists(owner)) return
+  return !(owner > 0 && owner !== process.pid && pidExists(owner))
+}
+
+function noteRestarting(): void {
+  if (!stopsForSuccessor()) return
   try {
     fs.writeFileSync(RESTART_MARK_FILE, restartMarkText(Date.now()))
   } catch { /* a convenience: without it the calls fail at once, as before */ }
@@ -6984,6 +7021,10 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     bootMs: Math.round(process.uptime() * 1000),
   })
   keepOlderReleaseLink()
+  // The leaders the last daemon had linked (leader-restart-hold.ts): marked once the sessions are
+  // adopted, so a slow adoption does not use up the window, and still before the gateway socket and
+  // the leader's door open (no call or bind comes before it).
+  takeLeaderLinks()
 
   if (SERVICE_MODE) {
     cronRuntime = await createDaemonCronRuntime({
@@ -7296,6 +7337,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       // Before any call is turned away: the mark is what tells it to wait for the successor.
       noteRestarting()
       releaseGatewayWaiters()
+      // And the successor holds the calls that need a leader linked here until it dials in again.
+      noteLeaderLinks()
       // Bounded: a session command that never settles cannot keep the daemon half shut (its
       // intake closed, never exiting) for good; the CLI sessions are not this process's to wait for.
       let drainTimer: ReturnType<typeof setTimeout> | undefined

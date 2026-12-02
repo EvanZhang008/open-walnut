@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  LEADER_RESTART_HOLD_MS, createLeaderStopMarks, heldCallStep, leaderRestartHoldMs, leaderTakesCalls, needsLeaderAnswer, restartHoldUntil,
+  LEADER_RESTART_HOLD_MS, createLeaderStopMarks, heldCallStep, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, needsLeaderAnswer, restartHoldUntil,
 } from '../../src/providers/leader-restart-hold.js'
 
 const needsMac = { ok: false, error: { code: 'needs_leader', message: 'This needs your Mac', detail: { final: true } } }
@@ -106,5 +106,35 @@ describe('createLeaderStopMarks', () => {
     m.clear('/w/a')
     expect(m.latest('/w/a', 200)).toBeUndefined()
     expect(m.latest('/w/b', 200)).toBe(100)
+  })
+})
+
+describe('leaderLinksText / leaderLinksAtStart: the daemon\'s own restart', () => {
+  it('the next daemon, starting within the window, holds the Walnuts whose leaders were linked', () => {
+    const text = leaderLinksText(10_000, ['/w/a', '/w/b', '/w/a'])
+    expect(leaderLinksAtStart(text, 12_000, 90_000)).toEqual(['/w/a', '/w/b'])
+  })
+  it('none for a file older than the window, a missing, unreadable or foreign one, or one from the future', () => {
+    const text = leaderLinksText(10_000, ['/w/a'])
+    expect(leaderLinksAtStart(text, 100_000, 90_000)).toEqual([])
+    expect(leaderLinksAtStart(null, 12_000, 90_000)).toEqual([])
+    expect(leaderLinksAtStart('{not json', 12_000, 90_000)).toEqual([])
+    expect(leaderLinksAtStart(JSON.stringify({ v: 2, at: 10_000, walnuts: ['/w/a'] }), 12_000, 90_000)).toEqual([])
+    expect(leaderLinksAtStart(JSON.stringify({ v: 1, at: 10_000, walnuts: ['/w/a', 3, ''] }), 12_000, 90_000)).toEqual(['/w/a'])
+    expect(leaderLinksAtStart(text, 1_000, 90_000)).toEqual([])
+    // The window's end is out.
+    expect(leaderLinksAtStart(text, 100_000, 90_000)).toEqual([])
+    expect(leaderLinksAtStart(text, 99_999, 90_000)).toEqual(['/w/a'])
+  })
+  it('at most 64 Walnuts, written or read', () => {
+    const many = Array.from({ length: 80 }, (_, i) => `/w/${i}`)
+    expect(leaderLinksAtStart(leaderLinksText(10_000, many), 12_000, 90_000)).toHaveLength(64)
+    expect(leaderLinksAtStart(JSON.stringify({ v: 1, at: 10_000, walnuts: many }), 12_000, 90_000)).toHaveLength(64)
+  })
+  it('the marks hand on the Walnuts still marked, pruned by age', () => {
+    const m = createLeaderStopMarks({ windowMs: () => 1_000, sameWalnut: (a, b) => a === b })
+    m.note('/w/a', 100)
+    m.note('/w/b', 900)
+    expect(m.walnuts(1_200)).toEqual(['/w/b'])
   })
 })

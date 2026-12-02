@@ -28,6 +28,16 @@
  * A leader that drops without the notice (the Mac asleep, the network gone, an older server) sets no
  * mark: the answer is today's, at once.
  *
+ * The daemon's own restart (its update) is the same gap from the other side: the leader was linked,
+ * and the new daemon has no link until the leader dials in again, seconds later. The stopping daemon
+ * writes which Walnuts' leaders took calls through it (leaderLinksText), and the next one, starting
+ * within the window, marks each of them at its start (leaderLinksAtStart): their calls are held as
+ * after a notice. A first start, or a daemon whose leader was away already, holds nothing. The
+ * window runs from the new daemon's start, after it adopted its sessions, not from the file's time: from
+ * the old daemon's stop to the window's end is at most about twice the window.
+ * 2026-12-02: clouddev's daemon updated itself at 02:18:00Z, the leader dialed in at 02:18:41Z, and
+ * the calls of those 34 s came back `needs_leader` at once.
+ *
  * Only the answers that ran nothing are held: a read this host answers from its copy, a write it
  * journals, a message it delivers, are answered at once as before, so a stop for good (the app quit)
  * delays nothing that works without the Mac.
@@ -101,6 +111,28 @@ export function heldCallStep(o: { leaderTakes: boolean; backupLeads: boolean; no
   return o.now >= o.until ? 'over' : 'wait'
 }
 
+/** The file a stopping daemon leaves for the next one: the Walnuts whose leaders took calls through it. */
+export const LEADER_LINKS_FILE_NAME = 'leader-links.json'
+
+/** What the stopping daemon writes: when, and the Walnuts whose leader took calls through it then. */
+export function leaderLinksText(at: number, walnuts: string[]): string {
+  return JSON.stringify({ v: 1, at, walnuts: [...new Set(walnuts)].slice(0, 64) })
+}
+
+/**
+ * The Walnuts the next daemon holds calls for at its start: those of a file written within the
+ * window (a stop's drain and the start take seconds); none for a missing, old or unreadable one.
+ */
+export function leaderLinksAtStart(text: string | null, now: number, windowMs: number): string[] {
+  if (!text) return []
+  try {
+    const f = JSON.parse(text) as { v?: unknown; at?: unknown; walnuts?: unknown }
+    if (f.v !== 1 || typeof f.at !== 'number' || !Array.isArray(f.walnuts)) return []
+    if (f.at > now + 5_000 || now - f.at >= windowMs) return []
+    return f.walnuts.filter((w): w is string => typeof w === 'string' && w.length > 0).slice(0, 64)
+  } catch { return [] }
+}
+
 /**
  * The Walnuts whose leader said it stops, by when (the notice, and again its link's drop), each named
  * as its server socket was bound. `sameWalnut` compares two names of one Walnut
@@ -128,6 +160,11 @@ export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (
       prune(now)
       if (!home) return undefined
       return marks.find((m) => o.sameWalnut(m.walnut, home))?.at
+    },
+    /** The Walnuts marked now (a stopping daemon hands them on: leaderLinksText). */
+    walnuts(now: number): string[] {
+      prune(now)
+      return marks.map((m) => m.walnut)
     },
     size: () => marks.length,
   }

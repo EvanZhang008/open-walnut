@@ -98,6 +98,7 @@ const FILES: Record<string, string> = {
   INSTANCE_ID_FILE: 'host: this daemon\'s instance id',
   SERVICE_FILE: 'host: whether this daemon runs as a service',
   RESTART_MARK_FILE: 'host: this dir\'s daemon stops for a successor (daemon-restart-mark.ts)',
+  LEADER_LINKS_FILE: 'host: the Walnuts whose leaders were linked when this dir\'s daemon stopped, each by its own name (leader-restart-hold.ts)',
   LOG_FILE: 'host: this daemon\'s log',
   EXIT_BREADCRUMB_FILE: 'host: why this daemon last exited',
   GATEWAY_SHIM_DIR: 'host: the `walnut` shim, which routes each call by its session\'s Walnut',

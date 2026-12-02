@@ -16,6 +16,9 @@
  *   4. a host with no follower, and a client that names no wait (an older one): its "no server"
  *      (`hub_unreachable`, nothing sent) is held the same way after a notice, and is the answer at
  *      once without one
+ *   5. the daemon itself restarts (its own update): a session's call made before the leader dials in
+ *      again is held from the daemon's start and goes to the leader once it does (2026-12-02: 34 s of
+ *      `needs_leader` after clouddev's daemon updated itself)
  *
  *   test as the Mac ==trusted WS==> daemon: hello {run}, start (a mock session), host.slice,
  *     leader.configure, server.configure; answers every gateway request with its run
@@ -243,4 +246,48 @@ describe.skipIf(!BUN)('a host with no follower, an older client\'s call, standal
       await next.close()
     }
   }, 90_000)
+})
+
+describe.skipIf(!BUN)('the daemon restarts itself, standalone daemon (bun)', () => {
+  it('5: a call made before the leader dials in again waits for it; a later drop without notice is answered at once', async () => {
+    const name = 'boot'
+    // Its sessions outlive it, as a host's daemon's do across its update.
+    const env = { WALNUT_GATEWAY_TIMEOUT_MS: '60000', WALNUT_DAEMON_KEEP_SESSIONS: '1', WALNUT_DAEMON_SHUTDOWN_DRAIN_MS: '2000' }
+    const first = await spawnFollowerTwin({ base, name, takeoverMs: 4_000, beatMs: 1_000, started, env })
+    const mac = await macOn(first, 'run-s', true)
+    // The daemon stops with the leader linked (its own pid, from its own dir), and starts again on the same dir.
+    process.kill(first.pid, 'SIGTERM')
+    await waitFor(() => { try { process.kill(first.pid, 0); return false } catch { return true } }, 30_000, 'the first daemon gone')
+    await mac.close()
+    expect(fs.existsSync(path.join(first.dir, 'leader-links.json'))).toBe(true)
+    // The rig waits for these files to appear: a stale pair would read as the new daemon. Not what a host does.
+    for (const f of ['daemon.port', 'daemon.pid']) fs.rmSync(path.join(first.dir, f), { force: true })
+    const d = await spawnFollowerTwin({ base, name, takeoverMs: 4_000, beatMs: 1_000, started, env })
+    expect(d.pid).not.toBe(first.pid)
+    await waitFor(() => logHas(d, 'this daemon restarted while a leader was linked'), 30_000, 'the leaders of the last daemon marked')
+    const call = longCall(d, null)
+    await waitFor(() => countIn(d, HELD) >= 1, 30_000, 'the call held for the leader')
+    const next = await macOn(d, 'run-t')
+    try {
+      const { reply } = await call
+      expect(reply, JSON.stringify(reply)).toEqual({ ok: true, result: { run: 'run-t' } })
+      expect(next.asked).toEqual([CALL.name])
+    } finally {
+      await next.close()
+    }
+    // The leader took calls since the start: its drop without a notice is answered at once, as before.
+    const held = countIn(d, HELD)
+    const { reply, ms } = await longCall(d, null)
+    expect(reply.ok, JSON.stringify(reply)).toBe(false)
+    if (!reply.ok) expect(reply.error.code).toBe('hub_unreachable')
+    expect(ms).toBeLessThan(8_000)
+    expect(countIn(d, HELD)).toBe(held)
+    // The file is read once: a start after this one holds nothing for it.
+    expect(fs.existsSync(path.join(d.dir, 'leader-links.json'))).toBe(false)
+    // A stop with no leader linked leaves no file (and removes an old one).
+    fs.writeFileSync(path.join(d.dir, 'leader-links.json'), JSON.stringify({ v: 1, at: Date.now(), walnuts: ['/stale'] }))
+    process.kill(d.pid, 'SIGTERM')
+    await waitFor(() => { try { process.kill(d.pid, 0); return false } catch { return true } }, 30_000, 'the second daemon gone')
+    expect(fs.existsSync(path.join(d.dir, 'leader-links.json'))).toBe(false)
+  }, 180_000)
 })
