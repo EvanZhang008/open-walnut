@@ -302,6 +302,11 @@ PY
 # reasons a Mac was passed over are printed when they change (the load figures aside, which
 # move every minute), so a long wait does not repeat the same lines.
 SKIPS_SAID=""; BUSY_LAST=" "
+# The Mac this script runs on when it is not this Walnut's own (a session on another fleet Mac):
+# Walnut runs no copy or command there through itself (same_host), so it is never picked again
+# (2026-12-02: a run from a session on another Mac picked that Mac and died "could not send the
+# sources"). Found by the refused copy, as host_list does not say which host is this one.
+SELF=" "
 pick() {
   if [ -n "$HOST" ] && [ "${HOST#@}" = "$HOST" ]; then
     PICKS=$(printf '%s\tnamed with --host\n' "$HOST"); return
@@ -321,6 +326,7 @@ pick() {
   if [ "$key" != "$SKIPS_SAID" ]; then [ -z "$skips" ] || printf '%s\n' "$skips" >&2; SKIPS_SAID=$key; fi
   while IFS=$'\t' read -r h n; do
     [ -n "$h" ] || continue
+    case "$SELF" in *" $h "*) continue ;; esac
     case "$BUSY_LAST" in *" $h "*) last="$last$h"$'\t'"$n"$'\n' ;; *) first="$first$h"$'\t'"$n"$'\n' ;; esac
   done <<< "$PICKS"
   PICKS="$first$last"
@@ -349,7 +355,7 @@ leave() {
     [ "$h" != "$DONE_ON" ] || continue
     op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": 60000}))' "$h" "rm -rf \"\$HOME/$REMOTE_REL\"")" >/dev/null 2>&1 || true
   done
-  rm -f "$LOCAL/src.tgz" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips"
+  rm -f "$LOCAL/src.tgz" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err"
   rmdir "$LOCAL" 2>/dev/null || true
 }
 trap leave EXIT
@@ -392,8 +398,17 @@ while IFS=$'\t' read -r H NOTE; do
     *" $H "*) say "the sources are already on $H from an earlier try" ;;
     *)
       SENT="$SENT$H "
-      sent=$(copy "$(python3 -c 'import json,sys; print(json.dumps({"from": sys.argv[1], "to_host": sys.argv[2], "to": sys.argv[3]}))' "$LOCAL/src.tgz" "$H" "$REMOTE/src.tgz")") \
-        || die "could not send the sources to $H"
+      if ! sent=$(copy "$(python3 -c 'import json,sys; print(json.dumps({"from": sys.argv[1], "to_host": sys.argv[2], "to": sys.argv[3]}))' "$LOCAL/src.tgz" "$H" "$REMOTE/src.tgz")" 2>"$LOCAL/.copy-err"); then
+        if [ "$H" != __local__ ] && grep -q same_host "$LOCAL/.copy-err"; then
+          SELF="$SELF$H "; SENT=${SENT/ $H / }
+          [ -z "$HOST" ] || die "$H is the computer this script runs on, where Walnut runs nothing through itself: name another Mac with --host, or run ios-native/tests/fleet/remote-run.sh here" 64
+          say "not using $H: it is the computer this script runs on, where Walnut runs nothing through itself; trying the next Mac"
+          continue
+        fi
+        cat "$LOCAL/.copy-err" >&2
+        die "could not send the sources to $H"
+      fi
+      cat "$LOCAL/.copy-err" >&2
       say "$(printf '%s' "$sent" | js 'print(d.get("outcome") or "sent")')" ;;
   esac
   SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"

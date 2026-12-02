@@ -48,14 +48,14 @@ interface Mac {
 
 /** A fake `walnut tools call <op> @args.json`: answers from scenario.json, logs every call.
  * `listFails`: host_list drops its answer (hub_timeout) this many times first. */
-function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean } = {}): string {
+function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean; selfHost?: string } = {}): string {
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape }))
+  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost }))
   fs.writeFileSync(path.join(bin, 'walnut'), `#!/usr/bin/env node
 const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}
-const { macs, outTgz, listFails, localIsRemote, cardShape } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
+const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
 const [, , tools, call, op, argRef] = process.argv
 const args = JSON.parse(fs.readFileSync(argRef.slice(1), 'utf8'))
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ op, args }) + '\\n')
@@ -73,6 +73,8 @@ if (op === 'host_copy') {
   // As the real op: a copy from or to this computer itself is refused. From a devbox,
   // Walnut's own Mac is another host and the copy goes through (localIsRemote).
   if (!localIsRemote && (args.to_host === '__local__' || args.from_host === '__local__')) { process.stderr.write('walnut: Walnut API error (same_host): Both sides are your own host (__local__)'); process.exit(1) }
+  // A session on another fleet Mac (selfHost): that Mac is this computer too, refused the same way.
+  if (selfHost && (args.to_host === selfHost || args.from_host === selfHost)) { process.stderr.write('walnut: Walnut API error (same_host): Both sides are your own host (' + selfHost + ')'); process.exit(1) }
   if (args.from_host && args.from.endsWith('.log')) {
     // The job's log file in the task's folder there: the whole run, result line last.
     const r = mac(args.from_host).result || { exit: 0, state: 'passed' }
@@ -341,6 +343,28 @@ describe('ios-fleet-test.sh', () => {
     expect(r.calls.filter((c) => c.op === 'host_copy' && c.args.to_host === '__local__')).toHaveLength(1)
     expect(r.calls.filter((c) => c.op === 'host_copy' && c.args.from_host === '__local__').length).toBeGreaterThanOrEqual(1)
     expect(r.stderr).toContain('Passed: 41 passed')
+  })
+
+  it('from a session on another fleet Mac, that Mac is never picked: the run goes to the next one', () => {
+    // 2026-12-02: a run from a session on another fleet Mac picked that Mac (the most idle) and died
+    // "could not send the sources", as Walnut runs no copy or command on a host through itself.
+    const bin = fakeWalnut([
+      { host: '__local__', loadPerCpu: 0.3 },
+      { host: 'mac-self', loadPerCpu: 0.05 },
+      { host: 'mac-two', loadPerCpu: 0.5 },
+    ], outTgz(), { localIsRemote: true, selfHost: 'mac-self' })
+    const r = run(['unit'], bin)
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain('not using mac-self: it is the computer this script runs on')
+    expect(r.stderr).not.toContain('could not send the sources')
+    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background).map((c) => c.args.host)).toEqual(['mac-two'])
+    // Nothing was left there to clean: no command went to it at all.
+    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.host === 'mac-self')).toEqual([])
+    expect(r.stderr).toContain('Passed: 41 passed')
+    // Named with --host, it is refused at once with what to do instead.
+    const named = run(['--host', 'mac-self', 'unit'], bin)
+    expect(named.status).toBe(64)
+    expect(named.stderr).toContain('mac-self is the computer this script runs on')
   })
 
   // 2026-11-07: a unit run (3a2e35ef) waited 110 minutes for this Mac's load to fall under 0.75 per
