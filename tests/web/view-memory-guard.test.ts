@@ -40,6 +40,7 @@ const WEB_SRC = join(ROOT, 'web/src');
 /** View-named state that is a passing thing, by file#name, and why. */
 const PASSING: Record<string, string> = {
   'components/quickbar/QuickBar.tsx#mode': 'what the quick bar does with the words (send, a search, a question); every open starts on the message',
+  'components/settings/sections/leader/LeaderHostsContext.tsx#setupOpen': 'the leader switch setup open under one host row now, as its readiness panel beside it: a page opened later starts with none open, and the setup itself is kept by the server',
   'components/tasks/ChangeDeployView.tsx#openStages': 'the stages opened in one change card, a popover, for one look',
   'components/settings/sections/cloud/AgentsFollowDialog.tsx#stayedOpen': 'what stayed of one agent\'s records, folded in the open Agent move progress dialog: it opens fresh with the dialog',
   'components/org/RouterFolderPicker.tsx#filter': 'the words typed in the folder finder of one open settings dialog',

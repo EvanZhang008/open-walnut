@@ -253,6 +253,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/hosts/same-daemon-record.ts': { max: 1, why: 'a door host has no link of this Walnut\'s, so no record of a shared daemon names it' },
   'src/core/leader/switch/machine-facts.ts': { max: 1, why: 'the old machine\'s row after a switch: a door row an earlier switch wrote becomes a network row once its network id is known' },
   'src/core/leader/switch/old-machine-reach.ts': { max: 1, why: 'the preflight says when the old machine becomes a door host its service will not dial: words, before the handover' },
+  'src/core/leader/switch/setup-facts.ts': { max: 1, why: 'the leader switch setup offers no cloud box row as the standby: the cloud box is a Walnut server itself (no host service of this Walnut runs there), and the companion is offered as a witness of its own' },
   'src/providers/session-io.ts': { max: 1, why: 'a door target has no ssh destination: refused with the door sentence before any ssh' },
   'web/src/components/sessions/HostFeatureUnavailable.tsx': { max: 1, why: 'a door host\'s daemon update is its own Walnut\'s: the door sentence says so' },
   'web/src/components/sessions/SessionKebabSection.tsx': { max: 1, why: 'the session menu\'s SSH-only row says the door sentence on a door host: display' },

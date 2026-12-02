@@ -141,6 +141,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
 
   // Sends nothing on the link it takes.
   'src/core/hosts/host-connect-action.ts': { calls: 2, kind: 'no-send', why: 'Connect now only dials (and wires the wake recheck)' },
+  'src/core/leader/switch/setup-facts.ts': { calls: 2, kind: 'no-send', why: 'the leader switch setup\'s check only asks the pool whether the picked host\'s daemon link is up (a check row); its reads of the host go through probeHostFacts and runScriptOnHost (dial\'s quiet check), each under its own deadline' },
   'src/core/org/agents-follow.ts': { calls: 2, kind: 'no-send', why: 'asks the pool whether the old machine\'s link is up before an org node\'s move; the move itself goes through the transfer client and its link wait' },
   'src/core/sessions/engine-switch.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether the old host\'s link is up (a move from a host that is gone)' },
   'src/core/sessions/host-lost.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether a link is up, and dials one under its own deadline to see whether the host answers; no work rides it' },

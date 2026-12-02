@@ -27,6 +27,8 @@ type Place = Covered | { none: string }
 const HOME_FOLDERS: Record<string, Place> = {
   '.open-walnut-worktrees': { cleanup: 'pruneWorkspaceBuilds' },
   '.open-walnut-host': { none: 'replicas of another machine\'s Walnut: its data copies and the program it runs, no session works in them' },
+  '.open-walnut-standby': { none: 'a standby\'s copy of the leader\'s data home, written only by the standby receive; no session works in it' },
+  '.open-walnut-main': { none: 'the data home a leader switch moves to on the standby\'s machine, made from its standby copy; no session works in it' },
   // A name completed at run time: today only temp files written beside a file and renamed over it.
   '.open-walnut-': { none: 'the prefix of temp files (.open-walnut-<hex>.tmp), leftovers removed by tmp-sweep.ts' },
   '.open-walnut-transfers': { none: 'transfer packs (archives) between hosts, removed by their own prune (transfer/workspace.ts)' },
