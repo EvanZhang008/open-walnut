@@ -29,12 +29,17 @@ struct ProjectFirstModeTiles: View {
 
     static let height: CGFloat = 122
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         HStack(spacing: 12) {
             tile(.task, title: "Start task", line: "A coding session")
             tile(.chat, title: "Quick chat", line: "Ask Walnut, no task")
         }
-        .frame(height: Self.height)
+        // At the accessibility sizes the tiles grow with their words, which wrap, never cut to
+        // "Start…" (UI audit, 2026-12-02); the page scrolls there.
+        .frame(minHeight: Self.height, maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : Self.height)
+        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("newTask.tiles")
     }
@@ -48,11 +53,15 @@ struct ProjectFirstModeTiles: View {
                 Text(title)
                     .font(.headline)
                     .foregroundStyle(on ? Color.primary : Color.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    .multilineTextAlignment(.center)
+                    // A word too wide for the tile shrinks a little rather than break in two.
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.7 : 1)
                 Text(line)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 1)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.85)
             }
             .padding(.horizontal, 8)
@@ -104,13 +113,18 @@ struct ProjectFirstLineView: View {
 
     static let height: CGFloat = 46
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let line {
                 content(line)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height, alignment: .topLeading)
+        // Fixed on the composer, so no line moves it; at the accessibility sizes, on the scrolling
+        // page, as tall as its words, which ran under the Where field at 46 pt (review 2026-12-02).
+        .frame(maxWidth: .infinity, minHeight: Self.height,
+               maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : Self.height, alignment: .topLeading)
         .padding(.horizontal, 20)
     }
 
@@ -183,6 +197,9 @@ struct ProjectFirstLineView: View {
 /// Quick chat, in the Where block's place on the composer: the Walnut icon, what it does, left
 /// aligned, no frame.
 struct ProjectFirstQuickBlock: View {
+    /// Its side margins: the composer's; none on the page, which has its own.
+    var inset: CGFloat = Theme.Space.xl
+
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             WalnutIconMark(size: 32)
@@ -195,7 +212,7 @@ struct ProjectFirstQuickBlock: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Theme.Space.xl)
+        .padding(.horizontal, inset)
         // The Where block's height: the composer stays where it was.
         .frame(minHeight: ProjectFirstWhereBlock.height)
         .accessibilityElement(children: .combine)

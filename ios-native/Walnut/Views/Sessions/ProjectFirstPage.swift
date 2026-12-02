@@ -21,6 +21,8 @@ struct ProjectFirstPage: View {
     var onDismissError: () -> Void = {}
     /// Every folder on every host: the Where sheet.
     let onBrowse: () -> Void
+    /// The Repo or package picker, from the Where block when the page holds it.
+    var onPickProject: () -> Void = {}
     /// A Try chip: the words it puts in the composer.
     let onTry: (String) -> Void
     /// Tasks like the one being typed take the places' slot (`NewTaskMatchesSlot`) while this is
@@ -93,6 +95,21 @@ struct ProjectFirstPage: View {
                             }
                         }
                         .id(Self.footID)
+                        // At the accessibility sizes the composer's block is here, under what it
+                        // belongs with, and scrolls with the page: on the composer its stacked
+                        // fields left the page no room (UI audit, 2026-12-02). After the foot, so
+                        // the matches scrolled into view stay whole above it.
+                        if dynamicTypeSize.isAccessibilitySize {
+                            Group {
+                                if draft.mode == .task {
+                                    ProjectFirstWhereBlock(draft: $draft, ctx: ctx, onPickProject: onPickProject,
+                                                           onWhere: onBrowse, inset: 0)
+                                } else {
+                                    ProjectFirstQuickBlock(inset: 0)
+                                }
+                            }
+                            .padding(.top, 16)
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -112,6 +129,9 @@ struct ProjectFirstPage: View {
     /// and the gap under them step aside.
     private func matchesRoom(_ pageHeight: CGFloat) -> (room: CGFloat, fills: Bool) {
         let failedLine: CGFloat = loadFailed == nil ? 0 : 52
+        // The accessibility sizes: the tiles grow with their words, so no fixed room is left under
+        // them; the matches take the page and the tiles step aside (review 2026-12-02).
+        if dynamicTypeSize.isAccessibilitySize { return (pageHeight - 12 * 2 - failedLine, true) }
         let under = pageHeight - Self.aboveSlot - failedLine
         if under >= NewTaskMatchesSlot<EmptyView>.chrome + Theme.Control.height { return (under, false) }
         return (pageHeight - 12 * 2 - failedLine, true)

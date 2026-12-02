@@ -62,7 +62,8 @@ struct NewSessionChatView: View {
     let onCreated: (WalnutSession) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Read by the new-task sheet's extension too (`NewSessionProjectFirst`).
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(TasksStore.self) var tasks: TasksStore?
     @Environment(ConnectionStore.self) private var connection: ConnectionStore?
     /// A new session's page is a chat: the chat's greys (`Theme.Chat`), as the web.

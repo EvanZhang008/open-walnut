@@ -31,6 +31,7 @@ extension NewSessionChatView {
             onRetryLoad: { Task { await loadOptions() } },
             onDismissError: { createError = nil },
             onBrowse: { showWhere = true },
+            onPickProject: { showProjectPicker = true },
             onTry: { words in
                 ComposerDrafts.shared.setDraft(words, key: ContentActionLink.newSessionDraftKey)
                 composerFocus += 1
@@ -79,10 +80,12 @@ extension NewSessionChatView {
 
     /// The composer of the new-task sheet: on it the Where block (Quick chat: its block, of the
     /// same height), then the composer, low and fixed, its bottom bar attach, mic, Save as todo and
-    /// the arrow alone; under it the model, the permission mode and More.
+    /// the arrow alone; under it the model, the permission mode and More. At the accessibility
+    /// sizes the block sits at the page's foot instead (`ProjectFirstPage`): its two stacked fields
+    /// on the composer filled the screen and covered the places (UI audit, 2026-12-02).
     var projectFirstComposer: some View {
         VStack(spacing: 8) {
-            if launchingMessage == nil {
+            if launchingMessage == nil && !dynamicTypeSize.isAccessibilitySize {
                 if firstDraft.mode == .task {
                     ProjectFirstWhereBlock(draft: $firstDraft, ctx: firstContext,
                                            onPickProject: { showProjectPicker = true },

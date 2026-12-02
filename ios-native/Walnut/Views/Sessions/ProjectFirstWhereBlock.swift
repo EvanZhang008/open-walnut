@@ -18,6 +18,8 @@ struct ProjectFirstWhereBlock: View {
     let ctx: ProjectFirstContext
     let onPickProject: () -> Void
     let onWhere: () -> Void
+    /// Its side margins: the composer's; none on the page, which has its own.
+    var inset: CGFloat = Theme.Space.lg
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -41,7 +43,7 @@ struct ProjectFirstWhereBlock: View {
                 .frame(height: Self.fieldHeight)
             }
         }
-        .padding(.horizontal, Theme.Space.lg)
+        .padding(.horizontal, inset)
     }
 
     // MARK: Where

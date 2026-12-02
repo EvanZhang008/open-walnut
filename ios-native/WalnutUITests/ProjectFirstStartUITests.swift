@@ -23,10 +23,10 @@ final class ProjectFirstStartUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
     }
 
-    private func launch(experiment: Bool) -> XCUIApplication {
+    private func launch(experiment: Bool, _ more: [String] = []) -> XCUIApplication {
         var args = [UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken]
         if experiment { args += ["-walnut.demoProjectFirst", "YES"] }
-        return UITestLaunch.launch(args)
+        return UITestLaunch.launch(args + more)
     }
 
     /// The Tasks tab with its board drawer open, then New task.
@@ -218,6 +218,38 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(place(app, "notes"), "isSelected == true"), "the picked place does not read picked")
         XCTAssertFalse(place(app, "Pebble").isSelected, "two places read picked")
         assertSameFrame(start, composerFrame(app), "after a place pick")
+    }
+
+    /// The largest text size: the composer keeps only its box and pills, and the places, their
+    /// Recent / Most used switch and the Where block scroll on the page above it, each reachable and
+    /// none under the composer (UI audit, 2026-12-02: the stacked Where block on the composer filled
+    /// the screen and covered the switch).
+    func testAtTheLargestTypeThePlacesAndWhereScrollAboveTheComposer() throws {
+        let app = launch(experiment: true, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openNewTask(app)
+        let composer = composerFrame(app)
+        XCTAssertTrue(element(app, "newTask.tiles").waitForExistence(timeout: 15), "no mode tiles")
+        // The page's scroll view: the one that holds the tiles.
+        let page = app.scrollViews.containing(.any, identifier: "newTask.tiles").firstMatch
+        /// Scrolls the page until `target` is hittable and clear of the composer.
+        func reach(_ target: XCUIElement, _ name: String) {
+            XCTAssertTrue(target.waitForExistence(timeout: 15), "no \(name)")
+            var swipes = 0
+            while !(target.isHittable && target.frame.maxY <= composer.minY + 1) && swipes < 10 {
+                page.swipeUp()
+                swipes += 1
+            }
+            XCTAssertTrue(target.isHittable, "\(name) never became hittable")
+            XCTAssertLessThanOrEqual(target.frame.maxY, composer.minY + 1, "\(name) is under the composer")
+        }
+        let order = element(app, "newTask.placeOrder")
+        reach(order, "the Recent / Most used switch")
+        order.buttons["Most used"].tap()
+        XCTAssertTrue(waitToMatch(order.buttons["Most used"], "isSelected == true"), "Most used did not take the tap")
+        let whereRow = element(app, "newTask.where")
+        reach(whereRow, "the Where field")
+        reach(element(app, "newTask.project"), "the Repo or package field")
+        assertSameFrame(composer, composerFrame(app), "after scrolling the page")
     }
 
     /// A typed path: one that is a project's folder names the project, one that is not there
