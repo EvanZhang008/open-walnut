@@ -11,7 +11,7 @@
  */
 import type { Duplex } from 'node:stream'
 import { requestOver } from '../core/host-server/request-over.js'
-import { BACKEND_LEADER_PREFIX } from '../lib/plugin-backend-names.js'
+import { BACKEND_LEADER_PREFIX, BACKEND_PLACEMENT_ASK } from '../lib/plugin-backend-names.js'
 import { asWalnut } from '../core/plugins/outward-send.js'
 
 /** How long a call waits for the leader with nothing moving (requestOver's idle bound). */
@@ -55,6 +55,19 @@ export function createBackendLeaderClient(o: {
       }
     },
   }
+}
+
+/**
+ * Whether the leader places `pluginId` on this machine now (its placement ask, core/plugins/backend-placement-ask.ts):
+ * true or false, null from a leader that has no such ask (an older build: its door answers 404). LeaderAway when there
+ * is no answer, or one that says nothing.
+ */
+export async function askLeaderPlaces(c: BackendLeaderClient | null, pluginId: string): Promise<boolean | null> {
+  if (!c) throw new LeaderAway('this machine has no link to it', false)
+  const a = await c.call(BACKEND_PLACEMENT_ASK, { pluginId })
+  if (a.status === 404) return null
+  if (a.status !== 200 || typeof a.json.placed !== 'boolean') throw new LeaderAway(`the leader answered ${a.status}`)
+  return a.json.placed
 }
 
 let client: BackendLeaderClient | null = null

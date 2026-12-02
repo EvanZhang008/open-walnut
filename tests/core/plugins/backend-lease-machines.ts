@@ -47,6 +47,11 @@ export interface MachinesOptions {
   leaderEveryMs?: number
   /** The leader is told nothing of its link (the wiring before the one-way fix): its silence counts from its first look alone. */
   noLinkState?: boolean
+  /** The machine has no placement ask (the wiring before the heal fix), or its leader is an older build that answers it 404. */
+  noAsk?: boolean
+  olderLeader?: boolean
+  /** After a rejoin, how long the leader's new spec takes to reach the machine (its link set up again first). */
+  specDelayMs?: number
 }
 
 type Cut =
@@ -71,6 +76,10 @@ export async function machines(o: MachinesOptions = {}) {
   const closed = () => cut.kind !== 'none' && t.now >= cut.closeAt
   /** Whether the leader's frames reach the daemon now (its request, its spec, its pings). */
   const reachesMachine = () => cut.kind === 'none' || (cut.kind === 'answers' && t.now < Math.min(cut.lastFrameAt, cut.closeAt))
+  /** When the last rejoin was (the leader's spec reaches the machine `specDelayMs` after it). */
+  let rejoinedAt = -Infinity
+  /** Whether the machine's frames reach the leader now (its ask). */
+  const reachesLeader = () => cut.kind === 'none' || cut.kind === 'down' || (cut.kind === 'requests' && t.now < cut.closeAt)
   /** Whether a poll of the leader is answered now. */
   const answered = () => cut.kind === 'none' || ((cut.kind === 'answers' || cut.kind === 'requests') && t.now < cut.pollFailsAt)
 
@@ -123,6 +132,16 @@ export async function machines(o: MachinesOptions = {}) {
     linked: o.daemonLinkOnly ? () => true : lease.heard,
     ...(o.daemonLinkOnly ? {} : { heardAt: lease.heardAt }),
     viewSeq: lease.viewSeq,
+    // The ask goes to the leader and its answer back, each way through the cut (the leader's runner answers, as its door does).
+    ...(o.noAsk ? {} : {
+      askPlaced: async (id: string) => {
+        if (!reachesLeader()) throw new Error('the leader is away (no answer)')
+        if (o.olderLeader) return null
+        const placed = runner.placedOn(id, 'h')
+        if (!reachesMachine() || closed()) throw new Error('the leader is away (its answer was lost)')
+        return placed
+      },
+    }),
     clock: () => t.now,
     wall: () => t.now,
   })
@@ -156,6 +175,7 @@ export async function machines(o: MachinesOptions = {}) {
     // The spec reaches the machine only through the tunnel: cut, the send fails and is tried again later.
     respec: async () => {
       if (!reachesMachine() || closed()) throw new Error('the tunnel is down')
+      if (t.now - rejoinedAt < (o.specDelayMs ?? 0)) throw new Error('the host\'s link is still being set up')
       held = runner.namesOn('p', 'h') && placed.get('p') === 'h' ? ['p'] : []
       for (const cb of listeners) cb()
       await replica.look()
@@ -184,7 +204,7 @@ export async function machines(o: MachinesOptions = {}) {
     },
     /** The server on the machine stops (its process ended: it runs nothing); its daemon answers each poll that it is not running. */
     serverDown: () => { cut = { kind: 'down', at: t.now, closeAt: Infinity }; running.clear(); stoppingUntil = 0 },
-    rejoin: () => { cut = { kind: 'none' }; for (const cb of listeners) cb() },
+    rejoin: () => { cut = { kind: 'none' }; rejoinedAt = t.now; for (const cb of listeners) cb() },
   }
 }
 

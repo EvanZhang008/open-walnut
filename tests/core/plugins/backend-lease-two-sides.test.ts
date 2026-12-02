@@ -9,7 +9,7 @@
  * two cases of its return. Fake plugins, fake machines.
  */
 import { describe, expect, it } from 'vitest'
-import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS, REPLICA_STOP_WORST_MS } from '../../../src/lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS, RELINK_SETTLE_MS, REPLICA_STOP_WORST_MS } from '../../../src/lib/plugin-backend-names.js'
 import { machines, type Machines } from './backend-lease-machines.js'
 
 const STEP = 5_000
@@ -121,5 +121,91 @@ describe('a built-in plugin on a leader that counts with the solo ledger (no lea
     await cutLonger(m)
     expect(m.running.has('p') && m.leaderRuns.has('p')).toBe(true)
     expect(m.overlaps.length).toBeGreaterThan(0)
+  })
+})
+
+// The cut heals after the leader took the plugin: the spec the machine's daemon kept from before the cut still names it, and
+// the leader's new spec goes out only once its link to that host is set up again. Only the leader's yes, asked after the
+// heal, starts it there again (replica/plugin-backends.ts, the placement ask).
+describe('the cut heals after the leader took the plugin, and its new spec is late', () => {
+  const SECOND = 1_000
+  const takeOver = async (m: Machines) => {
+    for (let i = 0; i < 4; i++) await m.step()
+    m.cut()
+    for (let i = 0; i < 50; i++) await m.step() // 250 s: past the leader's takeover
+    expect(m.leaderRuns.has('p')).toBe(true)
+    expect(m.running.has('p')).toBe(false)
+  }
+
+  for (const delay of [20, 45, 120]) {
+    it(`the new spec arrives ${delay} s after the heal: the machine never starts it again from the spec it held, and the leader keeps it`, async () => {
+      const m = await machines({ specDelayMs: delay * SECOND })
+      await takeOver(m)
+      m.rejoin()
+      for (let i = 0; i < delay + 60; i++) await m.step(SECOND)
+      expect(m.running.has('p')).toBe(false)
+      expect(m.leaderRuns.has('p')).toBe(true)
+      expect(m.overlaps).toEqual([])
+    })
+  }
+
+  it('the check can see the fault: without the placement ask (the wiring before), it starts again from the spec it held and both run it', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND, noAsk: true })
+    await takeOver(m)
+    m.rejoin()
+    for (let i = 0; i < 105; i++) await m.step(SECOND)
+    expect(m.overlaps.length).toBeGreaterThan(0)
+  })
+
+  it('a try again names it there once more: the leader stops it first, then says yes, and the machine starts it, never both', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND })
+    await takeOver(m)
+    m.rejoin()
+    for (let i = 0; i < 60; i++) await m.step(SECOND)
+    m.runner.retry('p')
+    for (let i = 0; i < 60; i++) await m.step(SECOND)
+    expect(m.running.has('p')).toBe(true)
+    expect(m.leaderRuns.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
+  })
+})
+
+describe('the cut heals before the leader took the plugin, and its new spec is late', () => {
+  const SECOND = 1_000
+  const stoppedByLease = async (m: Machines) => {
+    for (let i = 0; i < 4; i++) await m.step()
+    m.cut()
+    for (let i = 0; i < 15; i++) await m.step() // 75 s: past the machine's lease, before the leader's
+    expect(m.running.has('p')).toBe(false)
+    expect(m.leaderRuns.has('p')).toBe(false)
+  }
+
+  it('the leader still places it there: its yes starts it again at once, not stuck stopped on both machines', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND })
+    await stoppedByLease(m)
+    m.rejoin()
+    let startedAfter = -1
+    for (let i = 0; i < 60; i++) {
+      await m.step(SECOND)
+      if (m.running.has('p') && startedAfter < 0) startedAfter = (i + 1) * SECOND
+    }
+    expect(startedAfter).toBeGreaterThan(0)
+    expect(startedAfter).toBeLessThan(RELINK_SETTLE_MS)
+    expect(m.leaderRuns.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
+  })
+
+  it('an older leader that cannot be asked: it starts again RELINK_SETTLE_MS after the heal, as before', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND, olderLeader: true })
+    await stoppedByLease(m)
+    m.rejoin()
+    let startedAfter = -1
+    for (let i = 0; i < 60; i++) {
+      await m.step(SECOND)
+      if (m.running.has('p') && startedAfter < 0) startedAfter = (i + 1) * SECOND
+    }
+    expect(startedAfter).toBeGreaterThanOrEqual(RELINK_SETTLE_MS)
+    expect(m.leaderRuns.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
   })
 })

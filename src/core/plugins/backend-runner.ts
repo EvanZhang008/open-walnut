@@ -86,6 +86,12 @@ export interface LeaderBackendRunner {
   labelOf(hostKey: string): string
   /** The plugin is picked again: it is tried on its machine once more. */
   retry(pluginId: string): void
+  /**
+   * The placement ask of `hostKey` (backend-placement-ask.ts): whether its spec names `pluginId` now, as of the last look.
+   * A yes counts as that machine heard (its silence starts again), so the leader never takes over a plugin it just told
+   * that machine to run.
+   */
+  placedOn(pluginId: string, hostKey: string): boolean
 }
 
 /** Its entry in a host's last report, or undefined. */
@@ -109,6 +115,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   let again = false
   /** What each host's spec was last asked to name (respec): a change asks again. */
   const specNamed = new Map<string, string>()
+  /** Where the last look placed each plugin, its handover applied (what the specs name). */
+  let lastPlaced: ReadonlyMap<string, string> = new Map()
   const gateState = createHandoverGate({
     strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log, linkOf: deps.linkOf,
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
@@ -181,6 +189,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     const asked = await deps.placed()
     const wanted = deps.leaseRefused ? new Map([...asked].filter(([id, host]) => !deps.leaseRefused!(id, host))) : asked
     const placed = gateState.gate(wanted)
+    lastPlaced = placed
     respecChanged(placed)
     for (const id of new Set([...wanted.keys(), ...away.keys(), ...gateState.ids()])) {
       const host = placed.get(id) ?? null
@@ -238,6 +247,11 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     tryingOn: gateState.tryingOn,
     labelOf: (hostKey) => deps.labelOf?.(hostKey) ?? hostKey,
     retry: (id) => { gateState.retry(id); void look() },
+    placedOn: (id, host) => {
+      if (lastPlaced.get(id) !== host) return false
+      gateState.heard(host)
+      return true
+    },
     look,
   }
 }
@@ -343,6 +357,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   }
   const name = 'plugin-backend-runner:switch'
   bus.subscribe(name, check, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+  // A machine whose lease stopped a plugin asks whether it is still placed there: whichever runner there is answers.
+  const offAsk = (await import('./backend-placement-ask.js')).installPlacementAsk((id, host) => (live ?? lingering)?.placedOn(id, host) ?? false)
   check()
   await lane
   const settleHere = (id: string) => o.settle(id)
@@ -355,6 +371,7 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
     if (retryLane === retryHere) retryLane = null
     settles?.()
     settles = null
+    offAsk()
     bus.unsubscribe(name)
     live?.stop()
     live = null
@@ -370,6 +387,8 @@ interface Running {
   stop(): void
   /** The plugin is picked again. */
   retry(pluginId: string): void
+  /** The placement ask (LeaderBackendRunner.placedOn). */
+  placedOn(pluginId: string, hostKey: string): boolean
 }
 
 async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<Running> {
@@ -435,5 +454,6 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     },
     stop,
     retry: runner.retry,
+    placedOn: runner.placedOn,
   }
 }

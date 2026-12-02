@@ -99,6 +99,24 @@ describe('the settling routes outlive the experiment while the record names a pl
   })
 })
 
+// A machine whose lease stopped a plugin tells this leader from an older one by the door's 404 alone: so the ask is
+// served for the leader's whole life, the experiment on or off (off: nothing is placed, the answer is no).
+describe('the placement ask is served while the leader runs, whatever the experiment', () => {
+  it('off: answered no; on: answered; the server stops: no such route', { timeout: 90_000 }, async () => {
+    const ask = async () => answerBackendLeader({ hostKey: 'oldmac', machineId: null }, 'POST', '/plugin-backend/placement/ask', async () => ({ pluginId: 'jira' }))
+    expect((await ask()).status).toBe(404)
+    await writeConfig(false)
+    stop = await startLeaderBackendRunner({ settle: async () => {}, log: () => {} })
+    expect(await ask()).toEqual({ status: 200, json: { ok: true, placed: false } })
+    await writeConfig(true)
+    bus.emit(EventNames.CONFIG_CHANGED, { config: {} }, [], { source: 'test' })
+    await vi.waitFor(async () => expect(await routeMounted()).toBe(true), { timeout: 30_000, interval: 100 })
+    expect((await ask()).status).toBe(200)
+    stop(); stop = null
+    expect((await ask()).status).toBe(404)
+  })
+})
+
 describe('holds before the plugins load', () => {
   it('a plugin placed on the machine that led before is held from the first moment; the experiment off holds nothing', async () => {
     await fs.mkdir(path.dirname(FACTS()), { recursive: true })

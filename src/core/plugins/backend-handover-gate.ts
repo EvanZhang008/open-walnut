@@ -197,6 +197,16 @@ export function createHandoverGate(d: HandoverGateDeps) {
       return out
     },
 
+    /**
+     * The machine asked this leader (the placement ask) and is told a plugin is placed on it: it is heard now, so its
+     * silence starts again from now (it may start the plugin on that word, and its lease counts from it).
+     */
+    heard(host: string): void {
+      const now = d.now()
+      silentSince.delete(host)
+      floor.set(host, Math.max(floor.get(host) ?? now, now))
+    },
+
     /** Whether any handover waits for a machine (as of the last `gate`). */
     pending: (): boolean => [...handover.values()].some((step) => !step.may),
     fellBack: (id: string): { host: string; why: string; kind: FellBackKind; detail?: string } | null => { const f = fellBack.get(id); return f ? { host: f.host, why: f.why, kind: f.kind, ...(f.detail ? { detail: f.detail } : {}) } : null },

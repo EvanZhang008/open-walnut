@@ -98,5 +98,18 @@ export const INSTALLED_PLUGIN_LEASE_SLACK_MS = LEASE_CHECK_TICK_MS + BACKEND_STE
  */
 export const LEADER_LINK_CLOSE_MS = 60_000
 
-/** A plugin the lease stopped waits this long after the leader is heard again, for the leader's current spec to arrive. */
+/**
+ * A plugin the lease stopped waits this long after the leader is heard again, for the leader's current spec to arrive:
+ * only with a leader that cannot be asked (an older build answers the placement ask with no such route).
+ */
 export const RELINK_SETTLE_MS = 15_000
+
+/**
+ * On the leader's backend door: whether the leader places one plugin on the asking machine now (`{pluginId}` gives
+ * `{ok, placed}`). A machine whose lease stopped a plugin starts it again only on a yes asked after the leader was heard
+ * again (replica/plugin-backends.ts), and the leader counts the ask as that machine heard (backend-handover-gate.ts).
+ */
+export const BACKEND_PLACEMENT_ASK = 'placement/ask'
+
+/** How often a machine asks again while a plugin the lease stopped is still named in its spec and the leader did not say yes. */
+export const PLACEMENT_ASK_EVERY_MS = 15_000

@@ -11,13 +11,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startHostPluginBackends, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
-import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-backends-lease-')) })
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
-function machine(o: { code?: string[]; unload?: (run: () => void) => Promise<void> } = {}) {
+function machine(o: { code?: string[]; unload?: (run: () => void) => Promise<void>; ask?: (pluginId: string) => Promise<boolean | null> } = {}) {
   const t = { mono: 1_000, wall: 1_700_000_000_000 }
   const s = { linked: true, views: 0, own: ['calendar', 'acme-relay'] as unknown, active: [] as string[], loads: [] as PluginLoadRequest[] }
   const heldCode = new Set(o.code ?? ['acme-relay'])
@@ -40,6 +40,7 @@ function machine(o: { code?: string[]; unload?: (run: () => void) => Promise<voi
     tickMs: 3_600_000,
     linked: () => s.linked,
     viewSeq: () => s.views,
+    ...(o.ask ? { askPlaced: o.ask } : {}),
     clock: () => t.mono,
     wall: () => t.wall,
   })
@@ -90,7 +91,7 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
   })
 
-  it('back after the lease: the spec held from before does not start it, a spec taken after the link was back does', async () => {
+  it('a leader that cannot be asked, back after the lease: the spec held from before does not start it, a spec taken after the link was back does', async () => {
     const m = machine()
     await m.r.look()
     m.s.linked = false
@@ -115,7 +116,7 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
   })
 
-  it('back before the leader took it: the first spec taken after the link was back still names it, so it starts again', async () => {
+  it('a leader that cannot be asked, back before it took it: the first spec taken after the link was back still names it, so it starts again', async () => {
     const m = machine()
     await m.r.look()
     m.s.linked = false
@@ -125,6 +126,97 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     m.s.views += 1
     await m.r.look()
     // The first view after the leader is heard again is not trusted at once (the leader's spec may still be on its way).
+    expect(m.s.active).toEqual(['calendar'])
+    m.pass(RELINK_SETTLE_MS)
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+})
+
+// The leader's word after the link came back (the placement ask): the spec the daemon kept from before the cut may name a
+// plugin the leader runs itself since, so only a yes asked now starts it again, never a timer.
+describe('a plugin the lease stopped, and the placement ask once the leader is heard again', () => {
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+  const outOfReach = async (m: ReturnType<typeof machine>) => {
+    await m.r.look()
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+  }
+
+  it('the leader says no: it stays stopped through every view and any time; once a later ask says yes it starts', async () => {
+    let yes = false
+    const asked: string[] = []
+    const m = machine({ ask: async (id) => { asked.push(id); return yes } })
+    await outOfReach(m)
+    m.s.linked = true
+    for (let i = 0; i < 6; i++) { m.s.views += 1; m.pass(10_000); await m.r.look(); await flush() }
+    expect(m.s.active).toEqual(['calendar'])
+    // Only the one the lease stopped is asked about, and again only every PLACEMENT_ASK_EVERY_MS.
+    expect(new Set(asked)).toEqual(new Set(['acme-relay']))
+    expect(asked.length).toBeLessThanOrEqual(Math.ceil(60_000 / PLACEMENT_ASK_EVERY_MS) + 1)
+    yes = true
+    m.pass(PLACEMENT_ASK_EVERY_MS)
+    await m.r.look()
+    await flush()
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('back before the leader took it: its yes starts it at the first look, not after a settle time', async () => {
+    const m = machine({ ask: async () => true })
+    await outOfReach(m)
+    m.s.linked = true
+    await m.r.look()
+    await flush()
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('no answer: it stays stopped, and is asked again PLACEMENT_ASK_EVERY_MS later', async () => {
+    let calls = 0
+    const m = machine({ ask: async () => { calls += 1; if (calls === 1) throw new Error('the leader is away'); return true } })
+    await outOfReach(m)
+    m.s.linked = true
+    await m.r.look()
+    await flush()
+    m.pass(PLACEMENT_ASK_EVERY_MS - 1_000)
+    await m.r.look()
+    await flush()
+    expect(calls).toBe(1)
+    expect(m.s.active).toEqual(['calendar'])
+    m.pass(1_000)
+    await m.r.look()
+    await flush()
+    await m.r.look()
+    expect(calls).toBe(2)
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('a yes that comes back after the lease ran out again is not the leader\'s word now: it stays stopped', async () => {
+    let answer: (v: boolean) => void = () => {}
+    const m = machine({ ask: () => new Promise<boolean>((r) => { answer = r }) })
+    await outOfReach(m)
+    m.s.linked = true
+    await m.r.look()
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    answer(true)
+    await flush()
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+  })
+
+  it('a leader that has no such ask (an older build): this relink waits RELINK_SETTLE_MS for its spec, as before', async () => {
+    const m = machine({ ask: async () => null })
+    await outOfReach(m)
+    m.s.linked = true
+    m.s.views += 1
+    await m.r.look()
+    await flush()
+    await m.r.look()
     expect(m.s.active).toEqual(['calendar'])
     m.pass(RELINK_SETTLE_MS)
     await m.r.look()

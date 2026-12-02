@@ -11,7 +11,8 @@
  * One exception: a route that only settles what that host began (`settles`: a send's report, a
  * send's or a write's status) is also taken from the host the leader's record says P ran on
  * (backend-record.ts), after P moved back or the experiment was turned off (backend-runner.ts keeps
- * those routes while the record names a plugin), so an op it began there never stays open here.
+ * those routes while the record names a plugin), so an op it began there never stays open here. And a
+ * route that only answers the calling host about itself (`asks`: the placement ask) is taken from any host link.
  * The routes themselves (the plugin's Walnut writes, its outward sends against the write permission)
  * register here (registerBackendLeaderRoute); one HTTP exchange per stream, JSON both ways.
  */
@@ -33,17 +34,19 @@ export type BackendLeaderRoute = (call: { from: BackendCaller; pluginId: string;
 /** The largest request a route takes: a plugin's write (a task, a note) is far below it. */
 export const BACKEND_LEADER_MAX_BODY = 1024 * 1024
 
-interface RouteEntry { route: BackendLeaderRoute; settles: boolean }
+interface RouteEntry { route: BackendLeaderRoute; settles: boolean; asks: boolean }
 
 const routes = new Map<string, RouteEntry>()
 
 /**
  * Serve `name` at BACKEND_LEADER_PREFIX + name (POST). Returns its removal. `settles`: it only ends
  * or reads an op the caller began (it sends and writes nothing), so the host P ran on may still call it.
+ * `asks`: it only tells the calling host something about itself (where P is placed for it now) and acts on
+ * nothing, so any host link may call it (a machine whose lease stopped P runs nothing of P to be held on).
  */
-export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute, opts: { settles?: boolean } = {}): () => void {
+export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute, opts: { settles?: boolean; asks?: boolean } = {}): () => void {
   if (!/^[a-z][a-z0-9/-]*$/.test(name)) throw new Error(`bad plugin backend route name: ${name}`)
-  const entry = { route, settles: opts.settles === true }
+  const entry = { route, settles: opts.settles === true, asks: opts.asks === true }
   routes.set(name, entry)
   return () => { if (routes.get(name) === entry) routes.delete(name) }
 }
@@ -105,7 +108,7 @@ export async function answerBackendLeader(from: BackendCaller | undefined, metho
     return { status: 400, json: { error: err instanceof Error ? err.message : String(err) } }
   }
   const refused = backendCallerRefusal(from, pluginId)
-  if (refused && !(route.settles && backendRecordOf(pluginId)?.host === from.hostKey)) return { status: 403, json: { error: refused, code: 'not_placed_here' } }
+  if (refused && !route.asks && !(route.settles && backendRecordOf(pluginId)?.host === from.hostKey)) return { status: 403, json: { error: refused, code: 'not_placed_here' } }
   try {
     return await route.route({ from, pluginId, body })
   } catch (err) {

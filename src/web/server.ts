@@ -7273,7 +7273,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js'), import('../core/plugins/backend-load.js'), import('../core/plugins/credential-places.js'),
         import('../core/plugins/placed-home-guard.js'),
       ])
-      const { backendLeaderClient, createBackendLeaderClient, setBackendLeaderClient } = await import('../replica/backend-leader-client.js')
+      const { askLeaderPlaces, backendLeaderClient, createBackendLeaderClient, setBackendLeaderClient } = await import('../replica/backend-leader-client.js')
       const { PLUGIN_BACKEND_PURPOSE } = await import('../lib/plugin-backend-names.js')
       // Its writes to Walnut and its sends' write permission go to the leader over the follower link.
       setBackendLeaderClient(createBackendLeaderClient({
@@ -7309,6 +7309,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
         linked: lease.heard,
         heardAt: lease.heardAt,
+        // A plugin the lease stopped starts again only on the leader's yes, asked once it is heard again.
+        askPlaced: (id) => askLeaderPlaces(backendLeaderClient(), id),
         viewSeq: lease.viewSeq,
         builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),
