@@ -128,7 +128,8 @@ const PHASE_READERS: Record<string, number> = {
   'src/core/sessions/user-spoke.ts': 1,
   // whether a turn end settled a request: a parked task (WAITING) or a handed-back one (NEED_ACTION) after the report
   'src/core/sessions/request-progress.ts': 2,
-  'src/core/status-consistency.ts': 2,
+  // + two: a WAITING task that asks the user is a park Walnut hands back (parked-asking-user, handBackAskingPark)
+  'src/core/status-consistency.ts': 4,
   'src/core/task-manager.ts': 7,
   'src/core/task-outbox.ts': 1,
   'src/core/task-projection.ts': 1,
@@ -141,6 +142,8 @@ const PHASE_READERS: Record<string, number> = {
   // NEED_ACTION any wait its report names is the user's, elsewhere only one that names them.
   // + one: a needs report with no question on a task parked on its own wait reads its park (WAITING).
   'src/core/user-status.ts': 8,
+  // the park rule itself: a park of a task that asks the user becomes NEED_ACTION, or stays there
+  'src/core/user-ask-park.ts': 2,
   // the deriver's own fact: a subtask in progress or parked on its own wait is one its parent waits on (workersAtWork)
   'src/core/user-status-sync.ts': 1,
   'src/ops/tasks.ts': 2,

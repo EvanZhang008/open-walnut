@@ -399,7 +399,7 @@ async function parkForTrigger(taskId: string, opts: {
     if (task.phase !== 'WAITING') {
       // A task that asks the user stays Needs you; the trigger still wakes it (user-ask-park.ts).
       const { asksUserNow } = await import('../user-ask-park.js');
-      return { parked: false, task_id: taskId, reason: task.phase === 'NEED_ACTION' && asksUserNow(task, { ownReport: false }) ? 'asks_user' : 'not_written' };
+      return { parked: false, task_id: taskId, reason: asksUserNow(task, { ownReport: false }) ? 'asks_user' : 'not_written' };
     }
     return {
       parked: true, task_id: taskId, wait_until: task.wait_until ?? null,

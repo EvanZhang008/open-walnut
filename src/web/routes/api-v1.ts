@@ -3726,10 +3726,11 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       const { isMainAgentTask, MAIN_STAYS_ACTIVE, MAIN_STAYS_ACTIVE_NOTE } = await import('../../core/org/main-stays-active.js')
       // ...or one a task asking the user does not take (user-ask-park.ts).
       const { ASKS_USER_PARK, ASKS_USER_PARK_NOTE, asksUserNow } = await import('../../core/user-ask-park.js')
-      const phaseIgnored = phase !== 'WAITING' || updated.phase === 'WAITING' ? undefined
-        : isMainAgentTask(updated) ? { phase: 'WAITING', reason: MAIN_STAYS_ACTIVE, message: MAIN_STAYS_ACTIVE_NOTE }
-        : updated.phase === 'NEED_ACTION' && asksUserNow(updated) ? { phase: 'WAITING', reason: ASKS_USER_PARK, message: ASKS_USER_PARK_NOTE }
+      const ignoredWhy = phase !== 'WAITING' || updated.phase === 'WAITING' ? undefined
+        : isMainAgentTask(updated) ? { reason: MAIN_STAYS_ACTIVE, message: MAIN_STAYS_ACTIVE_NOTE }
+        : asksUserNow(updated) ? { reason: ASKS_USER_PARK, message: ASKS_USER_PARK_NOTE }
         : undefined
+      const phaseIgnored = ignoredWhy && { phase: 'WAITING', ...ignoredWhy }
       // `title_shortened_from` (additive): the long title the session sent.
       res.json({
         task: projectTask(updated),
