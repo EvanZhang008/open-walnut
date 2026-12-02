@@ -133,6 +133,7 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
   + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
   + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
   + 'Write each line bare, never in backticks unless it is an example for him. '
+  + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
   + 'Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. '
   + 'Open a thread yourself (thread_create) only for something he must act on or asked to follow, never as a progress feed. ';
 /** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */

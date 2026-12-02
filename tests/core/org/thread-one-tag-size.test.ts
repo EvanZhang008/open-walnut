@@ -19,8 +19,12 @@ import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sess
 
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 
-/** Measured 2026-11-30 (task 3,063 bytes, about 996 tokens; Main and a lead 2,697 and 2,680), plus about 100 bytes. */
-const CAPS = { task: { tag: 3_063 + 100 }, org: { tagOn: 2_697 + 100, tagOff: 2_680 + 100 } } as const
+/**
+ * Measured 2026-11-30 (task 3,063 bytes, about 996 tokens; Main and a lead 2,697 and 2,680), plus about 100 bytes.
+ * 2026-12-02: +72 each, exactly what it took to put back "Walnut sends back, before the turn ends, any line it
+ * cannot read or write." (still true, and a rule is never cut to fit a cap) beside the card-full words.
+ */
+const CAPS = { task: { tag: 3_063 + 100 + 72 }, org: { tagOn: 2_697 + 100 + 72, tagOff: 2_680 + 100 + 72 } } as const
 
 afterEach(() => { setOneMatter(false) })
 
@@ -52,6 +56,8 @@ describe('the one-matter card-line block stays short', () => {
         // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.
         expect(text).toContain('Write each line bare, never in backticks unless it is an example for him.')
         expect(text).toContain('A merge line goes alone.')
+        // A rule a cap once cut (2026-12-02 review): the session learns its unreadable lines come back.
+        expect(text).toContain('Walnut sends back, before the turn ends, any line it cannot read or write.')
         expect(text).toContain('state="done" words="<his words, exactly>"')
         expect(text).not.toMatch(/no longer apply/)
       }
