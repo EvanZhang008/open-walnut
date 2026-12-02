@@ -560,14 +560,16 @@ describe('the check\'s time limit, through the real routes', () => {
   })
 
   it('a caller may name its own wait (the web form): a longer run answers pending inside it', async () => {
+    // The run ends only once the first answer is back: only the caller's own wait can answer it.
+    let finish!: () => void
+    const finished = new Promise<void>((r) => { finish = r })
     withDaemon({ ...fakeDaemon(), async send(cmd) {
       if (cmd !== 'triggers.test') return { ok: true }
-      await new Promise((r) => setTimeout(r, 2_000))
+      await finished
       return { ok: true, result: TEST_RESULT }
     } })
-    const t0 = Date.now()
     const first = await post('/api/routines/check-test', { check: { run: 'bash web-long.sh', timeoutSeconds: 60 }, answerWithinMs: 1_000 })
-    expect(Date.now() - t0).toBeLessThan(1_900)
+    finish()
     expect(first.json.pending.testId).toMatch(/^tt_/)
     const done = await post('/api/routines/check-test', { testId: first.json.pending.testId, answerWithinMs: 10_000 })
     expect(done.json.result).toMatchObject({ wouldFire: true })

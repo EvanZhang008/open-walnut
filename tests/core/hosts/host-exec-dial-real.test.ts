@@ -176,9 +176,9 @@ describe('the dial\'s quiet check, on a real link', () => {
     quietFor30s(conn)
     proxy!.setMode('blackhole')
     await sleep(300)
-    const t0 = Date.now()
+    // Refused silent with the link still up: a dial that waited for the probe's 8.5 s would have its
+    // verdict instead, the dead link closed.
     expect(await outcome(dial('pcbox', 4_000))).toBe('refused 503 silent')
-    expect(Date.now() - t0).toBeLessThan(6_000)
     expect(conn.connected).toBe(true)
   }, 30_000)
 
@@ -187,9 +187,8 @@ describe('the dial\'s quiet check, on a real link', () => {
     const asked = vi.spyOn(conn, 'recheckQuiet')
     quietFor30s(conn)
     proxy!.setMode('blackhole')
-    const t0 = Date.now()
+    // Sent with no check of the link at all (the check is what would wait on the silent link).
     expect(await outcome(dial('__local__', 15_000))).toBe('sent')
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(asked).not.toHaveBeenCalled()
   }, 30_000)
 

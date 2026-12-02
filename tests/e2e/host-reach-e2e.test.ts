@@ -243,9 +243,8 @@ describe('host_mcp and host_http', () => {
   }, 60_000)
 
   it('a call past the caller\'s gateway budget comes back running and is read with host_mcp_result', async () => {
-    const t0 = Date.now()
     const slow = await call('fake', { tool: 'slow', arguments: { ms: 15_000 }, timeout_ms: 60_000 })
-    expect(Date.now() - t0).toBeLessThan(15_000)
+    // Running, not 'slept 15000': it came back at the gateway budget, before the tool finished.
     expect(slow).toMatchObject({ status: 200, body: { running: true, callId: expect.stringMatching(/^mc-/) } })
     const done = await api('GET', `/api/v1/hosts/macbox/mcp-calls/${slow.body.callId}?wait_ms=10000`, undefined, SID)
     expect(done).toMatchObject({ status: 200, body: { running: false, text: 'slept 15000' } })

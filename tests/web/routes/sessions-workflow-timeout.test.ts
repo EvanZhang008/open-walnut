@@ -50,12 +50,10 @@ describe('GET /api/sessions/:id/workflow — deadline', () => {
   it('answers 204 when the manifest read hangs (wedged daemon)', async () => {
     await createSessionRecord(SID, 'task-1', 'proj', '/Users/test/wf-timeout');
 
-    const started = Date.now();
+    // The manifest read never resolves: a route that waited for it would outlast the
+    // test's own timeout, so only the deadline can answer, with its 204.
     const res = await request(createApp()).get(`/api/sessions/${SID}/workflow`);
-    const elapsed = Date.now() - started;
 
     expect(res.status).toBe(204);
-    // Deadline is 5s; allow slack for CI load but prove it didn't hang.
-    expect(elapsed).toBeLessThan(10_000);
   }, 15_000);
 });

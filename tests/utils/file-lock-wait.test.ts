@@ -26,12 +26,11 @@ describe('withFileLock timeoutMs', () => {
     // lock on a loaded machine.
     await holding
     let ran = false
-    const t0 = Date.now()
     const err = await withFileLock(file, async () => { ran = true }, { timeoutMs: 60 }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(FileLockTimeoutError)
+    // The holder waits on `held` until released: only the short wait ends the call, and its error
+    // names that wait (60 ms), not the default 10 s.
     expect((err as Error).message).toBe(`File lock timeout after 60ms: ${file}.lock`)
-    // Far under the default wait (10 s), with room for a loaded machine.
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(ran).toBe(false)
     release()
     await holder

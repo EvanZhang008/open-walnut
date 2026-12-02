@@ -269,15 +269,13 @@ suite('LIVE: phone journey through the real cloud companion', () => {
     expect(create.status).toBe(201)
     const { task } = await create.json() as { task: { id: string } }
 
-    // 2. Title PATCH answers fast and the LIST reflects it on the very next
-    //    read (no outbox round-trip wait — the projection-lag bug class).
-    const t0 = Date.now()
+    // 2. The LIST reflects the title PATCH on the very next read, with no wait
+    //    in between (no outbox round-trip wait — the projection-lag bug class):
+    //    a PATCH that answered before its write reached the list fails below.
     const patch = await api(`/api/v1/tasks/${task.id}`, {
       method: 'PATCH', body: JSON.stringify({ title: `${title}-renamed` }),
     })
-    const patchMs = Date.now() - t0
     expect(patch.status).toBe(200)
-    expect(patchMs).toBeLessThan(3_000)
     const list = await api(`/api/v1/tasks?q=${encodeURIComponent(title)}`)
     const body = await list.json() as { tasks: Array<{ id: string; title: string }> }
     expect(body.tasks.find((t) => t.id === task.id)?.title).toBe(`${title}-renamed`)

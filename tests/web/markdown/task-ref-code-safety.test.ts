@@ -4,6 +4,7 @@ import { parseHTML } from 'linkedom';
 import * as refTags from '@/utils/entity-ref-tags';
 import { entityRefsToHtml, filePathsToHtml, linkTaskMentions, renderMarkdownWithRefs, renderToolResultWithRefs } from '@/utils/markdown';
 import { resetEntityLabelsForTesting, setTaskLabelFetcher, syncTasks } from '@/stores/entity-label-store';
+import { growth } from '../../helpers/wall-clock-cures';
 
 const id = 'mpwidref-7c2e';
 const title = 'Quarterly invoice reconciliation';
@@ -200,14 +201,12 @@ describe('task references never inject escaped anchors', () => {
     }
   });
 
-  it('stays linear on a dense reply with incomplete anchors', () => {
+  it('stays linear on a dense reply with incomplete anchors', async () => {
     for (const source of [
-      `<a class="task-link" href="/tasks/${id}">`.repeat(3000),
-      `&lt;a class=&quot;task-link&quot; href=&quot;/tasks/${id}&quot;&gt;`.repeat(3000) + '&lt;/a&gt;',
+      (n: number) => `<a class="task-link" href="/tasks/${id}">`.repeat(n),
+      (n: number) => `&lt;a class=&quot;task-link&quot; href=&quot;/tasks/${id}&quot;&gt;`.repeat(n) + '&lt;/a&gt;',
     ]) {
-      const started = performance.now();
-      linkTaskMentions(source);
-      expect(performance.now() - started).toBeLessThan(1000);
+      expect(await growth(source, linkTaskMentions, 300), source(1)).toBeLessThan(3);
     }
   });
 

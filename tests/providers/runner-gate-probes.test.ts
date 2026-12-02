@@ -334,10 +334,9 @@ describe('P7: one session\'s slow delivery does not hold up the others on the ho
     a.internals.sessions.set('gate-task-b', b.session)
     await enqueueMessage(SID, 'slow one')
     await enqueueMessage(SID_B, 'quick one')
-    const t0 = Date.now()
+    // A's write does not end until releaseA() below: B's write seen first did not wait on it.
     const run = a.internals.redeliverPendingForHost('__local__')
     await vi.waitFor(() => expect(b.writes.map((w) => w.message)).toEqual(['quick one']), { timeout: 3_000 })
-    expect(Date.now() - t0).toBeLessThan(3_000)
     expect(a.writes.map((w) => w.message)).toEqual(['slow one'])
     releaseA()
     await run

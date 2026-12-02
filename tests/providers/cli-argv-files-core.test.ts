@@ -79,12 +79,14 @@ describe('sweep', () => {
   })
 
   it('touches a file a spawn reuses, so its day starts again', () => {
-    const { af } = make()
+    // A fixed clock: the touch writes exactly its time.
+    const at = Date.UTC(2026, 11, 2, 12)
+    const { af } = make(() => at)
     const args = ['--settings', '{"reuse":1}']
     const [, file] = af.toFiles(args)
-    fs.utimesSync(file, new Date(Date.now() - 2 * 86400_000), new Date(Date.now() - 2 * 86400_000))
+    fs.utimesSync(file, new Date(at - 2 * 86400_000), new Date(at - 2 * 86400_000))
     af.toFiles(args)
-    expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000)
+    expect(fs.statSync(file).mtimeMs).toBe(at)
     expect(af.sweep([], [])).toBe(0)
   })
 

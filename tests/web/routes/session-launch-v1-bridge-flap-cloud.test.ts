@@ -174,7 +174,6 @@ describe('POST /sessions when the primary has been gone a while (asleep)', () =>
 
   it('answers immediately without waiting or relaying twice', async () => {
     lastBridgeLossAtMock.mockReturnValue(STALE_LOSS(41))
-    const started = Date.now()
 
     const res = await request(createApp()).post('/api/v1/sessions').send(BODY)
     expect(res.status).toBe(503)
@@ -184,7 +183,6 @@ describe('POST /sessions when the primary has been gone a while (asleep)', () =>
     // actually slept 8s would only prove the mock's timing.)
     expect(waitForBridgeMock).not.toHaveBeenCalled()
     expect(bridgeRequestMock).toHaveBeenCalledTimes(1)
-    expect(Date.now() - started).toBeLessThan(2_000)
     // And it never claims a wait it did not do.
     expect(res.body.error.message).not.toMatch(/Waited/)
     expect(res.body.error.message).toMatch(/unreachable for 41 minutes/)

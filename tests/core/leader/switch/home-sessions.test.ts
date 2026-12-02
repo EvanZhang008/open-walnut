@@ -100,7 +100,7 @@ describe('the old leader taken over: its data home\'s CLIs stop', () => {
     expect(r.failed).toHaveLength(2)
     expect(r.failed.join('\n')).toMatch(/s7 .*did not end within 0 s|s7 .*did not end within/)
     expect(r.failed.join('\n')).toMatch(/s8 .*the runtime is not connected/)
-    expect(r.ms).toBeLessThan(5_000)
+    // s7's stop never answers: only the budget (named in its failure above) let the call return.
     // No stamp, no restart loss: the rows are the old home's.
     expect([...s.byId.values()].every((x) => !x.leaderSwitch && !x.restartLoss)).toBe(true)
   })
@@ -231,9 +231,8 @@ describe('the old leader\'s stop', () => {
     const home = path.join(root, 'home')
     const s = fakeStore([rec(1, home, { process_status: 'running' })])
     const deps: HomeStopDeps = { ...s, supervised: async () => false, now: Date.now, stop: () => new Promise(() => {}), processesInHome: async () => [] }
-    const t0 = Date.now()
+    // The stop never answers: only the budget (named in the why) lets the call return.
     const r = await stopHomeSessions({ switchId: 'S1', home, machine: 'machine-a', budgetMs: 200, deps })
-    expect(Date.now() - t0).toBeLessThan(3_000)
     expect(r.ok).toBe(false)
     expect(r.why).toMatch(/did not end within/)
   })

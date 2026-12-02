@@ -100,7 +100,9 @@ const restart = async () => { await flushDevicesLastKnown(); _resetDevicesLastKn
 
 describe('GET /api/devices keeps what it last knew', () => {
   it('a good read is plain; a failed one answers the last list with the reason and when it was read', async () => {
+    const readFrom = Date.now()
     const good = await list()
+    const readTo = Date.now()
     expect(good.cloudDevices.map((d) => d.name)).toEqual(['mac-primary', 'my-phone', 'old-phone'])
     expect(good.cloudStale).toBeUndefined()
     expect(good.cloudDevicesAt).toBeUndefined()
@@ -114,7 +116,9 @@ describe('GET /api/devices keeps what it last knew', () => {
     ])
     expect(kept.cloudError).toBe("The cloud companion could not answer just now, so the phones paired there can't be listed.")
     expect(kept.cloudStale).toBe(true)
-    expect(Date.now() - Date.parse(kept.cloudDevicesAt!)).toBeLessThan(60_000)
+    // When the good read above was made, not the failed one or any other moment.
+    expect(Date.parse(kept.cloudDevicesAt!)).toBeGreaterThanOrEqual(readFrom)
+    expect(Date.parse(kept.cloudDevicesAt!)).toBeLessThanOrEqual(readTo)
 
     // A 401 keeps it too (the reason says the token is refused).
     mode = '401'

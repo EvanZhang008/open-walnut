@@ -437,16 +437,15 @@ test.describe('rule model slow', () => {
   })
   test.afterAll(async () => { await server?.stop() })
 
-  test('local drafts are clickable within a second, the radios never move, and a touch is kept', async ({ page }) => {
+  test('local drafts are clickable before the model answers, the radios never move, and a touch is kept', async ({ page }) => {
     await openGrouped(page, fixture)
     const { card } = await openCard(page, fixture, MARINA, ROW.review)
     await card.getByTestId('mail-correct-why').fill('reviews are mine to answer')
-    const started = Date.now()
     await card.getByTestId('mail-correct-next').click()
     const second = card.getByTestId('mail-correct-rule').nth(1)
     await expect(second).toBeEnabled({ timeout: 5_000 })
-    const elapsed = Date.now() - started
-    expect(elapsed, `local drafts took ${elapsed} ms`).toBeLessThan(1_000)
+    // Clickable while the slow model is still reading the note: the drafts are the local ones,
+    // never ones that waited for its answer.
     await expect(card.getByTestId('mail-correct-model-wait')).toHaveText('Reading your note\u2026')
     const yWaiting = (await second.boundingBox())!.y
     await second.check()

@@ -74,6 +74,7 @@ function bootIs(c: DaemonConnection, boot: number) {
 describe('the probation of a new SSH daemon', () => {
   it('found gone only long past its window: no verdict on the build; it starts again, watched anew, the way back kept', async () => {
     const { c, seen, fresh, start } = startedThenGone(STAY_MS + 3 * 3600_000)
+    const startedFrom = Date.now()
     await expect(priv(c).deployAndStart()).resolves.toBe(32400)
     expect(fresh).toHaveBeenCalledTimes(1)
     expect(start).not.toHaveBeenCalled()
@@ -82,7 +83,8 @@ describe('the probation of a new SSH daemon', () => {
     // Watched over again from now (2026-11-04 review 7: the record was dropped, so a build that kept
     // dying was started unwatched on every connect, and the old one never again).
     expect(state(c)._replacing).toMatchObject({ expected: EXPECTED, started: expect.objectContaining({ at: expect.any(Number) }) })
-    expect(Date.now() - state(c)._replacing.started.at).toBeLessThan(5_000)
+    // Its start is stamped by this deploy, not kept from the old record hours back.
+    expect(state(c)._replacing.started.at).toBeGreaterThanOrEqual(startedFrom)
     expect(state(c)._previous).toMatchObject({ stopped: true, runtime: 'binary' })
     // It dies inside that window: now it is the build's failure, and the old one starts again.
     await expect(priv(c).deployAndStart()).resolves.toBe(32300)
@@ -126,6 +128,7 @@ describe('the probation of a new SSH daemon', () => {
     const boot = 1_800_000_000
     const { c, seen, fresh, start } = startedThenGone(5 * 60_000, boot)
     bootIs(c, boot + 4 * 3600)
+    const startedFrom = Date.now()
     await expect(priv(c).deployAndStart()).resolves.toBe(32400)
     expect(fresh).toHaveBeenCalledTimes(1)
     expect(start).not.toHaveBeenCalled()
@@ -133,7 +136,7 @@ describe('the probation of a new SSH daemon', () => {
     expect(state(c)._realDirFail ?? null).toBeNull()
     // Watched anew from now, in the new boot, with the old one's files still the way back.
     expect(state(c)._replacing).toMatchObject({ expected: EXPECTED, started: { pid: 7101, boot: boot + 4 * 3600 } })
-    expect(Date.now() - state(c)._replacing.started.at).toBeLessThan(5_000)
+    expect(state(c)._replacing.started.at).toBeGreaterThanOrEqual(startedFrom)
     expect(state(c)._previous).toMatchObject({ stopped: true, runtime: 'binary' })
     await updateStoresSettled()
     expect(Object.values(JSON.parse(fs.readFileSync(process.env.WALNUT_UPDATE_PENDING_FILE!, 'utf8')))).toEqual([expect.objectContaining({ started: expect.objectContaining({ boot: boot + 4 * 3600 }) })])

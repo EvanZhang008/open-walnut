@@ -262,12 +262,11 @@ describe('a standby target on another host', () => {
     for (let i = 0; i < 500 && (await runningApply(incoming))?.batch !== 2; i++) await new Promise((r) => setTimeout(r, 20))
     expect((await runningApply(incoming))?.batch).toBe(2)
     // A leader started meanwhile (a restart): its read is refused at once, not after the target's lock.
-    const started = Date.now()
+    // The apply holds that lock until the refusal is back, so a read that waited for it would never return.
     const second = remote(l)
     const busy = await batch(second)
     expect(busy.ok).toBe(false)
     expect(!busy.ok && busy.reason).toMatch(/the target is busy: an apply of batch 2 runs there/)
-    expect(Date.now() - started).toBeLessThan(5_000)
     release()
     expect((await first).ok).toBe(true)
     l.state.applyPoint = null

@@ -119,8 +119,11 @@ describe('health at 90 days of 5-minute heart rate', () => {
     }
 
     const r0 = performance.now()
+    const rc0 = process.cpuUsage()
     const series = await healthSeries({ metric: 'heart_rate', from: FIRST, to: TODAY, bucket: '1h' }, NOW)
+    const rc = process.cpuUsage(rc0)
     const seriesMs = performance.now() - r0
+    const seriesCpuMs = (rc.user + rc.system) / 1000
     const d0 = performance.now()
     const daily = await healthDaily({ lastDays: DAYS }, NOW)
     const dailyMs = performance.now() - d0
@@ -132,7 +135,7 @@ describe('health at 90 days of 5-minute heart rate', () => {
       + `warm p50=${pct(warmCpu, 0.5).toFixed(1)} p99=${pct(warmCpu, 0.99).toFixed(1)} max=${Math.max(...warmCpu).toFixed(1)} cpu ms `
       + `(wall p50=${pct(warmWall, 0.5).toFixed(1)} max=${Math.max(...warmWall).toFixed(1)}) `
       + `recomputes=${queued} drain=${drainMs.toFixed(0)}ms stepMax=${Math.max(...stepCpu).toFixed(1)}cpu ms `
-      + `loopMax=${maxBlockMs.toFixed(1)}ms series=${seriesMs.toFixed(1)}ms daily90=${dailyMs.toFixed(1)}ms sleep90=${sleepMs.toFixed(1)}ms`)
+      + `loopMax=${maxBlockMs.toFixed(1)}ms series=${seriesCpuMs.toFixed(1)}cpu/${seriesMs.toFixed(1)}wall ms daily90=${dailyMs.toFixed(1)}ms sleep90=${sleepMs.toFixed(1)}ms`)
 
     expect(series.points).toHaveLength(2000)
     expect(series.truncated).toBe(true)
@@ -147,7 +150,7 @@ describe('health at 90 days of 5-minute heart rate', () => {
     expect(pct(warmCpu, 0.99)).toBeLessThan(60)
     expect(Math.max(...stepCpu)).toBeLessThan(40)
     expect(coldCpu).toBeLessThan(500)
-    expect(seriesMs).toBeLessThan(1000)
+    expect(seriesCpuMs).toBeLessThan(1000)
   }, 120_000)
 
   it('a cold rebuild after a source-order change yields the loop between nights', async () => {

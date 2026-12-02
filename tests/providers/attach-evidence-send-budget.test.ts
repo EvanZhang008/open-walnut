@@ -59,14 +59,12 @@ describe('on-demand attach behind a host that never answers', () => {
     await createSessionRecord(sid, `task-${sid}`, 'proj', '/tmp', { pid: 5151, outputFile: '/tmp/nonexistent.jsonl', messageCount: 1 })
     const record = (await getSessionByClaudeId(sid))!
     hang.on = true
-    const t0 = Date.now()
+    // Both reads never answer, so only the budget can let the attach return (before the fix each
+    // read waited its own timeout; here that wait never ends).
     const session = await ClaudeCodeSession.attachToExisting(record, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`, { evidenceBudgetMs: 150 })
-    const took = Date.now() - t0
     // Both reads were asked (the cost state: the record seeds no watermark for this pid).
     expect(hang.costCalls).toBe(1)
     expect(hang.statCalls).toBeGreaterThanOrEqual(1)
-    // Before the fix each read waited its own timeout (30 s for the cost state).
-    expect(took).toBeLessThan(5_000)
     const internals = session as unknown as { _costBaselineKnown: boolean; resultEmitted: boolean }
     expect(internals._costBaselineKnown).toBe(false)
     // Task phase proxy: the (absent) task is not past IN_PROGRESS.

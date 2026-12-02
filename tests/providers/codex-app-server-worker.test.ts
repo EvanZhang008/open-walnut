@@ -262,12 +262,12 @@ describe('direct Codex: steering', () => {
   }
 
   it('a steer is recorded when Codex reports it, before its late answer and before what answers it', async () => {
-    const { w } = await startSession({ MOCK_FINAL_STEER_ACK_MS: '3000' })
+    // The steer's answer comes ten minutes after Codex reports it, longer than any test may run:
+    // only the report can settle the steer.
+    const { w } = await startSession({ MOCK_FINAL_STEER_ACK_MS: '600000' })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'STEER_AFTER_FINAL' })
     await waitFor(() => agentText(), (t) => t.includes('ok'), 'first answer')
-    const t0 = Date.now()
     expect((await op(w, 'steer', { commandId: 's1', walnutMessageId: 'm2', text: 'taken words' })).ok).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(2000)
     await waitTurn('c1')
     const recs = records()
     const accepted = recs.findIndex((r) => r.kind === 'meta' && r.event.type === 'steer-accepted' && r.event.walnutMessageId === 'm2')
@@ -418,12 +418,11 @@ describe('direct Codex: stop', () => {
   it('a stop interrupts the turn and keeps the app-server; the next message runs at once', async () => {
     const { w } = await startSession()
     const pid = ((await op(w, 'getState')).result as WorkerStateSnapshot).adapterPid
-    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'SLOW 20000' })
+    // The turn runs ten minutes on its own, longer than any test may run: only the stop can close it.
+    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'SLOW 600000' })
     await waitFor(records, (r) => metas(r).some((e) => e.type === 'turn-started'), 'turn started')
-    const t0 = Date.now()
     const cancel = await op(w, 'cancel', { commandId: 'x1' })
     expect(cancel.result).toMatchObject({ cancelled: true, turnClosed: true })
-    expect(Date.now() - t0).toBeLessThan(3000)
     await waitTurn('c1')
     expect(metas().find((e) => e.type === 'turn-ended' && e.commandId === 'c1')?.stopReason).toBe('cancelled')
     expect(requests('turn/interrupt')).toHaveLength(1)

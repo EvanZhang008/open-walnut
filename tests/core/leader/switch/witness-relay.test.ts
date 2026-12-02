@@ -40,7 +40,7 @@ import { startPermitRuntime } from '../../../../src/core/leader/switch/runtime.j
 import { createRelayHub, PARKED_PER_HOST, PARKED_PER_WITNESS, keyedWitnesses, startWitnessRelayParker, parseRelayHello, relayHub, startHostWitnessRelay, _resetRelayHub, type RelayParker } from '../../../../src/core/leader/switch/witness-relay.js'
 import { parseSwitchSettings, type LeaderSwitchSettings, type RemoteWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { runTargetJob } from '../../../../src/core/leader/switch/target-job.js'
-import { keptTakeoverReader, readForTakeover, TAKEOVER_READ_WAIT_MS } from '../../../../src/core/leader/switch/takeover.js'
+import { keptTakeoverReader, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
 import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
 import type { CheckReport } from '../../../../src/core/leader/switch/ticket.js'
 import { hmacProof, proofSecret } from '../../../../src/utils/hmac-proof.js'
@@ -627,11 +627,10 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
     const holePort = await listen(hole)
     try {
       const hung = [places[0]!, { ...places[1]!, url: `http://127.0.0.1:${holePort}/b${WITNESS_DOOR_PATH}` }, places[2]!]
-      const t0 = Date.now()
       const r = await readForTakeover(asSettings(hung), 'machine-m', WALNUT)
-      // Asked again while its first read is still open on the door, it goes by the relay (witness-transport.ts openReads).
+      // Asked again while its first read is still open on the door, it goes by the relay (witness-transport.ts openReads):
+      // the door answers nothing for 15 s and one read waits at most TAKEOVER_READ_WAIT_MS, so w-b's reply is the relay's.
       expect(r.replies.map((x) => x.witness).sort()).toEqual(['w-b', 'w-k'])
-      expect(Date.now() - t0).toBeLessThan(TAKEOVER_READ_WAIT_MS + 1_000)
       expect(held.length).toBeGreaterThan(0)
     } finally {
       for (const sock of held) sock.destroy()
@@ -644,23 +643,28 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
     await until(() => relayHub().parked(WALNUT, 'w-b') >= 2)
     // w-a kept by another machine and reached only over a host link, which a reader has not (no reach registered): the
     // read waits only for the two it can reach, as the switch's probe counts them.
-    const reachable = [{ id: 'w-a', machine: 'machine-a', host: 'machine-a' } as RemoteWitnessPlace, places[1]!, places[2]!]
+    // w-b's door is dead (every connection cut at once), and counts who knocks.
+    let knocks = 0
+    const dead = net.createServer((sock) => { knocks++; sock.destroy() })
+    const deadDoor = await listen(dead)
+    const reachable = [{ id: 'w-a', machine: 'machine-a', host: 'machine-a' } as RemoteWitnessPlace, { ...places[1]!, url: `http://127.0.0.1:${deadDoor}/b${WITNESS_DOOR_PATH}` }, places[2]!]
     const reader = keptTakeoverReader()
     try {
       const t0 = Date.now()
       const first = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
       const firstMs = Date.now() - t0
-      const t1 = Date.now()
+      const knockedFirst = knocks
       const second = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
-      const secondMs = Date.now() - t1
       expect(first.answered).toBe(2)
       expect(second.answered).toBe(2)
-      // The first asks w-b's dead door, then its relay a read wait later; the second asks the relay at once.
+      // The first asks w-b's dead door, then its relay a read wait later; the second asks the relay at once,
+      // never the door again.
+      expect(knockedFirst).toBeGreaterThan(0)
       expect(firstMs).toBeGreaterThanOrEqual(1_400)
-      expect(secondMs).toBeLessThan(1_200)
-      expect(firstMs).toBeLessThan(TAKEOVER_READ_WAIT_MS + 1_000)
+      expect(knocks, 'the second read never asked the dead door').toBe(knockedFirst)
     } finally {
       reader.close()
+      await new Promise<void>((r) => dead.close(() => r()))
     }
   }, 30_000)
 })

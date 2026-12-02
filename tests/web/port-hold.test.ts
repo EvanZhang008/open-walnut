@@ -63,13 +63,13 @@ describe('holdPort', () => {
     const port = await freePort()
     const hold = (await holdPort(port, '127.0.0.1'))!
     try {
-      const started = Date.now()
+      // The client has no timeout of its own: left hanging, it would wait past the test's timeout,
+      // so only the hold cutting it ends this wait.
       await new Promise<void>((resolve) => {
         const c = net.connect(port, '127.0.0.1')
         c.on('error', () => resolve())
         c.on('close', () => resolve())
       })
-      expect(Date.now() - started).toBeLessThan(2000)
     } finally {
       await hold.release()
     }

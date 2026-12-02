@@ -5,6 +5,7 @@
  * display rules treat a tag whose value is a URL.
  */
 import { describe, it, expect } from 'vitest'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 import {
   DEFAULT_LINK_PATTERNS,
   MAX_LINK_TAGS,
@@ -112,11 +113,17 @@ describe('linkTagsInText', () => {
     })
   })
 
-  it('never stalls on a huge paste', () => {
-    const text = `${'x '.repeat(400_000)} https://github.com/a/b/pull/1`
-    const at = performance.now()
-    expect(linkTagsInText(text, DEFAULT_LINK_PATTERNS)).toEqual([])
-    expect(performance.now() - at).toBeLessThan(1000)
+  it('never stalls on a huge paste', async () => {
+    const paste = (words: number) => `${'x '.repeat(words)} https://github.com/a/b/pull/1`
+    const small = paste(40_000)
+    const huge = paste(400_000)
+    // The link past the scan cap is not read: only the head of a huge paste is scanned.
+    expect(linkTagsInText(huge, DEFAULT_LINK_PATTERNS)).toEqual([])
+    // Ten times the paste takes at most about ten times as long; a pattern that backtracks grows by
+    // the square (a hundred times). Both are timed on this machine now, so load slows them alike.
+    const base = await timePerCall(() => linkTagsInText(small, DEFAULT_LINK_PATTERNS))
+    const took = await timePerCall(() => linkTagsInText(huge, DEFAULT_LINK_PATTERNS))
+    expect(took).toBeLessThan(30 * base)
   })
 })
 

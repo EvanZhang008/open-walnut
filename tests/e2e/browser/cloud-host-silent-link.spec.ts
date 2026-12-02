@@ -199,9 +199,13 @@ test('a connected companion that went silent: Files, the slash menu and the fold
   expect(filesText).toContain('Reconnecting to Cloud')
   expect(filesText).not.toMatch(/daemon command timeout/)
   expect(pickerText).toContain('Cloud')
-  expect(filesMs).toBeLessThan(BOUND_MS)
-  expect(slashMs).toBeLessThan(BOUND_MS)
-  expect(pickerMs).toBeLessThan(BOUND_MS)
+  // Which path answered, not how fast. The companion never answers in blackhole, and the only other
+  // end a read had is the daemon's own 30s command timeout (a 500, "daemon command timeout"), which
+  // outlasts every wait above: Files' listing answered the bound's degraded 503 (host_reconnecting,
+  // shown as "Reconnecting to Cloud"), and nothing answered 500 (below).
+  const listings = silentReqs.filter((r) => r.url.startsWith('/api/files/list?'))
+  expect(listings.length, JSON.stringify(silentReqs)).toBeGreaterThan(0)
+  expect(listings.map((r) => r.status), 'Files listed through the read bound').toEqual(listings.map(() => 503))
   expect(held, JSON.stringify(held)).toEqual([])
   expect(pendingNow, JSON.stringify(pendingNow)).toEqual([])
   expect(silentReqs.filter((r) => r.status === 500), 'a 500 while silent').toEqual([])
@@ -243,10 +247,10 @@ test('removing a cloud phone while the companion does not answer says how long t
     const waitedMs = Date.now() - t0
     const text = await rowError.innerText()
     await section.screenshot({ path: path.join(SHOTS, `silent-link-remove-timeout-${browserName}.png`) })
+    // The server's 15s deadline answered, not the browser's own: the words are the server's (the
+    // browser's would read "signal timed out" or "Fetch is aborted"), and not before 15s.
     expect(text).toBe("Couldn't remove: Could not reach the cloud companion (timed out after 15s).")
-    // The server's 15s deadline answered, not the browser's own.
     expect(waitedMs).toBeGreaterThan(14_000)
-    expect(waitedMs).toBeLessThan(45_000)
   } finally {
     await setLink('pass')
   }

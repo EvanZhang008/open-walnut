@@ -16,6 +16,7 @@ export type {
 
 import { htmlSourceAt, validHtmlSources, type BoardHtmlSource } from '../../../../src/core/boards/board-html-source';
 import { taskTokensIn } from '../../utils/task-id-shape';
+import { TAG_SRC } from '../../utils/bare-task-ids';
 import { AUTOMATION_SILENCE_JS } from '../../utils/automation-silence';
 import { boardSummaryTexts } from '../../../../src/lib/board-summary-text';
 
@@ -307,7 +308,7 @@ export function boardMentionTokens(
   const add = (text: string) => { for (const t of taskTokensIn(text)) out.add(t); };
   // Tags become spaces, so an id in an attribute (`<walnut-task id>`, a class) is
   // read only where the frame reads it too: in text.
-  add(html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' '));
+  add(html.replace(new RegExp(TAG_SRC, 'g'), ' '));
   for (const list of Object.values(threads)) for (const m of list) add(m.text);
   for (const c of Object.values(choices)) if (c.text) add(c.text);
   for (const summary of boardSummaryTexts(html)) add(summary.text);

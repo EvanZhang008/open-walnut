@@ -37,7 +37,7 @@ import { createDevice, _resetDeviceAuthForTesting } from '../../src/core/device-
 import { testBun } from '../helpers/bun-runtime.js'
 import { withPreviewBridge } from '../../src/web/preview-bridge.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
-import { bridgeHosts } from '../../src/web/ws/bridge-registry.js'
+import { bridgeForHost, bridgeHosts, lastBridgeLossAt } from '../../src/web/ws/bridge-registry.js'
 
 const HOST_ALIAS = 'relaybox'
 const BUN = testBun()
@@ -308,12 +308,16 @@ describe.skipIf(!BUN)('phone → cloud server → /bridge → real daemon → fi
 
   it('an unknown host answers 503 bridge_offline (degraded, not a hang)', async () => {
     const p = encodeURIComponent(path.join(filesDir, 'index.html'))
-    const started = Date.now()
+    // Never linked and never dropped: the read may not wait for the host to dial in again
+    // (leader-read-recovery.ts mayTryLeaderReadAgain needs a recent drop), so it is answered at once.
+    expect(bridgeForHost('no-such-host').connected).toBe(false)
+    expect(lastBridgeLossAt('no-such-host')).toBeNull()
     const res = await authedFetch(`/api/v1/file-content?path=${p}&host=no-such-host`)
     expect(res.status).toBe(503)
-    const body = await res.json() as { error: { code: string } }
+    const body = await res.json() as { error: { code: string; message: string } }
     expect(body.error.code).toBe('bridge_offline')
-    expect(Date.now() - started).toBeLessThan(5000)
+    // Nothing was sent (no live bridge), not a request that waited out the relay timeout.
+    expect(body.error.message).toContain('No live bridge for host: no-such-host')
   })
 
   it('daemon gone → 503 bridge_offline for the real host too', async () => {

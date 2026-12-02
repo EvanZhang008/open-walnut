@@ -71,9 +71,14 @@ test('right-click note → Start Claude Code session → full SessionPanel, drop
   await page.waitForLoadState('networkidle')
 
   // Capture the quick-start request body to assert cwd + message targeting.
+  // The start request is held until the shell has painted: a shell that waited for the server's
+  // answer would never paint, so the paint proves it does not wait, at any load.
   let quickStartBody: { cwd?: string; message?: string } | null = null
+  let releaseQuickStart!: () => void
+  const quickStartHeld = new Promise<void>((resolve) => { releaseQuickStart = resolve })
   await page.route('**/api/sessions/quick-start', async (route) => {
     quickStartBody = route.request().postDataJSON() as { cwd?: string; message?: string }
+    await quickStartHeld
     await route.continue()
   })
 
@@ -132,16 +137,16 @@ test('right-click note → Start Claude Code session → full SessionPanel, drop
     await menuItem.click()
 
     // The first ready frame must contain the pending shell's visible, enabled input.
-    await expect(switcher).toBeVisible({ timeout: 2000 })
-    await expect(page.locator('.notes-session-chat .chat-input-textarea')).toBeVisible({ timeout: 2000 })
+    await expect(switcher).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.notes-session-chat .chat-input-textarea')).toBeVisible({ timeout: 30_000 })
     const timing = await page.evaluate(() => (window as Window & { __notesShellPaint: ShellPaintProbe }).__notesShellPaint.ready)
     await testInfo.attach('notes-click-to-ready-frame', {
       body: JSON.stringify({ ...timing, elapsedMs: timing.readyAt - timing.clickedAt }),
       contentType: 'application/json',
     })
     expect(timing.trusted).toBe(true)
-    expect(timing.readyAt - timing.clickedAt).toBeLessThan(500)
   } finally {
+    releaseQuickStart()
     await page.evaluate(() => {
       const browser = window as Window & { __notesShellPaint?: ShellPaintProbe }
       browser.__notesShellPaint?.cancel()

@@ -644,7 +644,7 @@ const dirCache = new Map<string, { dirs: string[]; parent: string; exists: boole
 const DIR_CACHE_TTL = 60_000;
 const LIST_DIRS_TIMEOUT_MS = 15_000;
 /** Default wait before a `pending`-mode caller gets a progress answer instead of dirs. */
-const LIST_DIRS_PENDING_WAIT_MS = 3_000;
+export const LIST_DIRS_PENDING_WAIT_MS = 3_000;
 const STILL_CONNECTING = Symbol('still-connecting');
 
 export interface ListDirsPending {

@@ -79,14 +79,19 @@ describe('a job whose shell exited by itself', () => {
   }, 20_000)
 
   it('a stop right after its shell exited stops what it left at once, and the run reads as exited, not stopped', async () => {
+    // A twin left alone, its shell exited before this run starts: what it left is stopped after the
+    // 2 s the group otherwise gets. Stopped at once, this run ends first; waiting out its own 2 s, after.
+    await core.run({ jobId: 'hx-job-end-0003t', command: 'sleep 33 >/dev/null 2>&1 &', background: true, cwd: root, endGroup: true })
+    expect(await until('hx-job-end-0003t', (j) => j.shellExited === true)).toMatchObject({ running: true, shellExited: true })
+    let twinEnded = false
+    const twin = core.read({ jobId: 'hx-job-end-0003t', wait: 15_000 }).then((j) => { twinEnded = true; return j })
     await core.run({ jobId: 'hx-job-end-0003', command: 'sleep 0.2; sleep 31 >/dev/null 2>&1 &', background: true, cwd: root, endGroup: true })
     expect(await until('hx-job-end-0003', (j) => j.shellExited === true)).toMatchObject({ running: true, shellExited: true })
-    const t0 = Date.now()
     await core.kill({ jobId: 'hx-job-end-0003' })
     const end = await core.read({ jobId: 'hx-job-end-0003', wait: 10_000 })
     expect(end).toMatchObject({ running: false, exitCode: 0, timedOut: false, killed: false, leftBehind: true, leftCommands: ['sleep 31'] })
-    // At once: not after the 2 s the group otherwise gets.
-    expect(Date.now() - t0).toBeLessThan(1_500)
+    expect(twinEnded).toBe(false)
+    expect(await twin).toMatchObject({ running: false, exitCode: 0, killed: false, leftBehind: true, leftCommands: ['sleep 33'] })
   }, 20_000)
 
   it.runIf(fs.existsSync('/usr/bin/setsid'))('a process outside its group that holds its output is cut off and still runs: outputCut, not leftBehind', async () => {
@@ -132,8 +137,9 @@ describe('a run from a server that does not ask to end its group (older than hos
     const pid = Number(/child (\d+)/.exec(r.output)?.[1])
     expect(pid).toBeGreaterThan(1)
     try {
+      // Ended with its shell, not after the 2 s drain: a drain would have sent the group SIGTERM
+      // (leftBehind) and the child would no longer run.
       expect(r).toMatchObject({ running: false, exitCode: 0, leftBehind: false })
-      expect(r.ms).toBeLessThan(1_500)
       await new Promise((res) => setTimeout(res, 2_500))
       expect(alive(pid)).toBe(true)
     } finally {

@@ -269,15 +269,15 @@ describe('fetch-platform.js', () => {
     try {
       const probe = (target: string) => runAsync(['-e', `require(${JSON.stringify(FETCH_JS)}).get(${JSON.stringify(target)}, { timeoutMs: 1000 }).then(() => console.log('answered'), (e) => console.log(e.message))`])
       const accepted = await probe(`http://127.0.0.1:${(silent.address() as { port: number }).port}/x`)
+      // The server never answers: only the limit ends the get, and its error names it.
       expect(accepted.out).toMatch(/sent nothing for 1s/)
-      expect(accepted.ms).toBeLessThan(10_000)
       // A documentation address nothing answers: no reply to the connect either (or an
       // unreachable network at once), never the OS's 75 s connect timeout. Node's request
       // timeout covers the connect; bun's (the shim, when no Node is on PATH) does not.
+      // The OS's 75 s would outlast this test's own 30 s timeout.
       if (onNode) {
         const blackHole = await probe('http://192.0.2.1/x')
         expect(blackHole.out).not.toMatch(/answered/)
-        expect(blackHole.ms).toBeLessThan(10_000)
       }
     } finally {
       silent.close()

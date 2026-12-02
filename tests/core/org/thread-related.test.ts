@@ -14,6 +14,8 @@ vi.mock('../../../src/core/org/thread-same-subject.js', async (importOriginal) =
   return {
     ...real,
     treeOpenThreads: async () => {
+      // Infinity: a read that never ends, so only a deadline can let the lookup go on.
+      if (tree.delayMs === Infinity) await new Promise(() => {})
       if (tree.delayMs) await new Promise((r) => setTimeout(r, tree.delayMs))
       return tree.value
     },
@@ -21,13 +23,14 @@ vi.mock('../../../src/core/org/thread-same-subject.js', async (importOriginal) =
 })
 
 import {
-  MEANING_DEADLINE_MS, RELATED_DEADLINE_MS, RELATED_HINT_MAX_BYTES, RELATED_MAX, lookupsSettled, meaningCosines, offerable, rankRelated,
+  MEANING_DEADLINE_MS, RELATED_HINT_MAX_BYTES, RELATED_MAX, lookupsSettled, meaningCosines, offerable, rankRelated,
   relatedForNewThread, relatedTextOf, relatedThreadsText, type RelatedThread,
 } from '../../../src/core/org/thread-related.js'
 import {
   SHORT_VECTOR_CACHE_MAX, passageVectors, setShortTextEmbedderForTests, shortVectorsCached, type ShortTextEmbedder,
 } from '../../../src/core/search/short-text-vectors.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 const NOW = Date.parse('2026-11-25T08:00:00Z')
 const DAY = 24 * 3600_000
@@ -42,10 +45,13 @@ const OWN = { id: 'lead-1', title: 'Garden lead' }
 const BELOW = { id: 'task-2', title: 'Orchard upkeep' }
 
 let models = 0
-/** A fake model: a text's vector is its topic's direction. Each fake is its own model, so a late batch of one never fills another's cache. */
+/**
+ * A fake model: a text's vector is its topic's direction. Each fake is its own model, so a late batch of one never fills another's cache.
+ * A wait of Infinity never ends: only a deadline can go on without it.
+ */
 function fakeEmbedder(opts: { queryMs?: number; passageMs?: number; fail?: boolean; running?: { query: boolean; passage: boolean } } = {}): ShortTextEmbedder & { passageCalls: number; queryCalls: number; batches: string[][]; up: { query: boolean; passage: boolean } } {
   const topic = (t: string): number[] => (/deer|fence|post/i.test(t) ? [100, 0, 0, 0] : /seed|sow/i.test(t) ? [0, 100, 0, 0] : [0, 0, 100, 0])
-  const wait = (ms?: number) => (ms ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve())
+  const wait = (ms?: number) => (ms === Infinity ? never() : ms ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve())
   const e = {
     model: `fake-model-${++models}`, passageCalls: 0, queryCalls: 0, batches: [] as string[][],
     up: opts.running ?? { query: true, passage: true },
@@ -143,9 +149,8 @@ describe('the meaning lane', () => {
 
   it('past its deadline the list is the words lane alone', async () => {
     const rows = [{ id: 'th-deer', text: 'Keep the deer out' }]
-    const started = Date.now()
-    const lane = await meaningCosines(fakeEmbedder({ queryMs: 5_000 }), 'fence', rows, 50)
-    expect(Date.now() - started).toBeLessThan(1_000)
+    // The query never answers: only the deadline lets the lane return, and it says so.
+    const lane = await meaningCosines(fakeEmbedder({ queryMs: Infinity }), 'fence', rows, 50)
     expect(lane).toEqual({ cosines: new Map(), semantic: 'timeout' })
     expect((await meaningCosines(fakeEmbedder({ fail: true }), 'fence', rows, 50)).cosines.size).toBe(0)
   })
@@ -155,16 +160,14 @@ describe('the whole lookup', () => {
   it('a slow embedder, a failing one and a slow tree read never hold it past its deadline', async () => {
     tree.value = [{ task: OWN, threads: [thread('th-own1', 'Orchard fence posts'), thread('th-deer', 'Keep the deer out')] }]
     const text = 'The orchard fence posts lean again'
-    for (const embedder of [fakeEmbedder({ queryMs: 5_000, passageMs: 5_000 }), fakeEmbedder({ fail: true }), null]) {
-      const started = Date.now()
+    // An embedder that never answers and a tree read that never ends: only the deadline lets the
+    // lookup return, with the words lane alone, and then with nothing.
+    for (const embedder of [fakeEmbedder({ queryMs: Infinity, passageMs: Infinity }), fakeEmbedder({ fail: true }), null]) {
       const related = await relatedForNewThread({ taskId: OWN.id, text, newThreadId: NEW, now: NOW, embedder })
-      expect(Date.now() - started).toBeLessThan(RELATED_DEADLINE_MS + 300)
       expect(related.map((r) => r.id)).toEqual(['th-own1'])
     }
-    tree.delayMs = 5_000
-    const started = Date.now()
+    tree.delayMs = Infinity
     expect(await relatedForNewThread({ taskId: OWN.id, text, newThreadId: NEW, now: NOW, embedder: null })).toEqual([])
-    expect(Date.now() - started).toBeLessThan(RELATED_DEADLINE_MS + 300)
   })
 
   it('with a working embedder, the meaning lane adds what words miss', async () => {
@@ -219,13 +222,13 @@ describe('his next message waits for the lookup before it', () => {
     tree.value = [{ task: OWN, threads: [thread('th-own1', 'Orchard fence posts')] }]
     tree.delayMs = 150
     const lookup = relatedForNewThread({ taskId: OWN.id, text: 'orchard fence posts', newThreadId: NEW, now: NOW, embedder: null })
-    let started = Date.now()
+    const started = Date.now()
     await lookupsSettled(OWN.id)
     expect(Date.now() - started).toBeGreaterThanOrEqual(120)
     await lookup
-    started = Date.now()
-    await lookupsSettled(OWN.id)
-    expect(Date.now() - started).toBeLessThan(20)
+    // Nothing runs now: it settles before any timer could fire, so it waits for nothing.
+    const first = await Promise.race([lookupsSettled(OWN.id).then(() => 'settled'), new Promise((r) => setImmediate(() => r('waited')))])
+    expect(first).toBe('settled')
   })
 
   it('a tree read past the deadline compares the node\'s own threads', async () => {

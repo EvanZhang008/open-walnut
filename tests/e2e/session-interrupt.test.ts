@@ -160,8 +160,9 @@ describe('session:interrupt RPC', () => {
       const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
       expect((await getSessionByClaudeId(sessionId))?.appliedAppendSystemPrompt).toContain('project "InterruptTest"')
 
-      // Turn 2: a slow message (mock CLI waits 8s before result) so the
-      // interrupt lands strictly mid-turn.
+      // Turn 2: a slow message (mock CLI waits ten minutes before result, longer
+      // than the test may run) so the interrupt lands strictly mid-turn and only
+      // the stop can end it.
       const delivered = waitForWsEvent(
         ws, 'session:messages-delivered',
         (d) => d.sessionId === sessionId,
@@ -169,7 +170,7 @@ describe('session:interrupt RPC', () => {
       )
       const sendRes = await sendWsRpc(ws, 'session:send', {
         sessionId,
-        message: 'slow:8000 turn 2: will be stopped',
+        message: 'slow:600000 turn 2: will be stopped',
       })
       const messageId = (sendRes.payload as { messageId?: string })?.messageId
       expect(messageId).toBeTruthy()
@@ -184,17 +185,14 @@ describe('session:interrupt RPC', () => {
         (d) => d.sessionId === sessionId,
         20000,
       )
-      const stopAt = Date.now()
       const stopRes = await sendWsRpc(ws, 'session:interrupt', { sessionId })
       expect(stopRes.ok).toBe(true)
 
       const batch = await batchCompleted
       const ids = (batch.data!.messageIds ?? []) as string[]
       expect(ids).toContain(messageId)
-      // Revert-proofing: the mock CLI would deliver the natural turn end at
-      // +8000ms. The interrupt path emits batch-completed synchronously, so
-      // anything under ~5s proves the STOP produced it, not the slow result.
-      expect(Date.now() - stopAt).toBeLessThan(5000)
+      // Revert-proofing: the mock CLI's natural turn end is ten minutes away,
+      // past the 20 s wait above, so this batch-completed came from the STOP.
     } finally {
       ws.close()
     }

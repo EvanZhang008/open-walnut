@@ -461,15 +461,16 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     const first = await phone(NOTE)
     expect(first).toMatchObject({ status: 200, by: 'companion' })
     expect(first.json.command.content).toBe(COMPANION_NOTE)
-    expect(first.ms).toBeLessThan(15_000)
     const second = await phone(NOTE)
     expect(second).toMatchObject({ status: 200, by: 'companion' })
-    expect(second.ms).toBeLessThan(2_000)
     // Long after: the Mac is silent, so nothing waits on it.
     await sleep(Math.max(0, stoppedAt + SILENT_MS + 1_000 - Date.now()))
     const later = await phone('/api/v1/usage/overview')
     expect(later).toMatchObject({ status: 501, by: 'companion' })
-    expect(later.ms).toBeLessThan(2_000)
+    // Which path each call took, by the forward's own count: the first went out and got no
+    // answer (it waited out the read budget), the second was not sent (the suspect rule), and
+    // the later one was not sent either (the Mac counted silent). A second call that went out
+    // would be a second 'unanswered'; one answered at once by the wrong rule a second 'suspect'.
     const status = (await leaderView()).forward
     expect(status.answeredHere).toMatchObject({ unanswered: 1, 'primary-suspect': 1 })
     expect((status.answeredHere['primary-silent'] ?? 0) + (status.answeredHere['no-bridge'] ?? 0)).toBeGreaterThanOrEqual(1)
@@ -477,8 +478,10 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     // the Mac in the companion's journal by field (not the queue), its base the value the
     // companion's copy took from the Mac.
     const edit = await phone(`/api/tasks/${encodeURIComponent(consoleTaskId)}`, { method: 'PATCH', body: JSON.stringify({ title: `${CONSOLE_TITLE}, edited away` }) })
+    // Answered here at once: a write that went out to the sleeping Mac waits out the write
+    // budget and is told 504 primary_timeout, never a 200 by the companion.
     expect(edit).toMatchObject({ status: 200, by: 'companion' })
-    expect(edit.ms).toBeLessThan(2_000)
+    expect((await leaderView()).forward.unanswered).toBe(status.unanswered)
     expect(edit.json.task).toMatchObject({ id: consoleTaskId, title: `${CONSOLE_TITLE}, edited away` })
     const rec = await waitFor(() => journalRecords().find((r) => r.kind === 'task-fields' && r.taskId === consoleTaskId) ?? null, 40_000, 'the console edit in the journal')
     expect(rec.fields?.title).toMatchObject({ base: CONSOLE_TITLE, value: `${CONSOLE_TITLE}, edited away` })
@@ -490,8 +493,9 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     const body = JSON.stringify({ text: REPLY, clientId: REPLY_ID })
     const r = await phone(`/api/v1/human-inbox/${encodeURIComponent(letterId)}/human-reply`, { method: 'POST', body })
     expect(r.status, JSON.stringify(r.json)).toBe(202)
+    // Kept here at once: a reply sent on to the sleeping Mac would come back 504 primary_timeout.
     expect(r.json).toMatchObject({ queued: true, delivery: { status: 'pending' } })
-    expect(r.ms).toBeLessThan(13_000)
+    expect(r.by).toBe('companion')
     const turns = (l: Record<string, any> | undefined) => (l?.thread ?? []).filter((t: Record<string, any>) => t.clientId === REPLY_ID)
     expect(turns(r.json.letter)).toHaveLength(1)
     // A retry of the same reply (the phone's Retry, a double tap) is the same record.

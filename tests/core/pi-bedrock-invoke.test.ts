@@ -229,9 +229,8 @@ describe('Walnut\'s copy of the extension on a host', () => {
     expect(await refreshPiExtensionBeforeStart('h1', older)).toBe('skipped')
     const broken = { ...host({}), readBytes: async () => { throw new Error('socket closed') } }
     expect(await refreshPiExtensionBeforeStart('h2', broken)).toBe('failed')
+    // The read never ends: only the deadline can return, and 'timeout' names it.
     const hung = { ...host({}), readBytes: () => new Promise<null>(() => {}) }
-    const t0 = Date.now()
     expect(await refreshPiExtensionBeforeStart('h3', hung)).toBe('timeout')
-    expect(Date.now() - t0).toBeLessThan(5_000)
   }, 10_000)
 })

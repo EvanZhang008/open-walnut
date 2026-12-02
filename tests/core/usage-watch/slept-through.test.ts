@@ -96,7 +96,7 @@ describe('a call the machine slept through', () => {
     // The slept call's time is its awake part, not the 3.4 hours.
     const asleepEvent = readEvents({ since: 0, limit: 50 }).find((e) => e.code === ASLEEP_CODE)!
     expect(asleepEvent.problem).toBe('unreachable')
-    expect(asleepEvent.ms).toBeLessThan(10_000)
+    expect(asleepEvent.ms).toBeLessThan(10_000) // wall-clock-ok: wall and mono are the test's own clocks, moved by sleep() and awake()
   })
 
   it('a gateway answer mostly slept through is unreachable, a read is slow only by its time awake, a 500 stays a server error', () => {

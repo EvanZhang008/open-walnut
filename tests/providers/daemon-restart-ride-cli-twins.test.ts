@@ -18,6 +18,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { testBun } from '../helpers/bun-runtime.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -120,6 +121,11 @@ describe.skipIf(!BUN)('a walnut CLI and a daemon restarting, standalone daemon (
   }, 60_000)
 
   it('a mark that is a FIFO, a link or too big holds no call: no socket fails at once', async () => {
+    // The same CLI with no socket and no mark at all, timed on this machine: a planted mark that
+    // held the call would ride it while the mark stays fresh (45 s), many times this.
+    newRoot()
+    const plain = await timeBase(async () => { expect((await cli(CALL)).code).toBe(6) }, 2)
+    fs.rmSync(root, { recursive: true, force: true })
     for (const plant of ['fifo', 'link', 'big'] as const) {
       newRoot()
       if (plant === 'fifo') { const mk = spawn('mkfifo', [markPath()]); await new Promise((r) => mk.on('close', r)) }
@@ -128,7 +134,7 @@ describe.skipIf(!BUN)('a walnut CLI and a daemon restarting, standalone daemon (
       const r = await cli(CALL)
       expect(r.code, plant).toBe(6)
       expect(r.err, plant).not.toContain('restarting; waiting')
-      expect(r.ms, plant).toBeLessThan(10_000)
+      expect(r.ms, plant).toBeLessThan(10 * plain)
       fs.rmSync(root, { recursive: true, force: true })
     }
   }, 90_000)

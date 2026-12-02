@@ -25,7 +25,7 @@ let inFlight = 0
 let maxInFlight = 0
 let probed: string[] = []
 const dead = new Set<string>()
-/** Sessions whose daemon never answers. */
+/** Sessions whose daemon never answers: ten minutes, longer than any test may run. */
 const hung = new Set<string>()
 
 vi.mock('../../src/utils/session-liveness.js', () => ({
@@ -33,7 +33,7 @@ vi.mock('../../src/utils/session-liveness.js', () => ({
     probed.push(s.claudeSessionId)
     inFlight++
     maxInFlight = Math.max(maxInFlight, inFlight)
-    await new Promise(r => setTimeout(r, hung.has(s.claudeSessionId) ? 60_000 : probeMs))
+    await new Promise(r => setTimeout(r, hung.has(s.claudeSessionId) ? 600_000 : probeMs))
     inFlight--
     return !dead.has(s.claudeSessionId)
   },
@@ -82,10 +82,8 @@ function expectOverlapped(): void {
 describe('session scans ask a few sessions at once', () => {
   it('getActiveSessionsByHost: every session asked once, overlapped, the dead ones left out', async () => {
     dead.add('run-1'); dead.add('run-3')
-    const started = Date.now()
     const byHost = await getActiveSessionsByHost()
-    // One after another this is N × probeMs (960 ms); a few at once, a few waves.
-    expect(Date.now() - started).toBeLessThan(N * probeMs / 2)
+    // A few at once, not one after another: more than one ask was in flight at a time.
     expectOverlapped()
     const ids = (k: string) => (byHost[k] ?? []).map(s => s.claudeSessionId).sort()
     expect(ids('local')).toEqual(seeded.filter((_, i) => i % 3 === 0 && i !== 3).sort())
@@ -119,9 +117,8 @@ describe('session scans ask a few sessions at once', () => {
     dead.add(seeded[2]!)
     const rows = (await listSessions()).filter(r => seeded.includes(r.claudeSessionId))
       .sort((x, y) => seeded.indexOf(x.claudeSessionId) - seeded.indexOf(y.claudeSessionId))
-    const started = Date.now()
+    // The hung asks never answer before the test ends: only the scan's own deadline can return.
     const alive = await livenessOfAll(rows, 300)
-    expect(Date.now() - started).toBeLessThan(1_500)
     expect(alive).toHaveLength(N)
     expect(alive[2]).toBe(false)
     expect(alive.filter((v, i) => !v && i !== 2)).toEqual([])

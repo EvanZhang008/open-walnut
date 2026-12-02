@@ -160,14 +160,16 @@ describe('through the dispatcher, the leader away, no copy kept', () => {
   const servers: http.Server[] = []
   let port = 0
   let routed = 0
+  let connects = 0
+  const logged: string[] = []
   beforeAll(async () => {
     const deps: DispatchDeps = {
       route: () => ({ kind: 'alone', why: 'mac-away' }),
       asOf: () => 0,
-      connect: async () => { throw new Error('the leader is away') },
+      connect: async () => { connects++; throw new Error('the leader is away') },
       suspect: () => {},
       ownUpgrade: (_req, socket) => { socket.end('HTTP/1.1 418 x\r\n\r\n') },
-      log: () => {},
+      log: (_level, msg) => { logged.push(msg) },
       awayReadHere: (req) => readsWithoutCopy((req.url ?? '').split('?')[0] ?? ''),
     }
     const dispatcher = createDispatcher(deps)
@@ -196,8 +198,10 @@ describe('through the dispatcher, the leader away, no copy kept', () => {
       const r = await get(p)
       expect(r.status, p).toBe(503)
       expect(r.body.error).toMatchObject({ code: 'needs_leader', why: 'no_copy', message: NO_COPY_MESSAGE })
-      expect(r.ms, p).toBeLessThan(1_000)
     }
     expect(routed).toBe(before + 1)
+    // At once: no read waited for the Mac, and none tried to reach it.
+    expect(logged).not.toContain('replica: a read only the Mac can answer waits for it')
+    expect(connects).toBe(0)
   })
 })

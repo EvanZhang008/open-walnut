@@ -56,6 +56,7 @@ import { judgeHost, type HostLoadView } from '../../../src/core/hosts/host-loads
 import { readHostProfile } from '../../../src/core/hosts/host-profile.js'
 import { cachedFleet, fleetRefreshIdle, readHostsOnConnect, startFleetRefresh, __setFleetRefreshDeadlinesForTesting } from '../../../src/core/hosts/fleet-refresh.js'
 import { flushFleetCacheNow, __resetFleetCacheForTesting } from '../../../src/core/hosts/fleet-cache.js'
+import { withTimersStopped } from '../../helpers/wall-clock-cures.js'
 
 const NOW = Date.now()
 function vitalsReply(running: number) {
@@ -151,9 +152,8 @@ it('reconsiders clocks again when the profile arrives after the vitals push', as
 
 describe('listFleet', () => {
   it('lists the Mac first, then every enabled host, and asks only daemons that can answer', async () => {
-    const started = Date.now()
+    // slowbox never answers: only its deadline lets the list return, its card empty (below).
     const hosts = await listFleet()
-    expect(Date.now() - started).toBeLessThan(6_000) // the slow host's 3 s deadline, not forever
     expect(hosts.map((h) => h.host)).toEqual(['__local__', 'devbox', 'slowbox', 'oldbox'])
     const [mac, devbox, slowbox, oldbox] = hosts
     expect(mac).toMatchObject({ label: 'This computer', local: true, connection: { kind: 'local', connected: true }, sessions: { running: 4 } })
@@ -170,10 +170,9 @@ describe('listFleet', () => {
 
   it('reuses an answer for 15 s, and a host that stops answering keeps its last reading as stale', async () => {
     await listFleet()
-    const again = Date.now()
-    await listFleet()
-    // The hung host's ask already outlived its deadline: not waited for twice.
-    expect(Date.now() - again).toBeLessThan(1_000)
+    // The hung host's ask already outlived its deadline: not waited for twice. With timers stopped a
+    // second wait on any deadline never ends, so returning at all proves none was waited on.
+    await withTimersStopped(() => listFleet())
     expect(dev.sends.filter((s) => s.cmd === 'host.vitals')).toHaveLength(1)
     expect(slow.sends.filter((s) => s.cmd === 'host.vitals')).toHaveLength(1)
     // The link drops: the card keeps what it knew, its session count included, marked stale.
@@ -240,10 +239,9 @@ describe('placement', () => {
   }, 15_000)
 
   it('placement that does not answer in time leaves the fields unknown and the page on time', async () => {
+    // Placement never answers: only its deadline lets the card return, its fields unknown (below).
     __setFleetLoadsForTesting(() => new Promise(() => {}))
-    const started = Date.now()
     const card = await getFleetHost('devbox')
-    expect(Date.now() - started).toBeLessThan(7_000)
     expect(card?.placement).toMatchObject({ score: null, busy: null, reasons: [], weight: null })
     expect(card?.now).toMatchObject({ cpuUtil: 0.5 }) // the rest of the card is there
   }, 15_000)
@@ -281,9 +279,8 @@ describe('the spend', () => {
       costCalls.length = 0
       const first = await listFleet()
       expect(first.every((h) => h.spend === null)).toBe(true)
-      const again = Date.now()
-      await listFleet()
-      expect(Date.now() - again).toBeLessThan(1_000)
+      // Not asked again (one report), and no deadline waited on a second time.
+      await withTimersStopped(() => listFleet())
       expect(costCalls).toHaveLength(1)
     } finally { cost.fail = false }
   }, 20_000)

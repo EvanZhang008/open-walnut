@@ -219,7 +219,8 @@ export function startHostDialer(o: HostDialerOptions): HostDialer {
           up = false
           // A link that held a while starts the backoff over.
           if (Date.now() - linkedAt >= 60_000) attempt = 0
-          say('info', 'host door: the link to the leader\'s door closed', { door: url })
+          // The close code says who ended it: 1001 the leader going away (host-door.ts stop), 1006 a socket that just died.
+          say('info', 'host door: the link to the leader\'s door closed', { door: url, code })
           wake((o.backoffMs ?? dialerBackoff)(attempt++))
         }
         done(!welcomed && code === DOOR_CLOSE.unknown ? 'unknown' : 'failed')

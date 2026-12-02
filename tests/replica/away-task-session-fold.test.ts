@@ -388,10 +388,9 @@ describe('the reads of a task made here', () => {
   })
 
   it('a live state that never answers lets a read answer within its deadline', async () => {
+    // The live state never answers: only the read's deadline lets it reach its route.
     const handler = awayReads({ overlay, answeredAway: () => true, refreshWaitMs: 100, awayHere: () => true, fresh: () => new Promise<void>(() => {}) })
-    const t0 = Date.now()
     await new Promise<void>((resolve) => handler({ method: 'GET', path: `/sessions/${SID}`, query: {} } as unknown as Request, {} as Response, () => resolve()))
-    expect(Date.now() - t0).toBeLessThan(2_000)
     const r = await read(`/tasks/${TASK}`, 404, { error: 'No task found matching' }, { refreshWaitMs: 100, fresh: () => new Promise<void>(() => {}) })
     expect(r).toMatchObject({ status: 200, body: { task: { id: TASK } } })
   })

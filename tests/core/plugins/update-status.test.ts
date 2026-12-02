@@ -332,12 +332,11 @@ describe('UpdateStatusCache deadlines and failures', () => {
     const ops = fakeOps({
       checkLinked: vi.fn(() => new Promise<LinkedCheckoutStatus>(() => undefined)),
     })
-    const cache = new UpdateStatusCache({ filePath: await tmpFile('timeout.json'), ops, rowDeadlineMs: 40, batchDeadlineMs: 2_000 })
+    // The batch deadline is ten minutes, longer than any test may run: only the row's own 40 ms deadline ends it.
+    const cache = new UpdateStatusCache({ filePath: await tmpFile('timeout.json'), ops, rowDeadlineMs: 40, batchDeadlineMs: 600_000 })
     // Seed a previous good answer so lastKnown has something to keep.
     cache.recordCheck(KEY, { kind: 'linked', status: linked({ behind: 2 }) })
-    const t0 = Date.now()
     await cache.refreshAll([linkedTarget(), gitTarget()], { force: true })
-    expect(Date.now() - t0).toBeLessThan(1_500)
     const snap = await cache.snapshot([linkedTarget(), gitTarget()], { autoRefresh: false })
     expect(snap.rows[KEY].state).toMatchObject({ kind: 'unreachable', cause: 'timeout', lastKnown: 'available', reason: ROW_TIMEOUT_REASON })
     expect(snap.rows[KEY].checkedAt).not.toBeNull()
@@ -350,11 +349,10 @@ describe('UpdateStatusCache deadlines and failures', () => {
     const ops = fakeOps({
       checkSource: vi.fn(() => new Promise<never>(() => undefined)),
     })
-    const cache = new UpdateStatusCache({ filePath: await tmpFile('batch.json'), ops, rowDeadlineMs: 5_000, batchDeadlineMs: 60, concurrency: 1 })
+    // Each row's deadline is ten minutes, longer than any test may run: only the 60 ms batch deadline ends it.
+    const cache = new UpdateStatusCache({ filePath: await tmpFile('batch.json'), ops, rowDeadlineMs: 600_000, batchDeadlineMs: 60, concurrency: 1 })
     const targets = [gitTarget('one'), gitTarget('two'), gitTarget('three'), gitTarget('four')]
-    const t0 = Date.now()
     await cache.refreshAll(targets, { force: true })
-    expect(Date.now() - t0).toBeLessThan(1_000)
     const snap = await cache.snapshot(targets, { autoRefresh: false })
     for (const t of targets) expect(snap.rows[t.rowKey].state).toMatchObject({ kind: 'unreachable', cause: 'timeout' })
     expect(snap.failed).toBe(4)
@@ -398,10 +396,9 @@ describe('UpdateStatusCache deadlines and failures', () => {
 
   it('snapshot never waits on the network: hanging ops, rows still answer at once as unchecked', async () => {
     const ops = fakeOps({ checkLinked: vi.fn(() => new Promise<LinkedCheckoutStatus>(() => undefined)) })
-    const cache = new UpdateStatusCache({ filePath: await tmpFile('nowait.json'), ops, rowDeadlineMs: 10_000 })
-    const t0 = Date.now()
+    // The checks never answer and their deadlines are ten minutes away: a snapshot that waited would never return.
+    const cache = new UpdateStatusCache({ filePath: await tmpFile('nowait.json'), ops, rowDeadlineMs: 600_000, batchDeadlineMs: 600_000 })
     const snap = await cache.snapshot([linkedTarget()])
-    expect(Date.now() - t0).toBeLessThan(500)
     expect(snap.rows[KEY]).toMatchObject({ state: { kind: 'unchecked' }, checkedAt: null, target: { kind: 'linked' } })
     expect(snap.refreshing).toBe(true)
     expect(snap.checkedAt).toBeNull()

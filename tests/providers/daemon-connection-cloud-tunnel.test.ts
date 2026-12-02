@@ -128,6 +128,26 @@ async function waitFor(cond: () => boolean, ms = 10_000, what = 'condition'): Pr
   throw new Error(`timed out waiting for ${what}`)
 }
 
+/**
+ * When the windows of a command's own timeout were armed while `run` went: every setTimeout of
+ * exactly `ms` whose callback is the command's `onTimeout` (DaemonConnection.send). One window means
+ * its timeout stood; each more is a window its wait was stretched by. This holds the path, not a
+ * number of milliseconds, so a busy machine cannot fail it.
+ */
+async function timeoutWindows<T>(ms: number, run: () => Promise<T>): Promise<{ result: T; armedAt: number[] }> {
+  const armedAt: number[] = []
+  const real = globalThis.setTimeout
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, delay?: number, ...rest: unknown[]) => {
+    if (delay === ms && typeof fn === 'function' && fn.name === 'onTimeout') armedAt.push(Date.now())
+    return real(fn, delay, ...rest)
+  }) as typeof setTimeout)
+  try {
+    return { result: await run(), armedAt }
+  } finally {
+    spy.mockRestore()
+  }
+}
+
 describe('DaemonConnection over the cloud tunnel', () => {
   it('dials the tunnel with the machine bearer, speaks the daemon protocol, and never runs ssh', async () => {
     pair()
@@ -276,12 +296,11 @@ describe('the liveness probe (a read that went quiet asks the link)', () => {
     pair()
     conn = new DaemonConnection(CLOUD_BOX_HOST_ALIAS, { hostname: `127.0.0.1:${port}` })
     await conn.connect()
-    const t0 = Date.now()
-    const a = conn.probeLiveness(2_000)
-    const b = conn.probeLiveness(2_000)
+    // The probe's deadline is ten minutes away, longer than the test may run: only the pong answers it.
+    const a = conn.probeLiveness(600_000)
+    const b = conn.probeLiveness(600_000)
     expect(a).toBe(b)
     expect(await a).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(conn.connected).toBe(true)
   })
 
@@ -290,14 +309,12 @@ describe('the liveness probe (a read that went quiet asks the link)', () => {
     conn = new DaemonConnection(CLOUD_BOX_HOST_ALIAS, { hostname: `127.0.0.1:${port}` })
     await conn.connect()
     proxy.setMode('blackhole')
-    const waiting = conn.send('fs.ls', { path: '/' }).then(() => null, (e: Error) => e)
-    const t0 = Date.now()
+    // Its own timeout is ten minutes away, longer than the test may run: only the probe's close ends it.
+    const waiting = conn.send('fs.ls', { path: '/' }, 600_000).then(() => null, (e: Error) => e)
     expect(await conn.probeLiveness(400)).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(1_500)
     expect(conn.connected).toBe(false)
     const err = await waiting
     expect(err?.message).toBe('DaemonConnection not connected to __cloudbox__: the link stopped answering')
-    expect(Date.now() - t0).toBeLessThan(1_500)
     // The reconnect loop owns it now; a recovered link brings it back.
     proxy.setMode('pass')
     await waitFor(() => conn!.connected, 20_000, 'the reconnect')
@@ -313,10 +330,9 @@ describe('the liveness probe (a read that went quiet asks the link)', () => {
       conn = new DaemonConnection(CLOUD_BOX_HOST_ALIAS, { hostname: `127.0.0.1:${port}` })
       await conn.connect()
       proxy.setMode('blackhole')
-      const t0 = Date.now()
-      const err = await conn.send('fs.ls', { path: '/' }).then(() => null, (e: Error) => e)
+      // Its own timeout is ten minutes away, longer than the test may run: only the missed pings end it.
+      const err = await conn.send('fs.ls', { path: '/' }, 600_000).then(() => null, (e: Error) => e)
       expect(err?.message).toBe('DaemonConnection not connected to __cloudbox__: the link stopped answering')
-      expect(Date.now() - t0).toBeLessThan(3_000)
       expect(conn.connected).toBe(false)
     } finally {
       D.CLOUD_TUNNEL_PING_INTERVAL_MS = interval
@@ -602,10 +618,10 @@ describe('progress on a slow link that is alive', () => {
       const bulkHeard = () => (c as unknown as { _bulkHeardBytes: number })._bulkHeardBytes
       daemon.swallowNextCommand('fs.readRange')
       const before = bulkHeard()
-      const t0 = Date.now()
-      const err = await c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, 1_000).then(() => null, (e: Error) => e)
+      const { result: err, armedAt } = await timeoutWindows(1_000, () => c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, 1_000).then(() => null, (e: Error) => e))
       expect(err?.message).toMatch(/daemon command timeout: fs.readRange \(1000ms\)/)
-      expect(Date.now() - t0).toBeLessThan(2_500)
+      // Cut at its first window: the pongs never stretched it by another.
+      expect(armedAt).toHaveLength(1)
       // Its socket was not quiet meanwhile: pongs arrived on it, and were not taken for the reply.
       expect(bulkHeard()).toBeGreaterThan(before)
     } finally {
@@ -635,38 +651,36 @@ describe('progress on a slow link that is alive', () => {
     void big2.then(() => { bigAt = Date.now() })
     await waitFor(() => bulkHeard() > bulkBefore, 10_000, 'the second bulk reply to start streaming')
     daemon.swallowNextCommand('fs.ls')
-    const err = await c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e)
-    const errAt = Date.now()
-    expect(err?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
+    const waited = await timeoutWindows(800, () => c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e))
+    expect(waited.result?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
     await big2
-    expect(errAt - bigAt).toBeLessThan(2_000)
+    // Once the bulk reply ahead of it is in, no window more is armed: the one running then stands.
+    expect(bigAt).toBeGreaterThan(0)
+    expect(waited.armedAt.filter((at) => at > bigAt)).toEqual([])
 
     // No bulk reply ahead of it: the timeout is the timeout.
     proxy.setMode('blackhole')
-    const t2 = Date.now()
-    const lost = await c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e)
-    expect(lost?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
-    expect(Date.now() - t2).toBeLessThan(1_600)
+    const lost = await timeoutWindows(800, () => c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e))
+    expect(lost.result?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
+    expect(lost.armedAt).toHaveLength(1)
   }, 40_000)
 
   it('a main-socket command with no bulk reply ahead: other traffic on the link does not hold it past its timeout', async () => {
     const c = await connectWithBulk()
     daemon.swallowNextCommand('fs.ls')
-    // Events stream the whole time (8KB every 100ms, for 3s), but no bulk reply is in flight.
+    // Events stream the whole time (8KB every 100ms, until the command ends), but no bulk reply is
+    // in flight: a wait the traffic stretched would never end, so only the timeout standing ends it.
     const pad = 'x'.repeat(8 * 1024)
     const ticker = setInterval(() => daemon.emitEvent('gate-noise', { pad }), 100)
-    const stop = setTimeout(() => clearInterval(ticker), 3_000)
     try {
       const heard = c.heardBytes
-      const t0 = Date.now()
-      const err = await c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e)
+      const { result: err, armedAt } = await timeoutWindows(800, () => c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e))
       expect(err?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
-      expect(Date.now() - t0).toBeLessThan(1_600)
+      expect(armedAt).toHaveLength(1)
       // The link was busy meanwhile: that was not this command's reply.
       expect(c.heardBytes - heard).toBeGreaterThan(16 * 1024)
     } finally {
       clearInterval(ticker)
-      clearTimeout(stop)
     }
   }, 30_000)
 
@@ -701,9 +715,8 @@ describe('progress on a slow link that is alive', () => {
     expect(Date.now() - t0).toBeGreaterThan(2_000)
     // Nothing arrives at all: the timeout is the timeout.
     proxy.setMode('blackhole')
-    const t1 = Date.now()
-    const err = await c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, 800).then(() => null, (e: Error) => e)
+    const { result: err, armedAt } = await timeoutWindows(800, () => c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, 800).then(() => null, (e: Error) => e))
     expect(err?.message).toMatch(/daemon command timeout: fs.readRange \(800ms\)/)
-    expect(Date.now() - t1).toBeLessThan(1_600)
+    expect(armedAt).toHaveLength(1)
   }, 30_000)
 })

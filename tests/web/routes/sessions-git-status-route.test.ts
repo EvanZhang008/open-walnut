@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withTimersStopped } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-git-status-route'))
 
@@ -17,9 +18,6 @@ import {
   _resetSessionGitStatusForTesting, _setSessionGitStatusDepsForTesting,
   type GitRepoStatus, type SessionGitGlance,
 } from '../../../src/core/session-git-status.js'
-
-/** Far under the old 1.5 s wait, with room for a loaded test host. */
-const BUDGET_MS = 1_000
 
 function app() {
   const server = express()
@@ -57,20 +55,22 @@ afterEach(() => {
   _setSessionGitStatusDepsForTesting(null)
 })
 
+/**
+ * One ask, answered with every timer stopped: a route that waited on git for any time at all
+ * (the old 1.5 s cap, or any other) would never answer, so answering proves it waited on none.
+ */
 async function ask(query: string) {
-  const started = Date.now()
-  const res = await request(app()).get(`/api/sessions/git-status?${query}`)
-  return { res, ms: Date.now() - started }
+  const res = await withTimersStopped(() => request(app()).get(`/api/sessions/git-status?${query}`).then((r) => r))
+  return { res }
 }
 
 describe('GET /api/sessions/git-status while git hangs', () => {
   it('a cold row answers null at once, and its reading comes as an event', async () => {
     let release!: () => void
     readLocal.mockImplementationOnce(() => new Promise<GitRepoStatus[]>((r) => { release = () => r([repo]) }))
-    const { res, ms } = await ask('ids=s1&refresh=1')
+    const { res } = await ask('ids=s1&refresh=1')
     expect(res.status).toBe(200)
     expect(res.body.glances).toEqual({ s1: null })
-    expect(ms).toBeLessThan(BUDGET_MS)
     await vi.waitFor(() => expect(readLocal).toHaveBeenCalledTimes(1))
     release()
     await vi.waitFor(() => expect(emitted.map((g) => g.sessionId)).toEqual(['s1']))
@@ -82,10 +82,9 @@ describe('GET /api/sessions/git-status while git hangs', () => {
     hang = true
     for (let i = 0; i < 4; i++) {
       now += 60_000 // every answer is stale: each ask wants a re-read
-      const { res, ms } = await ask('ids=s1,s2&refresh=1')
+      const { res } = await ask('ids=s1,s2&refresh=1')
       expect(res.status).toBe(200)
       expect(res.body.glances.s1.repos).toEqual([repo])
-      expect(ms).toBeLessThan(BUDGET_MS)
     }
     // s1's re-read hangs; s2 (the same folder) and every later ask join it.
     await vi.waitFor(() => expect(readLocal).toHaveBeenCalledTimes(2))

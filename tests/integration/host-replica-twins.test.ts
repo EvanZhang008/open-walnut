@@ -38,6 +38,7 @@ import { syncHostReplica, forgetHostReplica, sha12 } from '../../src/core/host-r
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import type { HostSlice, OfflineRecord } from '../../src/providers/offline-host-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
+import { daemonLogUntil } from '../helpers/wall-clock-cures.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 /** The daemon's keepalive beat: 3 missed = silent (reads skip it), 8 = the socket is closed. */
@@ -242,6 +243,10 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
   let d: Daemon
   let proxy: ReturnType<typeof freezableProxy>
   let primary: Primary
+  /** The relays the daemon logged since `since` before it answered `op` from its copy: none means it answered at once. */
+  const relayedBeforeCopy = async (since: number, op: string) =>
+    (await daemonLogUntil(d.dir, since, (l) => l.msg === 'gateway: answered offline' && l.op === op))
+      .filter((l) => l.msg.startsWith('gateway: relaying to primary server'))
 
   beforeAll(async () => {
     d = await spawnDaemon('daemon', SID)
@@ -306,9 +311,10 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
     try {
       // 3 missed beats land 3 to 4 beats after the freeze; 8 (8 to 9 beats) close the socket.
       await sleep(BEAT * 4.6)
+      let since = Date.now()
       const r = await gatewayCall(d, 'note_read', { id: 'n_rel01' })
       expect(r, JSON.stringify(r)).toMatchObject({ ok: true, result: { path: 'Projects/Release plan', id: 'n_rel01', offline: true } })
-      expect(r.ms).toBeLessThan(GATEWAY_TIMEOUT)
+      expect(await relayedBeforeCopy(since, 'note_read')).toEqual([])
       const s = await gatewayCall(d, 'note_search', { q: 'friday' })
       expect(s.ok && (s.result.results as Array<{ path: string }>).map((x) => x.path)).toEqual(['Projects/Release plan'])
       expect(s.ok && s.result.degraded).toBe('offline-keyword')
@@ -317,23 +323,25 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
       // The task copy rides the same path.
       expect(await gatewayCall(d, 'task_get', { id: 'mtask000-0001' })).toMatchObject({ ok: true, result: { offline: true } })
       // Search: a keyword search of this host's tasks, sessions and memory copy.
+      since = Date.now()
       const found = await gatewayCall(d, 'search', { q: 'release work', types: 'task' })
       expect(found, JSON.stringify(found)).toMatchObject({ ok: true, result: { offline: true, degraded: 'offline-keyword' } })
       expect(found.ok && (found.result.results as Array<{ taskId: string }>).map((x) => x.taskId)).toEqual(['mtask000-0001'])
-      expect(found.ms).toBeLessThan(GATEWAY_TIMEOUT)
+      expect(await relayedBeforeCopy(since, 'search')).toEqual([])
       const remembered = await gatewayCall(d, 'search', { q: 'deploy script', types: 'memory' })
       expect(remembered.ok && remembered.result.results).toEqual([expect.objectContaining({ type: 'memory', path: 'MEMORY.md' })])
       // A left-out folder is not in the copy: its notes are the Mac's, never a plain miss (4f).
       const leftOut = await gatewayCall(d, 'note_read', { path: 'health/Checkup' })
       expect(leftOut, JSON.stringify(leftOut)).toMatchObject({ ok: false, error: { code: 'needs_leader', message: expect.stringMatching(/kept only on your Mac/), detail: { why: 'not_kept_here' } } })
       // Its own task: written here at once, journaled for the server.
+      since = Date.now()
       const own = await gatewayCall(d, 'task_update', { id: 'mtask000-0001', description: 'Drafted while the Mac slept.' })
       expect(own, JSON.stringify(own)).toMatchObject({ ok: true, result: { queued: true, offline: true } })
-      expect(own.ms).toBeLessThan(GATEWAY_TIMEOUT)
-      // What only the server can do is refused at once, not after a timeout.
+      expect(await relayedBeforeCopy(since, 'task_update')).toEqual([])
+      // What only the server can do is refused at once, not after a timeout: hub_unreachable is
+      // "never sent"; one that was relayed and timed out answers hub_timeout (the test above).
       const global = await gatewayCall(d, 'note_write', { path: 'Projects/New', content: 'x' })
       expect(global).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
-      expect(global.ms).toBeLessThan(GATEWAY_TIMEOUT)
       // After a compaction the session still gets back what is open.
       expect(await gatewayCall(d, 'open_items', { hook: 'compact' })).toMatchObject({ ok: true })
     } finally {

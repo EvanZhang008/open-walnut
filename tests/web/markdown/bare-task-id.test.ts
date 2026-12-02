@@ -12,6 +12,7 @@ import {
   resetEntityLabelsForTesting,
   syncTasks,
 } from '@/stores/entity-label-store';
+import { growth } from '../../helpers/wall-clock-cures';
 
 /**
  * A bare task id in a session's output renders as a task pill.
@@ -217,13 +218,11 @@ describe('bare task ids become task pills', () => {
     expect(html).not.toMatch(/<a [^>]*>[^<]*<a /);
   });
 
-  it('stays linear on a large message full of id-shaped tokens', () => {
-    const big = Array.from({ length: 4000 }, (_, i) => `row ${i} m${String(i).padStart(7, '0')}-abcd and ${A}`).join('\n');
-    const t0 = performance.now();
-    const html = renderMarkdownWithRefs(big);
-    const ms = performance.now() - t0;
-    expect(pills(html, A)).toHaveLength(4000);
-    expect(ms).toBeLessThan(3000);
+  it('stays linear on a large message full of id-shaped tokens', async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => `row ${i} m${String(i).padStart(7, '0')}-abcd and ${A}`).join('\n');
+    expect(pills(renderMarkdownWithRefs(rows(4000)), A)).toHaveLength(4000);
+    // 300 rows is ~12KB: both sizes are over the render cache's 10 000-char limit, so both take the same path.
+    expect(await growth(rows, renderMarkdownWithRefs, 300)).toBeLessThan(3);
   });
 });
 
@@ -293,21 +292,17 @@ describe('ids in escaped markup attributes stay source', () => {
     }
   });
 
-  it('one pass over the input: many tags and quotes stay fast', () => {
-    const big = Array.from({ length: 20000 }, () => `&lt;a t=&quot;x &#39; ${A}&quot;&gt; ${B} &lt;b &quot;`).join('');
-    const t0 = performance.now();
-    const html = link(`<code>${big}</code>`);
-    expect(performance.now() - t0).toBeLessThan(3000);
-    expect(html).not.toContain(`data-task-id="${A}"`);
+  it('one pass over the input: many tags and quotes stay fast', async () => {
+    const tags = (n: number) => `<code>${`&lt;a t=&quot;x &#39; ${A}&quot;&gt; ${B} &lt;b &quot;`.repeat(n)}</code>`;
+    expect(link(tags(20000))).not.toContain(`data-task-id="${A}"`);
+    expect(await growth(tags, link, 2000)).toBeLessThan(3);
     // Failed candidates with long attribute runs and quotes over later tags do not rescan the rest.
     for (const text of [
-      '&lt;a x '.repeat(160000) + '/ nope',
-      '&lt;a title=&quot;'.repeat(160000) + '&quot; / nope',
-      '&lt;a ' + 'b c=&quot;&lt;d e &#39;f&quot; g=&#39;&lt;h&#39; '.repeat(40000) + '/ nope',
+      (n: number) => '&lt;a x '.repeat(n) + '/ nope',
+      (n: number) => '&lt;a title=&quot;'.repeat(n) + '&quot; / nope',
+      (n: number) => '&lt;a ' + 'b c=&quot;&lt;d e &#39;f&quot; g=&#39;&lt;h&#39; '.repeat(n / 4) + '/ nope',
     ]) {
-      const t1 = performance.now();
-      escapedTagAttrRanges(text);
-      expect(performance.now() - t1).toBeLessThan(3000);
+      expect(await growth(text, escapedTagAttrRanges, 4000), text(4).slice(0, 20)).toBeLessThan(3);
     }
   });
 

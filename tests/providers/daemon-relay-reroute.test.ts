@@ -152,11 +152,10 @@ describe.skipIf(!bunPath)('relay re-route and markers.find', () => {
     const live = await trusted(daemon.port, true)
     open.push(dying.ws, live.ws)
     await sleep(200)
-    const t0 = Date.now()
+    // Not the 45 s relay timeout: that outlasts this rpc's 15 s and the test's 30 s, so only the
+    // reroute at the close can answer it.
     const res = await phoneSend('qm-mobile-reroute-1')
-    const ms = Date.now() - t0
     expect(res.ok, JSON.stringify(res)).toBe(true)
-    expect(ms, 'not the 45 s relay timeout').toBeLessThan(5_000)
     expect(dying.seen).toEqual(['qm-mobile-reroute-1'])
     expect(live.seen).toEqual(['qm-mobile-reroute-1'])
     live.ws.close()
@@ -167,9 +166,8 @@ describe.skipIf(!bunPath)('relay re-route and markers.find', () => {
     const dying = await trusted(daemon.port, false)
     open.push(dying.ws)
     await sleep(200)
-    const t0 = Date.now()
+    // At once, not after the 45 s relay timeout, which outlasts this rpc's 15 s and the test's 30 s.
     const res = await phoneSend('qm-mobile-reroute-2')
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(res.ok).not.toBe(true)
     // "timed out": the companion holds it and asks the Mac; "no primary" would let it go directly.
     expect(String(res.error)).toMatch(/^session\.message: primary server timed out/)

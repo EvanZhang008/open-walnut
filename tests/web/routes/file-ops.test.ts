@@ -630,14 +630,12 @@ describe('a delete/duplicate past the deadline answers 202 pending', () => {
   it('answers 202 while the delete keeps running (never a fake failure)', async () => {
     let release: (() => void) | undefined
     const stillRunning = new Promise<void>((resolve) => { release = resolve })
-    const started = Date.now()
+    // The delete is released only after the answer is in: an op that waited for it
+    // would outlast the test's own timeout, so only the pending deadline answers.
     const res = await performFileOp(
       { op: 'delete', path: REMOTE, host: 'marina', recursive: true },
       { createReader: () => ({ removePath: () => stillRunning }) as never, pendingAfterMs: 50 },
     )
-    // The number that matters is "far below the RPC's own timeout", not a precise
-    // duration — a loaded machine must not turn this into a flake.
-    expect(Date.now() - started).toBeLessThan(1000)
     expect(res.status).toBe(202)
     expect(res.body).toEqual({
       pending: true,

@@ -62,10 +62,11 @@ describe('the launch lock', () => {
     fs.writeFileSync(path.join(lock, 'pid'), String(process.pid))
     const old = new Date(Date.now() - 3 * 60_000)
     fs.utimesSync(lock, old, old)
-    const started = Date.now()
     const out = spawnSync('/bin/sh', ['-c', launcherScript(dir, marker)], { encoding: 'utf8', timeout: 60_000 })
+    // Taken at once: a lock waited for ends its wait busy with nothing started (the test above),
+    // so a started runner and no busy word is the lock read stale on the first look.
     expect(out.stdout).toContain('walnut-update-started')
-    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(out.stdout).not.toContain('walnut-update-busy')
     expect(fs.existsSync(lock)).toBe(false)
   }, 60_000)
 
@@ -74,10 +75,11 @@ describe('the launch lock', () => {
     fs.mkdirSync(lock)
     const old = new Date(Date.now() - 2 * 60_000)
     fs.utimesSync(lock, old, old)
-    const started = Date.now()
     const out = spawnSync('/bin/sh', ['-c', launcherScript(dir, marker)], { encoding: 'utf8', timeout: 60_000 })
+    // Taken at once: a lock waited for ends its wait busy with nothing started (the test above),
+    // so a started runner and no busy word is the lock read stale on the first look.
     expect(out.stdout).toContain('walnut-update-started')
-    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(out.stdout).not.toContain('walnut-update-busy')
     expect(fs.existsSync(lock)).toBe(false)
     expect(fs.readFileSync(marker, 'utf8').trim()).toBe(dir)
   }, 60_000)

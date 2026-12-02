@@ -12,7 +12,7 @@ vi.mock('../../../src/core/session-history.js', async (original) => ({
 import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { _resetHistoryViewsForTesting } from '../../../src/core/history-view-snapshot.js';
-import { HISTORY_OPEN_PREVIEW_BYTES, HISTORY_OPEN_PREVIEW_MS } from '../../../src/core/history-open-preview.js';
+import { HISTORY_OPEN_PREVIEW_BYTES } from '../../../src/core/history-open-preview.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 
 function app() { const a = express(); a.use('/api/sessions', sessionsRouter); return a; }
@@ -48,12 +48,12 @@ describe('first open without a saved remote view', () => {
   it('a missing or hung host does not hold the first paint indefinitely', async () => {
     const sid = 'cold-remote-hung';
     await createSessionRecord(sid, '', 'p', '/work/project', { host: 'remote-dev' });
+    // The preview read never ends: a first paint that waited for it would outlast the test's own
+    // timeout, so only the preview's deadline can answer.
     previewRead.mockImplementation(() => new Promise(() => {}));
-    const t = performance.now();
-    const res = await request(app()).get(`/api/sessions/${sid}/history?source=streams&tail=400`).timeout(HISTORY_OPEN_PREVIEW_MS + 3000);
+    const res = await request(app()).get(`/api/sessions/${sid}/history?source=streams&tail=400`);
     expect(res.status).toBe(200);
     expect(res.body.messages).toEqual([]);
-    expect(performance.now() - t).toBeLessThan(HISTORY_OPEN_PREVIEW_MS + 2000);
     expect(res.body.cursor).toBeUndefined();
   });
 });

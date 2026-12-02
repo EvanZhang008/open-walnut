@@ -14,6 +14,7 @@ import {
   HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, resetSharedHostReadsForTest,
 } from '../../../src/core/hosts/remote-read-bound.js'
 import { POLLED_HOST_READ_MS, requestReadWait } from '../../../src/core/hosts/polled-read-wait.js'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 const label = async (h: string) => h
 const later = <T>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms))
@@ -23,40 +24,38 @@ const pool = { silent: () => false, roundTrip: () => 0, reason: async () => unde
 
 describe('a host read answers by its request ceiling', () => {
   it('a host that answers pings but is still computing: still loading at the ceiling, not at the idle bound', async () => {
+    // The read never answers and the idle bound outlasts any test: only the ceiling can end it.
     const t0 = Date.now()
-    const err = await boundHostRead('devbox', () => later(3_000, 'late'), {
-      wouldWait: () => 'connected', quietMs: 1_000, probe: async () => true, heard: () => 0, idleMs: 20_000, label,
+    const err = await boundHostRead('devbox', () => never(), {
+      wouldWait: () => 'connected', quietMs: 1_000, probe: async () => true, heard: () => 0, idleMs: 600_000, label,
       ...pool, waitHandover: noSwap, answerByMs: 300,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostStillLoadingError)
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err.from).toBe('devbox')
     expect(Date.now() - t0).toBeGreaterThanOrEqual(290)
-    expect(Date.now() - t0).toBeLessThan(700)
   })
 
   it('a read still streaming: still loading at the ceiling, long before the stream cap', async () => {
     let bytes = 0
     const feed = setInterval(() => { bytes += 10_000 }, 20)
     try {
-      const t0 = Date.now()
-      const err = await boundHostRead('devbox', () => later(3_000, 'late'), {
-        wouldWait: () => 'connected', quietMs: 100, probe: async () => true, heard: () => bytes, streamCapMs: 60_000, label,
+      // The read never answers and the stream cap outlasts any test: only the ceiling can end it.
+      const err = await boundHostRead('devbox', () => never(), {
+        wouldWait: () => 'connected', quietMs: 100, probe: async () => true, heard: () => bytes, streamCapMs: 600_000, label,
         ...pool, waitHandover: noSwap, answerByMs: 350,
       }).catch((e) => e)
       expect(err).toBeInstanceOf(HostStillLoadingError)
-      expect(Date.now() - t0).toBeLessThan(700)
     } finally { clearInterval(feed) }
   })
 
   it('a probe still out when the ceiling passes does not hold the request', async () => {
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', () => later(3_000, 'late'), {
-      wouldWait: () => 'connected', quietMs: 50, probe: () => later(2_000, true), heard: () => 0, label,
+    // The read and the probe never answer: only the ceiling can end it.
+    const err = await boundHostRead('devbox', () => never(), {
+      wouldWait: () => 'connected', quietMs: 50, probe: () => never(), heard: () => 0, label,
       ...pool, waitHandover: noSwap, answerByMs: 250,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostStillLoadingError)
-    expect(Date.now() - t0).toBeLessThan(600)
   })
 
   it('a read that answers before the ceiling is an ordinary read', async () => {
@@ -68,22 +67,20 @@ describe('a host read answers by its request ceiling', () => {
   it('a daemon swap is waited out only within the ceiling', async () => {
     const asked: number[] = []
     const waitHandover = async (_h: string, ms: number) => { asked.push(ms); await later(ms, null); return false }
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', () => later(3_000, 'late'), {
-      wouldWait: () => 'connected', quietMs: 1_000, probe: async () => true, heard: () => 0, label, ...pool, waitHandover, answerByMs: 300,
+    // The read never answers and the idle bound outlasts any test: only the ceiling can end it.
+    const err = await boundHostRead('devbox', () => never(), {
+      wouldWait: () => 'connected', quietMs: 1_000, probe: async () => true, heard: () => 0, idleMs: 600_000, label, ...pool, waitHandover, answerByMs: 300,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(asked[0]).toBeLessThanOrEqual(300)
-    expect(Date.now() - t0).toBeLessThan(700)
   })
 
   it('a host still connecting: the dial is waited on only within the ceiling', async () => {
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', () => later(3_000, 'late'), {
-      wouldWait: () => 'cold', capMs: 5_000, label, ...pool, waitHandover: noSwap, answerByMs: 200,
+    // The dial never ends and its cap outlasts any test: only the ceiling can end the wait.
+    const err = await boundHostRead('devbox', () => never(), {
+      wouldWait: () => 'cold', capMs: 600_000, label, ...pool, waitHandover: noSwap, answerByMs: 200,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
-    expect(Date.now() - t0).toBeLessThan(600)
   })
 
   it('a shared read cut by the ceiling goes on and hands its result to the next request, with no second read', async () => {
@@ -97,9 +94,8 @@ describe('a host read answers by its request ceiling', () => {
     const joined = await boundSharedHostRead('devbox', 'history:a', read, deps).catch((e) => e)
     expect(joined).toBeInstanceOf(HostStillLoadingError)
     await later(400, null)
-    const t0 = Date.now()
+    // The kept result, not a new read: the first read's rows, and no second read began.
     expect(await boundSharedHostRead('devbox', 'history:a', read, deps)).toBe('rows #1')
-    expect(Date.now() - t0).toBeLessThan(50)
     expect(reads).toBe(1)
   })
 
@@ -112,9 +108,8 @@ describe('a host read answers by its request ceiling', () => {
     const deps = { wouldWait: () => 'connected' as const, quietMs: 1_000, probe: async () => true, heard: () => 0, label: slowLabel, ...pool, waitHandover: noSwap, answerByMs: 120 }
     const cut = await boundSharedHostRead('devbox', 'history:race', read, deps).catch((e) => e)
     expect(cut).toBeInstanceOf(HostStillLoadingError)
-    const t0 = Date.now()
+    // The kept result, not a new read: the first read's rows, and no second read began.
     expect(await boundSharedHostRead('devbox', 'history:race', read, deps)).toBe('rows #1')
-    expect(Date.now() - t0).toBeLessThan(100)
     expect(reads).toBe(1)
   })
 

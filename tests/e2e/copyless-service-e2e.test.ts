@@ -30,6 +30,20 @@ import { gatewayCall, keepLogsOnFailure, logSince, macTasks, sessionCliPid } fro
 import { boardPosts, OWN_LINES, serviceRssMb, startCopylessCluster, startOnHost, switchToCopyless, workingProgram, type CopylessCluster, type HostTask } from '../helpers/copyless-cluster.js'
 
 const show = (label: string, v: unknown) => process.stdout.write(`copyless-service-e2e: ${label} ${JSON.stringify(v).slice(0, 1200)}\n`)
+/**
+ * Whether the host's daemon handed `op` to this host's service on its first look, in [from, to]: a
+ * hand-off line and no fall line before it. A read relayed to the silent Mac first falls to the
+ * service only once its attempt timed out (daemon-standalone.ts relayFellToService), with its own
+ * line written before the hand-off's. The daemon appends its log in the background, so the lines
+ * are waited for.
+ */
+const handedAtOnce = async (c: ReplicaCluster, op: string, from: number, to: number) => {
+  const lines = await waitFor(() => {
+    const got = logSince(c, from).filter((l) => l.op === op && Date.parse(String(l.ts)) <= to).map((l) => String(l.msg))
+    return got.includes('gateway: handed to this host\'s Walnut server') ? got : null
+  }, 30_000, `the daemon's hand-off line for ${op}`)
+  return !lines.includes('gateway: the leader did not answer a read; this host\'s service answers it')
+}
 
 describe.skipIf(!BUN)('a host\'s one service without a copy, end to end', () => {
   let k: CopylessCluster
@@ -85,12 +99,14 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, end to end', () => 
       for (const [name, args] of [['memory_read', { doc: 'user' }], ['task_get', { id: outside }], ['search', { query: 'drill' }]] as const) {
         const t0 = Date.now()
         const r = await gatewayCall(c, a.sid, name, args)
-        const ms = Date.now() - t0
-        show(`${name} away (${ms} ms)`, r)
+        const t1 = Date.now()
+        show(`${name} away (${t1 - t0} ms)`, r)
         expect(r.ok, JSON.stringify(r)).toBe(false)
         // The why stays on the follower (replica/local-calls.ts awayReply): the caller hears its words.
-      expect(JSON.stringify(r)).toContain('keeps no copy of your data')
-        expect(ms).toBeLessThan(1_000)
+        expect(JSON.stringify(r)).toContain('keeps no copy of your data')
+        // At once: the daemon handed it to the service on its first look, never relaying it into the
+        // silence (that read also ends in the no-copy words, but only after its attempt timed out).
+        expect(await handedAtOnce(c, name, t0, t1), `${name}: ${JSON.stringify(r)}`).toBe(true)
       }
       // W1: a write while away is journaled.
       const w = await gatewayCall(c, a.sid, 'task_update', { id: a.task, tags: ['copyless-away'] })

@@ -220,14 +220,15 @@ describe('a change held for the disk is the change that was made, never the muta
 
 describe('nobody holds the queue lock across other work', () => {
   it('a hand-back guard whose work queues a message finishes at once', async () => {
-    const t0 = Date.now()
     await withUndeliveredMessageGuard(async (hasUndelivered) => {
       expect(hasUndelivered('s1')).toBe(false)
       await enqueueMessage('s1', 'queued by a hand-back hook')
+      // On disk while the guard still runs: a guard that held the queue lock would leave this write
+      // waiting on it, timed out, in memory only.
+      expect(onDisk().s1).toHaveLength(1)
       // Read live: the guard sees what its own work queued.
       expect(hasUndelivered('s1')).toBe(true)
     })
-    expect(Date.now() - t0).toBeLessThan(3_000)
     expect(onDisk().s1).toHaveLength(1)
   })
 

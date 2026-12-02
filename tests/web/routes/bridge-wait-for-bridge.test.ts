@@ -61,12 +61,11 @@ describe('waitForBridge', () => {
 
   it('resolves true when a bridge registers DURING the wait', async () => {
     expect(bridgeForHost('__local__').connected).toBe(false)
-    const started = Date.now()
-    const waiting = waitForBridge('__local__', 5_000)
+    // A ten-minute budget, longer than any test may run: only the registration can
+    // wake it, and a budget that ran out would answer false.
+    const waiting = waitForBridge('__local__', 600_000)
     connectFakeBridge('__local__', 'bridge-local')
     await expect(waiting).resolves.toBe(true)
-    // Woken by the registration, not by outliving the budget.
-    expect(Date.now() - started).toBeLessThan(4_000)
   })
 
   it('leaves no timer behind when a registration wakes it', async () => {

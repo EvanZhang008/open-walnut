@@ -412,7 +412,7 @@ describe('LocalDaemon managed service updates', () => {
     expect(recheck).toHaveBeenCalledTimes(1)
     const ms = recheck.mock.calls[0][0]!
     expect(ms).toBeGreaterThan(22 * 60 * 60_000)
-    expect(ms).toBeLessThanOrEqual(23 * 60 * 60_000 + 5_000)
+    expect(ms).toBeLessThanOrEqual(23 * 60 * 60_000 + 5_000) // wall-clock-ok: the delay handed to the recheck timer, nothing timed; time passing only shrinks it
     expect(error).not.toHaveBeenCalled()
   })
 
@@ -457,9 +457,8 @@ describe('LocalDaemon managed service updates', () => {
     localUpdate.mockImplementation(() => new Promise<'applied'>((resolve) => { finish = () => resolve('applied') }))
     // The update's end runs a start check of its own (ensureRunning, whose production-dir guard refuses a test process).
     const recheck = vi.spyOn(daemon, 'ensureRunning').mockImplementation(() => internals.ensureRunningInner())
-    const started = Date.now()
+    // The update never ends until finish() below: a start that waited on it would never return.
     await expect(internals.ensureRunningInner()).resolves.toBe(32100)
-    expect(Date.now() - started).toBeLessThan(5_000)
     expect(daemon.port).toBe(32100)
     // The update runs beside it (its module loads first).
     await vi.waitFor(() => expect(localUpdate).toHaveBeenCalledTimes(1))
@@ -506,7 +505,7 @@ describe('LocalDaemon managed service updates', () => {
       expect(localUpdate).toHaveBeenCalledTimes(1)
       const waited = next.recheck.mock.calls[0]?.[0] as number
       expect(waited).toBeGreaterThan(50_000)
-      expect(waited).toBeLessThanOrEqual(60_000)
+      expect(waited).toBeLessThanOrEqual(60_000) // wall-clock-ok: the delay handed to the recheck timer, nothing timed; time passing only shrinks it
     } finally {
       resetBusyRetryForTest()
       setAcpUpgradeHoldFileForTest(null)

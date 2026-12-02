@@ -334,6 +334,8 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
     expect(await plainFindResults([path.join(proj, 's-x' + MANIFEST_SUFFIX)], 's-x')).toEqual([])
   })
 
+  // The storage below never answers (and a stalled body never ends): only a deadline can end each
+  // step, so a step that returns at all took its deadline, and one that hung fails on the test's own timeout.
   describe('a storage that takes requests and never answers', () => {
     const saved = { ...remoteTimeouts }
     beforeEach(() => Object.assign(remoteTimeouts, { networkMs: 400, connectMs: 400 }))
@@ -341,23 +343,20 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
 
     it('fails a check within its deadline instead of hanging', async () => {
       s3.faults.hang = true
-      const t0 = Date.now()
       await expect((await store()).head('walnut-history/x')).rejects.toThrow()
-      expect(Date.now() - t0).toBeLessThan(5_000)
       const r = await offloadArchived([projects], { ...TIER, store: await store() })
       expect(r.failed).toBe(0)
       await archived('s-hang')
-      const t1 = Date.now()
       const p = await offloadArchived([projects], { ...TIER, store: await store() })
       expect(p).toMatchObject({ uploaded: 0, failed: 1 })
-      expect(Date.now() - t1).toBeLessThan(10_000)
     })
 
     it('a credential source that never answers ends at the deadline too, and is not started again per call', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-cred-'))
       const count = path.join(dir, 'count')
       const script = path.join(dir, 'slow-creds.sh')
-      fs.writeFileSync(script, `#!/bin/sh\necho x >> ${count}\nsleep 30\n`, { mode: 0o755 })
+      // The credential source answers in ten minutes, longer than any test may run: only the deadline ends a call.
+      fs.writeFileSync(script, `#!/bin/sh\necho x >> ${count}\nsleep 600\n`, { mode: 0o755 })
       fs.writeFileSync(path.join(dir, 'config'), `[profile slow]\ncredential_process = ${script}\n`)
       fs.writeFileSync(path.join(dir, 'credentials'), '')
       const env = { cfg: process.env.AWS_CONFIG_FILE, cred: process.env.AWS_SHARED_CREDENTIALS_FILE }
@@ -366,9 +365,7 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
       try {
         const r = resolveRemote({ enabled: true, bucket: s3.bucket, endpoint: s3.url, region: 'us-east-1', auth: { method: 'profile', profile: 'slow' } })
         for (let i = 0; i < 3; i++) {
-          const t0 = Date.now()
           await expect((await remoteStore(r)).head('walnut-history/x')).rejects.toThrow(/did not finish/)
-          expect(Date.now() - t0).toBeLessThan(3_000)
         }
         expect(s3.requests).toEqual([])
         // One credential process for every call: the waits share it.
@@ -384,9 +381,7 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
       await offloaded('s-stall')
       useFetcher()
       s3.faults.stallBody = true
-      const t0 = Date.now()
       await expect(restoreSession(proj, 's-stall')).rejects.toBeInstanceOf(RemoteHistoryError)
-      expect(Date.now() - t0).toBeLessThan(10_000)
       expect(fs.readdirSync(proj).filter((n) => n.includes('walnut-tmp'))).toEqual([])
       s3.faults.stallBody = false
       expect(await restoreSession(proj, 's-stall', { retryRemote: true })).toBe(true)

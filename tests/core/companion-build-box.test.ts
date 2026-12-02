@@ -352,11 +352,10 @@ describe('the restart into a trial', () => {
     _setBoxHooksForTesting({ restartSelf: () => { restarts++ }, planRestart: async () => { throw new Error('disk full') } })
     await restartIntoTrial('t2')
     expect(restarts).toBe(2)
+    // The marker write never ends: only the cap can let the restart go.
     _setBoxHooksForTesting({ restartSelf: () => { restarts++ }, planRestart: () => new Promise<void>(() => {}) })
-    const t0 = Date.now()
     await restartIntoTrial('t3', 200)
     expect(restarts).toBe(3)
-    expect(Date.now() - t0).toBeLessThan(2_000)
   })
 })
 

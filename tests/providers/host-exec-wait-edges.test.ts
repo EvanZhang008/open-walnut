@@ -94,11 +94,10 @@ describe('the wait on a log, at its edges', () => {
     fs.writeFileSync(log, 'boot\nserver ready on 3000\nmore\n')
     const p = waitOf({ output: 'ready' })
     await matcher.test(p.pattern!, [{ text: 'warm', cut: false }])
+    // The job never ends, and a wait of 0 ms takes one look: `matched` says that look tested the log.
     for (const ms of [0, 0, 1]) {
-      const t0 = Date.now()
       const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), matcher), running, ms)
       expect(w).toMatchObject({ matched: 'output', match: 'server ready on 3000' })
-      expect(Date.now() - t0).toBeLessThan(1_500)
     }
     // A matcher with no process yet: it starts, and the first batch still gets its answer.
     const cold = createMatcher(testMatcherStart(), spawn)
@@ -108,13 +107,11 @@ describe('the wait on a log, at its edges', () => {
     } finally {
       cold.close()
     }
-    // Nothing matches: still within the bound and a moment, and what was tested is said.
+    // Nothing matches: one look, and what was tested is said (all of it, nothing left untested).
     const none = waitOf({ output: 'never' })
-    const t1 = Date.now()
     const w = await waitUntil(createWaitCheck(none.waitFor, none.pattern, placeOf(log), matcher), running, 0)
     expect(w).toMatchObject({ matched: null, scanned: fs.statSync(log).size })
     expect(w.untested).toBeUndefined()
-    expect(Date.now() - t1).toBeLessThan(1_500)
   }, 30_000)
 
   it('a dense log goes to the matcher in large batches: a few asks for 200 000 lines, not one per 256', async () => {
@@ -204,13 +201,16 @@ describe('the wait on a log, at its edges', () => {
     const p = waitOf({ output: 'never', port: 9 })
     // A matcher still starting, that does not answer.
     const cold: Matcher = { ask: () => ({ result: new Promise<MatchResult>(() => {}), withdraw() {} }), test: () => new Promise<MatchResult>(() => {}), pid: null, warm: false, close() {} }
-    const t0 = Date.now()
-    const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), running, 0, 300)
-    expect(Date.now() - t0).toBeLessThan(700)
-    expect(w).toMatchObject({ matched: null, scanned: 0, untested: 18 })
-    // With no bound the same wait gives the starting matcher its floor.
+    // The same wait with no bound starts first and gives the starting matcher its floor; the bounded
+    // one starts after it, so if it also took the floors (same timers, set later) it would end after.
+    const order: string[] = []
     const t1 = Date.now()
-    await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), running, 0)
-    expect(Date.now() - t1).toBeGreaterThanOrEqual(1_400)
+    const unbounded = waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), running, 0)
+      .then(() => { order.push('unbounded'); return Date.now() - t1 })
+    const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), running, 0, 300)
+    order.push('bounded')
+    expect(w).toMatchObject({ matched: null, scanned: 0, untested: 18 })
+    expect(await unbounded).toBeGreaterThanOrEqual(1_400)
+    expect(order).toEqual(['bounded', 'unbounded'])
   }, 15_000)
 })

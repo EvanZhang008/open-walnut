@@ -6,7 +6,7 @@
  * case runs the real 1.5s / 6s defaults.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { createFsLs, type FsLsDirent, type FsLsStat } from '../../src/providers/fs-ls-core.js'
+import { createFsLs, type FsLsDirent, type FsLsResult, type FsLsStat } from '../../src/providers/fs-ls-core.js'
 
 function dirent(name: string, kind: 'dir' | 'file' | 'link'): FsLsDirent {
   return { name, isDirectory: () => kind === 'dir', isFile: () => kind === 'file', isSymbolicLink: () => kind === 'link' }
@@ -64,9 +64,8 @@ describe('fs.ls budgets', () => {
       { '/home/me/work': DIR_STAT, '/home/me/nas': 'hang', '/home/me/gone': 'enoent' },
       { '/home/me/work': '/local/home/me/work', '/home/me/nas': '/mnt/nas/me', '/home/me/gone': '../nowhere/x' },
     )
-    const t0 = Date.now()
-    const r = await lister(f, { statTimeoutMs: 80 }).list('/home/me', false)
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    // The listing budget is ten minutes, longer than the test may run: only the stat timeout answers.
+    const r = await lister(f, { statTimeoutMs: 80, listBudgetMs: 600_000 }).list('/home/me', false)
     expect(r.timedOut).toBe(1)
     expect(r.entries).toEqual([
       { name: 'src', type: 'dir' },
@@ -141,9 +140,8 @@ describe('fs.ls budgets', () => {
     const f = fakeFs([dirent('x', 'link'), dirent('y', 'link'), dirent('z', 'link')],
       { '/s/x': 'hang', '/s/y': 'hang', '/s/z': DIR_STAT },
       { '/s/x': '/mnt/one/x', '/s/y': '/mnt/two/y', '/s/z': '/home/me/z' })
-    const t0 = Date.now()
-    const r = await lister(f, { statTimeoutMs: 60, listBudgetMs: 5_000, maxInFlight: 2 }).list('/s', false)
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    // The listing budget is ten minutes, longer than the test may run: only giving up on no progress answers.
+    const r = await lister(f, { statTimeoutMs: 60, listBudgetMs: 600_000, maxInFlight: 2 }).list('/s', false)
     expect(r.timedOut).toBe(3)
     expect(f.statCalls.sort()).toEqual(['/s/x', '/s/y'])
   })
@@ -161,9 +159,8 @@ describe('fs.ls budgets', () => {
     const f = fakeFs([], {})
     f.readdirHang = true
     const ls = lister(f, { listBudgetMs: 120 })
-    const t0 = Date.now()
+    // The readdir never answers: only the budget ends the listing, and its error says so.
     await expect(ls.list('/hung', false)).rejects.toThrow(/did not answer within/)
-    expect(Date.now() - t0).toBeLessThan(1_000)
     await expect(ls.list('/hung', false)).rejects.toThrow(/did not answer/)
     expect(f.readdirCalls).toBe(1)
   })
@@ -171,20 +168,26 @@ describe('fs.ls budgets', () => {
   it('the whole-listing budget also caps the per-entry waits', async () => {
     const f = fakeFs([dirent('x', 'link'), dirent('y', 'link')], { '/b/x': 'hang', '/b/y': 'hang' },
       { '/b/x': '/mnt/one/x', '/b/y': '/mnt/two/y' })
-    const t0 = Date.now()
-    const r = await lister(f, { statTimeoutMs: 10_000, listBudgetMs: 150 }).list('/b', false)
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    // The stat timeout is ten minutes, longer than the test may run: only the listing budget answers.
+    const r = await lister(f, { statTimeoutMs: 600_000, listBudgetMs: 150 }).list('/b', false)
     expect(r.timedOut).toBe(2)
   })
 
   it('with the real defaults a hung link costs about 1.5s, not the mount timeout', async () => {
-    const f = fakeFs([dirent('nas', 'link'), dirent('src', 'dir')], { '/r/nas': 'hang' }, { '/r/nas': '/mnt/nas' })
-    const t0 = Date.now()
-    const r = await lister(f).list('/r', false)
-    const ms = Date.now() - t0
-    expect(ms).toBeGreaterThanOrEqual(1_400)
-    expect(ms).toBeLessThan(3_000)
-    expect(r.timedOut).toBe(1)
+    // A fake clock (timers and Date, the lister's default now): the defaults are read off it exactly.
+    vi.useFakeTimers()
+    try {
+      const f = fakeFs([dirent('nas', 'link'), dirent('src', 'dir')], { '/r/nas': 'hang' }, { '/r/nas': '/mnt/nas' })
+      const seen: { r?: FsLsResult } = {}
+      void lister(f).list('/r', false).then((v) => { seen.r = v })
+      await vi.advanceTimersByTimeAsync(1_400)
+      expect(seen.r, 'still waiting on the hung link before its 1.5 s').toBeUndefined()
+      // Past the 1.5 s stat timeout and well before the 6 s listing budget.
+      await vi.advanceTimersByTimeAsync(200)
+      expect(seen.r?.timedOut).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the factory survives the text injection the source twin uses', async () => {

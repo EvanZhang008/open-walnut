@@ -103,8 +103,9 @@ afterAll(async () => {
 
 describe('the cached overview', () => {
   it('answers at once while a host is still being read, and each card lands when its own read ends', async () => {
-    // Room for the held host to stay held while the test looks (a busy machine is slow).
-    __setFleetRefreshDeadlinesForTesting({ sendMs: 20_000, hostMs: 15_000 })
+    // The held host's read ends only at release() or at a ten-minute deadline, longer than any
+    // test may run: a refresh or a cached read that waited for it would never return.
+    __setFleetRefreshDeadlinesForTesting({ sendMs: 600_000, hostMs: 600_000 })
     let release: () => void = () => {}
     slow.answer = () => new Promise((resolve) => { release = () => resolve(vitals(0.3)) })
 
@@ -118,12 +119,10 @@ describe('the cached overview', () => {
     const started = await api('POST', '/api/v1/hosts/refresh', {})
     expect(started.status).toBe(202)
     expect(started.body.started).toEqual(['__local__', 'devbox', 'slowbox'])
-    expect(started.ms).toBeLessThan(1_000) // it does not wait for the hung host
 
     // The dev box's card is there while the slow box is still being read.
     await vi.waitFor(async () => expect(byHost((await cached()).body).get('devbox').readAt).not.toBeNull(), { timeout: 5_000 })
     const mid = await cached()
-    expect(mid.ms).toBeLessThan(1_000)
     expect(mid.body.refreshing).toBe(true)
     const midHosts = byHost(mid.body)
     expect(midHosts.get('devbox')).toMatchObject({ refreshing: false, readError: null, now: { cpuUtil: 0.5, stale: false } })

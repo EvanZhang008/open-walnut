@@ -96,10 +96,12 @@ describe('the plugin-runtime routes around a restart', () => {
   })
 
   it('a plugin that is simply not there: 404 at once, as before, also on a registry that never walked its plugins (a trial start, a test)', async () => {
-    const t0 = Date.now()
-    const res = await request(app([])).post('/api/plugin-runtime/tickets/app-state').send({})
+    const registry = new IntegrationRegistry()
+    const waited = vi.spyOn(registry, 'waitForPlugins')
+    const res = await request(app([], undefined, registry)).post('/api/plugin-runtime/tickets/app-state').send({})
     expect(res.status).toBe(404)
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // At once: the answer never waited for the plugins to settle.
+    expect(waited).not.toHaveBeenCalled()
   })
 
   it('a boot still walking its plugins (the real registry loading): the call waits and is served once its plugin is active', async () => {

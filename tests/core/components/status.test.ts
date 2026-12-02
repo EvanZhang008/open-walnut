@@ -11,7 +11,7 @@ import express from 'express';
 import request from 'supertest';
 import {
   componentStatus, ensureComponent, holdComponentInstalls, initComponents, loadComponent, markInstalledBroken, onComponentStatus,
-  resetComponentsForTests, resolveComponent, startComponentUpgrades, whenComponentReady, type ComponentStatus,
+  resetComponentsForTests, resolveComponent, startComponentUpgrades, whenComponentReady, _componentWaitEndsForTest, type ComponentStatus,
 } from '../../../src/core/components/index.js';
 import { installComponent } from '../../../src/core/components/install.js';
 import { acquireLock } from '../../../src/core/components/lock.js';
@@ -155,16 +155,15 @@ describe('component status', () => {
     void ensureComponent('images', 'feature');
     const first = whenComponentReady('images');
     await new Promise((r) => setTimeout(r, 400));
-    const t1 = Date.now();
     expect(await whenComponentReady('images')).toBe(false); // what was left: about 200 ms
-    expect(Date.now() - t1).toBeLessThan(450);
     expect(await first).toBe(false);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(550);
-    expect(Date.now() - t0).toBeLessThan(1_500);
     // Past the deadline a feature does not wait at all.
-    const t2 = Date.now();
     expect(await whenComponentReady('images')).toBe(false);
-    expect(Date.now() - t2).toBeLessThan(50);
+    // Every wait was set to end at the one install's deadline: none got a budget of its own.
+    const ends = _componentWaitEndsForTest();
+    expect(ends.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(ends).size).toBe(1);
     stop.abort();
   });
 

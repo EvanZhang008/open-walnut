@@ -61,15 +61,18 @@ const put = (q: { id: string; offset: number; size: number; sha256: string }, by
   call('PUT', `/package?id=${encodeURIComponent(q.id)}&offset=${q.offset}&size=${q.size}&sha256=${q.sha256}`, { body: bytes, bearer })
 
 /** Raw socket: headers plus 1KB of a 50MB declared body; the status line seen before the body completes. */
+/**
+ * The status line of a PUT whose 50 MB body is never sent past its first 1 KB: a server that
+ * waited for the body would never answer, so the test's own timeout is what catches it.
+ */
 async function statusBeforeBody(headers: string[]): Promise<string> {
-  return await new Promise((resolve, reject) => {
+  return await new Promise((resolve) => {
     const sock = net.connect(port, '127.0.0.1')
     let buf = ''
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error(`no answer before the body in 3s: ${buf.slice(0, 80)}`)) }, 3_000)
     sock.on('data', (d) => {
       buf += d.toString('latin1')
       const nl = buf.indexOf('\r\n')
-      if (nl !== -1) { clearTimeout(timer); sock.destroy(); resolve(buf.slice(0, nl)) }
+      if (nl !== -1) { sock.destroy(); resolve(buf.slice(0, nl)) }
     })
     sock.on('error', () => { /* destroyed after the status line */ })
     const q = `id=b1&offset=0&size=${50 * 1024 * 1024}&sha256=${sha('x')}`
@@ -158,9 +161,7 @@ describe('who may use the door', () => {
     ['no token', [], '401'],
     ['a phone token', [`Authorization: Bearer ${T.phone}`], '403'],
   ] as const)('%s is answered while a 50MB body is still unsent', async (_label, headers, code) => {
-    const started = Date.now()
     expect(await statusBeforeBody([...headers])).toContain(` ${code} `)
-    expect(Date.now() - started).toBeLessThan(3_000)
   })
 })
 

@@ -115,10 +115,9 @@ describe('a stage\'s detail', () => {
 
   it('answers a timeout instead of hanging', async () => {
     _resetStageDetailForTesting(300)
-    const started = Date.now()
+    // The 'slow' stage reads until it is aborted: only the deadline can end it, and the answer names it.
     const res = await getJson<{ detail: null; error?: string }>(stagePath('slow'))
     expect(res.body).toEqual({ detail: null, error: 'timeout' })
-    expect(Date.now() - started).toBeLessThan(5_000)
   })
 
   it('refuses a link the task does not hold, and a request without url or stage', async () => {

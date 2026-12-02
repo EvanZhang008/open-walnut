@@ -171,11 +171,10 @@ describe('npm-registry-lag · the command line', () => {
   })
 
   it('stops a command that outlives its deadline', async () => {
-    const started = Date.now()
-    const r = await runPassingThrough(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 300 })
+    // The command would run ten minutes, longer than any test may: only the deadline ends it, as its output says.
+    const r = await runPassingThrough(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { timeoutMs: 300 })
     expect(r.code).toBe(1)
     expect(r.output).toContain('timed out after 300ms')
-    expect(Date.now() - started).toBeLessThan(30_000)
   })
 })
 

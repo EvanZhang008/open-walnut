@@ -20,6 +20,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { probeWithTimeout } from '../../src/core/session-health-monitor.js'
 import { log } from '../../src/logging/index.js'
 import { resetHostProbeStalls } from '../../src/core/sessions/host-probe-stalls.js'
+import { timersArmed } from '../helpers/wall-clock-cures.js'
 
 afterEach(() => {
   delete process.env.WALNUT_HEALTH_PROBE_TIMEOUT_MS
@@ -47,14 +48,13 @@ describe('probeWithTimeout', () => {
     // A probe that never settles — the shape of a daemon RPC to a stale tunnel.
     const stuck = new Promise<boolean>(() => {})
 
-    const t0 = Date.now()
     // fallback=true means "assume busy", which is what keeps the idle path from
-    // reaping a live session on a merely-slow host.
-    const answer = await probeWithTimeout(stuck, true, 'isBackgroundWorkActive', 'sess-a', 'host-a')
-    const elapsed = Date.now() - t0
+    // reaping a live session on a merely-slow host. The probe never settles, so only the
+    // ceiling can answer, and the one timer armed is that ceiling, not the daemon's 30 s.
+    const { outcome, delays } = await timersArmed(() => probeWithTimeout(stuck, true, 'isBackgroundWorkActive', 'sess-a', 'host-a'))
 
-    expect(answer).toBe(true)
-    expect(elapsed).toBeLessThan(2_000) // bounded, not the daemon's 30 s
+    expect(outcome).toEqual({ status: 'fulfilled', value: true })
+    expect(delays).toEqual([20])
     const timedOut = warn.mock.calls.filter(
       (c) => c[0] === 'health monitor: per-session probe timed out — assuming safe default',
     )
@@ -65,12 +65,17 @@ describe('probeWithTimeout', () => {
   it('N stuck sessions cost N × ceiling, not N × the daemon timeout', async () => {
     process.env.WALNUT_HEALTH_PROBE_TIMEOUT_MS = '20'
     vi.spyOn(log.session, 'warn').mockImplementation(() => {})
-    const t0 = Date.now()
-    for (const id of ['a', 'b', 'c', 'd', 'e']) {
-      await probeWithTimeout(new Promise<boolean>(() => {}), true, 'probe', id, 'host-a')
-    }
-    // 5 × 20ms ≈ 100ms. Unbounded would have been 5 × 30_000.
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // Every probe never settles: each one is answered by its own 20 ms ceiling, one timer
+    // apiece. Unbounded would never return at all.
+    const { outcome, delays } = await timersArmed(async () => {
+      const answers: boolean[] = []
+      for (const id of ['a', 'b', 'c', 'd', 'e']) {
+        answers.push(await probeWithTimeout(new Promise<boolean>(() => {}), true, 'probe', id, 'host-a'))
+      }
+      return answers
+    })
+    expect(outcome).toEqual({ status: 'fulfilled', value: [true, true, true, true, true] })
+    expect(delays).toEqual([20, 20, 20, 20, 20])
   })
 
   it('a rejecting probe yields the fallback, not a throw', async () => {

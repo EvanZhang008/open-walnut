@@ -58,9 +58,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Codex catalog opens from New, reopens without a request, and survives a page reload', async ({ page, baseURL }, info) => {
+  // The page's Date stands still: the cached catalog stays inside its 30 s freshness however long
+  // a busy machine takes between the steps (Date only; the page's timers run as usual).
+  await page.clock.setFixedTime(Date.now());
   const calls: string[] = [];
   await page.route('**/api/engines/codex/models**', async (route) => {
     calls.push(route.request().url());
+    // Only the first read is answered: a reopen or a reload that waited on the server never paints.
+    if (calls.length > 1) return;
     await route.fulfill({ json: CODEX_MODELS });
   });
   await loadHome(page, baseURL);
@@ -77,12 +82,10 @@ test('Codex catalog opens from New, reopens without a request, and survives a pa
   expect(fetchedAt).toBeDefined();
   await closeModelPicker(page);
 
-  // A held server would not matter: these rows must render from the browser cache.
-  const openedAt = Date.now();
+  // The server holds every later read: these rows can only come from the browser cache.
   await draftModelPill(panel).click();
-  await expect(model(page, 'Neutral Balanced')).toBeVisible({ timeout: 1_000 });
+  await expect(model(page, 'Neutral Balanced')).toBeVisible();
   await expectCatalog(page);
-  expect(Date.now() - openedAt).toBeLessThan(1_000);
   expect(calls).toHaveLength(1);
   await screenshot(page, info, 'model-cache-warm');
 
@@ -90,9 +93,10 @@ test('Codex catalog opens from New, reopens without a request, and survives a pa
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 });
   const reloadedDraft = await openDraft(page);
   await openCodexPicker(page, reloadedDraft);
-  await expect(model(page, 'Neutral Balanced')).toBeVisible({ timeout: 1_000 });
+  await expect(model(page, 'Neutral Balanced')).toBeVisible();
   await expectCatalog(page);
-  expect(Date.now() - fetchedAt!).toBeLessThan(30_000);
+  // Still inside the freshness window by the fixed clock, so no read went out at all.
+  expect(await page.evaluate(() => Date.now())).toBe(fetchedAt);
   expect(calls).toHaveLength(1);
   await screenshot(page, info, 'model-cache-reload');
 });

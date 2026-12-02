@@ -498,10 +498,9 @@ describe('wherever nothing ran through the door, the command goes on link() once
   it('a slow daemon link dial is cut to the time left: nothing is sent, and the answer comes within the call\'s time', async () => {
     const door = (await doorDaemonLink('olddev'))!
     state.noDaemon = true
-    state.linkDelayMs = 10_000
-    const t0 = Date.now()
+    // The dial takes ten minutes, longer than any test may run: only a dial cut to the time left returns.
+    state.linkDelayMs = 600_000
     const err = await door.send('exec.read', { jobId: 'hx-1' }, 8_000).catch((e: unknown) => e)
-    expect(Date.now() - t0).toBeLessThan(8_000)
     expect(requestNotSent(err)).toBe(true)
     expect(linkSent).toEqual([])
   }, 30_000)
@@ -534,11 +533,10 @@ describe('wherever nothing ran through the door, the command goes on link() once
   it('a 504 or a 502 (the host may be running it) never goes again', async () => {
     const door = (await doorDaemonLink('olddev'))!
     onRead = 'hang'
-    const t0 = Date.now()
     const late = await door.send('exec.read', { jobId: 'hx-1' }, 2_000).catch((e: unknown) => e)
-    // The host's 504 came within the call's own time (its daemon got the call's time less the way back).
-    expect(Date.now() - t0).toBeLessThan(2_000)
-    expect(String(late)).toContain('did not answer exec.read')
+    // The host's 504 came within the call's own time (its daemon got the call's time less the way
+    // back): the host's own words, never this side's "the host did not answer" at the call's end.
+    expect(String(late)).toContain('this host\'s daemon did not answer exec.read')
     expect(linkFailureKind(late)).toBe('lost')
     onRead = 'fail'
     const failed = await door.send('exec.read', { jobId: 'hx-1' }, 2_000).catch((e: unknown) => e)

@@ -48,7 +48,9 @@ describe('the console page from the host replica (a real build)', () => {
   afterAll(async () => { await c?.stop() }, 120_000)
 
   it('away: `/` is the SPA root page, from the replica', async () => {
-    const t0 = Date.now()
+    // The Mac is stopped (SIGSTOP): a read forwarded to it gets no answer byte and has no deadline of its
+    // own, so the 200 with the build's page and `answered-via: replica` is the replica's own answer. That a
+    // replica routed away never forwards first is tests/replica/dispatch-console-away.test.ts (its Mac throws).
     const page = await c.replica('GET', '/', { headers: NAV })
     expect(page.status, page.text.slice(0, 300)).toBe(200)
     expect(String(page.headers['content-type'])).toMatch(/^text\/html/)
@@ -56,7 +58,6 @@ describe('the console page from the host replica (a real build)', () => {
     expect(page.headers['x-walnut-answered-via']).toBe('replica')
     // The same build the Mac served: the same entry bundle.
     expect(entryAsset(page.text)).toBe(awake.asset)
-    expect(Date.now() - t0).toBeLessThan(3_000)
   })
 
   it('away: a deep link is the same page, and a hashed asset it names loads, the same bytes', async () => {

@@ -161,11 +161,11 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // immediately shwo up", "put it first in pending triage not in working"). The turn holds 8 s, so the
   // thread it opened waits there to be placed.
   await composer.fill('snapshot-long-turn:8000:Book a rental car with a child seat')
-  const sentAt = Date.now()
   await composer.press('Enter')
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
-  await expect(triage.getByTestId('threads-only-pending')).toContainText('Book a rental car with a child seat', { timeout: 1_500 })
-  expect(Date.now() - sentAt, 'shown at once, before Walnut filed it').toBeLessThan(1_500)
+  // The pending card is his words before Walnut filed them: it is dropped the moment the filed
+  // thread reaches the view (ThreadsOnlyView.tsx), so seeing it is seeing them shown first.
+  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut filed it').toContainText('Book a rental car with a child seat')
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)

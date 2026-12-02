@@ -11,6 +11,7 @@ import { compilePattern } from '../../src/lib/linear-regex/compile.js'
 import { compileGlob, compileLinear, type LinearMatcher } from '../../src/lib/linear-regex/index.js'
 import { syntaxErrorReason } from '../../src/lib/linear-regex/syntax-error.js'
 import { parsePattern } from '../../src/lib/linear-regex/parse.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 
 function matcher(source: string, options: Parameters<typeof compileLinear>[1] = {}): LinearMatcher {
   const result = compileLinear(source, { maxLength: 300, ...options })
@@ -285,10 +286,9 @@ describe('parts that only match the empty string', () => {
     ]
     for (const maxLength of [300, 1000]) {
       for (const source of DEEP) {
-        const started = performance.now()
         const result = compileLinear(source, { maxLength })
-        expect(performance.now() - started, source).toBeLessThan(60)
         expect(result.ok, source).toBe(true)
+        // The compiler's own step count, not a stopwatch, says the cost is bounded by the states made.
         const compiled = compilePattern(parsePattern(source, true), maxLength, 3000)
         expect(compiled.work, source).toBeLessThanOrEqual(4 * compiled.states + 4)
       }
@@ -321,12 +321,17 @@ describe('compileGlob', () => {
     expect(compileGlob('a', { ignoreCase: false })('A')).toBe(false)
   })
 
-  it('is linear: many stars on a long address', () => {
+  it('is linear: many stars on a long address', async () => {
     const glob = '*a*b*c*d*e*f*g*h*'
-    const value = `${'a'.repeat(320)}@example.invalid`
-    const started = performance.now()
+    const address = (n: number) => `${'a'.repeat(n)}@example.invalid`
+    const value = address(320)
     expect(compileGlob(glob)(value)).toBe(false)
-    expect(performance.now() - started).toBeLessThan(50)
+    // Ten times the address costs about ten times as much, timed side by side on this machine (a
+    // backtracking match grows as a power of its length); a busy machine slows both alike.
+    const long = address(3200)
+    const small = await timePerCall(() => compileGlob(glob)(value))
+    const big = await timePerCall(() => compileGlob(glob)(long))
+    expect(big).toBeLessThan(30 * small)
   })
 })
 

@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { timePerCall } from '../../helpers/wall-clock-cures.js'
 import {
   HIDDEN_NOTE_STUB, HIDDEN_STUB_LEAD, LOCKED_NOTE_STUB, assertNotLocked, assertNotLockedText, buildLockedNoteText,
   hasHiddenMark, hasLockMark, isHiddenNoteText, isLockedNoteText, looksLockedNoteText, looksProtectedNoteText,
@@ -258,29 +259,39 @@ describe('a hidden note (plain text, only the person reads and writes it)', () =
 
 describe('the parse costs nothing on a large CRLF note (X1)', () => {
   const lines = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i)).join('\r\n')
-  const variants: Array<[string, string]> = [
+  // Each variant at a size `k` times its base: the test compares ten times the size with the base.
+  const variants: Array<[string, (k: number) => string]> = [
     // The X1 trigger: a block that never closes, CRLF, and the envelope named.
-    ['an unclosed CRLF block', `---\r\n${lines(200, (i) => (i % 2 ? `key${i}: value ${i}` : 'walnut_locked: 1'))}\r\n${LINE}\r\n`],
-    ['a CRLF note quoting the envelope and the mark', `---\r\nid: n_crlf\r\n---\r\n${lines(200, (i) => (i % 3 === 0 ? LINE : i % 3 === 1 ? 'walnut_locked: 1' : '---'))}\r\n`],
-    ['a CRLF locked note with a long stub', `---\r\nid: n_crlf\r\nwalnut_locked: 1\r\n---\r\n${lines(200, (i) => `stub line ${i}`)}\r\n\r\n${LINE}\r\n`],
-    ['a long whitespace run', `---\r\nwalnut_locked: 1\r\n---\r\n${' '.repeat(200_000)}x\r\n${LINE}\r\n`],
+    ['an unclosed CRLF block', (k) => `---\r\n${lines(200 * k, (i) => (i % 2 ? `key${i}: value ${i}` : 'walnut_locked: 1'))}\r\n${LINE}\r\n`],
+    ['a CRLF note quoting the envelope and the mark', (k) => `---\r\nid: n_crlf\r\n---\r\n${lines(200 * k, (i) => (i % 3 === 0 ? LINE : i % 3 === 1 ? 'walnut_locked: 1' : '---'))}\r\n`],
+    ['a CRLF locked note with a long stub', (k) => `---\r\nid: n_crlf\r\nwalnut_locked: 1\r\n---\r\n${lines(200 * k, (i) => `stub line ${i}`)}\r\n\r\n${LINE}\r\n`],
+    ['a long whitespace run', (k) => `---\r\nwalnut_locked: 1\r\n---\r\n${' '.repeat(200_000 * k)}x\r\n${LINE}\r\n`],
     // The hidden mark: an unclosed CRLF block naming it, a large CRLF hidden note, and both marks.
-    ['an unclosed CRLF block naming the hidden mark', `---\r\n${lines(200, (i) => (i % 2 ? `key${i}: value ${i}` : 'walnut_hidden: 1'))}\r\n`],
-    ['a large CRLF hidden note', `---\r\nid: n_crlf\r\nwalnut_hidden: 1\r\n---\r\n${lines(20_000, (i) => `private line ${i} walnut_hidden: 1`)}\r\n`],
-    ['a CRLF note with both marks', `---\r\nwalnut_hidden: 1\r\nwalnut_locked: 1\r\n---\r\n${lines(200, (i) => (i % 2 ? LINE : '---'))}\r\n`],
+    ['an unclosed CRLF block naming the hidden mark', (k) => `---\r\n${lines(200 * k, (i) => (i % 2 ? `key${i}: value ${i}` : 'walnut_hidden: 1'))}\r\n`],
+    ['a large CRLF hidden note', (k) => `---\r\nid: n_crlf\r\nwalnut_hidden: 1\r\n---\r\n${lines(20_000 * k, (i) => `private line ${i} walnut_hidden: 1`)}\r\n`],
+    ['a CRLF note with both marks', (k) => `---\r\nwalnut_hidden: 1\r\nwalnut_locked: 1\r\n---\r\n${lines(200 * k, (i) => (i % 2 ? LINE : '---'))}\r\n`],
   ]
-  for (const [what, text] of variants) {
-    it(`${what} is judged in under 50 ms`, () => {
-      const t0 = performance.now()
-      isLockedNoteText(text)
-      looksLockedNoteText(text)
-      parseLockedNote(text)
-      readableNoteText(text)
-      noteForReader(text)
-      withoutHiddenMark(withHiddenMark(text))
-      try { assertNotLocked(text, 'change', text) } catch { /* the verdict is not the point here */ }
-      try { assertNotLocked(text, 'change', text, { person: true }) } catch { /* the verdict is not the point here */ }
-      expect(performance.now() - t0).toBeLessThan(50)
+  /** Every reader and guard of the format, on one text. */
+  const judge = (text: string) => {
+    isLockedNoteText(text)
+    looksLockedNoteText(text)
+    parseLockedNote(text)
+    readableNoteText(text)
+    noteForReader(text)
+    withoutHiddenMark(withHiddenMark(text))
+    try { assertNotLocked(text, 'change', text) } catch { /* the verdict is not the point here */ }
+    try { assertNotLocked(text, 'change', text, { person: true }) } catch { /* the verdict is not the point here */ }
+  }
+  for (const [what, make] of variants) {
+    it(`${what} is judged in time that grows with its size, not its square`, async () => {
+      const small = make(1)
+      const big = make(10)
+      judge(big)
+      // Ten times the text takes about ten times as long; a scan that restarts per line takes a
+      // hundred. Both are timed on this machine now, so load slows them alike.
+      const base = await timePerCall(() => judge(small))
+      const took = await timePerCall(() => judge(big))
+      expect(took).toBeLessThan(30 * base)
     })
   }
 

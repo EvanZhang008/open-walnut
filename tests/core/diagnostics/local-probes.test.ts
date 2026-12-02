@@ -35,10 +35,9 @@ describe('captureLoginShellPath', () => {
   })
 
   it('gives up on a shell that hangs, within the deadline', async () => {
-    const shell = fakeShell('zsh', 'sleep 5')
-    const started = Date.now()
+    // The shell sleeps ten minutes, longer than any test may run: only the deadline can answer.
+    const shell = fakeShell('zsh', 'sleep 600')
     expect(await captureLoginShellPath({ SHELL: shell, HOME: dir }, 200)).toBeNull()
-    expect(Date.now() - started).toBeLessThan(2_000)
   })
 
   it('answers null for no shell, an unknown shell, or a missing one', async () => {
@@ -94,15 +93,15 @@ describe('readConfigReadOnly', () => {
 describe('killLeftoverProbes', () => {
   // Review round 1, item 14: a probe child a deadline gave up on must not keep the CLI alive.
   it('ends a probe child that is still running', async () => {
-    const shell = fakeShell('bash', 'sleep 30')
-    const answer = captureLoginShellPath({ SHELL: shell, HOME: dir }, 20_000)
+    // The shell and the deadline both last ten minutes, longer than any test may run: only the kill
+    // can end the probe.
+    const shell = fakeShell('bash', 'sleep 600')
+    const answer = captureLoginShellPath({ SHELL: shell, HOME: dir }, 600_000)
     await new Promise((r) => setTimeout(r, 50))
     expect(liveProbeChildren()).toBe(1)
-    const started = Date.now()
     expect(killLeftoverProbes()).toBe(1)
     expect(liveProbeChildren()).toBe(0)
     expect(await answer).toBeNull()
-    expect(Date.now() - started).toBeLessThan(2_000)
   })
 })
 

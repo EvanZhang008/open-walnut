@@ -24,6 +24,7 @@ import {
   LINK_SCAN_BYTES,
 } from '../../src/integrations/mail/unsubscribe-link.js';
 import type { StoredListUnsubscribe } from '../../src/integrations/mail/service-dto.js';
+import { timePerCall } from '../helpers/wall-clock-cures.js';
 
 const FOOTER = `
 <table width="100%"><tr><td align="center">
@@ -201,16 +202,16 @@ describe('an anchor whose </a> never arrives', () => {
 });
 
 describe('cost', () => {
-  /** Best of a few runs: this box runs several agents at once, so a single run measures the load. */
-  function fastestScanMs(html: string, runs = 5): number {
-    extractUnsubscribeLink(html);
-    let best = Infinity;
-    for (let attempt = 0; attempt < runs; attempt += 1) {
-      const started = performance.now();
-      extractUnsubscribeLink(html);
-      best = Math.min(best, performance.now() - started);
-    }
-    return best;
+  /**
+   * How many times longer one scan of `big` takes than one of `small`, the two timed side by side on
+   * this machine: a busy box slows both alike, so what is held is how the cost grows, not a number of
+   * milliseconds. Linear work on ten times the bytes is about ten times the cost; the quadratic
+   * version this guards against was about a hundred.
+   */
+  async function scanGrowth(small: string, big: string): Promise<number> {
+    const smallMs = await timePerCall(() => extractUnsubscribeLink(small));
+    const bigMs = await timePerCall(() => extractUnsubscribeLink(big));
+    return bigMs / smallMs;
   }
 
   /** 256 KB of one repeated token: the exact shape the quadratic version choked on. */
@@ -226,15 +227,15 @@ describe('cost', () => {
     ['one with only whitespace in it', '<a  >'],
     ['one carrying an href', '<a href=x>'],
     ['a tag that never even ends', '<a\t'],
-  ])('reads 256 KB of %s in under 100ms', (_what, unit) => {
+  ])('reads 256 KB of %s in time linear in its bytes', async (_what, unit) => {
     const html = repeatedTo(unit);
     expect(html.length).toBe(LINK_SCAN_BYTES);
-    const ms = fastestScanMs(html);
     expect(extractUnsubscribeLink(html)).toEqual({ candidates: 0 });
-    expect(ms, `${unit} cost ${ms.toFixed(1)}ms`).toBeLessThan(100);
+    const growth = await scanGrowth(repeatedTo(unit, LINK_SCAN_BYTES / 10), html);
+    expect(growth, `${unit}: ten times the bytes cost ${growth.toFixed(1)} times as much`).toBeLessThan(30);
   });
 
-  it('still finds the footer link behind 200 KB of that spam', () => {
+  it('still finds the footer link behind 200 KB of that spam', async () => {
     // The reason there is no cap on how many anchors are examined: any cap low enough to bound the
     // cost is also low enough for a hostile prefix to use up, and then a genuine footer link is lost.
     const html = repeatedTo('<a>', 200 * 1024) + FOOTER;
@@ -242,10 +243,10 @@ describe('cost', () => {
       link: 'https://track.example.invalid/c/9f2/prefs',
       candidates: 2,
     });
-    expect(fastestScanMs(html)).toBeLessThan(100);
+    expect(await scanGrowth(repeatedTo('<a>', 20 * 1024) + FOOTER, html)).toBeLessThan(30);
   });
 
-  it('scans a two-megabyte newsletter in under 5ms', () => {
+  it('scans a two-megabyte newsletter for no more than its first 256 KB cost', async () => {
     // Real shape: a wall of tables and inline base64, with the footer at the very end.
     const block = '<table><tr><td><img src="data:image/png;base64,'
       + 'iVBORw0KGgoAAAANSUhEUg'.repeat(20)
@@ -255,16 +256,7 @@ describe('cost', () => {
     html += FOOTER;
     expect(html.length).toBeGreaterThan(2 * 1024 * 1024);
 
-    // Warm the regex engine, then measure the median of a few runs: a single cold run on a loaded
-    // machine measures the JIT, not the scan.
-    extractUnsubscribeLink(html);
-    const runs: number[] = [];
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const started = performance.now();
-      extractUnsubscribeLink(html);
-      runs.push(performance.now() - started);
-    }
-    runs.sort((left, right) => left - right);
-    expect(runs[2]!).toBeLessThan(5);
+    // The byte window is the whole bound: eight times the markup costs what the window alone does.
+    expect(await scanGrowth(html.slice(0, LINK_SCAN_BYTES), html)).toBeLessThan(3);
   });
 });

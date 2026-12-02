@@ -235,11 +235,11 @@ describe('adoptAgentSearchSession', () => {
     // must not turn "start it myself" into an 85-second wait on a search that can
     // never happen: it has to fall through to no_session fast, so the caller can
     // launch a session while the click still feels like a click.
-    const t0 = Date.now();
+    // The wrong branch waits RUN_WAIT_MS (85 s), longer than any test may run: reaching
+    // no_session at all proves the disabled lane fell through.
     await expect(adoptAgentSearchSession('another query nobody has searched')).rejects.toMatchObject({
       code: 'no_session',
     });
-    expect(Date.now() - t0).toBeLessThan(5_000);
   });
 
   it('refuses a run whose transcript is gone, rather than minting a dead session', async () => {

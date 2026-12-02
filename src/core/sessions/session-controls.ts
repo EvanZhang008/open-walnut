@@ -103,14 +103,14 @@ async function liveSessionForControl(
  * relay timeout. Without it a link that is connected but silent held the
  * request for the daemon command's own 30s timeout.
  */
-const CONTROL_READ_CAP_MS = 20_000;
+export const CONTROL_READ_CAP_MS = 20_000;
 /**
  * The check for a CLI on a session whose record says none runs. A host that
  * answers does so in well under a second; a link that is connected but silent
  * (the Mac has not noticed yet) must not hold a stopped session's menu or pick,
  * which its record answers.
  */
-const STOPPED_CHECK_CAP_MS = 3_000;
+export const STOPPED_CHECK_CAP_MS = 3_000;
 
 async function cappedControlRead<T>(
   host: string | undefined, read: () => Promise<T>, capMs = CONTROL_READ_CAP_MS,

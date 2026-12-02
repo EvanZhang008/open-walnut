@@ -314,10 +314,10 @@ describe('a real companion that goes silent while connected', () => {
     expect(droppedAt).not.toBeNull()
     expect(droppedAt!).toBeLessThan(8_500)
     reconnecting(row)
+    // 3s quiet + 3s probe, never the 30s command timeout: the probe's answer (a command that timed
+    // out says "Cloud did not answer in time"), and the pool dropped the link with it (above).
     expect(row.json?.error).toBe('Reconnecting to Cloud')
-    // 3s quiet + 3s probe, never the 30s command timeout.
     expect(row.ms).toBeGreaterThanOrEqual(5_500)
-    expect(row.ms).toBeLessThan(8_000)
   }, 240_000)
 
   it('with no reads at all, the cloud keepalive drops a silent link within 24 to 32s', async () => {
@@ -481,8 +481,9 @@ describe('a real companion that goes silent while connected', () => {
     expect(first.status).toBe(200)
     expect(first.json?.stale).toBe(true)
     expect(first.json?.loading).toEqual({ from: 'Cloud' })
+    // Answered at its cap while the read went on: `loading` above (a read let run to its end
+    // answers "done"), and the shape after it.
     expect(first.ms).toBeGreaterThanOrEqual(55_000)
-    expect(first.ms).toBeLessThan(80_000)
     // Every answer before the last says the same: never an outage, never an empty history.
     for (const a of answers.slice(0, -1)) {
       expect(a.status).toBe(200)

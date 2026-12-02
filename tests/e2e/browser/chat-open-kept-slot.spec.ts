@@ -18,6 +18,7 @@
  * until it takes the kept slot or earns a line there.
  */
 import { expect, test } from '@playwright/test'
+import { never } from '../../helpers/wall-clock-cures'
 import { loadHome } from './draft-helpers'
 import { openBeside } from './org-view-helpers'
 
@@ -43,10 +44,8 @@ const MAY_WAIT: Array<[RegExp, string]> = [
 
 test('a chat opened while every shared connection is busy reads its first screen at once', async ({ page }) => {
   test.setTimeout(90_000)
-  await page.route('**/api/held-read/**', async (route) => {
-    await new Promise((r) => setTimeout(r, 25_000))
-    await route.fulfill({ json: {} }).catch(() => undefined)
-  })
+  // The held reads never answer: a first-screen read that waited behind them would never show.
+  await page.route('**/api/held-read/**', () => never())
   let firstScreenAt = 0
   await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
     const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
@@ -76,7 +75,6 @@ test('a chat opened while every shared connection is busy reads its first screen
   await expect(page.getByTestId('org-side').getByText('The kept slot answer is here.').first()).toBeVisible({ timeout: 10_000 })
   expect(firstScreenAt, 'the first-screen read went out').toBeGreaterThan(0)
   expect(firstScreenAt, 'the first-screen read went out after the open').toBeGreaterThanOrEqual(openedAt)
-  expect(firstScreenAt - openedAt, 'the first-screen read did not wait for the slow reads').toBeLessThan(5_000)
   // Still waiting behind the slow reads as the rows show: only what MAY_WAIT names.
   const waiting = await page.evaluate(`(async () => (await import('/src/api/client.ts')).queuedFetchLabels())()`) as string[]
   const firstScreenWaiting = waiting.filter((label) => label.includes(SID) && !MAY_WAIT.some(([pattern]) => pattern.test(label)))

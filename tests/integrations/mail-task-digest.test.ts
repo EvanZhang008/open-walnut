@@ -35,6 +35,7 @@ import type { LetterRecord } from '../../src/core/human-inbox/types.js';
 import { getPluginToolSpecs } from '../../src/core/integration-loader.js';
 import { registry } from '../../src/core/integration-registry.js';
 import { addTask, getTask } from '../../src/core/task-manager.js';
+import { PROVIDER_DEADLINE_MS } from '../../src/integrations/mail/contract.js';
 import { mailDatabaseForTesting } from '../../src/integrations/mail/db.js';
 import {
   DIGEST_DAY_KEY,
@@ -996,22 +997,26 @@ describe('a wedged provider cannot stall the accounts list', () => {
     // already cached this one. A fresh service is the honest way to ask the question again.
     await reboot(DIGEST_CONFIG);
     marks().hangCapabilities = true;
+    // The provider never answers, and while this request runs the provider's ordinary 15 s deadline
+    // never fires either: only the 2 s capability deadline or the 2.5 s route budget can let the route
+    // answer, so a route that fell back to the ordinary deadline fails on the test's own timeout.
+    const realSetTimeout = globalThis.setTimeout;
+    const neverAtProviderDeadline = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]
+    ) => (ms === PROVIDER_DEADLINE_MS ? realSetTimeout(() => {}, 0) : realSetTimeout(fn, ms, ...args))) as typeof setTimeout);
     try {
-      const started = Date.now();
       const listed = await api<{ accounts: Array<{ accountId: string; capabilities?: unknown }> }>(
         'GET',
         '/accounts',
       );
-      const took = Date.now() - started;
+      neverAtProviderDeadline.mockRestore();
       expect(listed.status).toBe(200);
       expect(listed.body.accounts).toHaveLength(1);
       // The names and the counts are all still there: only the answer nobody could get is missing.
       expect(listed.body.accounts[0]).toMatchObject({ accountId: ACCOUNT_ID });
       expect(listed.body.accounts[0]!.capabilities).toBeUndefined();
-      // The contract is a 2s capability deadline inside a 2.5s route budget; the slack is for a
-      // loaded machine, and the number that matters is that it is nowhere near 15s.
-      expect(took).toBeLessThan(4_000);
     } finally {
+      neverAtProviderDeadline.mockRestore();
       marks().hangCapabilities = false;
     }
   }, 60_000);

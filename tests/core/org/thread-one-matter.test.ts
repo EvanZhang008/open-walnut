@@ -11,6 +11,7 @@ import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js
 import { returnLack } from '../../../src/core/org/thread-return.js'
 import { updateThread, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 const NOW = Date.parse('2026-11-30T12:00:00Z')
 const H = 3_600_000
@@ -41,11 +42,10 @@ describe('the one function', () => {
     if (v.kind === 'apart') expect(v.judged.map((j) => j.verdict).sort()).toEqual(['different', 'unsure'])
   })
   it('no answer within the deadline: unread, and the card is made as before', async () => {
-    setAuditReadOverride('matter', () => new Promise((resolve) => setTimeout(() => resolve('1 SAME: late'), 500)))
-    const started = Date.now()
+    // The model never answers: only the deadline can end the read.
+    setAuditReadOverride('matter', () => never<string>())
     const v = await sameMatter(NODE, NEW, { tree: tree([card('th-c1')]), now: NOW, deadlineMs: 50 })
     expect(v).toEqual({ kind: 'unread', why: 'no_answer' })
-    expect(Date.now() - started).toBeLessThan(400)
   })
   it('a failed call or an answer with no verdict reads unread too', async () => {
     setAuditReadOverride('matter', async () => { throw new Error('model down') })

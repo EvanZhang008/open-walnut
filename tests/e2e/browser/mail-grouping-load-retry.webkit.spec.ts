@@ -31,15 +31,20 @@ test.afterAll(async () => { await server?.stop() })
 const isGroupRead = (url: URL) => url.pathname.endsWith('/messages') && !!url.searchParams.get('group') && url.searchParams.get('group') !== 'important'
 
 /** Fail every group page read the way a server restart does, until `heal()`. */
-async function breakGroupReads(page: Page, how: (route: Route) => Promise<void>): Promise<{ failed: () => number; heal: () => Promise<void> }> {
+async function breakGroupReads(page: Page, how: (route: Route) => Promise<void>): Promise<{ failed: () => number; failedFor: (id: string) => number; heal: () => Promise<void> }> {
   let failed = 0
+  const byGroup = new Map<string, number>()
   const handler = async (route: Route) => {
-    if (!isGroupRead(new URL(route.request().url()))) return route.fallback()
+    const url = new URL(route.request().url())
+    if (!isGroupRead(url)) return route.fallback()
     failed += 1
     await how(route)
+    // Counted once the page has been answered, so a count the spec reads is a failure the page holds.
+    const group = url.searchParams.get('group') ?? ''
+    byGroup.set(group, (byGroup.get(group) ?? 0) + 1)
   }
   await page.route('**/messages?**', handler)
-  return { failed: () => failed, heal: () => page.unroute('**/messages?**', handler) }
+  return { failed: () => failed, failedFor: (id) => byGroup.get(id) ?? 0, heal: () => page.unroute('**/messages?**', handler) }
 }
 
 const kids = (page: Page, id: string) => page.locator(`[data-testid="mail-group"][data-group-id="${id}"] [data-testid="mail-row"]`)
@@ -74,14 +79,13 @@ test('the browser back online reads at once instead of waiting out the backoff',
   const first = groups.groups[0]
   const broken = await breakGroupReads(page, (route) => route.abort('failed'))
   await openGrouped(page, fixture)
-  // Four failures of one page put its next try 8 s out.
-  await expect.poll(() => broken.failed() / Math.max(1, groups.groups.length), { timeout: 30_000 }).toBeGreaterThanOrEqual(4)
+  // Six failures of the first group's page put its next try 30 s out (mail-load-retry.ts
+  // RETRY_DELAYS_MS), past the wait below: only the online wake can read it in time.
+  await expect.poll(() => broken.failedFor(first.id), { timeout: 90_000 }).toBeGreaterThanOrEqual(6)
   await broken.heal()
-  const at = Date.now()
   await context.setOffline(true)
   await context.setOffline(false)
-  await expect(kids(page, first.id).first()).toBeVisible({ timeout: 5_000 })
-  expect(Date.now() - at).toBeLessThan(5_000)
+  await expect(kids(page, first.id).first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('mail-load-retrying')).toHaveCount(0)
 })
 

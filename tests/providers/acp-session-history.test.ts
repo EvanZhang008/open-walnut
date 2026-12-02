@@ -920,11 +920,11 @@ describe('ACP session record primitives', () => {
 
     it('a question that cannot start before its deadline leaves the queue, and the next one still runs', async () => {
       const { session, sent, frame, meta, accept } = rig('rt-deadline')
-      const note = session.requestTurnCompleteSelfReport('NOTE question', 5_000)
+      // The earlier question's own deadline is ten minutes away and nothing answers it yet: only the
+      // second question's own deadline can end it.
+      const note = session.requestTurnCompleteSelfReport('NOTE question', 600_000)
       await vi.waitFor(() => expect(sent).toHaveLength(1))
-      const t0 = Date.now()
       await expect(session.requestTurnCompleteSelfReport('CAPTION question', 150)).rejects.toThrow(/waiting for an earlier one/)
-      expect(Date.now() - t0).toBeLessThan(1_500)
       const title = session.requestTurnCompleteSelfReport('TITLE question', 5_000)
       accept(0)
       meta({ type: 'control-ended', commandId: sent[0].commandId, stopReason: 'end_turn' })

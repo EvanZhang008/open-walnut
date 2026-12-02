@@ -153,7 +153,9 @@ describe('timestamp backfill on open', () => {
     raw.pragma('user_version = ' + SCHEMA_VERSION);
     raw.close();
 
+    const openedFrom = Date.now();
     const db = getDb()!;
+    const openedBy = Date.now();
     const imported = db.prepare('SELECT * FROM tasks WHERE id = ?').get('EXT-42') as any;
     expect(imported.created_at).toBe('2026-03-01T00:00:00Z');
     expect(imported.updated_at).toBe('2026-03-01T00:00:00Z');
@@ -161,8 +163,9 @@ describe('timestamp backfill on open', () => {
     const bare = db.prepare('SELECT * FROM tasks WHERE id = ?').get('EXT-43') as any;
     expect(bare.created_at).toBeTruthy();
     expect(bare.updated_at).toBeTruthy();
-    // Stamped "now", i.e. within this test run — not some decoded garbage.
-    expect(Math.abs(Date.now() - new Date(bare.created_at).getTime())).toBeLessThan(60_000);
+    // Stamped "now", i.e. while the open ran — not some decoded garbage.
+    expect(new Date(bare.created_at).getTime()).toBeGreaterThanOrEqual(openedFrom);
+    expect(new Date(bare.created_at).getTime()).toBeLessThanOrEqual(openedBy);
   });
 
   it('is idempotent: a second open changes nothing', () => {

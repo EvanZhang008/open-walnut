@@ -77,6 +77,8 @@ let conn: InstanceType<typeof dc.DaemonConnection>
 let reconnect: ReturnType<typeof vi.spyOn>
 /** What the next reconnect() does: 'expired' | 'ok' | 'hang'. */
 let dial: 'expired' | 'ok' | 'hang'
+/** Ends a 'hang' dial: it waits for the test, never for a clock. */
+let endHang: () => void = () => {}
 
 /** devbox dropped and its loop met an expired login: failed on screen, a credential re-dial armed. */
 async function devboxWaitingOnCredential(failure = CERT_EXPIRED, kind = 'cert_expired'): Promise<void> {
@@ -87,7 +89,7 @@ async function devboxWaitingOnCredential(failure = CERT_EXPIRED, kind = 'cert_ex
   dial = 'expired'
   reconnect = vi.spyOn(conn as never, 'reconnect' as never).mockImplementation((async () => {
     if (dial === 'expired') throw new Error(failure)
-    if (dial === 'hang') { await new Promise((r) => setTimeout(r, 2_000)); throw new Error(failure) }
+    if (dial === 'hang') { await new Promise<void>((r) => { endHang = r }); throw new Error(failure) }
     ;(conn as unknown as Internals)._connected = true
   }) as never)
   vi.spyOn(conn, 'connect').mockImplementation(async () => { throw new Error('connect() must not run: it would ssh for real') })
@@ -259,13 +261,13 @@ describe('retrySession on a remote session dials its host like Connect now', () 
     await devboxWaitingOnCredential()
     await erroredRemoteSession('retry-slow')
     const sends = captureSends()
+    // The dial hangs until the test ends it below: only a retry that does not wait for it returns.
     dial = 'hang'
-    const started = Date.now()
     const res = await retrySession('retry-slow')
-    expect(Date.now() - started).toBeLessThan(1_500)
     expect(res).toMatchObject({ status: 'resuming' })
     expect(sends).toHaveLength(1)
-    await settle(2_100)                              // let the hanging dial finish before teardown
+    endHang()                                        // let the hanging dial finish before teardown
+    await settle()
   })
 
   it('a connected host is not dialled again', async () => {

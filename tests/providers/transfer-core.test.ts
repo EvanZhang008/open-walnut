@@ -176,11 +176,11 @@ describe('transfer.reach', () => {
   it('reports the last stderr line when ssh fails, and a timeout when it hangs', async () => {
     const down = await core.reach({ host: 'down' })
     expect(down).toMatchObject({ reachable: false, error: 'ssh: connect to host down port 22: Connection refused' })
-    const started = Date.now()
+    // The fake ssh answers `slow` after 8 s (then it reads as reachable): only the timeout gives
+    // this answer, and its error names it.
     const slow = await core.reach({ host: 'slow', timeoutMs: 600 })
     expect(slow.reachable).toBe(false)
     expect(slow.error).toMatch(/timed out/)
-    expect(Date.now() - started).toBeLessThan(5000)
   })
 
   it('rejects host, user and port values that are not plain', async () => {

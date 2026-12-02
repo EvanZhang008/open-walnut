@@ -48,6 +48,17 @@ describe('buildDaemonStartCmd', () => {
     return execFileAsync('sh', ['-c', cmd], { encoding: 'utf-8', timeout: 30_000 })
   }
 
+  /**
+   * The start fails on its own, not by spinning: the whole poll (22 rounds of 2 s) outlasts
+   * run's 30 s limit, which kills the shell, so only a start that broke its poll early exits by itself.
+   */
+  async function failsFast(cmd: string): Promise<void> {
+    const error = await run(cmd).then(() => null, (reason: { killed?: boolean; code?: unknown }) => reason)
+    expect(error, 'confirmRunning fails: no port file').not.toBeNull()
+    expect(error!.killed, 'the start ended by itself, not by the 30 s limit').toBe(false)
+    expect(error!.code).toEqual(expect.any(Number))
+  }
+
   it('the daemon boots and reports running (no env vars)', async () => {
     const fake = await writeFakeRuntime('fake-daemon')
     const { stdout } = await run(buildDaemonStartCmd({ execPath: fake, dir }))
@@ -141,9 +152,7 @@ describe('buildDaemonStartCmd', () => {
       dir,
       env: { WALNUT_ENFORCE_SESSION_CRON: '1' },
     })
-    const started = Date.now()
-    await expect(run(cmd)).rejects.toThrow() // confirmRunning fails — no port file
-    expect(Date.now() - started).toBeLessThan(15_000)
+    await failsFast(cmd)
   })
 
   it('a daemon killed by SIGILL before it writes a pid is reaped once and logged as walnut-daemon-exit=132', async () => {
@@ -152,9 +161,7 @@ describe('buildDaemonStartCmd', () => {
     const p = path.join(dir, 'fake-daemon-sigill')
     await fsp.writeFile(p, '#!/bin/sh\nkill -ILL $$\n', { mode: 0o755 })
     const cmd = buildDaemonStartCmd({ execPath: p, dir, env: { WALNUT_ENFORCE_SESSION_CRON: '1' } })
-    const started = Date.now()
-    await expect(run(cmd)).rejects.toThrow()
-    expect(Date.now() - started).toBeLessThan(10_000)
+    await failsFast(cmd)
     const log = await fsp.readFile(path.join(dir, 'daemon-start.log'), 'utf-8')
     expect(log).toMatch(/walnut-daemon-exit=132\b/)
   })
@@ -162,9 +169,7 @@ describe('buildDaemonStartCmd', () => {
   it('a daemon that exits non-zero with a loader error keeps that error AND the exit line', async () => {
     const p = path.join(dir, 'fake-daemon-glibc')
     await fsp.writeFile(p, "#!/bin/sh\necho \"daemon: /lib64/libc.so.6: version \\\`GLIBC_2.28' not found\" >&2\nexit 1\n", { mode: 0o755 })
-    const started = Date.now()
-    await expect(run(buildDaemonStartCmd({ execPath: p, dir }))).rejects.toThrow()
-    expect(Date.now() - started).toBeLessThan(10_000)
+    await failsFast(buildDaemonStartCmd({ execPath: p, dir }))
     const log = await fsp.readFile(path.join(dir, 'daemon-start.log'), 'utf-8')
     expect(log).toContain('GLIBC_2.28')
     expect(log).toContain('walnut-daemon-exit=1')
@@ -175,9 +180,7 @@ describe('buildDaemonStartCmd', () => {
       execPath: path.join(dir, 'nonexistent-runtime'),
       dir,
     })
-    const started = Date.now()
-    await expect(run(cmd)).rejects.toThrow()
-    expect(Date.now() - started).toBeLessThan(15_000)
+    await failsFast(cmd)
   })
 
   // 2026-10-24: a dead daemon's files stay, and after a restart (a container's

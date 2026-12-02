@@ -288,12 +288,11 @@ describe('host_bridge_token_rotate', () => {
     const dead = (closed.address() as net.AddressInfo).port
     await new Promise<void>((r) => closed.close(() => r()))
     cloud.domain = `127.0.0.1:${dead}`
-    const t0 = Date.now()
     const res = await rotate()
     const body = await res.json() as Record<string, unknown>
+    // The refusal itself answered: a rotation still out at the deadline answers 200 running instead.
     expect(res.status, JSON.stringify(body)).toBe(503)
     expect(body.code).toBe('companion_unreachable')
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect((await readCache())['bridge-devbox']).toBe('old-devbox')
   }, 30_000)
 
@@ -315,10 +314,9 @@ describe('host_bridge_token_rotate', () => {
     await new Promise<void>((r) => blackhole.listen(0, '127.0.0.1', () => r()))
     cloud.domain = `127.0.0.1:${(blackhole.address() as net.AddressInfo).port}`
     try {
-      const t0 = Date.now()
       const res = await rotate()
       const body = await res.json() as Record<string, unknown>
-      expect(Date.now() - t0).toBeLessThan(5_000)
+      // Only the answer deadline says running: the companion never answers.
       expect(res.status, JSON.stringify(body)).toBe(200)
       expect(body).toMatchObject({ host: HOST, phase: 'running' })
       await (await rotate()).json()

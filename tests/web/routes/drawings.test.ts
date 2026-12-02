@@ -314,12 +314,11 @@ describe('drawing routes', () => {
       expect((await request(app).get('/api/drawings/library/fetch?source=..%2Fx.excalidrawlib')).status).toBe(400)
       expect(hits.every((u) => u.startsWith('https://libraries.excalidraw.com/'))).toBe(true)
 
+      // The fetch ends only when aborted: only the deadline can answer, and its 503 says so.
       _setLibraryProxyForTests({ deadlineMs: 50, fetch: (_url, init) => new Promise((_r, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))) })
-      const started = Date.now()
       const down = await request(app).get('/api/drawings/library/catalog')
       expect(down.status).toBe(503)
       expect(down.body.error).toMatch(/did not answer/)
-      expect(Date.now() - started).toBeLessThan(2000)
     } finally {
       _setLibraryProxyForTests(null)
     }

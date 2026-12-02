@@ -353,10 +353,10 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
     const home = path.join(root, 'netid-slow')
     const d = await setDaemon(home, { serviceSet: SET }, { silent: 'net.configure' })
     try {
-      const started = Date.now()
+      // The daemon never answers net.configure and its own wait (200 s) outlasts the test: only the
+      // run's budget can end the step, and the answer names the step it gave up on.
       const { answer } = await serviceSetNetId({ ...input(home), budgetMs: 600 })
-      expect(answer).toMatchObject({ ok: false })
-      expect(Date.now() - started).toBeLessThan(4_000)
+      expect(answer).toMatchObject({ ok: false, code: 'no_answer', message: expect.stringContaining('net.configure') })
     } finally { await d.close() }
   })
 })

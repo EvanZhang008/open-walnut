@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { never } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
@@ -270,14 +271,15 @@ describe('a RUNNING process without the mount gets it before its next turn, with
     const { session } = await spawnMcpConfig('t-live-silent', { message: 'snapshot-clean-turn:one' })
     await waitUntil(() => results >= 1, 15000, 'first result')
     serving.on = true
-    // The CLI never answers the mount (its answer is lost): the request hangs to its own timeout.
+    // The CLI never answers the mount (its answer is lost), and here the request never even times
+    // out: only the line's own wait lets the messages go.
     const internals = session as unknown as { readControlPayloadWithRequest: (...a: unknown[]) => Promise<unknown> }
     const real = internals.readControlPayloadWithRequest.bind(session)
     let asked = 0
     internals.readControlPayloadWithRequest = (id: unknown, req: unknown, ...rest: unknown[]) => {
       if ((req as { subtype?: string })?.subtype !== 'mcp_set_servers') return real(id, req, ...rest)
       asked++
-      return new Promise((resolve) => setTimeout(() => resolve(null), 15_000).unref?.())
+      return never()
     }
     daemon.clearCommandHistory()
     const t0 = Date.now()
@@ -289,7 +291,6 @@ describe('a RUNNING process without the mount gets it before its next turn, with
     expect(a && b).toBe(true)
     expect(asked).toBe(1)
     expect(waited).toBeGreaterThanOrEqual(LIVE_MOUNT_LINE_WAIT_MS - 50)
-    expect(waited).toBeLessThan(LIVE_MOUNT_LINE_WAIT_MS + 2_500)
     // Both lines went out, in the order they came.
     const sends = daemon.getCommandHistory().filter((e) => e.cmd === 'send').map((e) => JSON.stringify(e.payload))
     expect(sends).toHaveLength(2)

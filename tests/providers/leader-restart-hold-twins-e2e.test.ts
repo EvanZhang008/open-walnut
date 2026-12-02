@@ -107,8 +107,7 @@ async function hostWithFollower(name: string, run: string, serverPort: number, e
 }
 
 /** A session's call as the CLI makes it with a long wait (the rig's helper gives up at 60 s; a loaded host needs more). */
-function longCall(d: Daemon, waitMs: number | null = 90_000): Promise<{ ms: number; reply: GatewayResponse }> {
-  const t0 = Date.now()
+function longCall(d: Daemon, waitMs: number | null = 90_000): Promise<{ reply: GatewayResponse }> {
   return new Promise((resolve, reject) => {
     const s = net.connect(d.sock)
     let buf = ''
@@ -118,7 +117,7 @@ function longCall(d: Daemon, waitMs: number | null = 90_000): Promise<{ ms: numb
     s.on('data', (c) => {
       buf += c.toString('utf8')
       const nl = buf.indexOf('\n')
-      if (nl !== -1) { clearTimeout(t); s.destroy(); resolve({ ms: Date.now() - t0, reply: JSON.parse(buf.slice(0, nl)) }) }
+      if (nl !== -1) { clearTimeout(t); s.destroy(); resolve({ reply: JSON.parse(buf.slice(0, nl)) }) }
     })
     s.on('error', (e) => { clearTimeout(t); reject(e) })
   })
@@ -183,11 +182,10 @@ describe.skipIf(!BUN)('a call that needs the leader across its restart, standalo
     await mac.close()
     const held = countIn(d, HELD)
     const asked = followerAsked.length
-    const { reply, ms } = await longCall(d)
+    const { reply } = await longCall(d)
     expect(reply.ok, JSON.stringify(reply)).toBe(false)
     if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
-    // A held call would wait out the window (90 s) or its own time (82 s here).
-    expect(ms).toBeLessThan(30_000)
+    // Not held: a held call logs HELD as it starts waiting (then waits out the window, 90 s, or its own time, 82 s here).
     expect(followerAsked.length).toBe(asked + 1)
     expect(countIn(d, HELD)).toBe(held)
     expect(mac.asked).toEqual([])
@@ -223,10 +221,10 @@ describe.skipIf(!BUN)('a host with no follower, an older client\'s call, standal
   it('4a: without a notice its "no server" is the answer at once, as before', async () => {
     const mac = await macOn(d, 'run-p', true)
     await mac.close()
-    const { reply, ms } = await longCall(d, null)
+    const { reply } = await longCall(d, null)
     expect(reply.ok, JSON.stringify(reply)).toBe(false)
     if (!reply.ok) expect(reply.error.code).toBe('hub_unreachable')
-    expect(ms).toBeLessThan(8_000)
+    // Not held: a held call logs HELD as it starts waiting.
     expect(logHas(d, HELD)).toBe(false)
   }, 60_000)
 
@@ -277,10 +275,10 @@ describe.skipIf(!BUN)('the daemon restarts itself, standalone daemon (bun)', () 
     }
     // The leader took calls since the start: its drop without a notice is answered at once, as before.
     const held = countIn(d, HELD)
-    const { reply, ms } = await longCall(d, null)
+    const { reply } = await longCall(d, null)
     expect(reply.ok, JSON.stringify(reply)).toBe(false)
     if (!reply.ok) expect(reply.error.code).toBe('hub_unreachable')
-    expect(ms).toBeLessThan(8_000)
+    // Not held: a held call logs HELD as it starts waiting.
     expect(countIn(d, HELD)).toBe(held)
     // The file is read once: a start after this one holds nothing for it.
     expect(fs.existsSync(path.join(d.dir, 'leader-links.json'))).toBe(false)

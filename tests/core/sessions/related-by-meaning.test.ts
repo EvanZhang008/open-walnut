@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-related-by-meaning'))
 
@@ -163,9 +164,10 @@ describe('a lead\'s create lists what search finds by meaning, for the lead to j
     _injectMeaningDepsForTesting({ search: async () => { throw new Error('index down') } })
     expect((await gate(callerOf(lead, 'sid-lead-3'), ZH_TITLE)).kind).toBe('proceed')
     _injectMeaningDepsForTesting({ search: () => new Promise(() => {}) })
-    const t0 = Date.now()
-    expect(await findByMeaningInTime({ title: ZH_TITLE, skip: new Set() }, 50)).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    // The search never answers: only the 50 ms given can end the look, and that is the timer armed.
+    const { outcome, delays } = await timersArmed(() => findByMeaningInTime({ title: ZH_TITLE, skip: new Set() }, 50))
+    expect(outcome).toEqual({ status: 'fulfilled', value: [] })
+    expect(delays).toContain(50)
   })
 })
 

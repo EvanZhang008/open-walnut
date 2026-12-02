@@ -41,8 +41,10 @@ describe('the view store keeps what the user opens', () => {
     ageBy('opened', 6);
     for (const sid of ['bg-1', 'bg-2', 'bg-3']) { await keep(sid); ageBy(sid, 1); }
     _resetHistoryViewsForTesting(); // a restart: memory is empty, the open reads the disk copy
+    const aged = fs.statSync(file('opened')).mtimeMs;
     expect((await readHistoryView('opened'))?.messages).toHaveLength(1);
-    await vi.waitFor(() => expect(Date.now() - fs.statSync(file('opened')).mtimeMs).toBeLessThan(60_000));
+    // Touched: its last use moved off the six-hour-old stamp.
+    await vi.waitFor(() => expect(fs.statSync(file('opened')).mtimeMs).toBeGreaterThan(aged));
     await pruneHistoryViews({ maxFiles: 2 });
     expect(fs.existsSync(file('opened'))).toBe(true);
     expect(fs.readdirSync(viewsDir).filter((n) => n.endsWith('.json')).length).toBe(2);
@@ -51,8 +53,9 @@ describe('the view store keeps what the user opens', () => {
   it('an open from memory touches the disk copy too, at most once per window', async () => {
     await keep('hot');
     ageBy('hot', 6);
+    const aged = fs.statSync(file('hot')).mtimeMs;
     expect(await readHistoryView('hot')).not.toBeNull();
-    await vi.waitFor(() => expect(Date.now() - fs.statSync(file('hot')).mtimeMs).toBeLessThan(60_000));
+    await vi.waitFor(() => expect(fs.statSync(file('hot')).mtimeMs).toBeGreaterThan(aged));
     ageBy('hot', 6);
     await readHistoryView('hot');
     await new Promise((r) => setTimeout(r, 50));

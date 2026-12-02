@@ -490,6 +490,7 @@ describe('lastEventAt tracking', () => {
     const ws = await connectWs()
     try {
       const resultPromise = waitForWsEvent(ws, 'session:result', { taskId: 'mgr-local-005' }, 30000)
+      const startedAt = Date.now()
       await sendWsRpc(ws, 'session:start', {
         taskId: 'mgr-local-005',
         message: 'lastEventAt local test',
@@ -505,8 +506,9 @@ describe('lastEventAt tracking', () => {
       // lastEventAt should be > 0 (file was written to)
       const lastEvent = mgr!.lastEventAt
       expect(lastEvent).toBeGreaterThan(0)
-      // Should be recent (within 30 seconds)
-      expect(Date.now() - lastEvent).toBeLessThan(30_000)
+      // Recent: set by this session's own events, after the start was sent.
+      expect(lastEvent).toBeGreaterThanOrEqual(startedAt)
+      expect(lastEvent).toBeLessThanOrEqual(Date.now())
     } finally {
       ws.close()
     }
@@ -518,6 +520,7 @@ describe('lastEventAt tracking', () => {
     const ws = await connectWs()
     try {
       const resultPromise = waitForWsEvent(ws, 'session:result', { taskId: 'mgr-remote-003' }, 30000)
+      const startedAt = Date.now()
       await sendWsRpc(ws, 'session:start', {
         taskId: 'mgr-remote-003',
         message: 'lastEventAt remote test',
@@ -535,8 +538,8 @@ describe('lastEventAt tracking', () => {
 
       // lastEventAt should be > 0 (updated by daemon events in memory)
       const lastEvent = mgr!.lastEventAt
-      expect(lastEvent).toBeGreaterThan(0)
-      expect(Date.now() - lastEvent).toBeLessThan(30_000)
+      expect(lastEvent).toBeGreaterThanOrEqual(startedAt)
+      expect(lastEvent).toBeLessThanOrEqual(Date.now())
     } finally {
       ws.close()
     }

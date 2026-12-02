@@ -156,9 +156,9 @@ beforeEach(() => {
 describe('close on a page that asks "Leave site?"', () => {
   it('answers at once with the dialog; the tab stays the agent\'s; dismiss stays, close again asks again, accept closes it', async () => {
     fake.beforeunload = true
-    const t0 = Date.now()
+    // chrome.tabs.remove never ends while "Leave site?" is up: only the dialog the debugger saw can
+    // answer the close, and the answer names it (a leave left waiting is leave_not_seen instead).
     const r = await act('close')
-    expect(Date.now() - t0).toBeLessThan(5000)
     expect(r).toMatchObject({ closed: false, dialog: { ...LEAVE, leaving: 'close' } })
     expect(r.note).toMatch(/dialog dismiss stays/)
     expect(await agentTabs.get(7)).toBeTruthy()
@@ -251,10 +251,10 @@ describe('a page that does not answer', () => {
     // As in Chromium: the page's script and Page.enable both wait on that dialog.
     fake.answers = false
     dialogUp = true
-    const t0 = Date.now()
+    // The page and Page.enable never answer: only the held-page path ends these, and its code names it
+    // (a leave left waiting unwatched is leave_not_seen).
     expect(await code(act('close'))).toBe('page_held')
     expect(await code(act('navigate', { url: 'https://forum.example.test/x' }))).toBe('page_held')
-    expect(Date.now() - t0).toBeLessThan(15_000)
     expect(await act('close', { discard: true })).toMatchObject({ closed: true })
     expect(fake.log.some((l) => l[0] === 'Target.closeTarget')).toBe(true)
   }, 30_000)

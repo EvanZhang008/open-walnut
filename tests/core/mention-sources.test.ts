@@ -197,14 +197,13 @@ describe('source refs in a message', () => {
     registerMentionSource('p', spec())
     registerMentionSource('p', spec({ id: 'slow', keyword: 'slow', resolve: () => new Promise(() => {}) }))
     const text = `ask ${sourceRefTag('chat', 'user:U1', 'Alice Chen')} and ${sourceRefTag('slow', 'x:1', 'Late one')} and ${sourceRefTag('gone', 'y', 'Gone')}`
-    const started = Date.now()
+    // The slow source never answers: only the 300 ms read deadline lets the cards come back.
     await searchMentionSource('chat', 'ali')
     const cards = await buildReferenceCards(text, {
       loadTasks: async () => [], loadSession: async () => null, loadProjects: async () => [],
       loadSourceRefs: (ids) => resolveSourceRefs(ids, 300),
       describeSourceRefs: async (ids) => new Map(ids.map((id) => [id, describeSourceRef(id)])),
     })
-    expect(Date.now() - started).toBeLessThan(2000)
     // Core's head says what it is: the source's label, the row's kind, its title, its ref.
     expect(cards).toContain('- Chat person "Alice Chen" (ref chat:user:U1): Chat person Alice Chen (user id U1).')
     expect(cards).toContain('- Chat "Late one" (ref slow:x:1; no details could be read just now)')

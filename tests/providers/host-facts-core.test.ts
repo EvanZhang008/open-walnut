@@ -5,7 +5,7 @@
  * network call.
  */
 import { afterAll, describe, expect, it } from 'vitest'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -13,15 +13,27 @@ import * as path from 'node:path'
 import { createHostFacts, type HostFactsDeps } from '../../src/providers/host-facts-core.js'
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-facts-')))
-afterAll(() => { if (tmp.includes('walnut-host-facts-')) fs.rmSync(tmp, { recursive: true, force: true }) })
+// The hung tools sleep ten minutes, longer than any test may run, so only a probe window or the
+// budget can answer for them. Each records its pid here; what still sleeps is stopped at the end.
+const HANG = '/bin/sleep 600.25'
+const hungPids = path.join(tmp, 'hung.pids')
+afterAll(() => {
+  const pids = fs.existsSync(hungPids) ? fs.readFileSync(hungPids, 'utf8').split('\n').map(Number).filter((n) => n > 1) : []
+  for (const pid of pids) {
+    // Only while that pid is still our own sleep (a pid is reused once its process ended).
+    const cmd = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).stdout.trim()
+    if (cmd.includes('sleep 600.25')) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+  }
+  if (tmp.includes('walnut-host-facts-')) fs.rmSync(tmp, { recursive: true, force: true })
+})
 const bin = path.join(tmp, 'bin')
 fs.mkdirSync(bin)
 const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n' + body + '\n', { mode: 0o755 })
 stub('git', 'echo "git version 9.9.9"')
 stub('go', '[ "$1" = version ] && echo "go version go1.99 linux/amd64"')
 stub('java', 'echo \'openjdk version "99"\' >&2; echo "OpenJDK Runtime" >&2')
-stub('node', '/bin/sleep 5') // hangs past its probe window
-stub('npm', '/bin/sleep 5 & wait') // its grandchild keeps the pipes open after the kill
+stub('node', `echo $$ >> '${hungPids}'; exec ${HANG}`) // hangs past its probe window
+stub('npm', `${HANG} & echo $! >> '${hungPids}'; wait`) // its grandchild keeps the pipes open after the kill
 stub('cargo', 'echo broken >&2; exit 3')
 stub('hostname', '[ "$1" = -f ] && echo "box.example.internal"')
 stub('df', 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/disk1 100 40 2048 2% /"')
@@ -75,11 +87,9 @@ function make(over: Partial<HostFactsDeps> = {}) {
 
 describe('host.facts', () => {
   it('answers the full shape; a hung or failing tool is null; the call stays in budget', async () => {
-    const started = Date.now()
-    // Windows wide enough for a loaded machine to run the quick stubs; the hung ones still get cut.
+    // Windows wide enough for a loaded machine to run the quick stubs; the hung ones still get cut
+    // (they sleep ten minutes: a call that waited for them would outlast the test).
     const r = await make({ timeouts: { probeMs: 1500, imdsMs: 500, totalMs: 5000 } }).facts({})
-    const ms = Date.now() - started
-    expect(ms).toBeLessThan(5500)
     expect(r).toMatchObject({
       os: { platform: 'linux', release: os.release() },
       arch: 'arm64', cpus: os.cpus().length, memBytes: os.totalmem(), home: tmp, shell: '/bin/zsh',
@@ -128,9 +138,8 @@ describe('host.facts', () => {
     expect(r.diskFreeBytes).toBeNull()
     expect(r.tools.git).toBeNull()
 
-    const started = Date.now()
-    const tight = await make({ timeouts: { probeMs: 2000, totalMs: 300 } }).facts({ network: false })
-    expect(Date.now() - started).toBeLessThan(2500)
+    // Each probe may take ten minutes, and node hangs that long: only the 300 ms budget can answer.
+    const tight = await make({ timeouts: { probeMs: 600_000, totalMs: 300 } }).facts({ network: false })
     expect(tight.tools.node).toBeNull()
     expect(tight.probedAt).toBe('2026-10-21T00:00:00.000Z')
   })
@@ -302,9 +311,14 @@ describe('host.load: our own share of the runnable threads', () => {
     'x      650   ??   9.0 R    31T 0:00.10 0:00.10 /usr/bin/clang', '       650        5.0 R    31T 0:00.00 0:00.00'].join('\n')
   // The second sample: the music app's threads asleep, so the mean is (4+4)/2 ours, (4+0)/2 theirs.
   const axmQuiet = axm.split('\n').filter((l) => !/^\S*\s+(500|700)\s/.test(l)).join('\n')
-  function psExec(trees: string[], samples: string[] = [axm, axm], slowMs = 0) {
+  /** `slowMs: 'never'`: ps never answers. */
+  function psExec(trees: string[], samples: string[] = [axm, axm], slowMs: number | 'never' = 0) {
     return ((file: string, args: string[], _o: unknown, cb: (e: Error | null, out: string, err: string) => void) => {
-      const reply = (out: string, code = 0) => setTimeout(() => cb(code ? Object.assign(new Error('exit'), { code }) : null, out, ''), file === '/bin/ps' ? slowMs : 0)
+      const reply = (out: string, code = 0) => {
+        const delay = file === '/bin/ps' ? slowMs : 0
+        if (delay === 'never') return
+        setTimeout(() => cb(code ? Object.assign(new Error('exit'), { code }) : null, out, ''), delay)
+      }
       if (file === '/bin/ps' && args[0] === '-axM') return reply((samples.shift() ?? axm) + '\n')
       if (file === '/bin/ps') return reply((trees.shift() ?? tree2) + '\n')
       if (file === 'vm_stat') return reply('Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 100.\n')
@@ -326,14 +340,13 @@ describe('host.load: our own share of the runnable threads', () => {
     expect(r.ownThreads).toEqual({ ours: 4, others: 2 })
   })
   it("a ps too slow for the share's deadline leaves no share, and the rest of the answer stands", async () => {
-    const t0 = Date.now()
+    // ps never answers: only the share's deadline can let load() answer.
     const r = await createHostFacts({
-      fs, os, execFile: psExec([tree1, tree2], [axm, axm], 700), http: {} as never, https: {} as never,
+      fs, os, execFile: psExec([tree1, tree2], [axm, axm], 'never'), http: {} as never, https: {} as never,
       env: {}, home: tmp, platform: 'darwin', arch: 'arm64', timeouts: { probeMs: 1000 },
     }).load()
     expect(r.ownThreads).toBeNull()
     expect(r.cpus).toBeGreaterThan(0)
-    expect(Date.now() - t0).toBeLessThan(2500)
   })
   it('Linux reports no share, and an unreadable ps none either', async () => {
     const linux = await createHostFacts({ fs, os, execFile: psExec([]), http: {} as never, https: {} as never, env: {}, home: tmp, platform: 'linux', arch: 'x64', timeouts: { probeMs: 500 } }).load()

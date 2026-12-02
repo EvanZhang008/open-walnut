@@ -94,15 +94,15 @@ describe('a remote session', () => {
       const sid = `ready-route-fast-preview-${late ? 'rows' : 'none'}`;
       await createSessionRecord(sid, '', 'p', '/w', { host: 'remote-dev' });
       readyMock.mockReset();
-      readyMock.mockImplementation(() => later(800, late));
+      // The ready view lands only after the response: one that waited for it would outlast the test's own timeout.
+      let readyLands = () => {};
+      readyMock.mockImplementation(() => new Promise((r) => { readyLands = () => r(late); }));
       previewRead.mockImplementation(() => later(20, [notice('n1'), row('p1')]));
-      const t0 = performance.now();
       const res = await request(app()).get(`/api/sessions/${sid}/history?source=streams&screen=1&tail=400&turns=10`);
-      const ms = performance.now() - t0;
       expect(res.body.firstPaintSource).toBe('preview');
       expect(ids(res.body)).toEqual(['n1', 'p1']);
-      expect(ms, 'the response must not wait for the ready view').toBeLessThan(400);
       expect(readyMock).toHaveBeenCalledTimes(1);
+      readyLands();
     }
   });
 
@@ -190,13 +190,14 @@ describe('a local session', () => {
   it('a readable local preview answers at once, never waiting for the ready view', async () => {
     const sid = 'ready-route-local-fast';
     await createSessionRecord(sid, '', 'p', '/w');
-    readyMock.mockImplementation(() => later(800, readyRows(['l1'])));
+    // The ready view lands only after the response: one that waited for it would outlast the test's own timeout.
+    let readyLands = () => {};
+    readyMock.mockImplementation(() => new Promise((r) => { readyLands = () => r(readyRows(['l1'])); }));
     localRead.mockImplementation(() => later(10, { messages: [row('pv')], sourceAvailable: true, windowed: true }));
-    const t0 = performance.now();
     const res = await request(app()).get(`/api/sessions/${sid}/history?source=streams&screen=1&tail=400`);
-    expect(performance.now() - t0).toBeLessThan(400);
     expect(res.body.firstPaintSource).toBe('preview');
     expect(ids(res.body)).toEqual(['pv']);
+    readyLands();
   });
 
   it('no ready view: its bounded preview is the first paint', async () => {

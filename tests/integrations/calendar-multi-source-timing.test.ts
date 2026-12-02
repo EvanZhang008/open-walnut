@@ -30,6 +30,9 @@ function mailEvent(day: string): CalendarEvent {
   };
 }
 
+/** Reads of the mail source in flight now, and the most at once since `peak` was last set to 0. */
+const reading = { now: 0, peak: 0 };
+
 /** A mail account's source whose reads take `delayMs` each. */
 function slowSource(delayMs: number, calls: string[]): CalendarSource {
   return {
@@ -39,7 +42,8 @@ function slowSource(delayMs: number, calls: string[]): CalendarSource {
     listCalendars: async () => [],
     listEvents: async (from) => {
       calls.push(from);
-      await new Promise((r) => setTimeout(r, delayMs));
+      reading.peak = Math.max(reading.peak, ++reading.now);
+      try { await new Promise((r) => setTimeout(r, delayMs)); } finally { reading.now -= 1; }
       return [mailEvent('2026-08-05')];
     },
     getEvent: async () => { throw new CalendarHelperError('event not found', 'not-found'); },
@@ -102,20 +106,17 @@ describe('the experiment switch', () => {
 describe('a slow mail server', () => {
   it("never holds the Mac's events past the deadline, and its late answer serves the next read", async () => {
     await build({ delayMs: 400, deadlineMs: 100 });
-    let started = Date.now();
+    // Its answer is not in the first read: the read went on at its 100 ms deadline, never waiting the 400 ms.
     const first = await service.getEvents('2026-08-03', '2026-08-09');
-    expect(Date.now() - started).toBeLessThan(350);
     expect(first.some((e) => e.source === 'eventkit')).toBe(true);
     expect(first.some((e) => e.source === SOURCE_ID)).toBe(false);
     expect(service.statuses()[1]).toMatchObject({ available: false, reason: 'fetch-error' });
     // The late answer lands in the cache and the views are told to read again.
     const told = announced;
     await vi.waitFor(() => expect(announced).toBeGreaterThan(told), { timeout: 3000, interval: 10 });
-    started = Date.now();
     const second = await service.getEvents('2026-08-03', '2026-08-09');
-    expect(Date.now() - started).toBeLessThan(80);
     expect(second.some((e) => e.source === SOURCE_ID)).toBe(true);
-    expect(calls).toHaveLength(1); // the late read was used, not asked again
+    expect(calls).toHaveLength(1); // the late read was used from the cache, not asked again (no 400 ms read)
     expect(service.statuses()[1]).toMatchObject({ available: true });
   });
 
@@ -131,10 +132,12 @@ describe("a write's refresh", () => {
   it('reads every cached window at once', async () => {
     await build({ delayMs: 250, deadlineMs: 2000 });
     for (const month of ['2026-06', '2026-07', '2026-08', '2026-09']) await service.getEvents(`${month}-03`, `${month}-09`);
-    const started = Date.now();
+    const before = calls.length;
+    reading.peak = 0;
     await service.updateEvent('ev-standup', { start: '2026-08-04T10:00:00', end: '2026-08-04T10:30:00' });
-    // One window's time, not four.
-    expect(Date.now() - started).toBeLessThan(700);
+    // One window's time, not four: the four windows' reads ran side by side, all in flight at once.
+    expect(new Set(calls.slice(before)).size).toBe(4);
+    expect(reading.peak).toBe(4);
   });
 
   it("latches no failure of the Mac's source, as before", async () => {

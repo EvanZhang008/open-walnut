@@ -172,14 +172,14 @@ for (const [label, send] of PATHS) {
 
     it('answers immediately rather than spending a wait budget', async () => {
       lastBridgeLossAtMock.mockReturnValue(Date.now() - 19 * 60_000)
-      const started = Date.now()
 
       const res = await send()
       expect(res.status).toBe(503)
       expect(res.body.error.message).toMatch(/unreachable for 19 minutes/)
-      expect(Date.now() - started).toBeLessThan(2_000)
-      // A stale loss is a sleeping Mac, not a redial: no relay waits for it.
+      // A stale loss is a sleeping Mac, not a redial: no relay waits for it, and the
+      // answer claims no wait.
       expect(waitForBridgeMock).not.toHaveBeenCalled()
+      expect(res.body.error.message).not.toMatch(/Waited/)
     })
   })
 }

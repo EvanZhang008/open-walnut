@@ -3,7 +3,7 @@
  * process): discovery from a mail account, reads with recurrence, and every write the
  * calendar makes, each with the ETag it read, so a change made meanwhile is never overwritten.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCalDavSource } from '../../src/integrations/calendar/caldav/source.js';
 import { discoverCalendars, signInProvider, startUrls, type MailAccountForCalendar } from '../../src/integrations/calendar/caldav/discovery.js';
 import { davRequest } from '../../src/integrations/calendar/caldav/dav.js';
@@ -120,10 +120,15 @@ describe('discovery', () => {
     const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
       init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })));
     });
-    const started = Date.now();
-    const code = await codeOf(davRequest({ username: 'a', password: 'b' }, { method: 'GET', url: 'https://slow.example/', timeoutMs: 200 }, hang));
-    expect(code).toBe('fetch-error');
-    expect(Date.now() - started).toBeLessThan(2000);
+    // The server never answers: only the request's deadline can end it, and it is the one asked for.
+    const deadline = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const code = await codeOf(davRequest({ username: 'a', password: 'b' }, { method: 'GET', url: 'https://slow.example/', timeoutMs: 200 }, hang));
+      expect(code).toBe('fetch-error');
+      expect(deadline.mock.calls).toEqual([[200]]);
+    } finally {
+      deadline.mockRestore();
+    }
   });
 });
 

@@ -182,9 +182,12 @@ describe('host sightings write only when the normalized address set changes', ()
     expect(await noteWhere(HOST, { addrs: ADDRS, home: RELAY, ours: [RELAY] })).toBe(false)
     expect(await snapshot()).toEqual(before)
     await seed({ ...w, relayAt: Date.now() - 25 * 60 * 60_000 })
+    const renewing = Date.now()
     expect(await noteWhere(HOST, { addrs: ADDRS, home: RELAY, ours: [RELAY] })).toBe(true)
     w = whereOf((await stored()).net)[HOST]
-    expect(Date.now() - w.relayAt!).toBeLessThan(10_000)
+    // Renewed: stamped during this note, not kept from the day-old seed.
+    expect(w.relayAt).toBeGreaterThanOrEqual(renewing)
+    expect(w.relayAt).toBeLessThanOrEqual(Date.now())
   })
 
   it('concurrent reordered reports and a second host preserve both records with one write', async () => {

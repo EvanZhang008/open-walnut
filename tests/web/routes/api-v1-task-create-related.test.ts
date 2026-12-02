@@ -288,11 +288,11 @@ describe('humans and failures', () => {
   })
 
   it('a lookup that hangs fails open within the deadline: created', async () => {
+    // The lookup never settles: a create that waited on it would outlast the test's
+    // own timeout, so only the deadline can answer this POST.
     _injectRelatedLookupForTesting(() => new Promise(() => {}))
-    const started = Date.now()
     const { status } = await post({ title: 'iOS photo picker crash twice' }, worker.sid)
     expect(status).toBe(201)
-    expect(Date.now() - started).toBeLessThan(5_000)
   })
 
   it('WALNUT_RELATED_CHECK=0 turns the check off', async () => {

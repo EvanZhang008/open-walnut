@@ -219,9 +219,9 @@ test('an alert, a confirm, a prompt and a "Leave site?" each reach the agent, wh
   await click(/button "Upload video"/)
   await expect.poll(read).toContain('uploading video')
   const looking = await focusedWindow()
-  const t0 = Date.now()
+  // The answer names the path: `unsaved_work` from Walnut asking the page, never the 504 of a
+  // close that waited on Chrome's dialog.
   const shut = await act(page, { action: 'close', tab })
-  expect(Date.now() - t0).toBeLessThan(15_000)
   expect(shut.body.code, JSON.stringify(shut.body)).toBe('unsaved_work')
   expect(String(shut.body.error)).toMatch(/the page itself asks "Leave site\?"/)
   expect(shut.body.dialog).toMatchObject({ type: 'beforeunload', shown: false })

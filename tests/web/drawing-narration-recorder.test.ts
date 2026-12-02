@@ -48,7 +48,7 @@ describe('Segmenter', () => {
     expect(cut([500, false], [90, true], [1_500, false])).toHaveLength(0)
     const long = cut([500, false], [MAX_MS + 5_000, true], [1_000, false])
     expect(long).toHaveLength(2)
-    expect(long[0].t1 - long[0].t0).toBeLessThanOrEqual(MAX_MS + 100)
+    expect(long[0].t1 - long[0].t0).toBeLessThanOrEqual(MAX_MS + 100) // wall-clock-ok: t0 and t1 are positions in the fixture audio, nothing is timed
   })
 
   it('ends a sentence still open when the recording stops', () => {

@@ -34,12 +34,14 @@ afterEach(() => { __resetSleepLedgerForTest(null); __setLinkWaitClockForTesting(
 describe('a link wait across a sleep', () => {
   it('the stopwatch leaves out a sleep the ledger saw, and a jump far past a poll where the clock counts sleep', () => {
     const c = clocks()
+    // Only the awake time that really passed counts, none of the hour.
+    const t0 = Date.now()
     const bun = awakeStopwatch(120_000)
     const node = awakeStopwatch(120_000)
     c.sleep(HOUR)
-    expect(bun.ms()).toBeLessThan(1_000)
+    expect(bun.ms()).toBeLessThanOrEqual(Date.now() - t0)
     c.sleep(HOUR, true)
-    expect(node.ms()).toBeLessThan(1_000)
+    expect(node.ms()).toBeLessThanOrEqual(Date.now() - t0)
     // Without a jump limit, a clock that counts sleep reads it as awake (only the ledger helps).
     const plain = awakeStopwatch()
     c.sleep(HOUR, true)
@@ -81,9 +83,10 @@ describe('a link wait across a sleep', () => {
 
   it('the stopwatch with no jump limit leaves out a sleep on a clock that stops in sleep (Bun)', () => {
     const c = clocks()
+    const t0 = Date.now()
     const plain = awakeStopwatch()
     c.sleep(HOUR)
-    expect(plain.ms()).toBeLessThan(1_000)
+    expect(plain.ms()).toBeLessThanOrEqual(Date.now() - t0)
   })
 
   it('awaitLink: a 90 s sleep, under the jump limit, is left out where the clock stops in sleep and counted where it does not', async () => {
@@ -92,15 +95,14 @@ describe('a link wait across a sleep', () => {
       __setLinkWaitPollForTesting(10)
       let polls = 0
       const t0 = performance.now()
-      const conns = await awaitLink('b', 400, async () => {
+      // Counted: a 60 s bound, longer than the test may run, that only the counted 90 s can end.
+      // Left out: a 400 ms bound that runs on awake time, so the wait lasts it out.
+      const conns = await awaitLink('b', monoCountsSleep ? 60_000 : 400, async () => {
         if (++polls === 2) c.sleep(90_000, monoCountsSleep)
         return []
       }, () => new Error('stopping'))
       expect(conns).toEqual([])
-      const ran = performance.now() - t0
-      // Left out: the bound runs on awake time. Counted: 90 s is far past the 400 ms bound.
-      if (monoCountsSleep) expect(ran).toBeLessThan(300)
-      else expect(ran).toBeGreaterThanOrEqual(350)
+      if (!monoCountsSleep) expect(performance.now() - t0).toBeGreaterThanOrEqual(350)
     }
   })
 

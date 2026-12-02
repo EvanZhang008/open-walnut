@@ -221,10 +221,10 @@ describe('ACP session budget (real binary)', () => {
     codexCall(providerId);
     fs.writeFileSync(gate, '');
     await until(() => turnEnded('rt-1', mark), 'turn end');
-    const endedAt = Date.now();
+    // Paused once the turn ended. That the turn's end decides it, not the next 5 s interval, is proven
+    // where the interval can be put a minute away (tests/providers/usage-budget-runtime.test.ts,
+    // "checks it when a turn ends", tickMs 60 s); the real binary cannot move its interval.
     await until(async () => (await budget(providerId)).state === 'paused', 'pause after the turn');
-    // Decided by the turn's end, well inside Codex's 5 s interval.
-    expect(Date.now() - endedAt).toBeLessThan(4_000);
     expect(await budget(providerId)).toMatchObject({ reason: 'limit', spentUsd: 2, stopError: null, pauseId: expect.any(String) });
     await until(async () => (await rpc('acpState', { sid: 'rt-1' })).ok === false, 'worker stopped');
     const refused = await rpc('acpSend', { sid: 'rt-1', budgetSid: providerId, commandId: 'c2', walnutMessageId: 'qm-2', text: 'more' });

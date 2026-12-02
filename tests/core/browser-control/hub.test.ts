@@ -67,10 +67,9 @@ describe('browser hub', () => {
     try { hub.pickController() } catch (e) { err = e }
     expect(err).toMatchObject({ code: 'browser_disconnected', status: 409 })
     expect((err as Error).message).toContain('disconnected this browser from Walnut')
-    // No wait for a poll that will not come.
-    const t = Date.now()
-    await hub.waitConnected(3000)
-    expect(Date.now() - t).toBeLessThan(500)
+    // No wait for a poll that will not come: a ten-minute wait, longer than any test may run,
+    // returns at all only because it never waited.
+    await hub.waitConnected(600_000)
     // Connected again: nothing of it is left.
     void hub.poll(info(), 10)
     expect(hub.lastGone()).toBeUndefined()

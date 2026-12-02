@@ -11,6 +11,7 @@ import {
   type Ffi, type PermitRecord, type WitnessState,
 } from '../../../../src/core/leader/permit/index.js'
 import { CALM, World, firstStart, pilot } from './sim.js'
+import { slowerBy } from '../../../helpers/wall-clock-cures.js'
 
 const W = ['w1', 'w2', 'w3']
 const onBunLinux = process.platform === 'linux' && typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
@@ -26,16 +27,18 @@ describe('the machine clocks through libc', () => {
     expect(c!.boot()).toBeGreaterThanOrEqual(m - 1)
   })
 
-  it.runIf(onBunLinux)('advances with real time and costs well under a microsecond a read (no event loop stall)', () => {
+  it.runIf(onBunLinux)('advances with real time and costs well under a microsecond a read (no event loop stall)', async () => {
     const c = loadSystemClocks()!
     const b0 = c.boot(), p0 = performance.now()
     // Real time passing is what is under test here: spin 60 ms of it.
     for (const end = performance.now() + 60; performance.now() < end;) { /* spin */ }
     const db = c.boot() - b0, dp = performance.now() - p0
     expect(Math.abs(db - dp)).toBeLessThan(15)
-    const t = performance.now()
-    for (let i = 0; i < 100_000; i++) c.boot()
-    expect(performance.now() - t).toBeLessThan(500)
+    // About what a native clock call of the runtime costs (process.hrtime), both timed per call on
+    // this machine so a busy machine slows both alike: a read that stalls (a syscall that blocks, a
+    // process spawned) is thousands of times more.
+    const reads = (read: () => unknown) => () => { for (let i = 0; i < 1_000; i++) read() }
+    expect(await slowerBy(reads(() => process.hrtime.bigint()), reads(() => c.boot()))).toBeLessThan(40)
   })
 
   it('macOS: mach_continuous_time ticks become milliseconds by the timebase (stand-in libSystem)', () => {

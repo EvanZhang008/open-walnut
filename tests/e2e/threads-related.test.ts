@@ -17,6 +17,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { never } from '../helpers/wall-clock-cures.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-related'))
@@ -31,7 +32,6 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { setShortTextEmbedderForTests, type ShortTextEmbedder } from '../../src/core/search/short-text-vectors.js'
-import { RELATED_DEADLINE_MS } from '../../src/core/org/thread-related.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '77777777-6666-4777-8888-000000000001'
@@ -46,16 +46,14 @@ async function setRelated(on: boolean): Promise<void> {
 }
 
 /** His message as the phone sends it; the threads hint it reached the session with. */
-async function send(text: string): Promise<{ hint: string; threadId: string; ms: number }> {
-  const started = Date.now()
+async function send(text: string): Promise<{ hint: string; threadId: string }> {
   const res = await fetch(`${base}/api/v1/sessions/${SID}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
-  const ms = Date.now() - started
   expect(res.status, await res.clone().text()).toBe(202)
   const row = (await getQueue(SID)).find((m) => m.message.includes(text))
   expect(row, 'his message is queued for the session').toBeTruthy()
   const m = /Walnut \(threads\): (filed as new thread (th-[a-f0-9]+)\.[^\n]*)/.exec(row!.message)
   expect(m, row!.message).toBeTruthy()
-  return { hint: m![1], threadId: m![2], ms }
+  return { hint: m![1], threadId: m![2] }
 }
 
 beforeAll(async () => {
@@ -124,10 +122,11 @@ describe('related threads beside his new thread', () => {
 
   it('on, with a slow, a failing and an idle embedder: his message is filed and sent, in time, and an idle model is never asked', async () => {
     const up = () => ({ query: true, passage: true })
+    // The slow model never answers: only the lookup's own deadline can let his message through.
     const slow: ShortTextEmbedder = {
       model: 'slow-model', running: up,
-      query: () => new Promise((r) => setTimeout(() => r(Int8Array.from([1, 0])), 10_000)),
-      passages: (texts) => new Promise((r) => setTimeout(() => r(texts.map(() => Int8Array.from([1, 0]))), 10_000)),
+      query: () => never(),
+      passages: () => never(),
     }
     const failing: ShortTextEmbedder = {
       model: 'failing-model', running: up,
@@ -142,8 +141,7 @@ describe('related threads beside his new thread', () => {
     }
     for (const [embedder, text] of [[slow, 'The orchard fence gate hinge squeaks'], [failing, 'Which oak posts should replace the leaning ones'], [idle, 'Replace the leaning ones with oak this week']] as const) {
       setShortTextEmbedderForTests(embedder)
-      const { hint, threadId, ms } = await send(text)
-      expect(ms).toBeLessThan(RELATED_DEADLINE_MS + 4_000)
+      const { hint, threadId } = await send(text)
       // The words lane still names the lead's thread.
       expect(hint).toContain(FENCE)
       await vi.waitFor(async () => expect((await readThreads(taskId)).threads.find((t) => t.id === threadId)?.messages[0].text).toBe(text), { timeout: 5_000 })

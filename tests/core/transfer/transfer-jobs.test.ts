@@ -1,11 +1,22 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  getTransferJob, startTransferJob, waitForTransferJob, _resetTransferJobsForTesting,
+  getTransferJob, startTransferJob, waitForTransferJob, _resetTransferJobsForTesting, MAX_WAIT_MS,
 } from '../../../src/core/transfer/transfer-jobs.js';
 import { TransferError } from '../../../src/core/transfer/planner.js';
 import type { TransferResult } from '../../../src/core/transfer/transfer.js';
 
 beforeEach(() => _resetTransferJobsForTesting());
+
+/** The delays of the timers set while `fn` runs: what a wait was told to wait. */
+async function timersSetBy(fn: () => Promise<unknown>): Promise<unknown[]> {
+  const set = vi.spyOn(globalThis, 'setTimeout');
+  try {
+    await fn();
+    return set.mock.calls.map((c) => c[1]);
+  } finally {
+    set.mockRestore();
+  }
+}
 
 function deferred<T>() {
   let resolve!: (v: T) => void; let reject!: (e: unknown) => void;
@@ -21,9 +32,10 @@ describe('transfer jobs', () => {
     let gotId = '';
     const job = startTransferJob({ taskId: 't1' }, (_req, id) => { gotId = id; return d.promise; });
     expect(job.id).toBe(gotId);
-    const t0 = Date.now();
-    expect((await waitForTransferJob(job, 50)).state).toBe('running');
-    expect(Date.now() - t0).toBeLessThan(1000);
+    // The wait was its own 50 ms, not the 25 s cap.
+    const delays = await timersSetBy(async () => { expect((await waitForTransferJob(job, 50)).state).toBe('running'); });
+    expect(delays).toContain(50);
+    expect(delays).not.toContain(MAX_WAIT_MS);
     d.resolve(result);
     const done = await waitForTransferJob(getTransferJob(job.id)!, 1000);
     expect(done).toMatchObject({ state: 'done', result: { taskId: 'new' } });
@@ -58,11 +70,12 @@ describe('transfer jobs', () => {
 
   it('no wait is longer than 25 seconds', async () => {
     const job = startTransferJob({ taskId: 't1' }, () => new Promise(() => {}));
-    const t0 = Date.now();
-    const p = waitForTransferJob(job, 10 * 60_000);
-    // The cap is what bounds it; a zero wait returns at once.
-    expect((await waitForTransferJob(job, 0)).state).toBe('running');
-    expect(Date.now() - t0).toBeLessThan(500);
+    // The cap is what bounds it: a ten-minute ask sets a 25 s timer.
+    let p: Promise<unknown> | undefined;
+    expect(await timersSetBy(async () => { p = waitForTransferJob(job, 10 * 60_000); })).toEqual([MAX_WAIT_MS]);
+    expect(MAX_WAIT_MS).toBe(25_000);
+    // A zero wait returns at once: no timer at all.
+    expect(await timersSetBy(async () => { expect((await waitForTransferJob(job, 0)).state).toBe('running'); })).toEqual([]);
     void p;
   });
 });

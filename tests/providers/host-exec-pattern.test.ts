@@ -12,6 +12,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { WAIT_PATTERN_MAX, cutPattern, exponentialShape, linePattern, parseWaitFor } from '../../src/providers/host-exec-pattern.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
+
+/** Patterns as a person writes them, up to the 200-character cap. */
+const ORDINARY = ['ready on port \\d+', 'listening on (?:http|https)://[\\w.-]+:\\d+', '(?:ERROR|FATAL|panic)[: ].*', `(?:foo|bar|baz)+ ${'x'.repeat(150)} (\\d+)`]
+
+/**
+ * `check` of `output` stays quick: the fastest of three takes under 40 times the fastest of three
+ * checks of the ordinary patterns, timed now on this machine (a few ms against the seconds or hours
+ * the shapes below once took), so a loaded machine slows both alike.
+ */
+async function expectQuickAsOrdinary(check: (output: string) => unknown, output: string): Promise<void> {
+  const took = await timeBase(() => check(output))
+  const base = await timeBase(() => { for (const o of ORDINARY) check(o) })
+  expect(took, output).toBeLessThan(40 * base)
+}
 
 describe('parseWaitFor', () => {
   it('takes output, flags, partial, port and file', () => {
@@ -257,29 +272,25 @@ describe('the patterns it accepts and the ones it refuses', () => {
     }
   })
 
-  it('stays quick on the largest repeats a 200-character pattern can write', () => {
+  it('stays quick on the largest repeats a 200-character pattern can write', async () => {
     const chars = Array.from({ length: 70 }, (_, k) => String.fromCharCode(48 + k)).filter((c) => /\w/.test(c))
     for (const output of [
       `(?:${chars.join('|')})+`, `(?:${chars.slice(0, 60).map((c) => `${c}?`).join('')})+`, `(?:${'(?:a|ab)'.repeat(23)})+`,
       `(${'a?'.repeat(95)})+`, '(?:(?:a{1,9}b){1,9}(?:a{1,9}b){1,9}(?:a{1,9}b){1,9})+', `${'('.repeat(30)}a|b${')+'.repeat(30)}`,
     ]) {
-      const t0 = performance.now()
-      exponentialShape(output)
-      expect(performance.now() - t0, output).toBeLessThan(200)
+      await expectQuickAsOrdinary(exponentialShape, output)
     }
   })
 
-  it('the check never runs the caller\'s pattern: a counted repeat of an optional part is checked at once', () => {
+  it('the check never runs the caller\'s pattern: a counted repeat of an optional part is checked at once', async () => {
     // 2026-11-04 review: the check compiled each branch and tried it on 118 characters, and this one held
     // the server's loop 30 s under node (`{99}`: hours).
     for (const output of ['(?:(?:(?:(?:a?){40}){40}){40}(?=x)|z)+', '(?:(?:(?:(?:a?){99}){99}){99}(?=x)|z)+', '(?:[\\w\\d]|(?:(?:a?){99}){99})+']) {
-      const t0 = performance.now()
-      parseWaitFor({ output })
-      expect(performance.now() - t0, output).toBeLessThan(200)
+      await expectQuickAsOrdinary((o) => parseWaitFor({ output: o }), output)
     }
   })
 
-  it('a huge count of a part that reads no character is checked at once', () => {
+  it('a huge count of a part that reads no character is checked at once', async () => {
     // 2026-11-04 review: the check built one copy per count, and a body like `()` adds no state and
     // no link, so nothing stopped the loop: `(){99999999999999999999,}x` held the server's loop
     // (the check runs before the grant, so any session could) until a restart.
@@ -290,19 +301,16 @@ describe('the patterns it accepts and the ones it refuses', () => {
       `((?:${'()'.repeat(90)}){999999999})*`, `((?:${'()'.repeat(85)}a){999999999})*`, `(?:(?:${'(?:)'.repeat(40)}){99999}b?)*c`,
     ]) {
       expect(output.length, output).toBeLessThanOrEqual(200)
-      const t0 = performance.now()
-      parseWaitFor({ output })
-      expect(performance.now() - t0, output).toBeLessThan(200)
+      await expectQuickAsOrdinary((o) => parseWaitFor({ output: o }), output)
     }
   })
 
-  it('branches written the same inside a repeat are refused, however many there are', () => {
+  it('branches written the same inside a repeat are refused, however many there are', async () => {
     // 2026-11-04 review: with 60 copies of `a` the path search ran out of budget and let it by.
     for (const n of [2, 3, 60, 90]) {
       const output = `(?:${Array(n).fill('a').join('|')})*b`
-      const t0 = performance.now()
       expect(parseWaitFor({ output }), `${n} branches`).toMatchObject({ ok: false, error: expect.stringContaining('could take too long to run') })
-      expect(performance.now() - t0).toBeLessThan(200)
+      await expectQuickAsOrdinary((o) => parseWaitFor({ output: o }), output)
     }
     // Different branches, or the same text outside any repeat, are fine.
     expect(parseWaitFor({ output: '(?:foo|bar)+ done' })).toMatchObject({ ok: true })

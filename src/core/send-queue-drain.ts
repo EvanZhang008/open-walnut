@@ -27,6 +27,11 @@ const hostFlushes = new Map<string, { running: Promise<number>; again: boolean }
 const soonFlushes = new Map<string, { timer?: NodeJS.Timeout; step: number }>();
 /** Quick re-drains after a pass that left rows waiting on a hop expected back in seconds. */
 const SOON_FLUSH_DELAYS_MS = [2_000, 5_000, 10_000, 20_000];
+let soonFlushDelaysMs: readonly number[] = SOON_FLUSH_DELAYS_MS;
+/** Test seam: the quick re-drain ladder's delays (null = the real ones). */
+export function _setSoonFlushDelaysForTest(delays: readonly number[] | null): void {
+  soonFlushDelaysMs = delays ?? SOON_FLUSH_DELAYS_MS;
+}
 
 /**
  * Sweep the queue oldest-first (opIds sort chronologically). ORDER is per
@@ -103,12 +108,12 @@ function scheduleSoonFlush(host: string, waiting: boolean): void {
   if (pending?.timer) return;
   // The ladder climbs only on its own passes, and ends at the 60s sweep.
   const step = pending ? pending.step + 1 : 0;
-  if (step >= SOON_FLUSH_DELAYS_MS.length) return;
+  if (step >= soonFlushDelaysMs.length) return;
   const entry: { timer?: NodeJS.Timeout; step: number } = { step };
   entry.timer = setTimeout(() => {
     entry.timer = undefined;
     void flushHost(host);
-  }, SOON_FLUSH_DELAYS_MS[step]);
+  }, soonFlushDelaysMs[step]);
   entry.timer.unref?.();
   soonFlushes.set(host, entry);
 }

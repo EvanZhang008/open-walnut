@@ -49,7 +49,8 @@ function bash(cmd: string, env: Record<string, string>): Promise<{ code: number;
 describe('dev-prod.sh holds the stop for a move that started during the build', () => {
   it('a marker that appeared after the queue looked holds the stop until the move ends', async () => {
     const dir = movesDir()
-    const env = { WALNUT_DEPLOY_MOVES_DIR_TEST: dir, WALNUT_DEPLOY_MOVE_HOLD_SECS: '60' }
+    // A hold of ten minutes, longer than the test may run: only the move's end lets the stop go.
+    const env = { WALNUT_DEPLOY_MOVES_DIR_TEST: dir, WALNUT_DEPLOY_MOVE_HOLD_SECS: '600' }
     // The queue looked before the build: no move then.
     expect((await bash('printf "[%s]" "$(dq_moving)"', env)).out).toBe('[]')
     // During the build a move starts; it ends 2.5 s after the stop began to wait.
@@ -59,7 +60,6 @@ describe('dev-prod.sh holds the stop for a move that started during the build', 
     const r = await held
     expect(r.code, r.out).toBe(0)
     expect(r.ms).toBeGreaterThanOrEqual(2_400)
-    expect(r.ms).toBeLessThan(20_000)
     expect(r.out).toMatch(/production runs a move \(task mvtask-build \(move to cloud\)\): stopping it waits for the move to end, until .* at the latest/)
     expect(r.out).toMatch(/the move ended: production stops now\nSTOPS\n$/)
   }, 60_000)
@@ -71,7 +71,6 @@ describe('dev-prod.sh holds the stop for a move that started during the build', 
     const r = await bash('dq_hold_moves; echo STOPS', { WALNUT_DEPLOY_MOVES_DIR_TEST: dir, WALNUT_DEPLOY_MOVE_HOLD_SECS: '3' })
     expect(r.code, r.out).toBe(0)
     expect(r.ms).toBeGreaterThanOrEqual((3 - 1) * 1_000) // date +%s counts whole seconds
-    expect(r.ms).toBeLessThan(20_000)
     expect(r.out).toMatch(/the move \(task mvtask-long \(move to cloud\)\) still runs at the end of its 3s hold: production stops, and the move runs again after the restart\nSTOPS\n$/)
   }, 60_000)
 
@@ -81,8 +80,8 @@ describe('dev-prod.sh holds the stop for a move that started during the build', 
     marker(dir, 'mvtask-old', Math.floor(Date.now() / 1000) - 3_600)
     const r = await bash('dq_hold_moves; echo STOPS', { WALNUT_DEPLOY_MOVES_DIR_TEST: dir, WALNUT_DEPLOY_MOVE_HOLD_SECS: '1800' })
     expect(r.code, r.out).toBe(0)
+    // No hold line: a hold says so first, and this one (1800 s) would outlast the test.
     expect(r.out).toBe('STOPS\n')
-    expect(r.ms).toBeLessThan(5_000)
   })
 
   it('the gap hold waits until stop-at; a time past or further off than a gap holds nothing', async () => {
@@ -97,9 +96,9 @@ describe('dev-prod.sh holds the stop for a move that started during the build', 
     expect(held.out).toMatch(/the build is ready: production stops at .* \(at most one restart per 10 min\)\nSTOPS\n$/)
     for (const at of [now - 5, now + 3_600]) {
       fs.writeFileSync(path.join(q, 'stop-at'), String(at))
+      // No hold line: a hold says so first (and one an hour off would outlast the test).
       const r = await bash('dq_hold_gap; echo STOPS', env)
       expect(r.out).toBe('STOPS\n')
-      expect(r.ms).toBeLessThan(5_000)
     }
     fs.rmSync(path.join(q, 'stop-at'))
     expect((await bash('dq_hold_gap; echo STOPS', env)).out).toBe('STOPS\n')

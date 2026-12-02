@@ -64,7 +64,7 @@ describe('a one-shot host and its worker', () => {
   let hostDir = '';
   afterEach(() => { if (hostDir) fs.rmSync(hostDir, { recursive: true, force: true }); hostDir = ''; });
 
-  async function runHost(body: string[]): Promise<{ code: number | null; out: string; ms: number }> {
+  async function runHost(body: string[]): Promise<{ code: number | null; out: string }> {
     hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-embed-oneshot-'));
     const script = path.join(hostDir, 'host.mts');
     fs.writeFileSync(script, [
@@ -75,24 +75,23 @@ describe('a one-shot host and its worker', () => {
     const child = spawn(process.execPath, [script], { cwd: REPO, stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += String(d); });
-    const t0 = Date.now();
     const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
-    return { code, out, ms: Date.now() - t0 };
+    return { code, out };
   }
   const busy = (knobs: Record<string, unknown>) =>
     `createEmbedder({ modelId: 'fake/busy:' + JSON.stringify({ markerFile: dir + '/marks.txt', ...${JSON.stringify(knobs)} }), dims: 4, workerPath: ${JSON.stringify(BUSY_WORKER)} }, () => {}, { stopGraceMs: 200 })`;
   const hostMarks = () => fs.readFileSync(path.join(hostDir, 'marks.txt'), 'utf8').split('\n').filter(Boolean);
 
   it('exits once its own work is done, without dispose()', async () => {
-    const { code, out, ms } = await runHost([
-      `const e = createEmbedder({ modelId: 'fake/unit-x', dims: 4, workerPath: ${JSON.stringify(FAKE_WORKER)} }, () => {});`,
+    // The query worker is never reaped (queryIdleMs 0 keeps it resident), so a host it held open
+    // would never exit and fail on the test's own timeout: only an unref'd idle worker lets it go.
+    const { code, out } = await runHost([
+      `const e = createEmbedder({ modelId: 'fake/unit-x', dims: 4, workerPath: ${JSON.stringify(FAKE_WORKER)} }, () => {}, { queryIdleMs: 0 });`,
       `const r = await e.embedQuery('hello', 20_000);`,
       `console.log('answer', r?.source, Array.from(r?.vec ?? []).join(','));`,
     ]);
     expect(code).toBe(0);
     expect(out).toContain('answer worker 127,0,0,0');
-    // The idle worker would hold it for as long as the worker lives.
-    expect(ms).toBeLessThan(45_000);
   }, 60_000);
 
   it('waits for a passage embed it awaits', async () => {

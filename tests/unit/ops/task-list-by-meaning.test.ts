@@ -23,7 +23,8 @@ function server(opts: { search?: 'ok' | 'fail' | 'slow' } = {}) {
     if (path === '/me') return { kind: 'person' }
     if (path.startsWith('/search')) {
       if (opts.search === 'fail') throw new Error('search down')
-      if (opts.search === 'slow') await new Promise((r) => setTimeout(r, 6_000))
+      // A search that never answers: only the list's own deadline lets it answer.
+      if (opts.search === 'slow') await new Promise(() => {})
       return { results: [
         { type: 'task', taskId: OLD.id }, { type: 'memory', title: 'x' },
         { type: 'task', taskId: DONE_TOO.id }, { type: 'task', taskId: VP.id }, { type: 'task', taskId: OPEN.id },
@@ -62,9 +63,7 @@ describe('task_list q adds the open tasks search finds by meaning', () => {
   })
 
   it('a slow search does not hold the answer past its deadline', async () => {
-    const t0 = Date.now()
     const slow = await list({ q: Q }, { search: 'slow' })
-    expect(Date.now() - t0).toBeLessThan(5_500)
     expect(slow.result.by_meaning).toBeUndefined()
   }, 10_000)
 })

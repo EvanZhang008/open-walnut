@@ -186,9 +186,9 @@ describe('registry.waitForPlugins', () => {
   afterEach(() => resetLifecycle());
 
   it('is false at once when nothing is changing', async () => {
-    const t0 = Date.now();
-    expect(await registry.waitForPlugins(5_000)).toBe(false);
-    expect(Date.now() - t0).toBeLessThan(100);
+    // A deadline ten minutes away, longer than any test may run: a wait would never return, and
+    // false (not the deadline's true) names the at-once answer.
+    expect(await registry.waitForPlugins(600_000)).toBe(false);
   });
 
   it('gives up at its deadline, so a walk that never ends cannot hold a push forever', async () => {

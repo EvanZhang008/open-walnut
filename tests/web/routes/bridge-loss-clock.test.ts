@@ -84,12 +84,16 @@ describe('lastBridgeLossAt', () => {
     connectFakeBridge('__local__', 'bridge-local').close()
     const firstLoss = lastBridgeLossAt('__local__') as number
     await sleep(25)
+    const before = Date.now()
     connectFakeBridge('__local__', 'bridge-local').close()
+    const after = Date.now()
     const secondLoss = lastBridgeLossAt('__local__') as number
     // Without the clear-on-reconnect the phone would be told the primary has
     // been down since the very first blip of the process's life.
     expect(secondLoss).toBeGreaterThan(firstLoss)
-    expect(Date.now() - secondLoss).toBeLessThan(25)
+    // Stamped by the second close itself, not left over from an earlier one.
+    expect(secondLoss).toBeGreaterThanOrEqual(before)
+    expect(secondLoss).toBeLessThanOrEqual(after)
   })
 
   it('a replacement connection for the same host leaves no outage behind', () => {

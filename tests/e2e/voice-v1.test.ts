@@ -139,10 +139,9 @@ describe('/api/v1/voice', () => {
     expect(status.byLanguage).toBeUndefined()
     // The engines a client already knew are still first, as they were.
     expect(status.engines.slice(0, 2).map((e: { id: string }) => e.id)).toEqual(['elevenlabs', 'device'])
-    const t0 = Date.now()
+    // Off: warmup returns before any load is started or waited for, and the state says so.
     const warm = await post('/api/v1/voice/warmup', {})
     expect(warm.status).toBe(200)
-    expect(Date.now() - t0).toBeLessThan(2_000)
     expect((await warm.json()).engines.find((e: { id: string }) => e.id === 'qwen').state).toBe('off')
   })
 

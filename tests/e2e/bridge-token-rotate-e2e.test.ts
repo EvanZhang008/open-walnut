@@ -234,7 +234,9 @@ describe('two daemons on one bridge alias, cut off from our side by a token rota
     const gaps = gapsSince(other, tRot)
     expect(gaps[0]).toBeLessThan(gaps[gaps.length - 1])
     expect(gaps.slice(-2).every((g) => g >= 1_400 && g <= 1_800), JSON.stringify(gaps)).toBe(true)
-    expect(Date.now() - other.dialsAt[other.dialsAt.length - 1]).toBeLessThan(2_000)
+    // Still dialing: one more dial comes. A daemon that stopped never dials again and fails this wait.
+    const dialed = other.dialsAt.length
+    await vi.waitFor(() => expect(other.dialsAt.length).toBeGreaterThan(dialed), { timeout: 15_000 })
     // The companion names our daemon as the one connected now.
     const status = await fetch(`http://${companion}/api/v1/status`, { headers: { Authorization: `Bearer ${replica.tokens.mac}` } })
     const hosts = ((await status.json()) as { bridgeHosts?: Array<{ hostAlias: string; instanceId?: string }> }).bridgeHosts ?? []

@@ -130,13 +130,12 @@ describe('/api/v1/voice/speak stream: true', () => {
   })
 
   it('no first audio within the local voice\'s budget: the usual engine reads the piece', async () => {
-    plan = { firstMs: 2_000 }
-    const t0 = Date.now()
+    // The first audio is ten minutes away, longer than the test may run: only the budget can hand it over.
+    plan = { firstMs: 600_000 }
     const res = await post({ text: 'slow piece', language: 'zh-CN', stream: true })
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('audio/mpeg')
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0xff, 0xf3, 9])
-    expect(Date.now() - t0).toBeLessThan(1_500)
     expect(fallback.calls).toEqual(['slow piece'])
   })
 

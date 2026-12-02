@@ -87,9 +87,9 @@ test('10 initial turns and 20-turn batches preserve the reading anchor across re
     const started = Date.now();
     await button.click();
     await expect(history.locator(`[data-msg-index="${revealed}"]`)).toBeAttached({ timeout: 15_000 });
+    // How long it took is kept for the report; the wait above is what fails an expansion that never comes.
     const elapsedMs = Date.now() - started;
     await testInfo.attach(`expand-${revealed}`, { body: JSON.stringify({ elapsedMs }), contentType: 'application/json' });
-    expect(elapsedMs).toBeLessThan(15_000);
     await expect.poll(async () => Math.abs((await previous.boundingBox())!.y - before.y)).toBeLessThanOrEqual(30);
     await expect(history.locator('[data-msg-index]')).toHaveCount(TOTAL_MESSAGES - revealed);
     if (nextCount) await expect(button).toHaveText('Load earlier turns');

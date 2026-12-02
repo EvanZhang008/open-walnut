@@ -340,10 +340,9 @@ describe('samplers that must not store or hang', () => {
     let calls = 0
     let release: (v: unknown) => void = () => {}
     const hang = () => { calls++; return new Promise((r) => { release = r }) }
-    const t0 = Date.now()
+    // The lookup never answers until released: only the timeout ends the sample, and it says so.
     const r = await sampleDns('bridge.example.test', { timeoutMs: 150, lookup: hang as any })
     expect(r).toMatchObject({ addrs: [], error: 'timeout' })
-    expect(Date.now() - t0).toBeLessThan(2000)
     const again = await sampleDns('bridge.example.test', { timeoutMs: 150, lookup: hang as any })
     expect(again.error).toBe('previous lookup still running')
     expect(calls).toBe(1)

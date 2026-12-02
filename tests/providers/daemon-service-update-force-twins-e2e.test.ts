@@ -103,7 +103,8 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const instanceId = String(hello.instanceId)
 
     const taskId = 'update-force-task'
-    void rpc({ cmd: 'exec.run', jobId: 'hx-update-force', taskId, command: 'sleep 20', cwd: '~', caller: { task: taskId, host: 'devbox' } }, 60_000).catch(() => {})
+    // The run lasts ten minutes, longer than this test may run: an update that waited for it never returns.
+    void rpc({ cmd: 'exec.run', jobId: 'hx-update-force', taskId, command: 'sleep 600', cwd: '~', caller: { task: taskId, host: 'devbox' } }, 60_000).catch(() => {})
     // The run is under way once the daemon lists it.
     await vi.waitFor(async () => {
       expect(((await rpc({ cmd: 'exec.list', taskId })).jobs as Array<{ jobId: string }> | undefined)?.map((j) => j.jobId)).toContain('hx-update-force')
@@ -128,11 +129,10 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     await requestDaemonServiceUpdate(daemonDir, stateDir, { force: true, plainMs: 1_000, pauseMs: 200, busyMs: 30_000, note: (text) => notes.push(text) })
     expect(notes[0]).toMatch(/must finish first|has active operations/)
     expect(Date.now() - asked).toBeGreaterThanOrEqual(1_000)
-    // It returned once the daemon's pid was gone, without waiting for the 20 s run.
+    // It returned once the daemon's pid was gone, without waiting for the run.
     const exited = proc!.exitCode !== null || proc!.signalCode !== null
       || await new Promise<boolean>((r) => { const t = setTimeout(() => r(false), 5_000); proc!.once('exit', () => { clearTimeout(t); r(true) }) })
     expect(exited).toBe(true)
-    expect(Date.now() - asked).toBeLessThan(15_000)
     // The run it ended says why in its own log (host-exec-core.ts endForUpdate).
     const find = (d: string): string | null => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -158,10 +158,11 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(await requestDaemonServiceUpdate(daemonDir, stateDir, { force: true, plainMs: 0, pauseMs: 200, busyMs: 1_000, note: () => {} })).toBe('unprepared')
     expect(proc!.exitCode).toBeNull()
-    const signalled = Date.now()
     proc!.kill('SIGTERM')
-    const exited = await new Promise<boolean>((r) => { const t = setTimeout(() => r(false), 15_000); proc!.once('exit', () => { clearTimeout(t); r(true) }) })
-    expect(exited, 'the daemon ends within its shutdown drain limit').toBe(true)
-    expect(Date.now() - signalled).toBeLessThan(12_000)
+    // The stuck write never settles: only the drain limit (3 s here) lets the daemon end, so a half shut one fails on the test's timeout.
+    await new Promise<void>((r) => { if (proc!.exitCode !== null || proc!.signalCode !== null) r(); else proc!.once('exit', () => r()) })
+    const log = fs.readdirSync(daemonDir).filter((name) => /^daemon-.*\.log$/.test(name))
+      .map((name) => fs.readFileSync(path.join(daemonDir, name), 'utf8')).join('')
+    expect(log, 'the daemon ended at its shutdown drain limit').toMatch(/work still running after the drain limit; exiting without it","instanceId":"[^"]*","limitMs":3000/)
   }, 120_000)
 })

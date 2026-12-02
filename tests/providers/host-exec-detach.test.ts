@@ -283,8 +283,8 @@ describe('a detached host_exec run across daemon restarts', () => {
     const stopped = await until(() => b.read({ jobId: 'hx-detach-stop-01', taskId: TASK, wait: 2_000 }), (j) => !j.running, 10_000)
     expect(stopped).toMatchObject({ running: false, killed: true, signal: 'SIGTERM', exitCode: null })
     const timedOut = await until(() => b.read({ jobId: 'hx-detach-time-01', taskId: TASK, wait: 2_000 }), (j) => !j.running, 10_000)
+    // `timedOut` names the deadline's stop: a deadline the restart lost would leave the 60 s sleep running.
     expect(timedOut).toMatchObject({ running: false, timedOut: true, signal: 'SIGTERM' })
-    expect(timedOut.ms).toBeLessThan(6_000)
   }, 40_000)
 
   it('a command that exits 143 itself keeps its exit code; one a stop ended reads as the signal', () => {

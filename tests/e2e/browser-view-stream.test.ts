@@ -157,12 +157,11 @@ afterAll(async () => {
 
 describe('the live stream', () => {
   it('the first ask starts one stream and gets its first picture as soon as the browser posts it', async () => {
-    const t0 = Date.now()
     const f = await frame()
     expect(f.status, JSON.stringify(f.body)).toBe(200)
+    // A request whose wait ran out with no picture answers `why: 'starting'` and no image.
     expect(f.body).toMatchObject({ stream: true, shown: true, tab, url: 'https://shop.example.test/login' })
     expect(f.body.image).toBe(shot(1))
-    expect(Date.now() - t0).toBeLessThan(3000)
     expect(ext.seen.filter((c) => c.action === 'view_watch')).toHaveLength(1)
     // Never the one-picture command for a browser that streams.
     expect(ext.seen.some((c) => c.action === 'view_frame')).toBe(false)
@@ -173,11 +172,11 @@ describe('the live stream', () => {
     const waiting = frame(first.body.seq)
     await new Promise((r) => setTimeout(r, 150))
     ext.show(2)
-    const t0 = Date.now()
     const f = await waiting
+    // A wait that ran out answers `unchanged` with no image: this one was answered by the post.
+    expect(f.body.unchanged).toBeUndefined()
     expect(f.body.image).toBe(shot(2))
     expect(f.body.seq).toBeGreaterThan(first.body.seq)
-    expect(Date.now() - t0).toBeLessThan(1500)
   })
 
   it('the same picture is posted without its bytes, and a viewer gets `unchanged`, never the bytes again', async () => {

@@ -104,9 +104,9 @@ describe('the bulk channel learns its pace from cuts', () => {
     const fwd = await pacedForward(far.fwd, { learn: pace })
     cleanups.push(() => fwd.stop())
     expect(pace.limits).toBeNull()
-    const first = await upload(fwd.port, far, 2 * MB)
-    // The old fixed 20 KB/s took about 100 s for this.
-    expect(first.ms).toBeLessThan(1_000)
+    await upload(fwd.port, far, 2 * MB)
+    // It went unpaced (the old fixed 20 KB/s took about 100 s for this, past the upload's wait).
+    expect(fwd.paceBytesPerSec()).toBeNull()
 
     // The relay ends the connection right after it carried that upload.
     far.exit('code 255: client_loop: send disconnect: Broken pipe')

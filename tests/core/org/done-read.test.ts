@@ -117,11 +117,11 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
 
   it('the switch off: no call, no read, and the turn\'s end tells nothing', async () => {
     sw.on = false
-    answers('handed', 0)
+    // A model that never answers and a ten-minute cap: a turn's end that read would never return.
+    setDoneReadTimes({ capMs: 600_000, stopWaitMs: 100 })
+    answers('handed', null)
     expect(await startDoneRead(TASK, SID, THREADS, LINES, {})).toBeNull()
-    const t0 = Date.now()
     await late()
-    expect(Date.now() - t0).toBeLessThan(100)
     expect(model.calls).toBe(0)
     expect(pendingRiding(SID)).toBeNull()
   })

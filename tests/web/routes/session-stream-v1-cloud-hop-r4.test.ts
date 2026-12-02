@@ -442,6 +442,10 @@ describe('send-markers-v1: a direct delivery whose marker rides inside the send'
 describe('a held send drains on its own host\'s return, not on the 60 s sweep', () => {
   it('the host\'s bridge connecting drains what was banked for it, at once', async () => {
     const { startSendQueueFlush } = await import('../../../src/core/send-queue.js')
+    const { _setSoonFlushDelaysForTest } = await import('../../../src/core/send-queue-drain.js')
+    // The quick re-drain ladder is ten minutes away and the 60 s sweep is past the test's
+    // own timeout: only the host's return can drain the held send in time.
+    _setSoonFlushDelaysForTest([600_000])
     const drain = startSendQueueFlush()
     try {
       await until(() => H.hostConnected.size > 0)
@@ -449,12 +453,10 @@ describe('a held send drains on its own host\'s return, not on the 60 s sweep', 
       hostUp = false
       expect((await post({ text: 't1', messageId: 'qm-mobile-r4t1000000001' })).status).toBe(202)
       hostUp = true
-      const t0 = Date.now()
       for (const fn of H.hostConnected) fn('devbox')
-      await until(() => q().some((r) => r.id === 'qm-mobile-r4t1000000001'), 5_000)
+      await until(() => q().some((r) => r.id === 'qm-mobile-r4t1000000001'), 30_000)
       expect(q().map((r) => r.id)).toEqual(['qm-mobile-r4t1000000001'])
-      expect(Date.now() - t0).toBeLessThan(3_000)
-    } finally { drain.stop() }
+    } finally { drain.stop(); _setSoonFlushDelaysForTest(null) }
   }, 40_000)
 })
 

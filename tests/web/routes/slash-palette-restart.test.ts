@@ -15,6 +15,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { watchTimers } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-slash-restart'))
 
@@ -95,13 +96,15 @@ describe('slash palette after a restart', () => {
     let land!: (v: unknown[]) => void
     listRemoteSkills.fn = () => new Promise((r) => { land = r })
     running = await boot()
-    const began = performance.now()
-    const after = await running.routes.buildSlashCommandItems({ host: 'box', cwd: '/work' })
-    const tookMs = performance.now() - began
+    const { PALETTE_HOST_BUDGET_MS } = await import('../../../src/web/routes/slash-commands-cache.js')
+    // The host answers only when the test lets it: the kept scan answers, with no budget waited out.
+    const budget = watchTimers(PALETTE_HOST_BUDGET_MS)
+    let after: Awaited<ReturnType<typeof running.routes.buildSlashCommandItems>>
+    try { after = await running.routes.buildSlashCommandItems({ host: 'box', cwd: '/work' }) } finally { budget.stop() }
     // Old code: nothing cached, so it waited the whole budget and answered degraded.
     expect(after.degraded).toBeUndefined()
     expect(names(after.items)).toEqual(expect.arrayContaining(['deploy', 'review', 'ship']))
-    expect(tookMs).toBeLessThan(500)
+    expect(budget.fired()).toBe(0)
     // The kept scan is past its TTL: one revalidation went to the host, in the background.
     expect(listRemoteSkills.calls).toBe(2)
     land([skill('deploy'), skill('fresh-skill')])

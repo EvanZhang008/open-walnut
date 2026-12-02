@@ -326,10 +326,12 @@ describe('outbound host status and revocation', () => {
     const { token } = await createDevice(`bridge-${host}`, { kind: 'machine' })
     const daemon = await connectFakeDaemon(token, host, { ignorePing: true })
     try {
+      // The peer never answers its ping: only a deadline ends the wait. The route's own is 5 s (the
+      // lower bound below); one it forgot would fall back to the bridge's 15 s default, which outlasts
+      // this test's own timeout, so no upper bound on the clock is needed.
       const started = performance.now()
       const res = await fetch(apiUrl(`/api/hosts/${host}/status`), { headers: headers() })
       expect(performance.now() - started).toBeGreaterThanOrEqual(4_900)
-      expect(performance.now() - started).toBeLessThan(7_000)
       expect(res.status).toBe(503)
       expect(await res.json()).toEqual({ host, connected: false, code: 'bridge_unavailable' })
     } finally { daemon.close() }

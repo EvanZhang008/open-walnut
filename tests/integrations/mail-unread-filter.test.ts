@@ -88,6 +88,8 @@ interface Fixture {
   unreadCalls: Array<{ mailbox: string; limit: number }>;
   /** How long `listUnread` takes to answer. A real Outlook helper routinely takes seconds. */
   unreadDelayMs?: number;
+  /** Set, `listUnread` answers only once this settles: a check the test holds open for as long as it likes. */
+  unreadHold?: Promise<void>;
   /**
    * The Outlook shape: a poll that never lists an old message again, so it cannot carry a read flag
    * flipped on another device. Unset, the poll hands over every message with its current flags.
@@ -334,6 +336,7 @@ export function activate(walnut) {
       listUnread: async (accountId, mailbox, limit) => {
         S().unreadCalls.push({ mailbox, limit });
         if (S().unreadDelayMs) await new Promise((resolve) => setTimeout(resolve, S().unreadDelayMs));
+        if (S().unreadHold) await S().unreadHold;
         const armed = S().unreadFromProvider;
         if ('fail' in armed) throw new Error(armed.fail);
         return armed.messageIds.map((id) => envelope(findMessage(id), mailbox));
@@ -1109,27 +1112,31 @@ describe('the poll loop checks unread mail by itself', () => {
     readEverywhereBut(cached);
     await setFolderBadge(3);
     marks().pollQuiet = true;
-    // Slower than two page waits back to back, so the second reader still finds it running.
-    await arm({ messageIds: cached }, 4_000);
+    // The provider answers only when the test lets it, after both readers: a page that waited for
+    // it would never return (and fail on the test's own timeout), and the second reader is sure to
+    // find the check still running.
+    let release!: () => void;
+    marks().unreadHold = new Promise<void>((resolve) => { release = resolve; });
+    await arm({ messageIds: cached });
 
     await recording(async (seen) => {
-      const startedAt = Date.now();
       const first = await listPage({ limit: PAGE });
-      expect(Date.now() - startedAt, 'the page does not wait for a slow provider').toBeLessThan(2_400);
-      expect(first.body.checking).toEqual([{ accountId: ACCOUNT_ID, mailboxId: 'INBOX' }]);
+      // The page names the check it did not wait for.
+      expect(first.body.checking, 'the page does not wait for a slow provider').toEqual([{ accountId: ACCOUNT_ID, mailboxId: 'INBOX' }]);
       // A second reader of the same folder joins the running check rather than starting one.
       const second = await getJson<Page>(
         `/messages?${new URLSearchParams({ scope: 'role:inbox', limit: String(PAGE) })}`,
       );
       expect(second.body.checking).toEqual([{ accountId: ACCOUNT_ID, mailboxId: 'INBOX' }]);
       expect(marks().unreadCalls).toHaveLength(1);
+      release();
       // Nothing to clear, and still an end: the console is showing "Checking…" until it hears.
       await expect.poll(() => named(seen, RECONCILED).length, { timeout: 15_000, interval: 100 }).toBe(1);
       expect(named(seen, RECONCILED)[0]).toEqual({ accountId: ACCOUNT_ID, mailboxId: 'INBOX', cleared: 0 });
       // A page after the end names nothing.
       const after = await listPage({ limit: PAGE });
       expect(after.body.checking).toBeUndefined();
-    });
+    }).finally(() => { release(); marks().unreadHold = undefined; });
   }, 30_000);
 
   it('a page read while the tick is still asking joins the tick\'s check and hears its end', async () => {

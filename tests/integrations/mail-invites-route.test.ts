@@ -356,13 +356,12 @@ describe('POST /invite', () => {
   });
 
   it('an answer that outlives the budget is a 202, and still lands', async () => {
+    // The answer is held until released below: only the 15 s budget can answer the browser, and the
+    // 202 with completed: false says that it did; a hang fails on the test's own timeout.
     await control({ holdRespond: true });
-    const started = Date.now();
     const sent = await api<InviteAnswer & { completed?: boolean }>('POST', invitePath(INVITE), JSON.stringify({ response: 'decline' }));
     expect(sent.status).toBe(202);
     expect(sent.body).toMatchObject({ ok: true, completed: false, message: 'Walnut is still sending your answer.' });
-    // Inside the 15 s budget plus slack: the browser connection is not pinned past it.
-    expect(Date.now() - started).toBeLessThan(20_000);
     await control({});
     const until = Date.now() + 10_000;
     let response: unknown;

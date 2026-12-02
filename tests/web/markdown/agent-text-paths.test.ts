@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { marked } from 'marked';
 import { renderMarkdownWithRefs, markdownToRichHtml, filePathsToHtml } from '@/utils/markdown';
+import { growth } from '../../helpers/wall-clock-cures';
 
 const IMAGE_PATH = '/Users/me/.local/state/open-walnut/tasks/abcd1234-5678/ext-agent-first-index.png';
 const compact = (text: string) => renderMarkdownWithRefs(text, undefined, undefined, { inlineImages: false });
@@ -215,16 +216,18 @@ describe('agent text path links across display densities', () => {
     if (html.endsWith('>')) expect(after).toContain('data-file-path="/tmp/after.md"');
   });
 
-  it('a tag still arriving at the end protects only itself, and a comparison at the end is no tag', () => {
+  it('a tag still arriving at the end protects only itself, and a comparison at the end is no tag', async () => {
     const streaming = filePathsToHtml('See /tmp/b.md then <img src="/tmp/a.png', '/repo');
     expect(streaming).toContain('data-file-path="/tmp/b.md"');
     expect(streaming.endsWith('<img src="/tmp/a.png')).toBe(true);
     expect(filePathsToHtml('if n<max then src/core/loop.ts', '/repo')).toContain('class="file-link"');
     expect(filePathsToHtml('Open /tmp/c.md <!-- a note /tmp/d.md', '/repo')).not.toContain('data-file-path="/tmp/d.md"');
     // Many openers in the last paragraph stay linear.
-    const started = performance.now();
-    expect(filePathsToHtml(`${'a<b '.repeat(4000)}/tmp/x.ts`, '/repo')).toContain('data-file-path="/tmp/x.ts"');
-    expect(performance.now() - started).toBeLessThan(2000);
+    const openers = (n: number) => `${'a<b '.repeat(n)}/tmp/x.ts`;
+    expect(filePathsToHtml(openers(4000), '/repo')).toContain('data-file-path="/tmp/x.ts"');
+    // Linear: one input 10x long costs about what ten short ones do (it was 10x before
+    // splitHtml stopped scanning to the end from every bare `<`, 2026-12-02).
+    expect(await growth(openers, (text) => filePathsToHtml(text, '/repo'), 200)).toBeLessThan(3);
   });
 
   it('raw image data is not exposed as a file or a huge link', () => {

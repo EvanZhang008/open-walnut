@@ -43,9 +43,8 @@ describe('a process that exits while it holds a lock', () => {
       seen = fs.existsSync(lock);
     });
     expect(seen).toBe(false);
-    const started = Date.now();
+    // A wait on the lock would end in a FileLockTimeoutError (10 s), never in this answer.
     expect(withFileLockSync(store, () => 'in')).toBe('in');
-    expect(Date.now() - started).toBeLessThan(1_000);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 

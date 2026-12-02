@@ -24,6 +24,7 @@ import { withAnswerBy } from '../../src/lib/answer-by.js'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { never } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-one-matter-made-e2e'))
 
@@ -188,13 +189,12 @@ describe('one matter, one card', () => {
   it('no answer in time: the card is made as before', async () => {
     await setSwitches(true)
     resetOneMatterForTests()
-    matterAnswer = () => new Promise((resolve) => setTimeout(() => resolve('1 SAME: late'), 2000))
+    // The read never answers: only the check's own deadline can let the write return.
+    matterAnswer = () => never()
     const lead = await newLead()
     await ventCard(lead)
-    const started = Date.now()
     const made = await op(lead, 'thread_create', RESULT)
     expect(made.ok, JSON.stringify(made)).toBe(true)
-    expect(Date.now() - started).toBeLessThan(1800)
     expect(await open(lead)).toHaveLength(2)
   })
 
@@ -312,13 +312,12 @@ describe('one matter, one card', () => {
       file: { ...cur, threads: cur.threads.map((t) => (t.id === asked ? { ...t, title: 'Vent motor order', titled: true, state: 'working' as const, needsAt: ago(80), ask: 'Which motor?', reply: 'Order motor A: it is quieter.', replyAt: ago(80), messages: [...t.messages, { id: 'tm-0c0c0c0c0c0c', at: ago(20), text: 'is A in stock?', via: 'follow-up' }] } : t)) },
       out: undefined,
     }))
-    matterAnswer = () => new Promise((resolve) => setTimeout(() => resolve('1 SAME: late'), 800))
+    // The read never answers: only its deadline ends it, and a second ask would wait out a second one.
+    matterAnswer = () => never()
     const before = reads.matter.length
-    const started = Date.now()
     const r = await applyNeedsCard(lead.id, lead.sid, { thread: asked, state: 'needs', ask: 'Which seed tray size do we buy?', summary: 'Buy the large trays: they fit the new bench; the small ones fit only the old shelf.', options: ['Large trays', 'Small trays'], kind: 'spending', why: 'It spends his money on seed trays.', since: 'Motor A is in stock; it ships Monday.', decision: 'new' } as never)
     expect(r.opened).toBeTruthy()
     expect(reads.matter.length - before).toBe(1)
-    expect(Date.now() - started).toBeLessThan(2 * 300 + 5000)
     matterAnswer = async () => '1 SAME: one greenhouse vent motor'
   })
 

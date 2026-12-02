@@ -24,6 +24,7 @@ import net from 'node:net'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { guardedPath } from '../setup/exec-guard.js'
@@ -186,10 +187,11 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     // The call is waiting for a server before the daemon stops.
     expect(await waitFor(() => daemonLogHas('gateway: no server connected, waiting for one'), 15_000)).toBe(true)
     proc!.kill('SIGTERM')
-    const { resp, ms } = await call
+    // The stop's own answer names the path: not cut off by the exit (the socket closing with no
+    // answer rejects), nor the 20 s running out.
+    const { resp } = await call
     expect(resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
     expect(String((resp.error as { message?: unknown }).message)).toMatch(/restarting; nothing was sent/)
-    expect(ms).toBeLessThan(10_000)
   }, 90_000)
 
   it('its socket closes before the answer: it goes again to the same run, and that answer counts', async () => {
@@ -229,10 +231,11 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     expect(await waitFor(() => first.requests.length === 1)).toBe(true)
     first.ws.terminate()
     const restarted = await connect(port, 'run-b')
-    const { resp, ms } = await call
+    // Ended by its own time: the relay's timer at the call's end ("primary server timed out"); a
+    // call that never ended rejects on the gateway's 60 s.
+    const { resp } = await call
     expect(restarted.requests).toEqual([])
-    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
-    expect(ms).toBeLessThan(9_000 + 2_000)
+    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } })
   }, 90_000)
 
   it('a read the next run names read-only goes to it, and that answer counts', async () => {
@@ -301,20 +304,22 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     expect(await waitFor(() => first.requests.length === 1)).toBe(true)
     await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
     first.ws.terminate()
-    const { resp, ms } = await call
+    // Ended by its own time with the stopping server's answer; a call that never ended rejects on
+    // the gateway's 60 s.
+    const { resp } = await call
     expect(resp).toMatchObject({ ok: false, error: { message: 'The Walnut server is restarting (a deploy).', api: { status: 503, code: 'server_restarting' } } })
-    expect(ms).toBeLessThan(17_000 + 2_000)
   }, 90_000)
 
   it('a call that may change something, answered server_restarting, is told so at once and never sent to the next run', async () => {
     const port = await boot()
     const first = await connect(port, 'run-a', ['host_exec_read'])
-    const call = externalCall(20_000, 0, 'task_send')
+    // The longest wait a call may name, past the gateway's 60 s here: a call held for the next run
+    // would reject on that, so only the at-once answer passes.
+    const call = externalCall(GATEWAY_WAIT_MAX_MS, 0, 'task_send')
     expect(await waitFor(() => first.requests.length === 1)).toBe(true)
     await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'The Walnut server is restarting (a deploy).', errorCode: 'internal', api: { status: 503, code: 'server_restarting' } })
-    const { resp, ms } = await call
+    const { resp } = await call
     expect(resp).toMatchObject({ ok: false, error: { api: { status: 503, code: 'server_restarting' } } })
-    expect(ms).toBeLessThan(5_000)
     first.ws.terminate()
     // Answered already, so nothing of it is left to send on run-b's hello.
     const restarted = await connect(port, 'run-b', ['host_exec_read'])
@@ -324,12 +329,12 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
   it('a read answered with another error is passed on at once, as before', async () => {
     const port = await boot()
     const first = await connect(port, 'run-a', ['host_exec_read'])
-    const call = externalCall(20_000, 0, 'host_exec_read')
+    // The longest wait a call may name: one held for the next run would reject on the gateway's 60 s.
+    const call = externalCall(GATEWAY_WAIT_MAX_MS, 0, 'host_exec_read')
     expect(await waitFor(() => first.requests.length === 1)).toBe(true)
     await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'Walnut lost clouddev while it answered.', errorCode: 'internal', api: { status: 503, code: 'host_offline' } })
-    const { resp, ms } = await call
+    const { resp } = await call
     expect(resp).toMatchObject({ ok: false, error: { api: { status: 503, code: 'host_offline' } } })
-    expect(ms).toBeLessThan(5_000)
   }, 90_000)
 
   it('a hello that names no run (a diagnostic probe) on the next run\'s socket keeps its list', async () => {
@@ -366,23 +371,25 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
   it('an older server (no run in its hello) never gets a call twice', async () => {
     const port = await boot()
     const server = await connect(port)
-    const call = externalCall(9_000)
-    const { resp, ms } = await call
+    // The CLI names the longest wait there is, past the gateway's 60 s here: only ending when it
+    // always did (the hub timeout), not at the end of the CLI's time, answers it.
+    const call = externalCall(GATEWAY_WAIT_MAX_MS)
+    const { resp } = await call
     expect(server.requests.length).toBe(1)
-    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
-    // It ends when it always did (the hub timeout), not at the end of the CLI's 9 s.
-    expect(ms).toBeLessThan(ATTEMPT_MS + 1_500)
+    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } })
   }, 90_000)
 
   it('a caller that names no waitMs is answered as before: one relay, the hub timeout, and no server is at once', async () => {
     const port = await boot()
     const alone = await externalCall()
     expect(alone.resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
-    expect(alone.ms).toBeLessThan(1_000)
+    // At once: it never waited for a server (the daemon's line for a call that waits is absent).
+    expect(daemonLogHas('gateway: no server connected, waiting for one')).toBe(false)
     const server = await connect(port, 'run-a')
-    const { resp, ms } = await externalCall()
-    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
-    expect(ms).toBeLessThan(ATTEMPT_MS + 1_000)
+    const { resp } = await externalCall()
+    expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } })
+    // One hub timeout: a call with more time goes again on this live socket of a named run (see
+    // "no answer in time on a live socket"), so one relay is the hub timeout's answer.
     expect(server.requests.length).toBe(1)
   }, 90_000)
 

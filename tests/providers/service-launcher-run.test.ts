@@ -178,10 +178,13 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed', pin: v1 })
     const first = live('v1')[0]!
     process.kill(first.pid, 'SIGKILL')
-    const killedAt = Date.now()
     await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== first.pid, 5_000, 'restart')
-    expect(Date.now() - killedAt).toBeLessThan(4_000)
     expect(live().length).toBe(1)
+    // Brought back because it exited (seen on its exit, then the first, 1 s backoff), not ended later
+    // as a stalled heartbeat.
+    const log = read(path.join(L, 'launcher.log'))
+    expect(log).toMatch(/v1 exited with \d+ after \d+ s/)
+    expect(log).not.toMatch(/no heartbeat/)
   })
 
   it('ends a service whose heartbeat stalls and starts it again, but not one that said it is busy', async () => {

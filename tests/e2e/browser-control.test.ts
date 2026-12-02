@@ -412,11 +412,12 @@ describe('agents in the person\'s browser', () => {
     const st = (await http('GET', '/browser/status')).body
     expect(st.browsers).toEqual([])
     expect(st.gone).toMatchObject({ why: 'disconnected' })
-    const t = Date.now()
     const r = await http('POST', '/browser/act', { action: 'text', tab: 100 }, AGENT)
-    expect(Date.now() - t).toBeLessThan(2000)
+    // Refused before it was queued: a queued command would reach the extension's open poll (and be
+    // answered), or wait out its command timeout as browser_timeout.
     expect(r.status, JSON.stringify(r.body)).toBe(409)
     expect(r.body.code).toBe('browser_disconnected')
+    expect(other.seen.some((c) => c.action === 'text')).toBe(false)
     expect(r.body.error).toContain('disconnected this browser from Walnut')
     await other.stop()
   })

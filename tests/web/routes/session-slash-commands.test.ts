@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { never, watchTimers } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-session-slash'))
 
@@ -218,12 +219,6 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function timed<T>(work: Promise<T>): Promise<{ value: T; ms: number }> {
-  const t0 = Date.now()
-  const value = await work
-  return { value, ms: Date.now() - t0 }
-}
-
 /**
  * The palette never waits out a host (2026-11-25: after a wake and two deploys,
  * eleven reads in an hour took 7 to 15 s, each a cold scan of the same host
@@ -256,19 +251,23 @@ describe('buildSessionSlashCommandItems: a slow host never holds the request', (
     getSessionByClaudeId.mockResolvedValue({ claudeSessionId: 'r1', cwd: '/work/a', host: 'box' })
     findByClaudeId.mockReturnValue({ cliSlashCommands: { names: ['deploy', 'compact'], at: Date.now() } })
 
-    const first = await timed(buildSessionSlashCommandItems({ sessionId: 'r1' }))
-    expect(first.ms).toBeLessThan(PALETTE_HOST_BUDGET_MS + 1_000)
+    // The scan stays unanswered until this ask is in: only the budget can answer it.
+    const first = await buildSessionSlashCommandItems({ sessionId: 'r1' })
     // Still being read, not unreachable: the palette says so instead of "Host unreachable".
-    expect(first.value).toMatchObject({ source: 'cli', degraded: true, stillLoading: true })
-    expect(first.value.items.map((i) => i.name)).toEqual(['compact', 'deploy'])
+    expect(first).toMatchObject({ source: 'cli', degraded: true, stillLoading: true })
+    expect(first.items.map((i) => i.name)).toEqual(['compact', 'deploy'])
 
     // The scan lands after its request was answered: it still fills the cache.
     scan.resolve([{ dirName: 'deploy', description: 'Ship it', plugin: '__flat__' }])
     await vi.waitFor(async () => expect((await buildSessionSlashCommandItems({ sessionId: 'r1' })).degraded).toBeUndefined())
-    const second = await timed(buildSessionSlashCommandItems({ sessionId: 'r1' }))
-    expect(second.ms).toBeLessThan(200)
-    expect(second.value.degraded).toBeUndefined()
-    expect(second.value.items.find((i) => i.name === 'deploy')?.description).toBe('Ship it')
+    // At once from the cache: no new scan (one would never answer now) and no budget waited out.
+    listRemoteSkills.mockReturnValue(never())
+    const budget = watchTimers(PALETTE_HOST_BUDGET_MS)
+    let second: Awaited<ReturnType<typeof buildSessionSlashCommandItems>>
+    try { second = await buildSessionSlashCommandItems({ sessionId: 'r1' }) } finally { budget.stop() }
+    expect(budget.fired()).toBe(0)
+    expect(second.degraded).toBeUndefined()
+    expect(second.items.find((i) => i.name === 'deploy')?.description).toBe('Ship it')
     expect(listRemoteSkills).toHaveBeenCalledTimes(1)
   }, 10_000)
 
@@ -302,10 +301,10 @@ describe('buildSessionSlashCommandItems: a slow host never holds the request', (
     getSessionByClaudeId.mockResolvedValue({ claudeSessionId: 'r2', cwd: '/work/a', host: 'box' })
     findByClaudeId.mockReturnValue({ cliSlashCommands: null, seedCliSlashCommands: seed })
 
-    const first = await timed(buildSessionSlashCommandItems({ sessionId: 'r2' }))
-    expect(first.ms).toBeLessThan(PALETTE_HOST_BUDGET_MS + 1_000)
-    expect(first.value.source).toBe('discovery')
-    expect(first.value.items.map((i) => i.name)).toContain('deploy')
+    // The recovery stays unanswered until this ask is in: only the budget can answer it.
+    const first = await buildSessionSlashCommandItems({ sessionId: 'r2' })
+    expect(first.source).toBe('discovery')
+    expect(first.items.map((i) => i.name)).toContain('deploy')
 
     // A second ask while the first recovery still runs joins it.
     const joined = buildSessionSlashCommandItems({ sessionId: 'r2' })

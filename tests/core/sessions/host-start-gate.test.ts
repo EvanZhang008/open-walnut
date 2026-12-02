@@ -13,6 +13,7 @@ import { hostStartGate, hostGateSourceFor, GATE_CONNECT_DEADLINE_MS, type HostSt
 import { hostFailureHeadline } from '../../../src/core/hosts/host-problem.js'
 import type { HostStatus } from '../../../src/core/hosts/host-status.js'
 import type { HostReadiness } from '../../../src/core/hosts/host-readiness.js'
+import { withTimersStopped } from '../../helpers/wall-clock-cures.js'
 
 const def = { hostname: 'build.example.com', user: 'alice', label: 'Build box' }
 const frame = (over: Partial<HostStatus> = {}): HostStatus => ({
@@ -119,13 +120,13 @@ describe('hostStartGate', () => {
   })
 
   it('a link that did not answer moments ago (the pool fails fast on it) is refused at once: no 20s redial into the same silence', async () => {
-    const t0 = Date.now()
     for (const kind of ['timeout', 'cloud_tunnel'] as const) {
       const d = deps({ frame: () => frame({ connected: false, phase: 'failed', kind, hint: 'Check the network.' }), wouldWait: () => 'fails-fast' })
-      expect(await hostStartGate({ host: 'buildbox' }, d)).toMatchObject({ code: 'host_unreachable', kind, headline: hostFailureHeadline(kind, 'Build box') })
+      // Timers never fire here: a gate that waited on any (a redial, a back-off) would never return.
+      expect(await withTimersStopped(() => hostStartGate({ host: 'buildbox' }, d))).toMatchObject({ code: 'host_unreachable', kind, headline: hostFailureHeadline(kind, 'Build box') })
       expect(d.connect).not.toHaveBeenCalled()
+      expect(d.check).not.toHaveBeenCalled()
     }
-    expect(Date.now() - t0).toBeLessThan(200)
   })
 
   it('a failure a person fixes (a login, a key) is redialled even when fresh; a stale link failure is redialled too', async () => {

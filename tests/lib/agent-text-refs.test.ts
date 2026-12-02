@@ -15,6 +15,7 @@ import {
   REF_WORD_MAX,
   scanAgentTextRefs,
 } from '../../src/lib/agent-text-refs.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 
 const TOKEN = 'ab'.repeat(16)
 
@@ -23,11 +24,16 @@ function kinds(text: string): Array<[string, string]> {
 }
 
 describe('large URL runs', () => {
-  it('trims long punctuation tails without repeatedly scanning the URL', () => {
-    const input = 'https://example.com/x' + ')'.repeat(32_000);
-    const start = performance.now();
+  it('trims long punctuation tails without repeatedly scanning the URL', async () => {
+    const tail = (n: number) => 'https://example.com/x' + ')'.repeat(n);
+    const input = tail(32_000);
     expect(findAgentTextRefs(input).map(ref => ref.href)).toEqual(['https://example.com/x']);
-    expect(performance.now() - start).toBeLessThan(500);
+    // Ten times the tail costs about ten times as much, timed side by side on this machine; a
+    // rescan per trimmed character would cost about a hundred times.
+    const short = tail(3_200);
+    const small = await timePerCall(() => findAgentTextRefs(short));
+    const big = await timePerCall(() => findAgentTextRefs(input));
+    expect(big).toBeLessThan(30 * small);
   });
 });
 

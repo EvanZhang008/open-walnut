@@ -26,6 +26,7 @@ import os from 'node:os'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -174,11 +175,14 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
   it('the call made between the two daemons waits and gets the next one\'s answer', async () => {
     newRoot()
     const first = await boot(SUCCESSOR)
+    const stoppedFrom = Math.floor(Date.now() / 1000)
     await stop(first.proc)
     // The stopping daemon left the mark and took its socket with it.
     expect(fs.existsSync(dirs().sock)).toBe(false)
+    // The mark names the second it was written: inside the stop, read on the same clock around it.
     const sec = Number(fs.readFileSync(dirs().mark, 'utf-8'))
-    expect(Math.abs(Math.floor(Date.now() / 1000) - sec)).toBeLessThan(10)
+    expect(sec).toBeGreaterThanOrEqual(stoppedFrom)
+    expect(sec).toBeLessThanOrEqual(Math.floor(Date.now() / 1000))
 
     const call = cli()
     await new Promise((r) => setTimeout(r, 1_500))
@@ -286,6 +290,9 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
 
   it('a daemon with no successor leaves no mark: the call fails at once, as before', async () => {
     newRoot()
+    // The same call before any daemon ran here, timed on this machine: one that rode a mark would
+    // wait while it stays fresh (45 s), many times this.
+    const plain = await timeBase(async () => { expect((await cli()).code).toBe(6) }, 2)
     const only = await boot({})
     await stop(only.proc)
     expect(fs.existsSync(dirs().mark)).toBe(false)
@@ -293,6 +300,6 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
     expect(r.code).toBe(6)
     expect(r.err).toContain('Walnut daemon socket unreachable')
     expect(r.err).not.toContain('restarting')
-    expect(r.ms).toBeLessThan(10_000)
+    expect(r.ms).toBeLessThan(10 * plain)
   }, 120_000)
 })

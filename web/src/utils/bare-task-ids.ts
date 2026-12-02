@@ -71,8 +71,12 @@ export const NO_LINK_ELEMENTS = new Set([
 ]);
 
 /** A tag, quote-aware: a `>` inside an attribute value (`title="a > b"`) does
- *  not end it, or the rest of the value would be read as text and linked. */
-const TAG_RE = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+ *  not end it, or the rest of the value would be read as text and linked. A bare
+ *  `<` ends the try (marked's tag grammar allows none outside quotes either): with it
+ *  allowed, every `<` of prose with no `>` after it (`a<b a<b ...`) scanned to the end
+ *  of the text, and a long reply cost the square of its length (2026-12-02). */
+export const TAG_SRC = String.raw`<(?:[^<>"']|"[^"]*"|'[^']*')*>`;
+const TAG_RE = new RegExp(TAG_SRC, 'g');
 export const TAG_NAME_RE = /^<\/?([a-zA-Z][\w-]*)/;
 /** Open `<a …>` that is not self-closing. */
 const A_OPEN_RE = /<a(?:>|\s[^>]*[^/>]>)/gi;

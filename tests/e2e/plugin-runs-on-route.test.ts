@@ -8,6 +8,7 @@
  * offers is taken by PUT /jobs/run-on, and every row it greys is refused (2026-11-29, the lead).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { never } from '../helpers/wall-clock-cures.js'
 import type { Server as HttpServer } from 'node:http'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -228,13 +229,12 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
   it('a read past its 4 s deadline answers 503 and pins nothing; the next read answers again (L7)', async () => {
     await writeConfig({ on: true })
     const hosts = await import('../../src/core/plugins/plugins-on-hosts.js')
-    const slow = vi.spyOn(hosts, 'readFormerLeaderHosts').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([]), 6_000)))
+    // The read never answers: only the route's 4 s deadline can end the request, and its error names it.
+    const slow = vi.spyOn(hosts, 'readFormerLeaderHosts').mockImplementation(() => never())
     try {
-      const at = Date.now()
       const res = await api('GET', '/api/plugin-runtime/calendar/runs-on')
       expect(res.status).toBe(503)
       expect(res.data.error).toBe('Walnut could not read where this plugin runs in time; it tries again')
-      expect(Date.now() - at).toBeLessThan(5_500)
     } finally {
       slow.mockRestore()
     }

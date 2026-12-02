@@ -89,11 +89,11 @@ describe('switchedHereAfterCommit: the commit start waits for its commit', () =>
   })
   it('past its deadline the wait rejects HomeMoveHeld (never null: a host would keep the new path as its own)', async () => {
     writePromoted(home, promoted())
-    const started = Date.now()
+    // The commit never stands: only the deadline lets the wait end, and it gave up after the one asked for.
     const err = await switchedHereAfterCommit(home, () => permit('machine-b', 'waiting', null), 600).catch((e: unknown) => e)
     expect(isHomeMoveHeld(err)).toBe(true)
     expect((err as { switchId: string }).switchId).toBe('s1')
-    expect(Date.now() - started).toBeLessThan(5_000)
+    expect((err as { waitedMs: number }).waitedMs).toBe(600)
     // A permit still booting is held the same way.
     expect(isHomeMoveHeld(await switchedHereAfterCommit(home, () => 'booting', 300).catch((e: unknown) => e))).toBe(true)
   })

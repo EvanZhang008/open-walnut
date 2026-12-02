@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dropFakes } from './route-teardown'
+import { pausePageClock } from './page-clock'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 test.use({ viewport: { width: 1280, height: 900 } })
@@ -141,15 +142,20 @@ test('C12: a config switch shows Saved for about 2s; a window-only switch never 
   await focus.getByRole('switch').click() // restore this window's dock
 
   const tasks = await clickNav(page, 'tasks')
+  // The hold runs on the page's clock, stopped here and moved by hand: "about 2 s" is read off that
+  // clock, so a busy machine cannot stretch it.
+  await page.clock.install()
+  await pausePageClock(page)
   const putDone = page.waitForResponse((r) => r.url().endsWith('/api/config') && r.request().method() === 'PUT')
   await tasks.locator('#settings-show-priority').click()
   await putDone
-  const shownAt = Date.now()
-  await expect(indicator(page)).toHaveText(/Saved/, { timeout: 1_000 })
-  await page.waitForTimeout(Math.max(0, 1_900 - (Date.now() - shownAt)))
+  await expect(indicator(page)).toHaveText(/Saved/)
+  const shownAt = await page.evaluate(() => Date.now())
+  const clockTo = async (ms: number) => page.clock.runFor(Math.max(0, shownAt + ms - await page.evaluate(() => Date.now())))
+  await clockTo(1_900)
   await expect(indicator(page)).toHaveCount(1)
-  await expect(indicator(page)).toHaveCount(0, { timeout: 1_300 })
-  expect(Date.now() - shownAt).toBeLessThan(3_300)
+  await clockTo(3_300)
+  await expect(indicator(page)).toHaveCount(0)
   expect(cfg.state().ui.show_priority).toBe(true)
 })
 

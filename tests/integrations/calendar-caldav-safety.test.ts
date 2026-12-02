@@ -16,13 +16,8 @@ import { discoverCalendars, type MailAccountForCalendar } from '../../src/integr
 import { createCalDavSource } from '../../src/integrations/calendar/caldav/source.js';
 import { isPrivateAddress, sameSite } from '../../src/integrations/calendar/caldav/net-policy.js';
 import { calendarErrorCode } from '../../src/integrations/calendar/api.js';
+import { timeBase } from '../helpers/wall-clock-cures.js';
 
-/**
- * The longest stretch of synchronous work a calendar read may take in these tests. The aim is about
- * 50 ms on an idle machine; the bound is wider so a loaded test box (load 70+) does not fail it, and
- * still far under the seconds the regressions it guards took (walking from DTSTART: 1.2 to 13 s).
- */
-const SYNC_BUDGET_MS = 250
 
 interface Seen { url: string; method: string; auth: boolean }
 
@@ -234,18 +229,25 @@ describe('round two: address forms, shared hosting domains, guessed hosts, odd f
 describe('round three: a read of many costly series shares one budget and yields', () => {
   it('40 series that each run out of budget never block the event loop for 50 ms', async () => {
     const one = (k: number) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s${k}\r\nDTSTART:17000101T090000Z\r\nDURATION:PT1H\r\nRRULE:FREQ=DAILY;BYMONTH=11;COUNT=999999999\r\nSUMMARY:S${k}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
-    const body = Array.from({ length: 40 }, (_, k) => `<d:response><d:href>/cal/s${k}.ics</d:href><d:propstat><d:prop><d:getetag>"${k}"</d:getetag><c:calendar-data>${one(k)}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`).join('');
-    const ms = (inner: string) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${inner}</d:multistatus>`, { status: 207 });
-    const { fetchImpl } = fakeFetch((url, method) => {
-      if (method === 'PROPFIND' && url.pathname === '/') return ms('<d:response><d:href>/</d:href><d:propstat><d:prop><c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>');
-      if (method === 'PROPFIND') return ms('<d:response><d:href>/cal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>C</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>');
-      return ms(body);
-    });
-    const source = createCalDavSource({
-      accountId: 'imap:abc',
-      credentials: async () => ({ accountId: 'imap:abc', address: 'pat@example.com', password: 'app-pass', hosts: { caldav: 'https://cal.example.com/' } }),
-      fetch: fetchImpl, lookup: publicLookup, localZone: () => 'UTC',
-    });
+    const sourceOf = (series: number) => {
+      const body = Array.from({ length: series }, (_, k) => `<d:response><d:href>/cal/s${k}.ics</d:href><d:propstat><d:prop><d:getetag>"${k}"</d:getetag><c:calendar-data>${one(k)}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`).join('');
+      const ms = (inner: string) => new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${inner}</d:multistatus>`, { status: 207 });
+      const { fetchImpl } = fakeFetch((url, method) => {
+        if (method === 'PROPFIND' && url.pathname === '/') return ms('<d:response><d:href>/</d:href><d:propstat><d:prop><c:calendar-home-set><d:href>/home/</d:href></c:calendar-home-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>');
+        if (method === 'PROPFIND') return ms('<d:response><d:href>/cal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>C</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>');
+        return ms(body);
+      });
+      return createCalDavSource({
+        accountId: 'imap:abc',
+        credentials: async () => ({ accountId: 'imap:abc', address: 'pat@example.com', password: 'app-pass', hosts: { caldav: 'https://cal.example.com/' } }),
+        fetch: fetchImpl, lookup: publicLookup, localZone: () => 'UTC',
+      });
+    };
+    // The whole read of ONE such series, timed here and now: it spends one series budget. The 40 share
+    // one budget and yield, so no block of the 40's read grows past a few of these; 40 budgets in one
+    // block (no shared budget) or a walk from DTSTART (1.2 to 13 s) does. A busy machine slows both alike.
+    const oneRead = await timeBase(async () => { const s1 = sourceOf(1); await s1.listCalendars(); await s1.listEvents('2026-11-01', '2026-11-30'); });
+    const source = sourceOf(40);
     await source.listCalendars();
     let last = performance.now();
     let worst = 0;
@@ -255,7 +257,7 @@ describe('round three: a read of many costly series shares one budget and yields
     await source.listEvents('2026-11-01', '2026-11-30');
     ticking = false;
     worst = Math.max(worst, performance.now() - last); // the stretch since the last tick counts too
-    expect(worst).toBeLessThan(SYNC_BUDGET_MS);
+    expect(worst).toBeLessThan(10 * oneRead);
     expect(source.degraded?.()).toMatch(/too costly/);
   });
 });

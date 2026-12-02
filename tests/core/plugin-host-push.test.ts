@@ -249,21 +249,26 @@ describe('hosts.push never writes where host_copy never does', () => {
 
 describe('hosts.push and a host Walnut cannot reach', () => {
   it('a host not linked fails at once with host_offline, nothing written; an unknown host throws', async () => {
-    const t0 = Date.now()
+    // The push's own deadline is ten minutes, longer than any test may run: host_offline (not
+    // push_deadline) after one try of the host's script names the at-once path.
     await expect(pushToPluginHost('relay', dataDir, 'gone', { bytes: new Uint8Array(10), to: '~/x' })).rejects.toMatchObject({ code: 'host_offline' })
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(scripts.filter((s) => s.host === 'gone')).toHaveLength(1)
     expect(writes('gone')).toEqual([])
     await expect(pushToPluginHost('relay', dataDir, 'nobody', { bytes: new Uint8Array(1), to: '~/x' })).rejects.toMatchObject({ code: 'unknown_host' })
   })
 
   it('a link that drops between the check and the bytes fails fast and names nothing written', async () => {
     // The script reaches the host, the part writer finds no link (it went away).
-    __setTransferConnectionResolverForTesting(async () => [])
+    let looks = 0
+    __setTransferConnectionResolverForTesting(async () => { looks++; return [] })
     try {
-      const t0 = Date.now()
+      // The push's own deadline is ten minutes, longer than any test may run: host_offline (not
+      // push_deadline) after the part writer's three tries names the fail-fast path, no wait for
+      // the link to come back (that looks again and again until the deadline).
       const err = await pushToPluginHost('relay', dataDir, 'linuxbox', { bytes: new Uint8Array(10), to: '~/dropped' }).catch((e) => e)
       expect(err.code).toBe('host_offline')
-      expect(Date.now() - t0).toBeLessThan(5_000)
+      expect(looks).toBeGreaterThan(0)
+      expect(looks).toBeLessThanOrEqual(3)
       expect(fs.existsSync(path.join(fakes.linuxbox.home, 'dropped'))).toBe(false)
       expect(leftovers(fakes.linuxbox.home)).toEqual([])
     } finally {

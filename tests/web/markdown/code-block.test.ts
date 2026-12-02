@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { refractor } from 'refractor';
 import { renderMarkdownWithRefs, markdownToRichHtml, renderToolResultWithRefs } from '@/utils/markdown';
-import { highlightCodeBlocks, highlightCodeInner, keepHyphens, markLines, parseFenceInfo, MAX_HIGHLIGHT_CHARS } from '@/utils/code-block';
+import { highlightCodeBlocks, highlightCodeInner, keepHyphens, markLines, parseFenceInfo, MAX_HIGHLIGHT_CHARS, MAX_OPEN_HIGHLIGHT_CHARS } from '@/utils/code-block';
 
 /**
  * Fenced code in the in-app render: a header (language label, Wrap, Copy) and
@@ -441,17 +442,27 @@ describe('limits', () => {
     expect(closedKws).toBeGreaterThan(Math.floor(MAX_HIGHLIGHT_CHARS / 11) - 5);
   });
 
-  it('a block that grows on every delta stays fast (streaming)', () => {
-    const line = 'export function step(n: number): string { return `n=${n}`; } // tick\n';
+  it('a block that grows on every delta stays fast (streaming): only its stable head is colored, once', () => {
+    const line = 'export function step(n: number): string { return `n=${n}`; } // tick-streaming\n';
     let text = 'Working:\n\n```ts\n';
-    const t0 = performance.now();
-    for (let i = 0; i < 200; i++) {
-      text += line;
-      renderMarkdownWithRefs(text);
+    // Coloring is the costly part of a render; counting what is colored says whether each delta
+    // recolors the growing block (the blowup) or reuses the cached head, with no clock involved.
+    const highlight = vi.spyOn(refractor, 'highlight');
+    try {
+      let colorsAtHalf = 0;
+      for (let i = 0; i < 200; i++) {
+        text += line;
+        renderMarkdownWithRefs(text);
+        if (i === 99) colorsAtHalf = highlight.mock.calls.length;
+      }
+      // 200 deltas up to ~14KB of code: nothing past the open-block head is ever colored.
+      for (const [code] of highlight.mock.calls) expect(String(code).length).toBeLessThanOrEqual(MAX_OPEN_HIGHLIGHT_CHARS);
+      // Once the head stopped growing (by delta 60 here), later deltas color nothing: it is cached.
+      expect(colorsAtHalf).toBeGreaterThan(0);
+      expect(highlight.mock.calls.length).toBe(colorsAtHalf);
+    } finally {
+      highlight.mockRestore();
     }
-    const perDelta = (performance.now() - t0) / 200;
-    // 200 deltas up to ~14KB of code: generous bound, the point is no blowup.
-    expect(perDelta).toBeLessThan(40);
   });
 
   it('html with no marked blocks passes through', () => {

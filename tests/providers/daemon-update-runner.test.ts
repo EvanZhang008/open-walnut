@@ -59,17 +59,18 @@ describe('the update runner', () => {
     const pidFile = path.join(dir, 'update.pid')
     await vi.waitFor(() => expect(fs.existsSync(pidFile)).toBe(true), { timeout: 5_000 })
     // As old as a runner past its 60 minutes: the next beat makes it fresh again.
+    // A beat after this moment stamps the file no earlier than it (file times are read to the whole second here).
+    const stamped = Math.floor(Date.now() / 1000) * 1000
     const old = new Date(Date.now() - 2 * 3600_000)
     fs.utimesSync(pidFile, old, old)
-    await vi.waitFor(() => expect(Date.now() - fs.statSync(pidFile).mtimeMs).toBeLessThan(60_000), { timeout: 5_000, interval: 200 })
+    await vi.waitFor(() => expect(fs.statSync(pidFile).mtimeMs).toBeGreaterThanOrEqual(stamped), { timeout: 5_000, interval: 200 })
     await vi.waitFor(() => expect(fs.existsSync(done())).toBe(true), { timeout: 15_000 })
   }, 30_000)
 
   it('ends a try that runs past its time, and still writes its done line', async () => {
-    const started = Date.now()
-    startRunner(runnerScript({ ...base(), command: 'sleep 60', cliMaxSeconds: 2 }))
+    // The try lasts ten minutes, longer than this test may run: only ending it writes the done line.
+    startRunner(runnerScript({ ...base(), command: 'sleep 600', cliMaxSeconds: 2 }))
     await vi.waitFor(() => expect(fs.existsSync(done())).toBe(true), { timeout: 20_000, interval: 200 })
-    expect(Date.now() - started).toBeLessThan(20_000)
     expect(fs.readFileSync(done(), 'utf8')).not.toMatch(/^rc=0 /)
     expect(fs.readFileSync(path.join(dir, 'update.err'), 'utf8')).toContain('walnut-update: the try was ended after 2 s')
   }, 30_000)

@@ -26,7 +26,7 @@ const CHILD = path.join(__dirname, 'fixtures/startup-wait-child.ts')
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
 
-function runChild(budgetMs?: number, installerSecs?: number): Promise<{ code: number | null; ms: number; stderr: string; outcome: { outcome?: string; ms?: number } | null }> {
+function runChild(budgetMs?: number, installerSecs?: number): Promise<{ dir: string; code: number | null; ms: number; stderr: string; outcome: { outcome?: string; ms?: number } | null }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'startup-wait-'))
   dirs.push(dir)
   const started = Date.now()
@@ -45,7 +45,7 @@ function runChild(budgetMs?: number, installerSecs?: number): Promise<{ code: nu
       const line = stdout.trim().split('\n').filter(Boolean).pop()
       let outcome: { outcome?: string; ms?: number } | null = null
       try { outcome = line ? JSON.parse(line) : null } catch { outcome = null }
-      resolve({ code, ms: Date.now() - started, stderr, outcome })
+      resolve({ dir, code, ms: Date.now() - started, stderr, outcome })
     })
   })
 }
@@ -62,12 +62,17 @@ describe('updateOnStart in a real process with nothing else alive', () => {
   }, 60_000)
 
   it('out of time, it starts the version in use at once, and the install it leaves running does not hold the process', async () => {
-    // A 10 s installer (it goes on, detached, after the test) and a 500 ms budget.
-    const r = await runChild(500, 10)
+    // A ten-minute installer, longer than any test may run, and a 500 ms budget: a child the
+    // installer held would never exit.
+    const r = await runChild(500, 600)
+    // The installer it left, still running after the child ended, then stopped (its own process group).
+    const { pid } = JSON.parse(fs.readFileSync(path.join(r.dir, 'update-installing.json'), 'utf8')) as { pid: number }
+    let installerAlive = false
+    try { process.kill(pid, 0); installerAlive = true } catch { /* gone */ }
+    try { process.kill(-pid, 'SIGTERM') } catch { /* gone */ }
+    expect(installerAlive).toBe(true)
     expect(r.outcome, r.stderr).toEqual({ outcome: 'continue', ms: expect.any(Number) })
     expect(r.stderr).toContain('is still installing; starting 9.9.8 now')
-    // The hold ends with the wait: the child exits long before its installer does.
-    expect(r.ms).toBeLessThan(10_000)
     expect(r.code).toBe(0)
   }, 60_000)
 })

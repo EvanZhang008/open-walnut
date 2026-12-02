@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { never, timersArmed } from '../helpers/wall-clock-cures.js'
 
 const prevDisableSearch = process.env.WALNUT_DISABLE_SEARCH
 process.env.WALNUT_DISABLE_SEARCH = '1'
@@ -510,10 +511,11 @@ describe('runOfflineHandover', () => {
     await waiting
     await job
     expect(waited).toBe(true)
-    const start = Date.now()
-    const stuck = runOfflineHandover({ hostKey: 'stuckbox', send: () => new Promise(() => {}) })
-    await waitForOfflineHandovers(200)
-    expect(Date.now() - start).toBeLessThan(2_000)
+    // A handover that never ends: only the notice's own 200 ms bound can let it go on.
+    const stuck = runOfflineHandover({ hostKey: 'stuckbox', send: () => never() })
+    const armed = await timersArmed(() => waitForOfflineHandovers(200))
+    expect(armed.outcome.status).toBe('fulfilled')
+    expect(armed.delays).toContain(200)
     void stuck
   })
 })

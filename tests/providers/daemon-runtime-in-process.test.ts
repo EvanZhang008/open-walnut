@@ -14,7 +14,7 @@
  * script that prints three lines and exits); the runtimes are stopped by the script itself.
  */
 import { describe, expect, it, afterAll } from 'vitest'
-import { execFile } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,22 +24,34 @@ const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalon
 const FIXTURE = path.resolve(__dirname, 'fixtures/daemon-two-runtimes.ts')
 const BUN = process.versions.bun ? process.execPath : null
 const roots: string[] = []
-afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }) })
+const running: ChildProcess[] = []
+afterAll(() => {
+  for (const c of running) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL')
+  for (const r of roots) fs.rmSync(r, { recursive: true, force: true })
+})
 
 describe.skipIf(!BUN)('two daemon runtimes in one process', () => {
   it('stay apart, leave the process as they found it, and end with stop()', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-two-runtimes-'))
     roots.push(root)
-    const startedAt = Date.now()
+    const startedAt = performance.now()
+    let printedAt = startedAt
     const { stdout, code } = await new Promise<{ stdout: string; code: number | null }>((resolve) => {
       // The fixture never calls process.exit: it ends only once the runtimes left nothing behind.
-      const child = execFile(BUN!, [FIXTURE, root], { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }, (error, out) => {
-        resolve({ stdout: String(out), code: error ? (typeof error.code === 'number' ? error.code : null) : 0 })
-      })
-      child.stdin?.end()
+      // Never killed on a timer: a runtime that kept the process alive hangs it past the test's own
+      // timeout (afterAll ends it).
+      const child = spawn(BUN!, [FIXTURE, root], { stdio: ['ignore', 'pipe', 'ignore'] })
+      running.push(child)
+      let out = ''
+      child.stdout!.on('data', (c) => { out += String(c); printedAt = performance.now() })
+      child.on('close', (exit) => resolve({ stdout: out, code: exit }))
     })
     expect(code).toBe(0)
-    expect(Date.now() - startedAt).toBeLessThan(45_000)
+    // It ends right after its last line (both stopped by then), not on some timer of theirs
+    // running out later: the time from that line to its end is well under the time the whole
+    // run took to get there, on this machine now.
+    const work = printedAt - startedAt
+    expect(performance.now() - printedAt).toBeLessThan(work)
     const out = JSON.parse(stdout.trim().split('\n').pop()!)
 
     // Each runtime is its own daemon: its dir, its port, its instance id, the process's pid.

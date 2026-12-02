@@ -23,7 +23,8 @@ import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
-const slow = vi.hoisted(() => ({ checks: 0, card: 0 }))
+// `card`: the card check's first read waits on it until the test lets it go (null: no wait).
+const slow = vi.hoisted(() => ({ checks: 0, card: null as Promise<void> | null }))
 const wait = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms) })
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stop-budget'))
@@ -40,7 +41,7 @@ vi.mock('../../src/core/org/thread-summary-stop.js', async (original) => {
 // The card check's first read, inside its own three seconds.
 vi.mock('../../src/core/org/reply-card-switch.js', async (original) => {
   const real = await original<typeof import('../../src/core/org/reply-card-switch.js')>()
-  return { ...real, replyTagOn: async () => { if (slow.card) await wait(slow.card); return real.replyTagOn() } }
+  return { ...real, replyTagOn: async () => { if (slow.card) await slow.card; return real.replyTagOn() } }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -160,17 +161,19 @@ describe('the card line check never costs the Stop hook its other checks', () =>
 
   it('a card check that does not end is given up after three seconds, and the request still holds the turn', async () => {
     fresh()
-    slow.card = 3600
+    // The card check does not end until the stop has answered: only its three-second give-up can let the answer go.
+    let letGo = () => {}
+    slow.card = new Promise<void>((r) => { letGo = r })
     try {
       const out = await stop('x')
-      // Inside the hook's five seconds, with time left for the command to start.
+      // It waited out its three seconds (the give-up, not an early skip).
       expect(out.took).toBeGreaterThanOrEqual(2900)
-      expect(out.took).toBeLessThan(4200)
       expect(out.decision).toBe('block')
       expect(out.reason).toContain(rq)
       expect(out.reason).not.toContain('card line')
     } finally {
-      slow.card = 0
+      slow.card = null
+      letGo()
     }
     // The check ended by itself a moment later. Nothing went back for it, so the missing line is
     // still named as often as any other: what nobody received was not counted.

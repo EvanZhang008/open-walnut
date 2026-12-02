@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { asksTheNode, DONE_JUDGE_SYSTEM, DONE_KINDS, doneInput, judgeDoneCards, readDoneKinds, setDoneJudgeOverride, setDoneReadTimes } from '../../../src/core/org/done-has-result.js'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 afterEach(() => setDoneJudgeOverride(null))
 
@@ -70,11 +71,11 @@ describe('the read of a Done card', () => {
   it('a read past its cap, or one that fails, gives no verdict and never throws; only the cap says timed out', async () => {
     setDoneReadTimes({ capMs: 300 })
     try {
-      setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r('{}'), 1_000)))
+      // The read never answers: only the cap can end the judge.
+      setDoneJudgeOverride(() => never<string>())
       const slow = await judgeDoneCards('orchard-1', CARDS)
       expect(slow.verdicts).toBeNull()
       expect(slow.timedOut).toBe(true)
-      expect(slow.ms).toBeLessThan(800)
       setDoneJudgeOverride(async () => { throw new Error('no model') })
       const failed = await judgeDoneCards('orchard-1', CARDS)
       expect(failed.verdicts).toBeNull()

@@ -40,8 +40,7 @@ describe('closing a tab', () => {
       permissions: { contains: async () => false, onRemoved: ev() },
     }
     const { closeTab } = await import('../../../packages/browser-extension/src/tab-close')
-    const t0 = Date.now()
+    // The remove never ends: only the cap can answer, and it answers that the tab did not go.
     expect(await closeTab(9, { ms: 300 })).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(2000)
   })
 })

@@ -22,6 +22,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { watchTimers } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-read-bound-routes'))
 
@@ -34,6 +35,8 @@ const pool = vi.hoisted(() => ({
   probes: 0,
   /** The liveness probe's verdict. */
   alive: false,
+  /** While set, the liveness probe gives no verdict until it settles. */
+  probeHold: null as null | Promise<void>,
   /** The pool's cached failure (getDaemonConnectState().error). */
   error: undefined as string | undefined,
   /** fails-fast: the dial rejects at once with this. */
@@ -63,6 +66,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
   daemonConnectWouldWait: () => pool.wouldWait,
   probeDaemonLiveness: async () => {
     pool.probes++
+    if (pool.probeHold) await pool.probeHold
     return pool.alive
   },
   getDaemonConnectState: (host: string) => ({
@@ -100,7 +104,7 @@ import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { filesRouter } from '../../../src/web/routes/files.js'
 import { listSessionDirs } from '../../../src/core/sessions/session-extras.js'
 import { ensureCwd } from '../../../src/core/sessions/ensure-cwd.js'
-import { HOST_READ_DIAL_CAP_MS, HOST_READ_QUIET_MS, resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
+import { HOST_READ_DIAL_CAP_MS, resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { readFileContentPayload } from '../../../src/web/routes/file-content.js'
 
 const ALIAS = '__cloudbox__'
@@ -128,6 +132,7 @@ beforeEach(() => {
   pool.dials = 0
   pool.probes = 0
   pool.alive = false
+  pool.probeHold = null
   pool.error = undefined
   pool.dialError = undefined
   pool.dialLink = undefined
@@ -137,25 +142,31 @@ beforeEach(() => {
   resetRemoteSlashCacheForTest()
 })
 
+let releaseProbe = () => {}
+/** The bound's probe answers only once released: until then the bound can never call the link silent. */
+function holdProbe(): void {
+  pool.probeHold = new Promise<void>((r) => { releaseProbe = r })
+}
+
 afterEach(async () => {
   vi.useRealTimers()
+  releaseProbe()
   // A palette answers by its budget and leaves its host reads running: they end
   // here, not in the next test (whose probe count they would change).
   await settleRemoteSlashReadsForTest()
 })
 
-/** `work`, or a loud failure after `ms` (a route that waits on the dial never settles here). */
-async function within<T>(work: Promise<T>, ms: number, what: string): Promise<{ value: T; ms: number }> {
+/**
+ * `work` and how long it took (for lower bounds only). No limit of its own: what a wrong path
+ * would wait for here never settles (a dial with no connection, a link that never answers), so
+ * a route that waited on it fails on the test's own timeout, whatever the machine's load.
+ */
+async function timed<T>(work: Promise<T>): Promise<{ value: T; ms: number }> {
   const t0 = Date.now()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what}: no answer within ${ms}ms`)), ms) })
-  try {
-    const value = await Promise.race([work, late])
-    return { value, ms: Date.now() - t0 }
-  } finally {
-    clearTimeout(timer)
-  }
+  const value = await work
+  return { value, ms: Date.now() - t0 }
 }
+
 
 /** Settle `work` under fake timers, advancing the clock a second at a time. */
 async function settleOnFakeClock<T>(work: Promise<T>, maxSecs = 30): Promise<T> {
@@ -168,11 +179,10 @@ async function settleOnFakeClock<T>(work: Promise<T>, maxSecs = 30): Promise<T> 
 describe('slash palette: the remote scan is bounded', () => {
   it('a host still connecting answers degraded at once (the scan waited on the dial)', async () => {
     pool.wouldWait = 'dialing'
-    const { value, ms } = await within(buildSlashCommandItems({ host: ALIAS, cwd: '/work', fresh: true }), 2_000, 'slash scan')
+    const { value, ms } = await timed(buildSlashCommandItems({ host: ALIAS, cwd: '/work', fresh: true }))
     expect(value.degraded).toBe(true)
     expect(value.stillLoading).toBeUndefined() // not reachable now, not "still reading"
     expect(value.items.length).toBeGreaterThan(0) // Walnut + built-in commands still offered
-    expect(ms).toBeLessThan(1_000)
     expect(pool.dials).toBe(0)
   })
 
@@ -195,11 +205,12 @@ describe('slash palette: the remote scan is bounded', () => {
   it('a connected link that went silent answers degraded by the palette budget, and the read behind it still finds the link silent', async () => {
     pool.wouldWait = 'connected'
     pool.conn = silentConn
-    const { value, ms } = await within(buildSlashCommandItems({ host: ALIAS, cwd: '/work', fresh: true }), HOST_READ_QUIET_MS + 3_000, 'slash scan')
+    const { value, ms } = await timed(buildSlashCommandItems({ host: ALIAS, cwd: '/work', fresh: true }))
     expect(value.degraded).toBe(true)
-    expect(value.stillLoading).toBe(true) // the bound has not called the link silent yet at the budget
+    // The bound has not called the link silent yet at the budget: an answer made after its
+    // quiet point and probe would say the host is not reachable, not still loading.
+    expect(value.stillLoading).toBe(true)
     expect(ms).toBeGreaterThanOrEqual(PALETTE_HOST_BUDGET_MS - 100)
-    expect(ms).toBeLessThan(HOST_READ_QUIET_MS)
     await settleRemoteSlashReadsForTest()
     expect(pool.probes).toBeGreaterThanOrEqual(1)
   })
@@ -208,20 +219,28 @@ describe('slash palette: the remote scan is bounded', () => {
 describe('a session\'s slash palette: the stream recovery is bounded too', () => {
   it('a host still connecting answers degraded at once (the stream stats waited on the dial: 25s)', async () => {
     pool.wouldWait = 'dialing'
-    const { value, ms } = await within(buildSessionSlashCommandItems({ sessionId: 'sid-remote-1', fresh: true }), 2_000, 'session slash')
+    const { value } = await timed(buildSessionSlashCommandItems({ sessionId: 'sid-remote-1', fresh: true }))
     expect(value.degraded).toBe(true)
-    expect(ms).toBeLessThan(1_000)
     expect(pool.dials).toBe(0)
   })
 
   it('a connected link that went silent answers degraded by the palette budget, not after the quiet window and a probe', async () => {
     pool.wouldWait = 'connected'
     pool.conn = silentConn
-    const { value, ms } = await within(buildSessionSlashCommandItems({ sessionId: 'sid-remote-2', fresh: true }), HOST_READ_QUIET_MS * 2 + 3_000, 'session slash')
+    const budgets = watchTimers(PALETTE_HOST_BUDGET_MS)
+    let value: Awaited<ReturnType<typeof buildSessionSlashCommandItems>>
+    try {
+      ({ value } = await timed(buildSessionSlashCommandItems({ sessionId: 'sid-remote-2', fresh: true })))
+    } finally {
+      budgets.stop()
+    }
     expect(value.degraded).toBe(true)
+    // Answered at the budget, not after the quiet window and a probe (that answer is "not reachable").
+    expect(value.stillLoading).toBe(true)
     // The stream recovery and the scan start together and share the budget
     // (asked one after the other, a silent SSH link took 9s where one ask takes 6s).
-    expect(ms).toBeLessThan(PALETTE_HOST_BUDGET_MS + 500)
+    expect(budgets.armed()).toBeGreaterThanOrEqual(2)
+    expect(budgets.armedLate()).toBe(0)
   })
 
   it('a refresh (fresh) on a host that went silent answers the scan cached from when it answered, by the budget', async () => {
@@ -234,10 +253,11 @@ describe('a session\'s slash palette: the stream recovery is bounded too', () =>
     // Then the link goes silent, and the palette is refreshed.
     pool.alive = false
     pool.conn = silentConn
-    const { value, ms } = await within(buildSessionSlashCommandItems({ sessionId: 'sid-remote-3', fresh: true }), HOST_READ_QUIET_MS * 3 + 3_000, 'session slash')
+    // The bound never calls the link silent until the answer is in: only the budget can answer.
+    holdProbe()
+    const { value } = await timed(buildSessionSlashCommandItems({ sessionId: 'sid-remote-3', fresh: true }))
     expect(value.degraded).toBeUndefined()
     expect(value.items.map((i) => i.name)).toEqual(warm.items.map((i) => i.name))
-    expect(ms).toBeLessThan(PALETTE_HOST_BUDGET_MS + 500)
   }, 20_000)
 })
 
@@ -246,16 +266,15 @@ describe('/api/v1/media: the daemon fetch is bounded', () => {
 
   it('a host still connecting answers 404 at once, without dialling', async () => {
     pool.wouldWait = 'dialing'
-    const { value: res, ms } = await within(fetch(url()), 2_000, 'v1 media')
+    const { value: res } = await timed(fetch(url()))
     expect(res.status).toBe(404)
-    expect(ms).toBeLessThan(1_000)
     expect(pool.dials).toBe(0)
   })
 
   it('a connected link that went silent answers at the quiet point plus one probe, not after two 30s command timeouts', async () => {
     pool.wouldWait = 'connected'
     pool.conn = silentConn
-    const { value: res } = await within(fetch(url()), HOST_READ_QUIET_MS + 3_000, 'v1 media')
+    const { value: res } = await timed(fetch(url()))
     expect(res.status).toBe(404)
     expect(pool.probes).toBe(1)
   })
@@ -266,16 +285,16 @@ describe('files/list: degraded in the host\'s name', () => {
 
   it('a host still connecting: 503 host_reconnecting at once, marked handled, the label not the alias', async () => {
     pool.wouldWait = 'dialing'
-    const { value: res, ms } = await within(fetch(url(ALIAS)), 2_000, 'files/list')
+    const { value: res } = await timed(fetch(url(ALIAS)))
     expect(res.status).toBe(503)
     expect(res.headers.get('x-walnut-handled-failure')).toBe('1')
     const body = await res.json() as { error: string; code: string }
     expect(body).toEqual({ error: 'Reconnecting to Cloud', code: 'host_reconnecting' })
-    expect(ms).toBeLessThan(1_000)
+    expect(pool.dials).toBe(0)
   })
 
   it('a dial this request started waits at most the cap, then the same sentence (it was a 15s timer naming the alias)', async () => {
-    const { value: res, ms } = await within(fetch(url(ALIAS)), HOST_READ_DIAL_CAP_MS + 3_000, 'files/list')
+    const { value: res, ms } = await timed(fetch(url(ALIAS)))
     expect(res.status).toBe(503)
     const body = await res.json() as { error: string }
     expect(body.error).toBe('Reconnecting to Cloud')
@@ -286,7 +305,7 @@ describe('files/list: degraded in the host\'s name', () => {
   it('a connected link that went silent: 503 at the quiet point plus one probe (it was 30s, then a 500)', async () => {
     pool.wouldWait = 'connected'
     pool.conn = silentConn
-    const { value: res } = await within(fetch(url('devbox')), HOST_READ_QUIET_MS + 3_000, 'files/list')
+    const { value: res } = await timed(fetch(url('devbox')))
     expect(res.status).toBe(503)
     // An SSH host's link is kept, so the sentence says what is true: it does not answer.
     expect(((await res.json()) as { error: string }).error).toBe('Big dev box is not answering')
@@ -298,30 +317,32 @@ describe('files/list: degraded in the host\'s name', () => {
     pool.error = `Cloud companion tunnel failed: WebSocket connection failed: ECONNRESET (host=${ALIAS}, url=ws://127.0.0.1:53389/daemon-tunnel)`
     // fails-fast: the dial answers at once with the cached failure, in the pool's words.
     pool.dialError = `Connection to ${ALIAS} failed 2s ago: ${pool.error}`
-    const { value: res, ms } = await within(fetch(url(ALIAS)), 2_000, 'files/list')
+    const { value: res } = await timed(fetch(url(ALIAS)))
     expect(res.status).toBe(503)
     const body = await res.json() as { error: string; code?: string }
+    // The failure's own sentence: a request that waited out the dial cap says "Reconnecting to Cloud".
     expect(body).toEqual({ error: "Can't reach Cloud right now.", code: 'host_reconnecting' })
-    expect(ms).toBeLessThan(1_000)
   })
 })
 
 describe('files/resolve-path: one wait on a silent host, then the naive path', () => {
   it('a host resolver that went silent is not asked again through the legacy walk (it was 6s, then 5s more)', async () => {
     pool.wouldWait = 'connected'
-    pool.conn = { ...silentConn, hasCapability: (c: string) => c === 'path-resolve-v1' } as unknown as typeof pool.conn
+    const asked: string[] = []
+    pool.conn = { send: (cmd: string) => { asked.push(cmd); return never() }, hasCapability: (c: string) => c === 'path-resolve-v1' } as unknown as typeof pool.conn
     const url = `${baseUrl}/api/files/resolve-path?rel=${encodeURIComponent('src/a.ts:42')}&cwd=${encodeURIComponent('/work')}&host=devbox`
-    const { value: res, ms } = await within(fetch(url), HOST_READ_QUIET_MS * 2, 'resolve-path')
+    const { value: res } = await timed(fetch(url))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ path: '/work/src/a.ts', resolved: false, degraded: true, line: 42 })
+    // One ask and one wait on the silent link: the legacy walk was never asked after it.
+    expect(asked).toHaveLength(1)
     expect(pool.probes).toBe(1)
-    expect(ms).toBeLessThan(HOST_READ_QUIET_MS + 2_000)
   })
 })
 
 describe('list-dirs: every timeout sentence names the label', () => {
   it('the dial route without pending: 503 host_reconnecting at the dial cap, in the label', async () => {
-    const err = await within(listSessionDirs('~/', ALIAS, 1).then(() => null, (e: Error & { statusCode?: number }) => e), HOST_READ_DIAL_CAP_MS + 3_000, 'list-dirs')
+    const err = await timed(listSessionDirs('~/', ALIAS, 1).then(() => null, (e: Error & { statusCode?: number }) => e))
     expect(err.value?.statusCode).toBe(503)
     expect(err.value?.message).toBe('Reconnecting to Cloud')
   })
@@ -353,7 +374,7 @@ describe('quick-start ensureCwd: every sentence names the label', () => {
     pool.dialDelayMs = 300
     const sent: string[] = []
     pool.conn = { send: async (cmd, params) => { sent.push(`${cmd} ${String(params.path)}`); return { ok: true } } }
-    const { value: err } = await within(ensureCwd('/work/new', ALIAS).then(() => null, (e: Error) => e), 5_000, 'ensureCwd')
+    const { value: err } = await timed(ensureCwd('/work/new', ALIAS).then(() => null, (e: Error) => e))
     expect(err).toBeNull()
     expect(sent).toEqual(['fs.mkdir /work/new'])
   })
@@ -384,7 +405,7 @@ describe('quick-start ensureCwd: every sentence names the label', () => {
   it('a connected link that went silent fails the mkdir at the quiet point plus one probe, in the label', async () => {
     pool.wouldWait = 'connected'
     pool.conn = silentConn
-    const { value: err } = await within(ensureCwd('/work/new', 'devbox').then(() => null, (e: Error & { statusCode?: number }) => e), HOST_READ_QUIET_MS + 3_000, 'ensureCwd')
+    const { value: err } = await timed(ensureCwd('/work/new', 'devbox').then(() => null, (e: Error & { statusCode?: number }) => e))
     // The mkdir was asked: it may have happened, and asking again is safe.
     expect(err?.message).toBe('Big dev box stopped answering while creating the folder, so it may or may not exist. Try again: creating it twice is safe.')
     expect(err?.statusCode).toBe(503)

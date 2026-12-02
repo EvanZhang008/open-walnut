@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import childProcess from 'node:child_process'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createClaudeCheck, sha256Hex, type ClaudeCheckDeps, type ClaudeCheckInput } from '../../src/providers/claude-check-core.js'
 
 const HOME = '/home/dev'
@@ -168,9 +168,15 @@ describe('sign-in: `claude auth status --json` (2.1.41 and newer)', () => {
   // Review round 1, item 11: the cap must hold against a child that never lets go of stdout.
   it('a child that never answers is killed as a whole process group at the cap, and the check answers anyway', async () => {
     const { deps, calls, kills } = fake({ pid: 4242, script: () => ({ code: 0, hang: true }) })
-    const started = Date.now()
-    const out = await createClaudeCheck(deps).check(input({ deadline: Date.now() + 400 }))
-    expect(Date.now() - started).toBeLessThan(2_000)
+    // A fake clock: the answer is there once the caller's deadline has passed, not the 4 s direct cap.
+    vi.useFakeTimers()
+    let out: Awaited<ReturnType<ReturnType<typeof createClaudeCheck>['check']>> | undefined
+    try {
+      void createClaudeCheck(deps).check(input({ deadline: Date.now() + 400 })).then((o) => { out = o })
+      await vi.advanceTimersByTimeAsync(400)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(out).toMatchObject({ auth: 'unknown', authDetail: 'claude auth status gave no answer' })
     expect(calls[0].detached).toBe(true)
     expect(kills).toEqual([[-4242, 'SIGKILL']])

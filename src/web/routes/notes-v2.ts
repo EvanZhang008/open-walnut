@@ -228,6 +228,9 @@ notesV2Router.get('/', async (_req: Request, res: Response, next: NextFunction) 
     // Pre-serialized snapshot: no walk and no stringify on the hot path. Express
     // still stamps its ETag on the string, so a client that revalidates gets 304.
     const snap = await getNotesTree()
+    // Which build of the snapshot answered: reads served from one build carry the same stamp
+    // (tests/e2e/browser/notes-open-network.spec.ts tells a snapshot read from a fresh walk by it).
+    res.set('x-walnut-tree-built-at', String(snap.builtAt))
     res.type('application/json').send(snap.json)
   } catch (err) {
     next(err)

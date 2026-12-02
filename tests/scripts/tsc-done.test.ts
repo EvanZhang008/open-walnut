@@ -83,10 +83,11 @@ describe('tsc-done', () => {
     expect(t.out).toMatch(/no result for .* after 2s; checking here/)
     // The mark goes (that check failed): the wait ends at once.
     execFileSync('bash', ['-c', `(sleep 4; rm -f "${join(done, 'pending', head)}") > /dev/null 2>&1 &`])
+    // Ended by the mark going, as it says, not by the 20 s running out ("no result ... after 20s").
     const g = waits({ WALNUT_TSC_DONE_WAIT_SECS: '20' })
     expect(g.ok).toBe(false)
-    expect(g.ms).toBeLessThan(15_000)
     expect(g.out).toMatch(/gave no pass/)
+    expect(g.out).not.toMatch(/no result for/)
     // An old mark is not believed.
     writeFileSync(join(done, 'pending', head), '')
     expect(waits({ WALNUT_TSC_PENDING_MAX_SECS: '0' }).out).toBe('')

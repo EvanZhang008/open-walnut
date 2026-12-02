@@ -93,12 +93,12 @@ describe('runFoldPrewarm', () => {
     const bin = script('daemon', 'echo "{}"')
     fs.writeFileSync(path.join(dir, 'fold-prewarm.json'), JSON.stringify({ pid: process.pid + 100000, version: 'v2', startedAt: Date.now() }))
     expect((await runFoldPrewarm({ binaryPath: bin, version: 'v2', daemonDir: dir, env: env() })).outcome).toBe('ran')
-    const sleeper = script('sleeper', 'sleep 2')
+    // The v1 prewarm runs until the test opens its gate, after the v2 one returned: a v2 that waited on it never returns.
+    const sleeper = script('sleeper', 'while [ ! -e gate ]; do sleep 0.05; done; echo "{}"')
     const other = runFoldPrewarm({ binaryPath: sleeper, version: 'v1', daemonDir: dir, env: env() })
     for (let i = 0; i < 100 && !fs.existsSync(path.join(dir, 'fold-prewarm.json')); i++) await new Promise((r) => setTimeout(r, 10))
-    const startedAt = Date.now()
     expect((await runFoldPrewarm({ binaryPath: bin, version: 'v2', daemonDir: dir, env: env() })).outcome).toBe('ran')
-    expect(Date.now() - startedAt).toBeLessThan(1500)
+    fs.writeFileSync(path.join(dir, 'gate'), '')
     await other
   })
 

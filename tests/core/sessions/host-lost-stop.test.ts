@@ -4,7 +4,7 @@
  * host's reconnect ends the process and records that. 2026-11-07: task_stop on a laptop that
  * went offline answered "its host has not confirmed it yet" for a day, and the task was stuck.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import { SessionStopCoordinator, STOP_OFFLINE_MAX_MS, type SessionStopConnection, type SessionStopDeps } from '../../../src/core/sessions/session-stop.js'
 import { HOST_LOST_STOP_MAX_MS, isHostLostStopError, type HostReach } from '../../../src/core/sessions/host-lost.js'
 import type { SessionRecord } from '../../../src/core/types.js'
@@ -62,6 +62,9 @@ const daemon = (reply: Record<string, unknown> = { ok: true, stopped: true }) =>
 
 describe('a stop on a host that cannot be reached', () => {
   it('stops the session here, records who and why, keeps the stop pending and fences messages', async () => {
+    // Date stands still (timers stay real): the deadline left is exactly the whole week.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const h = harness([record('s1')], () => ({ reachable: false, error: 'ssh: connect timed out' }))
     const c = h.build()
     const request = await c.request('s1', 'human')
@@ -75,7 +78,7 @@ describe('a stop on a host that cannot be reached', () => {
     const live = h.scheduled.filter((e) => !e.cancelled)
     expect(live).toHaveLength(1)
     expect(live[0]!.ms).toBeGreaterThan(STOP_OFFLINE_MAX_MS)
-    expect(live[0]!.ms).toBeLessThanOrEqual(HOST_LOST_STOP_MAX_MS)
+    expect(live[0]!.ms).toBe(HOST_LOST_STOP_MAX_MS)
   })
 
   it('a host whose fresh connect comes up takes the stop now, nothing lost', async () => {

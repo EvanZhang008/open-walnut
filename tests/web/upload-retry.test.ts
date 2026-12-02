@@ -82,14 +82,14 @@ describe('withUploadRetry', () => {
     const win = new EventTarget()
     vi.stubGlobal('window', win)
     let n = 0
-    const t0 = Date.now()
+    // The next try is a minute away, longer than the test may run: only coming back online can bring it sooner.
     const p = withUploadRetry(async () => {
       if (++n === 1) throw new TypeError('Failed to fetch')
       return 'back'
     }, { delay: () => 60_000 })
     setTimeout(() => win.dispatchEvent(new Event('online')), 20)
     expect(await p).toBe('back')
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(n).toBe(2)
   })
 })
 

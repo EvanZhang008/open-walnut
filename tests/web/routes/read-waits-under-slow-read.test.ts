@@ -99,7 +99,7 @@ describe('every read wrapped in a deadline waits under the slow line', () => {
   it.each(sites.map((s) => [s.key, s]))('%s', (_key, site) => {
     if (LONG_READ_WAITS[site.key]) return
     expect(site.ms, `${site.key}: its wait ${site.text} must resolve to a number here (a literal or a const of the same file)`).toBeDefined()
-    expect(site.ms!, `${site.key} waits ${site.ms} ms: keep it under SLOW_READ_MS (POLLED_HOST_READ_MS for a polled read), or list it in LONG_READ_WAITS with why`).toBeLessThan(SLOW_READ_MS)
+    expect(site.ms!, `${site.key} waits ${site.ms} ms: keep it under SLOW_READ_MS (POLLED_HOST_READ_MS for a polled read), or list it in LONG_READ_WAITS with why`).toBeLessThan(SLOW_READ_MS) // wall-clock-ok: site.ms is a deadline constant parsed from source text, nothing is timed
   })
 
   it('every listed long wait still names a real site', () => {

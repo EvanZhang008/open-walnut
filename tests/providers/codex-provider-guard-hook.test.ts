@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import { guardedPath } from '../setup/exec-guard.js'
 import { CODEX_PROVIDER_GUARD_COMMAND, codexProviderGuardHooks } from '../../src/providers/codex-provider-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
 
@@ -246,14 +247,17 @@ describe.each(SHELLS)('codex provider guard under %s', (shell) => {
     expect(run(shell, big + 'codex exec -c model_provider=p hi').stdout).toBe('')
   })
 
-  it('answers a long command quickly', () => {
+  it('answers a long command in a few times a short one\'s run', async () => {
     const long = 'cat > n.md <<EOF\n' + 'word $(date) codex exec\n'.repeat(3000) + 'EOF\n'
-    let t = Date.now()
+    // Measured beside the hook on a one-line command on the same machine, so a busy machine slows
+    // both alike. 2026-12-02 on the dev host: 100 to 115 ms against 35 to 46 ms for one line.
+    const short = await timeBase(() => run(shell, 'codex --version'))
+    let t = performance.now()
     expect(run(shell, long + 'codex --version').stdout).toBe('')
-    expect(Date.now() - t).toBeLessThan(5000)
-    t = Date.now()
+    expect(performance.now() - t).toBeLessThan(40 * short)
+    t = performance.now()
     expect(run(shell, long + 'codex exec hi').reason).toMatch(/\(codex exec\)/)
-    expect(Date.now() - t).toBeLessThan(5000)
+    expect(performance.now() - t).toBeLessThan(40 * short)
   })
 })
 

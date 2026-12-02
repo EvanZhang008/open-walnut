@@ -44,6 +44,11 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { WALNUT_HOME, CONFIG_FILE } from '../../../src/constants.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
+import { CONTROL_READ_CAP_MS, STOPPED_CHECK_CAP_MS } from '../../../src/core/sessions/session-controls.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
+
+/** A settled result's value, or its error thrown. */
+const settledValue = <T>(o: PromiseSettledResult<T>): T => { if (o.status === 'rejected') throw o.reason; return o.value }
 
 const LABEL = h.label
 const connected = h.connected
@@ -213,6 +218,8 @@ describe('a pick for a CLI whose host cannot be asked', () => {
 // check for a CLI the record does not know about must not hold a stopped
 // session's menu or pick (the cloud-host e2e measured 20s, the full control cap).
 describe('a stopped session on a link that is connected but silent', () => {
+  // The host never answers, so the record answers once a cap runs out: which cap
+  // it armed is what says the request was not held for the full control cap.
   beforeEach(() => {
     connected.add('devbox')
     attach.mockImplementation(() => new Promise<never>(() => {}))
@@ -220,21 +227,23 @@ describe('a stopped session on a link that is connected but silent', () => {
 
   it('the menu answers from the record in seconds, with no note', async () => {
     await session('silent-menu', 'devbox', 'stopped')
-    const t0 = Date.now()
-    const res = await options('silent-menu')
+    const { outcome, delays } = await timersArmed(() => options('silent-menu').then((r) => r))
+    const res = settledValue(outcome)
     expect(res.status, res.text).toBe(200)
-    expect(Date.now() - t0).toBeLessThan(8_000)
+    expect(delays).toContain(STOPPED_CHECK_CAP_MS)
+    expect(delays).not.toContain(CONTROL_READ_CAP_MS)
     expect(res.body).not.toHaveProperty('hostNote')
     expect(attach, 'the host was still asked').toHaveBeenCalledTimes(1)
   }, 30_000)
 
   it('a pick is saved for the next start in seconds', async () => {
     await session('silent-pick', 'devbox', 'stopped')
-    const t0 = Date.now()
-    const res = await request(createApp()).post('/api/v1/sessions/silent-pick/model').send({ model: 'opus' })
+    const { outcome, delays } = await timersArmed(() => request(createApp()).post('/api/v1/sessions/silent-pick/model').send({ model: 'opus' }).then((r) => r))
+    const res = settledValue(outcome)
     expect(res.status, res.text).toBe(200)
     expect(res.body.appliedLive).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(8_000)
+    expect(delays).toContain(STOPPED_CHECK_CAP_MS)
+    expect(delays).not.toContain(CONTROL_READ_CAP_MS)
     expect((await getSessionByClaudeId('silent-pick'))?.cliModel).toBe('opus')
   }, 30_000)
 

@@ -341,17 +341,15 @@ esac
   it('deletes its gate ref when a signal stops it mid-wait (a land stopped mid-gate left its branch)', async () => {
     const g = ghRepo({})
     const tip = commit(g.r, { 'a.txt': '1\n' }, 'one')
-    const child = spawn('bash', [GATE, 'origin', URL], { cwd: g.r, env: cleanEnv({ ...g.env, WALNUT_PUSH_GATE_POLL: '30', WALNUT_PUSH_GATE_TIMEOUT: '30' }) })
+    // A poll sleep of ten minutes, longer than the test may run: only a stop at once ends it in time.
+    const child = spawn('bash', [GATE, 'origin', URL], { cwd: g.r, env: cleanEnv({ ...g.env, WALNUT_PUSH_GATE_POLL: '600', WALNUT_PUSH_GATE_TIMEOUT: '30' }) })
     child.stdin.end(line(tip, g.base))
     const ended = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(code)))
     const deadline = Date.now() + 20_000
     while (!gateBranches(g.bare) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100))
     expect(gateBranches(g.bare)).toContain(`refs/gate/${tip.slice(0, 12)}`)
-    const stopped = Date.now()
     child.kill('SIGTERM')
     expect(await ended).toBe(130)
-    // At once, not after the 30 s poll sleep.
-    expect(Date.now() - stopped).toBeLessThan(10_000)
     expect(gateBranches(g.bare)).toBe('')
   }, 40_000)
 
@@ -866,9 +864,8 @@ describe('the GitHub reads of the gate', () => {
     const run = (arg: string) => spawnSync('bash', ['-c', `ghcall() {\n${body}\n}\nghcall api ${arg}`], {
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, WALNUT_PUSH_GATE_CALL_SECS: '1' }, encoding: 'utf8', timeout: 20_000,
     })
-    const started = Date.now()
+    // The slow gh sleeps 30 s, past run's 20 s limit (status null): 124 is the wrapper's own limit.
     expect(run('slow').status).toBe(124)
-    expect(Date.now() - started).toBeLessThan(10_000)
     expect(run('quick').status).toBe(3)
   })
 })

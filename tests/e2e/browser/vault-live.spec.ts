@@ -16,7 +16,7 @@
  * (WALNUT_TEST_VAULT_JOIN=named, the browser key named below), and it locks only its own sessions,
  * never every window, so specs running beside it keep theirs. Fake data only.
  */
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page, type WebSocket } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { holdApprovalsLock } from './approvals-lock'
@@ -118,8 +118,12 @@ test.afterAll(async () => {
   await ctx?.close().catch(() => undefined)
 })
 
-test('R2-1: a Lock elsewhere reaches an open Passwords page within a second, and its items go at once', async () => {
+test('R2-1: a Lock elsewhere reaches an open Passwords page by its push, and its items go at once', async () => {
   const title = `Live lock probe ${stamp()}`
+  // Walnut's `vault:changed` frames on this page's socket (the reload below opens it anew).
+  const changed: number[] = []
+  const hear = (ws: WebSocket) => ws.on('framereceived', (f) => { if (typeof f.payload === 'string' && f.payload.includes('"vault:changed"')) changed.push(1) })
+  page.on('websocket', hear)
   const token = await vaultSession(page.request, base)
   const made = await page.request.post(`${base}/api/v1/vault/items`, { headers: { 'x-walnut-vault-session': token }, data: { item: { type: 'login', title, username: 'probe@example.test', password: 'not-a-real-one' } } })
   expect(made.ok(), await made.text()).toBe(true)
@@ -129,13 +133,15 @@ test('R2-1: a Lock elsewhere reaches an open Passwords page within a second, and
   await page.getByTestId('pw-app').getByLabel('Search passwords').fill(title)
   await expect(page.getByTestId('pw-row').filter({ hasText: title })).toBeVisible({ timeout: 10_000 })
 
-  const t0 = Date.now()
+  changed.length = 0
   await lockThisBrowserBehindItsBack(page)
+  // The Lock went around the page's own code, and its fallback check is a minute apart
+  // (PasswordsApp.tsx): only the push can bring the lock screen within this wait.
   await expect(page.getByTestId('pw-unlock')).toBeVisible({ timeout: 5_000 })
-  const ms = Date.now() - t0
+  page.off('websocket', hear)
+  expect(changed.length, 'the page heard vault:changed').toBeGreaterThan(0)
   await expect(page.getByTestId('pw-row')).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/r2-1-locked-at-once.png` })
-  expect(ms, `the lock screen showed ${ms} ms after the Lock`).toBeLessThan(1_500)
 })
 
 test('R2-3: an unlock made elsewhere on this computer reaches an open Settings → Passwords, with no reload', async ({ browser }) => {
@@ -150,13 +156,14 @@ test('R2-3: an unlock made elsewhere on this computer reaches an open Settings �
   await expect(vault.getByText('Unlock Passwords in this window to change this.').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/r2-3-settings-locked.png` })
 
+  // A reload drops this. Settings › Passwords never polls (PasswordsSection.tsx): it follows the
+  // vault only through `vault:changed`, so the unlock showing in this page as it stands is the push.
+  await page.evaluate(() => { (window as unknown as { __r23: boolean }).__r23 = true })
   const p2 = await unlockInAnotherBrowser(browser)
-  const t0 = Date.now()
   await expect(vault.getByText(/^Unlocked in this window · \d+ items$/)).toBeVisible({ timeout: 5_000 })
-  const ms = Date.now() - t0
   await expect(vault.getByText('Unlock Passwords in this window to change this.')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __r23?: boolean }).__r23), 'no reload').toBe(true)
   await page.screenshot({ path: `${SHOTS}/r2-3-settings-joined.png` })
-  expect(ms, `Settings showed the unlock ${ms} ms after it was made`).toBeLessThan(3_000)
   await p2.close()
 })
 

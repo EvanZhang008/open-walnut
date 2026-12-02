@@ -189,6 +189,7 @@ describe.skipIf(!BUN)('standalone daemon: plugin jobs', () => {
     expect((await cmd(leader, { cmd: 'jobs.configure', home: HOME, spec: { ...spec, walnutId: 'wsomeoneelse' } })).error).toMatch(/another Walnut/)
     const status0 = await cmd(leader, { cmd: 'jobs.status', home: HOME })
     expect(status0.bundles).toBe(path.join(dir, 'plugin-jobs', 'bundles'))
+    const configuredAt = Date.now()
     const first = await cmd(leader, { cmd: 'jobs.configure', home: HOME, spec })
     expect(first.ok).toBe(true)
     expect(first.jobs.map((j: any) => `${j.job}:${j.state}`).sort()).toEqual(['poll:idle', 'worker:running'])
@@ -211,9 +212,10 @@ describe.skipIf(!BUN)('standalone daemon: plugin jobs', () => {
     expect((await gatewayCall(sock, 'plugin-job:' + 'f'.repeat(64), 'task_list')).error?.code).toBe('unknown_caller')
     expect((await gatewayCall(sock, starts[0]!.sid, 'task_list')).error?.code).toBe('unknown_caller')
     expect((await gatewayCall(sock, starts[1]!.sid, 'task_list')).result).toMatchObject({ who: 'leader' })
-    // The daemon says it looks after the run.
+    // The daemon says it looks after the run: a mark it wrote for this run, after the job was configured.
     const supervised = Number(fs.readFileSync(path.join(starts[0]!.cwd, 'supervised'), 'utf8'))
-    expect(Date.now() - supervised).toBeLessThan(90_000)
+    expect(supervised).toBeGreaterThanOrEqual(configuredAt)
+    expect(supervised).toBeLessThanOrEqual(Date.now())
 
     // The every job: soon after it is added, then every 3 s, never two at once (each run logs
     // after its process has started, which takes a varying few hundred ms).

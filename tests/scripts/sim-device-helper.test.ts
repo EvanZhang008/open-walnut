@@ -216,11 +216,10 @@ describe('run-ui-tests.sh on a lent simulator', () => {
   }
 
   it('takes exactly one lease, from the queue, and does not wait on itself', () => {
-    const started = Date.now()
     const r = runUi({ WALNUT_SIM_QUEUE_SCRIPT: queue, SIM_LANE: 'b' })
-    // The stub xcodebuild fails the build: the run got past the lease section at once.
+    // The stub xcodebuild fails the build: the run got past the lease section, and (below) it asked
+    // the queue for no wait on the lease it holds itself.
     expect(r.stderr).toContain('build-for-testing failed')
-    expect(Date.now() - started).toBeLessThan(30_000)
     expect(r.stdout).toContain(`simulator ${LANE_UDID.toUpperCase()} (from queue)`)
     expect(r.stdout).toContain('simulator lease held (lane b, from the queue)')
     const c = readCalls()

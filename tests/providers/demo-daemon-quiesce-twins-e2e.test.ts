@@ -358,7 +358,6 @@ describe('demo.quiesce on the standalone daemon (bun)', () => {
     fixtures.push({ root: d.root, pid: () => pidOf('before'), release })
     const run = (tag: string) => `exec ${[process.execPath, path.join(lib, 'check-helper.cjs'), dir, tag].map((a) => JSON.stringify(a)).join(' ')}`
     try {
-      const began = Date.now()
       const test = rpc(d, { cmd: 'triggers.test', check: { run: run('before'), timeoutSeconds: 120 } })
       expect(await waitFor(() => pidOf('before') !== null)).toBe(true)
       const checkPid = pidOf('before')!
@@ -371,7 +370,11 @@ describe('demo.quiesce on the standalone daemon (bun)', () => {
       expect(isAlive(checkPid)).toBe(false)
       expect(tested.arrived).toBeLessThan(quiet.arrived)
       expect(fs.existsSync(release)).toBe(false)
-      expect(Date.now() - began).toBeLessThan(25_000)
+      // Its own end (the release or the backstop) is exit 0 with its `{"fire":false}`, and the 120 s limit says it timed out: neither.
+      const result = tested.result as { ok: boolean; exitCode: number | null; parsed: unknown; error: string | null }
+      expect(result, JSON.stringify(tested)).toMatchObject({ ok: false, parsed: null })
+      expect(result.exitCode).not.toBe(0)
+      expect(result.error).not.toMatch(/timed out/)
 
       expect(await rpc(d, { cmd: 'triggers.test', check: { run: run('after'), timeoutSeconds: 5 } })).toMatchObject({ ok: false, errorKind: 'demo_stopping' })
       await new Promise((r) => setTimeout(r, 1_000))

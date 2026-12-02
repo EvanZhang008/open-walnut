@@ -219,14 +219,12 @@ describe('grep fallback (no repo)', () => {
   it('skips a FIFO instead of blocking on it', async () => {
     const target = await writeFile('fifo/lib.ts', 'export const marinaId = 7\n');
     execFileSync('mkfifo', [path.join(tmp, 'fifo', 'stream.pipe')], { stdio: 'ignore' });
-    const started = Date.now();
     const res = await grepReferencesHostLocal({ file: target, symbol: 'marinaId' });
-    const elapsed = Date.now() - started;
     expect(res.tool).toBe('grep');
+    // Nobody ever writes the pipe: a grep that opened it would block until its 8s timeout killed
+    // it, with no error-free answer and no hits. These say it never opened the pipe.
     expect(res.error).toBeUndefined();
     expect(res.matches[0]).toMatchObject({ file: target, line: 1, kind: 'def' });
-    // Well under the 8s grep timeout — proof it never opened the pipe.
-    expect(elapsed).toBeLessThan(4000);
   });
 });
 

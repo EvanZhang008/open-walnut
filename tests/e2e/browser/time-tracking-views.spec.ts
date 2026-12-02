@@ -70,6 +70,7 @@ test('views and the open file reach the heartbeat and the report', async ({ page
     await panel.locator('.session-panel-chat-col').click({ position: { x: 40, y: 40 } })
     await page.waitForTimeout(1_200)
     // 2. Open a file and work in the viewer.
+    const fileOpenedAt = Date.now()
     await explorer.locator('.sfe-name', { hasText: FILE }).click()
     const preview = explorer.locator('.session-file-explorer-preview')
     await expect(preview).toContainText('TIME VIEW TARGET', { timeout: 15_000 })
@@ -81,12 +82,14 @@ test('views and the open file reach the heartbeat and the report', async ({ page
       Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true })
       window.dispatchEvent(new Event('blur'))
     })
+    const blurredAt = Date.now()
     await expect.poll(() => posted.some((s) => s.view === 'files' && s.file === target), { timeout: 10_000 }).toBe(true)
     const mine = posted.filter((s) => s.sessionId === SESSION_ID)
     expect(mine.some((s) => s.view === 'chat')).toBe(true)
-    // The file sample ends at the blur: well under a lease.
+    // The file sample ends at the blur, not a lease (60 s) later: it is no longer than the file was
+    // really open, timed on the same clock from before the click that opened it to after the blur.
     const fileSample = mine.find((s) => s.file === target)!
-    expect(fileSample.durationMs).toBeLessThan(30_000)
+    expect(fileSample.durationMs).toBeLessThanOrEqual(blurredAt - fileOpenedAt)
 
     // 4. The report groups it: the view word, and the file relative to the session's cwd.
     await expect.poll(async () => {

@@ -169,11 +169,10 @@ describe.skipIf(!BUN)("standalone daemon: the companion's forward stream through
     // knows it was never sent, and takes server.http instead.
     mac.close()
     await sleep(500)
-    const at = Date.now()
     b.ws.send(JSON.stringify({ cmd: 'stream.open', sid: 'o4', to: 'primary' }))
     await waitFor(() => !!closeOf(b.frames, 'o4'), 10_000, 'the refusal with no Mac')
+    // The refusal's own words, not an open that waited and timed out: it was never sent.
     expect(closeOf(b.frames, 'o4')!.error).toMatch(/no primary server connected/)
-    expect(Date.now() - at).toBeLessThan(5_000)
     expect(bulkSaw.filter((m) => m.ev === 'stream-open')).toHaveLength(0)
     bulk.close()
   }, 120_000)

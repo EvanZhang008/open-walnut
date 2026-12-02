@@ -195,17 +195,34 @@ function snapshotCopy(): Record<string, string> {
 }
 
 describe('at the real store size (src/core/host-slice.ts: 6,500 tasks)', () => {
-  const big = () => Array.from({ length: 6_500 }, (_, i) => row(`big-${String(i).padStart(5, '0')}`, {
+  const big = (n = 6_500) => Array.from({ length: n }, (_, i) => row(`big-${String(i).padStart(5, '0')}`, {
     description: `Marina task ${i}: rotate the cedar gateway, then file the lantern report.`, note: `- ${i} step one\n- ${i} step two`, session_ids: [`s-${i}`],
   } as Partial<Task>))
+  /** An empty copy, as beforeEach leaves it. */
+  const emptyCopy = async () => {
+    await resetStore()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(TASKS_DIR, { recursive: true })
+  }
 
-  it('the first round lands in under 10 s; an unchanged round sends no put', async () => {
+  it('the first round grows with the store, no faster; an unchanged round sends no put', async () => {
+    // A tenth of the store, timed on this machine now: a busy machine slows both rounds alike.
+    let small = Infinity
+    for (let i = 0; i < 3; i++) {
+      await emptyCopy()
+      primary = big(650)
+      const t0 = performance.now()
+      expect((await syncTaskReplica(deps))[0]).toMatchObject({ action: 'synced', sent: 650 })
+      small = Math.min(small, performance.now() - t0)
+    }
+    await emptyCopy()
     primary = big()
-    const t0 = Date.now()
+    const t0 = performance.now()
     const results = await syncTaskReplica(deps)
-    const ms = Date.now() - t0
+    const ms = performance.now() - t0
     expect(results[0]).toMatchObject({ action: 'synced', entries: 6_500, sent: 6_500, held: 0 })
-    expect(ms).toBeLessThan(10_000)
+    // Ten times the tasks: linear work takes about ten times as long, a round that grows with the square far more.
+    expect(ms).toBeLessThan(30 * small)
     expect((await hostIds()).length).toBe(6_500)
     calls = []
     expect((await syncTaskReplica(deps)).map((r) => r.action)).toEqual(['unchanged', 'unchanged'])

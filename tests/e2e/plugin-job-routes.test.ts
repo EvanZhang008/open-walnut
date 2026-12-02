@@ -77,9 +77,8 @@ describe('plugin job routes through the real server', () => {
   })
 
   it('a path the server half does not answer goes to the job, and a test server says plainly why it cannot', async () => {
-    const started = Date.now()
+    // No job runs on a test server, so a forward would wait forever: the 503 that names the test server proves none was tried.
     const r = await get('/api/plugins/acme-door/queue')
-    expect(Date.now() - started).toBeLessThan(5_000)
     expect(r.status).toBe(503)
     expect(r.body).toEqual({ error: expect.stringMatching(/^this plugin's routes come from its job, and plugin jobs do not run on a test server/) })
   })

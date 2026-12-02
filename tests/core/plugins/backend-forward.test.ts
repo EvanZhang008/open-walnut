@@ -163,21 +163,19 @@ describe('a placed plugin\'s routes, forwarded', () => {
   })
 
   it('the machine not connected: 503 at once, naming it', async () => {
-    const at = Date.now()
-    const err = await forwardBackendRoute(deps({ open: () => null }), get('/status')).catch((e: unknown) => e)
+    // The forward's deadline is ten minutes, longer than any test may run: only the at-once answer returns.
+    const err = await forwardBackendRoute(deps({ open: () => null, timeoutMs: 600_000 }), get('/status')).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(JobRouteError)
     expect(err).toMatchObject({ status: 503, code: 'host_reconnecting', message: 'Acme runs on Marina, which is not answering' })
-    expect(Date.now() - at).toBeLessThan(200)
   })
 
   it('the machine takes the request and never answers: answered within the deadline, a write as one that may have run', async () => {
-    const at = Date.now()
+    // The machine never answers: only the forward's own deadline can return each request.
     const read = await forwardBackendRoute(deps({ port: silentPort }), get('/status')).catch((e: unknown) => e)
     expect(read).toMatchObject({ status: 503, code: 'host_reconnecting', message: 'Acme runs on Marina, which is not answering' })
     const write = await forwardBackendRoute(deps({ port: silentPort }), { pluginId: 'acme', method: 'POST', path: '/echo', headers: {}, body: Buffer.from('{}') }).catch((e: unknown) => e)
     expect(write).toMatchObject({ status: 504, code: 'host_no_answer' })
     expect((write as Error).message).toContain('Acme runs on Marina, which is not answering; the change may have gone through there')
-    expect(Date.now() - at).toBeLessThan(3_000)
   })
 
   it('the leader\'s dispatcher forwards a held plugin\'s requests, and only while it is held', async () => {

@@ -159,11 +159,10 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a machine that leads as i
     door.close()
     expect(results()).toBe(1)
 
-    // 3. SIGTERM: the planned stop, well inside the launcher's 60 s, with the leaving mark.
-    const t0 = Date.now()
+    // 3. SIGTERM: the planned stop, well inside the launcher's 60 s, with the leaving mark. Exit 0 is
+    // a stop that finished by itself: the server's own bail (7 s, commands/web.ts) exits 1.
     first.child.kill('SIGTERM')
     const end = await first.exited
-    expect(Date.now() - t0).toBeLessThan(30_000)
     expect(end, tail(first)).toEqual({ code: 0, signal: null })
     expect(readOr(path.join(launcher, 'leaving'))).toContain(`pid=${first.child.pid}`)
     expect(alive(cliPid)).toBe(true)

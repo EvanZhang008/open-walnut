@@ -178,15 +178,15 @@ describe('turn stop keeps the CLI process alive', () => {
       await waitForStreamedText(sid, 1)
 
       const result = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid, 10000)
-      const stopAt = Date.now()
       const stopRes = await sendWsRpc(ws, 'session:interrupt', { sessionId: sid })
       expect(stopRes.ok).toBe(true)
 
+      // The turn's natural end is 60 s away, past the 10 s wait for this result:
+      // only the stop can produce it, and `interrupted` names that path.
       const aborted = (await result).data!
       // Reclassified as a user stop, whatever the CLI's is_error said.
       expect(aborted.interrupted).toBe(true)
       expect(aborted.isError).toBe(false)
-      expect(Date.now() - stopAt).toBeLessThan(5000)
 
       // The abort went over the FIFO as a control_request; the daemon never got a stop.
       const raws = daemon.getCommandHistoryFor('sendRaw').filter((c) => c.payload.sid === sid)

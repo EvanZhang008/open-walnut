@@ -75,6 +75,8 @@ describe('stopDemoRemoteHosts', () => {
     const acpRow = { claudeSessionId: 'acp', host: 'devbox', acpRuntimeId: 'rt-1' }
     const { d } = deps([a.conn, b.conn], {
       records: vi.fn(async () => [acpRow, { claudeSessionId: 'x', host: 'other' }, { claudeSessionId: 'l', host: null }]),
+      // A clock that stands still: the budget each daemon gets is the whole deadline, exactly.
+      now: () => 1_000_000,
     })
     const report = await stopDemoRemoteHosts(d, 20_000)
     expect(report.stopped.sort()).toEqual(['buildbox', 'devbox'])
@@ -86,9 +88,7 @@ describe('stopDemoRemoteHosts', () => {
     expect(a.sent).toEqual(['list', 'list', 'exec.list'])
     for (const { conn } of [a, b]) {
       expect(conn.stopDemoDaemon).toHaveBeenCalledTimes(1)
-      const ms = conn.stopDemoDaemon.mock.calls[0][0]
-      expect(ms).toBeGreaterThan(0)
-      expect(ms).toBeLessThanOrEqual(20_000)
+      expect(conn.stopDemoDaemon.mock.calls[0][0]).toBe(20_000)
     }
     // The daemon goes last on its host.
     expect(a.conn.stopDemoDaemon.mock.invocationCallOrder[0]).toBeGreaterThan(a.conn.send.mock.invocationCallOrder.at(-1)!)
@@ -107,9 +107,8 @@ describe('stopDemoRemoteHosts', () => {
   it('a host that does not answer is skipped at the deadline, never holding the stop', async () => {
     const slow = fakeConn('devbox', { hangs: true })
     const { d } = deps([slow.conn])
-    const t0 = Date.now()
+    // Its every command waits forever: only the deadline can end the stop, and the reason names it.
     const report = await stopDemoRemoteHosts(d, 80)
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(report.skipped).toEqual([{ host: 'devbox', reason: 'no answer before the deadline' }])
     expect(slow.conn.stopDemoDaemon).not.toHaveBeenCalled()
   })

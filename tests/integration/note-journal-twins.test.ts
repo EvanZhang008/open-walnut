@@ -242,9 +242,10 @@ async function run(d: Daemon): Promise<void> {
   // The phone, still on p2: 409 with the text this host shows, for its editor to merge.
   const late = await save(follower, { content: p2 + 'x\n', expectedHash: sha12(p2) }, 'op-late')
   expect(late).toMatchObject({ ok: false, errorKind: 'conflict', detail: { serverHash: sha12(s1), serverContent: s1 } })
-  // An editor's autosave: 120 saves inside a minute, none throttled; after the first they fold.
+  // An editor's autosave: 120 saves, none throttled; after the first they fold, and a fold never meets
+  // the write budget (30 a minute). The test's own 180 s timeout keeps them dense: some minute of the
+  // run holds 40 or more of them, so a budget that counted folds would refuse one.
   let text = s1
-  const t0 = Date.now()
   for (let i = 0; i < 120; i++) {
     const next = `${text}autosave ${i}\n`
     const r = await save(follower, { content: next, expectedHash: sha12(text) }, `op-auto-${i}`)
@@ -252,7 +253,6 @@ async function run(d: Daemon): Promise<void> {
     if (i > 0) expect(r.coalesced, `save ${i}`).toBe(true)
     text = next
   }
-  expect(Date.now() - t0).toBeLessThan(60_000)
   expect((await cmd(follower, { cmd: 'follower.status' })).journal).toMatchObject({ records: 3 })
 
   // The Mac comes back with its own edit of the last line; its manifest finds the note held.

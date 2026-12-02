@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { marked } from 'marked';
 import { renderMarkdownWithRefs, renderToolResultWithRefs } from '@/utils/markdown';
+import { growth } from '../../helpers/wall-clock-cures';
 
 /**
  * Contract: the taskLink `[id|label]` pill and imagePath inline extensions are
@@ -80,13 +81,10 @@ describe('global marked inline extensions (registered by @/utils/markdown alone)
   // A match sitting far beyond START_SCAN_WINDOW (2048) must still be found
   // via repeated windowed calls — and complete fast (the 2026-07-23 freeze
   // was quadratic scanning on ~15KB messages).
-  it('finds a task pill beyond the 2KB scan window in long messages (bounded-scan contract)', () => {
-    const filler = 'word '.repeat(1200); // ~6KB of special-char-free text
-    const start = performance.now();
-    const html = renderMarkdownWithRefs(`${filler}[m1k5q7zr8-a3f1|Deep Pill] tail`);
-    const elapsed = performance.now() - start;
-    expect(html).toContain('data-task-id="m1k5q7zr8-a3f1"');
-    expect(elapsed).toBeLessThan(1000);
+  it('finds a task pill beyond the 2KB scan window in long messages (bounded-scan contract)', async () => {
+    const deep = (n: number) => `${'word '.repeat(n)}[m1k5q7zr8-a3f1|Deep Pill] tail`; // n=1200: ~6KB of special-char-free text
+    expect(renderMarkdownWithRefs(deep(1200))).toContain('data-task-id="m1k5q7zr8-a3f1"');
+    expect(await growth(deep, renderMarkdownWithRefs, 120)).toBeLessThan(3);
   });
 
   it('tool-result rendering also gets the extensions (same singleton)', () => {

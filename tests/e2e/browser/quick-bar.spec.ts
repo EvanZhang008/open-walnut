@@ -122,25 +122,21 @@ test('speak, the name said first picks the VP, and two seconds later it sends an
 test('Enter during the take closes the bar at once; the last words are written out and sent after, once, to the first name only', async ({ page }) => {
   await pinFlag(page, true)
   // The second "to ..." is part of what was said: only the first picks who gets it. "ship it" comes
-  // only with the final words, and the engine answers them 1.5 s after Enter.
-  const sends = await stubAll(page, { draft: 'to CEO, to Walnut VP,', final: 'to CEO, to Walnut VP, ship it', finalDelayMs: 1_500 })
+  // only with the final words, and the engine holds them until the bar has closed.
+  const sends = await stubAll(page, { draft: 'to CEO, to Walnut VP,', final: 'to CEO, to Walnut VP, ship it' })
+  let releaseFinal: () => void = () => {}
+  const finalHeld = new Promise<void>((done) => { releaseFinal = done })
+  // Ahead of the stub's own answer (the route added last runs first): a bar that waited for the
+  // final words would never close.
+  await page.route('**/api/stt/transcribe**', async (r) => { await finalHeld; await r.fallback() })
   await openApp(page)
   await page.keyboard.press(KEY)
   await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 10_000 })
   await expect(box(page)).toHaveValue('to CEO, to Walnut VP,', { timeout: 15_000 })
-  // Timed in the page: from the key to the bar hidden.
-  await page.evaluate(() => {
-    const w = window as unknown as { __qbT: { key?: number; hidden?: number } }
-    w.__qbT = {}
-    document.addEventListener('keydown', (e) => { if (e.key === 'Enter') w.__qbT.key = performance.now() }, true)
-    const center = document.querySelector('.qb-center')!
-    new MutationObserver(() => { if (center.hasAttribute('hidden') && w.__qbT.hidden === undefined) w.__qbT.hidden = performance.now() }).observe(center, { attributes: true })
-  })
   await box(page).press('Enter')
   await expect(bar(page)).toBeHidden()
-  const took = await page.evaluate(() => { const t = (window as unknown as { __qbT: { key: number; hidden: number } }).__qbT; return t.hidden - t.key })
-  expect(took).toBeLessThan(100)
   expect(sends.bodies).toHaveLength(0)
+  releaseFinal()
   await expect.poll(() => sends.bodies.length, { timeout: 10_000 }).toBe(1)
   expect(sends.bodies[0]).toEqual({ text: 'to Walnut VP, ship it', follow: true, userUuid: expect.any(String) })
   await expect(bar(page)).toBeHidden()

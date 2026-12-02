@@ -156,8 +156,11 @@ exit 0`)
   })
 
   it('gives up on a child that ignores SIGTERM after about 5 s of wall clock', async () => {
-    const t0 = Date.now()
+    // The child ignores TERM and loops forever: only the helper's own bound returns, and it says so.
+    // Each look at it takes 2 s here (a slow ps), so a wait counted in rounds (50 of 0.1 s) would
+    // run past bash()'s 30 s limit; a wait by the clock ends after about 5 s.
     const r = bash(`. ${JSON.stringify(PID_HELPER)}
+ps() { /bin/sleep 2; command ps "$@"; }
 /bin/sh -c 'trap "" TERM; while :; do /bin/sleep 1; done' >/dev/null 2>&1 &
 P=$!
 echo child=$P
@@ -167,7 +170,6 @@ walnut_pid_stop_child "$P"; echo stop=$?`)
     try {
       expect(r.out).toContain('stop=1')
       expect(r.err).toContain('did not exit after SIGTERM')
-      expect(Date.now() - t0).toBeLessThan(9000)
     } finally {
       // The test's own child, by the pid it printed.
       if (pid > 1 && alive(pid)) process.kill(pid, 'SIGKILL')
@@ -241,11 +243,10 @@ describe('maestro-lock.sh', () => {
     fs.writeFileSync(path.join(lock, 'sub', 'inner.txt'), 'and me\n')
     const old = new Date(Date.now() - 120_000)
     fs.utimesSync(lock, old, old)
-    const t0 = Date.now()
-    const r = bash(take(3))
+    // A longest wait of ten minutes, past bash()'s 30 s limit: only an answer at once prints rc=1.
+    const r = bash(take(600))
     expect(r.out).toContain('rc=1')
     expect(r.err).toContain('holds more than a pid file')
-    expect(Date.now() - t0).toBeLessThan(4000)
     expect(fs.readFileSync(path.join(lock, 'notes.txt'), 'utf8')).toBe('keep me\n')
     expect(fs.readFileSync(path.join(lock, 'sub', 'inner.txt'), 'utf8')).toBe('and me\n')
   })
@@ -268,22 +269,20 @@ describe('maestro-lock.sh', () => {
     let at = lock
     if (shape === 'file') fs.writeFileSync(lock, 'not a lock\n')
     else at = path.join(dir, 'missing', 'maestro-ios.lock')
-    const t0 = Date.now()
-    const r = bash(take(3), { WALNUT_MAESTRO_LOCK: at })
+    // A longest wait of ten minutes, past bash()'s 30 s limit: only an answer at once prints rc=1.
+    const r = bash(take(600), { WALNUT_MAESTRO_LOCK: at })
     expect(r.out).toContain('rc=1')
     expect(r.err).toContain(says)
-    expect(Date.now() - t0).toBeLessThan(4000)
     if (shape === 'file') expect(fs.readFileSync(lock, 'utf8')).toBe('not a lock\n')
   })
 
   it('counts every wait toward the limit: a held lock gives up after max seconds', () => {
     const holder = stub()
     fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'pid'), `${holder}\n`)
-    const t0 = Date.now()
+    // A wait not counted would loop on past bash()'s 30 s limit; the 3 s it names are the waits counted.
     const r = bash(take(3))
     expect(r.out).toContain('rc=1')
     expect(r.err).toContain('gave up after 3s')
-    expect(Date.now() - t0).toBeLessThan(8000)
   })
 
   it('refuses a poll interval that is not whole seconds', () => {

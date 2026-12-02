@@ -61,15 +61,14 @@ describe('DaemonConnection: a socket some other dial replaced closes', () => {
 
   it('fails a send written on the old socket at once, as one that may have landed', async () => {
     daemon.swallowNextCommand('send')
-    const outcome = conn.send('send', { sid: 's-1', message: 'hello', uuid: 'u-1' }, 30_000)
+    // Its own timeout is ten minutes away, longer than the test may run: only the old socket's close ends it.
+    const outcome = conn.send('send', { sid: 's-1', message: 'hello', uuid: 'u-1' }, 600_000)
       .then(() => null, (e: Error) => e)
     await until(() => daemon.getCommandHistoryFor('send').length > 0)
-    const t0 = Date.now()
     await replaceThenCloseOld()
-    const err = await Promise.race([outcome, sleep(3_000).then(() => 'still pending after 3 s' as const)])
+    const err = await outcome
     expect(err).toBeInstanceOf(Error)
     expect(sendMayHaveLanded(err)).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(conn.connected).toBe(true)
   })
 })

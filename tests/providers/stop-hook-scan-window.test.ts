@@ -37,8 +37,8 @@ const bulk = (n: number, i: number) => JSON.stringify({ type: 'user', message: {
 
 interface Args { hook?: string; asked?: string; answered?: string; last_lines?: string }
 
-function run(command: string, transcript: string, opts: { slow?: boolean; tmp?: string } = {}): { args: Args | null; ms: number; calls: number } {
-  const bin = path.join(root, opts.slow ? 'bin-slow' : 'bin')
+function run(command: string, transcript: string, opts: { slow?: boolean; stuck?: boolean; tmp?: string } = {}): { args: Args | null; ms: number; calls: number } {
+  const bin = path.join(root, opts.stuck ? 'bin-stuck' : opts.slow ? 'bin-slow' : 'bin')
   fs.writeFileSync(path.join(bin, 'calls'), '')
   const input = JSON.stringify({ session_id: 's', transcript_path: transcript, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: REPLY })
   const started = Date.now()
@@ -58,12 +58,15 @@ const sorted = (list: string | undefined) => (list ?? '').split(',').filter(Bool
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-stop-scan-'))
   const walnut = '#!/bin/sh\necho call >> "$(dirname "$0")/calls"\nprintf \'{"decision":"block","args":%s}\\n\' "$4"\n'
-  for (const dir of ['bin', 'bin-slow']) {
+  for (const dir of ['bin', 'bin-slow', 'bin-stuck']) {
     fs.mkdirSync(path.join(root, dir))
     fs.writeFileSync(path.join(root, dir, 'walnut'), walnut, { mode: 0o755 })
   }
   // A scan that is slow (a slow disk, a loaded host): its filter starts only after the time box ran out.
-  fs.writeFileSync(path.join(root, 'bin-slow', 'grep'), '#!/bin/sh\nsleep 4\nfor g in /usr/bin/grep /bin/grep; do [ -x "$g" ] && exec "$g" "$@"; done\nexit 2\n', { mode: 0o755 })
+  const slowGrep = (secs: number) => `#!/bin/sh\nsleep ${secs}\nfor g in /usr/bin/grep /bin/grep; do [ -x "$g" ] && exec "$g" "$@"; done\nexit 2\n`
+  fs.writeFileSync(path.join(root, 'bin-slow', 'grep'), slowGrep(4), { mode: 0o755 })
+  // One slower than run()'s own 20 s limit: a hook that waited for its scan would fail there.
+  fs.writeFileSync(path.join(root, 'bin-stuck', 'grep'), slowGrep(30), { mode: 0o755 })
 })
 afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -74,8 +77,9 @@ describe('the scan reads a window at the transcript\'s end', () => {
     fs.writeFileSync(file, `${user(askHintText('3', 'three'))}\n`)
     fs.truncateSync(file, 2 * 1024 * 1024 * 1024)
     fs.appendFileSync(file, ['', user(askHintText('6', 'six')), bulk(2000, 1), answer('6', 'six'), user(askHintText('7', 'seven')), bulk(2000, 2), ''].join('\n'))
-    const { args, ms, calls } = run(STOP_UNANSWERED_HOOK_COMMAND, file)
-    expect(ms).toBeLessThan(3000)
+    // Read whole, the 2 GiB would outlast the scan's time box (no lists at all) or name 3 as well:
+    // the lists below say only the window was read.
+    const { args, calls } = run(STOP_UNANSWERED_HOOK_COMMAND, file)
     expect(calls).toBe(1)
     expect(args?.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
     // 7 is open, 6 answered after its ask; 3 was asked 2 GiB ago, past the window, and is knowingly not named.
@@ -115,25 +119,26 @@ describe('the scan never costs the call', () => {
   it(`a scan past its ${ASK_SCAN_SECS} s is stopped, and the call goes out with the last lines and no lists`, () => {
     const file = path.join(root, 'slow.jsonl')
     fs.writeFileSync(file, `${user(askHintText('7', 'seven'))}\n`)
-    const { args, ms, calls } = run(STOP_UNANSWERED_HOOK_COMMAND, file, { slow: true })
+    const { args, ms, calls } = run(STOP_UNANSWERED_HOOK_COMMAND, file, { stuck: true })
     expect(calls).toBe(1)
     expect(args?.hook).toBe('stop')
     expect(args?.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
     expect(args?.asked).toBeUndefined()
     // Its time box, not the slow read, set the wait, well inside the CLI's five seconds.
     expect(ms).toBeGreaterThanOrEqual(ASK_SCAN_SECS * 1000 - 100)
-    expect(ms).toBeLessThan(ASK_SCAN_SECS * 1000 + 1500)
     expect(ASK_SCAN_SECS * 1000 + 3000).toBeLessThan(5000)
-    // A fast scan in the same hook never waits for the box.
-    expect(run(STOP_UNANSWERED_HOOK_COMMAND, file).ms).toBeLessThan(1500)
+    // A fast scan never waits for the box: with a box longer than run()'s 20 s limit, only a scan
+    // that ends and stops the box lets the hook return, and its lists are read.
+    expect(run(stopHookCommand(true, { secs: 60 }), file).args?.asked).toBe('7')
   })
 
   it('a path that is no regular file (a pipe, a folder) is not read, and the call still goes out', () => {
     const fifo = path.join(root, 'pipe.jsonl')
     const made = spawnSync('mkfifo', [fifo])
     for (const target of made.status === 0 ? [fifo, root] : [root]) {
-      const { args, ms } = run(STOP_UNANSWERED_HOOK_COMMAND, target)
-      expect(ms).toBeLessThan(1500)
+      // The box is longer than run()'s 20 s limit: a hook that opened the pipe (no writer ever comes)
+      // or waited for the box would fail there.
+      const { args } = run(stopHookCommand(true, { secs: 60 }), target)
       expect(args).toMatchObject({ hook: 'stop', last_lines: `x\n${cardTagLine(FENCE)}` })
       expect(args?.asked).toBeUndefined()
     }

@@ -60,7 +60,7 @@ import { fileOpsRouter } from '../../../src/web/routes/file-ops.js'
 import { filesRouter } from '../../../src/web/routes/files.js'
 import { filesV1Router } from '../../../src/web/routes/files-v1.js'
 import { markLinkFailure, type LinkFailureKind } from '../../../src/providers/link-failure.js'
-import { HOST_READ_QUIET_MS, HOST_LIVENESS_PROBE_MS, resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
+import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { bodyInHostTerms, exitHostName, hostTermsAtExit, resetHostTermsForTest } from '../../../src/web/middleware/host-terms-at-exit.js'
 
 const ALIAS = '__cloudbox__'
@@ -120,10 +120,9 @@ beforeEach(() => {
   resetHostTermsForTest()
 })
 
-async function put(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown>; ms: number }> {
-  const t0 = Date.now()
+async function put(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${baseUrl}/api/file-content`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  return { status: res.status, body: await res.json() as Record<string, unknown>, ms: Date.now() - t0 }
+  return { status: res.status, body: await res.json() as Record<string, unknown> }
 }
 
 /** An error the pool raised for its link, tagged as the pool tags it (daemon-connection.ts). */
@@ -160,12 +159,13 @@ describe('Save on a remote host, when the host is not there', () => {
   it('a host still connecting: 503 at once, nothing written (it waited on the dial, then named the alias)', async () => {
     pool.wouldWait = 'dialing'
     const sent: string[] = []
-    pool.conn = daemonWith({ '/work/a.ts': 'old\n' }, sent)
+    // Every command on the link would hang past the test's own timeout: only an answer
+    // made before asking the host can return, and nothing is sent at all.
+    pool.conn = { send: async (cmd) => { sent.push(cmd); return never() } }
     const res = await put({ path: '/work/a.ts', host: ALIAS, content: 'new\n' })
     expect(res.status).toBe(503)
     expect(res.body).toMatchObject({ error: 'Nothing was saved. Reconnecting to Cloud', code: 'host_reconnecting' })
-    expect(res.ms).toBeLessThan(2_000)
-    expect(sent).not.toContain('fs.write')
+    expect(sent).toEqual([])
   })
 
   it('a connected link gone silent: 503 at the quiet point plus one probe, nothing written (it was 30 to 60s)', async () => {
@@ -175,8 +175,8 @@ describe('Save on a remote host, when the host is not there', () => {
     expect(res.status).toBe(503)
     expect(String(res.body.error)).toMatch(/^Nothing was saved\. /)
     expect(String(res.body.error)).not.toContain(ALIAS)
+    // The link never answers: one probe found it dead, and that is what answered.
     expect(pool.probes).toBe(1)
-    expect(res.ms).toBeLessThan(HOST_READ_QUIET_MS + HOST_LIVENESS_PROBE_MS + 3_000)
     expect(sent).not.toContain('fs.write')
   }, 20_000)
 

@@ -13,6 +13,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs, openScratchpad } from './todo-panel-helpers'
 import { clickCaretInto } from './prosemirror-caret'
+import { timeBase } from '../../helpers/wall-clock-cures.js'
 
 const API = 'http://localhost:3457'
 
@@ -96,14 +97,18 @@ test.describe('Notes Editor Stress Tests', () => {
     // Focus editor
     await editor.click()
 
+    // The same typing, 10 characters, timed on this machine now (the fastest of three runs).
+    const base = await timeBase(() => page.keyboard.type('0123456789', { delay: 20 }))
+
     // Type 200 characters rapidly
     const chars = 'abcdefghij'.repeat(20) // 200 chars
     const start = Date.now()
     await page.keyboard.type(chars, { delay: 20 })
     const elapsed = Date.now() - start
 
-    // Should complete in reasonable time (200 chars * 20ms = 4s + overhead)
-    expect(elapsed).toBeLessThan(15_000)
+    // Twenty times the keys take about twenty times as long, never far more: a keystroke whose cost
+    // grew with the text would. A busy machine slows both runs alike.
+    expect(elapsed).toBeLessThan(60 * base)
 
     // Wait for debounced save to complete
     await page.waitForTimeout(1000)

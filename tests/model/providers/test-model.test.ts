@@ -7,7 +7,7 @@
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CLOUD_TEST_MODELS, pickTestModel } from '../../../src/model/providers/test-model.js';
 import { KNOWN_PROVIDERS } from '../../../src/model/providers/defaults.js';
 import { isLocalModelProvider } from '../../../src/model/providers/local-provider.js';
@@ -94,9 +94,13 @@ describe('Ollama', () => {
 
   it('a server that is down is named with its address, fast', async () => {
     const url = await deadUrl();
-    const t0 = Date.now();
-    const pick = await pickTestModel({ providerName: 'ollama', prov: { api: 'ollama', base_url: url }, agent: { main_provider: 'ollama', main_model: 'qwen3-coder:30b' } });
-    expect(Date.now() - t0).toBeLessThan(3000);
+    // No request timeout ever fires, so only the refused connection itself can answer: a pick that
+    // waited for its timeout would hang past the test's own.
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => new AbortController().signal);
+    let pick: Awaited<ReturnType<typeof pickTestModel>>;
+    try {
+      pick = await pickTestModel({ providerName: 'ollama', prov: { api: 'ollama', base_url: url }, agent: { main_provider: 'ollama', main_model: 'qwen3-coder:30b' } });
+    } finally { timeout.mockRestore(); }
     expect(pick.ok).toBe(false);
     if (!pick.ok) expect(pick.error).toBe(`Ollama is not answering at ${url}. Start it (\`ollama serve\`, or open the Ollama app) and test again.`);
   });

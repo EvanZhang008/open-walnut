@@ -79,7 +79,9 @@ const MAC_TOOK_MIN_BYTES = 1_024
 const MAX_FRAME_BYTES = 100 * 1024 * 1024
 
 let tunnelWss: WebSocketServer | null = null
-interface LiveTunnel { mac: WebSocket; daemon: WebSocket; credName: string; close: (why: string, code?: number) => void }
+/** Who saw a revoked credential: the revoke listener at once, or a heartbeat's check (logged, so a test can tell). */
+type RevokeSeen = 'revoke' | 'heartbeat'
+interface LiveTunnel { mac: WebSocket; daemon: WebSocket; credName: string; close: (why: string, code?: number, seen?: RevokeSeen) => void }
 const liveTunnels = new Set<LiveTunnel>()
 
 function wssFor(): WebSocketServer {
@@ -169,7 +171,7 @@ async function watchRevocations(): Promise<void> {
   if (revokeWatch) return
   const { onCredentialsRevoked } = await import('../../core/device-auth.js')
   revokeWatch ??= onCredentialsRevoked((names) => {
-    for (const t of [...liveTunnels]) if (names.includes(t.credName)) t.close('credential_revoked', TUNNEL_CLOSE_REVOKED)
+    for (const t of [...liveTunnels]) if (names.includes(t.credName)) t.close('credential_revoked', TUNNEL_CLOSE_REVOKED, 'revoke')
   })
 }
 
@@ -226,7 +228,7 @@ export async function handleDaemonTunnelUpgrade(
 
     wssFor().handleUpgrade(request, socket, head, (ws) => {
       mac = ws
-      const pair: LiveTunnel = { mac: ws, daemon, credName: cred.name, close: (why, code) => closeBoth(why, code) }
+      const pair: LiveTunnel = { mac: ws, daemon, credName: cred.name, close: (why, code, seen) => closeBoth(why, code, seen) }
       liveTunnels.add(pair)
       log.ws.info('daemon tunnel open', { tunnels: liveTunnels.size })
       for (const f of early.splice(0)) ws.send(f.data, { binary: f.isBinary })
@@ -307,16 +309,16 @@ export async function handleDaemonTunnelUpgrade(
         void execEnabled().then((on) => { if (!on) closeBoth('cloud_exec_off', TUNNEL_CLOSE_EXEC_OFF) }, () => {})
         // So is a revoked or rotated credential, even one revoked by another
         // process (the `walnut device` CLI), which the revoke listener misses.
-        void stillValid().then((ok) => { if (!ok) closeBoth('credential_revoked', TUNNEL_CLOSE_REVOKED) }, () => {})
+        void stillValid().then((ok) => { if (!ok) closeBoth('credential_revoked', TUNNEL_CLOSE_REVOKED, 'heartbeat') }, () => {})
       }
 
       let closed = false
-      const closeBoth = (why: string, code = 1001) => {
+      const closeBoth = (why: string, code = 1001, seen?: RevokeSeen) => {
         if (closed) return
         closed = true
         stopHeartbeat()
         liveTunnels.delete(pair)
-        log.ws.info('daemon tunnel closed', { why, tunnels: liveTunnels.size })
+        log.ws.info('daemon tunnel closed', { why, ...(seen ? { seen } : {}), tunnels: liveTunnels.size })
         // Only the sockets end. The daemon and every CLI it runs stay up, so
         // the Mac's reconnect finds its sessions where it left them.
         try { ws.close(code) } catch { /* gone */ }

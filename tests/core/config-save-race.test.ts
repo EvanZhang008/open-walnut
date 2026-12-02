@@ -121,13 +121,13 @@ describe('an editor saving config.yaml in place', () => {
   })
 
   it('a write in the empty window finishes soon after the save lands, not a whole quiet period later', async () => {
-    cm._setConfigTimingsForTest({ ...TIMINGS, quietMs: 3_000 })
+    // A quiet period (and the deadline that caps it) of ten minutes, longer than any test may run:
+    // only a write that goes on once the save lands can return.
+    cm._setConfigTimingsForTest({ ...TIMINGS, quietMs: 600_000, deadlineMs: 600_000 })
     await seedWalnutWrite()
     const save = saveInPlace(realisticConfig('user-new'), { beforeMs: 80 })
     await sleep(15)
-    const t0 = Date.now()
     await cm.updateConfig({ user: { name: 'from-settings' } } as any)
-    expect(Date.now() - t0).toBeLessThan(1_500)
     await save
     expect((await load()).editor_marker).toBe('user-new')
   })

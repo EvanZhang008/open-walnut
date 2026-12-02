@@ -192,16 +192,13 @@ describe('local voice daemon client', () => {
     const pythonPath = await makeFakePython();
     const port = await freePort();
     await setControl({ startDelayMs: 3_000 });
-    // A long ready wait: only an adopt is worth it, so a spawn (a model load) ends it at once.
-    const e = engine({ pythonPath, port, readyWaitMs: 5_000 });
-    let t0 = Date.now();
+    // A ready wait of ten minutes: only an adopt is worth it, so a spawn (a model load) ends it at once.
+    // A piece that waited for the load would get its audio 3 s on, not "still loading".
+    const e = engine({ pythonPath, port, readyWaitMs: 600_000 });
     await expect(e.synthesize({ text: 'too early', language: 'zh' })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
-    expect(Date.now() - t0).toBeLessThan(1_500);
     expect(e.ready).toBe(false);
     // Asked again while it loads: refused before any wait.
-    t0 = Date.now();
-    await expect(e.synthesize({ text: 'still early', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable' });
-    expect(Date.now() - t0).toBeLessThan(300);
+    await expect(e.synthesize({ text: 'still early', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
     expect(await e.readySoon(5_000)).toBe(false);
     await e.warmup();
     expect(e.ready).toBe(true);
@@ -234,10 +231,9 @@ describe('local voice daemon client', () => {
     const port = await freePort();
     const e = engine({ pythonPath, port, deadlineMs: () => 300 });
     await e.warmup();
-    await setControl({ speakMs: 3_000 });
-    const t0 = Date.now();
-    await expect(e.synthesize({ text: 'slow one', language: 'zh' })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable' });
-    expect(Date.now() - t0).toBeLessThan(2_000);
+    // The daemon takes ten minutes, longer than any test may run: only the 300 ms deadline ends the piece.
+    await setControl({ speakMs: 600_000 });
+    await expect(e.synthesize({ text: 'slow one', language: 'zh' })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable', message: 'The local voice took longer than 0s' });
     await new Promise((r) => setTimeout(r, 300));
     const log = await requestLog();
     const speak = log.find((l) => l.includes('POST /speak'))!;
@@ -261,16 +257,15 @@ describe('local voice daemon client', () => {
   it('a daemon that went away (its idle timer): the piece fails fast and the next one starts it again', async () => {
     const pythonPath = await makeFakePython();
     const port = await freePort();
-    const e = engine({ pythonPath, port });
+    // A ready wait of ten minutes: a piece that waited for the new daemon would get its audio, not "still loading".
+    const e = engine({ pythonPath, port, readyWaitMs: 600_000 });
     await e.warmup();
     expect(e.ready).toBe(true);
     await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     await new Promise((r) => setTimeout(r, 400));
     // The health probe finds nothing on the port and starts a new daemon: this piece goes
     // elsewhere at once, and the engine says it is not ready until the new one answers.
-    const t0 = Date.now();
-    await expect(e.synthesize({ text: 'gone', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable' });
-    expect(Date.now() - t0).toBeLessThan(1_500);
+    await expect(e.synthesize({ text: 'gone', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });
     expect(e.ready).toBe(false);
     await e.warmup();
     expect(e.ready).toBe(true);
@@ -350,10 +345,11 @@ describe('a streamed piece (stream: true)', () => {
     await setControl({ streamChunks: 4, streamGapMs: 150 });
     const t0 = Date.now();
     const audio = await e.synthesize({ text: '\u4eca\u5929\u3002', language: 'zh-CN', stream: true });
-    expect(Date.now() - t0).toBeLessThan(400);
     expect(audio.mime).toBe('audio/L16; rate=24000; channels=1');
     const got = await reads(audio.body, t0);
     expect(got.flatMap((r) => r.bytes)).toEqual([0, 1, 2, 3].flatMap(chunk));
+    // The chunks reach the reader 150 ms apart, as the daemon makes them: a piece resolved only once
+    // it was made would hand them all over at once.
     expect(got.at(-1)!.at - got[0]!.at).toBeGreaterThanOrEqual(300);
     const speak = (await requestLog()).find((l) => l.includes('POST /speak'))!;
     expect(JSON.parse(speak.slice(speak.indexOf('{')))).toMatchObject({ stream: true, deadline_ms: qwenStreamDeadlineMs('\u4eca\u5929\u3002') });
@@ -363,10 +359,9 @@ describe('a streamed piece (stream: true)', () => {
     const pythonPath = await makeFakePython();
     const e = engine({ pythonPath, port: await freePort(), firstAudioMs: 200 });
     await e.warmup();
-    await setControl({ streamFirstMs: 3_000 });
-    const t0 = Date.now();
-    await expect(e.synthesize({ text: 'late', language: 'zh', stream: true })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable', message: expect.stringMatching(/no audio within/) });
-    expect(Date.now() - t0).toBeLessThan(1_500);
+    // The first chunk is ten minutes away, longer than any test may run: only the 200 ms first-audio deadline ends it.
+    await setControl({ streamFirstMs: 600_000 });
+    await expect(e.synthesize({ text: 'late', language: 'zh', stream: true })).rejects.toMatchObject({ status: 503, code: 'tts_unavailable', message: 'The local voice made no audio within 0.2s' });
     // The cancel and the closed stream reach the daemon a moment after the refusal.
     await vi.waitFor(async () => {
       const log = await requestLog();

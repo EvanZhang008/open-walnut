@@ -305,6 +305,22 @@ function macProcs(): Owned[] {
 }
 
 const companionLeads = async () => ((await api(companion, '/api/leader')).json.leading ?? []) as Array<{ host: string; epoch: number }>
+/** The companion's calls that went out to the Mac and never got an answer, reads and writes (v1-forward/proxy.ts status). */
+async function unansweredByMac(): Promise<number> {
+  const f = (await api(companion, '/api/leader')).json.forward as { unanswered: number; answeredHere: Record<string, number> } | undefined
+  expect(f, 'the companion\'s forward status').toBeDefined()
+  return f!.unanswered + (f!.answeredHere.unanswered ?? 0)
+}
+/**
+ * `read` makes no round trip to the sleeping Mac: a call to it never answers while it is stopped,
+ * so one that went out is counted unanswered when the companion gives up on it.
+ */
+async function withoutTheMac<R>(read: () => Promise<R>): Promise<R> {
+  const before = await unansweredByMac()
+  const out = await read()
+  expect(await unansweredByMac(), 'a call went to the sleeping Mac and waited for it').toBe(before)
+  return out
+}
 
 /** What a host's copy of the primary's notes, memory and skills holds (replica.status). */
 async function replicaStatus(d: Daemon): Promise<Record<string, { entries: number; pending: number }>> {
@@ -490,13 +506,11 @@ describe.skipIf(!liveWallsAvailable() || !BUN)('the Mac is gone and the cloud co
   }, 120_000)
 
   it('while the Mac sleeps, the companion answers a task with every field from its own copy, at once', async () => {
-    const started = Date.now()
-    const r = await api(companion, `/api/v1/tasks/${primary.ids.worker}`)
+    // No round trip to the sleeping Mac (that one waits and gives up).
+    const r = await withoutTheMac(() => api(companion, `/api/v1/tasks/${primary.ids.worker}`))
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     const t = r.json.task ?? r.json
     expect(t).toMatchObject({ id: primary.ids.worker, parent_task_id: primary.ids.lead, description: 'Fix the flaky build step before Friday.' })
-    // No round trip to the sleeping Mac (that one waits 5s and gives up).
-    expect(Date.now() - started).toBeLessThan(3_000)
   }, 60_000)
 
   it('A on devbox asks B on oldbox, and B answers, through the companion', async () => {
@@ -526,13 +540,11 @@ describe.skipIf(!liveWallsAvailable() || !BUN)('the Mac is gone and the cloud co
   }, 120_000)
 
   it('while the Mac sleeps, the phone reads B\'s model picker from the companion and switches its model and effort on oldbox', async () => {
-    const started = Date.now()
-    const options = await api(companion, `/api/v1/sessions/${B}/model-options`)
+    // From the copy, with no round trip to the sleeping Mac.
+    const options = await withoutTheMac(() => api(companion, `/api/v1/sessions/${B}/model-options`))
     expect(options.status, JSON.stringify(options.json)).toBe(200)
     expect(options.json).toMatchObject({ offline: true })
     expect((options.json.models as Array<{ id: string }>).map((m) => m.id)).toContain('sonnet')
-    // From the copy, with no round trip to the sleeping Mac.
-    expect(Date.now() - started).toBeLessThan(3_000)
 
     const model = await api(companion, `/api/v1/sessions/${B}/model`, { method: 'POST', body: JSON.stringify({ model: 'sonnet' }) })
     expect(model.status, JSON.stringify(model.json)).toBe(200)
@@ -556,12 +568,10 @@ describe.skipIf(!liveWallsAvailable() || !BUN)('the Mac is gone and the cloud co
     const sent = await api(companion, `/api/v1/sessions/${B}/messages`, { method: 'POST', body: JSON.stringify({ text: 'ASK: list the docs' }) })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
     // The detail shows the prompt the host keeps, at once (no wait on the sleeping Mac).
-    const detail = await waitFor(async () => {
-      const started = Date.now()
+    const detail = await withoutTheMac(() => waitFor(async () => {
       const r = await api(companion, `/api/v1/sessions/${B}`)
-      expect(Date.now() - started).toBeLessThan(3_000)
       return r.json.pendingPermissions?.length === 1 ? r : null
-    }, 30_000, 'B\'s prompt in the detail')
+    }, 30_000, 'B\'s prompt in the detail'))
     expect(detail.json).toMatchObject({ degraded: true, pendingPermissions: [{ toolName: 'Bash', input: { command: 'ls docs/' } }] })
     const requestId = String(detail.json.pendingPermissions[0].requestId)
     const answered = await api(companion, `/api/v1/sessions/${B}/permission`, { method: 'POST', body: JSON.stringify({ requestId, allow: true }) })
@@ -593,12 +603,10 @@ describe.skipIf(!liveWallsAvailable() || !BUN)('the Mac is gone and the cloud co
     const fromHost = await gatewayCall(devbox, A, 'search', { q: 'release notes', types: 'task' })
     expect(fromHost.ok, JSON.stringify(fromHost)).toBe(true)
     if (fromHost.ok) expect((fromHost.result.results as Array<{ taskId?: string }>).map((r) => r.taskId)).toContain(primary.ids.far)
-    const started = Date.now()
-    const phone = await api(companion, '/api/v1/search?q=release%20notes&types=task')
+    const phone = await withoutTheMac(() => api(companion, '/api/v1/search?q=release%20notes&types=task'))
     expect(phone.status, JSON.stringify(phone.json)).toBe(200)
     expect(phone.json).toMatchObject({ offline: true, degraded: 'offline-keyword' })
     expect((phone.json.results as Array<{ taskId?: string }>).map((r) => r.taskId)).toContain(primary.ids.far)
-    expect(Date.now() - started).toBeLessThan(3_000)
   }, 60_000)
 
   // 2026-11-03: a walnut run outside any session (the user's terminal, a script)

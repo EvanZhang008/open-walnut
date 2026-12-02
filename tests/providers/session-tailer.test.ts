@@ -636,10 +636,9 @@ describe('createSessionTailer: a file call that never settles', () => {
   it('a stat that hangs times out the same way, and holds a rebuilt tailer of the same path too', async () => {
     const t = makeTailer({ readTimeoutMs: 30 })
     let outstanding = 0
+    // The stat never settles: only the read timeout can end the tick, and its error names it.
     t.file.fs.stat = () => { outstanding++; return never() }
-    const started = Date.now()
     await t.tailer.tick()
-    expect(Date.now() - started).toBeLessThan(5_000)
     expect(t.errors).toHaveLength(1)
     expect(String((t.errors[0].err as Error).message)).toContain('stat did not settle within 30ms')
     const errors: unknown[] = []

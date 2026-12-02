@@ -27,6 +27,7 @@ import { getApproval, setApprovalSummary, APPROVAL_CHANGED } from '../../src/cor
 import { cleanSummary, firstSentence, needsSummary, setApprovalSummaryOverride, summaryPrompt, summaryWithin, SUMMARY_MAX } from '../../src/core/approvals/summary.js'
 import { approvalPushContent } from '../../src/core/approvals/notify.js'
 import { updateConfig } from '../../src/core/config-manager.js'
+import { never } from '../helpers/wall-clock-cures.js'
 
 let base = ''
 const asked: Array<{ system: string; user: string }> = []
@@ -134,13 +135,12 @@ describe('the phone gets the summary in its one push', () => {
   })
 
   it('a slow summary never holds the push past its wait, and a decided ask is not pushed', async () => {
-    answer = async () => { await new Promise((r) => setTimeout(r, 60_000)); return 'too late' }
+    // The summary never comes: only the push's own wait running out can send it.
+    answer = () => never()
     const slow = await post({ what: 'Rotate the archive keys?' })
-    const t0 = Date.now()
     const got = await pushed(slow.body.approval.id)
     expect(got).toHaveLength(1)
-    expect(Date.now() - t0).toBeLessThan(9_000)
-    expect(got[0]!.body).not.toContain('too late')
+    expect((await getApproval(slow.body.approval.id))?.context?.summary).toBeUndefined()
     // Answered (withdrawn) while the push waited: nothing rings.
     const gone = await post({ what: 'Rotate the spare keys?' })
     await fetch(`${base}/api/v1/approvals/${gone.body.approval.id}/cancel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: gone.body.waitToken }) })

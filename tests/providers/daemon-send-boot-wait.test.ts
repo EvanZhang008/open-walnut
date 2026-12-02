@@ -33,6 +33,12 @@ import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-
 const PLAIN_MS = 300
 const BOOT_MS = 2_500
 const HOLD_MS = 6_000
+/**
+ * A boot deadline and hold longer than any test here may run: a test that holds a write to the
+ * plain deadline (or to a death) builds its deps with these, so a write that wrongly waited for a
+ * boot could never return before the test's own timeout.
+ */
+const NEVER_MS = 600_000
 /** Beyond any pipe buffer, so part of the line waits in the write. */
 const BIG = 'z'.repeat(256 * 1024)
 
@@ -121,14 +127,19 @@ describe('send-boot-wait-v1: daemon-core', () => {
     expect(ctx.sessions.get('sid')!.fifoBootWaitUntil).toBeUndefined()
   }, 15_000)
 
+  /** Deps whose boot deadline and hold outlast the test: only the plain deadline (or a death) can end a write. */
+  async function withNoBootEnd(): Promise<void> {
+    await ctx.cleanup()
+    ctx = await buildDeps({ fifoWriteDeadlineMs: PLAIN_MS, fifoBootWriteDeadlineMs: NEVER_MS, fifoBootHoldMaxMs: NEVER_MS })
+  }
+
   it('a raw line into a booted CLI that stops reading keeps the plain deadline', async () => {
+    await withNoBootEnd()
     const core = createDaemonCore(ctx.deps)
     const { fifo } = stalledFifo()
     ctx.sessions.set('sid', makeTestSession({ pid: 907, pipePath: fifo, spawnTs: Date.now(), sawInit: true }))
-    const t0 = Date.now()
     const res = await core.handleSendRawCommand('sid', JSON.stringify({ type: 'control_request', request_id: 'sq-2', request: { subtype: 'side_question', question: BIG } }))
     expect(res).toMatchObject({ ok: false, reason: 'session_dead' })
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(ctx.sessions.get('sid')!.exitReason).toBe('sendRaw-partial-write')
     const warn = ctx.spies.logger.mock.calls.find(([, msg]) => msg === 'sendRaw: the CLI did not read the line in time')
     expect(warn?.[2]).toMatchObject({ sawInit: true })
@@ -137,31 +148,42 @@ describe('send-boot-wait-v1: daemon-core', () => {
   it.each([
     ['a CLI that already showed its init line', { spawnTs: Date.now(), sawInit: true }],
     ['an adopted CLI with no spawn time', { sawInit: false }],
-    ['a CLI spawned longer ago than the boot hold', { spawnTs: Date.now() - 10_000, sawInit: false }],
+    ['a CLI spawned longer ago than the boot hold', { spawnTs: Date.now() - 2 * NEVER_MS, sawInit: false }],
   ])('bootWait into %s gets only the plain deadline', async (_label, extra) => {
+    await withNoBootEnd()
     const core = createDaemonCore(ctx.deps)
     const { fifo, fd } = stalledFifo()
     ctx.sessions.set('sid', makeTestSession({ pid: 902, pipePath: fifo, ...extra }))
+    // A write that waited for a boot would be read whole here (and answer ok), past the plain deadline.
     const reader = drainAfter(fd, 1_200)
-    const t0 = Date.now()
     const res = await core.handleSendCommand('sid', BIG, undefined, undefined, { bootWait: true })
     reader.stop()
     expect(res).toMatchObject({ ok: false, reason: 'session_dead' })
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(ctx.sessions.get('sid')!.exitReason).toBe('send-partial-write')
   }, 15_000)
 
   it('a CLI that never reads is still reaped, at the boot hold after its spawn', async () => {
-    const core = createDaemonCore(ctx.deps)
-    const { fifo } = stalledFifo()
-    const spawnTs = Date.now() - 1_000
-    ctx.sessions.set('sid', makeTestSession({ pid: 903, pipePath: fifo, spawnTs, sawInit: false }))
-    const res = await core.handleSendCommand('sid', BIG, undefined, undefined, { bootWait: true })
-    const at = Date.now() - spawnTs
-    expect(res).toMatchObject({ ok: false, reason: 'session_dead' })
-    expect(ctx.sessions.get('sid')!.exitReason).toBe('send-partial-write')
-    expect(at).toBeGreaterThanOrEqual(HOLD_MS - 50)
-    expect(at).toBeLessThan(HOLD_MS + 1_500)
+    // A fake clock drives the write's retries and the deps' clock: the pipe is real, its writes
+    // never wait on a timer, so the hold is seen to the retry on the fake clock alone.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const core = createDaemonCore(ctx.deps)
+      const { fifo } = stalledFifo()
+      const spawnTs = Date.now() - 1_000
+      ctx.sessions.set('sid', makeTestSession({ pid: 903, pipePath: fifo, spawnTs, sawInit: false }))
+      const pending = core.handleSendCommand('sid', BIG, undefined, undefined, { bootWait: true })
+      // Just short of the hold after its spawn: still held, not reaped.
+      await vi.advanceTimersByTimeAsync(spawnTs + HOLD_MS - 50 - Date.now())
+      expect(ctx.sessions.get('sid')!.state).toBe('running')
+      // Past it by a couple of the write's 25 ms retries and nothing more: reaped there. A write
+      // that waited on past the hold would never settle, as no more time passes.
+      await vi.advanceTimersByTimeAsync(100)
+      const res = await pending
+      expect(res).toMatchObject({ ok: false, reason: 'session_dead' })
+      expect(ctx.sessions.get('sid')!.exitReason).toBe('send-partial-write')
+    } finally {
+      vi.useRealTimers()
+    }
     expect(ctx.spies.logger.mock.calls.filter(([, msg]) => msg === 'send: a booting CLI holds part of the line; waiting for it to read on')).toHaveLength(1)
   }, 15_000)
 
@@ -186,16 +208,16 @@ describe('send-boot-wait-v1: daemon-core', () => {
   }, 15_000)
 
   it('a CLI that dies while the line waits ends the wait at once', async () => {
+    // Its boot deadline and hold outlast the test: only the death can end the wait.
+    await withNoBootEnd()
     const core = createDaemonCore(ctx.deps)
     const { fifo } = stalledFifo()
     const session = makeTestSession({ pid: 904, pipePath: fifo, spawnTs: Date.now(), sawInit: false })
     ctx.sessions.set('sid', session)
-    const t0 = Date.now()
     const pending = core.handleSendCommand('sid', BIG, undefined, undefined, { bootWait: true })
     setTimeout(() => core.reapSession('sid', 1, 'proc-exit'), 500)
     const res = await pending
     expect(res).toMatchObject({ ok: false, reason: 'session_dead' })
-    expect(Date.now() - t0).toBeLessThan(1_500)
     expect(session.state).toBe('dead')
     expect(session.exitReason).toBe('proc-exit')
   }, 15_000)
@@ -249,12 +271,13 @@ describe('send-boot-wait-v1: daemon-core', () => {
   }, 20_000)
 
   it('a line that fits the pipe buffer is written at once, bootWait or not', async () => {
+    // Its boot deadline and hold outlast the test, and the reader reads only after: a write that
+    // waited for the boot before writing would never return.
+    await withNoBootEnd()
     const core = createDaemonCore(ctx.deps)
     const { fifo, fd } = stalledFifo()
     ctx.sessions.set('sid', makeTestSession({ pid: 905, pipePath: fifo, spawnTs: Date.now(), sawInit: false }))
-    const t0 = Date.now()
     expect(await core.handleSendCommand('sid', 'small', undefined, undefined, { bootWait: true })).toEqual({ ok: true })
-    expect(Date.now() - t0).toBeLessThan(PLAIN_MS)
     expect(JSON.parse(drainAfter(fd, 0).stop().trim()).message.content).toBe('small')
   }, 15_000)
 })

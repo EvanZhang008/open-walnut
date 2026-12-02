@@ -116,20 +116,28 @@ describe('a matched line outside the output shown, read with the lines around it
 describe('the server\'s wait on a run at its deadline', () => {
   it('is extended once, and ends within its bound even when the host keeps saying it is stopping the run', async () => {
     // 2026-11-04 review (server-extend): every read at deadlineInMs 0 moved the end 5 s on, so a caller on the Mac never got an answer.
-    let reads = 0
-    const conn = {
-      hasCapability: () => true,
-      send: async (_cmd: string, params: Record<string, unknown>) => {
-        reads += 1
-        await new Promise((r) => setTimeout(r, Math.min(20, Number(params.wait) || 0)))
-        return { ok: true, running: true, deadlineInMs: 0, timedOut: true, output: '', offset: 0, nextOffset: 0, waitedFor: { matched: null, ms: params.wait, scanned: 0 } }
-      },
+    // The clock is the test's own: Date is faked, and each read of the fake host moves it on by
+    // what that read waited, so how far the wait went is counted in the host's own reads.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      let reads = 0
+      const conn = {
+        hasCapability: () => true,
+        send: async (_cmd: string, params: Record<string, unknown>) => {
+          reads += 1
+          await new Promise((r) => setTimeout(r, 1))
+          vi.setSystemTime(Date.now() + Math.max(1, Number(params.wait) || 0))
+          return { ok: true, running: true, deadlineInMs: 0, timedOut: true, output: '', offset: 0, nextOffset: 0, waitedFor: { matched: null, ms: params.wait, scanned: 0 } }
+        },
+      }
+      const t0 = Date.now()
+      const r = await waitOnJob(conn as never, 'clouddev', local, 'hx-extend-0001', { output: 'ready' }, { since: t0, within: 1_000 })
+      expect(r.reply.running).toBe(true)
+      expect(Date.now() - t0).toBeLessThan(11_000) // wall-clock-ok: Date is faked and moved only by the fake host's reads
+      expect(reads).toBeGreaterThan(1)
+    } finally {
+      vi.useRealTimers()
     }
-    const t0 = Date.now()
-    const r = await waitOnJob(conn as never, 'clouddev', local, 'hx-extend-0001', { output: 'ready' }, { since: t0, within: 1_000 })
-    expect(r.reply.running).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(11_000)
-    expect(reads).toBeGreaterThan(1)
   }, 20_000)
 })
 
@@ -164,17 +172,23 @@ describe('a read at the host\'s bound', () => {
 describe('who is held short', () => {
   it('a call a gateway relayed (it carries the deadline), never one that reached the server itself (2026-11-05 review)', async () => {
     // A session on another host that called the server directly was held 10 s a read as if a gateway stood between.
-    const remote = { taskId: 'task-1', host: 'clouddev' } as Caller
-    const since = Date.now()
-    expect(budgetLeft(remote, since)).toBe(Number.POSITIVE_INFINITY)
-    expect(budgetLeft(local, since)).toBe(Number.POSITIVE_INFINITY)
-    await withAnswerBy(since + 30_000, async () => {
-      expect(budgetLeft(remote, since)).toBeLessThanOrEqual(12_000)
-      expect(budgetLeft(remote, since)).toBeGreaterThan(11_000)
-      // On the Mac a relayed call is held to its deadline less the way back, not to 12 s.
-      expect(budgetLeft(local, since)).toBeGreaterThan(12_000)
-      expect(budgetLeft(local, since)).toBeLessThan(30_000)
-    })
+    // A clock that stands still: the budgets are exact.
+    const wall = 1_700_000_000_000
+    __resetSleepLedgerForTest({ now: () => wall, monoNow: () => 1_000 })
+    try {
+      const remote = { taskId: 'task-1', host: 'clouddev' } as Caller
+      const since = wall
+      expect(budgetLeft(remote, since)).toBe(Number.POSITIVE_INFINITY)
+      expect(budgetLeft(local, since)).toBe(Number.POSITIVE_INFINITY)
+      await withAnswerBy(since + 30_000, async () => {
+        expect(budgetLeft(remote, since)).toBe(RELAYED_HOLD_MS)
+        // On the Mac a relayed call is held to its deadline less the way back, not to 12 s.
+        expect(budgetLeft(local, since)).toBe(30_000 - ANSWER_RETURN_MS)
+        expect(30_000 - ANSWER_RETURN_MS).toBeGreaterThan(RELAYED_HOLD_MS)
+      })
+    } finally {
+      __resetSleepLedgerForTest(null)
+    }
   })
 })
 
@@ -273,7 +287,7 @@ describe('a budget across a sleep', () => {
         expect(budgetLeft(local, since)).toBe(30_000 - 2_000 - ANSWER_RETURN_MS)
         wall += 1_000; mono += 1_000
         expect(budgetLeft(local, since)).toBe(30_000 - 3_000 - ANSWER_RETURN_MS)
-        expect(budgetLeft(remote, since)).toBeLessThan(0)
+        expect(budgetLeft(remote, since)).toBeLessThan(0) // wall-clock-ok: wall and mono are the test's own clock
         expect(budgetLeft(remote, since)).toBe(Math.min(RELAYED_HOLD_MS - (wall - since), since + 30_000 - ANSWER_RETURN_MS - wall))
       })
     } finally {

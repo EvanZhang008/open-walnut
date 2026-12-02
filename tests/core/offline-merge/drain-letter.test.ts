@@ -116,6 +116,18 @@ async function drain(conn: unknown): Promise<void> {
   await runOfflineHandover(conn as never)
   await settle()
 }
+/**
+ * Drains and returns how long the drain's calls took on this Mac's clock: the host clock is
+ * measured on one of them, so a host time shifted onto this clock is off by at most that span
+ * (host-clock.ts: half the measuring round trip, rounded), however slow a busy machine makes it.
+ */
+async function timedDrain(conn: unknown): Promise<number> {
+  const from = Date.now()
+  await runOfflineHandover(conn as never)
+  const span = Date.now() - from
+  await settle()
+  return span
+}
 function entries(): ConflictEntry[] {
   let names: string[] = []
   try { names = fs.readdirSync(conflictDir()).filter((n) => n.endsWith('.json')) } catch { return [] }
@@ -155,12 +167,12 @@ describe('a letter saved on the host reaches the inbox as if sent online', () =>
     const writtenAt = Date.now() - 2 * 3_600_000
     h.clock.now = writtenAt
     const { letterId } = await h.write(ASK)
-    await drain(h.conn)
+    const roundTrip = await timedDrain(h.conn)
 
     const letters = await sessionLetters()
     expect(letters).toHaveLength(1)
-    // On this Mac's clock, measured at the drain (a few ms of round trip).
-    expect(Math.abs(letters[0].createdAt - writtenAt)).toBeLessThan(100)
+    // On this Mac's clock, measured at the drain: off by no more than the drain's round trip.
+    expect(Math.abs(letters[0].createdAt - writtenAt)).toBeLessThanOrEqual(roundTrip)
     expect(letters[0]).toMatchObject({
       id: letterId, subject: ASK.subject, type: 'action_required', bodyFormat: 'markdown',
       textPreview: 'Two layouts, need a pick', read: false,
@@ -183,10 +195,11 @@ describe('a letter saved on the host reaches the inbox as if sent online', () =>
     h.clock.now = writtenAt + skew
     const { letterId } = await h.write({ subject: 'Report', type: 'review', html: '<p>Ready</p>' })
     expect(h.journal.records(JHOME)[0]).toMatchObject({ at: writtenAt + skew })
-    await drain(h.conn)
+    const roundTrip = await timedDrain(h.conn)
     const l = (await sessionLetters()).find((x) => x.id === letterId)
     expect(l).toMatchObject({ bodyFormat: 'html' })
-    expect(Math.abs(l!.createdAt - writtenAt)).toBeLessThan(100)
+    // The ten minutes of skew are taken out; what is left is at most the measuring round trip.
+    expect(Math.abs(l!.createdAt - writtenAt)).toBeLessThanOrEqual(roundTrip)
     expect((await getLetter(letterId))?.body).toBe('<p>Ready</p>')
   })
 

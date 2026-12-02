@@ -16,6 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import * as esbuild from 'esbuild'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 function extractFn(src: string, name: string): string {
   const at = src.indexOf(`function ${name}(`)
@@ -99,19 +100,27 @@ describe('incremental task count', () => {
     expect(restored.derivedRunning).toBe(fns.count(restored))
   })
 
-  it('is linear in the tasks a session ran: 30k tasks fold in seconds, not minutes', () => {
+  it('is linear in the tasks a session ran: 30k tasks fold in seconds, not minutes', async () => {
     const fns = make()
-    const ts = fns.empty()
-    const t0 = Date.now()
-    let v = 0
-    for (let n = 0; n < 30_000; n++) {
-      const id = 'bg-' + n
-      fns.apply(ts, { type: 'system', subtype: 'task_started', task_id: id, tool_use_id: 'tu-' + n }, ++v, 1)
-      for (let k = 0; k < 5; k++) fns.apply(ts, { type: 'system', subtype: 'task_progress', task_id: id, tool_use_id: 'tu-' + n }, ++v, 1)
-      fns.apply(ts, { type: 'system', subtype: 'task_notification', task_id: id, tool_use_id: 'tu-' + n, status: 'completed' }, ++v, 1)
+    const fold = (tasks: number): TS => {
+      const ts = fns.empty()
+      let v = 0
+      for (let n = 0; n < tasks; n++) {
+        const id = 'bg-' + n
+        fns.apply(ts, { type: 'system', subtype: 'task_started', task_id: id, tool_use_id: 'tu-' + n }, ++v, 1)
+        for (let k = 0; k < 5; k++) fns.apply(ts, { type: 'system', subtype: 'task_progress', task_id: id, tool_use_id: 'tu-' + n }, ++v, 1)
+        fns.apply(ts, { type: 'system', subtype: 'task_notification', task_id: id, tool_use_id: 'tu-' + n, status: 'completed' }, ++v, 1)
+      }
+      return ts
     }
-    // The recount per event took minutes here (210k events x up to 30k tasks).
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // The base: a tenth of the tasks, timed on this machine now.
+    const base = await timeBase(() => fold(3_000))
+    const t0 = performance.now()
+    const ts = fold(30_000)
+    const took = performance.now() - t0
+    // The recount per event took minutes here (210k events x up to 30k tasks): a hundred times the
+    // base for ten times the tasks. Linear stays under thirty times, and a load slows both alike.
+    expect(took, `30k tasks took ${took}ms, 3k ${base}ms`).toBeLessThan(30 * base)
     expect(ts.derivedRunning).toBe(0)
     expect(fns.count(ts)).toBe(0)
   })

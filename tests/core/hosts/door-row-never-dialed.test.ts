@@ -65,12 +65,12 @@ describe('a door row is never dialled', () => {
     const err = await getDaemonConnection('old-box', linkTarget('old-box', config)).catch((e: unknown) => e)
     isDoorRefusal(err)
     expect(linkFailureKind(err)).toBe('no-link')
+    // The door sentence names the path: a dial of `*.walnut-door.invalid` or a wait for a link
+    // ends in another error (a name that resolves nowhere, a link that did not come).
     for (const host of Object.keys(ROWS)) {
-      const started = Date.now()
       const refused = await link(host).catch((e: unknown) => e)
       isDoorRefusal(refused)
       expect(linkFailureKind(refused)).toBe('no-link')
-      expect(Date.now() - started).toBeLessThan(2_000)
     }
     isDoorRefusal(await link('old-box').catch((e: unknown) => e), SENTENCE)
   })
@@ -90,9 +90,9 @@ describe('a door row is never dialled', () => {
 
   it('a copy\'s link says the sentence at once, never a wait for a link that cannot come', async () => {
     const { hostCanMove } = await import('../../../src/core/transfer/daemon-transfer-client.js')
-    const started = Date.now()
-    isDoorRefusal(await hostCanMove('old-box').catch((e: unknown) => e))
-    expect(Date.now() - started).toBeLessThan(2_000)
+    const { withLinkWait } = await import('../../../src/core/transfer/link-wait.js')
+    // A link wait of ten minutes, longer than any test may run: only a refusal before any wait returns.
+    isDoorRefusal(await withLinkWait(600_000, () => hostCanMove('old-box')).catch((e: unknown) => e))
   })
 
   it('its status says how it is reached, and connected through its door while its door socket is linked', () => {

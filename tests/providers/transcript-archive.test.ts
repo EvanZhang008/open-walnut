@@ -73,7 +73,7 @@ describe('transcript archive', () => {
     expect(fs.readFileSync(path.join(proj, 's-old.jsonl'), 'utf8')).toBe(body.main)
     expect(fs.readFileSync(path.join(proj, 's-old/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
     expect(fs.readFileSync(path.join(proj, 's-old/tool-results/r1.txt'), 'utf8')).toBe(body.tool)
-    expect(Math.abs(fs.statSync(path.join(proj, 's-old.jsonl')).mtimeMs - mtime)).toBeLessThan(1000)
+    expect(Math.abs(fs.statSync(path.join(proj, 's-old.jsonl')).mtimeMs - mtime)).toBeLessThan(1000) // wall-clock-ok: the restored file stamp against the one the test set, nothing is timed
     expect(exists('s-old.jsonl.gz')).toBe(false)
     expect(exists('s-old/subagents/agent-a1.jsonl.gz')).toBe(false)
     expect(exists('s-old' + MANIFEST_SUFFIX)).toBe(false)

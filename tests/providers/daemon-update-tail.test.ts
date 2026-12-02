@@ -219,9 +219,8 @@ describe('the service install lock around the snapshot and the tail', () => {
     install('linux', GOOD_NEW)
     fs.mkdirSync(lockOf())
     fs.writeFileSync(path.join(lockOf(), 'pid'), String(2 ** 22 + 77))
-    const started = Date.now()
-    sh(updateSnapshotScript(record, { scope: 'user', lockWaitSeconds: 20 }))
-    expect(Date.now() - started).toBeLessThan(10_000)
+    // A wait of ten minutes, past sh's 60 s limit: a snapshot that waited for the dead holder fails there.
+    sh(updateSnapshotScript(record, { scope: 'user', lockWaitSeconds: 600 }))
     expect(fs.existsSync(lockOf())).toBe(false)
     expect(fs.readdirSync(path.dirname(lockOf())).filter((n) => n.includes('.lock-pid.') || n.includes('.lock-claim'))).toEqual([])
   })

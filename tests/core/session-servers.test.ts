@@ -84,15 +84,22 @@ describe('listSessionServers', () => {
         try {
           let n = 0
           let slow = false
-          const { conn } = fakeConn(async () => ({ servers: [raw({})], ...(slow ? await reply(n++) : {}) }))
+          let open!: () => void
+          const gate = new Promise<void>((r) => { open = r })
+          const { conn } = fakeConn(async () => {
+            if (slow) await gate
+            return { servers: [raw({})], ...(slow ? await reply(n++) : {}) }
+          })
           const deps = { connection: async () => conn, freshWaitMs: 5, slowListMs: slowMs }
           await listSessionServers(session(), deps)
           expect(warn).not.toHaveBeenCalled()
           // A good answer stands in: the poll does not wait, and the read is told at info.
+          // The slow read is held until the poll has returned: a poll that waited on it would
+          // never return. It returns the last good answer, aged.
           slow = true
-          const t0 = Date.now()
-          await listSessionServers(session(), deps)
-          expect(Date.now() - t0).toBeLessThan(slowMs)
+          const res = await listSessionServers(session(), deps)
+          expect(res.stale).toBe(true)
+          open()
           await vi.waitFor(() => expect(info.mock.calls.some((c) => c[0] === 'session servers read slow')).toBe(true))
           expect(warn).not.toHaveBeenCalled()
         } finally {
@@ -137,9 +144,8 @@ describe('listSessionServers', () => {
     const first = await listSessionServers(session({ host: 'devbox' }), deps)
     expect(first.stale).toBeUndefined()
     hold = new Promise<void>((r) => { release = r })
-    const t0 = Date.now()
+    // The read is held until both polls have returned: a poll that waited on it would never return.
     const [a, b] = await Promise.all([listSessionServers(session({ host: 'devbox' }), deps), listSessionServers(session({ host: 'devbox' }), deps)])
-    expect(Date.now() - t0).toBeLessThan(1000)
     expect(a.stale).toBe(true)
     expect(a.servers.map((x) => x.port)).toEqual([5173])
     expect(b.stale).toBe(true)

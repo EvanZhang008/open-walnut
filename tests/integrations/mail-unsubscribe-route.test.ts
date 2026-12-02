@@ -647,24 +647,24 @@ describe('two clicks on one message', () => {
 
 describe('a page that accepts and never answers', () => {
   it('answers inside its budget, keeps /health fast, and still records the verdict', async () => {
+    // The page never answers, so only the route's budget or the ladder's deadline can end the
+    // request; one that waited on the page fails on the test's own timeout.
     routes.set('/u/one-click', { hang: true });
-    const started = Date.now();
-    const pending = unsubscribe(ONE_CLICK);
+    let answeredYet = false;
+    const pending = unsubscribe(ONE_CLICK).finally(() => { answeredYet = true; });
     while (seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
 
-    // The event loop is free while the ladder waits. One pinned response is one of the browser's six
-    // connections gone, and six of those is an app that looks broken.
+    // The event loop is free while the ladder waits: /health answers while the unsubscribe is still
+    // waiting on the page, not after it. One pinned response is one of the browser's six connections
+    // gone, and six of those is an app that looks broken.
     for (let probe = 0; probe < 3; probe += 1) {
-      const at = Date.now();
       const health = await api<{ ok: boolean }>('GET', '/health');
       expect(health.status).toBe(200);
       expect(health.body.ok).toBe(true);
-      expect(Date.now() - at).toBeLessThan(200);
+      expect(answeredYet, '/health answered while the ladder still waits').toBe(false);
     }
 
     const answered = await pending;
-    const took = Date.now() - started;
-    expect(took).toBeLessThan(15_000);
     // Two ten-second clocks race here and BOTH answers are honest: the route's own budget (202, the
     // ladder keeps going and settles its row) or the ladder's deadline (a failed/timeout verdict).
     expect([200, 202]).toContain(answered.status);

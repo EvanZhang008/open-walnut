@@ -488,7 +488,10 @@ describe('the companion\'s field times on this server\'s clock', () => {
     const raw = await write('Unmeasured')
     expect(Date.now() - Date.parse(raw.field_at!.title!)).toBeGreaterThan(skew - 5_000)
     // The op says when the companion sent it; the Mac measures the offset from it.
-    const shifted = await write('Measured', Date.now() - skew)
-    expect(Math.abs(Date.now() - Date.parse(shifted.field_at!.title!))).toBeLessThan(5_000)
+    // Measured, the stamp lands between this call's start and now (the shift is clamped at now), not an hour back.
+    const before = Date.now()
+    const shifted = await write('Measured', before - skew)
+    expect(Date.parse(shifted.field_at!.title!)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(shifted.field_at!.title!)).toBeLessThanOrEqual(Date.now())
   })
 })

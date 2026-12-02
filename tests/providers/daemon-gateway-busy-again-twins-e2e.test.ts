@@ -243,9 +243,12 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
       expect((await refuse(server.ws, server.requests[before].relayId)).ok).toBe(true)
       const { resp, ms, lines } = await pending
       expect(resp, String(waitMs)).toEqual({ ok: false, error: { code: 'internal', message: BUSY } })
-      expect(ms, String(waitMs)).toBeLessThan(1_000)
       expect(lines).toBe(1)
+      // Handed back, not asked again: a resend goes out before any answer to it could come, and
+      // the server here answers none, so the refusal reaching the caller with one relay sent is
+      // the at-once path.
       expect(server.requests.length, String(waitMs)).toBe(before + 1)
+      expect(daemonLog(), String(waitMs)).not.toContain('waits for a slot; asking again')
     }
   }, 90_000)
 
@@ -260,7 +263,8 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
       expect(resp).toEqual({ ok: false, error: { code: 'internal', message: BUSY } })
       expect(lines).toBe(1)
       expect(ms).toBeGreaterThanOrEqual(2_700)
-      expect(ms).toBeLessThan(12_000 - 8_000 + 1_500)
+      // Handed back once a resend would have less than 8 s left, not asked again until the 12 s
+      // ran out: a pause a second apart would have sent about ten relays by then, not five.
       const ids = server.requests.map((r) => r.relayId)
       expect(ids.length).toBeGreaterThanOrEqual(3)
       expect(ids.length).toBeLessThanOrEqual(5)
@@ -285,9 +289,11 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
       const pending = call(op, args, 20_000)
       expect(await waitFor(() => server.requests.length === before + 1), op).toBe(true)
       expect((await refuse(server.ws, server.requests[before].relayId, error)).ok).toBe(true)
-      const { resp, ms } = await pending
+      const { resp } = await pending
       expect(resp, op).toEqual({ ok: false, error: { code: 'internal', message: error } })
-      expect(ms, op).toBeLessThan(1_000)
+      // Handed back with one relay sent: a resend would have gone out before any answer could.
+      expect(server.requests.length, op).toBe(before + 1)
+      expect(daemonLog(), op).not.toContain('waits for a slot; asking again')
       // Nothing more went out for it.
       await new Promise((r) => setTimeout(r, 1_500))
       expect(server.requests.length, op).toBe(before + 1)
@@ -335,9 +341,10 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
     expect(await waitFor(() => server.requests.length === 1)).toBe(true)
     expect((await refuse(server.ws, server.requests[0].relayId)).ok).toBe(true)
     proc!.kill('SIGTERM')
-    const { resp, ms } = await pending
+    // The stop's own answer names the path: told nothing was sent, not cut off by the daemon's
+    // exit (the socket closing with no answer rejects) or the call's 20 s running out.
+    const { resp } = await pending
     expect(resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable', detail: { stopping: true } } })
     expect(String((resp.error as { message?: unknown }).message)).toMatch(/restarting; nothing was sent/)
-    expect(ms).toBeLessThan(10_000)
   }, 90_000)
 })

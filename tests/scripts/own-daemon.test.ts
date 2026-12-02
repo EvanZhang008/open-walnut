@@ -42,11 +42,10 @@ describe('stopOwnDaemon', () => {
 
   it('kills a daemon that does not stop within the grace period', async () => {
     const dir = path.join(tmp, 'stubborn', 'daemon')
+    // It ignores SIGTERM and runs on forever: only the kill after the grace period ends it.
     const child = await fakeDaemon(dir, 'ignore')
-    const t0 = Date.now()
     expect(await stopOwnDaemon(dir, { graceMs: 500 })).toBe(child.pid)
     expect(alive(child.pid!)).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(5_000)
   })
 
   it('signals nothing without a live pid of its own', async () => {

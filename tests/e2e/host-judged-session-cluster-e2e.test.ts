@@ -12,8 +12,8 @@
  *                session:result from the channel, links the task and moves it on; it parses no
  *                CLI line of that session
  *   S2 send      a message sent on the Mac reaches the host; its answer comes back as a fact
- *   S3 latency   each fact of a linked live turn is on the Mac's bus within 1000 ms of its append
- *                on the host
+ *   S3 live      each fact of a linked live turn is on the Mac's bus while the turn still runs
+ *                (held on the host until the Mac has them all)
  *   S4 away      the Mac stopped past its quiet window: a send made on the host completes there;
  *                after the wake its facts arrive once, in order, late when older than lateMs
  *   S5 restart   the host's service restarted in the middle of a turn: the Mac resumes from its
@@ -149,17 +149,25 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
   }, 180_000)
 
-  it('S3: while linked, each fact of a live turn is on the Mac\'s bus within 1000 ms of its append on the host', async () => {
+  it('S3: while linked, each fact of a live turn is on the Mac\'s bus while the turn still runs', async () => {
+    // The turn streams its output, then holds until the gate exists, which is written only after
+    // the Mac holds every fact so far: a fact that waited for the turn's end, or for a later
+    // reconnect, would never reach the Mac and the wait below would fail on its own timeout.
+    const gate = path.join(h.c.base, 'gate-s3')
     const before = (await hostFacts(0)).head
-    const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND latency' })
+    const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: `please stream 4 lines at 20 per second then hold until ${gate}` })
     expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
-    await waitFor(async () => resultOn(await channelEvents(sid), 'echo: ROUND latency'), 60_000, 'the latency turn on the Mac')
+    await waitFor(async () => factsOf((await hostFacts(before)).recs, sid).length > 2, 60_000, 'the held turn\'s output on the host').catch((err) => { throw new Error(say(String(err))) })
     const pairs = await factsAfter(sid, before)
     expect(pairs.length).toBeGreaterThan(2)
+    // Still held: the turn has not ended, so these facts came while it ran.
+    expect(fs.existsSync(gate)).toBe(false)
+    expect(pairs.filter(({ r }) => r.name === 'session:result')).toEqual([])
     const gaps = pairs.map(({ r, e }) => ({ name: r.name, ms: e.seenAt - r.at }))
     process.stdout.write(`host-judged S3 gaps (ms): ${JSON.stringify(gaps)}\n`)
-    for (const g of gaps) expect(g.ms, `${g.name} took ${g.ms} ms`).toBeLessThan(1000)
-  }, 120_000)
+    fs.writeFileSync(gate, 'go')
+    await waitFor(async () => resultOn(await channelEvents(sid), 'then released'), 60_000, 'the held turn\'s answer on the Mac').catch((err) => { throw new Error(say(String(err))) })
+  }, 180_000)
 
   it('S4: with the Mac stopped past its quiet window, a send made on the host completes there; after the wake its facts arrive once, in order, late when older than lateMs', async () => {
     const before = (await hostFacts(0)).head

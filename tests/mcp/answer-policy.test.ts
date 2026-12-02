@@ -23,6 +23,7 @@ import { PAGE_MARK } from '../../src/ops/doc-page.js'
 import { cliAnswerText } from '../../src/lib/tool-answer-size.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { outsideDataOf } from '../../src/core/outside-content.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 /**
  * The writes whose answer is what they ran or fetched, not the object they changed.
@@ -380,12 +381,15 @@ describe('cutToFit on answers that are hard to fit', () => {
     expect(size(cutToFit({ path: 'p'.repeat(30_000) }, 2_000))).toBeLessThanOrEqual(2_000)
   })
 
-  it('a few megabytes are cut in well under a second, and the caller\'s object is left alone', () => {
+  it('a few megabytes are cut in a few plain passes over them, and the caller\'s object is left alone', async () => {
     const huge = { rows: Array.from({ length: 4_000 }, (_, i) => ({ id: i, text: 'y'.repeat(1_200) })) }
     const before = size(huge)
-    const started = Date.now()
+    // Measured beside one plain JSON pass over the same rows on the same machine, so a busy
+    // machine slows both alike. 2026-12-02 on the dev host: 16 ms against 5 ms for the pass.
+    const pass = await timeBase(() => JSON.stringify(huge))
+    const started = performance.now()
     expect(size(cutToFit(huge, 8_000))).toBeLessThanOrEqual(8_000)
-    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(performance.now() - started).toBeLessThan(40 * pass)
     expect(size(huge)).toBe(before)
   })
 

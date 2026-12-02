@@ -284,11 +284,10 @@ describe.skipIf(!BUN)('a Walnut from another data dir keeps its state on this ho
 
   it('(g) a new Walnut\'s first check runs once at the normal delay, with no wait, on a host that holds a move', async () => {
     const c = await client()
-    const pushedAt = Date.now()
     expect(await c.rpc({ cmd: 'triggers.configure', home: HOME_NEW, config: { version: 1, triggers: [def('new-fresh', FRESH)] } })).toMatchObject({ ok: true, count: 1 })
+    // No leader.configure is waited for: it is sent only after the fire, so a check that waited
+    // for it (the old rule ended that wait at the event, never at a time) would never fire.
     const f = await waitFor(() => c.fires('new-fresh')[0], 20_000, 'the first fire of new-fresh')
-    // The 5 s first-run delay and a tick: no leader.configure is waited for.
-    expect(Date.now() - pushedAt).toBeLessThan(15_000)
     expect(runsOf('new-fresh')).toBe(1)
     expect(await configureLeader(c, HOME_NEW, W_NEW)).toMatchObject({ ok: true, epoch: 1 })
     await c.rpc({ cmd: 'triggers.ack', triggerId: 'new-fresh', seq: f.seq, home: HOME_NEW })

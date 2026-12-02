@@ -158,8 +158,11 @@ describe('the record\'s time stamps only the row it writes', () => {
       void updateTaskRaw(other, { priority: 'immediate' } as never).then(() => { sync = true })
       setTimeout(() => { void updateTaskRaw(other, { title: 'Parent renamed by a hook' } as never) }, 40)
     }, { global: true })
+    let roundTrip: number | undefined
     try {
+      const from = Date.now()
       await runOfflineHandover(journal('marina', [fieldsRec(id, { title: { base: 'Child', value: 'Child away' } }, { at })]).conn as never)
+      roundTrip = Date.now() - from
       await settle(200)
     } finally {
       bus.unsubscribe('drain-side-effects-probe')
@@ -172,7 +175,9 @@ describe('the record\'s time stamps only the row it writes', () => {
     expect(Date.parse(o.field_at?.priority ?? '')).toBeGreaterThan(fresh)
     const t = await getTask(id)
     expect(t.title).toBe('Child away')
-    expect(Math.abs(Date.parse(t.field_at?.title ?? '') - at)).toBeLessThan(5_000)
+    // At the record's time, five hours ago, shifted by a host clock measured during the drain: off
+    // by no more than the drain's own round trip.
+    expect(Math.abs(Date.parse(t.field_at?.title ?? '') - at)).toBeLessThanOrEqual(roundTrip!)
   })
 })
 
@@ -251,11 +256,14 @@ describe('a drained phase write derives what applyPhase derives online', () => {
     for (const id of [online, away]) await updateTaskRaw(id, { unread: true, session_id: SID, session_ids: [SID], phase: 'NEED_ACTION', status: 'in_progress' } as never)
     await updateTask(online, { phase: 'COMPLETE' })
     const at = Date.now() - 3_600_000
+    const from = Date.now()
     await runOfflineHandover(journal('marina', [fieldsRec(away, { phase: { base: 'NEED_ACTION', value: 'COMPLETE' } }, { at })]).conn as never)
+    const roundTrip = Date.now() - from
     const [o, a] = [await getTask(online), await getTask(away)]
     expect({ unread: o.unread, slot: o.session_id ?? null, done: !!o.completed_at }).toEqual({ unread: false, slot: null, done: true })
     expect({ unread: a.unread, slot: a.session_id ?? null, phase: a.phase }).toEqual({ unread: false, slot: null, phase: 'COMPLETE' })
-    expect(Math.abs(Date.parse(a.completed_at ?? '') - at)).toBeLessThan(5_000)
+    // The record's time, an hour ago, not now: off by no more than the drain's own round trip.
+    expect(Math.abs(Date.parse(a.completed_at ?? '') - at)).toBeLessThanOrEqual(roundTrip)
   })
 
   it('NEED_ACTION lights the unread dot, as updateTask does; a record that sets unread itself keeps its value', async () => {
@@ -382,9 +390,8 @@ describe('drain order and bounds (WP9 re-review round 2)', () => {
       const held = reserveOp({ hostKey: LOCAL_HOST, home: WALNUT_HOME, opId, rev: 1 })
       expect(held.owner).toBe(true)
       const j = journal('marina', [fieldsRec(id, { title: { base: 'Held by a slow write', value: 'Applied once' } }, { opId })])
-      const started = Date.now()
+      // The held write never lets go before this drain returns: a drain that waited for it would never return.
       await runOfflineHandover(j.conn as never)
-      expect(Date.now() - started).toBeLessThan(5_000)
       expect(j.pending).toHaveLength(1)
       expect((await getTask(id)).title).toBe('Held by a slow write')
       if (held.owner) held.finish(null)

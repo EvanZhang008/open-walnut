@@ -40,7 +40,7 @@ const REVALIDATE_TIMEOUT_MS = 4_000
  *  this an unreachable host's cold daemon connect (~40s worst case) held one
  *  of the browser's 6 connections per image. Warm-path downloads finish in
  *  <2s; a timeout just fails this render and the next one retries. */
-const DOWNLOAD_TIMEOUT_MS = 10_000
+export const DOWNLOAD_TIMEOUT_MS = 10_000
 
 const lastRevalidatedAt = new Map<string, number>()
 

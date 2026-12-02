@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { measureLoopHold } from '../../helpers/loop-hold.js'
-import { mergeText, mergeTextOffLoop, TEXT_MERGE_DEADLINE_MS, TEXT_MERGE_INLINE_MAX } from '../../../src/core/offline-merge/text-merge.js'
+import { mergeText, mergeTextOffLoop, TEXT_MERGE_INLINE_MAX } from '../../../src/core/offline-merge/text-merge.js'
 import { resolveTaskFields, premergeTexts } from '../../../src/core/offline-merge/task-fields.js'
 
 const lines = (n: number, tag: string): string => Array.from({ length: n }, (_, i) => `${tag} line ${i} ${'x'.repeat(8)}\n`).join('')
@@ -18,12 +18,11 @@ describe('text merge off the event loop', () => {
     const base = lines(12_000, 'base')
     const mac = lines(12_000, 'mac')
     const away = lines(12_000, 'away')
-    const started = Date.now()
     const { value, gapMs, holdMs } = await measureLoopHold(() => mergeTextOffLoop(base, mac, away))
+    // timedOut: the deadline ended the merge, not a diff that ran to its end.
     expect(value).toEqual({ clean: false, conflicts: 1, overBudget: true, timedOut: true })
     // Judged on the loop thread's CPU, so a loaded runner's scheduling delay is no hold.
     expect(holdMs, `loop held ${Math.round(holdMs)} ms of CPU (longest wall gap ${Math.round(gapMs)} ms)`).toBeLessThan(100)
-    expect(Date.now() - started).toBeLessThan(TEXT_MERGE_DEADLINE_MS + 2_000)
     // The resolver turns that answer into the over-budget row (section 6): one conflict over
     // the whole text, the newer side kept, by the times alone (never the machine's speed).
     const fields = { description: { base, value: away } }

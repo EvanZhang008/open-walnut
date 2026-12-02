@@ -137,10 +137,12 @@ async function injectHost(page: Page, initial: HostStatus): Promise<{ statusCall
  * 'pending', folders once it is 'dirs', a hostError once it is 'error'. `~/`
  * (the picker's open-time prewarm) never counts as one of the user's requests.
  */
-function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'error'; dirs: string[] }) {
+function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'error' | 'hold'; dirs: string[] }) {
   const calls: URL[] = []
   /** Wall-clock of each user-driven call, to measure the fallback poll's cadence. */
   const times: number[] = []
+  /** Calls left unanswered in `hold` mode (a list-dirs read with `wait=` is a long poll: the page sends the next one beside it). */
+  const held = { count: 0 }
   const handler = async (route: Route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('host') !== HOST) return route.fallback()
@@ -151,6 +153,7 @@ function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'e
     }
     calls.push(url)
     times.push(Date.now())
+    if (mode.value === 'hold') { held.count++; return }
     if (mode.value === 'pending') {
       return route.fulfill({ json: { dirs: [], parent, exists: true, pending: { phase: 'upload', label: PHASE_LABEL.upload, elapsedMs: 1200 } } })
     }
@@ -159,7 +162,7 @@ function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'e
     }
     return route.fulfill({ json: { dirs: mode.dirs.map(d => parent + d), parent, exists: true } })
   }
-  return { calls, times, install: () => page.route('**/api/sessions/list-dirs**', handler) }
+  return { calls, times, held, install: () => page.route('**/api/sessions/list-dirs**', handler) }
 }
 
 async function openPicker(page: Page): Promise<void> {
@@ -227,7 +230,7 @@ test('the app reads host status once at load, so the picker opens with the dots 
 
 test('connecting row shows the step list; a WS frame advances it with no extra list-dirs request; connected fetches at once', async ({ page }) => {
   await injectHost(page, status('upload'))
-  const mode = { value: 'pending' as 'pending' | 'dirs' | 'error', dirs: ['projects', 'scratch'] }
+  const mode = { value: 'pending' as 'pending' | 'dirs' | 'error' | 'hold', dirs: ['projects', 'scratch'] }
   const remote = scriptRemoteListDirs(page, mode)
   await remote.install()
   await openPicker(page)
@@ -263,19 +266,23 @@ test('connecting row shows the step list; a WS frame advances it with no extra l
   await expect(row.locator('.sps-host-step[data-step="handshake"]')).toHaveAttribute('data-status', 'active')
   expect(remote.calls.length).toBe(callsBefore)
 
-  // Connected: the listing is fetched immediately, not on the next poll tick.
+  // Connected: the listing is fetched immediately, not on the next poll tick. The next poll is
+  // held unanswered first, so the fallback poll can never bring the listing: its chain waits on
+  // that read forever, and only the connected frame's own read can list the host.
+  const beforeHold = remote.times.length
+  mode.value = 'hold'
+  await expect.poll(() => remote.held.count, { message: 'the next fallback poll is held', timeout: 30_000 }).toBeGreaterThan(0)
   mode.value = 'dirs'
-  const t0 = Date.now()
   await pushStatus(page, status('connected'))
-  await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'projects' })).toBeVisible({ timeout: 2500 })
-  expect(Date.now() - t0).toBeLessThan(2500)
+  await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'projects' })).toBeVisible()
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'scratch' })).toBeVisible()
   await expect(row).toHaveCount(0)
   await expect(hostTab(page).locator('.sps-host-dot')).toHaveClass(/sps-host-dot-connected/)
 
   // While the socket was pushing, the fallback poll stayed lazy: every request
-  // between the first answer and the connected-triggered fetch waited 4s+.
-  const polls = remote.times.slice(0, -1)
+  // between the first answer and the hold waited 4s+ (the held poll was set by the
+  // first answer, before any push, so it keeps the quick cadence and is left out).
+  const polls = remote.times.slice(0, beforeHold)
   for (let i = 1; i < polls.length; i++) expect(polls[i] - polls[i - 1]).toBeGreaterThanOrEqual(4000)
 })
 

@@ -28,6 +28,7 @@ import {
   POS_SUFFIX_SRC,
 } from '../../../src/lib/path-ref-patterns';
 import { LETTER_HREF_SRC } from '../../../src/lib/letter-id-shape';
+import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
 import { linkLetterIds } from './letter-links';
 import { ensureReadableText, withReadableInk } from './html-contrast';
@@ -1309,9 +1310,7 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
     if (end !== -1) sourceRefs.push([part.at, end + 7]);
   }
 
-  function isInFence(idx: number): boolean {
-    return fenceRanges.some(([start, end]) => idx >= start && idx < end);
-  }
+  const isInFence = rangeIndex(fenceRanges).holds;
 
   // Track full URL ranges so a path SEGMENT inside a URL is never linkified —
   // e.g. https://host/packages/--/x/task.md must stay one URL, not become a
@@ -1321,35 +1320,33 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
   const urlRe = /https?:\/\/[^\s"'`<>)]+/g;
   let um: RegExpExecArray | null;
   while ((um = urlRe.exec(text)) !== null) urlRanges.push([um.index, um.index + um[0].length]);
-  function isInUrl(idx: number): boolean {
-    return urlRanges.some(([start, end]) => idx >= start && idx < end);
-  }
+  const isInUrl = rangeIndex(urlRanges).holds;
 
   // Spans marked will read as a link, image or reference definition (label and
   // destination). The passes never inject inside one; the `link` renderer
   // decides what each destination is once marked has parsed it.
-  const linkRanges = markdownLinkSpans(text, isInFence);
-  function isInLink(idx: number): boolean {
-    return linkRanges.some(([start, end]) => idx >= start && idx < end);
-  }
+  const isInLink = rangeIndex(markdownLinkSpans(text, isInFence)).holds;
 
   // marked's grammar above matches only a finished tag; a reply still streaming can end inside
   // an unfinished one (`<img src="/tmp/a.png`), whose attribute a link would break the same way.
   const unfinishedTag = unfinishedTagStart(text, isInFence);
 
+  // Each check answers in log time: a reply with thousands of paths, tags or links stays linear.
+  const inHtml = rangeIndex(htmlRanges);
+  const inAnchor = rangeIndex(existingAnchors);
+  const inSourceRef = rangeIndex(sourceRefs);
   function shouldSkip(matchIdx: number, matchStr: string): boolean {
     if (isInFence(matchIdx)) return true;
     if (isInUrl(matchIdx)) return true;
     if (isInLink(matchIdx)) return true;
     const matchEnd = matchIdx + matchStr.length;
-    if (htmlRanges.some(([start, end]) => matchIdx < end && matchEnd > start)) return true;
-    if (existingAnchors.some(([start, end]) => matchIdx < end && matchEnd > start)) return true;
-    if (sourceRefs.some(([start, end]) => matchIdx < end && matchEnd > start)) return true;
+    if (inHtml.overlaps(matchIdx, matchEnd)) return true;
+    if (inAnchor.overlaps(matchIdx, matchEnd)) return true;
+    if (inSourceRef.overlaps(matchIdx, matchEnd)) return true;
     if (unfinishedTag >= 0 && matchEnd > unfinishedTag) return true;
     return false;
   }
 
-  let result = text;
   const replacements: { start: number; end: number; replacement: string }[] = [];
   let m: RegExpExecArray | null;
 
@@ -1382,6 +1379,8 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
   // Pass 1b: Absolute DIRECTORY paths (no file extension) — /dir/sub/leaf.
   // Requires ≥3 segments to avoid matching short prose-y roots like "/usr/bin".
   // Skips anything already linkified by Pass 1 (overlap check) and URLs/fences.
+  // A pass's own matches never overlap each other: each checks the passes before it.
+  let taken = rangeIndex(replacements.map((r) => [r.start, r.end] as const));
   const absDirRe = new RegExp(`${ABS_START}(~?\\/(?:[\\w@.+-]+\\/){2,}[\\w@.+-]+)\\/?(?=[\\s,;)"'\`\\]<]|$)`, 'g');
   while ((m = absDirRe.exec(text)) !== null) {
     const dirPath = m[1];
@@ -1391,7 +1390,7 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
     if (leaf.includes('.')) continue;
     const start = m.index;
     const end = m.index + dirPath.length;
-    if (replacements.some(r => start < r.end && end > r.start)) continue;
+    if (taken.overlaps(start, end)) continue;
     const replacement = `<a class="file-link" data-file-path="${dirPath}" href="#">${dirPath}</a>`;
     replacements.push({ start, end, replacement });
   }
@@ -1399,6 +1398,7 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
   // Pass 2: Relative paths with extension — dir/file.ext or ./file.ext:42
   // Only linkify if sessionCwd is available (needed to resolve absolute path)
   if (sessionCwd) {
+    taken = rangeIndex(replacements.map((r) => [r.start, r.end] as const));
     const relRe = new RegExp(`(?:^|[\\s"'\`(>])((\\.\\/|[\\w@][\\w@.+-]*\\/)+[\\w@.+-]+\\.(\\w+))${POS_SUFFIX_SRC}`, 'gm');
     while ((m = relRe.exec(text)) !== null) {
       // m[1] = the path, m[3] = extension, m[4] = position suffix
@@ -1416,8 +1416,7 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
       if (shouldSkip(pathStart, pathPart)) continue;
 
       // Skip if this overlaps with an already-found absolute path
-      const overlaps = replacements.some(r => pathStart < r.end && fullEnd > r.start);
-      if (overlaps) continue;
+      if (taken.overlaps(pathStart, fullEnd)) continue;
 
       // Carry rel+cwd instead of pre-joining: the path may live in a sibling
       // package, so resolution (cwd → walk up → repo root) happens on click.
@@ -1431,6 +1430,7 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
     // Claude frequently emits package-relative paths with no leading ./ and no
     // extension. Require ≥3 segments to avoid prose like "and/or/maybe". Resolved
     // against cwd; if it doesn't exist the explorer just shows "not found".
+    taken = rangeIndex(replacements.map((r) => [r.start, r.end] as const));
     const relDirRe = /(?:^|[\s"'`(>])((?:[\w@][\w@.+-]*\/){2,}[\w@][\w@.+-]*)\/?(?=[\s,;)"'`\].<]|$)/gm;
     while ((m = relDirRe.exec(text)) !== null) {
       // Trim a trailing sentence period the greedy class may have swallowed
@@ -1442,19 +1442,23 @@ export function filePathsToHtml(text: string, sessionCwd?: string, inlineImages 
       const pathStart = m.index + m[0].indexOf(pathPart);
       const fullEnd = pathStart + pathPart.length;
       if (shouldSkip(pathStart, pathPart)) continue;
-      if (replacements.some(r => pathStart < r.end && fullEnd > r.start)) continue;
+      if (taken.overlaps(pathStart, fullEnd)) continue;
       const replacement = `<a class="file-link" data-rel-path="${pathPart}" data-cwd="${sessionCwd}" href="#">${pathPart}</a>`;
       replacements.push({ start: pathStart, end: fullEnd, replacement });
     }
   }
 
-  // Apply replacements in reverse order to preserve indices
-  replacements.sort((a, b) => b.start - a.start);
+  // The replacements never overlap: join the text between them once, in order (slicing the
+  // whole reply once per replacement cost the square of its length).
+  replacements.sort((a, b) => a.start - b.start);
+  const out: string[] = [];
+  let pos = 0;
   for (const r of replacements) {
-    result = result.slice(0, r.start) + r.replacement + result.slice(r.end);
+    out.push(text.slice(pos, r.start), r.replacement);
+    pos = r.end;
   }
-
-  return result;
+  out.push(text.slice(pos));
+  return out.join('');
 }
 
 /** Complete `<a …>…</a>` pairs in `html`, in document order. A self-closing

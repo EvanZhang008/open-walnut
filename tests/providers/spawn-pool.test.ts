@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSpawnPool, type SpawnPool } from '../../src/providers/spawn-pool.js'
+import { createSpawnPool, LOST_POLL_MS, type SpawnPool } from '../../src/providers/spawn-pool.js'
 import { guardedPath } from '../setup/exec-guard.js'
 
 const isBun = !!process.versions.bun
@@ -201,13 +201,14 @@ describe.skipIf(!isBun)('createSpawnPool', () => {
       const events: Array<[string, unknown, unknown]> = []
       for (const ev of ['exit', 'close']) child.on(ev, (code, signal) => events.push([ev, code, signal]))
       // spawnDetached resolved once the pool's thread started it: it runs when the thread dies.
+      const ticks = vi.spyOn(globalThis, 'setInterval')
       pool.__terminateWorkerForTest()
       await vi.waitFor(() => expect(child.lost).toBe(true), { timeout: 2000, interval: 20 })
-      const lostAt = Date.now()
       expect(events).toEqual([])
-      // Its end is told within about a second of the sleep's end (LOST_POLL_MS 1000).
+      // Its end is told by the lost-child check, which runs every LOST_POLL_MS (1000) while it is lost.
       await vi.waitFor(() => expect(events).toEqual([['exit', null, null], ['close', null, null]]), { timeout: 5000, interval: 50 })
-      expect(Date.now() - lostAt).toBeLessThan(4000)
+      expect(ticks.mock.calls.filter((c) => c[1] === LOST_POLL_MS)).toHaveLength(1)
+      ticks.mockRestore()
       expect(child.ended).toBe(true)
       expect(child.kill()).toBe(false)
       // Told once: later checks no longer follow it.

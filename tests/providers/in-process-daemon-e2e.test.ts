@@ -55,14 +55,13 @@ describe.skipIf(!BUN)('the session daemon in the server process', () => {
     }
     for (const k of DROPPED_ENV) delete env[k]
 
-    const startedAt = Date.now()
     const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolve) => {
       const child = execFile(BUN!, [FIXTURE, root], { env, timeout: 80_000, maxBuffer: 16 * 1024 * 1024 }, (error, out, err) => {
         resolve({ stdout: String(out), stderr: String(err), code: error ? (typeof error.code === 'number' ? error.code : null) : 0 })
       })
       child.stdin?.end()
     })
-    const elapsed = Date.now() - startedAt
+    // Exit 0: the fixture finished by itself, never stopped by the 80 s limit above.
     expect(code, stderr.slice(-2000)).toBe(0)
     const out = JSON.parse(stdout.trim().split('\n').pop()!)
     expect(out.error, out.error).toBeUndefined()
@@ -70,7 +69,6 @@ describe.skipIf(!BUN)('the session daemon in the server process', () => {
     // The server side's data and runtime dirs are the temp root's.
     expect(out.walnutHome).toBe(path.join(root, 'walnut-home'))
     expect(out.logDir).toBe(dir)
-    expect(elapsed).toBeLessThan(75_000)
 
     // 1. In process: both rounds answered in order, each line handed over parsed.
     expect(out.s1.started).toEqual({ kind: 'started', dir })

@@ -21,6 +21,7 @@
  * - The password reaches the transport and nothing else, least of all a log line.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { timeBase } from '../helpers/wall-clock-cures.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -1888,13 +1889,13 @@ describe('sending', () => {
     // "Walnut cannot tell whether it went", and `unknown` is the one outcome nobody can resolve.
     wire.hangOn = 'append Sent';
 
-    const startedAt = Date.now();
     const result = await sending.provider.send(ACCOUNT_ID, OUTGOING, { idempotencyKey: 'dr-13:1' });
 
     expect(result.acceptedAt).toBeGreaterThan(0);
     expect(result.providerMessageId).toBe(messageIdFor('dr-13:1', ADDRESS));
-    // Well inside the base's deadline, with the copy still hanging behind it.
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    // Answered with the copy still hanging behind it: the copy can only end by its command timing
+    // out, which logs that it failed, and a send that waited for it would have logged that first.
+    expect(logLines.join(' ')).not.toContain('could not file a copy in Sent');
     // The copy really was attempted, it is just still sitting there. Polled, because the whole
     // point is that the send did not wait for this.
     await expect.poll(() => wire.commands, { timeout: 5_000 }).toContain('append Sent');
@@ -2039,9 +2040,11 @@ describe('a 2 MB body', () => {
     setMimeParserForTesting(null);
     const small = await fsp.readFile(path.join(FIXTURES, 'multipart.eml'));
     const anchor = 'The word marzipan appears only in the body, never in a header.';
-    const filler = `${anchor}\n`.repeat(Math.ceil((MAX_SOURCE_BYTES - small.byteLength) / (anchor.length + 1)));
-    const big = Buffer.from(small.toString('utf8').replace(anchor, `${anchor}\n${filler}`), 'utf8');
+    const inflated = (extra: number) => Buffer.from(small.toString('utf8').replace(anchor, `${anchor}\n${`${anchor}\n`.repeat(Math.ceil(extra / (anchor.length + 1)))}`), 'utf8');
+    const big = inflated(MAX_SOURCE_BYTES - small.byteLength);
     expect(big.byteLength).toBeGreaterThan(2 * 1024 * 1024 - 4_096);
+    // The same shape at a tenth of the size: what a parse costs on this machine right now.
+    const tenth = inflated((MAX_SOURCE_BYTES - small.byteLength) / 10);
 
     // Twice, and both numbers are printed. The first pays for the lazy `mailparser` import and a
     // cold JIT, which is real cost on the first body a process ever reads but says nothing about
@@ -2049,39 +2052,41 @@ describe('a 2 MB body', () => {
     const coldAt = performance.now();
     await parseMime(big);
     const coldMs = performance.now() - coldAt;
-    const warmAt = performance.now();
     const parsed = await parseMime(big);
-    const tookMs = performance.now() - warmAt;
+    const tookMs = await timeBase(() => parseMime(big));
+    const tenthMs = await timeBase(() => parseMime(tenth));
     // eslint-disable-next-line no-console -- the measurement IS the point of this test
     console.log(
       `[mail-imap] parsed ${big.byteLength} bytes of multipart MIME:`
-      + ` cold ${coldMs.toFixed(0)}ms, warm ${tookMs.toFixed(0)}ms`,
+      + ` cold ${coldMs.toFixed(0)}ms, warm ${tookMs.toFixed(0)}ms (a tenth of it: ${tenthMs.toFixed(0)}ms)`,
     );
 
     expect(parsed.text).toContain('marzipan');
     expect(parsed.html).toContain('<b>marzipan</b>');
     expect(parsed.attachments).toHaveLength(1);
-    // Generous on purpose: this is a ratchet against an order-of-magnitude regression (a
-    // quadratic unfold, a synchronous re-encode), not a benchmark.
-    expect(tookMs).toBeLessThan(1_500);
+    // A ratchet against an order-of-magnitude regression (a quadratic unfold, a synchronous
+    // re-encode), not a benchmark: ten times the input costs under thirty times the time, both
+    // timed here, so a busy machine slows them alike. Quadratic would be a hundred.
+    expect(tookMs).toBeLessThan(30 * tenthMs);
 
     // The other shape a 2 MB message actually comes in: a small body plus one big base64
     // attachment. Measured too, because the two costs are not the same work and the cap has to
     // be defensible for whichever one arrives.
-    const payload = Buffer.alloc(1_500_000, 0x61).toString('base64').replace(/(.{76})/g, '$1\r\n');
-    const attached = Buffer.from(small.toString('utf8').replace(
+    const withAttachment = (bytes: number) => Buffer.from(small.toString('utf8').replace(
       'Y29sdW1uLHZhbHVlCmZpcnN0LDEKc2Vjb25kLDIK',
-      payload,
+      Buffer.alloc(bytes, 0x61).toString('base64').replace(/(.{76})/g, '$1\r\n'),
     ), 'utf8');
-    const attachedAt = performance.now();
+    const attached = withAttachment(1_500_000);
     const withFile = await parseMime(attached);
-    const attachedMs = performance.now() - attachedAt;
+    const attachedMs = await timeBase(() => parseMime(attached));
+    const attachedTenth = withAttachment(150_000);
+    const attachedTenthMs = await timeBase(() => parseMime(attachedTenth));
     // eslint-disable-next-line no-console -- the measurement IS the point of this test
     console.log(
       `[mail-imap] parsed ${attached.byteLength} bytes dominated by one base64 attachment`
-      + ` in ${attachedMs.toFixed(0)}ms`,
+      + ` in ${attachedMs.toFixed(0)}ms (a tenth of it: ${attachedTenthMs.toFixed(0)}ms)`,
     );
     expect(withFile.attachments).toHaveLength(1);
-    expect(attachedMs).toBeLessThan(1_500);
+    expect(attachedMs).toBeLessThan(30 * attachedTenthMs);
   }, 60_000);
 });

@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { bytesEqual } from './byte-equality.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const ROOT = path.resolve(__dirname, '..', '..')
 
@@ -15,13 +16,20 @@ describe('byte equality', () => {
   const big = Buffer.alloc(3 * 1024 * 1024 + 73)
   for (let i = 0; i < big.length; i++) big[i] = i % 251
 
-  it('compares multi-megabyte buffers as bytes, at once', () => {
+  it('compares multi-megabyte buffers as bytes, at once', async () => {
+    // The base: the same copies compared by Buffer.equals, timed on the same machine now, so a
+    // loaded host slows both alike. Seconds per compare without the tester (thousands of times
+    // the base); about the base with it.
+    const base = await timeBase(() => {
+      Buffer.from(big).equals(big)
+      Buffer.from(big.subarray(17, 2_097_173)).equals(big.subarray(17, 2_097_173))
+      Buffer.from(new Uint8Array(big)).equals(Buffer.from(new Uint8Array(big)))
+    })
     const started = performance.now()
     expect(Buffer.from(big)).toEqual(big)
     expect(Buffer.from(big.subarray(17, 2_097_173))).toEqual(big.subarray(17, 2_097_173))
     expect(new Uint8Array(big)).toEqual(new Uint8Array(big))
-    // Seconds per compare without the tester; well under one with it, even on a loaded host.
-    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(performance.now() - started).toBeLessThan(40 * base)
   })
 
   it('still tells different bytes and lengths apart', () => {

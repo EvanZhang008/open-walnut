@@ -266,20 +266,21 @@ d('walnut-trigger on a real daemon', () => {
   // The reply must not wait for the check: a 90s check under the caller's 60s RPC
   // deadline reported an error to the user while the fire landed anyway.
   it('triggers.run answers at once and the fire follows when the slow check ends', async () => {
-    const check = { run: 'sleep 3; echo \'{"fire":true,"items":[{"id":"s1"}]}\'', timeoutSeconds: 20 }
+    // The check ends only once the test opens its gate, which it does after the reply: a reply that
+    // waited for the check would come only when the check is killed at its timeout, and nothing fires.
+    const gate = path.join(DAEMON_DIR, 'slowfire.gate')
+    const check = { run: `while [ ! -e '${gate}' ]; do sleep 0.1; done; echo '{"fire":true,"items":[{"id":"s1"}]}'`, timeoutSeconds: 20 }
     await rpc({
       cmd: 'triggers.configure',
       config: { version: 1, triggers: [{ id: 'slowfire', name: 'Slow fire', everyMs: EVERY_MS, check }] },
     })
-    const startedAt = Date.now()
     const reply = await rpc({ cmd: 'triggers.run', triggerId: 'slowfire' })
-    const replyMs = Date.now() - startedAt
     expect(reply).toMatchObject({ ok: true, ran: true, started: true })
-    expect(replyMs, 'the reply must not wait for the check').toBeLessThan(1_000)
     expect(firedFor('slowfire').length, 'nothing has fired yet when the reply arrives').toBe(0)
     // The refusal survives the change: a second run while one is in flight is
     // skipped, never queued.
     expect(await rpc({ cmd: 'triggers.run', triggerId: 'slowfire' })).toMatchObject({ ran: false, reason: 'running' })
+    fs.writeFileSync(gate, '')
 
     const fire = await waitFor(() => firedFor('slowfire')[0], 20_000, "the slow check's fire")
     expect((fire.items as Array<{ id: string }>).map((i) => i.id)).toEqual(['s1'])

@@ -28,7 +28,7 @@ import path from 'node:path'
 import { BUN, sleep, waitFor, WINDOWS, type ReplicaCluster } from '../helpers/replica-cluster.js'
 import { deliveries, gatewayCall, hostJournal, keepLogsOnFailure, logSince, sessionCliPid, userRowsWith } from '../helpers/replica-cluster-reads.js'
 import {
-  boardPosts, CLI_WAIT_MS, OWN_LINES, servicePid, startCopylessCluster, startOnHost, startSessionCaller, switchToCopyless,
+  boardPosts, OWN_LINES, servicePid, startCopylessCluster, startOnHost, startSessionCaller, switchToCopyless,
   type CallerAnswer, type CopylessCluster, type HostTask,
 } from '../helpers/copyless-cluster.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
@@ -157,10 +157,12 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, restarted or fired 
       const pid2 = await c.restartReplica(180_000, () => { second = caller.call('board_post', post('posted while the service was down'), { callId: ids.down }) }, ready)
       down = await second!
       show('the call made while the service was down', { pid2, code: down.code, ms: down.ms, json: down.json, err: down.stderr.slice(0, 400) })
+      // Answered and journaled within the CLI's wait: at the end of its wait the CLI gives up with
+      // the lost-call words and a non-zero exit, never a queued answer.
       for (const [name, r] of [['held', held], ['down', down]] as const) {
         expect(r.code, `${name}: ${said(r)}`).toBe(0)
         expect(r.json?.queued, `${name}: ${said(r)}`).toBe(true)
-        expect(r.ms, name).toBeLessThan(CLI_WAIT_MS + 5_000)
+        expect(said(r), name).not.toContain('no answer came back')
         expect(recordsOf(ids[name]), name).toHaveLength(1)
       }
       const lines = logSince(c, from)

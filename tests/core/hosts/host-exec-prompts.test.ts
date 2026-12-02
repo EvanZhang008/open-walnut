@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { promptRisk } from '../../../src/core/hosts/host-exec-prompts.js'
+import { slowerBy } from '../../helpers/wall-clock-cures.js'
 
 const RUNS: Array<[string, string]> = [
   ['security show-keychain-info', 'security show-keychain-info'],
@@ -115,6 +116,14 @@ const NOT_RUNS: string[] = [
   'osascript -e \'tell application "Finder" to get name of every disk\'',
 ]
 
+/**
+ * One pass: a line a hundred times longer reads in about a hundred times the time of the short one
+ * (slowerBy times both on this machine); a pass per word would be about 10,000 times.
+ */
+async function expectLinearRead(short: string, long: string): Promise<void> {
+  expect(await slowerBy(() => promptRisk(short), () => promptRisk(long))).toBeLessThan(1_000)
+}
+
 describe('host_exec: a command that can show a password dialog', () => {
   it.each(RUNS)('refuses %j', (line, what) => {
     expect(promptRisk(line)?.what).toBe(what)
@@ -129,22 +138,23 @@ describe('host_exec: a command that can show a password dialog', () => {
     expect(promptRisk('osascript -e \'do shell script "id" with administrator privileges\'')?.kind).toBe('admin-password')
   })
 
-  it('reads a long line in a moment', () => {
-    const line = Array.from({ length: 2000 }, (_, i) => `echo "step ${i} $(date) \`hostname\`" | tee -a log-${i}.txt`).join('; ')
-    const t0 = Date.now()
+  it('reads a long line in a moment', async () => {
+    const steps = (n: number) => Array.from({ length: n }, (_, i) => `echo "step ${i} $(date) \`hostname\`" | tee -a log-${i}.txt`).join('; ')
+    const line = steps(2000)
     expect(promptRisk(line)).toBeNull()
     expect(promptRisk(`${line}; security show-keychain-info`)?.what).toBe('security show-keychain-info')
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    await expectLinearRead(steps(20), line)
   })
 })
 
 describe('host_exec: reading a line costs one pass', () => {
-  it('a chain of -exec words or wrappers is read in a moment (2026-11-03 review: 32 -exec words took over a second)', () => {
-    const t0 = Date.now()
-    expect(promptRisk(`find . ${Array.from({ length: 2000 }, () => '-exec').join(' ')} true`)).toBeNull()
+  it('a chain of -exec words or wrappers is read in a moment (2026-11-03 review: 32 -exec words took over a second)', async () => {
+    const execs = (n: number) => `find . ${Array.from({ length: n }, () => '-exec').join(' ')} true`
+    expect(promptRisk(execs(2000))).toBeNull()
     expect(promptRisk(`find . ${Array.from({ length: 2000 }, () => '-exec').join(' ')} security show-keychain-info \;`)?.what).toBe('security show-keychain-info')
     expect(promptRisk(`${'sudo '.repeat(8000)}true`)).toBeNull()
     expect(promptRisk(`${'sudo '.repeat(10)}security show-keychain-info`)?.what).toBe('security show-keychain-info')
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    await expectLinearRead(execs(20), execs(2000))
+    await expectLinearRead(`${'sudo '.repeat(80)}true`, `${'sudo '.repeat(8000)}true`)
   })
 })

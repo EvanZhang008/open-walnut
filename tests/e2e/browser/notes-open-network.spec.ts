@@ -20,10 +20,11 @@
  *     render already unmounted that note's editor (the departing editor
  *     serializes itself on destroy; the flush never reads a dead instance).
  *  7. The tree is served from the server's snapshot: two reads back to back are
- *     both fast and identical, and a note created through the API is in the
- *     next read. The snapshot is server-side only: API responses stay no-store.
+ *     identical and come from one build of it, and a note created through the
+ *     API is in the next read. The snapshot is server-side only: API responses stay no-store.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const FOLDER = 'NetProbe'
@@ -190,12 +191,10 @@ test('a note the page already holds paints from cache before the server answers'
   await expect(editor).toContainText('sentinel-b')
   await page.waitForTimeout(1500) // the first open's normalization write settles
 
-  // Hold every content read from here on: a click must not wait for one.
-  const HOLD_MS = 5000
+  // Hold every content read from here on, unanswered: a click that waited for one never paints.
   await page.route('**/api/notes-v2/content/**', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    await new Promise((r) => setTimeout(r, HOLD_MS))
-    await route.continue()
+    await never()
   })
   // Any spinner inside the editor body from now on is a cache miss.
   await page.evaluate(() => {
@@ -206,10 +205,8 @@ test('a note the page already holds paints from cache before the server answers'
     }).observe(document.body, { subtree: true, childList: true })
   })
 
-  const t0 = Date.now()
   await page.locator('.notes-tree-file', { hasText: 'Nested List' }).first().click()
-  await expect(editor).toContainText('Lost session during restart', { timeout: HOLD_MS - 1000 })
-  expect(Date.now() - t0, 'painted before the held response could arrive').toBeLessThan(HOLD_MS)
+  await expect(editor, 'painted from the cache while every read is held').toContainText('Lost session during restart')
   expect(await page.evaluate(() => (window as unknown as { __spinnerSeen: boolean }).__spinnerSeen)).toBe(false)
   await page.unroute('**/api/notes-v2/content/**')
   assertNoCrash()
@@ -271,12 +268,17 @@ test('resting the pointer on a tree row fetches its note ahead of the click', as
 })
 
 test('the tree is served from a snapshot and still reflects a note created behind the page', async ({ request }) => {
-  const t0 = Date.now()
-  const a = await request.get(`${API}/api/notes-v2`)
-  const b = await request.get(`${API}/api/notes-v2`)
-  expect(a.ok() && b.ok()).toBeTruthy()
-  expect(await a.text()).toBe(await b.text())
-  expect(Date.now() - t0).toBeLessThan(2000)
+  // Two reads back to back from ONE build of the snapshot (the header names the build), not two
+  // walks of the vault. Another spec writing a note in between rebuilds it, so ask again then.
+  let a!: Awaited<ReturnType<typeof request.get>>
+  await expect.poll(async () => {
+    a = await request.get(`${API}/api/notes-v2`)
+    const b = await request.get(`${API}/api/notes-v2`)
+    expect(a.ok() && b.ok()).toBeTruthy()
+    const built = [a.headers()['x-walnut-tree-built-at'], b.headers()['x-walnut-tree-built-at']]
+    expect(built[0]).toMatch(/^\d+$/)
+    return built[0] === built[1] && (await a.text()) === (await b.text())
+  }, { message: 'two reads served from one snapshot build' }).toBe(true)
   // API responses are deliberately uncacheable (server-wide `etag` off + no-store,
   // see server.ts): the snapshot lives on the server, never in the browser cache.
   expect(a.headers()['cache-control']).toContain('no-store')

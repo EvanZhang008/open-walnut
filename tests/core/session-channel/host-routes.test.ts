@@ -6,6 +6,7 @@
  * WebSocket carries the channel's frames.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import net from 'node:net'
@@ -409,10 +410,10 @@ describe('start, send, interrupt', () => {
   it('a start whose rows the store has not reached by the deadline is judged here, not held', async () => {
     leaderRowsHang = true
     const pre = '50000000-0000-4000-8000-0000000000e2'
-    const t = Date.now()
-    const r = await post('/host-api/sessions/start', { taskId: 'task-1', message: 'hi', preassignedSessionId: pre, taskRowsAt: 9, taskRows: [{ claudeSessionId: 'old-1', taskId: 'task-1' }] })
-    expect(r.body).toMatchObject({ ok: true, sessionId: 'sid-started-1' })
-    expect(Date.now() - t).toBeLessThan(2_000)
+    // The store never takes the rows: only the route's own 150 ms deadline lets the start go on.
+    const { outcome, delays } = await timersArmed(() => post('/host-api/sessions/start', { taskId: 'task-1', message: 'hi', preassignedSessionId: pre, taskRowsAt: 9, taskRows: [{ claudeSessionId: 'old-1', taskId: 'task-1' }] }))
+    expect(outcome).toMatchObject({ status: 'fulfilled', value: { body: { ok: true, sessionId: 'sid-started-1' } } })
+    expect(delays).toContain(150)
     expect(claims).toEqual([`take:${pre}:before`])
   })
 

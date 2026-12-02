@@ -48,10 +48,9 @@ interface Body {
   error?: { code: string; message: string }
 }
 
-async function getTranscript(sid: string, qs = ''): Promise<{ status: number; body: Body; ms: number }> {
-  const t0 = Date.now()
+async function getTranscript(sid: string, qs = ''): Promise<{ status: number; body: Body }> {
   const res = await fetch(`http://localhost:${port}/api/v1/sessions/${sid}/transcript${qs}`)
-  return { status: res.status, body: await res.json() as Body, ms: Date.now() - t0 }
+  return { status: res.status, body: await res.json() as Body }
 }
 
 let seq = 0
@@ -206,6 +205,8 @@ describe('plain transcript read of a session that just ended', () => {
     const sid = 'sess-stopped-slow-host'
     await seedStoppedSession(sid, 'Read after the hang.')
     process.env.WALNUT_TRANSCRIPT_READ_DEADLINE_MS = '300'
+    // The host read stays stuck until every answer below is in: a route that waited
+    // on it would outlast the test's own timeout, so only the deadline answers.
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     const realStat = DaemonFileReader.prototype.stat
@@ -216,7 +217,6 @@ describe('plain transcript read of a session that just ended', () => {
     const slow = await getTranscript(sid)
     expect(slow.status).toBe(503)
     expect(slow.body.error!.code).toBe('transcript_unavailable')
-    expect(slow.ms).toBeLessThan(5_000)
     release()
     vi.restoreAllMocks()
     const retry = await getTranscript(sid)
@@ -234,6 +234,8 @@ describe('plain transcript read of a session that just ended', () => {
     const savedAt = new Date(Date.now() - 7 * 60_000).toISOString()
     await writeExportedTail(sid, savedAt, 'THE SAVED COPY')
     process.env.WALNUT_TRANSCRIPT_READ_DEADLINE_MS = '300'
+    // The host read stays stuck until every answer below is in: a route that waited
+    // on it would outlast the test's own timeout, so only the deadline answers.
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     const realStat = DaemonFileReader.prototype.stat
@@ -246,7 +248,6 @@ describe('plain transcript read of a session that just ended', () => {
     for (const qs of ['?fresh=1', '?fresh=1&visible=5', `?fresh=1&since=${since}`, '?fresh=1&rich=1&visible=40']) {
       const read = await getTranscript(sid, qs)
       expect(read.status, qs).toBe(200)
-      expect(read.ms, qs).toBeLessThan(3_000)
       expect(read.body.messages.map((m) => m.text), qs).toEqual(['THE SAVED COPY'])
       const degraded = (read.body as unknown as { degraded: { reason: string; savedAt: string; ageSeconds: number } }).degraded
       expect(degraded, qs).toMatchObject({ reason: 'slow_source', savedAt })
@@ -255,13 +256,11 @@ describe('plain transcript read of a session that just ended', () => {
     // A rich read without fresh keeps its contract: the saved copy, rich:false, no mark asked for.
     const rich = await getTranscript(sid, '?rich=1')
     expect(rich.status).toBe(200)
-    expect(rich.ms).toBeLessThan(3_000)
     expect((rich.body as unknown as { rich: boolean }).rich).toBe(false)
     // An older page has no saved copy: it says so in time instead of pinning the caller.
     const page = await getTranscript(sid, `?before=${encodeURIComponent(new Date().toISOString())}`)
     expect(page.status).toBe(503)
     expect(page.body.error!.code).toBe('page_unavailable')
-    expect(page.ms).toBeLessThan(3_000)
     release()
     vi.restoreAllMocks()
     const back = await getTranscript(sid, '?fresh=1')

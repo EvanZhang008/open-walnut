@@ -356,6 +356,18 @@ async function acrossHandover<T>(host: string | null | undefined, deps: Partial<
 /** What is left of a request's own ceiling (Infinity: none). */
 const ceilingLeft = (deps: Partial<BoundDeps>): number => Math.max(0, (deps.answerByAt ?? Infinity) - Date.now())
 
+/** What a bound read found on entry (the pool's state), or that the dial cap ended its wait. */
+export type HostReadStep = WouldWait | 'answered-at-cap'
+let readWatch: ((host: string, step: HostReadStep) => void) | null = null
+
+/**
+ * Test seam: told each pool state a bound read finds and each wait the dial cap ends, so a test
+ * proves which path a request took ('cold' is the only state in which a read waits on the host).
+ */
+export function watchHostReadsForTest(fn: ((host: string, step: HostReadStep) => void) | null): void {
+  readWatch = fn
+}
+
 type Bounds = Pick<BoundDeps, 'capMs' | 'quietMs' | 'probeMs' | 'idleMs' | 'streamCapMs'>
 let testBounds: Partial<Bounds> | null = null
 
@@ -379,6 +391,7 @@ async function boundHostReadIn<T>(
   const wouldWait = deps.wouldWait ?? await defaultWouldWait()
   const label = () => (deps.label ?? hostDisplayNameFor)(host)
   const before = wouldWait(host)
+  readWatch?.(host, before)
   if (before === 'dialing') throw new HostReconnectingError(host, await label())
   // A probe found this link silent moments ago and nothing has arrived since:
   // this read asks the link at once rather than after its own quiet window. It
@@ -395,6 +408,7 @@ async function boundHostReadIn<T>(
     const first = await within(work, Math.min(deps.capMs ?? HOST_READ_DIAL_CAP_MS, ceilingLeft(deps)))
     if (first.done) return first.value
     abandon(work)
+    readWatch?.(host, 'answered-at-cap')
     log.web.info('host read answered degraded: the host is still connecting', { host })
     throw new HostReconnectingError(host, await label())
   } catch (err) {

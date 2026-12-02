@@ -292,15 +292,14 @@ describe('postToCloudIngest', () => {
   })
 
   it('a refused connection and a deadline are not tried again on this lane (the sweep retries)', async () => {
-    _resetCloudIngestForTesting({ stepRetryMs: [5_000, 5_000] })
+    // A retry would wait ten minutes, longer than any test may run: only a lane that does not retry returns.
+    _resetCloudIngestForTesting({ stepRetryMs: [600_000, 600_000] })
     const dead = http.createServer()
     await new Promise<void>((r) => dead.listen(0, '127.0.0.1', r))
     const deadPort = (dead.address() as AddressInfo).port
     await new Promise<void>((r) => dead.close(() => r()))
     bridgeCfg = { enabled: true, url: `ws://127.0.0.1:${deadPort}/bridge`, token: 'machine-token-local' }
-    const t0 = Date.now()
     expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
-    expect(Date.now() - t0).toBeLessThan(3_000) // never the 5 s retry wait
 
     _resetCloudIngestForTesting({ timeoutMs: 300, stepRetryMs: [20, 40] })
     point()
@@ -352,10 +351,9 @@ describe('the documented limits', () => {
   it('a replica that takes the body and never answers is a failure at the deadline', async () => {
     _resetCloudIngestForTesting({ timeoutMs: 300 })
     point()
+    // The replica never answers: only the deadline can end the push.
     answerMode = 'hang'
-    const t0 = Date.now()
     expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
-    expect(Date.now() - t0).toBeLessThan(3_000)
     expect(cloudIngestResting()).toBe(false)
   })
 
@@ -456,7 +454,9 @@ describe('postToCloudReplica (the companion\'s task copy, beside ingest)', () =>
   })
 
   it('the waits: none before the first retry after a socket reset, the second wait before the next', async () => {
-    _resetCloudIngestForTesting({ stepRetryMs: [5_000, 400] })
+    // The first wait is ten minutes, longer than any test may run: returning at all proves the
+    // reset went again at once.
+    _resetCloudIngestForTesting({ stepRetryMs: [600_000, 400] })
     point()
     resets = 2
     const t0 = Date.now()
@@ -464,7 +464,6 @@ describe('postToCloudReplica (the companion\'s task copy, beside ingest)', () =>
     const took = Date.now() - t0
     expect(seen).toHaveLength(3)
     expect(took).toBeGreaterThanOrEqual(380)
-    expect(took).toBeLessThan(3_000) // never the 5 s first wait: the reset went again at once
   })
 
   it('a deadline is not retried', async () => {

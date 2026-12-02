@@ -74,10 +74,9 @@ describe('httpProbe', () => {
     }
     expect(await httpProbe('http://127.0.0.1:9/t/demo', 2_000, 'token-of-this-run')).toBe('down')
     expect(await httpProbe('not a url', 2_000, 'token-of-this-run')).toBe('down')
+    // It never answers: only the probe's own deadline can end the ask.
     behind = () => { /* never answers */ }
-    const t0 = Date.now()
     expect(await httpProbe(base, 300, 'token-of-this-run')).toBe('down')
-    expect(Date.now() - t0).toBeLessThan(3_000)
   })
 
   it('a boolean from an older fake reads as unverified or down', () => {

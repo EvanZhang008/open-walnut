@@ -38,6 +38,8 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { CLOUD_BOX_HOST_ALIAS, getCloudBoxState } from '../../src/core/hosts/cloud-box-host.js'
+import { watchHostReadsForTest, type HostReadStep } from '../../src/core/hosts/remote-read-bound.js'
+import { log } from '../../src/logging/index.js'
 
 let base = ''
 let primaryPort = 0
@@ -53,14 +55,34 @@ const SSH_SID = '66666666-7777-4888-9999-000000000000'
 
 const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${primaryPort}${p}`, init)
 
-async function timed(p: string): Promise<{ status: number; ms: number; body: Record<string, unknown> }> {
-  const t0 = Date.now()
-  const r = await api(p)
-  const ms = Date.now() - t0
-  return { status: r.status, ms, body: await r.json().catch(() => ({})) as Record<string, unknown> }
+/** Every step a bound host read took (remote-read-bound.ts watchHostReadsForTest), in order. */
+const steps: Array<{ host: string; step: HostReadStep }> = []
+
+/**
+ * `p` read on `host`, with the steps its bound reads took on that host. No time is held to a
+ * number: a busy machine is slow. Which path a read took is what tells waiting from not.
+ */
+async function timed(p: string, host: string, init?: RequestInit): Promise<{ status: number; text: string; body: Record<string, unknown>; found: HostReadStep[] }> {
+  const from = steps.length
+  const r = await api(p, init)
+  const text = await r.text()
+  const body = (() => { try { return JSON.parse(text) as Record<string, unknown> } catch { return {} } })()
+  return { status: r.status, text, body, found: steps.slice(from).filter((x) => x.host === host).map((x) => x.step) }
+}
+
+/**
+ * The read never waited on the host: it went through the bound, and every bound read found the
+ * host dialling or failing fast. 'cold' is the one state in which a read waits on the dial (at
+ * most the cap); a read that waited out a whole dial first finds it failed: 'fails-fast' with
+ * "Can't reach", or 'cold' again.
+ */
+function answeredAtOnce(r: { found: HostReadStep[] }, what: string): void {
+  expect(r.found.length, `${what}: no bound read on the host`).toBeGreaterThan(0)
+  expect(r.found, what).not.toContain('cold')
 }
 
 beforeAll(async () => {
+  watchHostReadsForTest((host, step) => steps.push({ host, step }))
   base = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-host-read-deadline-'))
   isolation = isolateFromRealSsh(base)
   silent = net.createServer((s) => { held.add(s); s.on('close', () => held.delete(s)); s.on('error', () => {}) })
@@ -100,6 +122,7 @@ beforeAll(async () => {
 }, 180_000)
 
 afterAll(async () => {
+  watchHostReadsForTest(null)
   try { await stopServer() } catch { /* already down */ }
   for (const s of held) s.destroy()
   await new Promise<void>((r) => silent.close(() => r()))
@@ -129,39 +152,42 @@ describe.each([
 ])('%s', (_label, sid, hostLabel, host) => {
   it('history: the request that starts the dial waits at most the cap, then answers stale; the next ones at once', async () => {
     if (sid === CLOUD_SID) expect(getCloudBoxState()).not.toBeNull()
-    const first = await timed(`/api/sessions/${sid}/history?tail=400`)
+    const first = await timed(`/api/sessions/${sid}/history?tail=400`, host)
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ messages: [], total: 0, stale: true, staleReason: `Reconnecting to ${hostLabel}` })
-    expect(first.ms).toBeLessThan(7_000)
+    // The dial outlasts the cap (14s and more, 30s for Cloud): each read that found the host cold
+    // was answered by the cap, not by the dial's end.
+    expect(first.found.length).toBeGreaterThan(0)
+    expect(first.found.filter((x) => x === 'answered-at-cap')).toHaveLength(first.found.filter((x) => x === 'cold').length)
 
-    const second = await timed(`/api/sessions/${sid}/history?tail=400`)
+    const second = await timed(`/api/sessions/${sid}/history?tail=400`, host)
     expect(second.status).toBe(200)
     expect(second.body).toMatchObject({ stale: true, staleReason: `Reconnecting to ${hostLabel}` })
-    expect(second.ms).toBeLessThan(1_500)
+    answeredAtOnce(second, 'second history')
 
     // A delta never gets a stale total: it fails in place, fast, as the reconnecting
     // 503 every other read answers while the dial runs (gate links F9: it was 502).
-    const delta = await timed(`/api/sessions/${sid}/history?since=3`)
+    const delta = await timed(`/api/sessions/${sid}/history?since=3`, host)
     expect(delta.status).toBe(503)
     expect(delta.body).toMatchObject({ code: 'host_reconnecting' })
-    expect(delta.ms).toBeLessThan(1_500)
+    answeredAtOnce(delta, 'history delta')
   }, 60_000)
 
   it('Changes and the v1 reads answer 503 host_reconnecting at once while the dial runs', async () => {
-    const changes = await timed(`/api/sessions/${sid}/changes?light=1&swr=1`)
+    const changes = await timed(`/api/sessions/${sid}/changes?light=1&swr=1`, host)
     expect(changes.status).toBe(503)
     expect(changes.body).toEqual({ error: `Reconnecting to ${hostLabel}`, code: 'host_reconnecting' })
-    expect(changes.ms).toBeLessThan(1_500)
+    answeredAtOnce(changes, 'changes')
 
-    const file = await timed(`/api/sessions/${sid}/changes/file?path=${encodeURIComponent('/srv/projects/alpha/README.md')}`)
+    const file = await timed(`/api/sessions/${sid}/changes/file?path=${encodeURIComponent('/srv/projects/alpha/README.md')}`, host)
     expect(file.status).toBe(503)
-    expect(file.ms).toBeLessThan(1_500)
+    answeredAtOnce(file, 'changes file')
 
     for (const p of [`/api/v1/sessions/${sid}/history?tail=100`, `/api/v1/sessions/${sid}/changes?light=1`]) {
-      const r = await timed(p)
+      const r = await timed(p, host)
       expect(r.status, p).toBe(503)
       expect((r.body.error as { code?: string } | undefined)?.code, p).toBe('host_reconnecting')
-      expect(r.ms, p).toBeLessThan(1_500)
+      answeredAtOnce(r, p)
     }
   }, 60_000)
 
@@ -172,16 +198,16 @@ describe.each([
       `/api/files/list?host=${host}&path=${encodeURIComponent(dir)}&sessionId=${sid}&cwd=${encodeURIComponent(dir)}`,
       `/api/sessions/list-dirs?host=${host}&prefix=${encodeURIComponent(`${dir}/`)}`,
     ]) {
-      const r = await timed(p)
+      const r = await timed(p, host)
       expect(r.status, p).toBe(503)
       expect(r.body, p).toEqual({ error: `Reconnecting to ${hostLabel}`, code: 'host_reconnecting' })
-      expect(r.ms, p).toBeLessThan(1_500)
+      answeredAtOnce(r, p)
       expect(JSON.stringify(r.body), p).not.toContain(CLOUD_BOX_HOST_ALIAS)
     }
-    const v1 = await timed(`/api/v1/sessions/list-dirs?host=${host}&prefix=${encodeURIComponent(`${dir}/`)}`)
+    const v1 = await timed(`/api/v1/sessions/list-dirs?host=${host}&prefix=${encodeURIComponent(`${dir}/`)}`, host)
     expect(v1.status).toBe(503)
     expect(v1.body).toEqual({ error: { code: 'host_reconnecting', message: `Reconnecting to ${hostLabel}` } })
-    expect(v1.ms).toBeLessThan(1_500)
+    answeredAtOnce(v1, 'v1 list-dirs')
   }, 60_000)
 })
 
@@ -214,40 +240,52 @@ describe.each([
       ['vscode embed', `/api/sessions/${sid}/vscode-embed?install=false`, post(), (s, b) => { expect(s).toBe(503); expect(b.code).toBe('host_reconnecting') }],
     ]
     for (const [name, p, init, check] of rows) {
-      const t0 = Date.now()
-      const r = await api(p, init)
-      const ms = Date.now() - t0
-      const text = await r.text()
-      const body = (() => { try { return JSON.parse(text) as Record<string, unknown> } catch { return {} } })()
-      check(r.status, body)
-      expect(ms, name).toBeLessThan(1_500)
-      expect(text, name).not.toMatch(alias)
+      const r = await timed(p, host, init)
+      check(r.status, r.body)
+      answeredAtOnce(r, name)
+      expect(r.text, name).not.toMatch(alias)
     }
   }, 60_000)
 
   it('quick-start\'s "create the folder" waits for the dial as a send does, then says so in the host\'s name', async () => {
     const dir = sid === CLOUD_SID ? '/srv/projects/alpha' : '/home/dev/projects/beta'
-    const t0 = Date.now()
-    const r = await api('/api/sessions/quick-start', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cwd: `${dir}/fresh-dir`, host, createCwd: true, message: 'never sent', overrideReadiness: true }),
-    })
-    const ms = Date.now() - t0
+    // The timers armed while it runs, and what it logged: which limit held its wait, and what ended it.
+    const armed: number[] = []
+    const realSetTimeout = globalThis.setTimeout
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      armed.push(Number(ms ?? 0))
+      return realSetTimeout(fn, ms, ...rest)
+    }) as typeof setTimeout)
+    const said = vi.spyOn(log.web, 'info')
+    let r: Response
+    try {
+      r = await api('/api/sessions/quick-start', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cwd: `${dir}/fresh-dir`, host, createCwd: true, message: 'never sent', overrideReadiness: true }),
+      })
+    } finally {
+      timers.mockRestore()
+    }
+    const lines = said.mock.calls.filter(([msg]) => msg === 'quick-start createCwd answered reconnecting').map(([, data]) => data as Record<string, unknown>)
+    said.mockRestore()
     const body = await r.json() as { error?: string; code?: string }
     expect(body.error).not.toMatch(new RegExp(`\\b${host}\\b`))
     if (r.status === 409) {
       // The pool had just learned the link does not answer (it fails fast): the
       // Start gate says so at once instead of redialling into the same silence.
+      // It never reached the folder step, so it never waited for the dial.
       expect(body.code).toBe('host_unreachable')
       expect(body.error).toContain(hostLabel)
-      expect(ms).toBeLessThan(1_500)
+      expect(lines).toEqual([])
       return
     }
     // The link, not the folder: the reconnecting category (gate links F10).
     expect(r.status).toBe(503)
     expect(body.code).toBe('host_reconnecting')
     expect(body.error).toBe(`Reconnecting to ${hostLabel}, so the folder was not created. Try again in a moment.`)
-    // A user action, not a background read: at most the 15s it always waited.
-    expect(ms).toBeLessThan(16_500)
+    // A user action, not a background read: its wait for the dial is held to the 15s it always
+    // waited (ensure-cwd.ts), and the answer came before the mkdir was asked of the host.
+    expect(armed).toContain(15_000)
+    expect(lines).toEqual([expect.objectContaining({ host, sent: false })])
   }, 60_000)
 })

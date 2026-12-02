@@ -47,6 +47,7 @@ import { createDaemonCore } from '../../src/providers/daemon-core.js'
 import { foldLine, initialFoldState, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const BUN = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -393,16 +394,23 @@ describe.skipIf(!BUN)('C1 snapshot wiring: real daemon, real tailer, real WS', (
       const settledSize = fs.statSync(path.join(STREAMS_DIR, settledSid + '.jsonl')).size
       expect(settledSize).toBeGreaterThan(2.5 * 1024 * 1024)
 
-      const t0 = Date.now()
+      // The base: the same rebuild over a tenth of the lines, timed on this machine now (one fresh sid per pass).
+      const smallSids = [0, 1, 2].map((i) => `snap-whale-small-${i}-${Date.now()}`)
+      for (const sid of smallSids) appendLines(sid, [userLine('small turn'), ...flood.slice(0, 75), resultLine(), stateLine('idle')])
+      let next = 0
+      const base = await timeBase(() => rpc(ws, { cmd: 'getState', sid: smallSids[next++] }))
+
+      const t0 = performance.now()
       const res = await rpc(ws, { cmd: 'getState', sid: settledSid })
-      const elapsed = Date.now() - t0
+      const elapsed = performance.now() - t0
       expect(res.ok).toBe(true)
       expect(res.exists).toBe(true)
       const snap = res.snapshot as SessionSnapshot
       expect(snap.cliState).toBe('dead') // disk-rebuild path: no live process
       expect(snap.turnActive).toBe(false) // result + trailing idle → settled
       expect(snap.v).toBe(settledSize)
-      expect(elapsed, `whale rebuild took ${elapsed}ms`).toBeLessThan(2000)
+      // Ten times the lines in under thirty times the time: linear, a load slows both alike.
+      expect(elapsed, `whale rebuild took ${elapsed}ms, a tenth of it ${base}ms`).toBeLessThan(30 * base)
 
       // Mid-turn whale: same flood but NO result/idle → turnActive stays true.
       const openSid = `snap-whale-open-${Date.now()}`

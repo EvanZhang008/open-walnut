@@ -170,11 +170,11 @@ describe('managed daemon update transport', () => {
   it('overdue, a daemon that takes the update and never answers is restarted by its service, within the deadline', async () => {
     await setup((frame) => frame.cmd === 'hello' ? managedHello() : undefined)
     const notes: string[] = []
-    const asked = Date.now()
+    // The plain wait for an answer is 60 s, longer than this test may run: only the deadline's wait returns.
     expect(await requestDaemonServiceUpdate(runtime, state, { force: true, plainMs: 0, busyMs: 5_000, note: (text) => notes.push(text) })).toBe('unprepared')
-    expect(Date.now() - asked).toBeLessThan(15_000)
     expect(frames.filter((frame) => frame.cmd === 'service.update')).toHaveLength(1)
     expect(notes.at(-1)).toContain('restarting it instead')
+    expect(notes.at(-1)).toContain('Daemon handover response timed out')
   }, 30_000)
 
   it('overdue, a disconnect after the request is a restart too; without force it stays pending', async () => {
@@ -188,10 +188,9 @@ describe('managed daemon update transport', () => {
 
   it('overdue, a daemon that never answers its hello is restarted by its service; without force it is refused', async () => {
     await setup(() => undefined)
-    const asked = Date.now()
     expect(await requestDaemonServiceUpdate(runtime, state, { force: true, plainMs: 0, busyMs: 1_000, pauseMs: 20, note: () => {} })).toBe('unprepared')
-    expect(Date.now() - asked).toBeLessThan(15_000)
-    expect(frames.every((frame) => frame.cmd === 'hello')).toBe(true)
+    // One hello, unanswered past the 1 s deadline, then the restart: never asked again after the deadline.
+    expect(frames.map((frame) => frame.cmd)).toEqual(['hello'])
     await expect(requestDaemonServiceUpdate(runtime, state, { busyMs: 1_000, pauseMs: 20, note: () => {} })).rejects.toBeInstanceOf(DaemonServiceUpdateRefusedError)
   }, 30_000)
 

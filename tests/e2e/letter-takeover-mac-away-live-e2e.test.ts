@@ -95,8 +95,8 @@ describe.skipIf(!liveWallsAvailable())('letter turns reach their session while t
 
       const r = await phone(`/api/v1/human-inbox/${talk}/human-reply`, { method: 'POST', body: JSON.stringify(reply) })
       expect(r.status, r.text.slice(0, 400)).toBe(200)
+      // Queued in S by the companion itself: a turn held for the Mac reads 'pending' (replica-state.ts).
       expect(r.json.delivery).toMatchObject({ status: 'queued', sessionId: S })
-      expect(r.ms).toBeLessThan(10_000)
       const a = await phone(`/api/v1/human-inbox/${pick}/answer`, { method: 'POST', body: JSON.stringify({ actionId: 'ship' }) })
       expect(a.status, a.text.slice(0, 400)).toBe(200)
       expect(a.json.delivery).toMatchObject({ status: 'queued', sessionId: S })

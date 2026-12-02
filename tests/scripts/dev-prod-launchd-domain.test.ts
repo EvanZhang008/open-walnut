@@ -185,21 +185,21 @@ describe('dev-prod.sh launchd domain', () => {
   })
 
   it('gives up after the bounded wait, says where the job still is, and returns 1', () => {
+    // The job stays loaded for a million prints, far past bash()'s 20 s limit: only the wait's bound ends it.
     const r = bash(removeHarness(1_000_000, 1_000_000, 1))
     expect(r.status).toBe(0)
     expect(r.stdout).toBe('DONE rc=1 bootouts= gui/501 user/501\n')
     expect(r.stderr).toMatch(/still loaded in gui\/501 user\/501 1s after bootout/)
-    expect(r.ms).toBeLessThan(8_000)
   })
 
   it('bounds the wait by the clock, not by rounds, when every print is slow', () => {
     // Two prints of 1 s per round: counting rounds (5 per second of the wait)
-    // made a 2 s wait take 10 rounds, 22 s.
-    const r = bash(removeHarness(1_000_000, 1_000_000, 2, 1))
+    // made a 2 s wait take 10 rounds, 22 s. Here each print takes 2 s, so
+    // counting rounds would take 40 s, past bash()'s 20 s limit (status null).
+    const r = bash(removeHarness(1_000_000, 1_000_000, 2, 2))
     expect(r.status).toBe(0)
     expect(r.stdout).toBe('DONE rc=1 bootouts= gui/501 user/501\n')
     expect(r.stderr).toMatch(/still loaded in gui\/501 user\/501 2s after bootout/)
-    expect(r.ms).toBeLessThan(8_000)
   })
 
   it('keeps the bootstrap error: on stderr, in the server log, and outside the first-output baseline', () => {

@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 // Loaded first: it hands the experiment cache its own reader when it loads, which each test then replaces.
 import '../../../src/core/config-manager.js'
 import {
-  ANSWER_READ_MS, answeredFace, askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, putsInSight, readAnswered, readLinesLater, TELL_MAX,
+  answeredFace, askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, putsInSight, readAnswered, readLinesLater, TELL_MAX,
 } from '../../../src/core/org/card-full.js'
 import { cardNotWholeRefusal, clearWholeVerdicts, notWholeRefusal, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
@@ -199,11 +199,13 @@ describe('an answered card a session\'s write put in his sight', () => {
 
   it('a slow read never holds the call\'s answer: past its short deadline the call answers, and the note rides the next message', async () => {
     // 2026-12-02 review: a session on another host has about 12 s before its call reads as lost; the read could take 8 s more.
-    setAuditReadOverride('whole', async () => { await new Promise((r) => setTimeout(r, ANSWER_READ_MS + 1_000)); return 'Cannot place: which ones\nMISSING: which 2 still wait' })
+    // The read finishes only after the call has answered: a call that waited for it would never answer.
+    let finishRead!: () => void
+    const readGate = new Promise<void>((r) => { finishRead = r })
+    setAuditReadOverride('whole', async () => { await readGate; return 'Cannot place: which ones\nMISSING: which 2 still wait' })
     const t = answered(THIN)
-    const at = Date.now()
     expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, sessionId: SID, before: undefined, after: t, door: 'thread_update' })).toEqual({})
-    expect(Date.now() - at).toBeLessThan(ANSWER_READ_MS + 500)
+    finishRead()
     await cardFullSettled()
     expect(pendingRiding(SID)?.text ?? '').toContain(fullNote(t.id, 'which 2 still wait'))
   }, 10_000)

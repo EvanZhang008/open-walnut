@@ -64,6 +64,15 @@ import express from 'express';
 import request from 'supertest';
 import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
+import { LIST_DIRS_PENDING_WAIT_MS } from '../../../src/core/sessions/session-extras.js';
+import { timersArmed } from '../../helpers/wall-clock-cures.js';
+
+/** A list-dirs answer, and the delays of the timers it armed: which wait the route chose. */
+async function listDirsArming(query: Record<string, string>) {
+  const { outcome, delays } = await timersArmed(() => request(createApp()).get('/api/sessions/list-dirs').query(query).then((r) => r));
+  if (outcome.status === 'rejected') throw outcome.reason;
+  return { res: outcome.value, delays };
+}
 
 function createApp() {
   const app = express();
@@ -213,23 +222,21 @@ describe('GET /api/sessions/list-dirs?pending=1 — remote host still connecting
   });
 
   it('wait=0 answers pending at once (0 is a real value, not "use the 3s default")', async () => {
-    const t0 = Date.now();
-    const res = await request(createApp()).get('/api/sessions/list-dirs')
-      .query({ prefix: '~/', host: 'devbox', pending: '1', wait: '0' });
+    const { res, delays } = await listDirsArming({ prefix: '~/', host: 'devbox', pending: '1', wait: '0' });
     expect(res.status).toBe(200);
     expect(res.body.pending).toBeDefined();
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(delays).toContain(0);
+    expect(delays).not.toContain(LIST_DIRS_PENDING_WAIT_MS);
   });
 
   it('a garbage wait falls back to the default rather than hanging or throwing', async () => {
     const t0 = Date.now();
-    const res = await request(createApp()).get('/api/sessions/list-dirs')
-      .query({ prefix: '~/', host: 'devbox', pending: '1', wait: 'soon' });
+    const { res, delays } = await listDirsArming({ prefix: '~/', host: 'devbox', pending: '1', wait: 'soon' });
     expect(res.status).toBe(200);
     expect(res.body.pending).toBeDefined();
-    const elapsed = Date.now() - t0;
-    expect(elapsed).toBeGreaterThanOrEqual(2500);
-    expect(elapsed).toBeLessThan(6000);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(2500);
+    // The default wait, read off the timer the route set (a hang would fail on the test's own timeout).
+    expect(delays).toContain(LIST_DIRS_PENDING_WAIT_MS);
   });
 });
 

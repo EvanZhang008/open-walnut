@@ -81,13 +81,14 @@ describe('boot decisions', () => {
   })
 
   it('a planned restart gives the permission back: the next process of the machine leads at once', async () => {
+    // A record that outlives the test: unreleased, the restart would wait for it ('waiting'), so
+    // only the release lets the next process lead.
+    settings = { ...settings, params: { ...settings.params, validMs: 600_000, renewEveryMs: 2_000 } }
     const first = await start('machine-a')
-    const t0 = Date.now()
     await first.stop()
     forgetLocalWitnesses()
     const again = await start('machine-a')
     expect(again.decision.kind).toBe('lead')
-    expect(Date.now() - t0).toBeLessThan(2_500)
     expect(readMayAct(home('machine-a')).some((l) => l.why === 'released (planned stop)')).toBe(true)
   })
 

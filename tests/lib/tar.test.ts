@@ -166,9 +166,8 @@ describe('extractTarGz refuses what it cannot unpack faithfully', () => {
   for (const [what, patch] of badSizes) {
     it(`refuses an entry size of ${what} at once, in the stream and in memory`, async () => {
       const tar = patchHeader(packTar([{ path: 'a.txt', type: 'file', data: Buffer.alloc(10, 1) }]), 0, patch);
-      const t0 = Date.now();
+      // Refused for its size, by name: not read as a length to wait for or an end of stream.
       await expect(extractTarGz(writeTgz(tar), tmp())).rejects.toThrow(/invalid size/);
-      expect(Date.now() - t0).toBeLessThan(2_000);
       expect(() => [...readTar(tar)]).toThrow(/invalid size/);
     });
   }

@@ -567,9 +567,8 @@ describe('probePort (real sockets)', () => {
     })
     closers.push(() => { stream.closeAllConnections?.(); stream.close() })
     const port = await listen(stream)
-    const t0 = Date.now()
+    // The page never ends: only the probe's own 400 ms deadline can answer.
     expect(await probePort('127.0.0.1', port, 400)).toEqual({ kind: 'http' })
-    expect(Date.now() - t0).toBeLessThan(1500)
   })
 
   const tlsPair = testCertificate()

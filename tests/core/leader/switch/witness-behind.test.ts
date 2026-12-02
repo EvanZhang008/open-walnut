@@ -63,7 +63,6 @@ describe('a witness behind the leader', () => {
     // permission once that record ran out at a majority (a witness takes no other machine's grant over a record that
     // only ran out; a switch moves it), so it stands in here for the old leader of the rehearsal.
     const a = openPermitClient('machine-b', settings.witnesses, params)
-    const t0 = Date.now()
     expect((await proposeAndWait(a, (c) => c.requestGrant()))?.outcome).toBe('chosen')
     a.client.stop('stopped')
     // Shortly before that record runs out, w3 restarts: it holds it a whole hold from now (w1 and w2 do not).
@@ -82,7 +81,6 @@ describe('a witness behind the leader', () => {
     // Once that record ran out at w3, the leader's next renewal round (a grant to the witness behind) catches it up.
     await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind?.length === 0, witnessHoldMs(params) + 4 * params.renewEveryMs + 2_000)
     expect(Date.now()).toBeGreaterThanOrEqual(w3Free - 100)
-    expect(Date.now() - t0).toBeLessThan(20_000)
   }, 30_000)
 
   it('names no witness behind while it does not lead', async () => {
@@ -126,10 +124,9 @@ describe('the preflight waits for a witness behind', () => {
 
   it('a leader that stops leading while it waits ends the wait at once and says only what is known', async () => {
     const lines: string[] = []
-    const t0 = Date.now()
     // The old reading said behind [] once the server no longer led: taken as caught up, the line said w-a took the records.
-    const r = await waitForWitnessesBehind(reading(['w-a']), async () => ({ standing: null, answered: 3, leading: false }), { boundMs: 10_000, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // The bound is ten minutes, longer than this test may run: only the stop ends the wait.
+    const r = await waitForWitnessesBehind(reading(['w-a']), async () => ({ standing: null, answered: 3, leading: false }), { boundMs: 600_000, from: 'machine-b', out: (l) => lines.push(l), pollMs: 20 })
     expect(r).toMatchObject({ outcome: 'stopped-leading', witnesses: ['w-a'] })
     expect(lines[1]).toMatch(/^machine-b no longer leads after \d+ s of waiting for w-a: whether it took its records is not known$/)
     expect(lines.join('\n')).not.toMatch(/took machine-b's records after/)

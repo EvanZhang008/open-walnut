@@ -55,7 +55,8 @@ import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { rewriteHistoryRemoteImages } from '../../../src/core/session-history.js'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
 import { RemoteSessionManager } from '../../../src/providers/remote-session-manager.js'
-import { clearFailedFetches, sessionMirrorPath } from '../../../src/core/remote-image-mirror.js'
+import { clearFailedFetches, sessionMirrorPath, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
+import { watchTimers } from '../../helpers/wall-clock-cures.js'
 import type { SshTarget } from '../../../src/providers/session-io.js'
 
 const SID = 'cf6046dc-0000-4477-a79c-4ea1f636bbd8'
@@ -223,10 +224,13 @@ describe('GET /api/local-image for a mirror slot that is still downloading', () 
     const slot = await replayHistory()
     expect(fs.existsSync(slot)).toBe(false)
 
-    const started = Date.now()
-    const res = await getImage(slot)
+    // Answered by the download's end, not by the wait's own deadline running out.
+    const deadline = watchTimers(DOWNLOAD_TIMEOUT_MS)
+    let res: Awaited<ReturnType<typeof getImage>>
+    try { res = await getImage(slot) } finally { deadline.stop() }
     expect(res.status).toBe(404)
-    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(deadline.armed()).toBeGreaterThanOrEqual(1)
+    expect(deadline.fired()).toBe(0)
     // Having waited on the slot's own download, the route did not go on to ask
     // the host for the local mirror path (it cannot exist there).
     expect(readsOf(slot)).toBe(0)

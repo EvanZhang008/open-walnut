@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { diffArrays } from 'diff'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import {
   countLineChanges,
   fileLineCounts,
@@ -77,12 +78,18 @@ describe('countLineChanges', () => {
     }
   })
 
-  it('answers fast with a fair count for a whole-file rewrite past the exact limit', () => {
+  it('answers fast with a fair count for a whole-file rewrite past the exact limit', async () => {
     const before = Array.from({ length: 6000 }, (_, i) => `old line ${i}`).join('\n') + '\n'
     const after = Array.from({ length: 5000 }, (_, i) => `new line ${i}`).join('\n') + '\n'
-    const t0 = Date.now()
+    // Held beside a plain pass that maps the same lines to ids, timed on the same machine, so a busy
+    // machine slows both alike. The capped walk costs about 15 such passes; a walk to the end
+    // (about 11000 edits, some 40 times the cap's steps) would cost hundreds.
+    const pass = () => { const ids = new Map<string, number>(); for (const t of [before, after]) for (const l of t.split('\n')) if (!ids.has(l)) ids.set(l, ids.size); return ids.size }
+    countLineChanges(before.slice(0, 20_000), after.slice(0, 20_000)) // warm up, as a running server is
+    const base = await timeBase(pass)
+    const t0 = performance.now()
     expect(countLineChanges(before, after)).toEqual({ additions: 5000, deletions: 6000 })
-    expect(Date.now() - t0).toBeLessThan(2000)
+    expect(performance.now() - t0).toBeLessThan(100 * base)
   })
 })
 
@@ -132,7 +139,7 @@ describe('fileLineCounts and the light list', () => {
     }
   })
 
-  it('a list of hundreds of rewritten files holds the event loop tens of milliseconds, not seconds', () => {
+  it('a list of hundreds of rewritten files holds the event loop tens of milliseconds, not seconds', async () => {
     const file = (seed: number, lines: number) => ({
       before: Array.from({ length: lines }, (_, i) => `const v${seed}_${i} = ${i * 7} // old line ${i}`).join('\n'),
       after: Array.from({ length: lines }, (_, i) => `let w${seed}_${i} = ${i * 3} // new line ${i}`).join('\n'),
@@ -140,6 +147,10 @@ describe('fileLineCounts and the light list', () => {
     const files = Array.from({ length: 300 }, (_, i) => file(i, 1300))
     // Warm up, as a running server is.
     files.slice(0, 5).forEach((f) => fileLineCounts(f, {}, lineCountBudget()))
+    // The base: one large rewrite counted alone, with no list budget, on the same machine now. The
+    // list's shared budget is a third of that one file's walk, so the whole list costs about one
+    // such file; without the shared budget it would cost one per file (300 of them).
+    const one = await timeBase(() => countLineChanges(files[0]!.before, files[0]!.after))
     const budget = lineCountBudget()
     const started = performance.now()
     const counts = files.map((f) => fileLineCounts(f, {}, budget))
@@ -149,7 +160,7 @@ describe('fileLineCounts and the light list', () => {
     expect(counted.length).toBeGreaterThan(0)
     expect(counted.length).toBeLessThan(files.length)
     for (const c of counted) expect(c).toEqual({ additions: 1300, deletions: 1300 })
-    expect(ms).toBeLessThan(400)
+    expect(ms).toBeLessThan(10 * one)
   })
 
   it('past the list\'s text budget the rest of its files go uncounted, never counted wrong', () => {

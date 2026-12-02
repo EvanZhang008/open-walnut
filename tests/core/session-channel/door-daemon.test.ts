@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { never, timersArmed } from '../../helpers/wall-clock-cures.js'
 
 // Where a host's service reads the experiment: a host replica, with or without a config copy.
 const flagSource = vi.hoisted(() => ({ replica: true, copy: null as Record<string, unknown> | null }))
@@ -320,11 +321,13 @@ describe('a handed-over data home', () => {
 
 describe('the deadline', () => {
   it('a daemon that never answers is answered 504 by the call\'s deadline and a short grace', async () => {
-    reply = () => new Promise(() => {})
-    const t0 = Date.now()
-    const r = await call('exec.read', { params: { jobId: 'hx-1' }, timeoutMs: 150, standing: holder }, { graceMs: 50 })
-    expect(r).toMatchObject({ status: 504, body: { ok: false, code: 'daemon_timeout' } })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // The daemon never answers: only the door's own wait can end the call.
+    reply = () => never()
+    const { outcome, delays } = await timersArmed(() => call('exec.read', { params: { jobId: 'hx-1' }, timeoutMs: 150, standing: holder }, { graceMs: 50 }))
+    expect(outcome).toMatchObject({ status: 'fulfilled', value: { status: 504, body: { ok: false, code: 'daemon_timeout' } } })
+    // The daemon was given the call's deadline, and the door waited that and the short grace.
+    expect(sent.at(-1)!.timeoutMs).toBe(150)
+    expect(delays).toContain(150 + 50)
   })
 
   it('no daemon link answers 503, a daemon that throws 502, and a deadline over the most is cut to it', async () => {

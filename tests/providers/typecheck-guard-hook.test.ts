@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { TYPECHECK_GUARD_COMMAND, TYPECHECK_SCRIPT_NAME, typecheckGuardHooks } from '../../src/providers/typecheck-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -212,10 +213,13 @@ describe.each(SHELLS)('type check guard under %s', (shell) => {
     expect(run(shell, 'tsc', ps).reason).toMatch(/pid 1100, running 01:00: tsc -p a  \[1m bold/)
   })
 
-  it('stays fast on a long command that names no type check', () => {
-    const t0 = Date.now()
+  it('stays fast on a long command that names no type check', async () => {
+    // Held beside the same hook on a short command, run on the same machine now, so a busy machine
+    // slows both alike.
+    const base = await timeBase(() => run(shell, 'echo a', [CLI, ...OWN_TSC]))
+    const t0 = performance.now()
     expect(run(shell, 'echo ' + 'a'.repeat(200_000), [CLI, ...OWN_TSC]).stdout).toBe('')
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(performance.now() - t0).toBeLessThan(40 * base)
   })
 })
 

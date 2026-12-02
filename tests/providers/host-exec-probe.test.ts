@@ -22,6 +22,7 @@ import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import { STUCK_LOOK_MS, lookFile, lookPort, probeFile, probePort, resetTablesForTest, stuckFileLooks, tableListeners } from '../../src/providers/host-exec-probe.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-probe-')))
 afterAll(() => { if (root.includes('walnut-host-exec-probe-')) fs.rmSync(root, { recursive: true, force: true }) })
@@ -77,16 +78,13 @@ describe('a port look', () => {
     resetTablesForTest()
     let reads = 0
     const stuck = () => { reads += 1; return new Promise<string>(() => { /* a thread pool held by a stuck mount */ }) }
-    const t0 = Date.now()
+    // The read never answers: only the 100 ms deadline can end either look.
     expect(await tableListeners(8080, stuck, 100)).toBeNull()
     expect(await tableListeners(8080, stuck, 100)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(reads).toBe(2) // one read per table file, started once and waited on by both looks
     // 2026-11-05 code review: on the node twin with its pool held, a one-shot server got the look as its only client.
     const never = () => { throw new Error('a late table read never connects') }
-    const t1 = Date.now()
     expect(await probePort(8091, 150, ['127.0.0.1'], never, (port) => tableListeners(port, stuck, 100), () => false, true)).toBeNull()
-    expect(Date.now() - t1).toBeLessThan(1_000)
     expect(reads).toBe(2)
     // The look says it could not look, so the wait's answer can (2026-11-05 code review: ten minutes
     // of "did not see port N listening" on a host whose tables never answered).
@@ -103,10 +101,12 @@ describe('a port look', () => {
     const row = (i: number) => `${String(i).padStart(6)}: 0A00000A:${(10_000 + (i % 50_000)).toString(16).toUpperCase().padStart(4, '0')} 0B00000A:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 ${i}\n`
     const big = head + Array.from({ length: 200_000 }, (_, i) => row(i)).join('') + '200000: 0100007F:EA60 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 9\n'
     const read = async (p: string) => (p.endsWith('tcp6') ? head : big)
-    const t0 = performance.now()
     expect(await tableListeners(60_000, read)).toEqual(['127.0.0.1'])
-    // Split row by row this took 423 ms; found by text it is a few ms (the bound leaves room for a loaded host).
-    expect(performance.now() - t0).toBeLessThan(300)
+    // Split row by row this took 423 ms; found by text it costs about one text search of the table
+    // (a few ms). Both timed now on this machine, the fastest of three each, so load slows them alike.
+    const took = await timeBase(async () => { resetTablesForTest(); await tableListeners(60_000, read) })
+    const base = await timeBase(() => big.indexOf(':EA60 00000000:0000 0A'))
+    expect(took).toBeLessThan(40 * base)
     resetTablesForTest()
   })
 

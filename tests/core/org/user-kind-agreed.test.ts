@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { followsAgreedStep, userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { emptyThreads, openThread, updateThread } from '../../../src/core/org/threads-model.js'
+import { timePerCall } from '../../helpers/wall-clock-cures.js'
 
 const AT = '2026-11-20T21:22:00.000Z'
 
@@ -203,10 +204,15 @@ describe('the clarity check stays narrow and fast (review of 2026-11-21)', () =>
     expect(ok('Wi-Fi browser sign-in entry under All devices, ok?', ['Show it and ship'], 'Put it in this spot, ok?')).toBe(false)
   })
 
-  it('a long token never stalls the check', () => {
-    const t0 = Date.now()
-    ok('Ship it?', ['Ship the build'], `${'a.'.repeat(30_000)} ${'/'.repeat(30_000)} ${'x'.repeat(100_000)}.png`)
-    expect(Date.now() - t0).toBeLessThan(200)
+  it('a long token never stalls the check', async () => {
+    const detail = (k: number) => `${'a.'.repeat(3_000 * k)} ${'/'.repeat(3_000 * k)} ${'x'.repeat(10_000 * k)}.png`
+    const small = detail(1)
+    const big = detail(10)
+    // Ten times the token takes at most about ten times as long; a backtracking pattern takes a
+    // hundred or more. Both are timed on this machine now, so load slows them alike.
+    const base = await timePerCall(() => ok('Ship it?', ['Ship the build'], small))
+    const took = await timePerCall(() => ok('Ship it?', ['Ship the build'], big))
+    expect(took).toBeLessThan(30 * base)
   })
 
   it('a thread already waiting on him, reworded to point at "here", is refused', () => {

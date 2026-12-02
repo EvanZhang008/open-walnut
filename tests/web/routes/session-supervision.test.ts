@@ -247,10 +247,10 @@ describe('session supervision API with real stop persistence', () => {
       _resetSupervisionLastKnownForTesting()
       _setSupervisionReadDeadlineForTesting(150)
       let release!: (value: Record<string, unknown>) => void
+      // The host answers only once released, after this read is answered: a read that waited
+      // for it would outlast the test's own timeout, so only the deadline answers.
       send.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
-      const startedAt = Date.now()
       const slow = await request(app()).get(`/api/sessions/${SID}/supervision`)
-      expect(Date.now() - startedAt).toBeLessThan(2_000)
       expect(slow.status).toBe(200)
       expect(slow.body).toEqual({ stopRequest: null, available: false, startup: 'unavailable', supervision: null })
       release({ ok: true, cronSupervision: good.body.supervision })

@@ -46,6 +46,12 @@ describe.skipIf(!RUN)('a host dials its leader\'s door, every piece a real proce
   const channelEvents = async (s: string) => ((await h.mac(`/events?sid=${s}`)) as ProbeEvent[]).filter((e) => e.source === 'host-channel')
   const hostFacts = async (): Promise<{ head: number; recs: HostFactRecord[] }> => h.host('/facts?after=0')
   const resultOn = (events: ProbeEvent[], text: string) => events.find((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes(text))
+  /** The host's Walnut service's own log (JSON lines of each walnut's run/open-walnut-<date>.log), in order. */
+  const hostServiceLog = (): Array<Record<string, any>> => {
+    const root = path.join(h.c.base, 'hr', 'walnuts')
+    const files = (() => { try { return fs.readdirSync(root).flatMap((w) => { const run = path.join(root, w, 'run'); try { return fs.readdirSync(run).filter((n) => /^open-walnut-.*\.log$/.test(n)).sort().map((n) => path.join(run, n)) } catch { return [] } }) } catch { return [] } })()
+    return files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').flatMap((line) => { try { return line ? [JSON.parse(line) as Record<string, any>] : [] } catch { return [] } }))
+  }
   const say = (why: string) => `${why}\n--- mac ---\n${h.c.logs().mac.slice(-6000)}\n--- replica ---\n${h.c.logs().replica.slice(-6000)}`
 
   /**
@@ -217,12 +223,15 @@ describe.skipIf(!RUN)('a host dials its leader\'s door, every piece a real proce
   it('R1: a revoke closes the host\'s door socket within seconds and issues it nothing; an allow issues it a key and it dials again', async () => {
     await waitFor(async () => (await h.mac(`/side?host=${HOST_KEY}`)).kind === 'host-dialed', 60_000, 'the host-dialed socket as the link')
     const authRec = () => (JSON.parse(fs.readFileSync(path.join(h.c.macData, 'auth.json'), 'utf8')) as { devices: Array<Record<string, any>> }).devices.find((d) => d.issuer === 'leader' && d.hostKey === HOST_KEY)
-    const at = Date.now()
+    const macLogAt = h.c.logs({ whole: true }).mac.length
     const rv = await h.c.mac('POST', `/api/host-doors/${HOST_KEY}/revoke`, {})
     expect(rv.status, JSON.stringify(rv.json)).toBe(200)
     expect(rv.json).toMatchObject({ hostKey: HOST_KEY, revoked: true, by: 'human', credentials: 0 })
     await waitFor(async () => (await h.host('/dialer')).linked === false && (await h.mac(`/side?host=${HOST_KEY}`)).kind !== 'host-dialed', 10_000, 'the revoked host\'s socket to close').catch((err) => { throw new Error(say(String(err))) })
-    expect(Date.now() - at).toBeLessThan(10_000)
+    // Closed by the revoke itself, not by the next look at the credentials ("no longer stands").
+    const sinceRevoke = h.c.logs({ whole: true }).mac.slice(macLogAt)
+    expect(sinceRevoke).toContain('host door: closed the sockets of a revoked credential')
+    expect(sinceRevoke).not.toContain('host door: a credential no longer stands; its socket is closed')
     expect(authRec()).toMatchObject({ revoked: { by: 'human' } })
     expect(authRec()).not.toHaveProperty('verifyKey')
     // A config write makes the issuer check every host again: still nothing for this one.
@@ -250,8 +259,11 @@ describe.skipIf(!RUN)('a host dials its leader\'s door, every piece a real proce
     // Before its stop closed the door's sockets, a stopping Mac stayed up until its hosts' sockets closed (minutes).
     process.kill(h.c.macPid, 'SIGTERM')
     await waitFor(async () => !alive(h.c.macPid), 20_000, 'the Mac to exit').catch((err) => { throw new Error(say(String(err))) })
-    expect(Date.now() - at).toBeLessThan(15_000)
     // The door closed going away: the host saw its link end, never waiting out a ping window (15 s, twice).
     await waitFor(async () => (await h.host('/dialer')).linked === false, 10_000, 'the host to see its door close').catch((err) => { throw new Error(say(String(err))) })
+    // By the Mac's stop closing it (1001, going away), not by a socket that died with its process (1006).
+    const closes = () => hostServiceLog().filter((l) => l.message === 'host door: the link to the leader\'s door closed' && Date.parse(String(l.time)) >= at)
+    const closed = await waitFor(async () => (closes().length > 0 ? closes() : null), 30_000, 'the host to log its door close').catch((err) => { throw new Error(say(String(err))) })
+    expect(closed.map((l) => l.code), JSON.stringify(closed)).toEqual(closed.map(() => 1001))
   }, 120_000)
 })

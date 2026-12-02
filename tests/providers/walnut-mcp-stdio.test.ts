@@ -185,12 +185,12 @@ describe('walnut mcp-server handler', () => {
       const earlier = createWalnutMcpHandler({ formatError, notify: () => {}, request: async () => ({ ok: true, result: { ops: [tool('task_get'), tool('task_send')] } }) })
       const kept = ((await earlier({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result: { tools: Record<string, unknown>[] } }).result.tools
       const handle = createWalnutMcpHandler({
-        formatError, listAnswerMs: 60_000, listRetryMs: 5, notify: (m) => notified.push(m), listCache: memCache(kept),
+        // The early answer is ten minutes away and the hub answers only when released: only the kept
+        // list can answer this first ask.
+        formatError, listAnswerMs: 600_000, listRetryMs: 5, notify: (m) => notified.push(m), listCache: memCache(kept),
         request: () => new Promise((resolve) => { release = () => resolve({ ok: true, result: { ops: [tool('task_get'), tool('task_send')] } }) }),
       })
-      const started = Date.now()
       expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
-      expect(Date.now() - started).toBeLessThan(200)
       // The same list from the hub: no list_changed, and it is the list from now on.
       release?.()
       await new Promise((r) => setTimeout(r, 30))
@@ -450,9 +450,8 @@ describe('walnut mcp-server handler', () => {
         formatError, listAnswerMs: 20, listRetryMs: 5, notify: (m) => notified.push(m), listCache: memCache([tool('task_get')]),
         request: () => new Promise((resolve) => { release = () => resolve({ ok: true, result: { ops: [tool('task_get'), tool('task_list')] } }) }),
       })
-      const started = Date.now()
+      // The hub answers only when released: only the early answer (20 ms) can end this ask.
       expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get'])
-      expect(Date.now() - started).toBeLessThan(1_000)
       release?.()
       await waitFor(() => notified.length > 0)
       expect(notified).toEqual(['notifications/tools/list_changed'])
@@ -495,8 +494,9 @@ describe('walnut mcp-server handler', () => {
         const list = fs.readdirSync(dir).find((n) => n.endsWith('.json'))!
         // Another session's write of the same list refreshes it, so no sweep takes it as unnamed.
         old(list, 2 * 3600_000)
+        const aged = fs.statSync(path.join(dir, list)).mtimeMs
         fileToolListCache(dir, 'sess-b').write([tool('task_get')])
-        expect(Date.now() - fs.statSync(path.join(dir, list)).mtimeMs).toBeLessThan(60_000)
+        expect(fs.statSync(path.join(dir, list)).mtimeMs).toBeGreaterThan(aged + 3600_000)
         fs.writeFileSync(path.join(dir, 'x.json.1.tmp'), '[')
         fs.writeFileSync(path.join(dir, 'y.json.2.tmp'), '[')
         fs.writeFileSync(path.join(dir, '0123456789abcdef.json'), '[]')

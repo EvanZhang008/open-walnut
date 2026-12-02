@@ -363,10 +363,12 @@ describe('notes-import activate', () => {
     const state = await first.api.storage.readJson<any>('state.json', {})
     state.access.checkedAt = new Date(Date.now() - 25 * 3600_000).toISOString()
     await first.api.storage.writeJson('state.json', state)
+    const lookedFrom = Date.now()
     const later = await restart()
     expect((await op(later, 'status')()).notion.access).toMatchObject({ pages: 7 })
     await until(async () => searches > before && !(await op(later, 'status')()).notion.checking)
-    expect(Date.now() - Date.parse((await op(later, 'status')()).notion.access.checkedAt)).toBeLessThan(60_000)
+    // The day-old look was replaced by one taken after this restart.
+    expect(Date.parse((await op(later, 'status')()).notion.access.checkedAt)).toBeGreaterThanOrEqual(lookedFrom)
   })
 
   it('applies only the plan the person looked at', async () => {

@@ -39,6 +39,8 @@ const { mac, host, world } = vi.hoisted(() => ({
     /** 'ok' | 'lost' (the answer of the send never came back) */
     sendMode: 'ok' as 'ok' | 'lost',
     sendDelayMs: 0,
+    /** While set, every send waits on it before it ends: a step that waited for a send would never return. */
+    sendGate: null as Promise<void> | null,
     statusDelayMs: 0,
     /** Sends that reached the daemon (counted before its delay), and status answers given. */
     sendsStarted: 0,
@@ -88,6 +90,7 @@ vi.mock('../../src/web/ws/bridge-registry.js', async (importOriginal) => {
       if (cmd === 'send') {
         host.sendsStarted++
         if (host.sendDelayMs) await new Promise((r) => setTimeout(r, host.sendDelayMs))
+        if (host.sendGate) await host.sendGate
         const markers = params.markers as Array<{ messageId: string }> | undefined
         host.sends.push({ host: alias, sid: String(params.sid), message: String(params.message), messageId: markers?.[0]?.messageId })
         if (host.sendMode === 'lost') throw new Error('bridge request timed out')
@@ -154,7 +157,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // A delivery a test left running (it answered pending at its deadline) ends before the reset:
-  // its record must not land in the next test's journal.
+  // its record must not land in the next test's journal. A send a failed test left held is let go first.
+  releaseHeldSends?.()
   await _letterTurnsSettledForTesting()
   _resetCompanionJournalForTesting()
   fs.rmSync(companionJournalDir(), { recursive: true, force: true })
@@ -166,6 +170,7 @@ beforeEach(async () => {
   host.prompt = false
   host.sendMode = 'ok'
   host.sendDelayMs = 0
+  host.sendGate = null
   host.statusDelayMs = 0
   host.sendsStarted = 0
   host.statusAnswered = 0
@@ -198,6 +203,15 @@ async function seedLetter(sender: LetterSender = SENDER): Promise<string> {
 const records = (kind?: string) => companionJournalRecords().filter((r) => (kind ? r.kind === kind : String(r.kind).startsWith('inbox-reply')))
 const humanTurns = (letter: { thread: ThreadEntry[] }) => letter.thread.filter((t) => t.from === 'human')
 const relays = () => mac.calls.filter((c) => c.action.startsWith('server.human-inbox.'))
+/** Holds every send to the host until the returned release is called (or the next test starts). */
+let releaseHeldSends: (() => void) | null = null
+function holdSends(): () => void {
+  let release!: () => void
+  host.sendGate = new Promise<void>((r) => { release = r })
+  releaseHeldSends = () => { host.sendGate = null; releaseHeldSends = null; release() }
+  return releaseHeldSends
+}
+
 const reply = (id: string, text: string, clientId: string, extra: Record<string, unknown> = {}) =>
   api('POST', `/human-inbox/${id}/human-reply`, { text, clientId, ...extra })
 
@@ -343,11 +357,10 @@ describe('taken over: straight to the session on its host', () => {
 
   it('a delivery still out at the deadline answers pending and keeps going; a retry meanwhile neither relays nor sends', async () => {
     setDeliveryWaitForTests(3_600)
-    host.sendDelayMs = 4_000
+    // The send ends only after the reply and its retry answered: a reply that waited for it would never return.
+    const releaseSends = holdSends()
     const id = await seedLetter()
-    const started = Date.now()
     const r = await reply(id, 'Layout A', 'ios-slow-1')
-    expect(Date.now() - started).toBeLessThan(3_600)
     expect(r.status).toBe(202)
     expect(r.json.delivery).toEqual({ status: 'pending' })
     expect(r.json.queued).toBeUndefined()
@@ -356,6 +369,7 @@ describe('taken over: straight to the session on its host', () => {
     expect(again.status).toBe(202)
     expect(relays().length).toBe(relaysBefore)
     // The delivery ends: one send, journaled as delivered.
+    releaseSends()
     await vi.waitFor(() => expect(records('inbox-reply-direct')).toHaveLength(1), { timeout: 8_000, interval: 100 })
     expect(host.sends).toHaveLength(1)
     expect(records()[0]).toMatchObject({ direct: { sessionId: SID } })
@@ -490,18 +504,18 @@ describe('never twice, never out of order (review, 2026-11-21)', () => {
 
   it('a reply with a picture behind a slow delivery of the session is held in time, never left to the route\'s 504', async () => {
     setDeliveryWaitForTests(3_600)
-    host.sendDelayMs = 4_000
+    // The first delivery ends only after the picture reply answered: a reply that waited behind it would never return.
+    const releaseSends = holdSends()
     const first = await seedLetter()
     const second = await seedLetter()
     const one = reply(first, 'Words first', 'ios-pic-line-1')
     await vi.waitFor(() => expect(host.sendsStarted).toBe(1), { timeout: 5_000, interval: 20 })
     const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a5170000000049454e44ae426082', 'hex').toString('base64')
-    const started = Date.now()
     const two = await reply(second, 'Then a picture', 'ios-pic-line-2', { images: [{ data: png, mediaType: 'image/png' }] })
-    expect(Date.now() - started).toBeLessThan(3_600)
     expect(two.status).toBe(202)
     expect(two.json.delivery).toMatchObject({ status: 'pending', held: true })
     expect(records('inbox-reply-pictures').map((x) => x.clientId)).toEqual(['ios-pic-line-2'])
+    releaseSends()
     await one
     await vi.waitFor(() => expect(records('inbox-reply-direct')).toHaveLength(1), { timeout: 8_000, interval: 100 })
   }, 20_000)

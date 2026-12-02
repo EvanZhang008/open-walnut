@@ -265,10 +265,10 @@ describe('leader.configure after a leader switch to this data dir', () => {
       const leader = newLeader('waiting')
       for (let attempt = 0; attempt < 2; attempt++) {
         const h = host({ ok: true, epoch: 3, holder: 'primary' })
-        const started = Date.now()
         const err = await declareHomeMove(h.conn).catch((e: unknown) => e)
         expect(isHomeMoveHeld(err), 'the attempt fails, never "nothing to declare"').toBe(true)
-        expect(Date.now() - started).toBeLessThan(5_000)
+        // At the test's deadline, not the permit's 124 s (which outlasts the test).
+        expect((err as { waitedMs: number }).waitedMs, 'the wait it gave up after').toBe(500)
         expect(h.sent, 'no frame: the host keeps no record for the new path').toEqual([])
         expect(settledHomeMove(), 'the next connect waits afresh').toBeUndefined()
         const configured = host({ ok: true, epoch: 3, holder: 'primary' })

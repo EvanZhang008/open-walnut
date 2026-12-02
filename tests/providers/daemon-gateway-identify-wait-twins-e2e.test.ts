@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { GATEWAY_IDENTIFY_WAIT_MS } from '../../src/providers/gateway-core.js'
+import { GATEWAY_IDENTIFY_WAIT_MS, GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
 import { createWalnutMcpHandler } from '../../src/providers/walnut-mcp-stdio.js'
 import { formatErrorLines, mcpGatewayRequest } from '../../src/providers/wn-cli.js'
 import { guardedPath } from '../setup/exec-guard.js'
@@ -199,11 +199,19 @@ function rawCallOpen(sid: string, waitMs?: number): { answer: Promise<{ resp: Fr
 const rawCall = (sid: string, waitMs?: number) => rawCallOpen(sid, waitMs).answer
 
 function daemonLogHas(text: string): boolean {
-  if (!fs.existsSync(daemonDir)) return false
+  return daemonLogCount(text) > 0
+}
+/** How many lines of the daemon's logs carry `text`. */
+function daemonLogCount(text: string): number {
+  if (!fs.existsSync(daemonDir)) return 0
   return fs.readdirSync(daemonDir)
     .filter((f) => /^daemon-.*\.log$/.test(f) && !f.startsWith('daemon-exit-'))
-    .some((f) => { try { return fs.readFileSync(path.join(daemonDir, f), 'utf8').includes(text) } catch { return false } })
+    .reduce((n, f) => {
+      try { return n + fs.readFileSync(path.join(daemonDir, f), 'utf8').split('\n').filter((l) => l.includes(text)).length } catch { return n }
+    }, 0)
 }
+/** The daemon's line for a call that waits for a server (a wait of any kind), not one answered at once. */
+const WAITS_LINE = 'gateway: no server connected, waiting for one'
 
 /** A session of Walnut A whose server's socket just went: the state a restart leaves. */
 async function sessionWithServerGone(port: number): Promise<string> {
@@ -276,17 +284,19 @@ describe.skipIf(!BUN)('a call while the server is starting waits for it, standal
     const port = await boot()
     const sid = await sessionWithServerGone(port)
 
-    // No server socket at all: the old answer, at once.
+    // No server socket at all: the old answer, at once (the call never waited: the daemon wrote
+    // no waiting line for it).
+    const waitedBefore = daemonLogCount(WAITS_LINE)
     const none = await rawCall(sid)
     expect(none.resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
-    expect(none.ms).toBeLessThan(1_500)
+    expect(daemonLogCount(WAITS_LINE)).toBe(waitedBefore)
 
     // Between its hello and its bind: a line that chose not to wait (waitMs 0, the Mac's own CLI,
     // a display record) is answered at once, as before; nothing is sent.
     const pending = await open(port, 'pending', { run: 'run-a-2' })
     const chose = await rawCall(sid, 0)
     expect(chose.resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
-    expect(chose.ms).toBeLessThan(1_500)
+    expect(daemonLogCount(WAITS_LINE)).toBe(waitedBefore)
     expect(pending.requests).toEqual([])
 
     // One that names no wait waits, and goes once it binds.
@@ -319,10 +329,21 @@ describe.skipIf(!BUN)('a call while the server is starting waits for it, standal
     // One that never binds: the old answer, after the moment the call's own time allows, and
     // nothing was sent to it.
     const silent = await open(port, 'silent', { run: 'run-a-4' })
-    const call3 = await rawCall(sid)
+    const answered: string[] = []
+    const waitedThen = daemonLogCount(WAITS_LINE)
+    const call3Pending = rawCall(sid).then((r) => { answered.push('moment'); return r })
+    // Beside it, once it waits, a call that names a wait ending half way between the moment
+    // (IDENTIFY_WINDOW_MS) and where a wait that ignored the moment would end (its moved deadline
+    // less a relay's minimum). Both waits are timers of the one daemon, so a busy machine delays
+    // them alike: the call that names no wait must be answered first.
+    expect(await waitFor(() => daemonLogCount(WAITS_LINE) > waitedThen)).toBe(true)
+    const between = IDENTIFY_WINDOW_MS + (HUB_MS - GATEWAY_MIN_RELAY_MS) / 2
+    const refPending = rawCall(sid, between + GATEWAY_MIN_RELAY_MS).then((r) => { answered.push('reference'); return r })
+    const [call3, ref] = await Promise.all([call3Pending, refPending])
     expect(call3.resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+    expect(ref.resp).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
     expect(call3.ms).toBeGreaterThanOrEqual(IDENTIFY_WINDOW_MS - 500)
-    expect(call3.ms).toBeLessThan(IDENTIFY_WINDOW_MS + 2_500)
+    expect(answered).toEqual(['moment', 'reference'])
     // Inside an older client's 30 s socket time, whatever the moment: the window and one hub timeout at most.
     expect(IDENTIFY_WINDOW_MS + HUB_MS).toBeLessThan(30_000)
     expect(silent.requests).toEqual([])

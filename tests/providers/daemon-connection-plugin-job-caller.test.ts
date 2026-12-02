@@ -41,6 +41,16 @@ vi.mock('../../src/ops/index.js', async (importOriginal) => ({
   executeOp: async (name: string, args: unknown, opts: Record<string, unknown>) => { ops.calls.push({ name, args, opts }); return { ok: true, result: { listed: true } } },
 }))
 
+/** The wait deadline (`knownBy`) each relayedJobOf call was given: undefined for a call that never waits. */
+const jobWaits = vi.hoisted(() => ({ knownBy: [] as Array<number | undefined> }))
+vi.mock('../../src/core/plugin-jobs/index.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/plugin-jobs/index.js')>()
+  return {
+    ...real,
+    relayedJobOf: (...args: Parameters<typeof real.relayedJobOf>) => { jobWaits.knownBy.push(args[2]); return real.relayedJobOf(...args) },
+  }
+})
+
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import * as router from '../../src/core/peers/capability-router.js'
 import { relayedCallOf, resetRelayedCallsForTest, serveRelayedCall } from '../../src/core/peers/gateway-answer.js'
@@ -244,9 +254,14 @@ describe('right after this server starts: a job named before it knows the host\'
     vi.spyOn(conn, 'send').mockImplementation((async (cmd: string, params: Record<string, unknown>) => { if (cmd === 'gateway-result') results.push(params); return { ok: true } }) as never)
     const seen: unknown[][] = []
     vi.spyOn(router, 'handleGatewayCapability').mockImplementation(async (...args: unknown[]) => { seen.push(args); return { ok: true, result: { done: 1 } } })
+    jobWaits.knownBy = []
     const at = Date.now()
+    // The first Date.now() handleGatewayRequest reads is its receivedAt: the wait's deadline is counted from it.
+    const clock = vi.spyOn(Date, 'now')
     await (conn as unknown as Internals).handleGatewayRequest(ev)
-    return { seen, results, ms: Date.now() - at }
+    const receivedAt = clock.mock.results[0]!.value as number
+    clock.mockRestore()
+    return { seen, results, ms: Date.now() - at, receivedAt, knownBy: jobWaits.knownBy[0] }
   }
 
   it('the set becomes known within the call\'s time: the call waited and carries the job', async () => {
@@ -269,8 +284,8 @@ describe('right after this server starts: a job named before it knows the host\'
   it('a match is kept at once while the set is still pending (another name of the same daemon too)', async () => {
     aliases.pairs = [['newdev', 'devbox']]
     for (const host of ['devbox', 'newdev']) {
+      // The set stays pending throughout: a call that waited for it would end refused, never run with the job.
       const r = await served(host, check())
-      expect(r.ms).toBeLessThan(200)
       expect(r.seen[0]![5]).toEqual({ pluginJob: { plugin: 'acme-sync', job: 'worker', vouched: true } })
     }
   })
@@ -280,7 +295,8 @@ describe('right after this server starts: a job named before it knows the host\'
     // The relay's own time (answerInMs) of 5.6 s leaves 0.6 s to wait (5 s are kept for the op).
     const r = await served('devbox', check({ answerInMs: 5600 }))
     expect(r.ms).toBeGreaterThanOrEqual(500)
-    expect(r.ms).toBeLessThan(2000)
+    // It waited until 0.6 s after the relay arrived, not the relay's whole 5.6 s.
+    expect(r.knownBy! - r.receivedAt).toBe(600)
     expect(r.seen).toEqual([])
     expect(r.results).toHaveLength(1)
     expect(r.results[0]).toMatchObject({ relayId: relayN, errorCode: 'hub_unreachable', detail: { retryAfterMs: 5000, jobsNotKnownYet: true } })
@@ -314,7 +330,8 @@ describe('right after this server starts: a job named before it knows the host\'
       frame({ caller: VOUCHED, payload: { name: 'task_list', args: {} } }),
     ]) {
       const r = await served('devbox', ev)
-      expect(r.ms).toBeLessThan(200)
+      // Given no deadline to wait for, it reads the set once; one that waited would end refused (seen empty).
+      expect(r.knownBy).toBeUndefined()
       expect(r.seen).toHaveLength(1)
       expect(r.seen[0]![5]).toEqual({})
     }

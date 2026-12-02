@@ -16,14 +16,15 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants())
 
 // A slow filesystem: taking the store's lock costs `lockDelay.ms` (each section pays it in turn).
-const lockDelay = vi.hoisted(() => ({ ms: 0 }))
+// `sections`: how many sections have entered the lock so far, counted on entry.
+const lockDelay = vi.hoisted(() => ({ ms: 0, sections: 0 }))
 vi.mock('../../../src/utils/file-lock.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/utils/file-lock.js')>()
   return {
     ...real,
     withFileLock: async <T>(p: string, fn: () => Promise<T>, o?: { timeoutMs?: number }) => {
       if (lockDelay.ms > 0) await new Promise((r) => setTimeout(r, lockDelay.ms))
-      return await real.withFileLock(p, fn, o)
+      return await real.withFileLock(p, () => { lockDelay.sections++; return fn() }, o)
     },
   }
 })
@@ -159,13 +160,13 @@ describe('trigger checks queued together share one locked section', () => {
     const stream = setInterval(() => { pending.push(applyTriggerChecked(state, checked(jobs[n++ % jobs.length]!.id))) }, 5)
     try {
       await vi.waitFor(() => expect(n).toBeGreaterThanOrEqual(60), { timeout: 5_000, interval: 5 })
-      const startedAt = Date.now()
+      const before = lockDelay.sections
       const added = await trigger(state, 'created during the stream')
-      const waitedMs = Date.now() - startedAt
+      const sectionsEntered = lockDelay.sections - before
       expect(added.id).toBeTruthy()
-      // At most the section running, the batch queued before the add, and the add's own (3 x 40 ms),
-      // with room for a loaded test machine. Without batching it is about n/8 x 40 ms behind.
-      expect(waitedMs).toBeLessThan(800)
+      // Counted in sections, not milliseconds: at most the batch queued before the add and the add's
+      // own enter the lock meanwhile. Without batching every check queued ahead is a section (n/8+).
+      expect(sectionsEntered).toBeLessThanOrEqual(3)
     } finally {
       clearInterval(stream)
     }

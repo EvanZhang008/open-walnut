@@ -107,7 +107,11 @@ export function isSshTransportFailure(err: unknown): boolean {
   return err instanceof RemoteCommandError && err.code === 255 && !err.timedOut
 }
 
-export interface SshRun { stdout: string; stderr: string; code: number | null; timedOut: boolean; spawnError?: Error }
+export interface SshRun {
+  stdout: string; stderr: string; code: number | null; timedOut: boolean; spawnError?: Error
+  /** ssh exited while a process it left (a ProxyCommand) still held its pipes: the answer was taken SSH_PIPE_GRACE_MS later. */
+  pipesHeld?: true
+}
 
 /** After ssh exits, how long its pipes may stay open before the answer is taken as it stands. */
 export const SSH_PIPE_GRACE_MS = 1_000
@@ -164,7 +168,7 @@ export function runSshBounded(args: string[], opts: { input?: string | Buffer; t
     proc.on('error', (err) => finish({ stdout, stderr, code: null, timedOut, spawnError: err }))
     proc.on('exit', (code) => {
       if (settled) return
-      graceTimer = setTimeout(() => { finish({ stdout, stderr, code, timedOut }); release() }, SSH_PIPE_GRACE_MS)
+      graceTimer = setTimeout(() => { finish({ stdout, stderr, code, timedOut, pipesHeld: true }); release() }, SSH_PIPE_GRACE_MS)
     })
     proc.on('close', (code) => finish({ stdout, stderr, code, timedOut }))
     proc.stdin?.end(opts.input ?? '')

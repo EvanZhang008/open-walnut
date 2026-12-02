@@ -5,7 +5,8 @@
  * own sentence: an invalid pattern, one over 200 characters, a back-reference, and repeat counts too
  * big to check quickly. Matching sees the first 300 characters and never gains a match from the cut.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 import {
   HINT_EMPTY_CHOICE, HINT_INLINE_IGNORE_CASE, HINT_MATCHES_ALL, HINT_NEEDS_MORE, HINT_SLASHES, HINT_SLASHES_FLAGS, MAX_PATTERN_LENGTH, PATTERN_BACKREFERENCE,
   PATTERN_TOO_BIG, RULE_OFF_BACKREFERENCE, RULE_OFF_TOO_BIG, SUBJECT_MATCH_CHARS, compileSubjectPattern, heldPatternLine, patternTooLong,
@@ -21,6 +22,24 @@ function compiled(pattern: string): (subject: string) => boolean {
 }
 
 const WORST = ['a'.repeat(300), '1'.repeat(300), 'ab'.repeat(150), 'a b '.repeat(75), 'A'.repeat(300), `${'a'.repeat(299)}!`]
+
+/** A compile of `pattern` by the linear matcher (uncached), as the subject rules run it. */
+const linear = (pattern: string) => compileLinear(pattern, { maxLength: SUBJECT_MATCH_CHARS })
+
+/**
+ * How `work` grows from `small` to `big` input, each timed here and now (timePerCall): a busy
+ * machine slows both alike. Linear work given ten times the input takes about ten times as long;
+ * backtracking or a blow-up takes far more (a pattern that once took an hour).
+ */
+async function growth<T>(work: (input: T) => unknown, small: T, big: T): Promise<{ took: number; base: number }> {
+  return { base: await timePerCall(() => work(small)), took: await timePerCall(() => work(big)) }
+}
+
+/** How many native RegExp tests `fn` runs: a Unicode property is read with one per code unit of the BMP. */
+function nativeTests(fn: () => unknown): number {
+  const spy = vi.spyOn(RegExp.prototype, 'test')
+  try { fn(); return spy.mock.calls.length } finally { spy.mockRestore() }
+}
 
 describe('refused patterns', () => {
   it('an invalid pattern says why in plain words, once (no engine prefix, no copy of the pattern)', () => {
@@ -184,15 +203,15 @@ describe('Unicode properties', () => {
   })
 
   it('a property is read once, quickly, and the pattern stays in the linear matcher', () => {
-    const started = performance.now()
-    const first = compileLinear('\\p{Ll}x', { maxLength: SUBJECT_MATCH_CHARS })
-    const ms = performance.now() - started
-    console.log(`[mail subject pattern] first \\p{Ll}: ${ms.toFixed(1)} ms`)
-    expect(ms).toBeLessThan(250)
+    // Quickly: one native test per code unit of the BMP (a few ms), no more. Once: the next pattern
+    // with the same property reads none of it again.
+    let first: ReturnType<typeof compileLinear> | undefined
+    const firstTests = nativeTests(() => { first = linear('\\p{Ll}x') })
+    console.log(`[mail subject pattern] first \\p{Ll}: ${firstTests} native tests`)
+    expect(firstTests).toBeGreaterThanOrEqual(0x10000)
+    expect(firstTests).toBeLessThan(2 * 0x10000)
     expect(first).toMatchObject({ ok: true, native: false })
-    const again = performance.now()
-    compileLinear('\\p{Ll}y', { maxLength: SUBJECT_MATCH_CHARS })
-    expect(performance.now() - again).toBeLessThan(20)
+    expect(nativeTests(() => linear('\\p{Ll}y'))).toBeLessThan(0x10000)
   })
 })
 
@@ -201,15 +220,15 @@ describe('allowed patterns', () => {
   it.each([
     ['(?=.{0,500}invoice)(?=.{0,500}paid)(?=.{0,500}due)', 'Invoice 42: paid, nothing due', 'Invoice 42: paid'],
     ['.{0,300}a.{0,300}b.{0,300}c.{0,300}d.{0,300}e', 'a, b, c, d and e', 'a, b, c and d'],
-  ])('%s compiles small and quick and matches like the native engine', (pattern, yes, no) => {
-    const started = performance.now()
+  ])('%s compiles small and quick and matches like the native engine', async (pattern, yes, no) => {
     const test = compiled(pattern)
-    const ms = performance.now() - started
-    const linear = compileLinear(pattern, { maxLength: SUBJECT_MATCH_CHARS })
-    const states = linear.ok ? linear.states : Infinity
-    console.log(`[mail subject pattern] ${pattern}: ${states} states, compiled in ${ms.toFixed(2)} ms`)
+    const built = linear(pattern)
+    const states = built.ok ? built.states : Infinity
+    // Quick: its counts at a tenth (500 to 50, 300 to 30) compile in about the same time, timed here.
+    const { took, base } = await growth(linear, pattern.replace(/\{0,(\d+)\}/g, (_, n: string) => `{0,${Number(n) / 10}}`), pattern)
+    console.log(`[mail subject pattern] ${pattern}: ${states} states, compiled in ${took.toFixed(3)} ms (counts at a tenth: ${base.toFixed(3)} ms)`)
     expect(states).toBeLessThan(100)
-    expect(ms).toBeLessThan(60)
+    expect(took).toBeLessThan(30 * base)
     const native = new RegExp(pattern, 'i')
     for (const subject of [yes, no, `${'x'.repeat(250)} ${yes}`, `${yes} ${'x'.repeat(280)}`]) expect(test(subject), subject).toBe(native.test(subject.slice(0, SUBJECT_MATCH_CHARS)) && native.test(subject))
     expect(test(yes)).toBe(true)
@@ -246,27 +265,27 @@ describe('allowed patterns', () => {
     '(a+)+$', '(a*)*', '(a|a)+', '(a|aa)*b', '(?:x+)+y', '(\\d+)*', '([a-z]+)+', '((ab)+)+', '(a{2,})+', '(.*a){3}',
     '.*a.*b.*c.*d', '\\w*\\d*\\w*\\d*x', `${'a?'.repeat(24)}${'a'.repeat(24)}`, `${'(a?|)'.repeat(28)}\\d`,
     '\\w*\\w*(?:\\w){120}b', `${'a{0,8}'.repeat(5)}${'[a-z]'.repeat(30)}b`,
-  ])('%s, which backtracks for seconds natively, is allowed and stays fast on every worst subject', (pattern) => {
+  ])('%s, which backtracks for seconds natively, is allowed and stays fast on every worst subject', async (pattern) => {
     const test = compiled(pattern)
-    let worst = 0
+    // Linear in the subject: ten times the worst subject costs under thirty times its tenth.
     for (const subject of [...WORST, ...WORST.map((one) => one + one)]) {
-      const started = performance.now()
-      test(subject)
-      worst = Math.max(worst, performance.now() - started)
+      const { took, base } = await growth(test, subject.slice(0, Math.ceil(subject.length / 10)), subject)
+      expect(took, subject.slice(0, 12)).toBeLessThan(30 * base)
     }
-    expect(worst).toBeLessThan(60)
   })
 
   // The native engine may itself take long on these, so each is checked against what it equals.
   it.each([
     ['(?:(?:(?:(?:(?:){999}){999}){999}){999}){999}', ''], ['(?:(?:(?:(?:a{0}){999}){999}){999}){999}x', 'x'],
     ['(?:(?:(?:(?:\\b){999}){999}){999}){999}x', '\\bx'],
-  ])('%s, a nest of parts that match only the empty string, compiles at once (it once took an hour)', (pattern, same) => {
+  ])('%s, a nest of parts that match only the empty string, compiles at once (it once took an hour)', async (pattern, same) => {
     expect(pattern.length).toBeLessThanOrEqual(MAX_PATTERN_LENGTH)
-    const started = performance.now()
     const test = compiled(pattern)
     expect(whenProblems({ subject: { re: pattern } })).toEqual([])
-    expect(performance.now() - started).toBeLessThan(60)
+    // At once: {999} at every level compiles in about the time {9} does, timed here; a cost that
+    // grew with the counts multiplied (a hundred times per level) would not.
+    const { took, base } = await growth(linear, pattern.replace(/\{999\}/g, '{9}'), pattern)
+    expect(took).toBeLessThan(30 * base)
     const native = new RegExp(same, 'i')
     for (const subject of ['', 'x', 'a x', 'xa']) expect(test(subject), subject).toBe(native.test(subject))
   })

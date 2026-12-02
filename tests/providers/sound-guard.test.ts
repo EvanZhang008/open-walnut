@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { SOUND_AWK_PROGRAM, SOUND_GUARD_COMMAND, screenGateEndCommand, soundGuardCommand, soundGuardHooks } from '../../src/providers/sound-guard-hook.js'
 import { judgeLine, soundGuardOn, soundRisk } from '../../src/providers/sound-guard.js'
 import { ALWAYS_PLAYS, INPUT_OVER_SSH, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_VAR, INPUT_VERB_TOOLS, OPEN_FRONT, OSA_FRONT } from '../../src/providers/sound-rules.js'
@@ -121,12 +122,15 @@ describe.each(SHELLS)('sound guard hook under %s', (shell) => {
 
   it('answers a long command quickly', async () => {
     const long = 'cat > n.md <<EOF\n' + 'word $(date) say play volume\n'.repeat(3000) + 'EOF\n'
-    let t = Date.now()
+    // Held beside the same hook on a one-word command, spawned fresh on the same machine now, so a
+    // busy machine slows both alike. 2026-12-02 on the dev host: about 190 ms against 36 ms.
+    const base = await timeBase(() => spawnHook(shell, 'ls'))
+    let t = performance.now()
     expect((await run(shell, long + 'ls')).stdout).toBe('')
-    expect(Date.now() - t).toBeLessThan(5000)
-    t = Date.now()
+    expect(performance.now() - t).toBeLessThan(40 * base)
+    t = performance.now()
     expect((await run(shell, long + 'afplay x.wav')).reason).toMatch(/\(afplay\)/)
-    expect(Date.now() - t).toBeLessThan(5000)
+    expect(performance.now() - t).toBeLessThan(40 * base)
   })
 })
 

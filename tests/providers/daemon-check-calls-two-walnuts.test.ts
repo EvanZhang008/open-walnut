@@ -12,7 +12,7 @@
  * whose trigger it is (CheckCaller.home, set by the daemon when it mints the run), and an outside
  * call that names no Walnut on such a host is told so at once (`unknown_caller`). Covered:
  * - a test run asked by A's server, and an armed trigger of B's, each reach only their own server,
- *   within a few seconds, with their triggerCaller;
+ *   at once (each answer names the server that gave it), with their triggerCaller;
  * - an outside call with both connected: `unknown_caller` at once, sent to nobody;
  * - after B leaves, its copy is still held here, so an outside call still names no Walnut;
  * - a host only one Walnut ever used relays an outside call to it, as before.
@@ -50,8 +50,10 @@ s.on('error', (e) => finish({ socketError: String(e) }))
 setTimeout(() => finish({ cut: true }), 12000)
 `
 
-/** A check's call must reach its server well inside the 12 s the CLI gives it (the old code waited 90 s). */
-const ARRIVES_MS = 5_000
+// No call here is timed: each one's answer names the path it took. The wrong path (no socket takes
+// the call, so it waits its 90 s for a server) ends in the check's own 12 s cut ({ cut: true }) or,
+// for an outside call, in a no-server error after 90 s: never in an answer from a server or an
+// `unknown_caller` refusal, so a busy machine cannot fail these and a regression still does.
 
 /** One Walnut server's socket: its RPCs, the relays it got, each answered at once as a server would. */
 class WalnutServer {
@@ -148,14 +150,15 @@ async function server(port: number, label: string, home: string): Promise<Walnut
   return s
 }
 
-/** A plain `walnut tools call` from outside any session (no token): its answer and how long it took. */
-function outsideCall(sock: string, name: string, budgetMs = 10_000): Promise<{ answer: Record<string, any> | null; ms: number }> {
-  const started = Date.now()
+/**
+ * A plain `walnut tools call` from outside any session (no token): its answer. Nothing cuts it on
+ * this side: a call left waiting for a server answers only after its 90 s, past the test's time.
+ */
+function outsideCall(sock: string, name: string): Promise<{ answer: Record<string, any> | null }> {
   return new Promise((resolve) => {
     const s = net.connect(sock)
     let buf = ''
-    const done = (answer: Record<string, any> | null) => { clearTimeout(t); s.destroy(); resolve({ answer, ms: Date.now() - started }) }
-    const t = setTimeout(() => done(null), budgetMs)
+    const done = (answer: Record<string, any> | null) => { s.destroy(); resolve({ answer }) }
     s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid: 'external', waitMs: 90_000, args: { name, args: {} } }) + '\n'))
     s.on('data', (c) => { buf += c; const nl = buf.indexOf('\n'); if (nl >= 0) done(JSON.parse(buf.slice(0, nl))) })
     s.on('error', () => done(null))
@@ -176,15 +179,12 @@ describe.skipIf(!BUN)('a trigger check\'s calls on a host two Walnuts share', ()
 
     // 1. A test of A's trigger, asked by A's server for a task's session.
     const testOut = path.join(dir, 'test.json')
-    const started = Date.now()
     const tested = await a.rpc({ cmd: 'triggers.test', home: HOME_A, check: checkRun(testOut), checkCaller: 'tt-twowalnutsA1234' })
     expect(tested.ok, JSON.stringify(tested)).toBe(true)
     expect(tested.result.ok, JSON.stringify(tested.result)).toBe(true)
     const test = readOut(testOut)
     expect(test.sid).toMatch(/^trigger-check:/)
     expect(test.answer, 'answered by A, not cut by the CLI\'s own time').toMatchObject({ ok: true, result: { from: 'a' } })
-    expect(test.ms).toBeLessThan(ARRIVES_MS)
-    expect(Date.now() - started).toBeLessThan(ARRIVES_MS + 3_000)
     expect(named(a, 'host_exec_read')).toHaveLength(1)
     const req = named(a, 'host_exec_read')[0]!
     // How long its caller still waits rides along, so the leader can tell a too-slow answer at once.
@@ -203,11 +203,13 @@ describe.skipIf(!BUN)('a trigger check\'s calls on a host two Walnuts share', ()
     expect(configured, JSON.stringify(configured)).toMatchObject({ ok: true, count: 1 })
     const ran = await b.rpc({ cmd: 'triggers.run', triggerId: 'trg-b-watch', home: HOME_B })
     expect(ran.ok, JSON.stringify(ran)).toBe(true)
-    const armedReq = await waitFor(() => named(b, 'host_exec_read')[0], ARRIVES_MS, 'B\'s armed check call on B')
+    // The check always ends by its own 12 s cut, so this waits for it until the test's own time.
+    await waitFor(() => (fs.existsSync(armedOut) ? true : undefined), 100_000, 'the armed check to finish')
+    expect(readOut(armedOut).answer).toMatchObject({ ok: true, result: { from: 'b' } })
+    const armedReq = named(b, 'host_exec_read')[0]!
+    expect(armedReq, 'B\'s armed check call on B').toBeDefined()
     expect(armedReq.callerSid).toBe('external')
     expect(armedReq.payload.triggerCaller).toEqual({ kind: 'armed', id: 'trg-b-watch' })
-    await waitFor(() => (fs.existsSync(armedOut) ? true : undefined), ARRIVES_MS, 'the armed check to finish')
-    expect(readOut(armedOut).answer).toMatchObject({ ok: true, result: { from: 'b' } })
     expect(named(a, 'host_exec_read'), 'A never hears B\'s armed check').toHaveLength(1)
 
     // 3. A test from A's socket that names no home: the socket's trigger Walnut (its configure).
@@ -225,7 +227,6 @@ describe.skipIf(!BUN)('a trigger check\'s calls on a host two Walnuts share', ()
     expect(outside.answer!.ok).toBe(false)
     expect(outside.answer!.error.code).toBe('unknown_caller')
     expect(outside.answer!.error.message).toMatch(/more than one Walnut/)
-    expect(outside.ms).toBeLessThan(ARRIVES_MS)
     // Refused before any relay: nothing can reach a server after the answer.
     expect(named(a, 'task_list'), 'never sent to A').toHaveLength(0)
     expect(named(b, 'task_list'), 'never sent to B').toHaveLength(0)
@@ -236,7 +237,6 @@ describe.skipIf(!BUN)('a trigger check\'s calls on a host two Walnuts share', ()
     servers.splice(servers.indexOf(b), 1)
     const afterB = await outsideCall(sock, 'task_list')
     expect(afterB.answer?.error?.code, JSON.stringify(afterB.answer)).toBe('unknown_caller')
-    expect(afterB.ms).toBeLessThan(ARRIVES_MS)
     expect(named(a, 'task_list')).toHaveLength(0)
     // A's own check still goes to A.
     const lastOut = path.join(dir, 'last.json')
@@ -249,7 +249,6 @@ describe.skipIf(!BUN)('a trigger check\'s calls on a host two Walnuts share', ()
     const a = await server(port, 'a', path.join(dir, 'walnut-a'))
     const outside = await outsideCall(sock, 'task_list')
     expect(outside.answer, JSON.stringify(outside.answer)).toMatchObject({ ok: true, result: { from: 'a' } })
-    expect(outside.ms).toBeLessThan(ARRIVES_MS)
     expect(named(a, 'task_list')).toHaveLength(1)
     expect(named(a, 'task_list')[0]!.callerSid).toBe('external')
     expect(named(a, 'task_list')[0]!.payload.triggerCaller).toBeUndefined()

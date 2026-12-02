@@ -633,10 +633,9 @@ echo "$bundle" > "$here/.walnut-web-swap-bundle"
     const { f, served, webCommit } = webFixture()
     stampNow(f)
     const web = webCommit('panel')
-    const started = Date.now()
+    // The gap is ten minutes, longer than the test may run: a swap that waited for it would never end here.
     const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '600' }).done
     expect(r.code, r.stderr + r.stdout).toBe(0)
-    expect(Date.now() - started).toBeLessThan(30_000)
     expect(deploys(f).map((x) => `${x.kind} ${x.sha}`)).toEqual([`web ${web}`])
     await runnerGone(f)
     // No restart: the next restart's gap still counts from the last one.

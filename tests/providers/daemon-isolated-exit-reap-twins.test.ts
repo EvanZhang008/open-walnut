@@ -101,6 +101,24 @@ async function stopDaemonTimed(): Promise<number> {
   return Date.now() - t0
 }
 
+/**
+ * The session groups the daemon's log says it sent `signal` (its file is flushed before it exits),
+ * each pid once: the same step may be logged by both the stop's ladder and the exit's, and in more
+ * than one log file.
+ */
+function signalledGroups(signal: 'SIGINT' | 'SIGTERM'): number[] {
+  const dir = path.join(root, 'daemon')
+  if (!fs.existsSync(dir)) return []
+  const pids = new Set<number>()
+  for (const f of fs.readdirSync(dir).filter((n) => /^daemon-.*\.log$/.test(n) && !n.startsWith('daemon-exit-'))) {
+    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+      if (!line.includes(`${signal} session group`)) continue
+      try { pids.add(Number((JSON.parse(line) as { pid?: unknown }).pid)) } catch { /* a torn line */ }
+    }
+  }
+  return [...pids].sort((x, y) => x - y)
+}
+
 function commandOf(pid: number): string {
   try { return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim() } catch { return '' }
 }
@@ -146,11 +164,13 @@ describe.skipIf(!BUN)('isolated-dir exit reap: standalone daemon (bun)', () => {
     await boot()
     const a = await startSession('exit-reap-a', ['/bin/sleep', '60'])
     const b = await startSession('exit-reap-b', ['/bin/sleep', '60'])
-    const ms = await stopDaemonTimed()
+    await stopDaemonTimed()
     expect(await waitGroupGone(a)).toBe(true)
     expect(await waitGroupGone(b)).toBe(true)
-    // The SIGINT grace alone is 5s; a dead group must not wait it out.
-    expect(ms).toBeLessThan(3_000)
+    // Both were sent SIGINT, and the ladder ended there: a dead group that waited out the 5s
+    // grace (its zombie still answering) would have been sent SIGTERM next.
+    expect(signalledGroups('SIGINT')).toEqual([a, b].sort((x, y) => x - y))
+    expect(signalledGroups('SIGTERM')).toEqual([])
   }, 60_000)
 
   it('a CLI that ignores SIGINT keeps the full grace, then SIGTERM ends it', async () => {
@@ -162,5 +182,7 @@ describe.skipIf(!BUN)('isolated-dir exit reap: standalone daemon (bun)', () => {
     const ms = await stopDaemonTimed()
     expect(await waitGroupGone(pid)).toBe(true)
     expect(ms).toBeGreaterThanOrEqual(4_500)
+    // The grace ran out, then SIGTERM ended it.
+    expect(signalledGroups('SIGTERM')).toEqual([pid])
   }, 60_000)
 })

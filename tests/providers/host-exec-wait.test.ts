@@ -19,12 +19,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import {
-  DENIED_GIVE_UP_MS, END_GRACE_MS, LINE_TEST_MAX, WAIT_CHECK_MS, createLineSplitter, createWaitCheck, localAddresses, parseWaitFor, probeFile, probePort,
+  DENIED_GIVE_UP_MS, LINE_TEST_MAX, WAIT_CHECK_MS, createLineSplitter, createWaitCheck, localAddresses, parseWaitFor, probeFile, probePort,
   resolveWaitFile, waitBefore, waitUntil, type LineSplitter, type ScanEdge, type WaitFor,
 } from '../../src/providers/host-exec-wait.js'
 import { createMatcher, type Matcher, type MatchResult } from '../../src/providers/host-exec-matcher.js'
 import { measureLoopHold } from '../helpers/loop-hold.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
+import { never, timeBase } from '../helpers/wall-clock-cures.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-wait-')))
 const matcher = createMatcher(testMatcherStart(), spawn)
@@ -250,9 +251,8 @@ describe('probePort and probeFile', () => {
     const stuck = new Promise<void>((r) => { answer = r })
     let asked = 0
     const stat = () => { asked++; return stuck }
-    const t0 = Date.now()
+    // The stat never answers until the end of the test: only the 100 ms deadline can say "unanswered".
     expect(await probeFile('/stuck/a', 100, stat)).toBe('unanswered')
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(await probeFile('/stuck/a', 50, stat)).toBe('unanswered')
     expect(asked).toBe(1)
     expect(await probeFile('/stuck/b', 50, stat)).toBe('unanswered')
@@ -281,6 +281,17 @@ function checkOn(logFile: string, raw: WaitFor, from = 0, jobId?: string) {
 }
 const running = { ended: () => false, onEnd: () => () => {} }
 const ended = { ended: () => true, onEnd: () => () => {} }
+
+/**
+ * A wait resumed from `from` inside a long line answers quickly: its fastest of three passes takes
+ * under 40 times the fastest of three for the same wait from the line's start, timed now on this
+ * machine (a resume that tried every start before the offset grows with the line's square).
+ */
+async function expectResumeQuick(logFile: string, output: string, from: number): Promise<void> {
+  const took = await timeBase(() => waitUntil(checkOn(logFile, { output }, from), ended, 5_000))
+  const base = await timeBase(() => waitUntil(checkOn(logFile, { output }, 0), ended, 5_000))
+  expect(took, output).toBeLessThan(40 * base)
+}
 
 describe('the wait on a log', () => {
   it('reads at most 1 MB per check and finds a match past it; from an offset, only what follows', async () => {
@@ -361,9 +372,8 @@ describe('the wait on a log', () => {
     const logFile = path.join(root, 'long-resume.log')
     fs.writeFileSync(logFile, '1'.repeat(12_000))
     fs.appendFileSync(logFile, `${'2'.repeat(12_000)} DONE 42\n`)
-    const t0 = Date.now()
     expect(await waitUntil(checkOn(logFile, { output: '\\d+' }, 12_000), ended, 5_000)).toMatchObject({ matched: 'output', matchAt: 0 })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    await expectResumeQuick(logFile, '\\d+', 12_000)
     // `port \\d+` on `listening on port 30`, then `00`: the match takes in the new digits.
     const port = path.join(root, 'port-resume.log')
     fs.writeFileSync(port, 'listening on port 30')
@@ -389,15 +399,13 @@ describe('the wait on a log', () => {
     const letters = path.join(root, 'letters.log')
     fs.writeFileSync(letters, `abc ${'q'.repeat(30_000)} done\n`)
     for (const [output, from] of [['[a-z]\\w*', 20_000], ['\\w.*done', 15_000], ['q+ done', 29_000]] as const) {
-      const t0 = Date.now()
       expect(await waitUntil(checkOn(letters, { output }, from), ended, 5_000), output).toMatchObject({ matched: 'output', matchAt: 0 })
-      expect(Date.now() - t0, output).toBeLessThan(2_000)
+      await expectResumeQuick(letters, output, from)
     }
     // A run that ends right at the offset (code review 12: the shape that was slow): every start
     // in it matches up to the offset and no further, so only the ones near the offset are tried.
-    const t0 = Date.now()
     expect(await waitUntil(checkOn(letters, { output: 'q+' }, 30_004), ended, 5_000)).toMatchObject({ matched: null })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    await expectResumeQuick(letters, 'q+', 30_004)
     // Past the line's first match, a match is looked for only from 1 K characters before the offset.
     const far = path.join(root, 'far-start.log')
     fs.writeFileSync(far, `B done B${'x'.repeat(2_000)} done\n`)
@@ -460,10 +468,9 @@ describe('the wait on a log', () => {
     fs.mkdirSync(closed, { mode: 0o700 })
     fs.chmodSync(closed, 0o000)
     try {
-      const t0 = Date.now()
+      // `unreachable` is said only by the early end: a wait that ran to its 10 s bound has none.
       const w = await waitUntil(checkOn(path.join(root, 'none.log'), { file: path.join(closed, 'out.txt') }), running, 10_000)
       expect(w).toMatchObject({ matched: null, unreachable: true, unchecked: expect.stringContaining('permission denied') })
-      expect(Date.now() - t0).toBeLessThan(DENIED_GIVE_UP_MS + 2_000)
       const log = path.join(root, 'closed-and-output.log')
       fs.writeFileSync(log, '')
       const both = await waitUntil(checkOn(log, { file: path.join(closed, 'out.txt'), output: 'never' }), running, DENIED_GIVE_UP_MS + 1_000)
@@ -480,16 +487,17 @@ describe('the wait on a log', () => {
     let wake: (() => void) | null = null
     const job = { ended: () => done, onEnd: (fn: () => void) => { wake = fn; return () => { wake = null } } }
     setTimeout(() => { done = true; wake?.() }, 30)
-    const t0 = Date.now()
-    expect(await waitUntil(checkOn(logFile, { output: 'READY' }), job, 5_000)).toMatchObject({ matched: 'output' })
+    // The bound is ten minutes, longer than the test may run: only the match can end the wait.
+    expect(await waitUntil(checkOn(logFile, { output: 'READY' }), job, 600_000)).toMatchObject({ matched: 'output' })
     expect(done).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(1_000)
-    // More output after the matched line: no wait for an end.
+    // More output after the matched line: no wait for an end. The job never ends, and a wait for its
+    // end would ask for a wake (the only other ask, between looks, needs a look that found nothing).
     fs.writeFileSync(logFile, 'READY now\nserving\n')
-    const t1 = Date.now()
-    const w = await waitUntil(checkOn(logFile, { output: 'READY' }), running, 5_000)
+    let endAsked = 0
+    const endless = { ended: () => false, onEnd: () => { endAsked++; return () => {} } }
+    const w = await waitUntil(checkOn(logFile, { output: 'READY' }), endless, 600_000)
     expect(w).toMatchObject({ matched: 'output' })
-    expect(Date.now() - t1).toBeLessThan(END_GRACE_MS)
+    expect(endAsked).toBe(0)
   })
 
   it('a strict run\'s own line about its failed step is never matched; a job\'s own line that looks like one is (2026-11-05 reviews)', async () => {
@@ -507,9 +515,9 @@ describe('the wait on a log', () => {
   })
 
   it('a job that ends during the last look at the bound gets one short look more, so its last line counts', async () => {
+    // Two looks and a match: the one more look after the bound, not another bound's worth of looks.
     let done = false
     let looks = 0
-    const t0 = Date.now()
     const w = await waitUntil(async (endedNow, deadline) => {
       looks++
       if (looks === 1) { await new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now()) + 20)); done = true; return { hit: null, settled: true } }
@@ -517,7 +525,6 @@ describe('the wait on a log', () => {
     }, { ended: () => done, onEnd: () => () => {} }, 300)
     expect(w).toMatchObject({ matched: 'output', match: 'DONE' })
     expect(looks).toBe(2)
-    expect(Date.now() - t0).toBeLessThan(1_000)
   })
 
   it('a line of 60 K characters matches at its end; past 64 K it does not, and the answer says the line was cut', async () => {
@@ -551,7 +558,7 @@ describe('the wait on a log', () => {
     expect(w).toMatchObject({ matched: null, tooSlow: true })
     // The tested offset stays before the line that ran away (its batch is not counted).
     expect(w.scanned).toBeLessThanOrEqual('first\n'.length)
-    expect(w.ms).toBeLessThan(5_000)
+    // `tooSlow` names the matcher's stop: a wait that ran to its 10 s bound would have none.
     expect(holdMs).toBeLessThan(200)
   }, 20_000)
 
@@ -560,13 +567,15 @@ describe('the wait on a log', () => {
     fs.writeFileSync(busyLog, `${'a'.repeat(600)}\n`.repeat(20_000))
     const quickLog = path.join(root, 'quick.log')
     fs.writeFileSync(quickLog, 'boot\nready\n')
-    const t0 = Date.now()
     const busy = waitUntil(checkOn(busyLog, { output: 'a.*a.*b' }), running, 4_000)
+    let busyEnded = false
+    void busy.then(() => { busyEnded = true })
     await new Promise((r) => setTimeout(r, 300))
     const quick = await waitUntil(checkOn(quickLog, { output: '^ready$' }), running, 4_000)
     expect(quick).toMatchObject({ matched: 'output', match: 'ready' })
-    expect(quick.ms).toBeLessThan(1_000)
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // Answered while the busy wait still tests: a quick wait queued behind it gets its turn only once
+    // the busy one ends at its bound and withdraws.
+    expect(busyEnded).toBe(false)
     expect(await busy).toMatchObject({ matched: null, untested: expect.any(Number) })
   }, 20_000)
 
@@ -581,10 +590,9 @@ describe('the wait on a log', () => {
     let wake: () => void = () => {}
     let done = false
     let looks = 0
-    const t1 = Date.now()
     setTimeout(() => { done = true; wake() }, 50)
     expect(await waitUntil(async () => { looks++; return none }, { ended: () => done, onEnd: (w) => { wake = w; return () => {} } }, 10_000)).toMatchObject({ matched: null })
-    expect(Date.now() - t1).toBeLessThan(1_000)
+    // One look before the end and one after it: a wait run to its 10 s bound looks dozens of times.
     expect(looks).toBe(2)
   })
 
@@ -610,16 +618,15 @@ describe('the wait on a log', () => {
       close() {},
       ask(_pattern, lines) {
         asked++
-        const result = new Promise<MatchResult>((r) => setTimeout(() => r({ tested: lines.length, hit: 1 }), 5_000))
+        // The answer never comes: only the wait's own bound can end it.
+        const result = never<MatchResult>()
         return { result, withdraw: () => { withdrawn++ } }
       },
       test(pattern, lines) { return this.ask(pattern, lines).result },
     }
     const p = parseWaitFor({ output: '^ready$', port: 1 })
     if (!p.ok) throw new Error(p.error)
-    const t0 = Date.now()
     const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, { logFile, cwd: root, home: root, taskDir: null, from: 0 }, late), running, 500)
-    expect(Date.now() - t0).toBeLessThan(1_500)
     expect(w).toMatchObject({ matched: null, scanned: 0, untested: 'boot\nready\n'.length })
     expect(asked).toBe(1)
     expect(withdrawn).toBe(1)
@@ -631,11 +638,10 @@ describe('the wait on a log', () => {
       // About 1 to 2 ms a line: seconds of work, far past the bound.
       const slowLog = path.join(root, 'late-slow.log')
       fs.writeFileSync(slowLog, `${'a'.repeat(600)}\n`.repeat(2_000))
-      const t1 = Date.now()
       const q = parseWaitFor({ output: 'a.*a.*b' })
       if (!q.ok) throw new Error(q.error)
       const bounded = await waitUntil(createWaitCheck(q.waitFor, q.pattern, { logFile: slowLog, cwd: root, home: root, taskDir: null, from: 0 }, own), running, 300)
-      expect(Date.now() - t1).toBeLessThan(1_500)
+      // `untested`: it ended at its bound with lines left, not after testing all of them.
       expect(bounded).toMatchObject({ matched: null, untested: expect.any(Number) })
       expect(await own.test(patternOf('^second$'), [{ text: 'first', cut: false }, { text: 'second', cut: false }])).toMatchObject({ hit: 1 })
     } finally {
@@ -649,10 +655,8 @@ describe('the wait on a log', () => {
     const logFile = path.join(root, 'prompt-end.log')
     fs.writeFileSync(logFile, 'boot\nContinue? [y/N] ')
     expect(await waitUntil(checkOn(logFile, { output: 'Continue\\?' }), ended, 5_000)).toMatchObject({ matched: 'output', match: 'Continue? [y/N] ', unfinished: true })
-    const t0 = Date.now()
     const w = await waitUntil(checkOn(logFile, { output: 'Continue\\?' }), running, 1_000)
     expect(w).toMatchObject({ matched: null, wouldMatch: 'Continue? [y/N] ', scanned: 'boot\n'.length })
-    expect(Date.now() - t0).toBeLessThan(2_500)
     // A whole line is not `unfinished`; a line still being written that does not match says nothing.
     expect((await waitUntil(checkOn(logFile, { output: '^boot$' }), ended, 5_000)).unfinished).toBeUndefined()
     expect((await waitUntil(checkOn(logFile, { output: 'never' }), running, 600)).wouldMatch).toBeUndefined()
@@ -668,9 +672,8 @@ describe('the wait on a log', () => {
     // A trailing \r ends its line at once: a progress line that stops there matches without waiting for the next byte.
     const bar = path.join(root, 'bar.log')
     fs.writeFileSync(bar, 'Downloading 10%\rDownloading 50%\r')
-    const t1 = Date.now()
-    expect(await waitUntil(checkOn(bar, { output: '50%$' }), running, 5_000)).toMatchObject({ matched: 'output', match: 'Downloading 50%', scanned: fs.statSync(bar).size })
-    expect(Date.now() - t1).toBeLessThan(2_000)
+    // The job never ends: a line waiting for its next byte would stay a peek and never be `matched`.
+    expect(await waitUntil(checkOn(bar, { output: '50%$' }), running, 600_000)).toMatchObject({ matched: 'output', match: 'Downloading 50%', scanned: fs.statSync(bar).size })
   }, 20_000)
 
   it('without a matcher an output wait says so at once; a port wait still works', async () => {

@@ -513,10 +513,10 @@ describe('what it does not start', () => {
     expect(commandOf(pid)).not.toMatch(/esbuild/)
     await sleep(10_000)
     const a = cpuSeconds(pid)
-    const t0 = Date.now()
+    // CPU seconds over the 15 s asked for: a sleep only overshoots, so the share is never understated.
     await sleep(15_000)
     const used = cpuSeconds(pid) - a
-    const share = used / ((Date.now() - t0) / 1000)
+    const share = used / 15
     expect(Number.isFinite(share)).toBe(true)
     expect(share, `${used.toFixed(2)} s CPU in 15 s`).toBeLessThan(0.01)
     const rssMb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim()) / 1024

@@ -124,7 +124,8 @@ describe('a tab behind the one the agent uses (2026-11-08: the view froze on "Wa
     noteWorked(7)
     const posts: Array<Record<string, unknown>> = []
     const t0 = Date.now()
-    await viewWatch({ ...cmd('view_watch'), args: { tab: 8 } }, busy, async (b) => { posts.push({ ...b, ms: Date.now() - t0 }); return { more: !posts.some((p) => p.shown === true) && Date.now() - t0 < ms } })
+    // `free`: the front tab was free when the frame was posted.
+    await viewWatch({ ...cmd('view_watch'), args: { tab: 8 } }, busy, async (b) => { posts.push({ ...b, free: !busy(7) }); return { more: !posts.some((p) => p.shown === true) && Date.now() - t0 < ms } })
     await until(() => !streaming(8), ms + 3000)
     return posts
   }
@@ -134,7 +135,8 @@ describe('a tab behind the one the agent uses (2026-11-08: the view froze on "Wa
     const posts = await watchBehind(() => false, 4000)
     const first = posts.find((p) => p.shown === true)
     expect(first, JSON.stringify(posts.map((p) => p.why ?? 'picture'))).toBeTruthy()
-    expect(first!.ms).toBeLessThan(1500)
+    // The first frame is the picture: nothing waited for the agent's tab.
+    expect(posts[0]).toBe(first)
     // The agent's tab is in front again after the picture.
     expect(fake.front).toBe(7)
     expect(fake.tabUpdates.map((u) => u.id)).toEqual(expect.arrayContaining([8, 7]))
@@ -148,7 +150,12 @@ describe('a tab behind the one the agent uses (2026-11-08: the view froze on "Wa
     expect(posts[0]).toMatchObject({ shown: false, why: 'busy' })
     // Never a freeze: the picture comes no later than a few seconds after the screen is free.
     expect(first, JSON.stringify(posts.map((p) => p.why ?? 'picture'))).toBeTruthy()
-    expect(first!.ms).toBeLessThan(1500 + 2500)
+    // Every frame before the picture was refused for the click (busy), and the picture is the first
+    // frame begun after the click ended (the one posted as it ended may have begun before it).
+    const pic = posts.indexOf(first!)
+    const freed = posts.findIndex((p) => p.free === true)
+    expect(posts.slice(0, pic).every((p) => p.why === 'busy'), JSON.stringify(posts.map((p) => p.why ?? 'picture'))).toBe(true)
+    expect(pic - freed).toBeLessThanOrEqual(1)
     expect(fake.front).toBe(7)
   })
   const frameOf8 = () => viewFrame({ ...cmd('view_frame'), args: { tab: 8 } }, () => false)

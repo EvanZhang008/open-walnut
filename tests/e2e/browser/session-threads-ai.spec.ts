@@ -127,14 +127,12 @@ test.describe('Question AI on the fixture server', () => {
     // after the turn (the plain mock exits after its one turn).
     await send(panel, 'snapshot-long-turn:25000:root turn for naming')
     await expect(history).toContainText('root turn for naming')
-    const t0 = Date.now()
     await centreText(page, panel, PASSAGE)
     await selectPassage(page, panel, PASSAGE)
     // Sent from the question's card (the first Ask opens a card): the
     // card's title is the first place the name shows.
     await sendFromCard(await pressAsk(page, panel), 'why merge once a minute')
     await expect(panel.locator('.thread-card .thread-card-title')).toHaveText('Why Merge Once', { timeout: 20_000 })
-    const namedMs = Date.now() - t0
     await expect(panel.locator('.thread-card .thread-naming')).toHaveCount(0)
     // Its page, in Tree Mode, carries the same name.
     await backToPage(panel)
@@ -142,8 +140,7 @@ test.describe('Question AI on the fixture server', () => {
     await expect(title).toHaveText('Why Merge Once')
     await expect(panel.locator('.thread-stack-header .thread-naming')).toHaveCount(0)
     // The root answer (25s) has not arrived: naming did not wait for it.
-    await expect(history).not.toContainText('ran to completion')
-    expect(namedMs, 'named while the answer was still queued').toBeLessThan(25_000)
+    await expect(history, 'named while the answer was still queued').not.toContainText('ran to completion')
     await shot(page, 'n1-named-before-answer')
     const head = await headOf(request)
     const meta = (await readRecord(request, AI_SESSION)).threadMeta ?? []

@@ -88,7 +88,7 @@ const MAX_RETRY_MS = 5 * 60_000
  * corrupts packets a bulk stream ends its connection every few megabytes, and
  * the streams wait for the lane meanwhile (waitReady).
  */
-const REDIAL_MS = 300
+export const REDIAL_MS = 300
 /**
  * A relay's cut ends the SSH connection at once: ssh exits within moments of the socket closing.
  * A daemon that closes the lane (its update, its swap) leaves the SSH forward up. Only the first

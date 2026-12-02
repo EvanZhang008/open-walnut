@@ -248,18 +248,21 @@ describe('7. an image send is held like a text one, its pictures with it', () =>
   })
 
   it('a picture save still out at the deadline: held by then, and the late save is used, never made twice', async () => {
+    // The save lands only when the test lets it, after the POST is answered: a POST that
+    // waited for it would outlast the test's own timeout, so only the deadline answers.
+    let saveLands!: () => void
+    const saveGate = new Promise<void>((r) => { saveLands = r })
     bridgeRequestMock.mockImplementation(async (_h: string, cmd: string, p: Record<string, unknown> = {}) => {
-      if (cmd === 'image.save') { await sleep(9_500); return { ok: true, path: '/home/user/.walnut/images/slow.png' } }
+      if (cmd === 'image.save') { await saveGate; return { ok: true, path: '/home/user/.walnut/images/slow.png' } }
       if (cmd === 'session.message') { macQueue.push(String(p.message)); return { ok: true, result: { messageId: p.messageId } } }
       if (cmd === 'ping') return { ok: true }
       throw new Error('unexpected command: ' + cmd)
     })
-    const started = Date.now()
     const res = await post({ text: 'slow link', messageId: 'qm-mobile-img300000002', images: [{ data: PNG, mediaType: 'image/png' }] })
-    expect(Date.now() - started).toBeLessThan(9_000)
     expect(res.body).toMatchObject({ queued: true })
     await flushSendQueue()
     expect(calls('session.message'), 'nothing goes before its picture is on the host').toHaveLength(0)
+    saveLands()
     for (let i = 0; i < 60 && macQueue.length === 0; i++) await sleep(100)
     expect(macQueue).toEqual([`${IMAGES_ATTACHED_LINE}\n- /home/user/.walnut/images/slow.png\n\nslow link`])
     expect(calls('image.save')).toHaveLength(1)

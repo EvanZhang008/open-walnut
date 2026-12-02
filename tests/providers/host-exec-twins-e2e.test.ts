@@ -98,13 +98,12 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const r = await rpc({ cmd: 'exec.script', script: 'for a in "$@"; do printf "[%s]" "$a"; done; pwd; echo oops >&2; exit 7', args: ["it's", 'a b', '$(echo no)', ''] })
     expect(r).toMatchObject({ ok: true, code: 7, stdout: `[it's][a b][$(echo no)][]${fs.realpathSync(home)}\n`, stderr: 'oops\n', timedOut: false, truncated: false })
 
-    // The cap ends the run, the deadline stops its whole group.
+    // The cap ends the run, the deadline stops its whole group: a child left running would hold the
+    // output for ten minutes, longer than the test may run.
     expect(await rpc({ cmd: 'exec.script', script: 'while :; do echo 0123456789; done', maxOutputBytes: 25 }))
       .toMatchObject({ ok: true, code: null, truncated: true, stdout: '0123456789\n0123456789\n012' })
-    const t0 = Date.now()
-    expect(await rpc({ cmd: 'exec.script', script: 'echo started; sleep 30 & sleep 30', timeoutMs: 1000 }))
+    expect(await rpc({ cmd: 'exec.script', script: 'echo started; sleep 600 & sleep 600', timeoutMs: 1000 }))
       .toMatchObject({ ok: true, code: null, timedOut: true, stdout: 'started\n' })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     expect(await rpc({ cmd: 'exec.script', script: ' ' })).toMatchObject({ ok: false, code: 'bad_request', error: expect.stringMatching(/needs a script/) })
 
     expect((await rpc({ cmd: 'exec.list' })).jobs).toEqual([])
@@ -135,11 +134,10 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect(await rpc({ cmd: 'exec.run', jobId: 'hx-twin-both', taskId, command: 'true', argv: ['true'] }))
       .toMatchObject({ ok: false, code: 'bad_request' })
 
-    // A deadline stops the whole group: the child sleep goes too.
-    const t0 = Date.now()
-    const slow = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-slow', taskId, command: 'sleep 30 & sleep 30; echo never', timeoutMs: 800 })
+    // A deadline stops the whole group: the child sleep goes too (left running, it would hold the
+    // output for ten minutes, longer than the test may run).
+    const slow = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-slow', taskId, command: 'sleep 600 & sleep 600; echo never', timeoutMs: 800 })
     expect(slow).toMatchObject({ ok: true, running: false, timedOut: true })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     expect(String(slow.output)).not.toContain('never')
 
     // Background: read with a wait, then a second job stopped.
@@ -158,16 +156,21 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect(await rpc({ cmd: 'exec.read', jobId: 'hx-twin-bg', taskId })).toMatchObject({ ok: true, running: false })
 
     // A process left in the shell's group holds the pipes: the shell's exit ends the job and stops it.
-    const t2 = Date.now()
-    const left = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-left', taskId, command: 'sleep 30 & echo started', timeoutMs: 60_000 })
-    expect(left).toMatchObject({ ok: true, running: false, exitCode: 0, output: 'started\n' })
-    expect(Date.now() - t2).toBeLessThan(6_000)
-    // A process that left the group keeps the pipes open; the shell's exit still ends the job.
+    // Left to end by itself it would hold them ten minutes, and the 60 s deadline would end the run instead.
+    const left = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-left', taskId, command: 'sleep 600 & echo started', timeoutMs: 60_000 })
+    expect(left).toMatchObject({ ok: true, running: false, exitCode: 0, timedOut: false, output: 'started\n' })
+    // A process that left the group keeps the pipes open; the shell's exit still ends the job, not
+    // the escaped sleep's end (ten minutes) nor the 30 s deadline.
     if (spawnSync('perl', ['-e', '1']).status === 0) {
-      const t1 = Date.now()
-      const esc = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-esc', taskId, command: "perl -MPOSIX -e 'POSIX::setsid(); exec q(sleep), 6' & echo started", timeoutMs: 30_000 })
-      expect(esc).toMatchObject({ ok: true, running: false, exitCode: 0, output: 'started\n' })
-      expect(Date.now() - t1).toBeLessThan(5_000)
+      const esc = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-esc', taskId, command: "perl -MPOSIX -e 'POSIX::setsid(); exec q(sleep), 600' & echo \"started $!\"", timeoutMs: 30_000 })
+      const escPid = Number(/^started (\d+)\n$/.exec(String(esc.output))?.[1])
+      try {
+        expect(esc).toMatchObject({ ok: true, running: false, exitCode: 0, timedOut: false })
+        expect(escPid).toBeGreaterThan(1)
+      } finally {
+        // The escaped sleep is out of the job's group: stopped here by its own pid.
+        if (escPid > 1) { try { process.kill(escPid, 'SIGKILL') } catch { /* gone */ } }
+      }
     }
 
     const audit = fs.readFileSync(path.join(dir, 'daemon', 'host-exec', 'host-exec-audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -199,10 +202,9 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect((await rpc({ cmd: 'hello' })).capabilities as string[]).toContain('host-exec-wait-v1')
     const taskId = 'task-hx-wait'
     expect(await rpc({ cmd: 'exec.run', jobId: 'hx-wait-one', taskId, command: 'sleep 0.5; echo "listening on :4000"; sleep 30', background: true })).toMatchObject({ ok: true, running: true })
-    const t0 = Date.now()
-    const hit = await rpc({ cmd: 'exec.read', jobId: 'hx-wait-one', taskId, wait: 15_000, until: { output: 'listening on :\\d+' } })
+    // A wait of 60 s (the most a read takes), as long as the test may run: only the line returns it.
+    const hit = await rpc({ cmd: 'exec.read', jobId: 'hx-wait-one', taskId, wait: 60_000, until: { output: 'listening on :\\d+' } })
     expect(hit).toMatchObject({ ok: true, running: true, waitedFor: { matched: 'output', match: 'listening on :4000' } })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     expect(await rpc({ cmd: 'exec.read', jobId: 'hx-wait-one', taskId, until: { output: '(a+)+$' } })).toMatchObject({ ok: false, code: 'bad_request' })
     // An alternation one group down repeats as badly (2026-11-04 review): refused by the daemon's own check too.
     expect(await rpc({ cmd: 'exec.read', jobId: 'hx-wait-one', taskId, until: { output: '((a|a)b)*c' } })).toMatchObject({ ok: false, code: 'bad_request' })
@@ -246,14 +248,12 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const matcher = children.find((m) => /--wait-matcher|runWaitMatcher/.test(m[3]!))
     expect(matcher, children.map((m) => m[3]).join('\n')).toBeDefined()
     // Cubic on the 20 000-character line: stopped at its limit, and the daemon answered all the while.
-    const t0 = Date.now()
+    // Tested on the daemon's own loop, that line would hold it far longer than the test may run, so
+    // neither the hello nor the `tooSlow` answer (the matcher's stop, not the 15 s bound) could come.
     const slow = rpc({ cmd: 'exec.read', jobId: 'hx-matcher-one', taskId, wait: 15_000, scanFrom: hit.waitedFor && (hit.waitedFor as { scanned: number }).scanned, until: { output: '0.*0.*0.*x' } })
     await new Promise((r) => setTimeout(r, 100))
-    const h0 = Date.now()
     expect(await rpc({ cmd: 'hello' })).toMatchObject({ ok: true })
-    expect(Date.now() - h0).toBeLessThan(1_000)
     expect(await slow).toMatchObject({ ok: true, running: true, waitedFor: { matched: null, tooSlow: true } })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     // That process is gone; the next wait gets a new one.
     const matcherPid = Number(matcher![1])
     let gone = false

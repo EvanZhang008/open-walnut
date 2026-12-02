@@ -3,8 +3,8 @@
  * review reproduced against the first version (each test failed there).
  *
  * - Expansion costs what the range asks, never the series' age (a daily rule since 2000, read
- *   for one month, stays well under the 50 ms an event-loop block may take), and an old rule
- *   still has its recent occurrences.
+ *   for one month, costs no more than a few reads that spend a whole series budget), and an old
+ *   rule still has its recent occurrences.
  * - An id finds its occurrence wherever its override moved it.
  * - A wall time in a spring-forward gap moves forward, in either hemisphere.
  * - A whole series moved within its day keeps its removed and changed occurrences.
@@ -18,13 +18,7 @@ import { editTimes, removeOccurrence } from '../../src/integrations/calendar/cal
 import { parseIcs, prop, serializeIcs } from '../../src/integrations/calendar/caldav/ics.js';
 import { wallAt, wallToEpoch } from '../../src/integrations/calendar/caldav/tz.js';
 import { ics } from '../helpers/fake-caldav-server.js';
-
-/**
- * The longest stretch of synchronous work a calendar read may take in these tests. The aim is about
- * 50 ms on an idle machine; the bound is wider so a loaded test box (load 70+) does not fail it, and
- * still far under the seconds the regressions it guards took (walking from DTSTART: 1.2 to 13 s).
- */
-const SYNC_BUDGET_MS = 250
+import { timeBase } from '../helpers/wall-clock-cures.js';
 
 function ctx(localZone: string): ResourceContext {
   return {
@@ -43,24 +37,41 @@ const root = (text: string) => parseIcs(text)[0];
 const range = (from: string, to: string) => ({ start: Date.parse(from), end: Date.parse(to) });
 const NY = 'America/New_York';
 
+/** A series that spends its read's whole CANDIDATE_BUDGET (recurrence.ts): the most work one series may cost a read. */
+const ENDLESS = ics(['UID:c6', 'DTSTART:16000103T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=DAILY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;COUNT=99999999', 'SUMMARY:Endless']);
+
+/**
+ * How long `read` takes (`took`) against a read of a series that spends a whole budget (`budget`),
+ * both timed here and now, the fastest of three passes each: a busy machine slows them alike. A read
+ * bounded by its range costs at most about a dozen budgets (a COUNT rule since 1600, which counts its
+ * centuries; about 50 ms on an idle machine is the aim), held under thirty; the regressions these
+ * tests guard walked from DTSTART and took 1.2 to 13 s, over a hundred budgets.
+ */
+async function againstBudget(read: () => unknown): Promise<{ took: number; budget: number }> {
+  const endless = root(ENDLESS);
+  const budget = await timeBase(() => eventsOfResource(endless, { ...ctx('UTC'), noteTruncated: () => {} }, range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z')));
+  return { took: await timeBase(read), budget };
+}
+
 describe('expansion is bounded by the range asked', () => {
   const daily2000 = ics(['UID:d', `DTSTART;TZID=${NY}:20000103T090000`, `DTEND;TZID=${NY}:20000103T093000`, 'RRULE:FREQ=DAILY']);
 
-  it('reads one month of a daily rule since 2000 in well under 50 ms', () => {
+  it('reads one month of a daily rule since 2000 in well under 50 ms', async () => {
     const calendar = root(daily2000);
     eventsOfResource(calendar, ctx('America/Los_Angeles'), range('2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z')); // warm up Intl
-    const started = performance.now();
-    const events = eventsOfResource(calendar, ctx('America/Los_Angeles'), range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'));
-    expect(performance.now() - started).toBeLessThan(SYNC_BUDGET_MS);
+    const read = () => eventsOfResource(calendar, ctx('America/Los_Angeles'), range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'));
+    const { took, budget } = await againstBudget(read);
+    expect(took).toBeLessThan(30 * budget);
+    const events = read();
     expect(events).toHaveLength(30);
     expect(events[0].start).toBe('2026-11-01T06:00:00');
   });
 
-  it('finds a series by its id without an occurrence (an older link) in bounded time', () => {
+  it('finds a series by its id without an occurrence (an older link) in bounded time', async () => {
     const calendar = root(daily2000);
-    const started = performance.now();
+    const { took, budget } = await againstBudget(() => instanceOf(calendar, ctx('UTC'), null));
+    expect(took).toBeLessThan(30 * budget);
     const first = instanceOf(calendar, ctx('UTC'), null);
-    expect(performance.now() - started).toBeLessThan(SYNC_BUDGET_MS);
     expect(first?.start).toBe('2000-01-03T14:00:00');
   });
 
@@ -69,11 +80,11 @@ describe('expansion is bounded by the range asked', () => {
     expect(events.map((e) => e.start)).toEqual(['2026-11-01T09:00:00', '2026-11-02T09:00:00']);
   });
 
-  it('gives up quickly on a rule that never matches', () => {
-    const started = performance.now();
-    const events = eventsOfResource(root(ics(['UID:n', 'DTSTART:20200101T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=WEEKLY;BYMONTH=13'])), ctx('UTC'), range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'));
-    expect(events).toHaveLength(0);
-    expect(performance.now() - started).toBeLessThan(SYNC_BUDGET_MS);
+  it('gives up quickly on a rule that never matches', async () => {
+    const read = () => eventsOfResource(root(ics(['UID:n', 'DTSTART:20200101T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=WEEKLY;BYMONTH=13'])), ctx('UTC'), range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z'));
+    expect(read()).toHaveLength(0);
+    const { took, budget } = await againstBudget(read);
+    expect(took).toBeLessThan(30 * budget);
   });
 
   it('starts an occurrence that began before the range but still runs into it', () => {
@@ -191,27 +202,21 @@ describe('smaller rules', () => {
 
 describe('round two: COUNT rules, repeated BY values, wide reads, overrides alone', () => {
   const month = range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z');
-  const timed = (label: string, run: () => unknown) => {
-    run(); // warm up Intl once
-    const started = performance.now();
-    const out = run();
-    const ms = performance.now() - started;
-    return { out, ms, label };
-  };
-
-  it('a COUNT rule with every weekday since 1600 reads a month in under 50 ms', () => {
+  it('a COUNT rule with every weekday since 1600 reads a month in under 50 ms', async () => {
     const calendar = root(ics(['UID:c1', 'DTSTART:16000103T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=YEARLY;BYDAY=SU,MO,TU,WE,TH,FR,SA;COUNT=9999999']));
-    const { out, ms } = timed('yearly', () => eventsOfResource(calendar, ctx('UTC'), month));
-    expect(ms).toBeLessThan(SYNC_BUDGET_MS);
-    expect((out as unknown[]).length).toBe(30);
+    const read = () => eventsOfResource(calendar, ctx('UTC'), month);
+    const { took, budget } = await againstBudget(read);
+    expect(took).toBeLessThan(30 * budget);
+    expect(read()).toHaveLength(30);
   });
 
-  it('a COUNT rule with 28 month days since 1700 reads a month in under 50 ms', () => {
+  it('a COUNT rule with 28 month days since 1700 reads a month in under 50 ms', async () => {
     const days = Array.from({ length: 28 }, (_, i) => i + 1).join(',');
     const calendar = root(ics(['UID:c2', 'DTSTART:17000101T090000Z', 'DURATION:PT1H', `RRULE:FREQ=MONTHLY;BYMONTHDAY=${days};COUNT=9999999`]));
-    const { out, ms } = timed('monthly', () => eventsOfResource(calendar, ctx('UTC'), month));
-    expect(ms).toBeLessThan(SYNC_BUDGET_MS);
-    expect((out as unknown[]).length).toBe(28);
+    const read = () => eventsOfResource(calendar, ctx('UTC'), month);
+    const { took, budget } = await againstBudget(read);
+    expect(took).toBeLessThan(30 * budget);
+    expect(read()).toHaveLength(28);
   });
 
   it('DAILY;COUNT=20000 from 2000 still has its November 2026 occurrences', () => {
@@ -231,30 +236,29 @@ describe('round two: COUNT rules, repeated BY values, wide reads, overrides alon
 
   it('a series too costly to expand stops at the budget and says so', () => {
     const truncated: string[] = [];
-    const calendar = root(ics(['UID:c6', 'DTSTART:16000103T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=DAILY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;COUNT=99999999', 'SUMMARY:Endless']));
-    const started = performance.now();
+    const calendar = root(ENDLESS);
     eventsOfResource(calendar, { ...ctx('UTC'), noteTruncated: (title: string) => truncated.push(title) }, month);
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Stopped by the budget, which counts work and not time: the base every read above is held to.
     expect(truncated).toEqual(['Endless']);
   });
 
-  it('repeated BY values count once', () => {
+  it('repeated BY values count once', async () => {
     const events = eventsOfResource(root(ics(['UID:c7', 'DTSTART:20260101T090000Z', 'DURATION:PT1H', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=1,-31;COUNT=4'])), ctx('UTC'), range('2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z'));
     // In January -31 is the 1st: one occurrence, not two, so COUNT=4 reaches April.
     expect(events.map((e) => e.start.slice(0, 10))).toEqual(['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01']);
     const many = Array.from({ length: 3000 }, () => 'MO').join(',');
-    const started = performance.now();
-    eventsOfResource(root(ics(['UID:c8', 'DTSTART:20260105T090000Z', 'DURATION:PT1H', `RRULE:FREQ=YEARLY;BYDAY=${many}`])), ctx('UTC'), month);
-    expect(performance.now() - started).toBeLessThan(100);
+    const repeated = root(ics(['UID:c8', 'DTSTART:20260105T090000Z', 'DURATION:PT1H', `RRULE:FREQ=YEARLY;BYDAY=${many}`]));
+    const { took, budget } = await againstBudget(() => eventsOfResource(repeated, ctx('UTC'), month));
+    expect(took).toBeLessThan(30 * budget);
   });
 
-  it('50,000 RDATEs read a month in bounded time', () => {
+  it('50,000 RDATEs read a month in bounded time', async () => {
     const dates = Array.from({ length: 50_000 }, (_, i) => new Date(Date.UTC(2000, 0, 1, 9) + i * 86_400_000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''));
     const calendar = root(ics(['UID:c9', 'DTSTART:19991231T090000Z', 'DURATION:PT1H', `RDATE:${dates.join(',')}`]));
-    const started = performance.now();
-    const events = eventsOfResource(calendar, ctx(NY), month);
-    expect(performance.now() - started).toBeLessThan(400);
-    expect(events).toHaveLength(30);
+    const read = () => eventsOfResource(calendar, ctx(NY), month);
+    const { took, budget } = await againstBudget(read);
+    expect(took).toBeLessThan(30 * budget);
+    expect(read()).toHaveLength(30);
   });
 
   it('an invitation to one occurrence only (no series in the resource) is found and edited by its id', () => {
@@ -277,37 +281,36 @@ describe('round two: COUNT rules, repeated BY values, wide reads, overrides alon
 
 describe('round three: one resource can never hold the event loop', () => {
   const nov = range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z');
-  const measure = (calendar: ReturnType<typeof root>) => {
+  const measure = async (calendar: ReturnType<typeof root>) => {
     const truncated: string[] = [];
     const context = { ...ctx(NY), noteTruncated: (t: string) => truncated.push(t) };
-    eventsOfResource(calendar, context, nov); // warm up
+    const { took, budget } = await againstBudget(() => eventsOfResource(calendar, context, nov));
     truncated.length = 0;
-    const started = performance.now();
     const events = eventsOfResource(calendar, context, nov);
-    return { ms: performance.now() - started, events, truncated };
+    return { took, budget, events, truncated };
   };
 
-  it('300,000 RDATEs inside the month: under 50 ms, at most 5000 occurrences, marked truncated', () => {
+  it('300,000 RDATEs inside the month: under 50 ms, at most 5000 occurrences, marked truncated', async () => {
     const t0 = Date.parse('2026-11-02T00:00:00Z');
     const dates = Array.from({ length: 300_000 }, (_, i) => new Date(t0 + i * 7000).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z');
-    const { ms, events, truncated } = measure(root(ics(['UID:r', 'DTSTART:20261101T090000Z', 'DURATION:PT1H', `RDATE:${dates.join(',')}`, 'SUMMARY:Dense'])));
-    expect(ms).toBeLessThan(SYNC_BUDGET_MS);
+    const { took, budget, events, truncated } = await measure(root(ics(['UID:r', 'DTSTART:20261101T090000Z', 'DURATION:PT1H', `RDATE:${dates.join(',')}`, 'SUMMARY:Dense'])));
+    expect(took).toBeLessThan(30 * budget);
     expect(events.length).toBeLessThanOrEqual(5000);
     expect(truncated).toContain('Dense');
   });
 
-  it('a daily series whose every occurrence lasts 300 years: under 50 ms', () => {
-    const { ms, events } = measure(root(ics(['UID:l', 'DTSTART:18000101T090000Z', 'DTEND:21000101T090000Z', 'RRULE:FREQ=DAILY'])));
-    expect(ms).toBeLessThan(SYNC_BUDGET_MS);
+  it('a daily series whose every occurrence lasts 300 years: under 50 ms', async () => {
+    const { took, budget, events } = await measure(root(ics(['UID:l', 'DTSTART:18000101T090000Z', 'DTEND:21000101T090000Z', 'RRULE:FREQ=DAILY'])));
+    expect(took).toBeLessThan(30 * budget);
     expect(events.length).toBeLessThanOrEqual(5000);
   });
 
-  it('a monthly rule with 749 BYDAY entries since 1700: under 50 ms', () => {
+  it('a monthly rule with 749 BYDAY entries since 1700: under 50 ms', async () => {
     const ords: string[] = [];
     for (const w of ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']) { ords.push(w); for (let n = 1; n <= 53; n++) ords.push(`${n}${w}`, `-${n}${w}`); }
     for (const rule of [`FREQ=MONTHLY;BYDAY=${ords.join(',')};COUNT=99999999`, `FREQ=MONTHLY;BYDAY=${ords.join(',')}`]) {
-      const { ms } = measure(root(ics(['UID:b', 'DTSTART:17000101T090000Z', 'DURATION:PT1H', `RRULE:${rule}`])));
-      expect(ms, rule.slice(-20)).toBeLessThan(SYNC_BUDGET_MS);
+      const { took, budget } = await measure(root(ics(['UID:b', 'DTSTART:17000101T090000Z', 'DURATION:PT1H', `RRULE:${rule}`])));
+      expect(took, rule.slice(-20)).toBeLessThan(30 * budget);
     }
   });
 });

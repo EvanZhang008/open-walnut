@@ -460,17 +460,19 @@ describe('the forward on a stream (bridge-stream-v1)', () => {
 
   it('a stream the daemon or the Mac never answers: no second wait, the Mac is suspect until heard', async () => {
     const s = await setup()
-    const h = forwardOver(s, { open: () => new Promise(() => { /* the daemon is frozen */ }) })
+    let opens = 0
+    const h = forwardOver(s, { open: () => { opens++; return new Promise(() => { /* the daemon is frozen */ }) } })
     const started = Date.now()
     const r = await request(h.app).get('/api/v1/usage/overview')
     expect(r.body).toMatchObject({ from: 'companion' })
     expect(Date.now() - started).toBeGreaterThanOrEqual(7_500)
     expect(h.fwd.status().answeredHere).toMatchObject({ unanswered: 1 })
     expect(h.fwd.status().suspectAt).not.toBeNull()
-    const again = Date.now()
     const r2 = await request(h.app).get('/api/v1/usage/overview')
     expect(r2.body).toMatchObject({ from: 'companion' })
-    expect(Date.now() - again).toBeLessThan(1_000)
+    // Answered here because the Mac is suspect, with no second stream opened to wait on.
+    expect(h.fwd.status().answeredHere).toMatchObject({ unanswered: 1, 'primary-suspect': 1 })
+    expect(opens).toBe(1)
     expect(h.calls).toHaveLength(0)
   }, 30_000)
 

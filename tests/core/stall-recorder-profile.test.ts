@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { startStallRecorder, stopStallRecorder } from '../../src/core/stall-recorder.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
+import { withTimersStopped } from '../helpers/wall-clock-cures.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -96,9 +97,8 @@ describe('stall flight recorder with the real profiler', () => {
     vi.spyOn(log.web, 'info').mockImplementation(() => {})
     expect(await startStallRecorder({ force: true, dir, windowMs: 400, systemContext: false })).toBe(true)
     await new Promise((r) => setTimeout(r, 900)) // a rotation or two first
-    const t0 = Date.now()
-    await stopStallRecorder()
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // No timer fires during the stop: one that waited out the profile end's 10 s timeout would never return.
+    await withTimersStopped(() => stopStallRecorder())
     fs.rmSync(dir, { recursive: true, force: true })
   }, 20_000)
 
@@ -113,9 +113,13 @@ describe('stall flight recorder with the real profiler', () => {
       `import { startStallRecorder, stopStallRecorder } from ${JSON.stringify(path.join(repoRoot, 'src/core/stall-recorder.ts'))}`,
       `const started = await startStallRecorder({ force: true, dir: ${JSON.stringify(dir)}, windowMs: 400, systemContext: false })`,
       'await new Promise((r) => setTimeout(r, 900))',
-      'const t0 = Date.now()',
+      // No timer fires during the stop: one that waited out the profile end's 10 s timeout would
+      // never print its line before the 30 s kill below.
+      'const realSetTimeout = globalThis.setTimeout',
+      'globalThis.setTimeout = (() => ({ unref() {}, ref() {}, hasRef: () => false })) as unknown as typeof setTimeout',
       'await stopStallRecorder()',
-      'console.log(JSON.stringify({ result: { started, stopMs: Date.now() - t0 } }))',
+      'globalThis.setTimeout = realSetTimeout',
+      'console.log(JSON.stringify({ result: { started } }))',
       'process.exit(0)',
     ].join('\n'))
     // Its own log dir and data home: nothing reaches the real ones.
@@ -123,11 +127,10 @@ describe('stall flight recorder with the real profiler', () => {
     const r = spawnSync(bun!, [script], { env, encoding: 'utf-8', timeout: 30_000 })
     const line = r.stdout.split('\n').find((l) => l.startsWith('{"result"'))
     expect(line, r.stdout + r.stderr).toBeDefined()
-    const { result } = JSON.parse(line!) as { result: { started: boolean; stopMs: number } }
+    const { result } = JSON.parse(line!) as { result: { started: boolean } }
     expect(result.started).toBe(true)
     // It ran the profiler: the recorder says so when it starts.
     expect(r.stdout + r.stderr).toMatch(/stall recorder started \{"profile":true/)
-    expect(result.stopMs).toBeLessThan(2_000)
     fs.rmSync(dir, { recursive: true, force: true })
   }, 40_000)
 })

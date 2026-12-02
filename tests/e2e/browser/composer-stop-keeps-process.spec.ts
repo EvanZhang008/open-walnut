@@ -243,13 +243,12 @@ test('Stop mid-stream keeps the process: no error banner, follow-up streams with
   expect(pidBefore).toBeTruthy()
   await page.screenshot({ path: `${SCREENSHOT_DIR}/01-streaming-before-stop.png` })
 
-  const stoppedAt = Date.now()
   await stopButton(panel).click()
 
-  // The turn settles as a USER STOP: idle, `turn_interrupted`, no error, same pid.
+  // The turn settles as a USER STOP: idle, `turn_interrupted`, no error, same pid. The turn alone
+  // runs 60 s and would end as a finished turn, never `turn_interrupted`: the reason names the stop.
   await expect.poll(() => sessionRecord(page, sessionId).then((r) => r.status_reason), { timeout: 10_000 })
     .toBe('turn_interrupted')
-  expect(Date.now() - stoppedAt).toBeLessThan(10_000)
   const stopped = await sessionRecord(page, sessionId)
   expect(stopped.process_status).toBe('idle')
   expect(stopped.errorMessage).toBeUndefined()

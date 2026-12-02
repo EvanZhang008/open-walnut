@@ -375,18 +375,17 @@ describe('L1.5 daemon cmdSend strict-ack', () => {
   }, 20_000)
 
   it('a reader that takes a prefix and then stops reading is still reaped once it stalls', async () => {
-    const stall = await buildDeps({ fifoWriteDeadlineMs: 300 })
+    // The boot cap is ten minutes away, longer than the test may run: only giving up one stall
+    // after the last drain (the pipe's own buffer) can end this send.
+    const stall = await buildDeps({ fifoWriteDeadlineMs: 300, fifoBootWriteDeadlineMs: 600_000 })
     const core = createDaemonCore(stall.deps)
     const fifo = makeFifo()
     const readerFd = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
     try {
       stall.sessions.set('sid', makeTestSession({ pid: 702, pipePath: fifo }))
-      const t0 = Date.now()
       const res = await core.handleSendCommand('sid', 'q'.repeat(256 * 1024)) as { ok: boolean; reason?: string }
       expect(res.ok).toBe(false)
       expect(res.reason).toBe('session_dead')
-      // Gave up one stall after the last drain (the pipe's own buffer), not at the boot cap.
-      expect(Date.now() - t0).toBeLessThan(5_000)
     } finally {
       fs.closeSync(readerFd)
       await stall.cleanup()

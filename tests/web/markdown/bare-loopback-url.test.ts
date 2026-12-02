@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderMarkdownWithRefs, markdownToRichHtml, renderNoteMarkdown } from '@/utils/markdown';
+import { growth } from '../../helpers/wall-clock-cures';
 
 /**
  * Dev servers print their address without a scheme ("Local: localhost:5173",
@@ -90,11 +91,10 @@ describe('bare loopback addresses become links', () => {
     expect(hrefs(renderNoteMarkdown('at localhost:8080/x'))).toEqual(['http://localhost:8080/x']);
   });
 
-  it('a long message with many colons stays linear (start() window)', () => {
-    const filler = 'a:b '.repeat(20_000);
-    const t0 = performance.now();
-    const html = renderMarkdownWithRefs(`${filler} then localhost:8080 ${filler}`);
-    expect(performance.now() - t0).toBeLessThan(3_000);
-    expect(hrefs(html)).toEqual(['http://localhost:8080']);
+  it('a long message with many colons stays linear (start() window)', async () => {
+    const colons = (n: number) => `${'a:b '.repeat(n)} then localhost:8080 ${'a:b '.repeat(n)}`;
+    expect(hrefs(renderMarkdownWithRefs(colons(20_000)))).toEqual(['http://localhost:8080']);
+    // n=2000 is 16KB: both sizes are over the render cache's 10 000-char limit, so both take the same path.
+    expect(await growth(colons, renderMarkdownWithRefs, 2_000)).toBeLessThan(3);
   });
 });

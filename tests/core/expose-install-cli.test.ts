@@ -66,13 +66,12 @@ describe('shellInstall', () => {
   it('a timeout stops its whole group, what it forked too, and answers only once that is gone', async () => {
     const dir = tmp()
     const pidFile = path.join(dir, 'child.pid')
-    const t0 = Date.now()
-    const out = await shellInstall(`sleep 60 & echo $! > ${pidFile}; wait`, env, 400)
+    // The child sleeps ten minutes, longer than any test may run: only the timeout's stop can answer.
+    const out = await shellInstall(`sleep 600 & echo $! > ${pidFile}; wait`, env, 400)
     const child = await pidIn(pidFile)
     expect(out.ok).toBe(false)
     expect(out.output).toMatch(/stopped after 1 second$/)
     expect(alive(child)).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(9_000)
   })
 
   it('an abort (the server stopping) ends the group the same way', async () => {
@@ -95,14 +94,15 @@ describe('shellInstall', () => {
   it('a successful install that left a child holding its output answers anyway, and that child is left alone', async () => {
     const dir = tmp()
     const pidFile = path.join(dir, 'child.pid')
-    const t0 = Date.now()
-    const out = await shellInstall(`sleep 30 & echo $! > ${pidFile}; echo installed`, env, 60_000)
+    // The child and the install's limit both last ten minutes, longer than any test may run: only
+    // an answer that does not wait for the child can return.
+    const out = await shellInstall(`sleep 600 & echo $! > ${pidFile}; echo installed`, env, 600_000)
     const child = await pidIn(pidFile)
     expect(out).toMatchObject({ ok: true })
     expect(out.output).toContain('installed')
-    expect(Date.now() - t0).toBeLessThan(9_000)
     // Only a stop ends what it started; a finished install may have started a helper on purpose.
     expect(alive(child)).toBe(true)
+    process.kill(child) // this test's own sleep, by its pid
   })
 })
 

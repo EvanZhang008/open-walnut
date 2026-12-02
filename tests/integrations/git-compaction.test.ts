@@ -659,12 +659,15 @@ describe('git-compaction', () => {
     });
 
     it('markCompactionDone writes a parseable ISO date', () => {
+      // An ISO date keeps whole milliseconds: the call's own time, between these two reads of the clock.
+      const before = Date.now();
       markCompactionDone(repoDir);
+      const after = Date.now();
       const content = fs.readFileSync(path.join(repoDir, '.last-compaction'), 'utf-8').trim();
       const parsed = new Date(content);
       expect(parsed.getTime()).not.toBeNaN();
-      // Should be within the last minute
-      expect(Date.now() - parsed.getTime()).toBeLessThan(60_000);
+      expect(parsed.getTime()).toBeGreaterThanOrEqual(before);
+      expect(parsed.getTime()).toBeLessThanOrEqual(after);
     });
   });
 

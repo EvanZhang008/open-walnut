@@ -30,14 +30,27 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BUN, sleep, waitFor, WINDOWS, type ReplicaCluster } from '../helpers/replica-cluster.js'
 import { hostJournal, keepLogsOnFailure, logSince } from '../helpers/replica-cluster-reads.js'
 import {
-  boardPosts, CLI_WAIT_MS, OWN_LINES, startCopylessCluster, startOnHost, startSessionCaller, switchToCopyless,
+  boardPosts, OWN_LINES, startCopylessCluster, startOnHost, startSessionCaller, switchToCopyless,
   type CallerAnswer, type CopylessCluster, type HostTask, type SessionCaller,
 } from '../helpers/copyless-cluster.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
-import { GATEWAY_HUB_TIMEOUT_MS } from '../../src/providers/gateway-core.js'
 
 const show = (label: string, v: unknown) => process.stdout.write(`copyless-away-cut-e2e: ${label} ${JSON.stringify(v).slice(0, 1500)}\n`)
 const NO_COPY = 'keeps no copy of your data'
+/**
+ * Whether the host's daemon handed `op` to this host's service on its first look, in [from, to]: a
+ * hand-off line and no fall line before it. A read relayed to the silent Mac first falls to the
+ * service only once its attempt timed out (daemon-standalone.ts relayFellToService), with its own
+ * line written before the hand-off's. The daemon appends its log in the background, so the lines
+ * are waited for.
+ */
+const handedAtOnce = async (c: ReplicaCluster, op: string, from: number, to: number) => {
+  const lines = await waitFor(() => {
+    const got = logSince(c, from).filter((l) => l.op === op && Date.parse(String(l.ts)) <= to).map((l) => String(l.msg))
+    return got.includes('gateway: handed to this host\'s Walnut server') ? got : null
+  }, 30_000, `the daemon's hand-off line for ${op}`)
+  return !lines.includes('gateway: the leader did not answer a read; this host\'s service answers it')
+}
 
 describe.skipIf(!BUN)('a host\'s one service without a copy, its leader cut off or silent mid-call', () => {
   let k: CopylessCluster
@@ -133,22 +146,23 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, its leader cut off 
       expect(reads).toHaveLength(11)
       // Every read errs with the no-copy words, a read relayed into the silence too: it falls to the
       // service once its first attempt goes unanswered (the hub timeout), never held for the CLI's whole wait.
+      // The old path held it for the CLI's whole wait and ended in the lost-call words, with no no-copy words.
       for (const x of reads) {
         expect(x.r.code, said(x.r)).not.toBe(0)
         expect(said(x.r), JSON.stringify(x)).toContain(NO_COPY)
-        // 8 s of room for a loaded CI runner; the old path took the CLI's whole wait (30 s here) and had no no-copy words.
-        expect(x.r.ms, JSON.stringify(x)).toBeLessThan(GATEWAY_HUB_TIMEOUT_MS + 8_000)
+        expect(said(x.r), JSON.stringify(x)).not.toContain('no answer came back')
       }
-      // From the flip on (the quiet window past the last beat), every read errs at once.
+      // From the flip on (the quiet window past the last beat), every read errs at once: the daemon
+      // hands it to the service on its first look, never relaying it into the silence first.
       const late = reads.filter((x) => x.at >= WINDOWS.quietMs + 1_000)
       expect(late.length).toBeGreaterThanOrEqual(3)
-      for (const x of late) expect(x.r.ms, JSON.stringify(x)).toBeLessThan(3_000)
+      for (const x of late) expect(await handedAtOnce(c, 'task_get', x.r.startMs, x.r.endMs), JSON.stringify(x)).toBe(true)
       // The write was sent into the silence: it may have run, so the caller hears that, and sends it again with its id.
       const sent = answers.find((x) => x.name === 'board_post')!
       expect(sent.r.code, said(sent.r)).not.toBe(0)
       expect(said(sent.r)).toContain('it may have run')
+      // Its wait ended with the lost-call words (op-call-id.ts lostCallLines); one that never ended fails on the test's own timeout.
       expect(said(sent.r)).toContain(callId)
-      expect(sent.r.ms).toBeLessThan(CLI_WAIT_MS + 5_000)
       const again = await caller.call('board_post', args, { callId })
       show('the resend', { ms: again.ms, json: again.json })
       expect(again.code, said(again)).toBe(0)

@@ -169,7 +169,7 @@ describe('composition — the bar always adds up', () => {
     const rest = composition(ch).at(-1)!;
     expect(rest.taskId).toBeNull();
     expect(rest.allQuick).toBe(true);
-    expect(rest.ms).toBeLessThan(2 * QUICK_PART_MS);
+    expect(rest.ms).toBeLessThan(2 * QUICK_PART_MS); // wall-clock-ok: rest.ms is worked time summed from the fixture slices, no clock read
   });
 
   it('does not call the remainder quick when a real chunk is hiding in it', () => {

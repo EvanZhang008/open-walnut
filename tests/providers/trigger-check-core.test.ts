@@ -572,10 +572,10 @@ describe('runCheckProcess (real /bin/sh)', () => {
   });
 
   it('kills the whole pipeline at the deadline', async () => {
-    const started = Date.now();
-    const r = await runCheckProcess({ run: 'sleep 20 | cat', timeoutSeconds: 1 }, '{}');
+    // The pipeline's sleep is ten minutes, longer than any test may run: the run returns only when
+    // the deadline killed every part of it, the cat that waits on the sleep's pipe too.
+    const r = await runCheckProcess({ run: 'sleep 600 | cat', timeoutSeconds: 1 }, '{}');
     expect(r.timedOut).toBe(true);
-    expect(Date.now() - started).toBeLessThan(5000);
     expect(checkErrorOf(r, null)).toContain('timed out');
   });
 

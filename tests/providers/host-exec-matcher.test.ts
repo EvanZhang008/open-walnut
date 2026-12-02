@@ -61,9 +61,9 @@ describe('the matcher process', () => {
     const t0 = Date.now()
     // Judged on the loop thread's own CPU: a loaded machine stretches a wall-clock gap by itself.
     const { value, holdMs } = await measureLoopHold(() => m.test(slow, [line('a'.repeat(20_000))]))
+    // `slow` names the stop: the line itself (cubic on 20 000 a's) would run far longer than the test.
     expect(value).toEqual({ slow: true })
     expect(Date.now() - t0).toBeGreaterThanOrEqual(LINE_LIMIT_MS * 0.8)
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(holdMs).toBeLessThan(200)
     expect(m.pid).toBeNull()
     // The process is gone; the next test starts another.
@@ -288,11 +288,10 @@ describe('the test a batch rides in', () => {
       expect(await heard(2)).toMatchObject({ id: 1, hit: null })
       ask(2, 'Password:|typed', 'Password: typed', 10)
       expect(await heard(3)).toMatchObject({ id: 2, hit: 0 })
-      // 20 000 old characters that each match, then 20 000 new: answered, not stopped as slow.
-      const t0 = Date.now()
+      // 20 000 old characters that each match, then 20 000 new: answered, not stopped as slow (the
+      // matcher stops a line past LINE_LIMIT_MS of its own CPU, so `hit` says the search stayed cheap).
       ask(3, 'a', 'a'.repeat(20_000) + 'b'.repeat(19_999) + 'a', 20_000)
       expect(await heard(4)).toMatchObject({ id: 3, hit: 0 })
-      expect(Date.now() - t0).toBeLessThan(2_000)
     } finally {
       proc.kill('SIGKILL')
     }

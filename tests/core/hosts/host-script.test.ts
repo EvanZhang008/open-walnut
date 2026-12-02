@@ -123,10 +123,9 @@ describe('hosts.run on a host-network host', () => {
     expect(big).toMatchObject({ code: 0, truncated: false, stderr: 'e\n' })
     expect(big.stdout).toBe(`${'a'.repeat(3_000_000)}\n`)
 
-    const t0 = Date.now()
+    // The loop never ends by itself: only the output cap ends the run, and `truncated` names it.
     const loud = await runOnPluginHost('clouddev', { script: 'while :; do echo 0123456789; done; sleep 30', maxOutputBytes: 25 }, noSsh)
     expect(loud).toEqual({ code: null, stdout: '0123456789\n0123456789\n012', stderr: '', timedOut: false, truncated: true })
-    expect(Date.now() - t0).toBeLessThan(10_000)
   }, 30_000)
 
   it('keeps only the end of a long stderr', async () => {
@@ -137,10 +136,9 @@ describe('hosts.run on a host-network host', () => {
 
   it('ends a run at its deadline with what it printed so far, its children stopped with it', async () => {
     const pidFile = path.join(root, 'child.pid')
-    const t0 = Date.now()
-    const slow = await runOnPluginHost('clouddev', { script: `echo started; echo warn >&2; sleep 30 & echo $! > '${pidFile}'; sleep 30; echo never`, timeoutMs: 1500 }, noSsh)
+    // The script sleeps ten minutes, longer than any test may run: only the deadline ends it, and `timedOut` names it.
+    const slow = await runOnPluginHost('clouddev', { script: `echo started; echo warn >&2; sleep 600 & echo $! > '${pidFile}'; sleep 600; echo never`, timeoutMs: 1500 }, noSsh)
     expect(slow).toEqual({ code: null, stdout: 'started\n', stderr: 'warn\n', timedOut: true, truncated: false })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     const child = Number(fs.readFileSync(pidFile, 'utf8'))
     await vi.waitFor(() => expect(() => process.kill(child, 0)).toThrow(), { timeout: 5_000 })
     await nothingKept()

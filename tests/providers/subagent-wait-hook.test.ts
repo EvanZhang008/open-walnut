@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { SUBAGENT_WAIT_HOOK_COMMAND, subagentWaitHooks } from '../../src/providers/subagent-wait-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -132,12 +133,17 @@ describe.each(SHELLS)('SubagentStop wait hook through %s', (shell) => {
     expect(reason).toContain('bcaller02')
   })
 
-  it('reads a line naming thousands of ids in linear time', () => {
+  it('reads a line naming thousands of ids in linear time', async () => {
     const many = Array.from({ length: 5000 }, (_, i) => `Command running in background with ID: c${i}x. Output is being written to: ${out(`c${i}x`)}.`).join('\n')
     const t = transcript([toolResult(many), toolResult(BACKGROUND_ID_LINES[0].text('bperf0001'))])
-    const started = Date.now()
+    // Held beside the same hook on a transcript naming one id, run on the same machine now, so a
+    // busy machine slows both alike. 2026-12-02 on the dev host: about 220 ms against 65 ms.
+    const one = transcript([toolResult(BACKGROUND_ID_LINES[0].text('bperf0001'))])
+    let pass = 0
+    const base = await timeBase(() => stop(shell, { agent: `a-perf-base-${seq}-${++pass}`, transcript: one, live: [task('bperf0001')] }))
+    const started = performance.now()
     expect(stop(shell, { agent: `a-perf-${seq}`, transcript: t, live: [task('bperf0001'), task('c4999x')] })).toContain('c4999x')
-    expect(Date.now() - started).toBeLessThan(3000)
+    expect(performance.now() - started).toBeLessThan(40 * base)
   })
 
   it('prints a wait loop that runs as given and ends once every output has its closing line, a killed one too', () => {
@@ -151,10 +157,11 @@ describe.each(SHELLS)('SubagentStop wait hook through %s', (shell) => {
     const early = spawnSync(shell, ['-c', `${loop.replace('seq 110', 'seq 1')}; [ $d = 1 ]`], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
     expect(early.status).toBe(1)
     fs.writeFileSync(out(ids[0]), 'test output\nchild exited with code 1\n\n[exited with code 0]\n')
-    const started = Date.now()
-    const r = spawnSync(shell, ['-c', loop], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
+    // Each round's pause made ten minutes, past run's 20 s limit: only a loop that sees both ends in
+    // its first round, before any pause, exits 0.
+    expect(loop).toContain('sleep 5;')
+    const r = spawnSync(shell, ['-c', loop.replace('sleep 5;', 'sleep 600;')], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
     expect(r.status).toBe(0)
-    expect(Date.now() - started).toBeLessThan(4000)
   })
 })
 

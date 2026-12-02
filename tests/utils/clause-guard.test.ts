@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { clause, errClause } from '../../src/utils/format.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const SRC = path.resolve(import.meta.dirname, '../../src')
 
@@ -53,12 +54,16 @@ describe('clause', () => {
     expect(errClause('plain.')).toBe('plain')
   })
 
-  it('reads a long run of dots and spaces in outside text in linear time, and agrees with /[.\\s]+$/', () => {
+  it('reads a long run of dots and spaces in outside text in linear time, and agrees with /[.\\s]+$/', async () => {
     const long = '. '.repeat(50_000) + 'tail'
+    // Held against a run a tenth as long, timed on the same machine now: linear work takes about
+    // 10 times as long, a quadratic scan 100 times.
+    const short = '. '.repeat(5_000) + 'tail'
+    const base = await timeBase(() => { clause(short); clause(short + ' . . ') })
     const started = performance.now()
     expect(clause(long)).toBe(long)
     expect(clause(long + ' . . ')).toBe(long)
-    expect(performance.now() - started).toBeLessThan(200)
+    expect(performance.now() - started).toBeLessThan(30 * base)
     for (const t of ['a.\u00a0', 'b\u2003.', 'c\ufeff', 'd\t\n.', '...', '', 'x . y']) expect(clause(t)).toBe(t.replace(/[.\s]+$/, ''))
   })
 

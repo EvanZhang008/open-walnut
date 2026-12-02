@@ -295,9 +295,8 @@ describe('tailscaleStatus', () => {
     let answer!: (v: { stdout: string; stderr: string }) => void
     const exec = vi.fn(() => new Promise<{ stdout: string; stderr: string }>((resolve) => { answer = resolve }))
     _setTailscaleProbeForTesting({ locate: async () => CLI, exec, peekWaitMs: 50 })
-    const t0 = Date.now()
+    // The CLI answers only once this test says so: a peek that waited for it would never return.
     expect(await peekTailscaleStatus(50)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(await tailscaleSummary()).toBeNull() // the console omits the field
     mockIfaces({ utun3: [{ address: '100.101.102.103', family: 'IPv4', internal: false }] })
     // Unknown yet: the generic label, never a wrong "Tailscale".

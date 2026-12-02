@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { randomBytes } from 'node:crypto'
 import { jobAnswer, redact } from '../../../src/core/hosts/host-exec.js'
 import { strictMark } from '../../../src/providers/host-exec-line.js'
+import { slowerBy } from '../../helpers/wall-clock-cures.js'
 
 const token = () => `ghp_${randomBytes(30).toString('base64').replace(/[^A-Za-z0-9]/g, 'x').slice(0, 36)}`
 const body = () => randomBytes(48).toString('base64')
@@ -71,17 +72,24 @@ describe('host_exec redaction', () => {
   })
 
   it('takes linear time on a long line that names a key but gives it no value, or many keys (2026-11-05 code reviews 12 and 13: 30 s and 18 s on the server\'s loop)', async () => {
-    for (const line of [`token ${'-'.repeat(100_000)}`, `token ${'x_'.repeat(100_000)}`, `${'sec'}ret ${'-'.repeat(30_000)}`, 'a.'.repeat(20_000), `${'token '.repeat(20_000)}`, `token${' '.repeat(100_000)}`, `x://u:${':'.repeat(100_000)}`]) {
-      const t0 = performance.now()
+    // Linear: a line a hundred times longer takes about a hundred times the time of the short one
+    // (slowerBy times both on this machine); a scan per position would be about 10,000 times.
+    const linear = async (make: (k: number) => string, what: string) => {
+      const short = make(0.01), long = make(1)
+      expect(await slowerBy(() => redact(short), () => redact(long)), what).toBeLessThan(1_000)
+    }
+    const longLines: Array<(k: number) => string> = [
+      (k) => `token ${'-'.repeat(100_000 * k)}`, (k) => `token ${'x_'.repeat(100_000 * k)}`, (k) => `${'sec'}ret ${'-'.repeat(30_000 * k)}`,
+      (k) => 'a.'.repeat(20_000 * k), (k) => `${'token '.repeat(20_000 * k)}`, (k) => `token${' '.repeat(100_000 * k)}`, (k) => `x://u:${':'.repeat(100_000 * k)}`,
+    ]
+    for (const make of longLines) {
+      const line = make(1)
       expect((await redact(line)).redacted, line.slice(0, 12)).toBe(0)
-      expect(performance.now() - t0, line.slice(0, 12)).toBeLessThan(500)
+      await linear(make, line.slice(0, 12))
     }
     // Code review 13: many keys whose values are refused, each try scanning to the line's end (18 s at 240 KB).
     for (const unit of ['apikey:x', 'token=$', `${'pa'}ss={`, 'token:', `--${'pa'}ss${'word'} -`, `x_${'pa'}ss=$`]) {
-      const line = unit.repeat(Math.floor(240_000 / unit.length))
-      const t0 = performance.now()
-      await redact(line)
-      expect(performance.now() - t0, unit).toBeLessThan(1000)
+      await linear((k) => unit.repeat(Math.floor(240_000 * k / unit.length)), unit)
     }
   })
 

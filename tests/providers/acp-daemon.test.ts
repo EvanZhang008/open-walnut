@@ -374,14 +374,14 @@ describe('lifecycle + repair', () => {
     })
     expect(sent.ok).toBe(true)
 
-    const before = Date.now()
+    // The worker never answers the cancel, and the generic provider-op limit (120 s) outlasts the
+    // test: only the cancel's own short limit can let the call return.
     const aborted = await acp.acpOp('sid-hung-cancel', 'cancel', {
       commandId: 'cancel-hung',
     })
-    const elapsed = Date.now() - before
 
     expect(aborted.ok).toBe(true)
-    expect(elapsed).toBeLessThan(1_500)
+    expect(aborted.result).toMatchObject({ aborted: true, cancelAccepted: false })
     expect(acp.hasWorker('sid-hung-cancel')).toBe(false)
   })
 

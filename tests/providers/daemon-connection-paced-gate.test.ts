@@ -101,9 +101,9 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     const bytes = 900 * KB
     expect(bytes / pace).toBeGreaterThan(UPLOAD_FRAME_MAX_SECS)
     daemon.clearCommandHistory()
-    const startedAt = Date.now()
+    // Sent, it would take over a minute and a half at this pace, past the test's own time: the
+    // refusal (its class, its words, nothing in the host's history) is what names the path.
     const err = await conn.send('fs.writePart', part(0, bytes)).then(() => null, (e: Error) => e)
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
     expect(err).toBeInstanceOf(PacedFrameTooSlowError)
     expect(err?.message).toMatch(/takes about \d+ s to go up/)
     expect(err?.message).toMatch(/Nothing was sent/)
@@ -152,11 +152,10 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     daemon.clearCommandHistory()
     const sends = Array.from({ length: count }, (_, i) => conn.send('fs.writePart', part(i, frame)))
     await waitFor(() => inner().pacedGate.waiting >= 2, 5_000, 'uploads waiting in the gate')
-    const sentAt = Date.now()
     const sent = await inner().sendGatewayResult(bigAnswer(7), 7, { reply: Promise.resolve({}) }, { answerBy: Date.now() + 20_000 })
     await Promise.all(sends)
     expect(sent).toBe(true)
-    expect(Date.now() - sentAt).toBeLessThan(15_000)
+    // Ahead of the parts still waiting (the order below), not behind them all: that is the path.
     const history = daemon.getCommandHistory()
     const answerAt = history.findIndex((c) => c.cmd === 'gateway-result')
     expect(answerAt).toBeGreaterThanOrEqual(0)
@@ -176,10 +175,9 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     await connectWithForward({ bytesPerSec: 32 * KB, burstBytes: 8 * KB })
     daemon.clearCommandHistory()
     const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
-    const startedAt = Date.now()
-    // About 100 KB at 32 KB/s needs 3 s or more; its caller waits 1.5 s.
+    // About 100 KB at 32 KB/s needs 3 s or more; its caller waits 1.5 s. Judged before anything
+    // goes: the one answer the host got is the small error, never the real result sent first.
     await inner().sendGatewayResult(bigAnswer(9, 80 * KB), 9, kept, { answerBy: Date.now() + 1_500 })
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
     const answers = daemon.getCommandHistoryFor('gateway-result')
     expect(answers).toHaveLength(1)
     expect(answers[0].payload).toMatchObject({ relayId: 9, errorCode: 'bad_request', detail: { tooSlow: true } })
@@ -290,10 +288,10 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     const settled = Array.from({ length: count }, (_, i) =>
       conn.send('fs.writePart', part(i, frame)).then(() => ({ i, err: null as Error | null }), (err: Error) => ({ i, err })))
     await waitFor(() => inner().pacedGate.waiting >= 2, 5_000, 'uploads waiting in the gate')
-    const cutAt = Date.now()
+    // No new socket comes for a minute, past the test's own time: only failing at once as
+    // "no link" (below) lets the waiting uploads settle.
     forwards[0].cut()
     const results = await Promise.all(settled)
-    expect(Date.now() - cutAt).toBeLessThan(3_000)
     const noLink = results.filter((r) => r.err && linkFailureKind(r.err) === 'no-link')
     expect(noLink.length).toBeGreaterThanOrEqual(2)
     expect(noLink.every((r) => /nothing of them was sent|nothing was sent/.test(r.err!.message))).toBe(true)

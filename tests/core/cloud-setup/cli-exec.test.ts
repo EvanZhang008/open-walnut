@@ -122,11 +122,9 @@ describe('runCli', () => {
   })
 
   it('kills and rejects a command that outlives its timeout', async () => {
-    const started = Date.now()
-    await expect(runCli('sh', ['-c', 'sleep 30'], { timeoutMs: 150 }))
+    // The sleep outlasts any test: rejected on the timeout, never after the sleep finished.
+    await expect(runCli('sh', ['-c', 'sleep 600'], { timeoutMs: 150 }))
       .rejects.toThrow(/timed out after/)
-    // Rejected on the timeout, not after the sleep finished.
-    expect(Date.now() - started).toBeLessThan(5_000)
   })
 
   it('kills the whole process TREE on timeout, not just the top-level child', async () => {
@@ -149,18 +147,17 @@ describe('runCli', () => {
     // for work the UI already called cancelled.
     const pidFile = path.join(await fs.promises.mkdtemp(path.join(os.tmpdir(), 'walnut-abort-')), 'grandchild.pid')
     const controller = new AbortController()
-    const run = runCli('sh', ['-c', `sleep 30 & echo $! > ${pidFile}; wait`], {
+    // The sleep outlasts any test: only the abort can end the run.
+    const run = runCli('sh', ['-c', `sleep 600 & echo $! > ${pidFile}; wait`], {
       timeoutMs: TIMEOUT,
       signal: controller.signal,
     })
     // Fire once the child is really up, so this exercises the live-process path
     // rather than the already-aborted shortcut below.
     await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf-8').trim() !== '')
-    const started = Date.now()
     controller.abort()
 
     await expect(run).rejects.toThrow(/cancelled/)
-    expect(Date.now() - started).toBeLessThan(5_000)
     const grandchild = Number(fs.readFileSync(pidFile, 'utf-8'))
     expect(await until(() => !alive(grandchild)), `grandchild ${grandchild} survived the cancel`).toBe(true)
     await fs.promises.rm(path.dirname(pidFile), { recursive: true, force: true })

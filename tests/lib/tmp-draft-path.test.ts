@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 import {
   findTempDraftPaths, isTempDraftPath, opTmpPathNote, stopTmpPathNote, TASK_DIR_VAR, TMP_NOTE_EXEMPT_OPS,
 } from '../../src/lib/tmp-draft-path.js'
@@ -90,11 +91,16 @@ describe('finding temp drafts in text', () => {
     expect(find(`/home/u${draftFile} and file:/${draftFile}x`)).toEqual([])
   })
 
-  it('stays fast on text listing hundreds of scratch paths', () => {
-    const many = Array.from({ length: 400 }, (_, i) => `/tmp/scratch/out${i}.txt`).join(' ')
-    const t0 = Date.now()
-    expect(find(`${many} /tmp/${'a'.repeat(200_000)} ${draftFile}`)).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(500)
+  it('stays fast on text listing hundreds of scratch paths', async () => {
+    const text = (n: number) => `${Array.from({ length: n }, (_, i) => `/tmp/scratch/out${i}.txt`).join(' ')} /tmp/${'a'.repeat(500 * n)} ${draftFile}`
+    const long = text(400)
+    expect(find(long)).toEqual([])
+    // Ten times the text costs about ten times as much, timed side by side on this machine; a
+    // rescan per path would cost about a hundred times.
+    const short = text(40)
+    const small = await timePerCall(() => find(short))
+    const big = await timePerCall(() => find(long))
+    expect(big).toBeLessThan(30 * small)
   })
 })
 

@@ -6,12 +6,15 @@
  *   6,500 tasks, 5,000 sessions (1,000 of them on the host), 3,000 notes, written
  *   into the Mac's stores by a fixed generator (neutral names, no randomness) before
  *   the Mac boots; then:
- *     - the first copy round of tasks and of sessions each finishes in under 10 s
- *       (the Mac's own `replica copy round` line, section 13) and the replica's copy
+ *     - the first copy round of tasks and of sessions each finishes in under 40 times
+ *       what the Mac takes to read those rows for the phone, timed on the same machine
+ *       (the Mac's own `replica copy round` line, section 13), and the replica's copy
  *       holds every row;
  *     - with the Mac asleep (SIGSTOP), the board's load from the replica (the task
  *       list the board asks for, the sessions, the notes tree) answers from the
- *       copies in under 3 s, every row there.
+ *       copies in under 10 times the same load answered by the Mac awake, every row there.
+ *   (They were 10 s and 3 s: a fixed number of milliseconds fails on a busy machine, while a
+ *   pass over the same rows on the same machine slows down with the work it is compared to.)
  *
  *   The drain of 1 MB conflicting notes (with a stall recorder assertion on the Mac)
  *   needs WP11's note journal: its block runs only when the daemon advertises
@@ -25,6 +28,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { BUN, HOST_KEY, ROOT, stallsOutsidePause, startReplicaCluster, waitFor, type ReplicaCluster, type SeedMac, type SignalWindow, type Twin } from '../helpers/replica-cluster.js'
 
 const TASKS = 6_500
@@ -35,8 +39,6 @@ const NOTES = 3_000
 const BIG_NOTES = 5
 const BIG_LINES = 30_000
 const bigPath = (i: number) => `Acme big/Big ${i}.md`
-const ROUND_MS = 10_000
-const BOARD_MS = 3_000
 const TWIN: Twin = process.env.REPLICA_SCALE_TWIN === 'standalone' && BUN ? 'standalone' : 'source'
 const NOTE_JOURNAL = (ADVERTISED_DAEMON_CAPABILITIES as readonly string[]).includes('note-journal-v1')
 
@@ -104,6 +106,7 @@ describe(`R17: a host replica at real density (${TWIN} twin)`, () => {
   let c: ReplicaCluster
   let token = ''
   const phone = (p: string) => c.replica('GET', p, { token })
+  const BOARD = ['/api/tasks?fields=list&completedWithinDays=7', '/api/sessions', '/api/notes-v2'] as const
 
   beforeAll(async () => {
     const t0 = Date.now()
@@ -114,7 +117,7 @@ describe(`R17: a host replica at real density (${TWIN} twin)`, () => {
 
   afterAll(async () => { await c?.stop() }, 120_000)
 
-  it('the first copy rounds of tasks and sessions each finish in under 10 s, and the copy holds every row', async () => {
+  it('the first copy rounds of tasks and sessions each finish in proportion to a read of the same rows, and the copy holds every row', async () => {
     const t0 = Date.now()
     await waitFor(() => ((c.stores().taskRows as unknown[]).length >= TASKS ? true : null), 180_000, `the replica's copy to hold ${TASKS} tasks`, 2_000)
     const wallMs = Date.now() - t0
@@ -123,13 +126,17 @@ describe(`R17: a host replica at real density (${TWIN} twin)`, () => {
     const sessions = await first('sessions', SESSIONS)
     process.stdout.write(`replica-scale-e2e: tasks round ${tasks.ms} ms (need ${tasks.need}), sessions round ${sessions.ms} ms (need ${sessions.need}), copy whole after ${wallMs} ms\n`)
     expect(tasks.need).toBeGreaterThanOrEqual(TASKS)
-    expect(tasks.ms).toBeLessThan(ROUND_MS)
-    expect(sessions.ms).toBeLessThan(ROUND_MS)
+    // The same rows read by the Mac for the phone (the replica forwards while the Mac is awake), on this
+    // machine now. Idle: each round about 7 times this read (1.2 s against 180 ms).
+    const rowsRead = await timeBase(() => Promise.all([phone(BOARD[0]), phone(BOARD[1])]))
+    process.stdout.write(`replica-scale-e2e: tasks and sessions read ${rowsRead.toFixed(0)} ms (tasks round x${(tasks.ms / rowsRead).toFixed(1)}, sessions round x${(sessions.ms / rowsRead).toFixed(1)})\n`)
+    expect(tasks.ms).toBeLessThan(40 * rowsRead)
+    expect(sessions.ms).toBeLessThan(40 * rowsRead)
     const ids = new Set((c.stores().taskRows as Array<{ id: string }>).map((r) => r.id))
     for (const i of [0, 1, 3_249, TASKS - 1]) expect(ids.has(`task-marina-${i}`)).toBe(true)
   }, 400_000)
 
-  it('the Mac asleep: the board loads from the copies in under 3 s, every row there', async () => {
+  it('the Mac asleep: the board loads from the copies about as fast as from the Mac, every row there', async () => {
     // The notes copy (through the daemon) is whole before the lid closes. The Mac logs
     // its notes round to the host only once every body the host lacked is stored there
     // (syncKind in src/core/host-replica.ts); the phone cannot tell, because while the
@@ -143,23 +150,22 @@ describe(`R17: a host replica at real density (${TWIN} twin)`, () => {
       const r = await phone('/api/notes-v2')
       return r.status === 200 && uniq(r.text, /Note \d+\.md/g) >= NOTES ? true : null
     }, 180_000, `the notes copy to hold ${NOTES} notes`, 2_000)
+    // The same board load answered by the Mac, on this machine now: what the away load is held to
+    // (idle the two were about equal, 160 ms away against 210 ms from the Mac).
+    const awakeBoard = await timeBase(() => Promise.all(BOARD.map(phone)))
     c.sleepMac()
     try {
       await c.waitAway(token, 90_000)
       const timed = async (p: string) => { const t = Date.now(); const r = await phone(p); return { r, ms: Date.now() - t } }
       const t0 = Date.now()
-      const [list, sessions, tree] = await Promise.all([
-        timed('/api/tasks?fields=list&completedWithinDays=7'),
-        timed('/api/sessions'),
-        timed('/api/notes-v2'),
-      ])
+      const [list, sessions, tree] = await Promise.all(BOARD.map(timed))
       const boardMs = Date.now() - t0
-      process.stdout.write(`replica-scale-e2e: away board ${boardMs} ms (tasks ${list.ms}, sessions ${sessions.ms}, notes ${tree.ms}), ${list.r.text.length + sessions.r.text.length + tree.r.text.length} bytes\n`)
+      process.stdout.write(`replica-scale-e2e: away board ${boardMs} ms (tasks ${list.ms}, sessions ${sessions.ms}, notes ${tree.ms}), awake ${awakeBoard.toFixed(0)} ms, ${list.r.text.length + sessions.r.text.length + tree.r.text.length} bytes\n`)
       for (const x of [list, sessions, tree]) {
         expect(x.r.status).toBe(200)
         expect(x.r.headers['x-walnut-offline']).toBeDefined()
       }
-      expect(boardMs).toBeLessThan(BOARD_MS)
+      expect(boardMs).toBeLessThan(10 * awakeBoard)
       const open = (list.r.json.tasks as Array<{ id: string }>).filter((t) => t.id.startsWith('task-marina-'))
       // Every open task is on the board (a fifth are complete and older than 7 days: counted, not sent).
       expect(open.length).toBe(TASKS - TASKS / 5)

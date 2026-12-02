@@ -29,6 +29,7 @@ import {
   BUN, REPLICA_SPEC_ENV, cleanupFollowerTwins, cmd, connectWs, gatewayCall, helloFollower, linkFollower, nextFrameId, sleep,
   spawnFollowerTwin, startMockSession, type Daemon,
 } from '../helpers/follower-twin-rig.js'
+import { daemonLogUntil } from '../helpers/wall-clock-cures.js'
 
 const HOME = '/fixture/marina-home'
 const WALNUT = 'wmarinakept01'
@@ -95,6 +96,15 @@ async function ownAnswers(ws: WebSocket): Promise<{ total: number; byWhy: Record
 }
 
 const isWho = (r: { ok: boolean; result?: Record<string, unknown> }, who: string) => r.ok && r.result?.who === who
+
+/**
+ * Whether the daemon waited (for this host's Walnut server, or for any server) before it answered
+ * `sid`'s call from its copy, read from its log since `since`.
+ */
+async function waitedBeforeCopy(d: Daemon, since: number, sid: string): Promise<boolean> {
+  const before = await daemonLogUntil(d.dir, since, (l) => l.msg === 'gateway: answered offline' && l.callerSid === sid)
+  return before.some((l) => l.callerSid === sid && /waiting for/.test(l.msg))
+}
 
 beforeAll(() => {
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'fkr-'))
@@ -203,10 +213,11 @@ describe.skipIf(!BUN)('standalone daemon: a host WITH a follower never answers a
     const before = await ownAnswers(follower)
     await unlink()
     // 8 s: less than the time the server needs of a call (FOLLOWER_WAIT_SPARE_MS), so nothing waits.
+    const since = Date.now()
     const read = await gatewayCall(host.d, A, 'task_get', { id: TASK_A }, 8_000)
     expect(read.reply.ok, JSON.stringify(read.reply)).toBe(true)
     expect(isWho(read.reply, 'follower'), JSON.stringify(read.reply)).toBe(false)
-    expect(read.ms).toBeLessThan(3_000)
+    expect(await waitedBeforeCopy(host.d, since, A)).toBe(false)
     await relink()
     const after = await ownAnswers(follower)
     expect(after.byWhy.follower_away ?? 0, JSON.stringify(after)).toBe((before.byWhy.follower_away ?? 0) + 1)
@@ -215,14 +226,17 @@ describe.skipIf(!BUN)('standalone daemon: a host WITH a follower never answers a
     const before = await ownAnswers(follower)
     await unlink()
     // 15 s: a room of about 3 s (the call keeps FOLLOWER_WAIT_SPARE_MS for the server).
+    const firstSince = Date.now()
     const first = await gatewayCall(host.d, A, 'task_get', { id: TASK_A }, 15_000)
     expect(first.reply.ok, JSON.stringify(first.reply)).toBe(true)
     expect(isWho(first.reply, 'follower'), JSON.stringify(first.reply)).toBe(false)
     expect(first.ms).toBeGreaterThanOrEqual(2_000)
+    expect(await waitedBeforeCopy(host.d, firstSince, A)).toBe(true)
     // The server process still runs but never links (a hung boot): no call waits for it again.
+    const secondSince = Date.now()
     const second = await gatewayCall(host.d, A, 'task_get', { id: TASK_A }, 15_000)
     expect(second.reply.ok, JSON.stringify(second.reply)).toBe(true)
-    expect(second.ms).toBeLessThan(1_500)
+    expect(await waitedBeforeCopy(host.d, secondSince, A)).toBe(false)
     await relink()
     const after = await ownAnswers(follower)
     expect(after.byWhy.follower_away ?? 0, JSON.stringify(after)).toBe((before.byWhy.follower_away ?? 0) + 2)
@@ -256,9 +270,10 @@ describe.skipIf(!BUN)('standalone daemon: a host with NO follower answers each f
       await sleep(500)
       // 1. An outside caller's read, and 4. a session's read: the copy, at once.
       for (const sid of [EXTERNAL, A]) {
+        const since = Date.now()
         const read = await gatewayCall(host.d, sid, 'task_get', { id: TASK_A })
         expect(read.reply.ok, `${sid}: ${JSON.stringify(read.reply)}`).toBe(true)
-        expect(read.ms, sid).toBeLessThan(3_000)
+        expect(await waitedBeforeCopy(host.d, since, sid), sid).toBe(false)
       }
       // Nothing counted: no follower was there for any of them.
       const mac = await connectWs(host.d.port)

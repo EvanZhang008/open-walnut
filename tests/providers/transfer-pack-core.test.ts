@@ -434,7 +434,7 @@ describe('transfer.pack: the bundle deadline (bundleMs)', () => {
     expect(git(clone, ['count-objects', '-v'])).toMatch(/^alternate: /m)
     const ms = await withObjects(null).bundleMs(clone)
     expect(ms).toBeGreaterThanOrEqual(1_000 + 6_000)
-    expect(ms).toBeLessThan(1_000 + 9_000)
+    expect(ms).toBeLessThan(1_000 + 9_000) // wall-clock-ok: ms is the bundle budget bundleMs computes from object sizes, nothing is timed
   })
 
   it('the bundle gets only what is left of the pack\'s 9 minutes, never less than one git call', async () => {

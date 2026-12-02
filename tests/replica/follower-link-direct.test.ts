@@ -133,11 +133,14 @@ describe('the states', () => {
     const r = rig()
     const views: unknown[] = []
     r.link.on('view', (v) => views.push(v))
+    const startedAt = Date.now()
     r.link.start()
     await until('two views', () => views.length >= 2)
     const v = r.link.view()!
     expect(v.view).toMatchObject({ walnutId: WALNUT, home: HOME, epoch: 3, holder: 'primary', quietMs: 6_000, drainablePending: 2, settings: { expose: { enabled: false } } })
-    expect(Date.now() - v.at).toBeLessThan(1_000)
+    // Stamped when this run heard it.
+    expect(v.at).toBeGreaterThanOrEqual(startedAt)
+    expect(v.at).toBeLessThanOrEqual(Date.now())
     expect(r.link.heard()).toBeLessThan(1_000)
     // A poll the drain refuses keeps what is known.
     r.seat.view = (() => { throw new Error('Daemon is shutting down; retry after reconnecting') }) as never
@@ -233,22 +236,27 @@ describe('request(): the follower\'s own commands are calls of the seat', () => 
     const paused = { on: true }
     const drained = () => { if (paused.on) throw new Error('Daemon is shutting down; retry after reconnecting') }
     const r = await following()
-    ;(r.seat.op as unknown as { mockImplementation(f: unknown): void }).mockImplementation(() => { drained(); return { ok: true, result: { kind: 'task-update', seq: 9 } } })
-    ;(r.seat.view as unknown as { mockImplementation(f: unknown): void }).mockImplementation(() => { drained(); return VIEW })
-    const at = Date.now()
+    // What the runtime was asked, in order, and whether its drain refused it.
+    const seen: string[] = []
+    const traced = (what: string) => { try { drained() } catch (err) { seen.push(`${what} refused`); throw err } seen.push(what) }
+    ;(r.seat.op as unknown as { mockImplementation(f: unknown): void }).mockImplementation(() => { traced('op'); return { ok: true, result: { kind: 'task-update', seq: 9 } } })
+    ;(r.seat.view as unknown as { mockImplementation(f: unknown): void }).mockImplementation(() => { traced('view'); return VIEW })
     const pending = r.link.request('follower.op', { n: 1 }, 10_000)
     setTimeout(() => { paused.on = false }, 120)
     expect(await pending).toEqual({ ok: true, kind: 'task-update', seq: 9 })
-    // Woken by the runtime's first view after the pause, not by the one-second retry.
-    expect(Date.now() - at).toBeLessThan(900)
+    // Woken by the runtime's first view after the pause, not by the one-second retry: the op is
+    // sent again right after the first view that answered, before the next poll (every 15 ms).
+    const resumed = seen.lastIndexOf('view refused') + 1
+    expect(seen[0]).toBe('op refused')
+    expect(resumed).toBeGreaterThan(0)
+    expect(seen.slice(resumed, resumed + 2)).toEqual(['view', 'op'])
     expect((r.seat.op as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(2)
   })
 
   it('a write the drain refuses with no timeout left is answered as refused, never resent past it', async () => {
     const r = await following({ op: (() => { throw new Error('Daemon is shutting down; retry after reconnecting') }) as never })
-    const at = Date.now()
+    // Resent past its timeout, it would go on for minutes (DRAIN_RESEND_MAX_MS), past the test's own timeout.
     expect(await r.link.request('follower.op', {}, 1_500)).toMatchObject({ ok: false, error: expect.stringMatching(/shutting down/) })
-    expect(Date.now() - at).toBeLessThan(2_500)
   })
 
   it('hands the runtime a copy: what the caller changes afterwards is not what was asked', async () => {

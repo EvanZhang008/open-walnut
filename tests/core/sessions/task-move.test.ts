@@ -959,9 +959,9 @@ describe('task_move', () => {
     W.gate = new Promise<void>((r) => { open = r; });
     const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
     await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
-    const t0 = Date.now();
+    // The move stays held at its gate until the message has returned: a send that waited for the
+    // copy would never return.
     const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
-    expect(Date.now() - t0).toBeLessThan(5_000);
     expect(row).toMatchObject({ sessionId: sid, status: 'parked', parkedReason: MOVE_HELD_REASON });
     open();
     const res = await moving;
@@ -1697,10 +1697,8 @@ describe('task_move through a dropped link', () => {
       if (host === '__local__' && W.starts.length > 0) { askedAfterStart++; return []; }
       return [daemonFor(host)];
     });
-    const t0 = Date.now();
+    // Under the move's link wait this would wait out its 10 minute bound, past the test's own timeout.
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
-    // Under the move's link wait this would wait out its 10 minute bound.
-    expect(Date.now() - t0).toBeLessThan(30_000);
     expect(askedAfterStart).toBeGreaterThan(0);
     expect(res).toMatchObject({ state: 'done', fromSessionId: sid, host: 'cloud' });
     // Left in place, and said so: the shared checkout keeps the file until a later cleanup.

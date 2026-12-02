@@ -48,9 +48,9 @@ beforeEach(() => {
 describe('embeddingModuleUrl', () => {
   it('answers null at once, installs in the background, then names the downloaded library', async () => {
     resetComponentsForTests({ backoffMs: 10, lock: { pollMs: 20 } });
-    const t0 = Date.now();
     expect(embeddingModuleUrl()).toBeNull();
-    expect(Date.now() - t0).toBeLessThan(50);
+    // It answered before the install: that is still under way, in the background.
+    expect(componentStatus('embedding').state).not.toBe('ready');
     await until(() => componentStatus('embedding').state === 'ready');
     const loaded = resolveComponent('embedding');
     if (loaded?.source !== 'installed') throw new Error('not installed');

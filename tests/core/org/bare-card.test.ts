@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { timePerCall } from '../../helpers/wall-clock-cures.js'
 import { askUserQuestionRefusal, bareCardRefusal, choiceShapes, turnEndAskRefusal, THIN_CARD_MIN } from '../../../src/core/org/ask-clarity.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 
@@ -85,10 +86,13 @@ describe('the same cards written well pass', () => {
     expect(card('Delete about 7 clusters:\n- acme-dev-1\n- acme-dev-2')).toBeNull()
   })
 
-  it('a long card is checked in linear time', () => {
-    const t0 = performance.now()
-    bareCardRefusal(`Delete about 7 clusters?${'\n'.repeat(3_900)}x`, [], { standalone: true })
-    expect(performance.now() - t0).toBeLessThan(20)
+  it('a long card is checked in linear time', async () => {
+    const card = (lines: number) => `Delete about 7 clusters?${'\n'.repeat(lines)}x`
+    // Ten times the lines take at most about ten times as long; a quadratic check takes a hundred.
+    // Both are timed on this machine now, so load slows them alike.
+    const base = await timePerCall(() => bareCardRefusal(card(390), [], { standalone: true }))
+    const took = await timePerCall(() => bareCardRefusal(card(3_900), [], { standalone: true }))
+    expect(took).toBeLessThan(30 * base)
   })
 
   it('no pick at all is fine; a pick named in its label counts as one', () => {

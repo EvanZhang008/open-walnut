@@ -4,7 +4,7 @@
  * follower exclusion, version/build lists, the ledger directory and its start at
  * boot) and runs the core against a real ledger.
  */
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -88,10 +88,20 @@ describe('the vitals core keeps a ledger', () => {
   }
 
   it('tick and vitals answer from the ledger', async () => {
-    const began = Date.now()
-    const imported = await run(createHostVitals, 'imported')
-    // Nothing here waits on a real command: well inside the 30 s test timeout on any runner.
-    expect(Date.now() - began).toBeLessThan(10_000)
+    // Nothing here waits on a real command: no command's time limit and no hung-call limit runs out
+    // (those timers are cleared when the command answers). The one timer that may fire is the 250 ms
+    // CPU sample. Recorded by delay as each timer fires.
+    const fired: number[] = []
+    const realSetTimeout = globalThis.setTimeout
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      realSetTimeout(() => { fired.push(ms ?? 0); fn(...args) }, ms)) as unknown as typeof setTimeout)
+    let imported: Awaited<ReturnType<typeof run>>
+    try {
+      imported = await run(createHostVitals, 'imported')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(fired.filter((ms) => ms > 250)).toEqual([])
     expect(imported.lines).toHaveLength(10)
     expect(imported.windows[0]).toMatchObject({ days: 1, minutes: 10, up: 10, linked: 5, drops: 1 })
     expect(imported.memKnown).toBe(true)

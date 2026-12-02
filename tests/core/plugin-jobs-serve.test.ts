@@ -18,6 +18,7 @@ import {
 import { forwardJobRoute, JobRouteError, servesFromJob, type JobRouteRequest } from '../../src/core/plugin-jobs/serve.js'
 import type { PluginJobsSpec, PluginJobStatus } from '../../src/providers/plugin-jobs-core.js'
 import { LINK_FAILURE_KINDS, linkFailureKind, markLinkFailure } from '../../src/providers/link-failure.js'
+import { never } from '../helpers/wall-clock-cures.js'
 
 const HOME = '/home/tester/.open-walnut'
 const BUNDLES = '/d/plugin-jobs/bundles'
@@ -272,14 +273,11 @@ describe('forwardJobRoute', () => {
     const own = await forwardJobRoute(failing(null).deps, request()).catch((e) => e)
     expect(own).toMatchObject({ status: 502, message: 'Dev box could not be asked: link trouble null' })
     expect(own.code).toBeUndefined()
-    const silent = target(() => new Promise(() => {}))
-    let started = Date.now()
+    // The daemon never answers: only the route's own 100 ms cut can return, and its message names it.
+    const silent = target(() => never())
     const err = await forwardJobRoute({ ...silent.deps, timeoutMs: 100 }, request()).catch((e) => e)
     expect(err).toMatchObject({ status: 504, code: 'host_no_answer', message: 'Dev box did not answer within 0 s' })
-    expect(Date.now() - started).toBeLessThan(2_000)
-    started = Date.now()
-    expect(await forwardJobRoute({ ...target(() => new Promise(() => {})).deps, timeoutMs: 100 }, read()).catch((e) => e)).toMatchObject({ status: 503, code: 'host_reconnecting' })
-    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(await forwardJobRoute({ ...target(() => never()).deps, timeoutMs: 100 }, read()).catch((e) => e)).toMatchObject({ status: 503, code: 'host_reconnecting' })
   })
 
   it('an answer that is not one is a 502', async () => {

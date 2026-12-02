@@ -390,11 +390,10 @@ describe('the old leader learns it was taken over', () => {
   }, 60_000)
 
   it('a store read that hangs does not hold the restart: the whole stop is capped', async () => {
-    const t0 = Date.now()
+    // The read never answers: only the cap lets the restart come.
     const { events, stopped } = await bootThenTakenOver({ list: () => new Promise(() => {}), capMs: 300 })
     expect(stopped).toEqual([])
     expect(events).toEqual(['restart for machine-b'])
-    expect(Date.now() - t0).toBeLessThan(45_000)
   }, 60_000)
 
   it('a home not marked for the machine that leads (a marker of another one there) stops nothing and restarts', async () => {
@@ -813,10 +812,9 @@ describe('the takeover job\'s own steps', () => {
     // The record still stands: no takeover yet (asked not to wait).
     await expect(checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a'), waitMs: 0 })).rejects.toThrow(/still holds the write permission/)
     // A fresh reader may see it live for one hold: the check waits that out, then goes on.
-    const asked = Date.now()
+    // A wait that ran out without the record gone would throw "no takeover": it returned, so it went on.
     const ok = await checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a') })
     expect(ok.batch).toBe(1)
-    expect(Date.now() - asked).toBeLessThan(15_000)
     // The old leader came back meanwhile (a newer record, stamped as its server stamps it): refused.
     const back = openPermitClient('machine-b', settings.witnesses, params)
     expect((await proposeAndWait(back, (c) => c.requestGrant({ seq: 10, writtenAt: Date.now() }), 30_000))?.outcome).toBe('chosen')

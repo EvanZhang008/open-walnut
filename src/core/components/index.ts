@@ -338,6 +338,15 @@ export function ensureComponent(name: ComponentName, trigger: ComponentTrigger):
   return s.inflight;
 }
 
+/** When each recent wait in whenComponentReady was set to end (tests read it: which deadline a wait served). */
+const waitEnds: number[] = [];
+const WAIT_ENDS_KEPT = 32;
+
+/** Test hook: the end each recent feature wait was set for, oldest first. */
+export function _componentWaitEndsForTest(): number[] {
+  return [...waitEnds];
+}
+
 /**
  * Ready now, or once the install in flight lands, waiting at most what is left
  * of that install's deadline (and `timeoutMs`). False when nothing is
@@ -347,8 +356,11 @@ export async function whenComponentReady(name: ComponentName, timeoutMs = Number
   const s = slot(name);
   if (s.status.state === 'ready') return true;
   if (!s.inflight) return false;
-  const left = Math.min(timeoutMs, s.waitUntil - Date.now());
+  const now = Date.now();
+  const left = Math.min(timeoutMs, s.waitUntil - now);
   if (!(left > 0)) return false;
+  waitEnds.push(now + left);
+  if (waitEnds.length > WAIT_ENDS_KEPT) waitEnds.shift();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((r) => { timer = setTimeout(() => r(null), left); timer.unref?.(); });
   try {
@@ -450,4 +462,5 @@ export function resetComponentsForTests(defaults: ComponentTuning = {}): void {
   initDone = false;
   installsHeld = false;
   tuning = defaults;
+  waitEnds.length = 0;
 }

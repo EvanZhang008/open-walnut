@@ -169,10 +169,12 @@ describe("this Mac's walnut-net before a relay change", () => {
     expect(await waitForModes(waking, 5_000)).toBe(true)
     expect(asked).toBe(3)
     // One that never answers, each ask hanging: the wait still ends on time.
-    const hung = { hasCapability: () => true, send: (_c: string, _p: unknown, ms?: number) => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)) }
-    const t0 = Date.now()
+    // Each ask's own deadline is what ends it; one without a deadline would hang the test.
+    const deadlines: Array<number | undefined> = []
+    const hung = { hasCapability: () => true, send: (_c: string, _p: unknown, ms?: number) => { deadlines.push(ms); return ms === undefined ? new Promise(() => {}) : new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)) } }
     expect(await waitForModes(hung, 1_500)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(3_000)
+    // One ask, bounded by the 2 s ask deadline; it outlasts the 1.5 s wait, so no second ask follows.
+    expect(deadlines).toEqual([2_000])
   })
 })
 

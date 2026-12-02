@@ -360,10 +360,9 @@ describe('the card lines at a turn\'s end', () => {
     // One that never ends in time: the turn's end goes on without it, and its late hold is not the next turn's.
     const late = {}
     let end = () => {}
+    // It ends only after the turn's end returned: only the turn's own short wait can let it go on.
     noteStopCheck(SID, late, new Promise<void>((r) => { end = r }))
-    const started = Date.now()
     expect((await applyReplyCards({ task, sessionId: SID, reply: 'Nothing new.' })).applied).toEqual([])
-    expect(Date.now() - started).toBeLessThan(2500)
     holdCards(SID, seeds('A line from the turn before.'), [], Date.now(), late)
     end()
     expect((await applyReplyCards({ task, sessionId: SID, reply: 'Nothing new.' })).applied).toEqual([])

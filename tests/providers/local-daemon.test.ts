@@ -333,16 +333,21 @@ describe('LocalDaemon — mock daemon coverage', () => {
     expect(port2).toBe(port)  // Reuse proves ping succeeded
   }, 10000)
 
-  it('ping returns false within 2s for non-responsive port', async () => {
+  it('ping returns false at its 2 s timeout for a port that never answers, and at once for a closed one', async () => {
     const daemon = new LocalDaemon({ daemonDir: path.join(tmpDir, 'daemon') })
+    // A listener that takes the connection and never answers: only ping's own timeout can end it.
+    const held: net.Socket[] = []
+    const silent = net.createServer((s) => { held.push(s) })
+    await new Promise<void>((r) => silent.listen(0, () => r()))
+    try {
+      // @ts-expect-error — access private for test
+      expect(await daemon.ping((silent.address() as net.AddressInfo).port)).toEqual({ alive: false, failure: 'timeout' })
+    } finally {
+      for (const s of held) s.destroy()
+      await new Promise<void>((r) => silent.close(() => r()))
+    }
     // @ts-expect-error — access private for test
-    const pingPromise = daemon.ping(1)  // reserved port
-    const start = Date.now()
-    const result = await pingPromise
-    const elapsed = Date.now() - start
-
-    expect(result.alive).toBe(false)
-    expect(elapsed).toBeLessThan(3000)
+    expect(await daemon.ping(1)).toMatchObject({ alive: false, failure: 'error' })  // reserved port: refused
   }, 5000)
 
   it('getDirectWsUrl throws before ensureRunning is called', () => {

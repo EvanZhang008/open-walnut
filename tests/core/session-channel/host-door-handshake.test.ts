@@ -223,9 +223,8 @@ describe('the leader\'s door', () => {
         ? Buffer.from([0x81, 0x80 | 126, declared >> 8, declared & 0xff])
         : Buffer.concat([Buffer.from([0x81, 0x80 | 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(declared)); return b })()])
       sock.write(Buffer.concat([header, Buffer.from([1, 2, 3, 4]), Buffer.alloc(9 * 1024, 0x61)]))
-      const started = Date.now()
       expect(await closed).toBe(true)
-      expect(Date.now() - started).toBeLessThan(5_000)
+      // The cut on the raw bytes closed it, not the 10 s auth timer (that one logs its own line).
       expect(logs).toContain('host door: an unauthenticated socket sent more than its handshake; cut')
       // The handshake never saw a message of it.
       expect(logs).not.toContain('host door: closed a socket before its auth')

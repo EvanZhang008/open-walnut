@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderMarkdownWithRefs, filePathsToHtml, markdownToRichHtml } from '@/utils/markdown';
+import { growth } from '../../helpers/wall-clock-cures';
 
 /**
  * A markdown link whose destination is a LOCAL path renders as one file-link
@@ -324,16 +325,16 @@ describe('code spans next to anchors (linkifyPathsInCode)', () => {
 });
 
 describe('unclosed link syntax stays cheap (the pre-pass runs on every streamed delta)', () => {
+  // [name, input of size n, how much one input 10x long may cost against ten of size n]: linear is about 1x.
   it.each([
-    ['one long word', `[x](${'a'.repeat(50_000)}`],
-    ['many words', `[x](${'word '.repeat(10_000)}`],
-    ['many groups', `[x](${'(g)a'.repeat(10_000)}`],
-    ['many openers', `${'[x](/a/b/c '.repeat(2_000)}`],
-    ['many nested-bracket labels', `${'[a [b] c '.repeat(5_000)}`],
-  ])('%s, no closing parenthesis', (_name, md) => {
-    const t0 = performance.now();
-    filePathsToHtml(md, CWD);
-    expect(performance.now() - t0).toBeLessThan(500);
+    ['one long word', (n: number) => `[x](${'a'.repeat(5 * n)}`, 3],
+    ['many words', (n: number) => `[x](${'word '.repeat(n)}`, 3],
+    ['many groups', (n: number) => `[x](${'(g)a'.repeat(n)}`, 3],
+    // It was 6x before the range checks went log time (2026-12-02).
+    ['many openers', (n: number) => `${'[x](/a/b/c '.repeat(n / 5)}`, 3],
+    ['many nested-bracket labels', (n: number) => `${'[a [b] c '.repeat(n / 2)}`, 3],
+  ] as const)('%s, no closing parenthesis', async (_name, md, most) => {
+    expect(await growth(md, (text) => filePathsToHtml(text, CWD), 1_000)).toBeLessThan(most);
   });
 });
 

@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 import {
   askUserQuestionText, linkNoteOps, findMissingLinks, linkNotes, opLinkNotes, opMissingLinksNote,
 } from '../../src/lib/missing-links.js'
@@ -105,12 +106,17 @@ describe('no note asks for a commit link', () => {
 })
 
 describe('a long text', () => {
-  it('stays fast: thousands of URLs, tags and hashes', () => {
+  it('stays fast: thousands of URLs, tags and hashes', async () => {
     const line = (i: number) => `<li><a href="https://github.com/acme/app/commit/${(0xabc0000 + i).toString(16)}f">x</a> commit ${(0xabc0000 + i).toString(16)} CR-${1000000 + i} https://code.example.com/reviews/CR-${1000000 + i}</li>`
-    const html = Array.from({ length: 3000 }, (_, i) => line(i)).join('\n')
-    const t0 = performance.now()
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => line(i)).join('\n')
+    const html = lines(3000)
     expect(findMissingLinks(html)).toEqual([])
-    expect(performance.now() - t0).toBeLessThan(1500)
+    // Ten times the lines cost about ten times as much, timed side by side on this machine; a scan
+    // that rereads the text per reference would cost about a hundred times.
+    const short = lines(300)
+    const small = await timePerCall(() => findMissingLinks(short))
+    const big = await timePerCall(() => findMissingLinks(html))
+    expect(big).toBeLessThan(30 * small)
     // Past the scan limit nothing is read.
     expect(findMissingLinks(' '.repeat(250_000) + 'CR-1234567')).toEqual([])
   })

@@ -58,10 +58,11 @@ describe('withFileLock: a lock held at exit', () => {
     await runChild(file, 'empty-pid')
     expect(fs.existsSync(lockOf(file))).toBe(false)
     // Before the fix this waited out the 10s timeout and threw: an empty pid
-    // file reads as a live holder until the lock is 30s old.
-    const started = Date.now()
-    await withFileLock(file, async () => { /* acquired */ })
-    expect(Date.now() - started).toBeLessThan(2_000)
+    // file reads as a live holder until the lock is 30s old. The lock dir is gone
+    // (above), so there is nothing to wait for: the next writer runs its fn.
+    let acquired = false
+    await withFileLock(file, async () => { acquired = true })
+    expect(acquired).toBe(true)
   }, 60_000)
 
   it('is left alone when its pid file names another process', async () => {

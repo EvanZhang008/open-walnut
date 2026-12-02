@@ -271,10 +271,12 @@ test('a full minute without the server pauses saving for the file and says why',
 
   await expect(saveState(page)).toHaveAttribute('data-state', 'held', { timeout: 100_000 })
   const pausedAfterMs = Date.now() - startedAt
-  // Not before the minute is up, and not long after it either.
+  // Not before the minute is up.
   expect(pausedAfterMs).toBeGreaterThanOrEqual(60_000)
-  expect(pausedAfterMs).toBeLessThan(95_000)
-  // A minute of outage is a handful of requests, not a request per second.
+  // Nor long after it, counted in retries rather than milliseconds: the backoff (1, 2, 4, 8, then
+  // 16 s) passes the minute on the eighth write, so nine writes at most means it paused on the first
+  // failed retry or so past the minute, and never kept trying. A busy machine only stretches the
+  // gaps, which makes fewer writes, not more. Nor a request per second.
   expect(writes.length).toBeLessThanOrEqual(9)
   await expect(offlineNote(page)).toHaveCount(0)
   await expect(banner(page)).toContainText('Saving is paused for this file')

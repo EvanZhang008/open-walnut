@@ -105,10 +105,9 @@ describe('installComponent', () => {
 
   it('drops a stalled connection and resumes', async () => {
     const c = setup({ padBytes: 200_000 });
-    srv.fault(c.entry.asset, { stallAfter: 32 * 1024, stallMs: 5_000 });
-    const t0 = Date.now();
+    // The stall lasts ten minutes, longer than any test may run: only dropping it and resuming installs.
+    srv.fault(c.entry.asset, { stallAfter: 32 * 1024, stallMs: 600_000 });
     await installComponent('images', { root: c.root, platform: PLATFORM, manifest: c.manifest, ...fast });
-    expect(Date.now() - t0).toBeLessThan(4_000);
     expect(srv.requests.filter((r) => r.url.endsWith(c.entry.asset))[1]?.range).toMatch(/^bytes=/);
   });
 

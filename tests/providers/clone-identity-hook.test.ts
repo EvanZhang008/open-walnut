@@ -18,6 +18,7 @@ import * as path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { CLONE_IDENTITY_COMMAND, cloneIdentityHooks } from '../../src/providers/clone-identity-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-clone-identity-')))
@@ -242,20 +243,24 @@ for (const shell of SHELLS) {
       expect(bash(shell, 'ls -la && git status', root, () => {}).note).toBe('')
     })
 
-    it('a long command is read in linear time; a huge output or command is skipped quickly', () => {
+    it('a long command is read in linear time; a huge output or command is skipped quickly', async () => {
       const root = dir('huge')
       const src = source(root, 'src', { email: 'y@example.test' })
-      // 90,000 characters with 6,000 lines: read whole, quickly.
-      let t0 = Date.now()
+      // Measured beside the same clone through the hook with a one-line command on the same machine,
+      // so a busy machine slows both alike.
+      let k = 0
+      const short = await timeBase(() => { const d = `short${++k}`; bash(shell, `git clone ${src} ${d}`, root, () => git(root, 'clone', '-q', src, d)) })
+      // 90,000 characters with 6,000 lines: read whole, in a few times the one-line run.
+      let t0 = performance.now()
       const long = `git clone ${src} dst\n` + 'echo some line here\n'.repeat(4500)
       bash(shell, long, root, () => git(root, 'clone', '-q', src, 'dst'), { stdout: 'x'.repeat(100_000) })
-      expect(Date.now() - t0).toBeLessThan(8000)
+      expect(performance.now() - t0).toBeLessThan(40 * short)
       expect(cfg(path.join(root, 'dst'), 'user.email', '--local')).toBe('y@example.test')
       // A command over 100,000 characters (a file written through a heredoc) is never parsed.
-      t0 = Date.now()
+      t0 = performance.now()
       const heredoc = `git clone ${src} dst2\ncat > f.txt <<'X'\n${'y'.repeat(300_000)}\nX`
       expect(bash(shell, heredoc, root, () => git(root, 'clone', '-q', src, 'dst2')).note).toBe('')
-      expect(Date.now() - t0).toBeLessThan(5000)
+      expect(performance.now() - t0).toBeLessThan(40 * short)
       expect(cfg(path.join(root, 'dst2'), 'user.email', '--local')).toBe('')
       // An output past 1 MB is not read; the clone is settled at the next command.
       bash(shell, `git clone ${src} dst3`, root, () => git(root, 'clone', '-q', src, 'dst3'), { stdout: 'x'.repeat(1_100_000) })

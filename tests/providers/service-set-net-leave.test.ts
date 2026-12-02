@@ -185,10 +185,9 @@ describe('N1: ServiceSetLink.leave', () => {
   })
 
   it('bounded: a host that never answers the uninstall does not hold the removal, and the set is still forgotten here', async () => {
+    // The uninstall never answers: only the bound can end the removal, and its answer says so.
     const t = link({ uninstall: () => new Promise<string>(() => {}) })
-    const started = Date.now()
-    expect(await t.l.leave(200)).toMatchObject({ ok: false })
-    expect(Date.now() - started).toBeLessThan(3_000)
+    expect(await t.l.leave(200)).toMatchObject({ ok: false, why: expect.stringMatching(/did not finish removing this Walnut's own service within/) })
     expect(t.calls).toContain(`unregister:${SET_EP.slice(0, 4)}`)
     expect(await hostServiceSets.read('net:box')).toBe(null)
   })
@@ -215,13 +214,12 @@ describe('N1: ServiceSetLink.leave', () => {
     await t.l.leave(8_000)
     expect(t.calls[0]).toBe('move-ended')
     expect(t.calls.indexOf('move-ended')).toBeLessThan(t.calls.indexOf(`unregister:${SET_EP.slice(0, 4)}`))
-    // One that never ends holds the leave a quarter of the bound at most.
+    // One that never ends holds the leave a quarter of the bound at most: it never settles, so only
+    // that bound lets the leave go on to its steps.
     await hostServiceSets.write('net:box', { at: Date.now(), set: SET, movedAt: Date.now(), netEndpoint: SET_EP, netShared: SHARED, netSharedLeftAt: Date.now() })
     const u = link()
     ;(u.l as unknown as { checking: Promise<void> }).checking = new Promise<void>(() => {})
-    const started = Date.now()
     await u.l.leave(400)
-    expect(Date.now() - started).toBeLessThan(3_000)
     expect(u.calls).toContain(`unregister:${SET_EP.slice(0, 4)}`)
   })
 

@@ -176,7 +176,6 @@ describe('registry writer', () => {
     const wedgedFs = new Proxy(fs, { get(t, p, r) { return p === 'promises' ? wedged : Reflect.get(t, p, r) } }) as typeof fs
     const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
     const { w, writes, logs } = writer(sessions, { fs: wedgedFs, strict: true, deadlineMs: 40 })
-    const started = Date.now()
     sessions.set('spawned', live(2))
     await w.durable()
     expect(onDisk()).toEqual(['a', 'spawned'])
@@ -188,7 +187,8 @@ describe('registry writer', () => {
     sessions.get('a')!.state = 'dead'
     await w.hold()
     expect(onDisk()).toEqual(['next', 'spawned'])
-    expect(Date.now() - started).toBeLessThan(2000)
+    // The pool never answers, so each step finished by its deadline or at once: one async try, then
+    // every write synchronous (a second wait on the pool would show as another 'async').
     expect(writes).toEqual(['async', 'sync', 'sync', 'hold', 'sync'])
   })
 

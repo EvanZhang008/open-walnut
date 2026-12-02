@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { PATTERN_KILL_GUARD_COMMAND, patternSignalGuardHooks } from '../../src/providers/pattern-kill-guard-hook.js'
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
@@ -137,14 +138,18 @@ describe.each(SHELLS)('pattern kill guard under %s', (shell) => {
     expect(run(shell, big + 'pkill -f x').reason).toMatch(/too long to check/)
   })
 
-  it('answers a long command quickly', () => {
-    const long = 'cat > n.md <<EOF\n' + 'word $(date) pgrep\n'.repeat(4000) + 'EOF\n'
-    let t = Date.now()
+  it('answers a long command quickly', async () => {
+    const body = (lines: number) => 'cat > n.md <<EOF\n' + 'word $(date) pgrep\n'.repeat(lines) + 'EOF\n'
+    const long = body(4000)
     expect(run(shell, long + 'kill 1').stdout).toBe('')
-    expect(Date.now() - t).toBeLessThan(5000)
-    t = Date.now()
     expect(run(shell, long + 'pkill x').reason).toMatch(/name pattern \(pkill\)/)
-    expect(Date.now() - t).toBeLessThan(5000)
+    // Ten times the command in under thirty times the time (the fastest of three each, the base the
+    // same hook on a tenth of it, timed on this machine now): linear, and a load slows both alike.
+    for (const tail of ['kill 1', 'pkill x']) {
+      const base = await timeBase(() => run(shell, body(400) + tail))
+      const took = await timeBase(() => run(shell, long + tail))
+      expect(took, `${tail}: 4000 lines took ${took}ms, 400 lines ${base}ms`).toBeLessThan(30 * base)
+    }
   })
 })
 

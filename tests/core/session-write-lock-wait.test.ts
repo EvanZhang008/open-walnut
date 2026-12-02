@@ -46,24 +46,6 @@ async function holdWriteLock(): Promise<{ release: () => Promise<void> }> {
   return { release: async () => { holder.stdin!.end('go\n'); await exited; } };
 }
 
-/** The longest the loop went without a turn while `work` ran (ms). */
-async function longestLoopGap<T>(work: () => Promise<T>): Promise<{ value: T; gapMs: number }> {
-  let last = performance.now();
-  let gapMs = 0;
-  const ticker = setInterval(() => {
-    const now = performance.now();
-    gapMs = Math.max(gapMs, now - last);
-    last = now;
-  }, 5);
-  try {
-    const value = await work();
-    gapMs = Math.max(gapMs, performance.now() - last);
-    return { value, gapMs };
-  } finally {
-    clearInterval(ticker);
-  }
-}
-
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
@@ -87,17 +69,18 @@ describe('session writes and another connection\'s write lock', () => {
     await createSessionRecord(SID, '', 'proj', undefined, { title: 'before' });
     const holder = await holdWriteLock();
     const retriesBefore = sessionDb.sessionLockWaitStats().retries;
-    const { gapMs } = await longestLoopGap(async () => {
-      const write = updateSessionRecord(SID, { title: 'after' });
-      // The write is refused the lock while the loop keeps turning; past 100 ms it asks lsof who has
-      // the store open (the line comes when lsof answers); then the holder lets go.
-      await vi.waitFor(() => expect(sessionDb.sessionLockWaitStats().retries - retriesBefore).toBeGreaterThanOrEqual(5), { timeout: 10_000 });
-      await vi.waitFor(() => expect(holders()).toBeDefined(), { timeout: 10_000 });
-      await holder.release();
-      return write;
-    });
-    // The old blocking wait held the loop for the whole lock budget (5 s): a bound far under it survives load.
-    expect(gapMs).toBeLessThan(1_000);
+    let settled = false;
+    const write = updateSessionRecord(SID, { title: 'after' }).finally(() => { settled = true; });
+    // The write is refused the lock while the loop keeps turning; past 100 ms it asks lsof who has
+    // the store open (the line comes when lsof answers); then the holder lets go. The holder never
+    // lets go before that: SQLite's own blocking wait (busy_timeout) would hold the loop through
+    // these checks and take no tries on a timer, so only the free-loop wait gets here with the
+    // write still waiting.
+    await vi.waitFor(() => expect(sessionDb.sessionLockWaitStats().retries - retriesBefore).toBeGreaterThanOrEqual(5), { timeout: 10_000 });
+    await vi.waitFor(() => expect(holders()).toBeDefined(), { timeout: 10_000 });
+    expect(settled).toBe(false);
+    await holder.release();
+    await write;
     expect((await getSessionByClaudeId(SID))?.title).toBe('after');
     expect(sessionDb.sessionLockWaitStats().waits).toBeGreaterThanOrEqual(1);
     expect(holders()).toMatchObject({ file: 'sessions.sqlite', what: 'BEGIN IMMEDIATE' });
@@ -108,10 +91,17 @@ describe('session writes and another connection\'s write lock', () => {
     await createSessionRecord(SID, '', 'proj', undefined, { title: 'before' });
     sessionDb._setSessionLockBudgetForTesting(150);
     const holder = await holdWriteLock();
-    const { value: err, gapMs } = await longestLoopGap(() => updateSessionRecord(SID, { title: 'lost' }).then(() => null, (e: unknown) => e));
+    const before = sessionDb.sessionLockWaitStats();
+    const warn = vi.spyOn(log.session, 'warn');
+    const err = await updateSessionRecord(SID, { title: 'lost' }).then(() => null, (e: unknown) => e);
     expect((err as { code?: string } | null)?.code).toBe('SQLITE_BUSY');
-    expect(gapMs).toBeLessThan(1_000);
-    expect(sessionDb.sessionLockWaitStats().gaveUp).toBeGreaterThanOrEqual(1);
+    // It gave up in the free-loop wait, after tries on a timer: SQLite's own blocking wait counts
+    // neither, and would have held the loop for its 5 s, not the 150 ms budget.
+    const after = sessionDb.sessionLockWaitStats();
+    expect(after.gaveUp - before.gaveUp).toBe(1);
+    expect(after.retries - before.retries).toBeGreaterThanOrEqual(2);
+    expect(warn.mock.calls.find((c) => c[0] === 'session-db: write gave up waiting for the lock')?.[1]).toMatchObject({ tries: expect.any(Number) });
+    warn.mockRestore();
     await holder.release();
     expect((await getSessionByClaudeId(SID))?.title).toBe('before');
     sessionDb._setSessionLockBudgetForTesting(null);

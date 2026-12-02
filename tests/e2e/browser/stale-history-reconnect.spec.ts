@@ -88,10 +88,11 @@ test.describe('a short drop of the live read shows no banner', () => {
   }
 
   test.beforeEach(async ({ page }) => {
-    // The real grace and the real steady retry: only the quick early re-reads can recover in time.
+    // The real grace, and the steady retry ten minutes away (it is 10 s): only the quick early
+    // re-reads can recover the content, so content that caught up proves they did.
     await page.addInitScript(() => {
       const w = window as unknown as { __staleRetryMs?: number; __staleBannerGraceMs?: number };
-      w.__staleRetryMs = 10_000;
+      w.__staleRetryMs = 600_000;
       delete w.__staleBannerGraceMs;
     });
   });
@@ -115,9 +116,8 @@ test.describe('a short drop of the live read shows no banner', () => {
       await page.waitForTimeout(200);
     }
     expect(shown, 'a 3 s drop must not show the cached-history banner').toBe(false);
+    // Caught up by the quick re-reads: the steady retry is ten minutes away.
     await expect(history).toContainText('Fresh answer after the restart', { timeout: 1_000 });
-    // Caught up by the quick re-reads, well before the 10 s steady retry.
-    expect(Date.now() - t0).toBeLessThan(9_000);
   });
 
   test('a read that keeps failing shows the banner after the grace', async ({ page }) => {
@@ -221,7 +221,8 @@ test.describe('a delta while the host reconnects', () => {
   test('answers stale instead of a 503, keeps what is shown, and catches up once the host is back', async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { __staleRetryMs?: number; __staleBannerGraceMs?: number }
-      w.__staleRetryMs = 10_000
+      // The steady retry ten minutes away (it is 10 s): only the quick re-reads can catch up.
+      w.__staleRetryMs = 600_000
       delete w.__staleBannerGraceMs
       const NativeWebSocket = window.WebSocket
       window.WebSocket = class extends NativeWebSocket {
@@ -299,9 +300,9 @@ test.describe('a delta while the host reconnects', () => {
       if (await history.textContent().then((t) => t?.includes('Answer written while the link came back'))) break
       await page.waitForTimeout(200)
     }
+    // Caught up by the quick re-reads: the steady retry is ten minutes away.
     await expect(history).toContainText('Answer written while the link came back', { timeout: 1_000 })
     expect(shown, 'a short drop must not show the cached-history banner').toBe(false)
-    expect(Date.now() - t0, 'caught up by the quick re-reads, before the 10 s steady retry').toBeLessThan(9_000)
     expect(fivehundreds, 'no delta asked without staleOk').toBe(0)
     // Exactly one copy of each row: the stale delta moved no cursor.
     const text = (await history.textContent()) ?? ''

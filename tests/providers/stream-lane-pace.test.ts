@@ -81,6 +81,25 @@ function payload(n: number): Buffer {
 
 describe('StreamLane paces a background stream', () => {
   it("a 'replica' stream leaves at the pace, a 'web' one at once, both whole", async () => {
+    const data = payload(48 * 1024 * 4)
+    // A 'web' stream on a lane whose pace would hold its second piece for half a day: only leaving
+    // unpaced lets it arrive whole before the wait gives up.
+    const dw = await ackingDaemon()
+    cleanups.push(dw.stop)
+    const w = new StreamLane({
+      hostKey: 'devbox', home: '/h', walnutId: async () => 'w1', daemonInstanceId: () => 'd1',
+      forward: async () => ({ port: dw.port, onExit: () => {}, stop: () => {} }), accept: () => null,
+      pace: { bytesPerSec: 1, burstBytes: 70 * 1024 },
+    })
+    cleanups.push(() => w.stop())
+    w.start()
+    await waitFor(() => w.ready, 5_000, 'the web lane')
+    const web = await w.open('follower', 'web')
+    web.end(data)
+    await waitFor(() => [...dw.got.values()].some((g) => g.bytes.length === 4), 5_000, 'the web stream')
+    const [webGot] = [...dw.got.values()]
+    expect(Buffer.concat(webGot!.bytes).equals(data)).toBe(true)
+
     const d = await ackingDaemon()
     cleanups.push(d.stop)
     const l = new StreamLane({
@@ -93,18 +112,10 @@ describe('StreamLane paces a background stream', () => {
     l.start()
     await waitFor(() => l.ready, 5_000, 'the lane')
 
-    const data = payload(48 * 1024 * 4)
-    const web = await l.open('follower', 'web')
-    const webStart = Date.now()
-    web.end(data)
-    await waitFor(() => [...d.got.values()].some((g) => g.bytes.length === 4), 5_000, 'the web stream')
-    expect(Date.now() - webStart).toBeLessThan(400)
-
     const replica = await l.open('follower', 'replica')
     replica.end(data)
-    await waitFor(() => [...d.got.values()].filter((g) => g.bytes.length === 4).length === 2, 8_000, 'the replica stream')
-    const [webGot, replicaGot] = [...d.got.values()]
-    expect(Buffer.concat(webGot!.bytes).equals(data)).toBe(true)
+    await waitFor(() => [...d.got.values()].some((g) => g.bytes.length === 4), 8_000, 'the replica stream')
+    const [replicaGot] = [...d.got.values()]
     expect(Buffer.concat(replicaGot!.bytes).equals(data)).toBe(true)
     // Four pieces: the first at once, the next three about 0.5 s apart.
     const span = replicaGot!.at[3]! - replicaGot!.at[0]!
@@ -125,10 +136,10 @@ describe('StreamLane paces a background stream', () => {
     // 1 MB as 48 KB pieces: the old fixed 10 KB/s took well over a minute.
     const data = payload(48 * 1024 * 22)
     const replica = await l.open('follower', 'replica')
-    const startedAt = Date.now()
     replica.end(data)
     await waitFor(() => [...d.got.values()].some((g) => g.bytes.length === 22), 5_000, 'the replica stream')
-    expect(Date.now() - startedAt).toBeLessThan(2_000)
+    // The lane's pacer for this connection has no limits: the bytes left unpaced, not at some default pace.
+    expect((l as unknown as { pacer: { limits: unknown } | null }).pacer?.limits).toBeNull()
     expect(Buffer.concat([...d.got.values()][0]!.bytes).equals(data)).toBe(true)
     l.stop()
     await sleep(50)

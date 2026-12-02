@@ -155,11 +155,10 @@ describe('public library catalog', () => {
       init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
     }))
     _setLibraryProxyForTests({ fetch, deadlineMs: 80 })
-    const started = Date.now()
+    // The site answers only when aborted: only the deadline can end the fetch, and 503 names it.
     const err = await getCatalog().then(() => null, (e: unknown) => e)
     expect(err).toBeInstanceOf(DrawingServiceError)
     expect((err as DrawingServiceError).status).toBe(503)
-    expect(Date.now() - started).toBeLessThan(2000)
     _setLibraryProxyForTests({ fetch: async () => { throw new TypeError('getaddrinfo ENOTFOUND') } })
     expect(await status(getCatalog())).toBe(503)
   })

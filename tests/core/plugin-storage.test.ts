@@ -72,9 +72,8 @@ describe('PluginStorage', () => {
       path.join(WALNUT_HOME, 'missing-driver.cjs'),
     )
     await expect(database.exec('SELECT 1')).rejects.toThrow()
-    const started = Date.now()
+    // "unavailable" is the at-once refusal of a dead worker; a request sent to it would end "timed out after".
     await expect(database.exec('SELECT 1')).rejects.toThrow('Plugin database worker is unavailable')
-    expect(Date.now() - started).toBeLessThan(1_000)
     await database.dispose()
   })
 

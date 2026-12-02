@@ -190,6 +190,19 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
     })
   }
   const WAIT = 'walnut: the Walnut daemon on this host is restarting; waiting for the next one (up to 45s)'
+  /**
+   * The shim run with a `sleep` first on PATH that leaves a mark, then sleeps: whether it waited at
+   * all (each round of its wait sleeps), whatever the clock says.
+   */
+  async function startNoting(env: Record<string, string>): Promise<Awaited<ReturnType<typeof start>> & { waited: boolean }> {
+    const waits = path.join(box, 'waits')
+    const noted = path.join(box, 'waited')
+    fs.mkdirSync(waits, { recursive: true })
+    fs.writeFileSync(path.join(waits, 'sleep'), `#!/bin/sh\n: > '${noted}'\nPATH=/usr/bin:/bin exec sleep "$@"\n`, { mode: 0o755 })
+    fs.rmSync(noted, { force: true })
+    const r = await start({ PATH: guardedPath([shimDir, waits], '/usr/bin:/bin'), ...env })
+    return { ...r, waited: fs.existsSync(noted) }
+  }
 
   it('WALNUT_DAEMON_DIR with a fresh mark: waits, then runs the next daemon, telling once', async () => {
     const dir = daemonDir('env-fresh')
@@ -233,23 +246,25 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
     for (const m of [60, 'abc', null, '08', '0' + String(Math.floor(Date.now() / 1000)), '1'.repeat(13)] as const) {
       const dir = daemonDir('env-stale')
       if (m !== null) mark(dir, m)
-      const r = await start({ WALNUT_DAEMON_DIR: dir })
+      const r = await startNoting({ WALNUT_DAEMON_DIR: dir })
       expect(r.code).toBe(6)
       expect(r.err).toContain('walnut: no Walnut daemon on this host')
       expect(r.err).not.toContain('restarting')
-      expect(r.ms).toBeLessThan(1_500)
+      expect(r.waited, String(m)).toBe(false)
     }
   }, 30_000)
 
   it('a fresh mark and no successor: it waits only until the mark is 45s old, then fails', async () => {
     const dir = daemonDir('env-none')
     mark(dir, 43)
-    const r = await start({ WALNUT_DAEMON_DIR: dir })
+    // Its wait by rounds alone (120 of 0.5 s) would run past start()'s 20 s kill (code null): exit 6
+    // is the mark's age ending it.
+    const r = await startNoting({ WALNUT_DAEMON_DIR: dir })
     expect(r.code).toBe(6)
     expect(r.err).not.toContain(WAIT)
     expect(r.err).toContain('walnut: no Walnut daemon on this host')
+    expect(r.waited).toBe(true)
     expect(r.ms).toBeGreaterThanOrEqual(1_000)
-    expect(r.ms).toBeLessThan(6_000)
   }, 30_000)
 
   it('a mark through a symlink is not trusted: it fails at once', async () => {
@@ -257,10 +272,10 @@ describe('user-PATH walnut shim: a daemon restarting', () => {
     const real = path.join(box, 'real-mark')
     fs.writeFileSync(real, String(Math.floor(Date.now() / 1000)))
     fs.symlinkSync(real, path.join(dir, 'restarting'))
-    const r = await start({ WALNUT_DAEMON_DIR: dir })
+    const r = await startNoting({ WALNUT_DAEMON_DIR: dir })
     expect(r.code).toBe(6)
     expect(r.err).not.toContain('restarting')
-    expect(r.ms).toBeLessThan(1_500)
+    expect(r.waited).toBe(false)
   }, 30_000)
 
   it('no WALNUT_DAEMON_DIR: a dead daemon elsewhere does not win over the production dir restarting', async () => {

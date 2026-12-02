@@ -289,12 +289,11 @@ describe('git half (remote host via the daemon)', () => {
       ...fakeReader({ gitFileLog: () => new Promise(() => { /* never resolves */ }) }),
       gitDeadlineMs: 200,
     })
-    const started = Date.now()
+    // The log never resolves: only the deadline can answer, and the reason names it.
     const res = await request(app).get('/api/file-history')
       .query({ path: '/home/dev/project/notes.ts', host: 'marina' })
     expect(res.status).toBe(200)
     expect(res.body.git).toEqual({ available: false, reason: 'timeout' })
-    expect(Date.now() - started).toBeLessThan(5_500)
   })
 
   it('returns the remote git log a current daemon answers with', async () => {

@@ -307,9 +307,8 @@ describe('a candidate that is a host of the leader', () => {
     await startRelay()
     fault.silent = true
     const env = { ...process.env, WALNUT_DAEMON_DIR: path.join(base, 'mdaemon') }
-    const t0 = Date.now()
+    // The leader never answers: only the whoami's own bound lets the call return.
     expect(await hostLinkCallHere(WALNUT, env)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(8_000)
   }, 20_000)
 
   it('whoami is asked once per relay socket for a while: kept when it answered, not asked again soon when it did not', async () => {

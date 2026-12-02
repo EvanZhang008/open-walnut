@@ -33,13 +33,18 @@ describe('readAttachEvidence', () => {
   })
 
   it('a host that never answers costs a send the budget, not the reads\' own timeouts', async () => {
-    const t0 = Date.now()
-    const ev = await readAttachEvidence(record, { needCost: true, budgetMs: 80 },
-      deps({ readCostState: () => never(), fetchStreamTailFold: () => never() }))
-    const took = Date.now() - t0
-    expect(ev).toMatchObject({ cost: { kind: 'timeout' }, stream: EVIDENCE_TIMEOUT })
-    // Both reads share ONE budget (they run together), not one each.
-    expect(took).toBeLessThan(80 * 2)
+    // A fake clock: both reads share ONE budget (they run together), so the answer is there once
+    // the budget has passed, not after one budget each.
+    vi.useFakeTimers()
+    try {
+      let ev: Awaited<ReturnType<typeof readAttachEvidence>> | undefined
+      void readAttachEvidence(record, { needCost: true, budgetMs: 80 },
+        deps({ readCostState: () => never(), fetchStreamTailFold: () => never() })).then((v) => { ev = v })
+      await vi.advanceTimersByTimeAsync(80)
+      expect(ev).toMatchObject({ cost: { kind: 'timeout' }, stream: EVIDENCE_TIMEOUT })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the read that answered in time when the other one is slow', async () => {

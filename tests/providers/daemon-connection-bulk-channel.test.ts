@@ -142,15 +142,14 @@ describe('DaemonConnection bulk channel', () => {
   it('B7: a bulk command pending when the bulk socket dies fails at once; the main socket is untouched', async () => {
     daemon.swallowNextCommand('fs.read')
     daemon.swallowNextCommand('fs.ls')
-    const read = conn.send('fs.read', { path: tmpFile }, 30_000)
+    // Its own timeout is ten minutes away, longer than the test may run: only the socket's death ends it.
+    const read = conn.send('fs.read', { path: tmpFile }, 600_000)
     const ls = conn.send('fs.ls', { path: os.tmpdir() }, 1_000)
     await waitFor(() => daemon.getCommandHistoryFor('fs.read').length > 0 && daemon.getCommandHistoryFor('fs.ls').length > 0, 5_000, 'both commands to reach the daemon')
-    const startedAt = Date.now()
     expect(daemon.killClient(1)).toBe(true)
     const err = await read.then(() => null, (e: Error) => e)
     expect(err?.message).toMatch(/^daemon command lost: fs\.read: connection closed before bulk-test-host answered \[traceId=[0-9a-f]+\]$/)
     expect(isDaemonCommandOutcomeUnknown(err)).toBe(true)
-    expect(Date.now() - startedAt).toBeLessThan(5_000)
     // The main-socket command is not the bulk socket's: it runs to its own timeout.
     await expect(ls).rejects.toThrow(/daemon command timeout: fs\.ls/)
     expect(conn.connected).toBe(true)
@@ -159,17 +158,16 @@ describe('DaemonConnection bulk channel', () => {
   it('B8: commands pending when the main socket dies fail at once, on both sockets, and the connection comes back', async () => {
     daemon.swallowNextCommand('fs.ls')
     daemon.swallowNextCommand('fs.read')
-    const ls = conn.send('fs.ls', { path: os.tmpdir() }, 30_000)
-    const read = conn.send('fs.read', { path: tmpFile }, 30_000)
+    // Their own timeouts are ten minutes away, longer than the test may run: only the socket's death ends them.
+    const ls = conn.send('fs.ls', { path: os.tmpdir() }, 600_000)
+    const read = conn.send('fs.read', { path: tmpFile }, 600_000)
     await waitFor(() => daemon.getCommandHistoryFor('fs.ls').length > 0 && daemon.getCommandHistoryFor('fs.read').length > 0, 5_000, 'both commands to reach the daemon')
-    const startedAt = Date.now()
     expect(daemon.killClient(0)).toBe(true)
     const errors = await Promise.all([ls, read].map((p) => p.then(() => null, (e: Error) => e)))
     expect(errors.map((e) => e?.message.replace(/ \[traceId=\w+\]$/, ''))).toEqual([
       'daemon command lost: fs.ls: connection closed before bulk-test-host answered',
       'daemon command lost: fs.read: connection closed before bulk-test-host answered',
     ])
-    expect(Date.now() - startedAt).toBeLessThan(5_000)
     expect((conn as unknown as { pendingCommands: Map<number, unknown> }).pendingCommands.size).toBe(0)
   })
 

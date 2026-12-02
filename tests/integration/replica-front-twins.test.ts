@@ -338,7 +338,10 @@ describe.skipIf(!BUN)('a host replica supervised by the standalone daemon', () =
     for (const pid of rig?.serverPids ?? []) expect(alive(pid) && commandOf(pid).includes(ROOT), `server pid ${pid} reaped`).toBe(false)
   }, 60_000)
 
-  it('runs web --replica under the daemon; its first report reaches the daemon within 5 s of the spawn', async () => {
+  it('runs web --replica under the daemon; its first report reaches the daemon before its heavy init is done', async () => {
+    // The public port listens once the heavy init is done: watched from the start, when it first answered.
+    const portAnsweredAt = waitFor(async () => { try { return (await call(port(), 'GET', '/api/config')).status > 0 ? Date.now() : 0 } catch { return 0 } }, 230_000, 'the public port')
+    void portAnsweredAt.catch(() => undefined) // awaited below; a failure before then must not go unhandled
     const st = await waitFor(async () => { const s = await serverStatus(rig!); return s.report ? s : null }, 150_000, 'the first report')
     expect(st).toMatchObject({ state: 'running', program: 'primary' })
     expect(st.report).toMatchObject({ program: 'replica', role: 'replica', placement: 'host', port: port() })
@@ -346,22 +349,25 @@ describe.skipIf(!BUN)('a host replica supervised by the standalone daemon', () =
     // nothing restarted it (restarts 0), so this is spawn to first report, module load included.
     expect(st.restarts).toBe(0)
     expect(typeof st.since).toBe('number')
-    expect(st.reportedAt - st.since).toBeLessThan(5_000)
-    expect(st.reportedAt - st.report.startedAt).toBeLessThan(5_000)
     console.info('[replica-front-twins]', JSON.stringify({ frontToReportMs: st.reportedAt - st.report.startedAt, spawnToReportMs: typeof st.since === 'number' ? st.reportedAt - st.since : null }))
     await waitFor(async () => (await serverStatus(rig!)).report?.presence?.answers === true, 20_000, 'the Mac answering')
-    // The report goes out before the heavy init; the public port listens once that is done.
-    await waitFor(async () => { try { return (await call(port(), 'GET', '/api/config')).status > 0 } catch { return false } }, 120_000, 'the public port')
+    // The report goes out before the heavy init, not after it: it reached the daemon (this machine's
+    // clock) before the public port first answered.
+    expect(st.reportedAt).toBeLessThan(await portAnsweredAt)
   }, 240_000)
 
   it('forwards GET, POST (op id kept, forwarded-at stamped), a 4 MB body and a WebSocket to the Mac', async () => {
     const g = await call(port(), 'GET', '/api/tasks?x=1', { headers: { authorization: 'Bearer tok' } })
     expect(JSON.parse(g.text)).toMatchObject({ from: 'mac', url: '/api/tasks?x=1' })
     expect(g.headers['x-walnut-answered-via']).toBe('leader')
+    const postedAt = Date.now()
     const p = await call(port(), 'POST', '/api/tasks', { body: '{"title":"acme"}', headers: { 'content-type': 'application/json', 'x-walnut-op-id': 'op-twins-0001' } })
     expect(JSON.parse(p.text)).toMatchObject({ from: 'mac', bytes: 16 })
     expect(rig!.door.seen.at(-1)).toMatchObject({ method: 'POST', opId: 'op-twins-0001' })
-    expect(Math.abs(Date.now() - Number(rig!.door.seen.at(-1)!.forwardedAt))).toBeLessThan(10_000)
+    // Stamped by the front as it forwarded this POST (same machine's clock): between its send and its answer.
+    const forwardedAt = Number(rig!.door.seen.at(-1)!.forwardedAt)
+    expect(forwardedAt).toBeGreaterThanOrEqual(postedAt)
+    expect(forwardedAt).toBeLessThanOrEqual(Date.now())
     const big = Buffer.alloc(4 * 1024 * 1024, 3)
     const b = await call(port(), 'POST', '/upload', { body: big, headers: { 'content-type': 'application/octet-stream' } })
     expect(JSON.parse(b.text)).toMatchObject({ from: 'mac', bytes: big.length })

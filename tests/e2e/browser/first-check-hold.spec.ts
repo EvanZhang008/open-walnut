@@ -279,13 +279,13 @@ test.describe('A reply never shows without its question while a session opens', 
     const permission = { type: 'permission', requestId: 'pw-first-check-perm', toolName: 'Bash', input: { command: 'echo first-check-permission' } }
     await captureWs(page, [...replyBlock, permission])
     await mockSessionDetail(page)
-    await routeHistory(page, () => full, () => 0, () => downUntil)
+    const answered = await routeHistory(page, () => full, () => 0, () => downUntil)
     await page.goto(`/sessions?id=${SESSION_ID}`)
     await page.locator('.session-history').first().waitFor({ timeout: 30_000 })
-    const mounted = Date.now()
-    downUntil = mounted + 8000
-    await expect(page.locator('.permission-request-card').first()).toBeVisible({ timeout: 2500 })
-    expect(Date.now() - mounted, 'the permission card waited for the history answer').toBeLessThan(2500)
+    // History answers nothing until the card is on screen: a card that waited for it never shows.
+    await expect(page.locator('.permission-request-card').first()).toBeVisible()
+    expect(answered(), 'the permission card waited for the history answer').toBe(0)
+    downUntil = Date.now() + 5500
     await neverReplyWithoutQuestion(page, 6000)
     await expectSettled(page, 15_000)
   })

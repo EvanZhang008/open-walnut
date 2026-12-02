@@ -170,7 +170,7 @@ describe('a deadline armed, a sleep longer than it, and the call still answered 
       // Never past the ceiling after the first wake, but for the sleep it ended in (2026-11-28 review:
       // without it, the 70 s wait stayed open about 10 hours of wall time).
       expect(firedAt - firstWake).toBeLessThanOrEqual(AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS + 12 * MIN + 3_000)
-      expect(firedAt - armedAt).toBeLessThan(60 * MIN)
+      expect(firedAt - armedAt).toBeLessThan(60 * MIN) // wall-clock-ok: m.wall is the test's own clock, moved by sleep() and awake()
     })
   }
 

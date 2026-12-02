@@ -13,7 +13,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('daemon-drain-resend', { CLOUD_MODE: true }))
 import {
-  DRAIN_RESEND_EXEMPT, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
+  DRAIN_RESEND_EXEMPT, DRAIN_RESEND_MAX_MS, DRAIN_WAIT_SLICE_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
 } from '../../src/providers/daemon-drain-resend.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { attachBridge, bridgeRequest, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
@@ -101,11 +101,16 @@ describe('the resend loop', () => {
   })
 
   it('is bounded by the caller\'s own timeout: past it the last answer stands', async () => {
-    const steps = Array.from({ length: 100 }, () => REFUSAL('fs.ls'))
-    const { link } = scripted(steps)
-    const started = Date.now()
-    expect(await resendThroughSwap('fs.ls', link, 150)).toEqual(REFUSAL('fs.ls'))
-    expect(Date.now() - started).toBeLessThan(2_000)
+    // A daemon that refuses for ever: only the caller's 150 ms can end the loop, so a loop that
+    // ignored it would outlast the test.
+    let refusals = 0
+    const endless: SwapLink<Record<string, unknown>> = {
+      once: async () => { refusals++; return REFUSAL('fs.ls') },
+      failure: () => null, swapUnderway: () => true, noteRefusal: () => {},
+      waitLink: (ms) => waitHostLink('endless-link', ms, () => false),
+    }
+    expect(await resendThroughSwap('fs.ls', endless, 150)).toEqual(REFUSAL('fs.ls'))
+    expect(refusals).toBeGreaterThanOrEqual(1)
     const gone = scripted([REFUSAL('fs.ls'), ...Array.from({ length: 10 }, () => fail('no-link'))])
     await expect(resendThroughSwap('fs.ls', gone.link, 150)).rejects.toThrow('no-link')
     // Each later try waits only for what is left of the caller's time.
@@ -136,14 +141,16 @@ describe('the resend loop', () => {
   it('a swap that ends while a request waits ends its wait at the next look', async () => {
     let swap = true
     setTimeout(() => { swap = false }, 50)
-    const started = Date.now()
+    const waits: number[] = []
+    // The caller allows the longest resend there is (three minutes), longer than any test may run:
+    // a wait that did not look again after its slice would outlast the test.
     await expect(resendThroughSwap('fs.read', {
       once: async () => { throw fail('no-link') },
       failure: () => 'no-link', swapUnderway: () => swap, noteRefusal: () => {},
-      waitLink: (ms) => waitHostLink('ending-swap', ms, () => false),
-    }, 60_000)).rejects.toThrow('no-link')
-    // One slice at most, not the whole minute.
-    expect(Date.now() - started).toBeLessThan(7_000)
+      waitLink: (ms) => { waits.push(ms); return waitHostLink('ending-swap', ms, () => false) },
+    }, DRAIN_RESEND_MAX_MS)).rejects.toThrow('no-link')
+    // One slice, not the whole wait.
+    expect(waits).toEqual([DRAIN_WAIT_SLICE_MS])
   })
 })
 

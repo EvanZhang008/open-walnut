@@ -14,6 +14,7 @@ import {
 import * as viaAlias from '@open-walnut/org-tree'
 import { isAskTask } from '../../../src/core/sessions/caller-placement.js'
 import { isOrgNode } from '../../../src/core/org/org-enabled.js'
+import { timePerCall } from '../../helpers/wall-clock-cures.js'
 
 let n = 0
 function t(over: Partial<OrgTaskLike> & { title?: string }): OrgTaskLike {
@@ -267,16 +268,22 @@ describe('org-tree', () => {
     expect(quiet).toMatchObject({ project: 'Quiet', teams: [], contactId: idle.id, lead: { id: idle.id } })
   })
 
-  it('handles a real-size board (5,000 tasks) quickly', () => {
-    const tasks: OrgTaskLike[] = []
-    for (let i = 0; i < 5000; i++) {
-      tasks.push(t({ project: `P${i % 12}`, phase: i % 5 === 0 ? 'COMPLETE' : 'TODO', ...(i % 7 === 3 && i > 10 ? { parent_task_id: `t${n - 3}` } : {}) }))
+  it('handles a real-size board (5,000 tasks) quickly', async () => {
+    const board = (size: number) => {
+      const tasks: OrgTaskLike[] = []
+      for (let i = 0; i < size; i++) {
+        tasks.push(t({ project: `P${i % 12}`, phase: i % 5 === 0 ? 'COMPLETE' : 'TODO', ...(i % 7 === 3 && i > 10 ? { parent_task_id: `t${n - 3}` } : {}) }))
+      }
+      return tasks
     }
-    const started = performance.now()
-    const tree = buildOrgTree(tasks)
-    // Generous for a loaded machine; a quadratic walk would take seconds here.
-    expect(performance.now() - started).toBeLessThan(1000)
-    expect(tree.projects).toHaveLength(12)
+    const small = board(500)
+    const tasks = board(5000)
+    expect(buildOrgTree(tasks).projects).toHaveLength(12)
+    // Ten times the board takes at most about ten times as long; a quadratic walk takes a hundred.
+    // Both are timed on this machine now, so load slows them alike.
+    const base = await timePerCall(() => buildOrgTree(small))
+    const took = await timePerCall(() => buildOrgTree(tasks))
+    expect(took).toBeLessThan(30 * base)
   })
 })
 

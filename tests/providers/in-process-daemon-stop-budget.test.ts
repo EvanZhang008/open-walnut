@@ -33,11 +33,10 @@ describe('stopInProcessDaemon with a budget', () => {
   })
 
   it('a stop still draining at the budget saves now and returns', async () => {
-    const calls = fakeRuntime(2_000)
+    // The drain takes ten minutes, longer than the test may run: only the 100 ms budget can return.
+    const calls = fakeRuntime(600_000)
     await startInProcessDaemon({ dir: '/fixture/d', env: {} })
-    const t0 = Date.now()
     expect(await stopInProcessDaemon('test', 100)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(calls).toEqual(['stop', 'saveNow'])
   })
 

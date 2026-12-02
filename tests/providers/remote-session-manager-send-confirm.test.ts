@@ -806,11 +806,11 @@ describe('RemoteSessionManager: a send whose answer never came', () => {
   it('G5: a Stop ends the confirm at once (the stopped line is never delivered after it)', async () => {
     let stopped = false
     const { conn, sent } = fakeConn([timeout(), timeout(), timeout(), timeout(), timeout()])
-    const t0 = Date.now()
     const run = manager(conn).writeMessage('hello', { uuid: 'u-1', markers, isStopped: () => stopped })
     setTimeout(() => { stopped = true }, 300)
+    // Ended by the Stop (its own message), not by the confirm deadline, with no more asks after it.
     await expect(run).rejects.toBeInstanceOf(SendOutcomeUnknownError)
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    await expect(run).rejects.toThrow(/the session was stopped while the host was being asked/)
     expect(sent.length).toBeLessThanOrEqual(2)
   })
 

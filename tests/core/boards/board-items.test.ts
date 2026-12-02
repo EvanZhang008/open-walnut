@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { slowerBy } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-board-items'))
 
@@ -108,15 +109,16 @@ describe('checkHashes', () => {
     expect(out.p2).toBe(checkContentHash('Second'))
   })
 
-  it('nests the way a browser does, and an unclosed tag neither counts nor goes quadratic', () => {
+  it('nests the way a browser does, and an unclosed tag neither counts nor goes quadratic', async () => {
     const nested = checkHashes('<walnut-check id="outer">A <walnut-check id="inner">B</walnut-check> C</walnut-check>')
     expect(nested.inner).toBe(checkContentHash('B'))
     expect(nested.outer).toBe(checkContentHash('A <walnut-check id="inner">B</walnut-check> C'))
     expect(checkHashes('<walnut-check id="open">never closed')).toEqual({})
     const many = '<walnut-check id="x">'.repeat(20_000) + 'tail'
-    const started = performance.now()
     expect(checkHashes(many)).toEqual({})
-    expect(performance.now() - started).toBeLessThan(2_000)
+    // A hundred times the open tags of a short line: linear work about 100x the time, quadratic 10,000x.
+    const few = '<walnut-check id="x">'.repeat(200) + 'tail'
+    expect(await slowerBy(() => checkHashes(few), () => checkHashes(many))).toBeLessThan(1_000)
   })
 })
 

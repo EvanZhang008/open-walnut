@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { diffNoteLines } from '../../../plugin-store/notes-import/src/web/line-diff'
+import { timeBase } from '../../helpers/wall-clock-cures.js'
 
 const kinds = (mine: string, notion: string) => diffNoteLines(mine, notion).rows.map((r) => r.kind === 'fold' ? `fold${r.count}` : `${r.kind[0]}:${r.text}`)
 
@@ -37,12 +38,16 @@ describe('diffNoteLines', () => {
     expect(kinds('\u4f60\u597d\n\u2705 done', '\u4f60\u597d\n\u2610 todo')).toEqual(['s:\u4f60\u597d', 'm:\u2705 done', 'n:\u2610 todo'])
   })
 
-  it('stays quick on a long note with many changes', () => {
+  it('stays a few line passes long on a long note with many changes, never a table of every line pair', async () => {
     const a = Array.from({ length: 3000 }, (_, i) => `row ${i}`).join('\n')
     const b = Array.from({ length: 3000 }, (_, i) => (i % 7 ? `row ${i}` : `changed ${i}`)).join('\n')
-    const t = Date.now()
+    // Measured beside one plain pass over both notes' lines on the same machine, so a busy machine
+    // slows both alike. 2026-12-02 on the dev host: 2.6 ms against 1.2 ms for the pass; the table
+    // of every pair (9 million cells) takes over 200 times the pass.
+    const pass = await timeBase(() => { const seen = new Set(a.split('\n').map((l) => l.trimEnd())); return b.split('\n').filter((l) => !seen.has(l.trimEnd())).length })
+    const t = performance.now()
     const d = diffNoteLines(a, b)
-    expect(Date.now() - t).toBeLessThan(2000)
+    expect(performance.now() - t).toBeLessThan(40 * pass)
     expect(d.notion).toBe(429)
     expect(d.mine).toBe(429)
   })

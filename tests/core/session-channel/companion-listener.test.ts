@@ -47,7 +47,7 @@ const upserts = k.upserts
 import { EventEmitter } from 'node:events'
 import { attachSse, closeAllSseChannels } from '../../../src/web/sse-channels.js'
 import { _resetCompanionListenerForTesting, attachHostListener, forgetHostListener, LINK_GRACE_MS, listenedRow, standingRow, standingRows } from '../../../src/core/session-channel/companion-listener.js'
-import { _resetSavedPicturesForTesting, checkMacAway, hostOperated, hostRoute, interruptViaHost, joinListenedRows, listenedDetail, modeViaHost, permissionViaHost, sendViaHost, stopViaHost, streamedByListener } from '../../../src/core/session-channel/companion-host-ops.js'
+import { _resetSavedPicturesForTesting, checkMacAway, hostOperated, hostRoute, interruptViaHost, joinListenedRows, listenedDetail, modeViaHost, permissionViaHost, SEND_AFTER_PICTURES_FLOOR_MS, sendViaHost, stopViaHost, streamedByListener } from '../../../src/core/session-channel/companion-host-ops.js'
 
 const WALNUT = 'ab'.repeat(16)
 const row = (sid: string, over: Record<string, unknown> = {}) => ({ claudeSessionId: sid, taskId: 't1', judge: 'host', host: 'devbox', process_status: 'idle', startedAt: 'a', lastActiveAt: 'b', ...over })
@@ -332,14 +332,22 @@ describe('pictures for a host\'s session go as a legacy send\'s do (land 8 and i
 
   it('S1: the host\'s call gets what is left of the window after the pictures, with a floor, not a whole window more', async () => {
     const { t } = await operated()
-    k.bridgeAnswer = (n) => new Promise((r) => setTimeout(() => r({ ok: true, path: `/x/${n}.png` }), 4_000))
+    // The timers armed once the picture is saved: the host's call waits on one of them.
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    let pictureSaved = -1
+    k.bridgeAnswer = (n) => new Promise((r) => setTimeout(() => { pictureSaved = timers.mock.calls.length; r({ ok: true, path: `/x/${n}.png` }) }, 4_000))
     const started = Date.now()
     // The host never answers: the send ends at the floor after the pictures (4 s + 3 s), not 4 s + 5 s.
     const a = await sendViaHost(t, { text: 'slow', messageId: 'qm-mobile-s1', timeoutMs: 5_000, images: pics(1) })
     const took = Date.now() - started
+    const afterPicture = timers.mock.calls.slice(pictureSaved).map(([, ms]) => ms)
+    timers.mockRestore()
     expect(a).toMatchObject({ status: 503, maybeTaken: true })
     expect(took).toBeGreaterThanOrEqual(6_900)
-    expect(took).toBeLessThan(8_200)
+    // The call got the floor, not the whole 5 s window again.
+    expect(pictureSaved).toBeGreaterThanOrEqual(0)
+    expect(afterPicture).toContain(SEND_AFTER_PICTURES_FLOOR_MS)
+    expect(afterPicture).not.toContain(5_000)
   }, 20_000)
 
   it('S2: a retry of an id whose answer was lost names the same files, moves no picture, and reaches the host with its bridge down', async () => {

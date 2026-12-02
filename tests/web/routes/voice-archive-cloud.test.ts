@@ -360,10 +360,12 @@ describe('durable voice cloud copies', () => {
     bridge.mockImplementation(holdBridge)
     engine.mockResolvedValue({ text: 'companion text', durationMs: 1 })
     const started = Date.now()
+    // No hop here ever times out: a take that waited for one would outlast the test's own timeout.
     expect(await transcribeVoiceRecording(record.id)).toMatchObject({ text: 'companion text', via: 'local' })
-    const took = Date.now() - started
-    expect(took).toBeGreaterThanOrEqual(MAC_SILENCE_MS - 100)
-    expect(took).toBeLessThan(MAC_SILENCE_MS + 2_000)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(MAC_SILENCE_MS - 100)
+    // The copy's silence ended the wait: it marked the Mac quiet, and the Mac was never asked to transcribe.
+    expect(await liveRole()).toEqual({ takes: true, now: true })
+    expect(bridge.mock.calls.some((call) => call[2].params.operation === 'transcribe')).toBe(false)
   })
   it('a take that starts while the Mac sleeps is this box\'s once two probes go unanswered, until the Mac is heard', async () => {
     const record = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'm4a' })
@@ -376,9 +378,10 @@ describe('durable voice cloud copies', () => {
     expect(await liveRole()).toEqual({ takes: true, now: true })
     // The finished take goes straight to this box's engine: no copy wait.
     engine.mockResolvedValue({ text: 'companion text', durationMs: 1 })
-    const started = Date.now()
+    const asked = bridge.mock.calls.length
     expect(await transcribeVoiceRecording(record.id)).toMatchObject({ text: 'companion text', via: 'local' })
-    expect(Date.now() - started).toBeLessThan(1_000)
+    // Nothing went to the Mac, so nothing was waited for: no copy, no check.
+    expect(bridge.mock.calls.length).toBe(asked)
     // The Mac's next beat: it is asked again.
     leaderView.lastSeenAt = Date.now() + 1
     expect(await liveRole()).toEqual({ takes: true, now: false })
@@ -434,16 +437,19 @@ describe('durable voice cloud copies', () => {
   it('a probe of another take left unanswered does not take a transcription away from a working Mac', async () => {
     const record = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'm4a' })
     const real = bridge.getMockImplementation()!
+    // The Mac's transcription is still working until both probes went unanswered.
+    const { gate: transcribing, release } = heldGate()
     bridge.mockImplementation(async (...args) => {
       const { operation, id } = args[2].params
       if (operation === 'get' && id === 'other') return holdBridge()
-      if (operation === 'transcribe') await new Promise((r) => setTimeout(r, 6_500))
+      if (operation === 'transcribe') await transcribing
       return real(...args)
     })
     const work = track(transcribeVoiceRecording(record.id))
-    await vi.waitFor(() => expect(ops()).toContain('transcribe'))
+    await vi.waitFor(() => expect(ops()).toContain('transcribe'), { timeout: 10_000 })
     await unansweredProbe('other')
     await unansweredProbe('other')
+    release()
     expect(await work).toMatchObject({ text: 'primary full text', via: 'primary' })
     expect(engine).not.toHaveBeenCalled()
   }, 20_000)
@@ -493,9 +499,9 @@ describe('durable voice cloud copies', () => {
       return holdBridge()
     })
     engine.mockResolvedValue({ text: 'companion text', durationMs: 1 })
-    const started = Date.now()
+    // Every hop hangs and never times out here: a take that waited for one would outlast the
+    // test's own timeout, so only the unanswered checks can hand it back.
     expect(await transcribeVoiceRecording(record.id)).toMatchObject({ text: 'companion text', via: 'local' })
-    expect(Date.now() - started).toBeLessThan(2 * MAC_SILENCE_MS + 4_000)
   }, 15_000)
   it('a Mac slow to answer one small call while transcribing keeps the take', async () => {
     const record = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'm4a' })
@@ -970,12 +976,11 @@ describe('live pieces handed to the Mac while it answers', () => {
     await vi.waitFor(async () => expect(await macHas(id)).toBe(true))
     // Asleep behind a live bridge: nothing answers from here on.
     bridge.mockImplementation(holdBridge)
-    const started = Date.now()
+    // Two unanswered checks, not a 30 s finish timeout: the hop never times out here, so a
+    // stop that waited for the finish would outlast the test's own timeout.
     const answer = await transcribeVoiceRecording(id)
     expect(answer.via).toBe('local')
     expect(answer.text).toContain('companion piece')
-    // Two unanswered checks, not a 30 s finish timeout.
-    expect(Date.now() - started).toBeLessThan(15_000)
   }, 30_000)
 
 

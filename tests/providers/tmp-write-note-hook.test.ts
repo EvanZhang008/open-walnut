@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { TMP_WRITE_NOTE_COMMAND, tmpWriteNoteHooks } from '../../src/providers/tmp-write-note-hook.js'
 
 const TASK_DIR = '/home/u/.local/state/open-walnut/tasks/T1'
@@ -164,19 +165,34 @@ describe.each(SHELLS)('/tmp write note under %s', (shell) => {
     }
   })
 
-  it('stays fast on a large write, and skips one past its limit', () => {
+  it('stays fast on a large write, and skips one past its limit', async () => {
     // The payload carries the content twice (tool_input and tool_response), in a
     // UTF-8 locale like a real session's.
     const utf8 = { LC_ALL: 'en_US.UTF-8' }
-    const t0 = Date.now()
+    // Held beside the same hook on a small write, run on the same machine now, so a busy machine
+    // slows both alike. 2026-12-02 on the dev host: about 180 ms against 50 ms.
+    const base = await timeBase(() => run(shell, payload('/tmp/plan.md'), utf8))
+    const t0 = performance.now()
     expect(run(shell, payload('/tmp/plan.md', 'a'.repeat(1_000_000)), utf8).note).toContain('/tmp/plan.md')
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(performance.now() - t0).toBeLessThan(40 * base)
     // About 5 MB of payload: past the 4 MB cap, never parsed.
     expect(run(shell, payload('/tmp/plan.md', 'a'.repeat(2_500_000)), utf8).stdout).toBe('')
-    // A large write outside a temp dir never reaches awk at all.
-    const t1 = Date.now()
-    expect(run(shell, payload('/home/u/repo/big.md', 'a'.repeat(1_500_000)), utf8).stdout).toBe('')
-    expect(Date.now() - t1).toBeLessThan(2_000)
+    // A large write outside a temp dir never reaches awk at all: an awk that leaves a mark when it
+    // runs leaves none.
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-note-bin-'))
+    try {
+      fs.symlinkSync(fs.existsSync('/bin/cat') ? '/bin/cat' : '/usr/bin/cat', path.join(bin, 'cat'))
+      const mark = path.join(bin, 'awk-ran')
+      fs.writeFileSync(path.join(bin, 'awk'), `#!/bin/sh\n: > '${mark}'\n`, { mode: 0o755 })
+      // The stub is reached for a temp write, so its silence below means something.
+      run(shell, payload('/tmp/plan.md'), { ...utf8, PATH: guardedPath([], bin) })
+      expect(fs.existsSync(mark)).toBe(true)
+      fs.rmSync(mark)
+      expect(run(shell, payload('/home/u/repo/big.md', 'a'.repeat(1_500_000)), { ...utf8, PATH: guardedPath([], bin) }).stdout).toBe('')
+      expect(fs.existsSync(mark)).toBe(false)
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true })
+    }
   })
 
   it('ignores input that is not a file write', () => {

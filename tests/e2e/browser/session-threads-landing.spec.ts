@@ -225,7 +225,7 @@ test.describe('Question stack landing', () => {
     const anims = await page.evaluate(() => (window as unknown as { __anims: Array<{ duration: number; transform: boolean }> }).__anims)
     for (const a of anims) {
       expect(a.transform, JSON.stringify(anims)).toBe(false)
-      expect(a.duration).toBeLessThanOrEqual(120)
+      expect(a.duration).toBeLessThanOrEqual(120) // wall-clock-ok: the declared duration from getTiming(), nothing timed
     }
     // No breathing dots either.
     const breathing = await page.evaluate(() => Array.from(document.querySelectorAll('.thread-status-dot'))

@@ -410,7 +410,16 @@ function holdFor(caller: Caller, since: number): number {
   return Math.max(0, Math.min(HOLD_MAX_MS, budgetLeft(caller, since) - REPLY_MARGIN_MS))
 }
 
+/** The hold the last call gave its copy (ms): tests read which deadline it took, not how long it took. */
+let lastHoldMs: number | undefined
+
+/** Tests: the hold the last host_copy or host_copy_result call waited at most for its copy. */
+export function lastCopyHoldForTest(): number | undefined {
+  return lastHoldMs
+}
+
 async function waitFor(job: CopyJob, ms: number): Promise<void> {
+  lastHoldMs = ms
   if (job.endedAt || ms <= 0) return
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([job.done, new Promise<void>((r) => { timer = setTimeout(r, ms) })])

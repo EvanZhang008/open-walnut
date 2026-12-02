@@ -27,6 +27,7 @@ import { HistoryReadFailedError } from '../../../src/core/session-history.js'
 import { setLogLevelTap } from '../../../src/logging/subsystem.js'
 import { resetOutageRepeatsForTests } from '../../../src/logging/outage-repeat.js'
 import { clearThawReader, setThawReader } from '../../../src/providers/daemon-reconnect-cause.js'
+import { never } from '../../helpers/wall-clock-cures.js'
 
 /** What a degraded answer must never carry: an errno, a URL, the dial's own words (gate links F1). */
 const RAW = /\bE[A-Z]{3,}\b|wss?:\/\/|https?:\/\/|url=|host=|\bssh[: ]|Command failed|WebSocket|tunnel failed|refused/
@@ -64,8 +65,8 @@ describe('boundHostRead', () => {
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err).toMatchObject({ message: 'Reconnecting to Cloud', statusCode: 503, extra: { code: HOST_RECONNECTING } })
     expect(asked).toEqual([['__cloudbox__', 777]])
+    // The read never answers: only the probe's verdict ends the wait, and the error names it.
     expect(took).toBeGreaterThanOrEqual(150)
-    expect(took).toBeLessThan(1_000)
     // The abandoned read failing later is not an unhandled rejection.
     rejectLate(new Error('daemon command timeout: fs.ls (30000ms)'))
     await later(20, null)
@@ -75,12 +76,12 @@ describe('boundHostRead', () => {
     const probe = async () => true
     const heard = () => 0
     expect(await boundHostRead('__cloudbox__', () => later(300, 'slow but here'), { wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 2_000, label })).toBe('slow but here')
+    // The read never answers: only the idle bound can end it, and the error names it.
     const t0 = Date.now()
-    const err = await boundHostRead('__cloudbox__', () => later(5_000, 'too late'), { wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 400, label }).catch((e) => e)
+    const err = await boundHostRead('__cloudbox__', () => never(), { wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 400, label }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err.message).toBe('Cloud did not answer in time')
     expect(Date.now() - t0).toBeGreaterThanOrEqual(390)
-    expect(Date.now() - t0).toBeLessThan(1_500)
   })
 
   it('the idle bound is a few round trips of the link when that is longer: a slow link is not cut before its reply can come', async () => {
@@ -90,21 +91,23 @@ describe('boundHostRead', () => {
     expect(await boundHostRead('__cloudbox__', () => later(800, 'slow link, in time'), {
       wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 400, roundTrip: () => 300, label,
     })).toBe('slow link, in time')
-    // Still bounded: nothing for four round trips is the end of it.
+    // Still bounded: nothing for four round trips is the end of it. The reads never answer: only
+    // the idle bound ends them, and the log names the bound each was given.
+    const said = vi.spyOn(log.web, 'info')
     const t0 = Date.now()
-    const err = await boundHostRead('__cloudbox__', () => later(5_000, 'too late'), {
+    const err = await boundHostRead('__cloudbox__', () => never(), {
       wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 400, roundTrip: () => 300, label,
     }).catch((e) => e)
     expect(err.message).toBe('Cloud did not answer in time')
     expect(Date.now() - t0).toBeGreaterThanOrEqual(4 * 300 - 10)
-    expect(Date.now() - t0).toBeLessThan(2_500)
     // A quick link (or none measured) keeps the bound as it is.
-    const t1 = Date.now()
-    const quick = await boundHostRead('__cloudbox__', () => later(5_000, 'too late'), {
+    const quick = await boundHostRead('__cloudbox__', () => never(), {
       wouldWait: () => 'connected', quietMs: 50, probe, heard, idleMs: 400, roundTrip: () => 20, label,
     }).catch((e) => e)
     expect(quick.message).toBe('Cloud did not answer in time')
-    expect(Date.now() - t1).toBeLessThan(1_000)
+    const bounds = said.mock.calls.filter((c) => c[0] === 'host read answered degraded: the host answers, but sent nothing for the read').map((c) => (c[1] as { idleMs: number }).idleMs)
+    said.mockRestore()
+    expect(bounds).toEqual([4 * 300, 400])
   })
 
   it('a read whose bytes keep arriving is never cut by the idle bound, and asks the link nothing', async () => {
@@ -126,14 +129,13 @@ describe('boundHostRead', () => {
     // Real bytes for 300ms, then only a few bytes a window (pongs).
     const feed = setInterval(() => { bytes += Date.now() - t0 < 300 ? 10_000 : 6 }, 20)
     try {
-      const err = await boundHostRead('devbox', () => later(5_000, 'never'), {
+      // The read never answers: only the idle bound can end it, and the error names it.
+      const err = await boundHostRead('devbox', () => never(), {
         wouldWait: () => 'connected', quietMs: 50, idleMs: 400, streamCapMs: 10_000, heard: () => bytes, probe: async () => true, label,
       }).catch((e) => e)
-      const took = Date.now() - t0
       expect(err).toBeInstanceOf(HostReconnectingError)
       expect(err.message).toBe('devbox did not answer in time')
-      expect(took).toBeGreaterThanOrEqual(650)
-      expect(took).toBeLessThan(1_500)
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(650)
     } finally { clearInterval(feed) }
   })
 
@@ -143,13 +145,12 @@ describe('boundHostRead', () => {
     let finished = false
     const read = () => later(700, 'late but whole').then((v) => { finished = true; return v })
     try {
-      const t0 = Date.now()
       const err = await boundHostRead('__cloudbox__', read, {
         wouldWait: () => 'connected', quietMs: 50, idleMs: 5_000, streamCapMs: 300, heard: () => bytes, probe: async () => true, label,
       }).catch((e) => e)
       expect(err).toBeInstanceOf(HostReconnectingError)
       expect(err.message).toBe('Still loading from Cloud. Try again in a moment.')
-      expect(Date.now() - t0).toBeLessThan(600)
+      // Answered while the read still ran: never a wait for its end.
       expect(finished).toBe(false)
       await later(700, null)
       expect(finished).toBe(true)
@@ -157,13 +158,12 @@ describe('boundHostRead', () => {
   })
 
   it('any other host keeps its link when silent: the answer says it is not answering, never that it reconnects', async () => {
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', () => later(5_000, 'never'), {
+    // The read never answers: only the probe's verdict ends the wait, and the error names it.
+    const err = await boundHostRead('devbox', () => never(), {
       wouldWait: () => 'connected', quietMs: 50, probe: async () => { await later(30, null); return false }, label,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err).toMatchObject({ message: 'devbox is not answering', statusCode: 503, extra: { code: HOST_RECONNECTING } })
-    expect(Date.now() - t0).toBeLessThan(1_000)
   })
 
   // 2026-12-02: one silent clouddev link cut nine reads in one millisecond, each wrote
@@ -196,14 +196,13 @@ describe('boundHostRead', () => {
 
   it('a link a probe found silent moments ago: the next read asks it at once, and a link that came back since is answered', async () => {
     let started = false
-    const t0 = Date.now()
-    const stillSilent = await boundHostRead('devbox', async () => { started = true; return later(5_000, 'x') }, {
-      wouldWait: () => 'connected', silent: () => true, quietMs: 2_000, probe: async () => { await later(40, null); return false }, label,
+    // At the probe, not after its own quiet window: that window and the read last longer than any
+    // test may run, so only the probe asked at once can answer.
+    const stillSilent = await boundHostRead('devbox', async () => { started = true; return never<string>() }, {
+      wouldWait: () => 'connected', silent: () => true, quietMs: 600_000, probe: async () => { await later(40, null); return false }, label,
     }).catch((e) => e)
     expect(stillSilent).toBeInstanceOf(HostReconnectingError)
     expect(stillSilent.message).toBe('devbox is not answering')
-    // At the probe, not after its own 2s quiet window.
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(started).toBe(true)
     // The link is back: the old verdict is not repeated (the gate saw it 46ms after the link returned).
     const back = await boundHostRead('devbox', () => later(80, 'back'), {
@@ -216,14 +215,13 @@ describe('boundHostRead', () => {
     let hostBytes = 0
     const feed = setInterval(() => { hostBytes += 10_000 }, 20)
     try {
-      const t0 = Date.now()
-      // The read's one command hears nothing; something else on the host streams.
-      const err = await boundHostRead('devbox', async () => { creditCurrentRead(() => 0); return later(5_000, 'never') }, {
+      // The read's one command hears nothing; something else on the host streams. The read never
+      // answers: only the idle bound can end it, and the error names it.
+      const err = await boundHostRead('devbox', async () => { creditCurrentRead(() => 0); return never<string>() }, {
         wouldWait: () => 'connected', quietMs: 50, idleMs: 400, streamCapMs: 10_000, heard: () => hostBytes, probe: async () => true, label,
       }).catch((e) => e)
       expect(err).toBeInstanceOf(HostReconnectingError)
       expect(err.message).toBe('devbox did not answer in time')
-      expect(Date.now() - t0).toBeLessThan(1_500)
     } finally { clearInterval(feed) }
   })
 
@@ -355,9 +353,8 @@ describe('boundHostRead', () => {
 
   it('a dial already running: answers at once, without starting the read', async () => {
     let started = false
-    const t0 = Date.now()
-    const err = await boundHostRead('__cloudbox__', async () => { started = true; return 'x' }, { wouldWait: () => 'dialing', capMs: 5_000, label }).catch((e) => e)
-    expect(Date.now() - t0).toBeLessThan(200)
+    // A cap longer than any test may run: only an answer that does not wait for the dial returns.
+    const err = await boundHostRead('__cloudbox__', async () => { started = true; return 'x' }, { wouldWait: () => 'dialing', capMs: 600_000, label }).catch((e) => e)
     expect(started).toBe(false)
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err).toBeInstanceOf(SessionControlError)
@@ -373,8 +370,8 @@ describe('boundHostRead', () => {
     const took = Date.now() - t0
     expect(err).toBeInstanceOf(HostReconnectingError)
     expect(err.message).toBe('Reconnecting to devbox')
+    // The read never answers by itself: only the cap ends the wait, and the error names it.
     expect(took).toBeGreaterThanOrEqual(140)
-    expect(took).toBeLessThan(1_000)
     // The dial ending later (as a failure) is swallowed, not an unhandled rejection.
     rejectLate(new Error('upgrade timed out'))
     await later(20, null)
@@ -426,11 +423,11 @@ describe('boundByProgress: a read that goes on after its request, cut only when 
     let bytes = 0
     const feed = setInterval(() => { bytes += 6 }, 20)
     try {
+      // The read never answers, and the ceiling outlasts any test: only the idle span can end it.
       const t0 = Date.now()
-      const err = await boundByProgress('devbox', later(5_000, 'never'), { idleMs: 300, ceilingMs: 10_000, windowMs: 50, message: 'Session file read timeout (no data for 0.3s)', heard: () => bytes }).catch((e) => e)
+      const err = await boundByProgress('devbox', never(), { idleMs: 300, ceilingMs: 600_000, windowMs: 50, message: 'Session file read timeout (no data for 0.3s)', heard: () => bytes }).catch((e) => e)
       expect(err.message).toBe('Session file read timeout (no data for 0.3s)')
       expect(Date.now() - t0).toBeGreaterThanOrEqual(290)
-      expect(Date.now() - t0).toBeLessThan(1_000)
     } finally { clearInterval(feed) }
   })
 
@@ -441,10 +438,9 @@ describe('boundByProgress: a read that goes on after its request, cut only when 
       const capped = await boundByProgress('devbox', later(5_000, 'never'), { idleMs: 5_000, ceilingMs: 300, windowMs: 50, message: 'ceiling', heard: () => bytes }).catch((e) => e)
       expect(capped.message).toBe('ceiling')
     } finally { clearInterval(feed) }
-    const t0 = Date.now()
-    const blind = await boundByProgress('devbox', later(5_000, 'never'), { idleMs: 300, ceilingMs: 10_000, windowMs: 50, message: 'total', heard: () => -1 }).catch((e) => e)
+    // The read never answers, and the ceiling outlasts any test: only the idle span, taken as a total, can end it.
+    const blind = await boundByProgress('devbox', never(), { idleMs: 300, ceilingMs: 600_000, windowMs: 50, message: 'total', heard: () => -1 }).catch((e) => e)
     expect(blind.message).toBe('total')
-    expect(Date.now() - t0).toBeLessThan(1_000)
   })
 })
 
@@ -493,9 +489,8 @@ describe('boundSharedHostRead: one read per thing, and a cut read is not wasted'
       const cut2 = await boundSharedHostRead('devbox', 'file:/big2', read, deps).catch((e) => e)
       expect(cut2).toBeInstanceOf(HostReconnectingError)
       await later(700, null)
-      const t0 = Date.now()
+      // The kept result, not a new read: its value is the third read's and no fourth began.
       expect(await boundSharedHostRead('devbox', 'file:/big2', read, deps)).toBe('bytes #3')
-      expect(Date.now() - t0).toBeLessThan(50)
       expect(reads).toBe(3)
       // Once: the request after that reads again.
       const again = await boundSharedHostRead('devbox', 'file:/big2', read, { ...deps, streamCapMs: 5_000 })
@@ -662,10 +657,9 @@ describe('a planned daemon swap (a deploy updating the host daemon)', () => {
   })
 
   it('with no swap under way a dropped link answers degraded at once, as before', async () => {
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', async () => 'never', { wouldWait: () => 'dialing', waitHandover: async () => false, label }).catch((e) => e)
+    // A dial cap longer than any test may run: only an answer that does not wait for the dial returns.
+    const err = await boundHostRead('devbox', async () => 'never', { wouldWait: () => 'dialing', waitHandover: async () => false, capMs: 600_000, label }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
-    expect(Date.now() - t0).toBeLessThan(200)
   })
 
   it('the pool says no swap for a host it does not hold', async () => {

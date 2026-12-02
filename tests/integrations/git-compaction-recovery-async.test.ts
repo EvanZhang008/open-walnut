@@ -114,15 +114,12 @@ describe('compaction crash recovery stays off the event loop', () => {
 
   it('a git step that hangs is cut at its deadline, and recovery goes on', async () => {
     const { original } = crashAfterSwap();
-    // Only `checkout` hangs; the 6s budget is generous for the real steps even
-    // on a loaded machine, and well under the old execSync's own 30s.
-    installSlowGit(60, 'checkout');
+    // Only `checkout` hangs, for ten minutes, longer than the test may run: only the step's 6s
+    // deadline can cut it (the old execSync waited out its own 30s here, loop frozen, then failed).
+    installSlowGit(600, 'checkout');
 
-    const started = Date.now();
     const loop = await loopDuring(() => recoverFromCrashedCompaction(repoDir, { timeoutMs: 6_000 }));
 
-    // The old execSync waited out its own 30s timeout here, loop frozen.
-    expect(Date.now() - started).toBeLessThan(25_000);
     expect(loop.ticks).toBeGreaterThanOrEqual(5);
     process.env.PATH = savedPath;
     expect(sh('git rev-parse main')).toBe(original);
@@ -135,20 +132,19 @@ describe('compaction crash recovery stays off the event loop', () => {
   it('a step whose escaped child keeps its pipes open still settles on its deadline', async () => {
     const { original } = crashAfterSwap();
     const pidFile = path.join(binDir, 'escaped.pid');
-    // `checkout` leaves a grandchild in its own session holding stdout/stderr for 45s, then exits.
+    // `checkout` leaves a grandchild in its own session holding stdout/stderr for ten minutes (longer
+    // than the test may run, so only the step's deadline can settle it), then exits.
     fs.writeFileSync(path.join(binDir, 'git'), [
       '#!/bin/sh',
-      `case "$1" in checkout) perl -e 'use POSIX; exit if fork; POSIX::setsid(); open(my $f, ">", $ARGV[0]); print $f $$; close $f; sleep 45' "${pidFile}"; exit 0 ;; esac`,
+      `case "$1" in checkout) perl -e 'use POSIX; exit if fork; POSIX::setsid(); open(my $f, ">", $ARGV[0]); print $f $$; close $f; sleep 600' "${pidFile}"; exit 0 ;; esac`,
       `exec "${REAL_GIT}" "$@"`,
       '',
     ].join('\n'), { mode: 0o755 });
     process.env.PATH = `${binDir}${path.delimiter}${savedPath ?? ''}`;
 
-    const started = Date.now();
     try {
+      // Settles at the step's deadline plus grace (3s + 5s), never at the child's end.
       await recoverFromCrashedCompaction(repoDir, { timeoutMs: 3_000 });
-      // Settled at the step's deadline plus grace (3s + 5s), long before the child's 45s.
-      expect(Date.now() - started).toBeLessThan(30_000);
       process.env.PATH = savedPath;
       expect(sh('git rev-parse main')).toBe(original);
       expect(compactionInProgress).toBe(false);

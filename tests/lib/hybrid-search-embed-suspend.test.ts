@@ -61,9 +61,8 @@ describe('embedder suspend', () => {
     // A query the cache knows is still served; a new one degrades to null
     // (keyword order) at once instead of loading the model again.
     expect((await e.embedQuery('known query', 5_000))?.source).toBe('cache');
-    const t0 = Date.now();
-    expect(await e.embedQuery('a new query', 5_000)).toBeNull();
-    expect(Date.now() - t0).toBeLessThan(1_000);
+    // Its wait is ten minutes, longer than any test may run: only the at-once answer can return.
+    expect(await e.embedQuery('a new query', 600_000)).toBeNull();
     expect(marks()).toHaveLength(4); // no worker spawned, no job ran
 
     e.resume();

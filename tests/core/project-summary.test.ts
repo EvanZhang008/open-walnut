@@ -383,13 +383,20 @@ describe('regenerateSummaryOnDemand ("Regenerate summary")', () => {
   it('stops the model turn at its deadline', async () => {
     await seedTasks(1);
     const calls = holdCalls();
-    const t0 = Date.now();
+    // The deadline timer is the first one a new run arms; it records that it fired. The run's end
+    // clears it, so it can only have fired if it, not the attempt's own 15 s budget, stopped the turn.
+    const realSetTimeout = globalThis.setTimeout;
+    let deadlineFired = false;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(((fn: () => void, ms?: number) =>
+      realSetTimeout(() => { deadlineFired = true; fn(); }, ms)) as typeof setTimeout);
     const run = regenerateSummaryOnDemand('walnut', undefined, { deadlineMs: 200 });
+    const armedMs = spy.mock.calls[0]?.[1];
+    spy.mockRestore();
+    expect(armedMs).toBe(200);
     await untilCalls(calls, 1);
     expect(await run).toBe(false);
     expect(calls[0].signal.aborted).toBe(true);
-    // The deadline stopped it, long before the attempt's own 15 s budget.
-    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(deadlineFired).toBe(true);
   });
 
   it('without a deadline of its own, a click stops at SUMMARY_REGENERATE_DEADLINE_MS (the direct attempt plus the CLI budget)', async () => {

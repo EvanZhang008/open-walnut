@@ -26,6 +26,8 @@ const BOOLEAN_BOUND = /expect\(\s*([^<>]+?)\s*<=?\s*([^,()<>]+?)\s*\)\s*\.toBe(?
 const NUMERIC_LOCAL = new RegExp(String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*(${FIXED})\s*(?:[;,]|$)`)
 /** A clock read minus a start: the elapsed time itself. */
 const CLOCK_DELTA = /\b(?:Date\.now\(\)|performance\.now\(\))\s*-\s*[\w.[\]]+/
+/** Two clock stamps subtracted (`firstDownAt - startedAt`, `st.reportedAt - st.since`): a span too. */
+const STAMP_DELTA = /(?:^|[\s(])[\w.[\]]*(?:[a-z]At|\bt\d|\bstarted|\bsince)\]?\s*-\s*[\w.[\]]*(?:[a-z]At|\bt\d|\bstarted|\bsince|\bstart)\b/
 /** A name the code under test or the test gives a measured span. */
 const SPAN_FIELD = /^(?:ms|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs)$/
 /** `const took = Date.now() - t0`, `took = Math.round(performance.now() - t0)`. */
@@ -67,8 +69,9 @@ export function wallClockBounds(src: string): WallClockBound[] {
   const fixedNumber = new RegExp(`^${FIXED}$`)
   const isFixed = (bound: string) => fixedNumber.test(bound) || numeric.has(bound)
   const isElapsed = (subject: string) => {
-    const last = /([A-Za-z_$][\w$]*)\s*(?:\)|!)*\s*$/.exec(subject)?.[1] ?? ''
-    return CLOCK_DELTA.test(subject) || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last)
+    // The last name of the subject, a call's empty parentheses aside (`lag.ms()`).
+    const last = /([A-Za-z_$][\w$]*)\s*(?:\(\))?\s*(?:\)|!)*\s*$/.exec(subject)?.[1] ?? ''
+    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last)
   }
   const out: WallClockBound[] = []
   lines.forEach((text, i) => {

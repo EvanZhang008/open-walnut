@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { binaryHits, compileRules, loadRules, scanText, printableRuns, runOffset, termKey } from '../../scripts/leak-scan/core.mjs'
 import { detachDmg, reapStale, scanPaths, sevenZip } from '../../scripts/leak-scan/leak-scan.mjs'
 import { parseSource } from '../../scripts/leak-scan/build-rules.mjs'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const REPO = path.join(import.meta.dirname, '..', '..')
 const CLI = path.join(REPO, 'scripts', 'leak-scan', 'leak-scan.mjs')
@@ -230,7 +231,7 @@ describe('leak-scan rules', () => {
     expect(() => loadRules({ ...json, terms: [{ label: 'x', h: '00000000000000', n: 2 }] })).toThrow(/malformed term rule/)
   })
 
-  it('refuses a regex that opens with a repeated class, which is quadratic on a long run', () => {
+  it('refuses a regex that opens with a repeated class, which is quadratic on a long run', async () => {
     // the last one opens with a single class, so only timing it on a long run finds it
     for (const bad of ['[a-z0-9.]+@acmecorp\\.example', '\\w+\\.acmecorp', '([a-z]+)@x', '.*zorblax', '[a-z][a-z0-9]*\\.acmecorp']) {
       expect(() => compileRules([{ label: 'x', kind: 'regex', value: bad }])).toThrow(/repeated character class/)
@@ -240,9 +241,13 @@ describe('leak-scan rules', () => {
     const r = loadRules(compileRules([{ label: 'corp-email', kind: 'regex', value: '(?<=[a-z0-9._-])@acmecorp\\.example\\b' }]))
     expect(scanText(r, 'mail jo.doe@acmecorp.example now').map((h) => h.label)).toEqual(['corp-email'])
     expect(scanText(r, 'mail @acmecorp.example now')).toEqual([])
-    const t0 = Date.now()
+    // Held against a run a tenth as long, timed on the same machine now: a linear scan takes about
+    // 10 times as long, a quadratic one 100 times.
+    const tenth = 'a'.repeat(40_000)
+    const base = await timeBase(() => scanText(r, tenth))
+    const t0 = performance.now()
     expect(scanText(r, 'a'.repeat(400_000))).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(performance.now() - t0).toBeLessThan(30 * base)
   })
 
   it('gives the same hits for a word it has seen before, in any case and inside identifiers', () => {
@@ -262,11 +267,16 @@ describe('leak-scan rules', () => {
     expect(scanText(r, long).map((h) => [h.offset, h.length])).toEqual([[81, 7]])
   })
 
-  it('scans a 40 MB text in reasonable time', () => {
-    const big = `${'lorem ipsum dolor sit amet, consectetur 12345 '.repeat(900_000)}zorblax`
-    const t0 = Date.now()
+  it('scans a 40 MB text in reasonable time', async () => {
+    const line = 'lorem ipsum dolor sit amet, consectetur 12345 '
+    const big = `${line.repeat(900_000)}zorblax`
+    // Held against the same scan of a tenth of the text, timed on the same machine now: the scan
+    // grows with the text (about 10 times), never out of proportion to it.
+    const tenth = `${line.repeat(90_000)}zorblax`
+    const base = await timeBase(() => labels(tenth), 2)
+    const t0 = performance.now()
     expect(labels(big)).toEqual(['tool'])
-    expect(Date.now() - t0).toBeLessThan(60_000)
+    expect(performance.now() - t0).toBeLessThan(30 * base)
   })
 })
 

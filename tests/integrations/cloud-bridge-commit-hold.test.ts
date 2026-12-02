@@ -52,6 +52,7 @@ import { setOutwardDoorChecker, setSwitchCommitGate, switchCommitUnconfirmed } f
 import { switchCommitGate, type PermitView } from '../../src/core/leader/switch/moved-home.js'
 import { promotedFile, writePromoted } from '../../src/core/leader/switch/records.js'
 import type { RuntimeState } from '../../src/core/leader/switch/runtime.js'
+import { timersArmed } from '../helpers/wall-clock-cures.js'
 
 type Seen = { method: string; url: string }
 const box = { seen: [] as Seen[], minted: 0, exists: new Set<string>(), failCreates: 0 }
@@ -203,11 +204,15 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     newLeaderBeforeCommit()
     await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
     box.failCreates = 1
-    const at = Date.now()
-    commitStands()
-    // The token is kept, then the push goes (a dynamic import): wait for both.
-    await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
-    expect(Date.now() - at).toBeLessThan(4_000)
+    // The token is kept, then the push goes (a dynamic import): wait for both. The held mint's own
+    // retry brings it (its 200 ms timer armed); the periodic push that would carry it otherwise is
+    // minutes away, past this wait.
+    const armed = await timersArmed(async () => {
+      commitStands()
+      await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
+    })
+    expect(armed.outcome.status).toBe('fulfilled')
+    expect(armed.delays).toContain(200)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices', 'POST /api/devices'])
     expect(pushes.hosts).toEqual(['machine-h'])
   })

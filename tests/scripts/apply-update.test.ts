@@ -174,13 +174,16 @@ describe('apply-update.sh', () => {
     const exe = path.join(s.target, 'Contents', 'MacOS', 'Walnut');
     const seen = path.join(s.dir, 'seen.txt');
     await standInHost(s.dir, `${exe} --session-host -- /stage/walnut web --port 3456`, seen, marker);
+    // The marker's stamp is in whole seconds: written during this run, from the second it started.
+    const startedSec = Math.floor(Date.now() / 1000) * 1000;
     const r = await run(['0', s.target, s.staged, s.log], { WALNUT_APPLY_UPDATE_OPEN: s.opener, OPEN_WALNUT_HOME: home });
     expect(r.status).toBe(0);
     // The host saw the marker when its SIGTERM came (the stand-in records the file it was given).
     expect(JSON.parse(fs.readFileSync(seen, 'utf8').trim()).reason).toBe('app-update');
     const plan = JSON.parse(fs.readFileSync(marker, 'utf8')) as { at: string; reason: string };
     expect(plan.reason).toBe('app-update');
-    expect(Math.abs(Date.now() - Date.parse(plan.at))).toBeLessThan(60_000);
+    expect(Date.parse(plan.at)).toBeGreaterThanOrEqual(startedSec);
+    expect(Date.parse(plan.at)).toBeLessThanOrEqual(Date.now());
 
     // A deploy's fresh marker, left right before its own stop, keeps its reason; a stale one
     // (a server never took it) is replaced, or it would hide this update from the next stop.

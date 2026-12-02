@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CRON_PROMPT_LIMIT, createCronMetadataTracker, type CronMetadataProcess } from '../../src/providers/daemon-cron-metadata.js'
 import { cliOneShotTime, nextCliCronMinute } from '../../src/providers/daemon-cron-schedule.js'
 import { DEFAULT_CRON_RESTORE_CONFIG } from '../../src/providers/daemon-cron-transcript.js'
@@ -348,14 +348,18 @@ describe('cron metadata stream reader prefilter', () => {
     const size = fs.statSync(file).size
     expect(size).toBeGreaterThan(39_000_000)
     const seen: string[] = []
-    const started = Date.now()
-    await readCronMetadataStream(file, 0, size, AbortSignal.timeout(9_000),
-      (line) => seen.push(line), { pendingIds: () => ['toolu_x'] })
-    const elapsed = Date.now() - started
+    // The old path decoded and JSON.parsed all 40MB, which is what made a 1GB stream miss the
+    // 10s replay budget. What is held is that no filler line reaches JSON.parse, not a number of
+    // milliseconds: a busy machine slows the read but cannot make it parse a skipped line.
+    const parse = vi.spyOn(JSON, 'parse')
+    try {
+      await readCronMetadataStream(file, 0, size, new AbortController().signal,
+        (line) => seen.push(line), { pendingIds: () => ['toolu_x'] })
+      expect(parse.mock.calls.filter(([text]) => typeof text === 'string' && text.includes('toolu_noise'))).toEqual([])
+    } finally {
+      parse.mockRestore()
+    }
     expect(seen).toHaveLength(2)
-    // Headroom check, not a benchmark: the old path decoded and JSON.parsed all
-    // 40MB, which is what made a 1GB stream miss the 10s replay budget.
-    expect(elapsed).toBeLessThan(4_000)
     fs.rmSync(dir, { recursive: true, force: true })
   })
 })

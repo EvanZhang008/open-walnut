@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { GIT_TMP_GUARD_COMMAND, gitTmpGuardHooks } from '../../src/providers/git-tmp-guard-hook.js'
 
 const TASK_DIR = '/home/u/.local/state/open-walnut/tasks/T1'
@@ -140,11 +141,16 @@ describe.each(SHELLS)('git /tmp guard under %s', (shell) => {
     expect(r.stdout).toBe('')
   })
 
-  it('stays fast on a long command that names no guarded subcommand', () => {
+  it('stays fast on a long command that names no guarded subcommand', async () => {
+    // The base: the same hook on a tenth of the command, timed on this machine now.
+    const short = 'echo ' + 'a'.repeat(20_000)
+    const base = await timeBase(() => run(shell, short, '/tmp'))
     const long = 'echo ' + 'a'.repeat(200_000)
-    const t0 = Date.now()
+    const t0 = performance.now()
     expect(run(shell, long, '/tmp').stdout).toBe('')
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    const took = performance.now() - t0
+    // Ten times the command in under thirty times the time: linear, and a load slows both alike.
+    expect(took, `200k took ${took}ms, 20k ${base}ms`).toBeLessThan(30 * base)
   })
 })
 

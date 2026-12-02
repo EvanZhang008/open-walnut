@@ -49,7 +49,6 @@ describe('server startup failure lifecycle', () => {
     expect(address && typeof address === 'object').toBe(true);
     const port = typeof address === 'object' && address ? address.port : 0;
 
-    const startedAt = Date.now();
     child = spawn(
       process.execPath,
       ['src/cli.ts', 'web', '--port', String(port), '--dev'],
@@ -71,21 +70,16 @@ describe('server startup failure lifecycle', () => {
       stderr += String(chunk);
     });
 
+    // A process that stays up after listen failed never exits: the test's own timeout fails it.
     const result = await new Promise<{
       code: number | null;
       signal: NodeJS.Signals | null;
-    }>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error('failed startup process did not exit within 15s'));
-      }, 15_000);
-      child!.once('exit', (code, signal) => {
-        clearTimeout(timeout);
-        resolve({ code, signal });
-      });
+    }>((resolve) => {
+      child!.once('exit', (code, signal) => resolve({ code, signal }));
     });
 
+    // It exited by itself with the failure code (the kill in afterEach would be a signal).
     expect(result).toEqual({ code: 1, signal: null });
-    expect(Date.now() - startedAt).toBeLessThan(15_000);
     expect(stderr).toContain('EADDRINUSE');
     expect(stderr).toContain('in use by another program');
     expect(fs.existsSync(path.join(testHome, 'server.lock.json'))).toBe(false);

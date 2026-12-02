@@ -56,13 +56,14 @@ describe('session cost read on a remote host', () => {
     await readSessionScan('s-warm');
     link.reply = null;
     link.alive = false;
-    const t0 = Date.now();
+    // The host's read never answers: a read that waited out its own 25 s deadline would say
+    // "The session's host did not answer in time.", not the bound's words in the host's name.
     const read = await readSessionScan('s-silent');
-    expect(Date.now() - t0).toBeLessThan(2_000);
     expect(read.ok).toBe(false);
     if (read.ok) return;
     expect(read.payload.status).toBe('unavailable');
     expect(read.payload.reason).toMatch(/^(Reconnecting to Cloud|Cloud is not answering)/);
+    expect(read.payload.reason).not.toMatch(/did not answer in time/);
   });
 
   it('a link that answers keeps the read and returns its scan', async () => {

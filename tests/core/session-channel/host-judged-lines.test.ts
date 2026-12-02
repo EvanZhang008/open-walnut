@@ -182,10 +182,9 @@ describe('waitForLeaderWord: the boot passes wait for the leader\'s word on the 
   })
 
   it('while the leader is away it gives up after the away bound', async () => {
+    // The round is never heard: only the away bound can end the wait, and it ends it false.
     const r = rounds(Infinity)
-    const t0 = Date.now()
     expect(await waitForLeaderWord({ ...r, leaderAnswers: () => false, awayMs: 40, everyMs: 10 })).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(2_000)
   })
 
   it('only the time the leader is away counts toward the bound', async () => {

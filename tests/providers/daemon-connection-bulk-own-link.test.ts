@@ -285,10 +285,9 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
       const part = 'A'.repeat(1024 * 1024)
       // The mock answers a part it has no handler for with ok:false; what counts is that each is answered.
       const parts = [0, 1, 2].map((i) => conn.send('fs.writePart', { path: '/tmp/q', offset: i * part.length, data: part }, 60_000))
-      const startedAt = Date.now()
-      const read = await conn.send('fs.readRange', { path: file, start: 0, length: 4096 }, 1_000)
+      const read = await conn.send('fs.readRange', { path: file, start: 0, length: 4096 })
       expect(read.ok).toBe(true)
-      expect(Date.now() - startedAt).toBeLessThan(1_000)
+      // It went on the session link (socket 0), not behind the parts on the bulk channel (socket 1).
       expect(daemon.getCommandHistoryFor('fs.readRange')[0].connIndex).toBe(0)
       await Promise.all(parts)
       expect(forwards).toHaveLength(1)

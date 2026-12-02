@@ -69,10 +69,11 @@ describe('the host steps of a handover', () => {
     const f = fakeSteps()
     f.steps.retellNetMembers = async () => { f.calls.push('retell'); return { ok: false, why: 'not told: box-h (not connected)' } }
     setHandoverHostSteps(f.steps)
-    const t0 = Date.now()
+    logs.length = 0
+    // Unbounded, the retells would go on forever: only the wait running out ends them.
     const r = await afterHandoverRecord(ctx({ retellWaitMs: 400, retellEveryMs: 100, retellMinTryMs: 50 }))
     expect(r).toEqual({ ok: false, why: 'retellNetMembers: not told: box-h (not connected)' })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(logs.join('\n')).toMatch(/did not all take the new leader within the wait/)
     expect(f.calls.filter((c) => c === 'retell').length).toBeGreaterThan(1)
     expect(f.calls).not.toContain('drop')
   })
@@ -92,15 +93,14 @@ describe('the host steps of a handover', () => {
     const took = Date.now() - t0
     expect(r).toEqual({ ok: false, why: 'retellNetMembers: no answer within the 1 s wait' })
     expect(took).toBeGreaterThanOrEqual(950)
-    expect(took).toBeLessThan(1_400)
+    // The second call never answers: only the wait's own timer (named in the error) ends it, and no third starts.
     expect(f.calls).toEqual(['retell', 'retell'])
     // With less than the minimum left after a failed try, no new call starts.
     const g = fakeSteps()
     g.steps.retellNetMembers = async () => { g.calls.push('retell'); return new Promise((res) => setTimeout(() => res({ ok: false, why: 'not told: box-h' }), 700)) }
     setHandoverHostSteps(g.steps)
-    const t1 = Date.now()
     expect(await afterHandoverRecord(ctx({ retellWaitMs: 1_000, retellEveryMs: 50, retellMinTryMs: 400 }))).toEqual({ ok: false, why: 'retellNetMembers: not told: box-h' })
-    expect(Date.now() - t1).toBeLessThan(950)
+    // Its own answer, not the wait's "no answer within": it ended on the failed try, and no second started.
     expect(g.calls).toEqual(['retell'])
   })
 

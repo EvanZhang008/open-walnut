@@ -853,10 +853,10 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const pm = path.join(dir, 'pmset')
     fs.writeFileSync(pm, `#!/bin/bash\nprintf '%s\\n' 'Listed by owning process:' '${line('zoom.us', '00:00:30', 'PreventUserIdleDisplaySleep', 'm')}'\n`)
     fs.chmodSync(pm, 0o755)
-    const t0 = Date.now()
-    const r = sh('echo "[$(fleet_call_now)]"', '', { FLEET_PMSET: pm })
+    // The bound's sleep made ten minutes (exec'd, so its kill ends it): a sleep that held the
+    // answer's pipe would hold this past the test's own timeout.
+    const r = sh('sleep() { exec sleep 600; }; echo "[$(fleet_call_now)]"', '', { FLEET_PMSET: pm })
     expect(r.stdout.trim()).toBe('[zoom.us]')
-    expect(Date.now() - t0).toBeLessThan(3000)
   })
 
   it('an owner lends a lane with two lines (export and quotes allowed); one line, lane a or a missing script is refused', () => {

@@ -11,11 +11,12 @@
  *     once it is not; no lane without 'stream-lane-v1'.
  * The real daemons (both twins) are tests/integration/host-server-twins.test.ts.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import http from 'node:http'
 import net from 'node:net'
 import { WebSocket, WebSocketServer } from 'ws'
-import { StreamLane, _setLaneForwardForTesting, type LaneForward } from '../../src/providers/stream-lane.js'
+import { REDIAL_MS, StreamLane, _setLaneForwardForTesting, type LaneForward } from '../../src/providers/stream-lane.js'
+import { log } from '../../src/logging/index.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 
@@ -158,20 +159,22 @@ describe('StreamLane', () => {
     expect(await l.waitReady(5_000)).toBe(true)
     expect(await l.waitReady(0)).toBe(true)
     // A drop: it dials again at once (no backoff for a lane that worked), and the wait sees it back.
-    const t0 = Date.now()
+    const warn = vi.spyOn(log.session, 'warn')
     state.kill!()
     expect(l.ready).toBe(false)
     expect(await l.waitReady(5_000)).toBe(true)
-    expect(Date.now() - t0).toBeLessThan(2_000)
     expect(state.opened).toBe(2)
+    // The redial waited the short redial pause, not a failed dial's backoff.
+    expect(warn.mock.calls.filter((c) => c[0] === 'stream lane: dropped, dialing again').map((c) => (c[1] as { waitMs?: number }).waitMs)).toEqual([REDIAL_MS])
+    expect(warn.mock.calls.filter((c) => c[0] === 'stream lane: dial failed, trying again')).toEqual([])
+    warn.mockRestore()
     // A dial that fails: nobody waits for it.
     d.refuse = true
     state.kill!()
     await waitFor(() => d.frames.filter((f) => f.cmd === 'stream.lane').length >= 3, 5_000, 'the refused dial')
     await waitFor(() => (l as unknown as { failing: boolean }).failing, 5_000, 'the refusal to land')
-    const t1 = Date.now()
-    expect(await l.waitReady(5_000)).toBe(false)
-    expect(Date.now() - t1).toBeLessThan(100)
+    // False at once: a wait to its end (ten minutes) would outlast the test.
+    expect(await l.waitReady(600_000)).toBe(false)
     // Back once a dial comes up again.
     d.refuse = false
     expect(await l.waitReady(5_000)).toBe(false)

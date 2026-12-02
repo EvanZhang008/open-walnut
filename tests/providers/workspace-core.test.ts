@@ -545,16 +545,24 @@ describe('plugin providers', () => {
   })
 
   it('a provider whose background child keeps stdout open still ends when it exits', async () => {
+    // The child holds stdout for ten minutes, longer than any test may run: only a detect that ends
+    // when the provider exits returns. The test ends the child itself afterwards.
+    const pidFile = path.join(ROOT, 'holder-child.pid')
     const holder = [
       "import { spawn } from 'node:child_process'",
-      "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'], { stdio: ['ignore', 'inherit', 'inherit'] }).unref()",
+      "import fs from 'node:fs'",
+      "const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: ['ignore', 'inherit', 'inherit'] })",
+      "c.unref()",
+      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid))`,
       "process.stdout.write(JSON.stringify({ version: 1, ok: true, result: { claimed: false, reason: 'held' } }) + '\\n')",
     ].join('\n')
     const { core, hash } = await configured({ id: 'holder', markers: undefined, script: { name: 'holder.mjs', content: holder } })
-    const t0 = Date.now()
-    const det = await core.handle('workspace.detect', { anchor: ROOT, providersHash: hash }) as { candidates: Array<Record<string, unknown>> }
-    expect(Date.now() - t0).toBeLessThan(5000)
-    expect(det.candidates.find((c) => c.provider === 'holder')).toMatchObject({ claimed: false, reason: 'held' })
+    try {
+      const det = await core.handle('workspace.detect', { anchor: ROOT, providersHash: hash }) as { candidates: Array<Record<string, unknown>> }
+      expect(det.candidates.find((c) => c.provider === 'holder')).toMatchObject({ claimed: false, reason: 'held' })
+    } finally {
+      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL') } catch { /* gone or never started */ }
+    }
   })
 
   it('a provider error, a timeout, a bad reply and an unsafe root all fail the job with the reason', async () => {
@@ -663,9 +671,8 @@ describe('project scripts (workspace-scripts-v1)', () => {
 
   it('a deadline kills the whole process group', async () => {
     const pidFile = path.join(ROOT, 'child.pid')
-    const t0 = Date.now()
+    // The sleep would end the run after 30 s, past the job wait (15 s): the run ended by its deadline, as it says.
     const job = await runIt({ command: `sleep 30 & echo $! > ${pidFile}; wait`, timeoutSec: 1 }, 15_000)
-    expect(Date.now() - t0).toBeLessThan(10_000)
     expect(job.result).toMatchObject({ timedOut: true })
     const child = Number(fs.readFileSync(pidFile, 'utf8').trim())
     expect(child).toBeGreaterThan(1)
@@ -701,10 +708,15 @@ describe('project scripts (workspace-scripts-v1)', () => {
   })
 
   it('a background process holding the pipes does not pin the run', async () => {
-    const t0 = Date.now()
-    const job = await runIt({ command: 'sleep 20 & echo started' }, 15_000)
-    expect(job.state).toBe('done')
-    expect(Date.now() - t0).toBeLessThan(8_000)
+    // The sleep holds the pipes for ten minutes, past the job wait: only a run that ends when its
+    // shell exits is done. The test ends the sleep itself afterwards.
+    const pidFile = path.join(ROOT, 'pinned.pid')
+    try {
+      const job = await runIt({ command: `sleep 600 & echo $! > ${pidFile}; echo started` }, 15_000)
+      expect(job.state).toBe('done')
+    } finally {
+      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8').trim()), 'SIGKILL') } catch { /* gone */ }
+    }
   })
 
   it('runs only inside a workspace root, never in the repository or elsewhere', async () => {

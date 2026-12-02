@@ -34,7 +34,7 @@ import * as sendCore from '../../src/core/sessions/session-send-core.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { __setTransferConnectionResolverForTesting } from '../../src/core/transfer/daemon-transfer-client.js'
-import { MAX_COPY_BYTES, resetHostCopyForTest, setHostCopyTuningForTest } from '../../src/core/hosts/host-copy.js'
+import { MAX_COPY_BYTES, lastCopyHoldForTest, resetHostCopyForTest, setHostCopyTuningForTest } from '../../src/core/hosts/host-copy.js'
 import { recordProbedFacts } from '../../src/core/hosts/host-profile.js'
 
 let server: HttpServer
@@ -212,18 +212,17 @@ describe('host_copy', () => {
     try {
       const body = crypto.randomBytes(40 * 64 * 1024)
       put('strangerbox', 'work/slow.tgz', body)
-      // Its gateway gives up 9.5 s from now: 8 s are kept for the way back, so the call answers in about half a second.
-      const t0 = Date.now()
+      // Its gateway gives up 9.5 s from now: 8 s are kept for the way back and 1 s to write the answer,
+      // so the call holds its copy half a second at most (a busy machine only leaves it less).
       const first = await api('POST', '/api/v1/host-copy', { from: '~/work/slow.tgz', to_host: 'macbox', to: '~/in/' }, SID, { 'x-walnut-answer-by': String(Date.now() + 9_500) })
-      const took = Date.now() - t0
       expect(first).toMatchObject({ status: 200, body: { running: true, copyId: expect.stringMatching(/^hc-/), to: '~/in/slow.tgz', bytes: body.length } })
-      expect(took).toBeLessThan(3_000) // without the header a session on another host waits up to 11 s
+      // The hold the deadline left, not the minute a call without one holds.
+      expect(lastCopyHoldForTest()).toBeLessThanOrEqual(9_500 - 8_000 - 1_000)
       // wait_ms rides through the op to the route: 200 ms, not the call's whole hold.
-      const t1 = Date.now()
       const peek = await asOp('host_copy_result', { copy_id: String(first.body.copyId), wait_ms: 200 })
       expect(peek).toMatchObject({ ok: true, result: { running: true, copyId: first.body.copyId } })
       expect(String(peek.result.outcome)).toContain(`as copy ${first.body.copyId}`)
-      expect(Date.now() - t1).toBeLessThan(2_000)
+      expect(lastCopyHoldForTest()).toBe(200) // not the minute a read without wait_ms holds
       const done = await asOp('host_copy_result', { copy_id: String(first.body.copyId), wait_ms: 60_000 })
       expect(done).toMatchObject({ ok: true, result: { running: false, sha256: sha(body), chunks: 40 } })
       expect(fs.readFileSync(path.join(hosts.macbox.home, 'in', 'slow.tgz')).equals(body)).toBe(true)
@@ -241,7 +240,6 @@ describe('host_copy', () => {
       put('strangerbox', 'work/big.tgz', crypto.randomBytes(200 * 64 * 1024))
       const before = writes('macbox').length
       const sentBefore = hosts.macbox.sent.length
-      const t0 = Date.now()
       const copying = api('POST', '/api/v1/host-copy', { from: '~/work/big.tgz', to_host: 'macbox', to: '~/in/big.tgz' }, SID)
       await until(async () => writes('macbox').length > before + 2, 'the first parts')
       const grant = ((await api('GET', '/api/v1/host-exec/grants')).body.grants as Array<{ id: string; host: string; taskId: string }>)
@@ -250,11 +248,11 @@ describe('host_copy', () => {
       const stopped = await copying
       expect(stopped).toMatchObject({ status: 403, body: { code: 'exec_grant_revoked', copyId: expect.stringMatching(/^hc-/), partialLeft: '~/in/big.tgz.walnut-part' } })
       expect(stopped.body.error).toContain('delete it with host_exec on macbox')
-      // Stopped by the 5-second check, long before the check ahead of the last part.
+      // Stopped by the 5-second check, long before the check ahead of the last part: counted in parts
+      // sent, which a busy machine only makes fewer per check.
       const parts = writes('macbox').slice(before)
       expect(parts.length).toBeLessThan(180)
       expect(parts.some((s) => s.params.final)).toBe(false)
-      expect(Date.now() - t0).toBeLessThan(9_000)
       expect(hosts.macbox.sent.slice(sentBefore).some((s) => s.cmd === 'fs.rm')).toBe(false)
       expect(fs.existsSync(path.join(hosts.macbox.home, 'in', 'big.tgz'))).toBe(false)
       expect(fs.existsSync(path.join(hosts.macbox.home, 'in', 'big.tgz.walnut-part'))).toBe(true)

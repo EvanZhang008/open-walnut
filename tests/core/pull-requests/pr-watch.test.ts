@@ -562,7 +562,7 @@ describe('how soon news is read', () => {
       let waited = 0
       while (snap('t2', URL2).checks.failed === 0 && waited < 300_000) { waited += 30_000; await tick(30_000) }
       expect(snap('t2', URL2).checks.failed).toBe(1)
-      expect(waited).toBeLessThanOrEqual(PR_WATCH_EVERY_MS + 30_000)
+      expect(waited).toBeLessThanOrEqual(PR_WATCH_EVERY_MS + 30_000) // wall-clock-ok: waited counts ticks of the injected clock, nothing real is timed
     } finally {
       provider.read = realRead
     }

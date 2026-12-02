@@ -311,12 +311,11 @@ test('the console reads its copies while the Mac sleeps, and comes back with no 
   })
 
   await test.step('2. the Mac sleeps: the away line comes by itself; the spliced /ws was closed 4001', async () => {
-    const t0 = Date.now()
     const slept = control('POST', '/control/sleep')
     const line = page.getByTestId('away-line')
+    // No user action and no reload (step 4 reads the window marker): the line comes by itself.
     await expect(line).toBeVisible({ timeout: QUIET_MS + 5_000 })
     answers.state.awaySeen = true
-    expect(Date.now() - t0).toBeLessThan(QUIET_MS + 5_000)
     // The replica sends the copies' age: the line says it.
     await expect(line).toContainText('Your Mac is away. This is the copy on devbox from')
     await expect(line).toContainText('Prompts on devbox are not pushed to your phone.')

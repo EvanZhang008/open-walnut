@@ -251,9 +251,8 @@ describe('day_review', () => {
     const { call } = fakeCall(PRESENT)
     const hanging = async (method: string, path: string): Promise<unknown> => (
       path.startsWith('/api/plugins/calendar') ? new Promise(() => {}) : call(method, path))
-    const t0 = Date.now()
+    // The calendar never answers: only its deadline lets the review return, and the reason names it.
     const out = await runDayReview({ date: DATE }, hanging as never, { timeoutMs: 50, now: NOW }) as any
-    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(out.unavailable).toEqual([{ section: 'calendar', reason: 'did not answer within 50ms' }])
     expect(Object.keys(out.sections)).toHaveLength(DAY_REVIEW_SECTIONS.length - 1)
     expect(DAY_REVIEW_TIMEOUT_MS).toBe(10_000)

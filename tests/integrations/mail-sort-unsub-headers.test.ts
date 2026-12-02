@@ -122,9 +122,8 @@ describe('the late header check (C56)', () => {
       candidate(MARINA, 2, { from: { address: 'b@shop.example.invalid' } }),
       candidate(MARINA, 3, { from: { address: 'c@shop.example.invalid' } }, { mailbox_id: 'Slow' }),
     ]
-    const started = Date.now()
+    // The slow folder never answers, so only the 80 ms budget can let the check return; a hang fails on the test's timeout.
     const outcome = await checkHeaders(deps as never, rows, 80)
-    expect(Date.now() - started).toBeLessThan(1_000)
     expect(outcome.partial).toBe(true)
     expect([...outcome.fetched]).toEqual(['INBOX:1:1'])
     expect(applied).toEqual([{ accountId: MARINA, mailboxId: 'INBOX', entries: [

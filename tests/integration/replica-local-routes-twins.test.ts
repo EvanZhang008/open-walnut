@@ -527,8 +527,9 @@ describe.skipIf(!BUN)(`standalone daemon: a host replica reads its own host's se
     const warmBack = await get(port, `/api/notes-v2/backlinks/${encodeURIComponent('Area 07/Note 0712')}`)
     console.log(JSON.stringify({ probe: 'replica notes index', coldBacklinksMs: Math.round(back.ms), warmBacklinksMs: Math.round(warmBack.ms), loopLagMaxMs: Math.round(lagMax) }))
     expect(lagMax).toBeLessThan(300)
-    // Warm: one pass over the parsed links, names looked up in a per-manifest map.
-    expect(warmBack.ms).toBeLessThan(250)
+    // Warm: one pass over the parsed links, names looked up in a per-manifest map; never the cold read's
+    // build from the whole copy again. Both timed here, so a busy machine slows them alike.
+    expect(warmBack.ms).toBeLessThan(back.ms / 3)
     const tags = await get(port, '/api/notes-v2/tags')
     expect(tags.json.tags).toEqual([{ tag: 'marina', count: 3000 }])
     // A write is still the Mac's.

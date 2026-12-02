@@ -6,11 +6,13 @@
  * native fast path on (as shipped) and off (the NFA alone). Patterns at the native fast path's
  * limits (fast-path.ts) run natively in about a millisecond, and compiling any of these
  * shapes, the deepest nests of parts that only match the empty string included, is as quick: the
- * Settings editor compiles on every keystroke. The assertion's ceiling is generous for a loaded test
- * box; the measured worst is printed.
+ * Settings editor compiles on every keystroke. The ceiling is a multiple of the plain work of
+ * stepping every capped state at every position, timed beside it, so a loaded box slows both alike;
+ * the measured worst is printed.
  */
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_MAX_STATES, compileLinear, type LinearMatcher } from '../../src/lib/linear-regex/index.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 
 const N = 300
 const fill = (unit: string): string => unit.repeat(Math.ceil(N / unit.length)).slice(0, N)
@@ -22,7 +24,29 @@ const SUBJECTS = [
 ]
 /** 90 CJK code units, so a negated class of them answers yes for every other code unit. */
 const CJK_SET = Array.from({ length: 90 }, (_, k) => String.fromCharCode(0x4e00 + 2 * k)).join('')
-const CEILING_MS = 60
+
+/**
+ * The most a linear engine may spend on one subject: every one of the cap's states stepped at every
+ * position, as a plain loop over two state sets timed on this machine right now. The NFA does about
+ * this much per state and step, so a busy machine slows both alike; a backtracking engine on these
+ * shapes does thousands of times more.
+ */
+async function capWorkMs(): Promise<number> {
+  const from = new Uint16Array(DEFAULT_MAX_STATES)
+  const to = new Uint16Array(DEFAULT_MAX_STATES)
+  for (let s = 0; s < DEFAULT_MAX_STATES; s += 1) from[s] = (s * 7) % DEFAULT_MAX_STATES
+  let sink = 0
+  const ms = await timePerCall(() => {
+    for (let at = 0; at < N; at += 1) {
+      for (let s = 0; s < DEFAULT_MAX_STATES; s += 1) to[from[s]!] = (to[s]! + at) & 0xffff
+      sink ^= to[at % DEFAULT_MAX_STATES]!
+    }
+  })
+  expect(sink).toBeGreaterThanOrEqual(0) // keeps the loop from being optimised away
+  return ms
+}
+/** How many times the cap's plain work one test() or compile may cost. */
+const CAP_WORK_FACTOR = 40
 
 const HOSTILE = [
   '.*a.*b.*c.*d', '\\w*\\d*\\w*\\d*x', `${'a?'.repeat(24)}${'a'.repeat(24)}`, `${'(a?|)'.repeat(28)}\\d`,
@@ -146,11 +170,12 @@ describe('linear-regex timing', () => {
   ]
 
   for (const [name, patterns, options] of runs) {
-    it(`${name}: every test() stays fast (${patterns.length} patterns)`, () => {
+    it(`${name}: every test() stays fast (${patterns.length} patterns)`, async () => {
       const worst = worstOf(patterns, options)
-      console.log(`[linear-regex timing] ${name}: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}; refused ${worst.refused}`)
+      const cap = await capWorkMs()
+      console.log(`[linear-regex timing] ${name}: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}; refused ${worst.refused}; cap work ${cap.toFixed(2)} ms`)
       expect(worst.refused).toBe(0)
-      expect(worst.ms).toBeLessThan(CEILING_MS)
+      expect(worst.ms).toBeLessThan(CAP_WORK_FACTOR * cap)
     })
   }
 
@@ -165,7 +190,7 @@ describe('linear-regex timing', () => {
     }
   })
 
-  it('compiling every shape above stays fast', () => {
+  it('compiling every shape above stays fast', async () => {
     let worst = { ms: 0, source: '' }
     for (const source of [...HOSTILE, ...family(), ...nearCap(), ...FAST_LIMIT, ...DEEP_EMPTY]) {
       const ms = [0, 1, 2].map(() => {
@@ -175,8 +200,9 @@ describe('linear-regex timing', () => {
       }).sort((a, b) => a - b)[1]!
       if (ms > worst.ms) worst = { ms, source }
     }
-    console.log(`[linear-regex timing] compile: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}`)
-    expect(worst.ms).toBeLessThan(CEILING_MS)
+    const cap = await capWorkMs()
+    console.log(`[linear-regex timing] compile: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}; cap work ${cap.toFixed(2)} ms`)
+    expect(worst.ms).toBeLessThan(CAP_WORK_FACTOR * cap)
   })
 
   it('the near-cap shapes really are near the cap', () => {

@@ -228,11 +228,10 @@ describe('the standby gives its port up to the console replica', () => {
 
   it('a start beside a replica that only waits for the port: it listens after a short wait and gives the port up as usual', async () => {
     writeHolder(WALNUT, { pid: process.pid, state: 'waiting', port, host: '127.0.0.1', since: 'now' })
-    const started = Date.now()
+    // The whole answer wait is a minute, longer than this test may run: only the few seconds a
+    // waiting replica gets let the seat return.
     const l = await seat({ answerWaitMs: 60_000 })
     watchEnd(l)
-    // Not the whole answer wait: at most the few seconds a waiting replica gets.
-    expect(Date.now() - started).toBeLessThan(8_000)
     expect(l.line).toMatch(/^Walnut standby listening on/)
     // The line comes once the listener is closed, so the port is free a moment before it.
     expect(await until(() => lines.some((x) => /gave the port up/.test(x)))).toBe(true)

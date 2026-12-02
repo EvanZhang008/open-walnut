@@ -21,7 +21,7 @@ import * as tracker from '../../../src/core/session-tracker.js'
 import { runCopyRound, type CopyKind } from '../../../src/core/replication/kinds/copy-kind.js'
 import { SESSIONS_KIND, projectSession } from '../../../src/core/replication/kinds/sessions.js'
 import { buildKindManifest } from '../../../src/core/replication/kind-leader.js'
-import { forgetKindManifests } from '../../../src/core/replication/replica-status.js'
+import { _resetReplicaStatusForTesting, forgetKindManifests } from '../../../src/core/replication/replica-status.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const N = 5_000
@@ -66,8 +66,27 @@ afterAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
+/** A first round of `subset` into an empty replica store, timed; the store is emptied again after. */
+async function timedFirstRound(subset: SessionRecord[]): Promise<number> {
+  const small: CopyKind<SessionRecord> = { ...kind, rows: async () => subset.map(projectSession) }
+  const started = performance.now()
+  const r = await runCopyRound(small, await buildKindManifest(small, [...await small.rows()]), h.target, { asOf: Date.now() })
+  const ms = performance.now() - started
+  expect(r).toMatchObject({ action: 'synced', sent: subset.length })
+  sessionDb.closeDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  sessionDb.getDb()
+  _resetReplicaStatusForTesting()
+  h.calls.length = 0
+  return ms
+}
+
 describe('5,000 session rows', () => {
-  it('first round under 5 s, then one turn ending = one put, the manifest skipped by digest', async () => {
+  it('a first round grows in step with the rows, then one turn ending = one put, the manifest skipped by digest', async () => {
+    // The same first round over a tenth of the rows, on this machine now: a busy machine slows both.
+    // The faster of two, so the first's warm-up (the store opening, the code compiling) is not the base.
+    const tenthMs = Math.min(await timedFirstRound(rows.slice(0, N / 10)), await timedFirstRound(rows.slice(0, N / 10)))
     const loop = monitorEventLoopDelay({ resolution: 10 })
     loop.enable()
     const started = performance.now()
@@ -78,9 +97,11 @@ describe('5,000 session rows', () => {
     loop.disable()
     const puts = h.calls.filter((c) => c.op === 'put')
     const putBytes = puts.reduce((s, c) => s + c.bytes, 0)
-    console.log(JSON.stringify({ scale: 'sessions-first-round', rows: N, manifestMs: Math.round(manifestMs), firstRoundMs: Math.round(firstMs), puts: puts.length, putBytes, maxLoopDelayMs: Math.round(loop.max / 1e6) }))
+    console.log(JSON.stringify({ scale: 'sessions-first-round', rows: N, manifestMs: Math.round(manifestMs), firstRoundMs: Math.round(firstMs), tenthRoundMs: Math.round(tenthMs), puts: puts.length, putBytes, maxLoopDelayMs: Math.round(loop.max / 1e6) }))
     expect(first).toMatchObject({ action: 'synced', entries: N, sent: N, held: 0 })
-    expect(firstMs).toBeLessThan(5_000)
+    // Ten times the rows in under thirty times the time: linear work passes, work that grows with
+    // the square of the rows (a hundred times) fails.
+    expect(firstMs).toBeLessThan(30 * tenthMs)
     expect(puts.every((c) => c.bytes <= 600 * 1024)).toBe(true)
     expect((await tracker.listSessions()).length).toBe(N)
 

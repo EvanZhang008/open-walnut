@@ -26,6 +26,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { createBackupGateway } from '../../src/core/leader/backup-gateway.js'
+import { GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
 import { BUN, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession, waitFor } from '../helpers/follower-twin-rig.js'
 
 const HOME = '/fixture/marina-home'
@@ -96,6 +97,17 @@ async function startCompanion(): Promise<number> {
 
 // ── The follower ──
 /** The follower as the real one answers a route of the leader's while away (replica/local-calls.ts awayReply). */
+/** The gateway calls relayed to `ws`, by tool name. */
+function gatewayRequestsAt(ws: WebSocket): string[] {
+  const asked: string[] = []
+  ws.on('message', (data) => {
+    let m: Record<string, any>
+    try { m = JSON.parse(String(data)) } catch { return }
+    if (m.ev === 'gateway-request') asked.push(String(m.payload?.name ?? ''))
+  })
+  return asked
+}
+
 function refusesForTheMac(ws: WebSocket): string[] {
   const asked: string[] = []
   ws.on('message', (data) => {
@@ -153,9 +165,11 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       const read = await gatewayCall(d, SID, 'note_read', { path: 'Acme/plan.md' })
       expect(read.reply, JSON.stringify(read.reply)).toMatchObject({ ok: true, result: { name: 'note_read', viaLeader: true } })
       // One it does not: the follower's refusal, at once (no wait for the Mac, not asked twice).
-      const exec = await gatewayCall(d, SID, 'host_exec', { host: alias, command: 'ls' })
+      // The call may wait 180 s for a server, past gatewayCall's own 60 s: a wait for the Mac fails it.
+      const macAsked = gatewayRequestsAt(mac)
+      const exec = await gatewayCall(d, SID, 'host_exec', { host: alias, command: 'ls' }, GATEWAY_WAIT_MAX_MS)
       expect(exec.reply, JSON.stringify(exec.reply)).toMatchObject({ ok: false, error: { code: 'needs_leader', message: 'host_exec needs your Mac' } })
-      expect(exec.ms).toBeLessThan(5_000)
+      expect(macAsked).toEqual([])
       expect(followerAsked).toEqual(['note_read', 'host_exec'])
       expect(companionAsked).toEqual(['note_read', 'host_exec'])
       // The daemon's own away answer was never used.

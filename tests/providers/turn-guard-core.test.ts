@@ -178,11 +178,10 @@ describe('turn guard: who wrote it', () => {
   })
 
   it('answers within its budget when a fact never arrives', async () => {
+    // The compare never answers: only the budget can end the guard, and it says it checked nothing.
     const g = createTurnGuard({ compare: () => new Promise(() => {}), budgetMs: 200 })
-    const t0 = Date.now()
     const out = await g.guard({ sid: 'A', cwd: REPO, files: [`${REPO}/a.ts`] })
     expect(out.checked).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(2000)
     const slowSibling = createTurnGuard({
       compare: async () => compareOf([file('a.ts', 'differs', 'x')]),
       repoRootOf: async () => REPO,

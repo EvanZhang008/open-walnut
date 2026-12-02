@@ -11,7 +11,7 @@
  * 2026-09-17 report).
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildSeedResultsBlock, buildUserPrompt, parseAgentAnswer } from '../../src/core/task-search-agent-contract.js';
 import {
   AGENT_SEARCH_MAX_RESULTS,
@@ -288,19 +288,28 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   });
 
   it('bounds the candidate walk on pathological input', () => {
-    const started = Date.now();
-    expect(splitSearchAnswerMessage(`${'{'.repeat(5_000)}}`)).toBeNull();
-    expect(extractResultsObject(`${'{'.repeat(5_000)}}`)).toBeNull();
-    expect(Date.now() - started).toBeLessThan(1_000);
+    // Each candidate the walk tries is one JSON.parse: count them, not the milliseconds.
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      expect(splitSearchAnswerMessage(`${'{'.repeat(5_000)}}`)).toBeNull();
+      expect(extractResultsObject(`${'{'.repeat(5_000)}}`)).toBeNull();
+      expect(parse.mock.calls.length).toBeLessThanOrEqual(50); // MAX_JSON_CANDIDATES, of 5,000 braces
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('costs nothing on an ordinary coding reply full of braces', () => {
     // Every assistant message in every session is offered to this parser, so the
     // no-answer path must not walk brace candidates at all.
     const code = `Here is the fix:\n\n\`\`\`ts\n${'const x = { a: { b: 1 } };\n'.repeat(400)}\`\`\`\n`;
-    const started = Date.now();
-    for (let i = 0; i < 200; i++) expect(splitSearchAnswerMessage(code)).toBeNull();
-    expect(Date.now() - started).toBeLessThan(200);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      for (let i = 0; i < 200; i++) expect(splitSearchAnswerMessage(code)).toBeNull();
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
   });
 });
 

@@ -50,9 +50,8 @@ afterEach(() => { vi.useRealTimers(); _resetOfflineHandoverForTesting() })
 
 describe('waiting for a host journal before judging a request', () => {
   it('nothing due and nothing running: answers at once', async () => {
-    const t0 = Date.now()
-    await waitForOfflineHandovers(2_000)
-    expect(Date.now() - t0).toBeLessThan(50)
+    // The cap is ten minutes, longer than any test may run: only "nothing to wait for" returns.
+    await waitForOfflineHandovers(600_000)
   })
 
   it('a nudge waits for the drain that follows it, and that drain clears it', async () => {
@@ -66,10 +65,8 @@ describe('waiting for a host journal before judging a request', () => {
     g.release()
     await job
     expect(await settled(waiting)).toBe(true)
-    // Cleared: the next hook does not wait.
-    const t0 = Date.now()
-    await waitForOfflineHandovers(2_000)
-    expect(Date.now() - t0).toBeLessThan(50)
+    // Cleared: the next hook does not wait (a ten-minute cap would outlast the test).
+    await waitForOfflineHandovers(600_000)
   })
 
   it('a drain that began before the nudge does not clear it; the next one does', async () => {
@@ -105,9 +102,8 @@ describe('waiting for a host journal before judging a request', () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(140)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + 61_000)
-    const t1 = performance.now()
-    await waitForOfflineHandovers(2_000)
-    expect(performance.now() - t1).toBeLessThan(50)
+    // Dropped: the hook does not wait (a ten-minute cap would outlast the test).
+    await waitForOfflineHandovers(600_000)
   })
 
   it('a second nudge before the drain is one wait, not two', async () => {

@@ -72,9 +72,8 @@ describe('GET /api/subscription-limits', () => {
   it('a read that runs past its deadline answers 204 instead of pinning the connection', async () => {
     hold.hang = true
     _setReadDeadlineForTest(50)
-    const started = Date.now()
+    // The read never ends: a route that waited for it would outlast the test's own timeout.
     const res = await request(app()).get('/api/subscription-limits')
     expect(res.status).toBe(204)
-    expect(Date.now() - started).toBeLessThan(2000)
   })
 })

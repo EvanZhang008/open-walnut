@@ -162,12 +162,11 @@ test('before the body landed: Reply opens at once, keeps what was typed, and fil
   await openArchive(page)
   await row(page, FILLED).click()
   await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', FILLED, { timeout: 60_000 })
-  // The body read takes 3s here. The click answers now, and the composer says who it is finding.
-  const started = Date.now()
+  // The body read takes 3s here. The click answers now, and the composer says who it is finding:
+  // `finding` is the composer open before the body landed, never one that waited for it.
   await page.getByTestId('mail-reply').click()
   await expect(page.getByTestId('mail-composer')).toBeVisible()
-  expect(Date.now() - started, 'the composer opened without waiting for the body').toBeLessThan(2500)
-  await expect(implied(page)).toHaveAttribute('data-state', 'finding')
+  await expect(implied(page), 'the composer opened without waiting for the body').toHaveAttribute('data-state', 'finding')
   await expect(implied(page)).toContainText('Alder Desk')
   console.log(`shot: ${await shoot(page.getByTestId('mail-composer'), shotDir, 'reply-finding')}`)
 

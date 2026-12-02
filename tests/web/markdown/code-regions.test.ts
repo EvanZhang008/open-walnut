@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { codeRegions, renderMarkdownWithRefs, filePathsToHtml } from '@/utils/markdown';
+import { growth } from '../../helpers/wall-clock-cures';
 
 /**
  * Regression contract for codeRegions() — the shared "which byte ranges will
@@ -123,12 +124,9 @@ describe('no literal <a class="file-link"> tags reach the user', () => {
 });
 
 describe('performance guard', () => {
-  it('a doc full of unmatched backticks does not go quadratic', () => {
-    // 4k stray backticks across many paragraphs — the pre-fix whole-array
-    // rescan-per-run shape. Must stay well under a frame budget.
-    const md = Array.from({ length: 2000 }, (_, i) => `line ${i} \` tick\n\n`).join('');
-    const t0 = performance.now();
-    codeRegions(md);
-    expect(performance.now() - t0).toBeLessThan(500);
+  it('a doc full of unmatched backticks does not go quadratic', async () => {
+    // Stray backticks across many paragraphs: the pre-fix whole-array rescan-per-run shape.
+    const md = (n: number) => Array.from({ length: n }, (_, i) => `line ${i} \` tick\n\n`).join('');
+    expect(await growth(md, codeRegions, 200)).toBeLessThan(3);
   });
 });

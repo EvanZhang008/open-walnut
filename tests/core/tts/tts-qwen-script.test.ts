@@ -44,10 +44,10 @@ class Model:
         if text == "BOOM":
             raise RuntimeError("the model broke")
         if text == "LONG":
-            for _ in range(200):
+            # Never ends by itself: only a cancel, a deadline or a reader leaving stops it.
+            while True:
                 time.sleep(0.05)
                 yield Result([0.0] * 10)
-            return
         if text == "STEPS":
             for _ in range(3):
                 time.sleep(0.25)
@@ -201,7 +201,6 @@ describe('local voice daemon script', () => {
   it('a cancel or the deadline stops a generation between chunks, and the next piece runs', async (ctx) => {
     if (!python) ctx.skip();
     const { port } = await startDaemon();
-    const t0 = Date.now();
     const long = speak(port, { text: 'LONG', id: 'r1' });
     // The cancel goes once the model has the piece (its fake records the call), not after a guess.
     await vi.waitFor(async () => { expect((await calls()).some((c) => c.text === 'LONG')).toBe(true); }, { timeout: 10_000, interval: 25 });
@@ -209,7 +208,6 @@ describe('local voice daemon script', () => {
     const stopped = await long;
     expect(stopped.status).toBe(408);
     expect((await stopped.json()).error).toBe('stopped: cancelled');
-    expect(Date.now() - t0).toBeLessThan(5_000);
 
     const late = await speak(port, { text: 'LONG', id: 'r2', deadline_ms: 300 });
     expect(late.status).toBe(408);
@@ -267,10 +265,8 @@ describe('local voice daemon script', () => {
     });
     await res.body!.getReader().read();
     abort.abort();
-    // LONG takes 10 s whole; the next piece gets the model within a moment of the reader leaving.
-    const t0 = Date.now();
+    // LONG never ends by itself: the next piece gets the model only because the reader left.
     expect((await speak(port, { text: 'ok', id: 's6' })).status).toBe(200);
-    expect(Date.now() - t0).toBeLessThan(3_000);
   }, 30_000);
 
   it('/shutdown ends it', async (ctx) => {

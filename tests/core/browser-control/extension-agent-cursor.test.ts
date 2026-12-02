@@ -19,6 +19,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFakePage } from './page-dom-fake'
+import { withTimersStopped } from '../../helpers/wall-clock-cures'
 
 const frameIds = new Map<Element, number>()
 const sent: Array<Record<string, unknown>> = []
@@ -443,10 +444,10 @@ describe('motion', () => {
 
   it('with prefers-reduced-motion it jumps there and waits for nothing, and is still shown', async () => {
     motion(true)
-    const t = Date.now()
-    await cur.cursorAt(100, 100)
-    await cur.cursorAt(900, 700, 'click')
-    expect(Date.now() - t).toBeLessThan(60)
+    await withTimersStopped(async () => {
+      await cur.cursorAt(100, 100)
+      await cur.cursorAt(900, 700, 'click')
+    })
     expect(at()).toEqual({ x: 900, y: 700 })
     for (const style of looks.CURSOR_STYLES) expect(looks.cursorCss(style), style).toMatch(/@media \(prefers-reduced-motion: reduce\)\{\.c\{transition:none\}[^\n]*\.c \*,\.c\.on \*\{animation:none !important\}/)
   })
@@ -457,10 +458,10 @@ describe('a page nobody sees (a covered agent window)', () => {
     g.matchMedia = () => ({ matches: false })
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
     try {
-      const t = Date.now()
-      await cur.cursorAt(100, 100)
-      await cur.cursorAt(900, 700, 'click')
-      expect(Date.now() - t).toBeLessThan(60)
+      await withTimersStopped(async () => {
+        await cur.cursorAt(100, 100)
+        await cur.cursorAt(900, 700, 'click')
+      })
       expect(at()).toEqual({ x: 900, y: 700 })
     } finally {
       delete (document as any).visibilityState
@@ -535,10 +536,9 @@ describe('the looks', () => {
       expect(cur._cursorForTesting()!.look).toBe(want)
     }
     cur._resetCursorForTesting()
+    // A storage that never answers: only the look read's own short wait can let the drawing go.
     stored = null
-    const t = Date.now()
     await cur.cursorAt(10, 10)
-    expect(Date.now() - t).toBeLessThan(1000)
     expect(cur._cursorForTesting()!.look).toBe(looks.DEFAULT_CURSOR_STYLE)
   })
 

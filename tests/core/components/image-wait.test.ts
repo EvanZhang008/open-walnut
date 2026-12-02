@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import sharpForTest from 'sharp';
-import { componentStatus, resetComponentsForTests } from '../../../src/core/components/index.js';
+import { _componentWaitEndsForTest, componentStatus, resetComponentsForTests } from '../../../src/core/components/index.js';
 import { setManifestForTests } from '../../../src/core/components/manifest.js';
 import { resetPlatformForTests } from '../../../src/core/components/platform.js';
 import { fakeComponent, startReleaseServer, tmpDir, type ReleaseServer } from './helpers.js';
@@ -63,14 +63,17 @@ describe('an image while the images component cannot download', () => {
     const firstMs = Date.now() - t0;
     expect(first.buffer).toBe(png);
     expect(first.mimeType).toBe('image/png');
-    // One wait for the whole image, not one per step that needs sharp.
     expect(firstMs).toBeGreaterThanOrEqual(CAP_MS - 50);
-    expect(firstMs).toBeLessThan(CAP_MS * 1.6);
+    // One wait for the whole image, not one per step that needs sharp: every wait was set to end
+    // at the install's one deadline.
+    const ends = _componentWaitEndsForTest();
+    expect(ends.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(ends).size).toBe(1);
 
-    const t1 = Date.now();
     const second = await compressForApi(png, 'image/png');
     const replayed = await clampImageDimensions(png, 'image/png');
-    expect(Date.now() - t1).toBeLessThan(300);
+    // Past that deadline nothing waits again: no wait for any other end.
+    expect(new Set(_componentWaitEndsForTest())).toEqual(new Set(ends));
     expect(second.buffer).toBe(png);
     expect(replayed.buffer).toBe(png);
     // Still downloading in the background, for the image after it lands.

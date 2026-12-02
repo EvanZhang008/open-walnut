@@ -61,16 +61,20 @@ test.describe('Start on a failed host is a fresh redial', () => {
     expect((await wireHost(request, 'certbox')).connected).toBe(true)
   })
 
-  test('Key box still broken: 409 host_unreachable carries the NEW attempt (timeout), inside 22s (C47, C80 connect buttons)', async ({ page, request }) => {
+  test('Key box still broken: 409 host_unreachable carries the NEW attempt (timeout), dialed by the Start itself (C47, C80 connect buttons)', async ({ page, request }) => {
     expect((await wireHost(request, 'keybox')).kind).toBe('auth')
     await loadApp(page)
     const panel = await openPicker(page)
     await pickFolder(page, panel, 'keybox', '~/work/api', { live: false })
     // Between the old frame and the Start's own attempt, the host's failure changes.
     await hostFixture(request, { action: 'set-next-connect', host: 'keybox', result: 'timeout' })
-    const t0 = Date.now()
+    const before = await fixtureCounters(request)
     const res = await start(page, panel, 'deploy from the key box')
-    expect(Date.now() - t0).toBeLessThanOrEqual(22_000)
+    // The Start dialed once itself and answered with that attempt (its kind, below), not the old
+    // frame. The fixture's dial answers at once, so a Start that waited on anything else hangs and
+    // fails on this test's own timeout.
+    const after = await fixtureCounters(request)
+    expect((after.connect.keybox ?? 0) - (before.connect.keybox ?? 0)).toBe(1)
     expect(res.status()).toBe(409)
     const body = await res.json() as { code: string; kind: string; headline: string; hint: string; error: string }
     const fresh = await wireHost(request, 'keybox')

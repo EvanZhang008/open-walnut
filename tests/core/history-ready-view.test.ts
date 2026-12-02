@@ -48,6 +48,7 @@ import { HISTORY_CACHE_SCHEMA, rewindCutsKey, type SessionHistoryMessage } from 
 import { legacyHintCutoff } from '../../src/core/sessions/legacy-hint-lines.js';
 import { READY_MAX_ROWS } from '../../src/providers/history-ready-core.js';
 import type { SessionRecord } from '../../src/core/types.js';
+import { never } from '../helpers/wall-clock-cures.js';
 
 const viewsDir = path.join(HISTORY_CACHE_DIR as string, 'views');
 
@@ -341,9 +342,8 @@ describe('readyViewWithin', () => {
     let answered!: () => void;
     const done = new Promise<void>((r) => { answered = r; });
     const conn = fakeConn(async () => { await held; setTimeout(answered, 0); return readyAnswer([row(0)]); });
-    const t0 = performance.now();
+    // The answer is held until released below: only the deadline can end the wait.
     expect(await readyViewWithin(record(), 30, deps(conn))).toBeNull();
-    expect(performance.now() - t0).toBeLessThan(500);
     expect(await readHistoryView('rv-session')).toBeNull();
     release();
     await done;
@@ -406,10 +406,9 @@ describe('firstPaintRace', () => {
   const readyRows = { messages: [row(0)], total: 1, windowed: false, complete: true, readable: true, key: 'k' };
 
   it('a readable preview answers at once, never waiting for a slow ready view', async () => {
-    const t0 = performance.now();
-    const out = await firstPaintRace(later(800, null), later(20, ['readable']), (p) => p.length > 0);
+    // The ready view never comes: only the preview can answer.
+    const out = await firstPaintRace(never(), later(20, ['readable']), (p) => p.length > 0);
     expect(out).toEqual({ kind: 'preview', preview: ['readable'] });
-    expect(performance.now() - t0).toBeLessThan(300);
   });
 
   it('a ready view that comes first wins', async () => {

@@ -100,14 +100,13 @@ describe('the preflight and a witness behind the old leader', () => {
   it('refuses a home that carries a marker at once, before any wait', async () => {
     writeMarker(home, { switchId: '20261130T000000-aaaaaa', to: 'machine-b', state: 'switching', handover: 9, at: new Date().toISOString() })
     const side = new OldLeader()
+    // Every reading says w2 is behind: a wait would never end; the refusal came on the one read.
     const r = readings([reading({ behind: ['w2'] })])
-    const t0 = Date.now()
     const { lines, error } = await run(side, r.read)
     const all = `${lines.join('\n')}\n${error}`
     expect(all).toMatch(/this home carries a leader-switch marker already/)
     expect(all).not.toMatch(/waiting for w2/)
     expect(r.at).toHaveLength(1)
-    expect(Date.now() - t0).toBeLessThan(2_000)
     expect(side.asked.some((a) => a.route === 'POST /api/leader/switch/begin')).toBe(false)
   }, 30_000)
 

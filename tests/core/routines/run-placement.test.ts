@@ -18,6 +18,7 @@ vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { never, timersArmed } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-run-placement'))
 /** The pool's link facts a test names (unset: the real pool's answer). */
@@ -470,10 +471,12 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
     process.env.WALNUT_ROUTINE_PLACE_MS = '50'
     try {
       const g = fleet({ __local__: {}, [CLOUD]: {} })
-      g.deps.unavailable = () => new Promise(() => {})
-      const t0 = Date.now()
-      expect((await run(onCloud(), g.deps)).host).toBe(CLOUD)
-      expect(Date.now() - t0).toBeLessThan(2_000)
+      g.deps.unavailable = () => never()
+      const { outcome, delays } = await timersArmed(() => run(onCloud(), g.deps))
+      expect(outcome).toMatchObject({ status: 'fulfilled', value: { host: CLOUD } })
+      // The fact never answers: only the 50 ms budget can let it go on.
+      expect(delays.length).toBeGreaterThan(0)
+      expect(Math.max(...delays)).toBeLessThanOrEqual(50)
     } finally {
       delete process.env.WALNUT_ROUTINE_PLACE_MS
     }
@@ -858,10 +861,12 @@ describe('the search is bounded: a host that never answers holds no routine', ()
   it('placement that never answers: the named host\'s refusal within the budget', async () => {
     process.env.WALNUT_ROUTINE_PLACE_MS = '50'
     const f = fleet({ __local__: { full: true }, [CLOUD]: {} })
-    f.deps.place = () => new Promise(() => {})
-    const t0 = Date.now()
-    await expect(run(triage(), f.deps)).rejects.toMatchObject({ detail: { host: '__local__' } })
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    f.deps.place = () => never()
+    const { outcome, delays } = await timersArmed(() => run(triage(), f.deps))
+    expect(outcome).toMatchObject({ status: 'rejected', reason: { detail: { host: '__local__' } } })
+    // Placement never answers: only the 50 ms budget can end the search.
+    expect(delays.length).toBeGreaterThan(0)
+    expect(Math.max(...delays)).toBeLessThanOrEqual(50)
     expect(f.admitted).toEqual([])
   })
 

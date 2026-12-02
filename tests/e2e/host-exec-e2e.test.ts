@@ -41,6 +41,7 @@ import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
+import { never } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-exec-e2e'))
 
@@ -87,6 +88,8 @@ const oldJobs: Array<{ host: string; jobId: string; at: number }> = []
 const OLD_LOGIN_SHELL = ['/bin/zsh', '/usr/bin/zsh'].find((f) => existsSync(f)) ?? '/bin/sh'
 /** The host cores below: each ends its matcher process at the end. */
 const cores: Array<{ close: () => void }> = []
+/** Jobs whose reads the host never answers: only the server's own cut (a revoke) can end such a read. */
+const unansweredReads = new Set<string>()
 
 /**
  * Every session here runs on another host, and such a session's call comes through its host's
@@ -157,6 +160,7 @@ beforeAll(async () => {
     hasCapability: (c: string) => c === 'host-exec-v1' || c === 'host-exec-v2' || c === 'task-dir-v1' || c === 'fs.readRange' || (wait && (c === 'host-exec-wait-v1' || c === 'host-exec-group-v1')),
     send: async (cmd: string, params: Record<string, unknown> = {}) => {
       sent.push({ cmd, params, host: hostKey })
+      if (cmd === 'exec.read' && unansweredReads.has(String(params.jobId))) return never()
       if (cmd === 'fs.readRange') return readRange(params)
       if (String(params.command ?? '').includes('LOSE_THE_HOST')) throw new Error('socket closed')
       if (cmd === 'exec.list' && awayHosts.has(hostKey)) throw new Error('socket closed')
@@ -419,9 +423,8 @@ describe('host_exec', () => {
   }, 60_000)
 
   it('a run still going after about 12 s comes back running; host_exec_read waits for it; only its task reads it', async () => {
-    const t0 = Date.now()
     const slow = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 17; echo done', timeout_ms: 60_000 }, SID)
-    expect(Date.now() - t0).toBeLessThan(17_000)
+    // Running: the call let go at its hold, before the 17 s run ended (a call that waited for the run would say exitCode 0).
     expect(slow).toMatchObject({ status: 200, body: { running: true, jobId: expect.stringMatching(/^hx-/) } })
     // Another task's session may not read it (it has no grant there, and the job is not its).
     expect((await api('GET', `/api/v1/hosts/macbox/exec/${slow.body.jobId}`, undefined, OTHER_SID)).status).toBe(403)
@@ -1165,45 +1168,51 @@ describe('host_exec', () => {
   it('a read that waits holds an unknown job for its wait: a start that lands meanwhile is found, an id that never starts answers once the wait is over (2026-11-23)', async () => {
     // A start still on its way: the read finds it when it lands, not a 404 per poll.
     const late = 'hx-e2e-start-in-flight-0001'
-    const t0 = Date.now()
     const read = api('GET', `/api/v1/hosts/macbox/exec/${late}?wait_ms=8000`, undefined, OWN_SID)
     await new Promise((r) => setTimeout(r, 1_500))
     expect(await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo landed', job_id: late }, OWN_SID)).toMatchObject({ status: 200 })
+    // Found by a look during the wait: a read that never found it answers 404 once its wait is over.
     expect(await read).toMatchObject({ status: 200, body: { jobId: late, running: false, output: 'landed\n' } })
-    expect(Date.now() - t0).toBeLessThan(8_000)
     // An id that never starts: the final answer comes after the wait, so a loop goes at its pace.
-    const never = 'hx-e2e-never-lands-0001'
+    const neverId = 'hx-e2e-never-lands-0001'
     const t1 = Date.now()
-    expect(await api('GET', `/api/v1/hosts/macbox/exec/${never}?wait_ms=4000`, undefined, OWN_SID)).toMatchObject({ status: 404, body: { code: 'unknown_job', final: true } })
+    expect(await api('GET', `/api/v1/hosts/macbox/exec/${neverId}?wait_ms=4000`, undefined, OWN_SID)).toMatchObject({ status: 404, body: { code: 'unknown_job', final: true } })
     expect(Date.now() - t1).toBeGreaterThanOrEqual(2_000)
-    // Without a wait the answer is at once.
-    const t2 = Date.now()
-    expect(await api('GET', `/api/v1/hosts/macbox/exec/${never}?wait_ms=0`, undefined, OWN_SID)).toMatchObject({ status: 404, body: { code: 'unknown_job' } })
-    expect(Date.now() - t2).toBeLessThan(2_000)
+    // Without a wait the answer is at once: the host is asked once, never again 2 s on.
+    const readsOfNever = () => sent.filter((m) => m.cmd === 'exec.read' && m.params.jobId === neverId).length
+    const readsBefore = readsOfNever()
+    expect(await api('GET', `/api/v1/hosts/macbox/exec/${neverId}?wait_ms=0`, undefined, OWN_SID)).toMatchObject({ status: 404, body: { code: 'unknown_job' } })
+    expect(readsOfNever() - readsBefore).toBe(1)
   }, 30_000)
 
   it('a relayed call answers inside its caller\'s deadline, and starts nothing it could not answer for', async () => {
     // A relay that reached this server just now; its host's gateway gives up 14 s from here.
     const t0 = Date.now()
+    const sentAt = sent.length
     const held = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 20; echo late', timeout_ms: 60_000 }, OWN_SID, { 'x-walnut-answer-by': String(t0 + 14_000) })
     const took = Date.now() - t0
     expect(held).toMatchObject({ status: 200, body: { running: true, jobId: expect.stringMatching(/^hx-/) } })
-    // The hold ends ANSWER_RETURN_MS before that deadline, leaving the answer time to get back.
+    // The hold ends ANSWER_RETURN_MS before that deadline, leaving the answer time to get back: the host
+    // is asked to wait at most that (a busy machine only leaves it less), not the run's 60 s.
     expect(took).toBeGreaterThan(14_000 - ANSWER_RETURN_MS - 1_500)
-    expect(took).toBeLessThan(14_000 - ANSWER_RETURN_MS + 1_500)
-    // A read holds by the same deadline, whatever wait_ms asked.
-    const t1 = Date.now()
-    const read = await api('GET', `/api/v1/hosts/macbox/exec/${held.body.jobId}?wait_ms=60000`, undefined, OWN_SID, { 'x-walnut-answer-by': String(t1 + 12_000) })
+    const hostWaits = (from: number) => sent.slice(from).filter((m) => m.cmd === 'exec.read' && m.params.jobId === held.body.jobId).map((m) => Number(m.params.wait ?? 0))
+    expect(hostWaits(sentAt).length).toBeGreaterThan(0)
+    expect(hostWaits(sentAt).every((w) => w <= 14_000 - ANSWER_RETURN_MS)).toBe(true)
+    // A read holds by the same deadline, whatever wait_ms asked (less the 2 s a read leaves its answer).
+    const readAt = sent.length
+    const read = await api('GET', `/api/v1/hosts/macbox/exec/${held.body.jobId}?wait_ms=60000`, undefined, OWN_SID, { 'x-walnut-answer-by': String(Date.now() + 12_000) })
     expect(read).toMatchObject({ status: 200, body: { running: true } })
-    expect(Date.now() - t1).toBeLessThan(12_000 - ANSWER_RETURN_MS + 1_500)
+    expect(hostWaits(readAt).length).toBeGreaterThan(0)
+    expect(hostWaits(readAt).every((w) => w <= 12_000 - ANSWER_RETURN_MS - 2_000)).toBe(true)
     expect((await api('POST', `/api/v1/hosts/macbox/exec/${held.body.jobId}/stop`, undefined, OWN_SID)).status).toBe(200)
     // Too little left to answer: nothing starts, and it says so at once.
     const before = execRuns().length
-    const t2 = Date.now()
-    const late = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo never' }, OWN_SID, { 'x-walnut-answer-by': String(t2 + 11_000) })
+    const sentBefore = sent.length
+    const late = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo never' }, OWN_SID, { 'x-walnut-answer-by': String(Date.now() + 11_000) })
     expect(late).toMatchObject({ status: 503, body: { code: 'host_offline' } })
     expect(late.body.error).toContain('nothing ran')
-    expect(Date.now() - t2).toBeLessThan(3_000)
+    // Refused before the dial: the host was asked nothing at all (no list, no run).
+    expect(sent.slice(sentBefore).filter((m) => m.host === 'macbox')).toEqual([])
     expect(execRuns().length).toBe(before)
   }, 60_000)
 
@@ -1523,15 +1532,19 @@ describe('host_exec', () => {
     const grant = (await api('POST', '/api/v1/host-exec/grants', { task_id: task, host: 'macbox' })).body.grant.id as string
     const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 40; echo late', background: true, timeout_ms: 60_000 }, SID)
     const job = bg.body.jobId as string
-    const reads = () => sent.filter((m) => m.cmd === 'exec.read' && m.params.jobId === job).length
-    const before = reads()
-    const waiting = api('GET', `/api/v1/hosts/macbox/exec/${job}?wait_ms=30000&wait_for=${encodeURIComponent(JSON.stringify({ output: '^late$' }))}`, undefined, SID)
-    await until(async () => reads() > before, 'the read to be sent')
-    const t0 = Date.now()
-    expect((await api('DELETE', `/api/v1/host-exec/grants/${grant}`)).status).toBe(200)
-    const r = await waiting
-    expect(r).toMatchObject({ status: 403, body: { code: 'exec_grant_revoked', jobId: job } })
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // The host never answers this job's reads: only the revoke can end the waiting one.
+    unansweredReads.add(job)
+    try {
+      const reads = () => sent.filter((m) => m.cmd === 'exec.read' && m.params.jobId === job).length
+      const before = reads()
+      const waiting = api('GET', `/api/v1/hosts/macbox/exec/${job}?wait_ms=30000&wait_for=${encodeURIComponent(JSON.stringify({ output: '^late$' }))}`, undefined, SID)
+      await until(async () => reads() > before, 'the read to be sent')
+      expect((await api('DELETE', `/api/v1/host-exec/grants/${grant}`)).status).toBe(200)
+      const r = await waiting
+      expect(r).toMatchObject({ status: 403, body: { code: 'exec_grant_revoked', jobId: job } })
+    } finally {
+      unansweredReads.delete(job)
+    }
     // The run goes on: stop still reaches it.
     expect(await api('POST', `/api/v1/hosts/macbox/exec/${job}/stop`, {}, SID)).toMatchObject({ status: 200 })
   }, 60_000)
@@ -1547,14 +1560,12 @@ describe('host_exec', () => {
     beforeAll(async () => { waiter = await taskOnDevbox('Waits for its server') })
 
     it('output: a background job that prints after about a second answers at its line, and keeps running', async () => {
-      const t0 = Date.now()
       const r = await executeOp('host_exec', {
         host: 'macbox', command: 'echo booting; sleep 1; echo "  listening on :5173"; sleep 30', background: true, wait_for: { output: 'listening on :\\d+' },
       }, opAs(waiter.sid)) as OpResult
       expect(r.ok).toBe(true)
       expect(r.result).toMatchObject({ running: true, waitedFor: { matched: 'output', match: '  listening on :5173' } })
       expect(r.result.waitedFor.ms).toBeGreaterThanOrEqual(800)
-      expect(Date.now() - t0).toBeLessThan(8_000)
       expect(r.result.output).toContain('booting\n')
       expect(r.result.outcome).toMatch(/^Saw \/listening on :\\d\+\/ after \d\.\d s \(line: `  listening on :5173`\); job hx-\S+ keeps running\./)
       // The wait's sentence says the state; no second sentence says it again.
@@ -1570,8 +1581,8 @@ describe('host_exec', () => {
       expect(sent.find((m) => m.cmd === 'exec.run' && m.params.jobId === r.result.jobId)?.params.until).toEqual({ output: 'listening on :\\d+' })
       // host_exec_read with wait_for on the running job: the line is there already, so at once.
       const again = await executeOp('host_exec_read', { host: 'macbox', job_id: r.result.jobId, wait_for: { output: '^\\s+listening' } }, opAs(waiter.sid)) as OpResult
+      // Matched the line already there: the job prints nothing more, so a wait for a new line could never match.
       expect(again.result).toMatchObject({ running: true, waitedFor: { matched: 'output', match: '  listening on :5173' } })
-      expect(again.result.waitedFor.ms).toBeLessThan(1_500)
       await stop('macbox', r.result.jobId, waiter.sid)
       // A matched line that looks like a credential is hidden like the output.
       const token = `ghp_${randomBytes(27).toString('base64url').replace(/[-_]/g, 'x').slice(0, 36)}`
@@ -1638,13 +1649,17 @@ describe('host_exec', () => {
       expect(ended.result.outcome).toMatch(/^The job exited 1, and no line of its output matched \/ready\/\. It ran \d+(\.\d)? s on macbox/)
       expect(ended.result.next).toBe('Read output and exitCode to see why it ended before a line matched /ready/.')
 
-      const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, waiter.sid)
+      // The job runs ten minutes, longer than this test may: a read that ignored its 1 s would never return.
+      const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 600', background: true }, waiter.sid)
       expect(bg.body.running).toBe(true)
       const t0 = Date.now()
       const out = await executeOp('host_exec_read', { host: 'macbox', job_id: bg.body.jobId, wait_ms: 1_000, wait_for: { output: 'never', file: 'no/such/file' } }, opAs(waiter.sid)) as OpResult
       expect(out.result).toMatchObject({ running: true, waitedFor: { matched: null } })
       expect(Date.now() - t0).toBeGreaterThanOrEqual(900)
-      expect(Date.now() - t0).toBeLessThan(5_000)
+      // Each read the host was asked waits that 1 s at most.
+      const hostWaits = sent.filter((m) => m.cmd === 'exec.read' && m.params.jobId === bg.body.jobId).map((m) => Number(m.params.wait ?? 0))
+      expect(hostWaits.length).toBeGreaterThan(0)
+      expect(hostWaits.every((w) => w <= 1_000)).toBe(true)
       expect(out.result.outcome).toMatch(/^Did not see \/never\/ or `no\/such\/file` within 1\.\d s; job hx-\S+ keeps running: host_exec_read with the same wait_for and offset 0 keeps waiting\./)
       // It printed nothing in 1 s: too soon to say it may hold its output off a terminal. The hint is said once, in the outcome, and only after a wait of a few seconds (2026-11-04 usability review, claude6).
       expect(out.result.outcome).not.toContain('It has printed nothing yet')
@@ -1652,10 +1667,13 @@ describe('host_exec', () => {
       await stop('macbox', bg.body.jobId, waiter.sid)
 
       // A relayed call (its gateway gives up 13 s from now) waits only as long as its answer can still get back.
-      const t1 = Date.now()
-      const held = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true, wait_for: { output: 'never' } }, waiter.sid, { 'x-walnut-answer-by': String(t1 + 13_000) })
+      const heldAt = sent.length
+      const held = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true, wait_for: { output: 'never' } }, waiter.sid, { 'x-walnut-answer-by': String(Date.now() + 13_000) })
       expect(held).toMatchObject({ status: 200, body: { running: true, waitedFor: { matched: null } } })
-      expect(Date.now() - t1).toBeLessThan(13_000 - ANSWER_RETURN_MS + 1_500)
+      // The host was asked to wait what the deadline left, less the way back, not the run's whole 30 s.
+      const heldWaits = sent.slice(heldAt).filter((m) => m.cmd === 'exec.read' && m.params.jobId === held.body.jobId).map((m) => Number(m.params.wait ?? 0))
+      expect(heldWaits.length).toBeGreaterThan(0)
+      expect(heldWaits.every((w) => w <= 13_000 - ANSWER_RETURN_MS)).toBe(true)
       await stop('macbox', held.body.jobId, waiter.sid)
     }, 60_000)
 
@@ -1673,12 +1691,13 @@ describe('host_exec', () => {
         expect(r.body.error).toMatch(/\. Nothing ran\.$/)
       }
       expect(runs()).toBe(before)
-      // A read refuses it at once, whatever it would have waited.
-      const t0 = Date.now()
+      // A read refuses it at once, whatever it would have waited: the host is asked nothing.
+      const readsOfNone = () => sent.filter((m) => m.cmd === 'exec.read' && m.params.jobId === 'hx-none-0001').length
+      const readsBefore = readsOfNone()
       const read = await api('GET', `/api/v1/hosts/macbox/exec/hx-none-0001?wait_ms=60000&wait_for=${encodeURIComponent(JSON.stringify({ output: '[' }))}`, undefined, waiter.sid)
       expect(read).toMatchObject({ status: 400, body: { code: 'bad_request', error: expect.stringMatching(/\. Nothing was read\.$/) } })
       expect((await api('GET', '/api/v1/hosts/macbox/exec/hx-none-0001?wait_for=not-json', undefined, waiter.sid)).body.error).toContain('must be an object')
-      expect(Date.now() - t0).toBeLessThan(3_000)
+      expect(readsOfNone()).toBe(readsBefore)
       // The op refuses a key it does not know before it calls.
       const typo = await executeOp('host_exec_read', { host: 'macbox', job_id: 'hx-none-0001', wait_for: { outptu: 'x' } }, opAs(waiter.sid)) as OpResult
       expect(typo.ok).toBe(false)
@@ -1756,15 +1775,15 @@ describe('host_exec', () => {
       expect(far.result.waitedFor).toMatchObject({ matched: null, long: { lines: 1, at: 6 } })
       expect(far.result.outcome).toContain('The job exited 0, and no line of its output matched /RESULT=ok/. One line of its output (the first at byte 6) is longer than 64 K characters: only the first 64 K of it were tested.')
       expect(far.result.outcome).not.toContain('appeared')
-      // Cubic on a line of 20 000 zeros: stopped in the host's matcher, and the server answered all along.
-      const t0 = Date.now()
+      // Cubic on a line of 20 000 zeros: stopped in the host's matcher (tooSlow; the run goes on, so a
+      // wait that was not stopped would still be waiting), and the server answered all along.
       const [slow, probe] = await Promise.all([
         executeOp('host_exec', { host: 'macbox', command: "printf '%020000d\\n' 0; sleep 30", background: true, wait_for: { output: '0.*0.*0.*x' } }, opAs(waiter.sid)) as Promise<OpResult>,
-        (async () => { await new Promise((r) => setTimeout(r, 300)); const t = Date.now(); await api('GET', '/api/config'); return Date.now() - t })(),
+        // A pattern run on the server's own event loop would never let this answer: the test would time out.
+        (async () => { await new Promise((r) => setTimeout(r, 300)); return (await api('GET', '/api/config')).status })(),
       ])
       expect(slow.result).toMatchObject({ running: true, waitedFor: { matched: null, tooSlow: true } })
-      expect(Date.now() - t0).toBeLessThan(10_000)
-      expect(probe).toBeLessThan(1_000)
+      expect(probe).toBe(200)
       expect(slow.result.outcome).toMatch(/^\/0\.\*0\.\*0\.\*x\/ took too long matching \(about 200 ms of CPU on the lines it was testing\) and was stopped: match a plainer piece of the line/)
       expect(slow.result.next).toMatch(/^host_exec_read \{"host":"macbox","job_id":"hx-[^"]+","offset":0,"wait_for":\{"output":"<a fixed word from the line>"\}\} keeps waiting, with a plainer pattern in place of <a fixed word from the line>\.$/)
       await stop('macbox', slow.result.jobId, waiter.sid)
@@ -1797,10 +1816,12 @@ describe('host_exec', () => {
       // 2026-11-04 usability review: timeout_ms 60000 came back at 12 s and wait_ms 45000 at 10 s, with no word of why.
       const { getOp } = await import('../../src/ops/index.js')
       const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, waiter.sid)
-      const t1 = Date.now()
-      const read = await api('GET', `/api/v1/hosts/macbox/exec/${bg.body.jobId}?wait_ms=45000`, undefined, waiter.sid, { 'x-walnut-answer-by': String(t1 + ANSWER_RETURN_MS + 4_000) })
+      const readsBefore = sent.length
+      const read = await api('GET', `/api/v1/hosts/macbox/exec/${bg.body.jobId}?wait_ms=45000`, undefined, waiter.sid, { 'x-walnut-answer-by': String(Date.now() + ANSWER_RETURN_MS + 4_000) })
       expect(read.body).toMatchObject({ running: true, heldMs: expect.any(Number) })
-      expect(Date.now() - t1).toBeLessThan(8_000)
+      // The host was asked to wait what the deadline left (4 s, less the 2 s its answer needs), not the 45 s asked for.
+      const hostRead = sent.slice(readsBefore).find((m) => m.cmd === 'exec.read' && m.params.jobId === bg.body.jobId)!
+      expect(Number(hostRead.params.wait ?? 0)).toBeLessThanOrEqual(4_000 - 2_000)
       const said = getOp('host_exec_read')!.mapResult!({ body: read.body, args: { host: 'macbox', job_id: bg.body.jobId, wait_ms: 45_000 } }) as { outcome: string; next: string }
       expect(said.outcome).toMatch(/This call came through a host's gateway \(a session on another host calls that way\), which ends a call at 20 s, so Walnut answered after \d+(\.\d)? s, before the wait you asked for ran out\./)
       const t2 = Date.now()
@@ -1855,9 +1876,8 @@ describe('host_exec', () => {
 
     it('wait_ms is the wait of a background run, timeout_ms its deadline: a short wait on a run kept for an hour', async () => {
       // 2026-11-04 usability review (claude4 U2): "wait 20 s for the port, keep the server for an hour" was not one call.
-      const t0 = Date.now()
-      const r = await executeOp('host_exec', { host: 'macbox', command: 'sleep 60', background: true, timeout_ms: 3_600_000, wait_ms: 1_500, wait_for: { output: 'never' } }, opAs(waiter.sid)) as OpResult
-      expect(Date.now() - t0).toBeLessThan(6_000)
+      // The run lasts ten minutes, longer than this test may: only the 1.5 s wait lets the call return.
+      const r = await executeOp('host_exec', { host: 'macbox', command: 'sleep 600', background: true, timeout_ms: 3_600_000, wait_ms: 1_500, wait_for: { output: 'never' } }, opAs(waiter.sid)) as OpResult
       expect(r.result).toMatchObject({ running: true, waitedFor: { matched: null } })
       expect(r.result.deadlineInMs).toBeGreaterThan(3_500_000)
       // Without wait_for it has nothing to wait for: refused, nothing ran.

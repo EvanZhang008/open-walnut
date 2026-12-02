@@ -11,6 +11,7 @@
  * delay without touching the fixture's config.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { pausePageClock } from './page-clock'
 
 test.setTimeout(120_000)
 
@@ -159,6 +160,18 @@ async function mountHarness(page: Page, opts: { reducedMotion?: boolean } = {}) 
 
 const H = (page: Page) => page.locator('#settings-harness')
 
+/**
+ * Stop the page's clock: the Saved hold (and the harness's fake save) then run only when
+ * `clockTo(ms)` moves the clock to `ms` after the moment it is given, so a hold's length is read off
+ * that clock and a busy machine cannot stretch it.
+ */
+async function stopPageClock(page: Page): Promise<(from: number, ms: number) => Promise<void>> {
+  await page.clock.install()
+  await pausePageClock(page)
+  return async (from, ms) => page.clock.runFor(Math.max(0, from + ms - await page.evaluate(() => Date.now())))
+}
+const pageNow = (page: Page) => page.evaluate(() => Date.now())
+
 const saves = (page: Page) => page.evaluate(() => (window as unknown as { __h: { saves: unknown[] } }).__h.saves)
 const setMode = (page: Page, mode: 'ok' | 'fail', delay = 60) =>
   page.evaluate(([m, d]) => {
@@ -170,48 +183,46 @@ const setMode = (page: Page, mode: 'ok' | 'fail', delay = 60) =>
 test.describe('settings primitives', () => {
   test('C12: a save shows Saved, a re-save restarts the hold, then the element leaves the DOM', async ({ page }) => {
     await mountHarness(page)
+    const clockTo = await stopPageClock(page)
     const sw = H(page).locator('#opt-switch')
     const indicator = H(page).getByTestId('settings-saved-indicator')
     await expect(indicator).toHaveCount(0)
+    const clickedAt = await pageNow(page)
     await sw.click()
     await expect(sw).toHaveAttribute('aria-checked', 'true')
-    await expect(indicator).toHaveText('Saved', { timeout: 1000 })
+    await clockTo(clickedAt, 60) // the harness's save answers 60 ms in
+    await expect(indicator).toHaveText('Saved')
     await expect(indicator).toHaveAttribute('role', 'status')
     await expect(indicator).toHaveAttribute('aria-live', 'polite')
-    const shownAt = Date.now()
+    const shownAt = await pageNow(page)
     // Re-save 1.5s in: the hold restarts, no flash (the element never leaves).
-    await page.waitForTimeout(1500)
+    await clockTo(shownAt, 1500)
     await sw.click()
     await expect(sw).toHaveAttribute('aria-checked', 'false')
-    await page.waitForTimeout(1200)
+    await clockTo(shownAt, 2700)
     await expect(indicator).toHaveCount(1)
-    await expect(indicator).toHaveCount(0, { timeout: 3000 })
-    const lifetime = Date.now() - shownAt
-    // 1.5s + one full 2.32s cycle, with generous slack for a loaded machine.
-    expect(lifetime).toBeGreaterThan(3500)
-    expect(lifetime).toBeLessThan(5800)
+    // 1.5s + one full 2.32s cycle: still there at 3.5s, gone well before a second cycle would end.
+    await clockTo(shownAt, 3500)
+    await expect(indicator).toHaveCount(1)
+    await clockTo(shownAt, 5800)
+    await expect(indicator).toHaveCount(0)
     expect(await saves(page)).toEqual([true, false])
   })
 
   test('C12 timing: a single save leaves the DOM 2.2 to 2.8s after it lands', async ({ page }) => {
     await mountHarness(page)
-    // Timestamps in the page (MutationObserver), not Playwright's backing-off polls.
-    await page.evaluate(() => {
-      const w = window as unknown as { __t: { shown?: number; gone?: number } }
-      w.__t = {}
-      new MutationObserver(() => {
-        const el = document.querySelector('#settings-harness [data-testid="settings-saved-indicator"]')
-        if (el && w.__t.shown === undefined) w.__t.shown = performance.now()
-        if (!el && w.__t.shown !== undefined && w.__t.gone === undefined) w.__t.gone = performance.now()
-      }).observe(document.getElementById('settings-harness')!, { subtree: true, childList: true })
-    })
+    // Read off the page's own clock, stopped and moved by hand (not Playwright's backing-off polls,
+    // nor a span a busy machine stretches): in place at 2.2 s after it lands, gone by 2.8 s.
+    const clockTo = await stopPageClock(page)
+    const clickedAt = await pageNow(page)
     await H(page).locator('#opt-switch').click()
-    await expect(H(page).getByTestId('settings-saved-indicator')).toHaveText('Saved', { timeout: 1000 })
-    await expect(H(page).getByTestId('settings-saved-indicator')).toHaveCount(0, { timeout: 4000 })
-    const t = await page.evaluate(() => (window as unknown as { __t: { shown: number; gone: number } }).__t)
-    const dt = t.gone - t.shown
-    expect(dt).toBeGreaterThan(2200)
-    expect(dt).toBeLessThan(2800)
+    await clockTo(clickedAt, 60) // the harness's save answers 60 ms in
+    await expect(H(page).getByTestId('settings-saved-indicator')).toHaveText('Saved')
+    const shownAt = await pageNow(page)
+    await clockTo(shownAt, 2200)
+    await expect(H(page).getByTestId('settings-saved-indicator')).toHaveCount(1)
+    await clockTo(shownAt, 2800)
+    await expect(H(page).getByTestId('settings-saved-indicator')).toHaveCount(0)
   })
 
   test('C13 + C68: a failed switch reverts, shows an untimed row error and Not saved, never Saved', async ({ page }) => {

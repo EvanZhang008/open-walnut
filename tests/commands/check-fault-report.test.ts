@@ -20,6 +20,7 @@ import { CHECK_FAULT_OP } from '../../src/providers/trigger-check-core.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { spawn } from 'node:child_process'
 import { testBun } from '../helpers/bun-runtime.js'
+import { withTimersStopped } from '../helpers/wall-clock-cures.js'
 
 let dir = ''
 const closers: Array<() => void> = []
@@ -117,8 +118,7 @@ describe('a check\'s HTTP call the machine failed', () => {
   }, 60_000)
 
   it('a daemon that is gone costs nothing but the attempt', async () => {
-    const started = Date.now()
-    await reportCheckOutcome({ ok: false, status: 507 }, checkEnv('/tmp/no-such-walnut-socket'))
-    expect(Date.now() - started).toBeLessThan(2_500)
+    // The CHECK_REPORT_WAIT_MS timer never fires: only the failed connect can end the wait.
+    await withTimersStopped(() => reportCheckOutcome({ ok: false, status: 507 }, checkEnv('/tmp/no-such-walnut-socket')))
   })
 })

@@ -122,9 +122,11 @@ describe('a plugin whose job serves routes (the leader)', () => {
   /** The real forwarder (core/plugin-jobs/serve.ts) over a fake daemon: what it was sent is the assertion. */
   function jobRoutes(reply: (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>, opts: { serves?: (id: string) => boolean; target?: { error: string; away?: true } } = {}) {
     const asked: Array<Record<string, unknown>> = []
+    /** The deadline each send was given. */
+    const deadlines: Array<number | undefined> = []
     const handle: JobsHost = {
       hostKey: 'devbox', connected: true, hasCapability: () => true,
-      send: async (_cmd, params = {}) => { asked.push(params); return reply(params) },
+      send: async (_cmd, params = {}, timeoutMs) => { asked.push(params); deadlines.push(timeoutMs); return reply(params) },
       uploadFile: async () => ({}),
     }
     const jobs = {
@@ -134,7 +136,7 @@ describe('a plugin whose job serves routes (the leader)', () => {
         serveTarget: async () => opts.target ?? { handle, where: 'Dev box' },
       }, r),
     }
-    return { asked, jobs }
+    return { asked, deadlines, jobs }
   }
   const answer = (status: number, body: string, headers: Record<string, string> = {}) => ({ ok: true, status, headers, size: Buffer.byteLength(body), data: Buffer.from(body).toString('base64') })
 
@@ -214,26 +216,25 @@ describe('a plugin whose job serves routes (the leader)', () => {
   it('no machine to ask answers 503 host_reconnecting with the reason at once; a job not running 503 with no code; a silent daemon is cut at the deadline', async () => {
     const registry = new IntegrationRegistry()
     const offline = jobRoutes(() => answer(200, ''), { target: { error: 'Dev box is not connected, so the job\'s routes cannot be reached', away: true } })
-    let started = Date.now()
     const off = await request(app(registry, offline.jobs)).get('/api/plugins/door/queue').expect(503)
     // The words stay in `error` (the plugin's page shows them); the code says the machine is away.
     expect(off.body).toEqual({ error: 'Dev box is not connected, so the job\'s routes cannot be reached', code: 'host_reconnecting' })
     expect(off.headers['retry-after']).toBe('5')
-    expect(Date.now() - started).toBeLessThan(1_000)
+    // At once: nothing was sent, so nothing was waited for.
+    expect(offline.asked).toHaveLength(0)
     const down = jobRoutes(() => ({ ok: false, error: 'the job "worker" is not running: it stopped and starts again in 4 s', errorKind: 'not_running', retryAfterS: 4 }))
     const res = await request(app(registry, down.jobs)).get('/api/plugins/door/queue').expect(503)
     expect(res.body).toEqual({ error: expect.stringMatching(/is not running/) })
     expect(res.headers['retry-after']).toBe('4')
+    // The daemon never answers: only the deadline ends each request, and it is the 200 ms this door
+    // was given (jobRoutes), not the 10 s default.
     const silent = jobRoutes(() => new Promise(() => {}))
-    started = Date.now()
     // A read that got no answer is asked again; a write may have run there.
     const cut = await request(app(registry, silent.jobs)).get('/api/plugins/door/queue').expect(503)
     expect(cut.body.code).toBe('host_reconnecting')
-    expect(Date.now() - started).toBeLessThan(2_000)
-    started = Date.now()
     const wrote = await request(app(registry, silent.jobs)).post('/api/plugins/door/queue').send('x').expect(504)
     expect(wrote.body.code).toBe('host_no_answer')
-    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(silent.deadlines).toEqual([200, 200])
   })
 
   it('a replica whose Mac is away answers 503 bridge_offline in the relay\'s words', async () => {

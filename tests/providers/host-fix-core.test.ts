@@ -953,7 +953,7 @@ describe('install-claude-native: the native installer\'s steps, resumable on a s
     const h = releaseHost({ releases: { [V]: { binary } }, line: { chunk: 1000, stepMs: 2 * MIN } })
     const r = await h.fix.run('install-claude-native')
     expect(r).toMatchObject({ ok: false, error: 'timeout', manualCommand: INSTALL })
-    expect(r.durationMs).toBeLessThanOrEqual(5 * MIN)
+    expect(r.durationMs).toBeLessThanOrEqual(5 * MIN) // wall-clock-ok: deps.now is the fake clock each download step moves by stepMs
     // Two runs of 2 minutes fit before the last 2 kept for checking and installing.
     expect(h.files.get(partOf(V))!.length).toBe(2000)
     // The new server's own wait is honoured too, and never past the daemon's 45 minutes.

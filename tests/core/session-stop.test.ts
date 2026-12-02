@@ -1,5 +1,5 @@
 // An unconfirmed stop must never look stopped: only an ok && stopped ACK writes stopped; everything else stays pending for a flush retry.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import {
   STOP_RETRY_DELAYS_MS,
   STOP_OFFLINE_MAX_MS,
@@ -699,6 +699,9 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
   })
 
   it('an offline host keeps the stop pending for its reconnect, which sends it again; one that never comes back fails at the deadline', async () => {
+    // Date stands still (timers stay real): the deadline left is exactly the whole window.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const h = makeHarness([makeRecord('s1'), makeRecord('s2')])
     const c = h.build()
     // No connection to devbox: every try reads "host unavailable".
@@ -718,7 +721,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     // The last wait is the deadline, counted from the ask.
     const deadlines = h.scheduled.filter((e) => e.ms > 300_000)
     expect(deadlines).toHaveLength(2)
-    for (const d of deadlines) expect(d.ms).toBeLessThanOrEqual(STOP_OFFLINE_MAX_MS)
+    expect(deadlines.map((d) => d.ms)).toEqual([STOP_OFFLINE_MAX_MS, STOP_OFFLINE_MAX_MS])
 
     // s1's host comes back and confirms: the reconnect sends it again.
     h.setConnection('devbox', replying([{ ok: true, stopped: true }]))
@@ -733,12 +736,15 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
   })
 
   it('after a restart, a stop still pending gets its deadline back, counted from its ask', async () => {
+    // Date stands still (timers stay real): the deadline left is exactly the minute the ask has left.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const asked = new Date(Date.now() - STOP_OFFLINE_MAX_MS + 60_000).toISOString()
     const h = makeHarness([makeRecord('s1', { stopRequest: { id: 'stop-1', requestedAt: asked, state: 'pending', error: STOP_HOST_UNAVAILABLE } })])
     const c = new SessionStopCoordinator({ ...h.deps, pendingAll: async () => [h.read('s1')] })
     expect(await c.resumeDeadlines()).toBe(1)
     expect(h.scheduled).toHaveLength(1)
-    expect(h.scheduled[0]!.ms).toBeLessThanOrEqual(60_000)
+    expect(h.scheduled[0]!.ms).toBe(60_000)
     h.scheduled[0]!.fn()
     await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('failed'))
   })

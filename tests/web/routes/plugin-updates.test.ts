@@ -122,15 +122,14 @@ describe('GET /api/plugin-updates', () => {
       sources: [source('acme-plugins')],
       checkLinked: () => new Promise<LinkedCheckoutStatus>(() => undefined),
       checkSource: () => new Promise(() => undefined),
-      rowDeadlineMs: 60_000,
-      batchDeadlineMs: 60_000,
+      // Ten minutes, longer than any test may run: an answer that waited on the rows or the batch never comes.
+      rowDeadlineMs: 600_000,
+      batchDeadlineMs: 600_000,
     })
 
-    const started = Date.now()
     const { status: code, body } = await h.get()
 
     expect(code).toBe(200)
-    expect(Date.now() - started).toBeLessThan(500)
     // The list is not blank: every row is there, honestly unchecked, and the batch runs on.
     expect(body.rows[linkedRowKey(checkout)]?.state).toEqual({ kind: 'unchecked' })
     expect(body.rows[sourceRowKey('acme-plugins')]?.state).toEqual({ kind: 'unchecked' })
@@ -339,10 +338,9 @@ describe('GET /api/plugin-updates', () => {
     hang = true
     h.clock.now = T0 + 601_000
 
-    const started = Date.now()
+    // The row never answers: only its deadline can settle the batch (a hang fails on the test's own timeout).
     await h.get()
     await h.settle()
-    expect(Date.now() - started).toBeLessThan(2_000)
 
     const { body } = await h.get()
     expect(body.rows[key]!.state).toMatchObject({ kind: 'unreachable', cause: 'timeout', lastKnown: 'available' })

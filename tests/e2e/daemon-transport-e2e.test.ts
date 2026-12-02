@@ -216,6 +216,7 @@ describe('RemoteSessionManager event tracking', () => {
 
     let exitCode: number | null = null
 
+    const startedAt = Date.now()
     await transport.start({
       args: ['-p', '--output-format', 'stream-json', '--verbose'],
       cwd: '/tmp',
@@ -230,8 +231,9 @@ describe('RemoteSessionManager event tracking', () => {
 
     // After events, lastEventAt should be > 0
     expect(transport.lastEventAt).toBeGreaterThan(0)
-    // Should be recent (within last 10 seconds)
-    expect(Date.now() - transport.lastEventAt).toBeLessThan(10_000)
+    // Stamped by this run's events, on the wall clock: between the start and now.
+    expect(transport.lastEventAt).toBeGreaterThanOrEqual(startedAt)
+    expect(transport.lastEventAt).toBeLessThanOrEqual(Date.now())
 
     await transport.cleanup()
   })

@@ -109,6 +109,9 @@ function dialTunnel(token: string, probe = false): Promise<{ status: number; ref
 
 const cachedToken = () => (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'sync', 'bridge-tokens.json'), 'utf-8')) as Record<string, string>)['bridge-local']
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+/** The replica's tunnel closes for a revoked credential, by who saw it (daemon-tunnel.ts closeBoth's `seen`). */
+const revokeCloses = (seen: 'revoke' | 'heartbeat') =>
+  replica.log().split('\n').filter((l) => l.includes('daemon tunnel closed') && l.includes('credential_revoked') && new RegExp(`\\bseen\\W+${seen}\\b`).test(l)).length
 
 // A failure prints the box's side (its log, each tunnel daemon's stderr): CI has no DEBUG_BOX,
 // and a flake hunt once saw 503 on every retry with nothing to say why.
@@ -234,11 +237,13 @@ describe('a companion belongs to one Mac', () => {
     expect(replica.devices().map((d) => d.name).sort()).toEqual(['bridge-devbox', 'bridge-local', 'mac-primary', 'mac-second', 'my-phone'])
 
     // The first Mac unpairs itself (its own console's "Disconnect", with its own token).
-    const t0 = Date.now()
+    const seenBefore = revokeCloses('revoke')
     const r = await box('/api/devices/mac-primary', replica.tokens.mac, { method: 'DELETE' })
     expect(r.status).toBe(200)
     expect(await closed).toBe(4401)
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // At once: the revoke itself closed it, not a heartbeat's check of the credential (30 s apart).
+    expect(revokeCloses('revoke')).toBe(seenBefore + 1)
+    expect(revokeCloses('heartbeat')).toBe(0)
     expect(replica.devices().map((d) => d.name).sort()).toEqual(['mac-second', 'my-phone'])
     expect(replica.owner()).toBeUndefined()
 
@@ -277,15 +282,14 @@ describe('a companion belongs to one Mac', () => {
   it('a revoked machine credential closes this Mac\'s tunnel; it re-mints once and is back on the same daemon', async () => {
     const before = cachedToken()
     expect(before).toBeTruthy()
-    const closes = () => (replica.log().match(/credential_revoked/g) ?? []).length
-    const closesBefore = closes()
+    const closesBefore = revokeCloses('revoke')
     // The owner revokes its own credential (as a rotation elsewhere would).
-    const t0 = Date.now()
     const r = await box('/api/devices/bridge-local', replica.tokens.secondMac, { method: 'DELETE' })
     expect(r.status).toBe(200)
-    // A FRESH close, told by the revoke itself: the heartbeat would take up to 30s.
-    await waitFor(async () => closes() > closesBefore, 5_000, 'the replica to close the revoked tunnel')
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // A FRESH close, told by the revoke itself: the heartbeat's check would see it too, up to 30s
+    // later, and says so in its own close line.
+    await waitFor(async () => revokeCloses('revoke') > closesBefore, 60_000, 'the replica to close the revoked tunnel')
+    expect(revokeCloses('heartbeat')).toBe(0)
     // The redial hears 401, drops the dead token, mints a new one, and connects.
     await waitFor(async () => {
       const s = await cloudStatus()

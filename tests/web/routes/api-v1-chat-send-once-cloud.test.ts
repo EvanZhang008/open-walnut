@@ -403,7 +403,9 @@ describe('a relay that may have reached the primary: the primary decides (send-o
       expect(waiting.status).toBe(409)
       expect((waiting.body.error as { code?: string })?.code).toBe('turn_active')
       expect(waitedMs).toBeGreaterThanOrEqual(15_000)
-      expect(waitedMs).toBeLessThan(25_000)
+      // Answered by its own deadline while the relay is still unanswered, not by the
+      // relay's end: no stream error has come yet.
+      expect(sse.events.filter((e) => e.event === 'error')).toEqual([])
 
       await sse.waitFor((e) => e.event === 'error', 45_000)
       // The turn ended over there meanwhile.

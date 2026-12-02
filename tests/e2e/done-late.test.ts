@@ -26,19 +26,22 @@ import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stop
 
 const SID = '5e55104a-0000-4000-8000-0000000d0a7e'
 const HANDED = 'Handed to the nursery task; it reports back here.'
-const MODEL_MS = 2_500
+/** The fast model answers only when the test lets it: a step that waited for its verdict would never return. */
+let letModelAnswer!: () => void
+const modelMayAnswer = new Promise<void>((r) => { letModelAnswer = r })
 
 const model = { calls: 0 }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_done_has_result: true })
-  // The Stop check waits 300 ms for the read; the read may take 6 s; the model answers after 2.5 s.
-  setDoneReadTimes({ capMs: 6_000, stopWaitMs: 300 })
-  setDoneJudgeOverride((input) => {
+  // The Stop check waits 300 ms for the read; the read may take 30 s; the model answers once the test lets it.
+  setDoneReadTimes({ capMs: 30_000, stopWaitMs: 300 })
+  setDoneJudgeOverride(async (input) => {
     model.calls++
     const ids = input.split('\n').filter((l) => l.startsWith('{')).map((l) => (JSON.parse(l) as { id: string }).id)
-    return new Promise((r) => setTimeout(() => r(ids.map((id) => JSON.stringify({ id, kind: 'handed', why: 'only passed on' })).join('\n')), MODEL_MS))
+    await modelMayAnswer
+    return ids.map((id) => JSON.stringify({ id, kind: 'handed', why: 'only passed on' })).join('\n')
   })
 }, 40_000)
 
@@ -57,20 +60,18 @@ describe('a late Done check verdict', () => {
     const reply = `The nursery task has it.\n\n${line}`
     const key = `card-line:${pots}:nothing`
 
-    // The Stop check: no verdict within its wait, nothing held, back inside it.
-    const t0 = Date.now()
+    // The Stop check: no verdict within its wait (the model has not answered), nothing held, back inside it.
     expect(JSON.stringify(await stopHook(reply))).not.toContain('card line')
-    expect(Date.now() - t0).toBeLessThan(MODEL_MS - 500)
 
     // The turn's end writes the card as given, before the verdict came.
     const ended = await turnEnds(rows, reply)
     await vi.waitFor(async () => {
       expect((await readThreads(flow.taskId)).threads.find((t) => t.id === pots)).toMatchObject({ state: 'answered', reply: HANDED })
-    }, { timeout: 2_000, interval: 50 })
-    expect(Date.now() - t0).toBeLessThan(MODEL_MS)
+    }, { timeout: 20_000, interval: 50 })
     expect(ridingKeys(SID)).not.toContain(key)
 
     // The verdict comes after: it rides the session's next message.
+    letModelAnswer()
     await vi.waitFor(() => { expect(ridingKeys(SID)).toContain(key) }, { timeout: 8_000, interval: 50 })
     await doneLateSettled(SID)
     expect(model.calls).toBe(1)

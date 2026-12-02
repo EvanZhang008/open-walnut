@@ -220,9 +220,10 @@ describe('playwright admission gate', () => {
     const prev = process.env.PW_IGNORE_LOAD
     process.env.PW_IGNORE_LOAD = '1'
     try {
-      const started = Date.now()
-      waitForCapacitySync(60_000)
-      expect(Date.now() - started).toBeLessThan(1_000)
+      // Overloaded with ten minutes to wait: only skipping the measurement entirely can return, and it never looks.
+      let looks = 0
+      waitForCapacitySync(600_000, () => { looks++; return { idlePct: 0, loadPerCore: 999, cores: 14 } })
+      expect(looks).toBe(0)
     } finally {
       if (prev === undefined) delete process.env.PW_IGNORE_LOAD
       else process.env.PW_IGNORE_LOAD = prev
@@ -236,10 +237,14 @@ describe('playwright admission gate', () => {
     delete process.env.PW_IGNORE_LOAD
     delete process.env.CI
     try {
-      const started = Date.now()
       const at = (idlePct: number | null, loadPerCore: number) => () => ({ idlePct, loadPerCore, cores: 14 })
-      expect(() => waitForCapacitySync(1_000, at(50, 999))).toThrow(/still overloaded .*: this run did not start/)
-      expect(Date.now() - started).toBeLessThan(20_000)
+      // It gives up at its own 1 s timeout, not the 10-minute default: one look first, one after the
+      // sleep to the deadline, and at most one more after a 100 ms floor sleep (the default looks ~120 times).
+      let looks = 0
+      const overloaded = at(50, 999)
+      expect(() => waitForCapacitySync(1_000, () => { looks++; return overloaded() })).toThrow(/still overloaded .*: this run did not start/)
+      expect(looks).toBeGreaterThanOrEqual(2)
+      expect(looks).toBeLessThanOrEqual(3)
       expect(() => waitForCapacitySync(1_000, at(90, 0))).not.toThrow()
       // Free CPU never replaces the load line (2026-11-08): load 48 on 14 cores waits with 45% idle,
       // and a machine with its CPU used up waits whatever its load.

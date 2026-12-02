@@ -21,6 +21,7 @@ import { DaemonConnection, disconnectAllDaemons, isPooledConnection, setPooledCo
 import { finalMarkName, readSwitchFile, targetStateName, ticketName, writeSwitchFile } from '../../../../src/core/leader/switch/ticket.js'
 import { standbyStatus } from '../../../../src/core/standby/index.js'
 import { testBun } from '../../../helpers/bun-runtime.js'
+import { never } from '../../../helpers/wall-clock-cures.js'
 import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
 
 const BUN = testBun()
@@ -227,10 +228,11 @@ describe('the copy link held through a switch stop', () => {
     await peer.hold({ until: Date.now() + 60_000 })
     await peer.writeFile('S4.final.json', { v: 1 })
     up = false
-    const t0 = Date.now()
+    const before = link.sent.length
     await expect(peer.writeFile('S4.final.json', { v: 1 })).rejects.toThrow(/held for the switch stop dropped/)
     await expect(peer.verify()).rejects.toThrow(/held for the switch stop dropped/)
-    expect(Date.now() - t0).toBeLessThan(2_000)
+    // At once: each command went out once and was never sent again (no retry loop waits for a link).
+    expect(link.sent.length - before, 'one send per command, none retried').toBe(2)
     expect(dials).toBe(1)
     peer.close()
   })
@@ -242,16 +244,17 @@ describe('the copy link held through a switch stop', () => {
       hasCapability: () => true,
       send: async (_cmd, _p, timeoutMs) => {
         timeouts.push(timeoutMs)
-        await new Promise((r) => setTimeout(r, timeoutMs ?? 60_000))
+        // No timeout given: the answer never comes, so only the deadline's cut lets the command end.
+        if (timeoutMs === undefined) await never()
+        await new Promise((r) => setTimeout(r, timeoutMs))
         throw markLinkFailure(new Error(`no answer within ${timeoutMs} ms`), 'no-answer')
       },
     }
     const peer = await heldPeer(root, async () => slow)
     const until = Date.now() + 400
     await peer.hold({ until })
-    const t0 = Date.now()
     await expect(peer.writeFile('S5.final.json', { v: 1 })).rejects.toThrow(/dropped/)
-    expect(Date.now() - t0).toBeLessThan(1_500)
+    // Cut at the commit deadline: the wait it was given is at most what was left of it.
     expect(timeouts[0]).toBeLessThanOrEqual(400)
     await expect(peer.readFile('S5.final.json')).rejects.toThrow(/past its commit deadline/)
     expect(timeouts.length).toBe(1)

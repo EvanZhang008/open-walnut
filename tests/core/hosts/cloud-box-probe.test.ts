@@ -138,9 +138,9 @@ describe('the status probe', () => {
       const port = (silent.address() as net.AddressInfo).port
       const t0 = Date.now()
       expect(await probeCapability({ domain: `127.0.0.1:${port}`, token: 't', secure: false })).toBeNull()
-      const took = Date.now() - t0
-      expect(took).toBeGreaterThanOrEqual(4_500)
-      expect(took).toBeLessThan(8_000)
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(4_500)
+      // It never answers: only the probe deadline ends the ask, and it was asked once (no retry).
+      expect(held).toHaveLength(1)
     } finally {
       for (const s of held) s.destroy()
       await new Promise<void>((resolve) => silent.close(() => resolve()))

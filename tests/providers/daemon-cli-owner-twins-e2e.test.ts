@@ -418,14 +418,14 @@ describe.skipIf(!BUN)('cli-owner-v1: two standalone daemons (bun)', () => {
  * 2026-10-29: at load 500+ every `ps` on the Mac hung for about 17 minutes, and
  * execFile's timeout only signals and waits for the exit, so each start waited
  * on the owner scan that long (the server gave up at 30 s). The stand-in `ps`
- * below ignores SIGTERM and sleeps for the scan's arguments only; the start must
+ * below ignores SIGTERM and sleeps ten minutes for the scan's arguments only; the start must
  * answer once the scan's own deadline (8 s) has passed, skipping the scan.
  */
 const HUNG_PS = `#!/bin/sh
 if [ "$1" = "-A" ] && [ "$2" = "-ww" ] && [ "$4" = "pid=" ] && [ "$6" = "pgid=" ] && [ "$8" = "args=" ]; then
   echo "$$" >> "$WALNUT_TEST_HUNG_PS_LOG"
   trap '' TERM
-  exec /bin/sleep 90
+  exec /bin/sleep 600
 fi
 exec /bin/ps "$@"
 `
@@ -441,13 +441,11 @@ describe.skipIf(!BUN)('cli-owner-v1 with a ps that never exits: standalone daemo
     let a: Daemon
     try { a = await boot('a', [bin]) } finally { delete process.env.WALNUT_TEST_HUNG_PS_LOG }
     const sid = 'abababab-0000-4000-8000-00000000000a'
-    const began = Date.now()
     const reply = await start(a, sid, '', {})
     track(reply)
-    const took = Date.now() - began
+    // The stand-in ps sleeps ten minutes, longer than the test may run: only the scan's own deadline
+    // can let the start answer (without it the rpc gives up at 40 s and this rejects).
     expect(reply).toMatchObject({ ok: true })
-    // Without the bound this waits for the 90 s sleep (and the rpc gives up at 40 s).
-    expect(took).toBeLessThan(30_000)
     const hung = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(Number) : []
     expect(hung.length).toBeGreaterThan(0)
     for (const pid of hung) {

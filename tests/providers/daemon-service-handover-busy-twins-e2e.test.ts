@@ -168,16 +168,15 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 })
     fs.chmodSync(stateDir, 0o700)
     const taskId = 'handover-resumable-task'
-    const started = await rpc({ cmd: 'exec.run', jobId: 'hx-handover-res', taskId, command: 'sleep 60', cwd: '~', background: true, resumable: true, caller: { task: taskId, host: 'devbox' } })
+    // The run lasts ten minutes, longer than the test may run: a handover that waited for it never returns.
+    const started = await rpc({ cmd: 'exec.run', jobId: 'hx-handover-res', taskId, command: 'sleep 600', cwd: '~', background: true, resumable: true, caller: { task: taskId, host: 'devbox' } })
     expect(started).toMatchObject({ ok: true, running: true, resumable: true })
     expect(await rpc({ cmd: 'hello' })).toMatchObject({ ok: true, execRunning: 1, execHolding: 0 })
 
     const notes: string[] = []
-    const asked = Date.now()
     expect(await requestDaemonServiceHandover(daemonDir, stateDir, { pauseMs: 300, note: (text) => notes.push(text) })).toBe(true)
+    // Not held by the run: the handover was never refused as busy for it.
     expect(notes.filter((n) => n.includes('running host_exec jobs must finish first'))).toEqual([])
-    // Not the run's 60 s: the handover went ahead at once.
-    expect(Date.now() - asked).toBeLessThan(30_000)
     const logFile = path.join(dir, 'state', 'tasks', taskId, 'host-exec', 'hx-handover-res.log')
     expect(fs.readFileSync(logFile, 'utf8')).toContain(RESUMABLE_NOTE)
   }, 90_000)

@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { withTimersStopped } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-carded'))
 
@@ -238,10 +239,9 @@ describe('the question waits for the turn\'s card write', () => {
     // Still running: this question goes on without it and leaves its mark.
     expect(await cardsWritten(SID, 40)).toBe(false)
     await later(120)
-    // Past its hung bound: nothing waits for it any more.
-    const from = Date.now()
-    expect(await cardsWritten(SID, 500)).toBe(true)
-    expect(Date.now() - from).toBeLessThan(200)
+    // Past its hung bound: nothing waits for it any more. The write is still held and the bound
+    // given is ten minutes, so a question that waited for it would never return.
+    expect(await cardsWritten(SID, 600_000)).toBe(true)
     // When it ends at last, long after its turn, it tells nothing late: what it refused rides as before.
     finish()
     await later(5)
@@ -249,12 +249,16 @@ describe('the question waits for the turn\'s card write', () => {
   })
 
   it('no write, another session\'s write, or no session named: no wait', async () => {
-    void queueCardWrite('sess-other', () => later(400))
-    const started = Date.now()
-    expect(await cardsWritten(SID)).toBe(true)
-    expect(await cardsWritten(undefined)).toBe(true)
-    await threadQuestionFor(TASK)
-    expect(Date.now() - started).toBeLessThan(300)
+    // The other session's write is held until these questions have returned, and no timer fires
+    // while they run: a question that waited for it, or for any bound, would never return.
+    let finish!: () => void
+    void queueCardWrite('sess-other', () => new Promise<void>((r) => { finish = r }))
+    await withTimersStopped(async () => {
+      expect(await cardsWritten(SID)).toBe(true)
+      expect(await cardsWritten(undefined)).toBe(true)
+      await threadQuestionFor(TASK)
+    })
+    finish()
   })
 
   it('at the bound the wait ends, and the question leaves no thread out: what an earlier turn noted is not trusted', async () => {

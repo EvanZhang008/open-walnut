@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import yaml from 'js-yaml'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { cloneYamlData, parseConfigMapping } from '../../src/core/config-file-io.js'
 
 /** A config shaped like the live one: about 20 KB, 45 sections of nested mappings and lists. */
@@ -89,7 +90,7 @@ describe('the kept mapping is copied by a plain walk', () => {
     expect(structuredClone(second).a).toMatchObject({ c: 1 })
   })
 
-  it('an alias stays one shared object, so an alias bomb is never expanded', () => {
+  it('an alias stays one shared object, so an alias bomb is never expanded', async () => {
     const levels = ['a: &a [x, x, x, x, x, x, x, x, x]']
     for (let i = 1; i < 9; i++) {
       const prev = String.fromCharCode(96 + i)
@@ -97,9 +98,12 @@ describe('the kept mapping is copied by a plain walk', () => {
     }
     const text = levels.join('\n') + '\n'
     parseConfigMapping(text)
+    // The kept copy costs about what parsing the text does (the parser keeps aliases shared), timed
+    // on the same machine; expanded, it would be 9^9 nodes.
+    const base = await timeBase(() => yaml.load(text))
     const started = performance.now()
     const doc = parseConfigMapping(text).doc!
-    expect(performance.now() - started).toBeLessThan(50)
+    expect(performance.now() - started).toBeLessThan(40 * base)
     const top = doc.i as unknown[]
     expect(top[0]).toBe(top[8])
     expect((top[0] as unknown[])[0]).toBe(doc.g)

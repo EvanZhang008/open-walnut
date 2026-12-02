@@ -19,6 +19,7 @@ import net from 'node:net'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pacedForward } from '../../src/providers/paced-forward.js'
+import { createUploadPacer } from '../../src/lib/upload-pacer.js'
 import type { LaneForward } from '../../src/providers/stream-lane.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../src/providers/ssh-upload-budget.js'
 import { createTransferCore } from '../../src/providers/transfer-core.js'
@@ -80,23 +81,33 @@ describe('pacedForward', () => {
     const data = payload(64 * 1024)
     const client = net.connect(fwd.port, '127.0.0.1')
     let down = 0
-    let firstDownAt = 0
-    client.on('data', (b: Buffer) => { if (!firstDownAt) firstDownAt = Date.now(); down += b.length })
+    let downDoneAt = 0
+    client.on('data', (b: Buffer) => { down += b.length; if (down === 256 * 1024) downDoneAt = Date.now() })
     const startedAt = Date.now()
     await new Promise<void>((r) => client.once('connect', () => r()))
     client.write(data)
+    // The same pace on its own, beside it: a pacer of the same limits letting the same 4 KB pieces
+    // go, timed on this machine at the same moment, so load slows both alike.
+    const alone = createUploadPacer({ bytesPerSec: 32 * 1024, burstBytes: 8 * 1024 })
+    const aloneMs = (async () => {
+      const t0 = Date.now()
+      for (let sent = 0; sent < data.length; sent += 4 * 1024) await alone.take(4 * 1024)
+      return Date.now() - t0
+    })()
     // A big frame still going up moves the counter: its owner's timeout reads that as progress.
     await waitFor(() => fwd.sentBytes() >= 16 * 1024, 3_000, 'part of the upload')
     expect(far.bytes().length).toBeLessThan(data.length)
     await waitFor(() => far.bytes().length === data.length, 6_000, 'the whole upload')
     const took = Date.now() - startedAt
     expect(took).toBeGreaterThan(1_400)
-    expect(took).toBeLessThan(4_000)
+    // At the pace, not slower: the forward adds little to the pacer's own waits.
+    expect(took).toBeLessThan(2 * await aloneMs)
     expect(far.bytes().equals(data)).toBe(true)
     expect(Math.max(...far.got.map((g) => g.n))).toBeLessThanOrEqual(8 * 1024)
-    // Down is not paced: 256 KB came back long before the upload's pace would allow.
+    // Down is not paced: all 256 KB came back before the 64 KB upload was through (at the upload's
+    // pace it would take 8 s).
     await waitFor(() => down === 256 * 1024, 2_000, 'the answer')
-    expect(firstDownAt - startedAt).toBeLessThan(1_000)
+    expect(downDoneAt).toBeLessThanOrEqual(startedAt + took)
     expect(fwd.sentBytes()).toBe(data.length)
     client.destroy()
   })

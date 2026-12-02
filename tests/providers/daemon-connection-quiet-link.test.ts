@@ -79,15 +79,15 @@ describe('a quiet link, asked again', () => {
     const { conn, proxy, done } = await linked('pcbox', true)
     try {
       await blackhole(proxy)
-      const waiting = conn.send('fs.ls', { path: '/' }).then(() => null, (e: Error) => e)
-      const t0 = Date.now()
+      // Its own timeout is ten minutes away, longer than the test may run: only the close ends it.
+      const waiting = conn.send('fs.ls', { path: '/' }, 600_000).then(() => null, (e: Error) => e)
+      // Written on the link before the check starts: on a busy machine the send's first steps can
+      // still be running when the 300 ms check has already closed the link.
+      const pending = (conn as unknown as { pendingCommands: Map<number, unknown> }).pendingCommands
+      while (pending.size === 0) await sleep(10)
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
       expect(conn.connected).toBe(false)
-      // Failed now either way: by the close if it was already handed, or at its send if the close
-      // came first (its admission gates await, and on a loaded host they outlast a 300 ms check).
-      expect((await waiting)?.message).toMatch(/^DaemonConnection not connected to pcbox(: the link stopped answering)?$/)
-      // Long before the command's own timeout (30 s); 2.4 s was measured at load 140 on 48 cores.
-      expect(Date.now() - t0).toBeLessThan(6_000)
+      expect((await waiting)?.message).toBe('DaemonConnection not connected to pcbox: the link stopped answering')
     } finally { await done() }
   }, 20_000)
 
@@ -326,10 +326,16 @@ describe('a quiet link, asked again', () => {
       p1.setMode('drop-hold')
       for (let i = 0; i < 50 && conn.connected; i++) await sleep(20)
       await conn.connectDirect(`ws://127.0.0.1:${p2.port}`)
-      const t0 = Date.now()
-      expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 1_500 })).toBe('alive')
-      expect(await conn.probeLiveness(1_500)).toBe(true)
-      expect(Date.now() - t0).toBeLessThan(1_000)
+      // Each caller on the new socket gets a probe of its own, pinging the new socket: the old ones
+      // are not handed out (they answer only at their own 3 s timers).
+      const newCheck = conn.recheckQuiet({ quietMs: 0, deadlineMs: 1_500 })
+      const newRead = conn.probeLiveness(1_500)
+      expect(newRead).not.toBe(oldRead)
+      const probes = conn as unknown as { ws: unknown; _checkProbe: { ws: unknown } | null; _livenessProbe: { ws: unknown } | null }
+      expect(probes._checkProbe?.ws).toBe(probes.ws)
+      expect(probes._livenessProbe?.ws).toBe(probes.ws)
+      expect(await newCheck).toBe('alive')
+      expect(await newRead).toBe(true)
       expect(await oldRead).toBe(false)
       expect(await oldCheck).toBe('alive') // its socket was replaced by one that answered
     } finally {

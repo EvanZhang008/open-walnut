@@ -153,10 +153,9 @@ describe('the clone build', () => {
     git(['add', 'HANG'])
     git(['commit', '-qm', 'hangs'])
     const work = fs.mkdtempSync(path.join(dir, 'work-'))
-    const started = Date.now()
+    // The build never ends by itself: only the deadline can end it, and the error names it.
     await expect(buildFileInClone({ checkout: repo, distDir: path.join(repo, 'dist'), commit: 'HEAD', targets: ['linux-x64'], work, log: path.join(dir, 'b.log'), bun, timeoutMs: 3_000 }))
       .rejects.toThrow(/failed \(it took too long\)/)
-    expect(Date.now() - started).toBeLessThan(20_000)
     const pid = Number(fs.readFileSync(pidFile, 'utf8'))
     expect(pid).toBeGreaterThan(1)
     let gone = false

@@ -202,16 +202,17 @@ describe('a host replica (no cloud mode, no bridge): a file of the Mac\'s surviv
     expect(r.status).toBe(503)
     expect(r.code).toBe('needs_leader')
     expect(r.ms).toBeGreaterThanOrEqual(DEADLINE_MS - 300)
-    expect(r.ms).toBeLessThan(DEADLINE_MS + 1_500)
     expect(state.connects).toBe(0)
-    expect(state.logs.find((l) => l.msg.includes('stopped waiting'))?.data?.end).toBe('deadline')
+    // One wait, ended by the one deadline, then the answer: a hung read would never answer.
+    expect(state.logs.filter((l) => l.msg.includes('waits for it'))).toHaveLength(1)
+    expect(state.logs.filter((l) => l.msg.includes('stopped waiting')).map((l) => l.data?.end)).toEqual(['deadline'])
   })
 
   it('the Mac is really away (its drop is no longer recent): 503 at once, no wait', async () => {
     Object.assign(state, { route: { kind: 'alone', why: 'mac-away' }, dropRecent: false })
     const r = await get(FILE)
     expect(r.code).toBe('needs_leader')
-    expect(r.ms).toBeLessThan(400)
+    expect(state.logs.filter((l) => l.msg.includes('waits for it'))).toEqual([])
   })
 
   it('the drop stops being recent while the read waits: answered then, not at the deadline', async () => {
@@ -238,14 +239,14 @@ describe('a host replica (no cloud mode, no bridge): a file of the Mac\'s surviv
     Object.assign(state, { route: { kind: 'alone', why: 'unreachable' }, dropRecent: true })
     const r = await get('/api/v1/hosts')
     expect(r.code).toBe('needs_leader')
-    expect(r.ms).toBeLessThan(400)
+    expect(state.logs.filter((l) => l.msg.includes('waits for it'))).toEqual([])
   })
 
   it('a write never waits nor goes again', async () => {
     Object.assign(state, { route: { kind: 'alone', why: 'unreachable' }, dropRecent: true })
     const r = await get('/api/v1/hosts/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
     expect(r.code).toBe('needs_leader')
-    expect(r.ms).toBeLessThan(400)
+    expect(state.logs.filter((l) => l.msg.includes('waits for it'))).toEqual([])
     expect(state.connects).toBe(0)
   })
 
