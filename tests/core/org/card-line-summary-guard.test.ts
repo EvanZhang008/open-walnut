@@ -252,7 +252,7 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     // A state line is planned only past cardLines' check.
     const card = read(`${ORG}/reply-card.ts`)
     const lines = body(card, 'cardLines')
-    expect(lines).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?\} else threads\.push\(/)
+    expect(lines).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?\} else (?:\{\s*)?threads\.push\(/)
     expect(lines.match(/threads\.push\(/g)).toHaveLength(1)
     // Both decision callers pass the turn's bound.
     expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
