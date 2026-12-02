@@ -167,12 +167,21 @@ const killA = (): MayActLine[] => readMayAct(home('machine-a'))
 async function endKilledA(a: PermitRuntime): Promise<void> {
   await until('A\'s lease to run out', () => !a.mayAct())
   await a.stop()
+  // The local transport answers on a later tick: A's last proposals reach the missing directories (and fail there)
+  // before they come back, so none lands later as a record of A's that a killed server never wrote.
+  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setTimeout(r, 200))
 }
 
 /** B takes over from its copy: its takeover's grant over A's last record, then its boot catch-up runs what the copy says is due. */
 async function bTakesOver(): Promise<MayActLine[]> {
   forgetLocalWitnesses()
-  const standing = (await readStanding(openPermitClient('reader', settings.witnesses, settings.params))).standing
+  // As the takeover's watch reads it (takeover.ts judgeTakeover: no majority yet is read again).
+  const reader = openPermitClient('reader', settings.witnesses, settings.params)
+  let read: Awaited<ReturnType<typeof readStanding>> | null = null
+  await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 10_000)
+    .catch((err: Error) => { throw new Error(`${err.message}: ${JSON.stringify(read?.replies.map((r) => ({ w: r.witness, held: r.held && { n: r.held.number, kind: r.held.kind, holder: r.held.holder } })))}`) })
+  const standing = read!.standing
   expect(standing?.holder).toBe('machine-a')
   await lead('machine-b', { commitHandover: standing!.number, commitKind: 'takeover' })
   const s = cronState('machine-b', true)
@@ -187,17 +196,17 @@ describe('a routine slot across an automatic takeover with the old leader killed
     const a = await lead('machine-a')
     // The witnesses stop answering A: its begin cannot reach a majority.
     witnessesOff()
-    const running = drive('machine-a', id)
-    // The slot is taken (its running marker written) and its begin is on its way: A is killed here.
-    await until('A to take the slot', async () => typeof (await stored('machine-a', id)).state.runningAtMs === 'number')
-    await new Promise((r) => setTimeout(r, 300))
-    const linesA = killA()
-    // Killed with its begin still on its way (no refusal yet, which would end it): no door line of the slot at all,
-    // and none that says it passed.
-    expect(linesA.filter((l) => l.event === 'door' && l.kind === 'cron-fire' && l.opId === `${id}:${D1}`)).toEqual([])
-    // The real A never gets further; this one's begin is refused once it gives up, and it runs nothing.
-    await running
+    // This A's begin is refused once no majority took its op id, and it runs nothing.
+    await drive('machine-a', id)
     expect(executed['machine-a']).toEqual([])
+    // A is killed the moment before that refusal, the latest point its begin is still on its way: what it wrote is
+    // every line before the refusal. No door line of the slot at all, so none that says it passed.
+    const all = killA()
+    const slotLine = (l: MayActLine) => l.event === 'door' && l.kind === 'cron-fire' && l.opId === `${id}:${D1}`
+    const refusal = all.findIndex((l) => slotLine(l) && !l.mayAct)
+    expect(refusal, 'the begin ended in a refusal').toBeGreaterThanOrEqual(0)
+    const linesA = all.slice(0, refusal)
+    expect(linesA.filter(slotLine)).toEqual([])
     await endKilledA(a)
     witnessesOn()
 
