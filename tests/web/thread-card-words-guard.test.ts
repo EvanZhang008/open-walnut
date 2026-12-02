@@ -56,6 +56,31 @@ function tags(src: string, name: string): { line: number; text: string }[] {
   return out;
 }
 
+/** Every TSX file under `dir`. */
+function walkTsx(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name)
+    return e.isDirectory() ? walkTsx(p) : e.name.endsWith('.tsx') ? [p] : []
+  })
+}
+
+/**
+ * Whether the JSX at `at` sits inside a `{replyCard && ...}` expression: some `{replyCard &&` before it
+ * whose matching `}` closes after it (braces counted: JSX text may hold an apostrophe, so no string is
+ * skipped; the attributes and templates in between keep their braces balanced).
+ */
+function behindReplyCard(src: string, at: number): boolean {
+  for (const m of src.slice(0, at).matchAll(/\{replyCard &&/g)) {
+    let depth = 0
+    for (let i = m.index!; i < src.length; i++) {
+      const c = src[i]
+      if (c === '{') depth++
+      else if (c === '}' && --depth === 0) { if (i > at) return true; break }
+    }
+  }
+  return false
+}
+
 describe('thread card words', () => {
   it('finds the card files it guards', () => {
     const names = cardFiles().map((f) => path.basename(f));
@@ -163,10 +188,21 @@ describe('thread card words', () => {
     expect(org).toMatch(/const replyCard = replyIsCardIn\(useExperimentalFlags\(\)\)/)
     const mounts = org.split('\n').filter((l) => /<ThreadReplyDescription\b/.test(l))
     expect(mounts.length).toBeGreaterThan(0)
-    const at = org.indexOf('<ThreadReplyDescription')
-    expect(org.slice(Math.max(0, at - 400), at), 'mount the reply box only with threads_reply_is_card on').toMatch(/replyCard && desc && [^?]*\? \(<>/)
-    for (const file of cardFiles().filter((f) => path.basename(f) !== 'OrgThreads.tsx' && path.basename(f) !== 'thread-reply-card.tsx')) {
-      expect(read(file), `${path.basename(file)} mounts the reply box`).not.toMatch(/<ThreadReplyDescription\b/)
+    // Every mount in the web, in any file: each sits inside a `{replyCard && ...}` expression of its
+    // file (the switch in force there), and only a file that reads replyCard may mount it at all.
+    const mountsIn = walkTsx(WEB).flatMap((file) => {
+      const src = read(file)
+      return [...src.matchAll(/<ThreadReplyDescription\b/g)].map((m) => ({ file: path.relative(WEB, file), src, at: m.index! }))
+    })
+    expect(mountsIn.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain('components/org/OrgThreads.tsx')
+    // The rule itself, on made-up sources: inside the expression, after it, and with no switch at all.
+    const mount = '<ThreadReplyDescription text={d} />'
+    for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
+      expect(behindReplyCard(src, src.indexOf(mount)), src).toBe(ok)
     }
+    const loose = mountsIn.filter(({ src, at }) => !behindReplyCard(src, at)).map(({ file, src, at }) => `${file}:${src.slice(0, at).split('\n').length}`)
+    expect(loose, 'mount the reply box only inside `{replyCard && ...}`, replyCard being the threads_reply_is_card switch in force').toEqual([])
+    const unread = [...new Set(mountsIn.map((m) => m.file))].filter((f) => !/const replyCard = /.test(read(path.join(WEB, f))))
+    expect(unread, 'a file that mounts the reply box reads the switch into replyCard').toEqual([])
   })
 });
