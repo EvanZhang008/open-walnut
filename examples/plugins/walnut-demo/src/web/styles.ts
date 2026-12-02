@@ -42,6 +42,9 @@ export const DEMO_CSS = `
 .wd-card-head { display: grid; gap: 4px; }
 .wd-card-head p { color: var(--fg-muted); font-size: 12px; line-height: 1.45; }
 .wd-card-body { display: grid; gap: 12px; min-width: 0; }
+/* The card's surface is lighter than the console's own panels in dark, so the family's danger words (70% red) read at 3.7:1 there:
+   more of the text colour keeps them at 4.5:1 or more in both themes. Scoped to this card, never the console's shared token. */
+.wd-card .btn-danger { --btn-danger-text: color-mix(in srgb, var(--error) 45%, var(--fg)); }
 
 .wd-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; }
 .wd-action { display: grid; gap: 8px; min-width: 0; }
