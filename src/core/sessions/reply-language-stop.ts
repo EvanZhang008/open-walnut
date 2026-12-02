@@ -1,6 +1,6 @@
 /**
  * The turn-end reply-language rewrite: a chat reply mostly in another language than the user's Reply
- * language setting (under the send gate's share in his, 15 or more words) goes back to the session before the turn
+ * language setting (under the send gate's share in his, 8 or more words) goes back to the session before the turn
  * ends, to be written again in his language. 2026-11-30, Walnut VP for the user, after at least four
  * all-English replies reached him in two days with the setting "Talk to the user in Chinese.": hold
  * it, and let him see nothing of the note (his 11-20 removal of a visible correction). So the note
@@ -25,8 +25,11 @@ import { log } from '../../logging/index.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../lib/hidden-from-chat.js'
 import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
 
-/** Fewer words than this in the other script pass: a short line, a command, a name. */
-export const STOP_MIN_WORDS = 15
+/**
+ * Fewer words than this pass: a short line, a command, a name. 15 until 2026-12-02, when "I've sent
+ * the CEO the results for both gaps." (8 words) reached the user in English.
+ */
+export const STOP_MIN_WORDS = 8
 
 export interface ReplyCounts { han: number; latin: number }
 

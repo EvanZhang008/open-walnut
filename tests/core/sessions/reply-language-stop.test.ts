@@ -168,6 +168,9 @@ describe('the judge', () => {
   it('sends back a reply mostly in another language, words enough, and nothing else', () => {
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS }, 'han')).toBe(true)
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS - 1 }, 'han')).toBe(false)
+    // 2026-12-02: one English sentence of 8 words reached the user (the floor was 15).
+    const short = replyCountsOf(counted("I've sent the CEO the results for both gaps."))!
+    expect(replyMissesScript(short, 'han')).toBe(true)
     // The reply of 2026-12-01: 13 Chinese characters beside 276 English words is held.
     expect(replyMissesScript({ han: 13, latin: 276 }, 'han')).toBe(true)
     // A Chinese reply full of English terms stays: the send gate's share (0.2).

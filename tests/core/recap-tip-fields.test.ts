@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildSelfReportPrompt,
+  youItemsLanguage,
   readRecapTipFields,
   extractField,
 } from '../../src/core/session-hooks/builtins.js';
@@ -45,6 +46,18 @@ describe('buildSelfReportPrompt: recap tip labels and language', () => {
     // Placed with the tip fields, before the workflow fields.
     expect(prompt.indexOf(TIP_DIRECTIVE)).toBeGreaterThan(prompt.indexOf('\nRECAP:'));
     expect(prompt.indexOf(TIP_DIRECTIVE)).toBeLessThan(prompt.indexOf('\nPHASE_SIGNAL:'));
+  });
+
+  // 2026-12-01: a note's "[WAIT] You: ..." item reached his Needs you in English (owed-to-user.ts
+  // lists a note's items for the user when a close is held). Every note line Walnut shows him is his language.
+  it('a local task\'s note items for the user are written in his language; a synced task\'s stay as its rules ask', () => {
+    const local = buildSelfReportPrompt('## Progress\n- [WAIT] You: pick a plan', 'T', { uiLanguage: 'zh', localNote: true })
+    expect(local).toContain(youItemsLanguage('zh'))
+    expect(youItemsLanguage('zh')).toContain('the words after "You:"')
+    expect(youItemsLanguage('zh')).toContain('Simplified Chinese')
+    expect(local.indexOf(youItemsLanguage('zh'))).toBeLessThan(local.indexOf('Every other field stays English.'))
+    expect(buildSelfReportPrompt('', 'T', { uiLanguage: 'zh' })).not.toContain('the words after "You:"')
+    expect(buildSelfReportPrompt('', 'T', { uiLanguage: 'en', localNote: true })).toBe(buildSelfReportPrompt('', 'T'))
   });
 
   it('an unknown code still gets a usable directive', () => {

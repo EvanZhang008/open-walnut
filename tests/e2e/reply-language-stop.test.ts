@@ -87,7 +87,7 @@ describe('a reply mostly in another language than his, at the turn end', () => {
   it('a reply mostly in Chinese, or a short one, ends its turn', async () => {
     await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: true } })
     expect(await stop('40:60')).toEqual({})
-    expect(await stop('0:12')).toEqual({})
+    expect(await stop('0:7')).toEqual({})
   })
 
   it('a reply of words enough with little or no Chinese goes back, with a note that opens with the mark', async () => {

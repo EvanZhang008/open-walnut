@@ -31,7 +31,7 @@ the Board, the Brief, a report) is refused when its prose is not in that languag
 (`src/ops/reply-language-gate.ts`, judged by `src/lib/reply-language.ts`), and an AskUserQuestion
 prompt is denied the same way (`src/providers/reply-language-hook.ts`). The session writes it again;
 nothing is noted on a send that went out. Since 2026-11-30 (Walnut VP for the user, after
-all-English chat replies kept reaching him) a chat reply of 15 or more words with under the send gate's share
+all-English chat replies kept reaching him) a chat reply of 8 or more words (15 until 12-02) with under the send gate's share
 (20%) in his language (paths, links, file names, code, tags, quotes and card lines left out; since
 12-01, when a task title quoted in a tag let an English reply through) goes back at the turn end to be translated, and a rewrite that still misses goes back once more, never a third time (`STOP_MAX_HOLDS`; 12-01, two held sessions wrote the same English reply again word for word, whoever started the turn: a trigger, a notice, another task). A hook count that only just passes (under half his language) is read again from the transcript, as is a call with no counts (a CLI started before the hook counted): the Stop hook sends only
 its two counts (`reply_lang`, `src/providers/stop-unanswered-hook.ts`), and its note carries the mark

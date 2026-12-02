@@ -314,6 +314,17 @@ async function stopAcpWorkerOfCompletedTask(sessionId: string, taskId: string): 
   }
 }
 
+/**
+ * The note's items only the user can do or decide ("- [WAIT] You: ..."), in his language: Walnut puts
+ * them on his Needs you when a close is held for them (sessions/owed-to-user.ts). 2026-12-01: "[WAIT]
+ * You: choose how to sign in to <a billing site> ..." sat on his Needs you in English for fifty
+ * minutes; this prompt had told the note to stay English. Only for a task no outside service syncs, whose
+ * content rules may ask for English.
+ */
+export function youItemsLanguage(uiLang: string): string {
+  return ` In NOTE's PROGRESS, the words after "You:" (an item only the user can do or decide; Walnut shows it on the user's Needs you) are the user's too: write them in ${uiLanguageName(uiLang)}, and write an existing "You:" item that is in another language again in it; the label before it ("[WAIT] You:") stays as it is.`
+}
+
 /** Build the self-report prompt. `existingNote` is injected so the session works
  *  DELTA-FIRST against the task's living NOTE — this is what survives multi-day
  *  sessions and compactions: the prior note is re-fed every time, so the session
@@ -324,7 +335,9 @@ export function buildSelfReportPrompt(
   existingNote?: string,
   currentTitle?: string,
   opts?: {
-    uiLanguage?: string; mainAgent?: boolean; complete?: boolean; memory?: { title: string; current?: import('../sessions/agent-memory.js').AgentMemory };
+    uiLanguage?: string; mainAgent?: boolean; complete?: boolean;
+    /** The task syncs to no outside service (its source is local): the note's "You:" items are written in his language. */
+    localNote?: boolean; memory?: { title: string; current?: import('../sessions/agent-memory.js').AgentMemory };
     /** Ask the FOR_USER_* status lines too (default). False when the turn-end status question
      *  asked them already (sessions/status-question.ts). */
     status?: boolean;
@@ -345,7 +358,7 @@ export function buildSelfReportPrompt(
   // hand-off document for a fresh AI, and plugin content rules validate it.
   const uiLang = nonEnglishUiLanguage(opts?.uiLanguage);
   const tipLanguage = uiLang
-    ? `\n${withStatus ? 'OVERVIEW, RECAP, FOR_USER_ASK, FOR_USER_ASK_OWN, FOR_USER_ASK_OPTIONS, FOR_USER_ASK_MORE, FOR_USER_WAITING_ON, FOR_USER_NOW and FOR_USER_NEXT are' : 'OVERVIEW and RECAP are'} shown to the user in the UI: write them in ${uiLanguageName(uiLang)} (the user's display language), keeping identifiers, file names, and technical terms in their original form${withStatus ? '; the kind word that starts FOR_USER_WAITING_ON (outside, task, lead, machine, own) and the kind word that starts FOR_USER_ASK_OWN stay in English, followed by ":"' : ''}. Every other field stays English.`
+    ? `\n${withStatus ? 'OVERVIEW, RECAP, FOR_USER_ASK, FOR_USER_ASK_OWN, FOR_USER_ASK_OPTIONS, FOR_USER_ASK_MORE, FOR_USER_WAITING_ON, FOR_USER_NOW and FOR_USER_NEXT are' : 'OVERVIEW and RECAP are'} shown to the user in the UI: write them in ${uiLanguageName(uiLang)} (the user's display language), keeping identifiers, file names, and technical terms in their original form${withStatus ? '; the kind word that starts FOR_USER_WAITING_ON (outside, task, lead, machine, own) and the kind word that starts FOR_USER_ASK_OWN stay in English, followed by ":"' : ''}.${opts?.localNote ? youItemsLanguage(uiLang) : ''} Every other field stays English.`
     : '';
 
   let noteBlock: string;
@@ -904,6 +917,8 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     let selfReport = '';
     let uiLanguage: string | undefined;
     let mainAgent = false;
+    // The task syncs to no outside service: its note's items for the user may be in his language.
+    let localNote = false;
     // When the team's statuses were read for the ask: the Brief is dated then.
     let memory: { title: string; current?: import('../sessions/agent-memory.js').AgentMemory } | undefined;
     const askedAt = Date.now();
@@ -924,6 +939,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         links = linkTagViews(taskRow.tags, taskRow.link_names).map((v) => ({ kind: v.kind, target: v.target, name: v.name, user: !auto.has(v.target) }));
         taskPhase = taskRow.phase;
         mainAgent = taskRow.org_role === 'main';
+        localNote = (await import('../task-manager.js')).contentRuleSource(taskRow) === 'local';
         // Main, every lead and every leader keep their own MEMORY.md (sessions/agent-memory.ts).
         const leads = (await (await import('../task-manager.js')).getChildTasks(taskRow.id).catch(() => [] as Task[]))
           .some((c) => c.phase !== 'COMPLETE');
@@ -951,7 +967,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         ? await import('../same-ask-tree.js').then((m) => m.sameAskQuestionFor(p.taskId!)).catch(() => '') : '';
       selfReport = (await sessionRunner.requestTurnCompleteSelfReport(
         p.sessionId,
-        buildSelfReportPrompt(existingNote, promptedTitle, { uiLanguage, mainAgent, complete: taskPhase === 'COMPLETE', status: !statusOwned, ...(memory ? { memory } : {}), ...(links.length ? { links } : {}) }) + sameAsk, SELF_REPORT_TIMEOUT_MS,
+        buildSelfReportPrompt(existingNote, promptedTitle, { uiLanguage, mainAgent, localNote, complete: taskPhase === 'COMPLETE', status: !statusOwned, ...(memory ? { memory } : {}), ...(links.length ? { links } : {}) }) + sameAsk, SELF_REPORT_TIMEOUT_MS,
       ).catch((err: unknown) => {
         // The model reached for a tool and the question was ended (an ACP engine): the labels
         // it wrote first still parse below, and a text with none is skipped there.

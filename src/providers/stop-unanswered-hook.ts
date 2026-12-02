@@ -232,7 +232,7 @@ export const REPLY_LANG_SCRIPT =
  * paths out. `scan`: the transcript scan's window and time box (tests use small ones).
  */
 /** A reply this short asks nothing on a stop that follows a hold: STOP_MIN_WORDS of core/sessions/reply-language-stop.ts (a test holds them equal). */
-export const AGAIN_MIN_WORDS = 15
+export const AGAIN_MIN_WORDS = 8
 
 export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?: number } = {}): string {
   // A stop that follows a hold asks only whether the reply is still in another language than his
