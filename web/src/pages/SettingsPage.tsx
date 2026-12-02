@@ -57,6 +57,7 @@ import { holdAnchor } from '@/components/settings/hold-anchor'
 import { recordVisit, settingsVisitKey } from '@/api/page-visits'
 import { rememberLocation } from '@/utils/last-location'
 import { useSettingsGutter } from '@/components/settings/useSettingsGutter'
+import { keepTiledProps } from '@/utils/webkit-layer-tiling'
 
 const SKELETON_DELAY_MS = 150
 
@@ -331,6 +332,9 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
         <div
           ref={setScroller}
           className="settings-pane settings-content"
+          // Mac WebKit: the pane's content layer stays tiled from its first frame, so a disclosure
+          // or a pane change that takes it past 2048 px never swaps it (utils/webkit-layer-tiling.ts).
+          {...keepTiledProps()}
           role="region"
           data-pane={paneId}
           aria-labelledby={labelled ? `${paneId}-title` : undefined}

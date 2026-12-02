@@ -20,6 +20,10 @@
  * (overflow-x hidden), so nobody can scroll to that width; the props' onScroll puts back any
  * sideways scroll a script or a selection drag gives it.
  *
+ * The Settings pane is the other such scroller: opening a disclosure (Keep Mac awake on Advanced)
+ * or changing pane takes its content past 2048 px and back, so it carries the mark too, with its
+ * own hidden line (settings-nav.css). tests/web/webkit-keep-tiled-scrollers.test.ts lists them.
+ *
  * Only from the first render: a mark set after the history was drawn swaps its layer once more.
  */
 import type { UIEvent } from 'react';

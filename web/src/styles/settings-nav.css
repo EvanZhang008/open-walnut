@@ -251,6 +251,22 @@
   background: var(--settings-pane-bg);
 }
 
+/* Mac WebKit: a hidden line wider than 2048 px keeps the pane's content layer tiled from its first
+   frame. Without it, opening a disclosure (Keep Mac awake on Advanced) or changing pane took the
+   content past 2048 px tall, the layer swapped from one surface to tiles, and the app kept the old
+   one's surfaces until it quits (utils/webkit-layer-tiling.ts). The pane scrolls only up and down
+   (overflow-x above), and the line sits out of the flow, so it moves nothing. */
+.settings-container .settings-pane.settings-content[data-keep-tiled]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2049px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .settings-container .settings-pane-inner {
   max-width: var(--settings-pane-column, 680px);
 }
