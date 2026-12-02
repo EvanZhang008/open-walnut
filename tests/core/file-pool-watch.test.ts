@@ -38,8 +38,9 @@ describe('parsers', () => {
   });
 
   it('reads the Linux capture and the FIFOs lsof lists', () => {
-    const proc = ['Bun Pool 1\tfutex_wait_queue\t202 0x1', 'Bun Pool 2\tpipe_wait\t257 0x2', 'Bun Pool 3\tpipe_wait\t257 0x3', 'walnut\tep_poll\t232'].join('\n');
-    expect(parsePoolProc(proc)).toEqual({ threads: 3, busy: 2, leaves: [{ frame: 'pipe_wait syscall 257', threads: 2 }] });
+    const proc = ['Bun Pool 1\tfutex_wait_queue\t202 0x1', 'Bun Pool 2\tpipe_wait\t257 0x2', 'Bun Pool 3\tpipe_wait\t257 0x3', 'Bun Pool 4\t0\t98 0x4', 'walnut\tep_poll\t232'].join('\n');
+    // `0`: a kernel that shows no wchan; in futex the thread waits for work.
+    expect(parsePoolProc(proc)).toEqual({ threads: 4, busy: 2, leaves: [{ frame: 'pipe_wait syscall 257', threads: 2 }] });
     expect(filesFromLsof(['p1', 'f3', 'tREG', 'n/tmp/a.log', 'f4', 'tIPv4', 'n*:3456', 'f9', 'tFIFO', 'n/tmp/x.fifo', 'f10', 'tFIFO', 'n/tmp/x.fifo'].join('\n'))).toEqual({ fifos: ['/tmp/x.fifo'], files: ['/tmp/a.log'] });
   });
 });
@@ -114,10 +115,10 @@ describe('startFilePoolWatch', () => {
     const captureFn = vi.fn(async () => null);
     let mode: 'slow' | 'fast' | 'loop' = 'slow';
     const statFn = async () => {
-      if (mode === 'slow') await new Promise((r) => setTimeout(r, 60));
-      if (mode === 'loop') { const until = performance.now() + 80; while (performance.now() < until) { /* the loop itself held */ } }
+      if (mode === 'slow') await new Promise((r) => setTimeout(r, 400));
+      if (mode === 'loop') { const until = performance.now() + 300; while (performance.now() < until) { /* the loop itself held */ } }
     };
-    const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 40, gapMs: 3_600_000, statFn, captureFn });
+    const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 200, gapMs: 3_600_000, statFn, captureFn });
     await watch.probeOnce();
     await watch.probeOnce();
     mode = 'fast';

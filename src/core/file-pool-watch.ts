@@ -34,12 +34,15 @@ export const HELD_MS = 1_000;
 export const CAPTURE_GAP_MS = 10 * 60_000;
 export const CAPTURE_MAX = 12;
 const CAPTURE_TIMEOUT_MS = 20_000;
+/** The loop's heartbeat during a probe: a gap of half heldMs or more means the loop, not the pool, was held. */
+const BEAT_MS = 50;
 
 export interface PoolLeaf { frame: string; threads: number }
 export interface PoolView { threads: number; busy: number; leaves: PoolLeaf[] }
 
 /** Where a pool thread waits for work: not a holder. */
 const IDLE_LEAF = /__ulock_wait|__psynch_cvwait|__workq_kernreturn|futex_wait|futex_wait_queue|do_futex/;
+const FUTEX_NR = new Set(['202', '98']);
 
 /**
  * The pool threads in a macOS `sample` report: how many, how many were in a
@@ -83,8 +86,11 @@ export function parsePoolProc(text: string): PoolView {
     const [comm, wchan, sys] = line.split('\t');
     if (!comm || !/Bun Pool/.test(comm)) continue;
     threads += 1;
-    const frame = `${(wchan || '?').trim()} syscall ${(sys || '?').trim().split(' ')[0]}`;
-    if (IDLE_LEAF.test(frame)) continue;
+    const nr = (sys || '?').trim().split(' ')[0];
+    const where = (wchan || '').trim();
+    // Some kernels show no wchan (`0`): a thread in futex (202 on x86_64, 98 on arm64) then waits for work.
+    if (IDLE_LEAF.test(where) || ((where === '' || where === '0') && FUTEX_NR.has(nr))) continue;
+    const frame = `${where || '?'} syscall ${nr}`;
     busy += 1;
     leaves.set(frame, (leaves.get(frame) ?? 0) + 1);
   }
@@ -107,9 +113,10 @@ export function filesFromLsof(text: string): { fifos: string[]; files: string[] 
   return { fifos: [...fifos], files: [...files] };
 }
 
-function run(bin: string, args: string[]): Promise<string> {
+/** `killSignal`: `sample` ends on SIGINT and writes its report; a SIGTERM could leave the server stopped mid-stack. */
+function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'): Promise<string> {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout: CAPTURE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (_err, stdout) => resolve(String(stdout ?? '')));
+    execFile(bin, args, { timeout: CAPTURE_TIMEOUT_MS, killSignal, maxBuffer: 16 * 1024 * 1024 }, (_err, stdout) => resolve(String(stdout ?? '')));
   });
 }
 
@@ -120,15 +127,15 @@ const LIST_MAX = 20;
 
 /** The files the process holds open, by name (macOS `lsof`, Linux /proc); null on any other OS. */
 async function openFiles(platform: NodeJS.Platform, pid: number): Promise<{ fifos: string[]; files: string[] } | null> {
-  if (platform === 'darwin') return filesFromLsof(await run('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-F', 'tn']));
+  if (platform === 'darwin') return filesFromLsof(await run('/usr/sbin/lsof', ['-b', '-nP', '-a', '-p', String(pid), '-F', 'tn']));
   if (platform !== 'linux') return null;
-  const script = `for f in /proc/${pid}/fd/*; do l=$(readlink $f 2>/dev/null) || continue; case "$l" in pipe:*|socket:*|anon_inode:*) continue;; esac; if [ -p "$f" ]; then echo tFIFO; else echo tREG; fi; echo "n$l"; done`;
+  const script = `for f in /proc/${pid}/fd/*; do l=$(readlink $f 2>/dev/null) || continue; case "$l" in pipe:*|socket:*|anon_inode:*) continue;; esac; if [ -p "$f" ]; then echo tFIFO; else echo tREG; fi; printf 'n%s\\n' "$l"; done`;
   return filesFromLsof(await run('/bin/sh', ['-c', script]));
 }
 
 async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlySet<string>): Promise<PoolCapture | null> {
   let pool: PoolView;
-  if (platform === 'darwin') pool = parsePoolSample(await run('/usr/bin/sample', [String(pid), '1', '-mayDie', '-file', '/dev/stdout']));
+  if (platform === 'darwin') pool = parsePoolSample(await run('/usr/bin/sample', [String(pid), '1', '10', '-mayDie', '-file', '/dev/stdout'], 'SIGINT'));
   else if (platform === 'linux') {
     const script = `for t in /proc/${pid}/task/*; do printf '%s\\t%s\\t%s\\n' "$(cat $t/comm 2>/dev/null)" "$(cat $t/wchan 2>/dev/null)" "$(cat $t/syscall 2>/dev/null)"; done`;
     pool = parsePoolProc(await run('/bin/sh', ['-c', script]));
@@ -161,7 +168,8 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
   const platform = opts.platform ?? process.platform;
   // The files open 30 s after boot, so a capture names only what was opened since (read once, off the boot path).
   let atBoot: Set<string> = new Set();
-  if (!opts.captureFn) setTimeout(() => { void openFiles(platform, process.pid).then((f) => { atBoot = new Set(f?.files ?? []); }); }, 30_000).unref?.();
+  const bootRead = opts.captureFn ? undefined : setTimeout(() => { void openFiles(platform, process.pid).then((f) => { atBoot = new Set(f?.files ?? []); }); }, 30_000);
+  bootRead?.unref?.();
   const captureFn = opts.captureFn ?? (() => capture(platform, process.pid, atBoot));
   let probing = false;
   let lastCapture = -Infinity;
@@ -174,16 +182,20 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
       const start = performance.now();
       let answered = false;
       let captured: Promise<PoolCapture | null> | null = null;
-      // At heldMs: a stat still unanswered while this timer itself fired on time is a held pool
-      // (a held loop makes the timer late too, and is the stall monitor's). The capture starts
-      // then, while the holders still hold: after the stat answers they are gone.
+      // At heldMs: a stat still unanswered while the loop kept turning the whole time is a held
+      // pool. A heartbeat measures the loop: a sync hold of the loop that ends just before the
+      // mark would otherwise look like a pending stat (its answer still queued behind the timers).
+      // A held loop is the stall monitor's. The capture starts then, while the holders still
+      // hold: after the stat answers they are gone.
       let pendingOnTime = false;
-      let loopLateMs = 0;
+      let lastBeat = start;
+      let maxGap = 0;
+      const beat = setInterval(() => { const t = performance.now(); maxGap = Math.max(maxGap, t - lastBeat); lastBeat = t; }, BEAT_MS);
       let mark: ReturnType<typeof setTimeout> | undefined;
       const atHeld = new Promise<void>((resolve) => {
         mark = setTimeout(() => {
-          loopLateMs = performance.now() - start - heldMs;
-          pendingOnTime = !answered && loopLateMs < heldMs / 2;
+          maxGap = Math.max(maxGap, performance.now() - lastBeat);
+          pendingOnTime = !answered && maxGap < heldMs / 2;
           if (pendingOnTime && captures < max && Date.now() - lastCapture >= gapMs) {
             captures += 1;
             lastCapture = Date.now();
@@ -192,11 +204,17 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
           resolve();
         }, heldMs);
       });
-      await statFn(opts.probePath).catch(() => undefined);
-      answered = true;
-      const ms = Math.round(performance.now() - start);
-      if (ms < heldMs) { clearTimeout(mark); return; }
-      await atHeld;
+      let ms: number;
+      try {
+        await Promise.resolve().then(() => statFn(opts.probePath)).catch(() => undefined);
+        answered = true;
+        ms = Math.round(performance.now() - start);
+        if (ms < heldMs) return;
+        await atHeld;
+      } finally {
+        clearTimeout(mark);
+        clearInterval(beat);
+      }
       if (!pendingOnTime) return;
       held += 1;
       // Set in the timer above, which TypeScript does not follow.
@@ -212,5 +230,5 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
   };
   const timer = setInterval(() => { void probeOnce(); }, opts.everyMs ?? PROBE_EVERY_MS);
   timer.unref?.();
-  return { stop: () => clearInterval(timer), probeOnce };
+  return { stop: () => { clearInterval(timer); clearTimeout(bootRead); }, probeOnce };
 }
