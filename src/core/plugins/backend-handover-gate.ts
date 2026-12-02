@@ -39,11 +39,15 @@ export interface HandoverGateDeps {
 /**
  * Whether `view` holds its daemon's answer that the server there does not run or is not ready, or says this leader runs
  * no server there: then a silence counts while the link is up (a server that is not running runs nothing). Any other view
- * on an up link (a status poll with no answer, a look at the host still going on) lets that machine hear this leader still.
+ * on an up link (a status poll with no answer, a look at the host still going on, a setup that failed after a reconnect
+ * with polls not started again: its daemon answer is the old link's) lets that machine hear this leader still.
  */
 function answeredNotRunning(view: BackendHostView | undefined): boolean {
   if (!view || view.phase === 'off' || view.phase === 'unsupported' || view.phase === 'not-eligible') return true
-  return (view.phase === 'error' || view.phase === 'starting') && view.daemon != null
+  const state = (view.daemon as { state?: unknown } | null | undefined)?.state
+  // An answer that its server is down; one that it runs but has not reported (not ready) reads 'starting'.
+  if (view.phase === 'error') return state === 'off' || state === 'retrying'
+  return view.phase === 'starting' && view.daemon != null
 }
 
 export type HandoverState = HandoverStep & { target: string | null }

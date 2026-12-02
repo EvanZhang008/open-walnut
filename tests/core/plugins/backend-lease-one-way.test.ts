@@ -9,7 +9,12 @@
  * second of BACKEND_STEP_MS. Fake plugins, fake machines.
  */
 import fs from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
+import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS } from '../../../src/lib/plugin-backend-names.js'
 import { LEASE_WORDS } from '../../../src/core/plugins/backend-handover.js'
 import { LEADER_CLOSES_MS, machines, type MachinesOptions } from './backend-lease-machines.js'
@@ -92,5 +97,55 @@ describe('the words and the constants say what the links do', () => {
   it('the person reads the wait from its link closing, the lease and the margin', () => {
     expect(LEASE_WORDS).toBe(`${Math.ceil((LEADER_LINK_CLOSE_MS + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`)
     expect(LEASE_WORDS).toBe('3 minutes')
+  })
+})
+
+// Unit: what the leader's view of the machine says decides whether its silence counts while the link is up. Only an
+// answer that the server there does not run (or runs without reporting) lets it count; anything else may mean that
+// machine still hears this leader and runs the plugin.
+describe('the leader\'s silence clock while its link to the machine is up, by its view', () => {
+  const homes: string[] = []
+  afterAll(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: true }) })
+  const LEASE = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
+
+  /** When the leader starts the plugin after its machine's report went (ms), looking every second for `ms`; -1: never. */
+  async function takesOverAt(view: BackendHostView, o: { downAt?: number; ms?: number } = {}): Promise<number> {
+    _forgetBackendRecordForTesting()
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-floor-'))
+    homes.push(home)
+    const t = { now: 1_700_000_000_000 }
+    const start = t.now
+    const runs = new Set<string>()
+    const runner = createLeaderBackendRunner({
+      home, placed: async () => new Map([['p', 'h']]), view: () => ({ ...view, lastReportAt: start - 100_000 }), now: () => t.now, strict: () => true, log: () => {},
+      settle: async (id) => { runs[runner.elsewhere(id) ? 'delete' : 'add'](id) },
+      linkOf: () => (o.downAt !== undefined && t.now - start >= o.downAt ? { open: false, downSince: start + o.downAt } : { open: true }),
+    })
+    for (let ms = 0; ms <= (o.ms ?? 400_000); ms += SECOND) {
+      t.now = start + ms
+      await runner.look()
+      if (runs.has('p')) return ms
+    }
+    return -1
+  }
+
+  it('a poll with no answer: never while the link is up; the lease and margin after the link went down', async () => {
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null })).toBe(-1)
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null }, { downAt: 200_000 })).toBe(200_000 + LEASE)
+  })
+
+  it('a look at the host still going on (its setup, an install): never while the link is up', async () => {
+    expect(await takesOverAt({ phase: 'installing', program: 'replica', server: null })).toBe(-1)
+    expect(await takesOverAt({ phase: 'checking', program: 'replica', server: null })).toBe(-1)
+  })
+
+  it('a setup that failed after a reconnect, the daemon answer kept from the old link saying it ran: never while the link is up', async () => {
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'running' } })).toBe(-1)
+  })
+
+  it('its daemon answers that the server is down, or runs and has not reported: the lease and margin, as before', async () => {
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'retrying' } })).toBe(LEASE)
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'off' } })).toBe(LEASE)
+    expect(await takesOverAt({ phase: 'starting', program: 'replica', server: null, daemon: { state: 'running' } })).toBe(LEASE)
   })
 })
