@@ -77,7 +77,7 @@ import { daemonLinkKind, daemonUpdateHowSentence, type DaemonLinkKind } from './
 import { NetDaemonUpdater, type NetUpdateState } from './daemon-net-update.js'
 import { RequestedUpdate } from './daemon-update-request.js'
 import { needCapability } from './daemon-capability-need.js'
-import { claimDaemonUpdate, daemonUpdateHeldBy, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
+import { claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
 import { mismatchEnded, mismatchLasted } from './same-daemon-mismatch.js'
 import { helloServiceSet, movedAwayFrom, setServiceConfigPaths, type SetAsk } from './service-set-leader.js'
 import { LEAVING_COMMANDS, offParamsFor } from './daemon-leave.js'
@@ -168,7 +168,8 @@ import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL, CLOUD_BOX_OTHER_MAC_SENTENC
 import { creditCurrentRead } from '../core/hosts/read-progress.js'
 import { linkFailureKind, markLinkFailure } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
-import { countLinkLost } from './link-lost-metric.js'
+import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
+import { SocketBacklogs } from './link-backlog.js'
 import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
 import { selfHostConnection } from '../replica/self-host.js'
@@ -330,6 +331,8 @@ interface PendingCommand {
   socket?: WebSocket
   /** Rides the bulk socket: a reply that can be MB-scale is arriving ahead of main-socket replies. */
   bulk?: boolean
+  /** Its socket's backlog mark once it was handed (link-backlog.ts): its reply confirms the bytes up to it. */
+  backlogMark?: number
 }
 
 // ── Mobile-relay enqueue ledger (post-delivery idempotency) ──
@@ -907,7 +910,7 @@ export class DaemonConnection {
    */
   private _rttSamples: number[] = []
   /** Timed pings on the main socket not answered yet, by their id: send time, and the bytes heard by then. */
-  private _timedPings = new Map<number, { at: number; heard: number }>()
+  private _timedPings = new Map<number, { at: number; heard: number; ws: WebSocket; mark: number }>()
   /** The last timed ping's id: each one has its own, so two in one millisecond are never confused (review 6). */
   private _pingSeq = 0
   /** When a round trip was last recorded (0: never), and the quickest pong since that waited behind other bytes. */
@@ -928,6 +931,8 @@ export class DaemonConnection {
    * previously surfaced as stale-state bugs.
    */
   private _daemonInstanceId: string | null = null
+  /** A loss during a daemon update, judged when the link is back (link-lost-metric.ts judgeHeldLoss). */
+  private _heldLoss: HeldLinkLoss | null = null
   /** A successful hello on the current transport, not a cached id from the prior link. */
   private _helloConfirmed = false
   private _helloTarget: SshTarget | null = null
@@ -1867,6 +1872,21 @@ export class DaemonConnection {
    */
   get liveInstanceId(): string | null {
     return this._connected && this._helloConfirmed ? this._daemonInstanceId : null
+  }
+  /**
+   * This name and every pooled name whose link was last up on the same daemon process, read now
+   * with no I/O (sameDaemonHosts asks profiles and records). By the last id each link had, live or
+   * not: when a daemon is replaced every link to it drops, and the one that drops second must still
+   * find the name that replaced it.
+   */
+  private daemonNamesKnownNow(): string[] {
+    const names = [this.hostKey]
+    const id = this._daemonInstanceId
+    if (!id) return names
+    for (const c of connectionPool.values()) {
+      if (c !== this && c._daemonInstanceId === id && !names.includes(c.host)) names.push(c.host)
+    }
+    return names
   }
   get daemonStartup(): string { return this._daemonStartup }
   get serviceExecutable(): string | null { return this._serviceExecutable }
@@ -3819,10 +3839,12 @@ export class DaemonConnection {
       }
       const timer = setTimeout(onTimeout, timeoutMs)
 
-      this.pendingCommands.set(id, { resolve, reject, timer, cmd, startedAt, traceId, socket: sentOn, bulk: !!bulkSocket })
+      const entry: PendingCommand = { resolve, reject, timer, cmd, startedAt, traceId, socket: sentOn, bulk: !!bulkSocket }
+      this.pendingCommands.set(id, entry)
       if (!this.ownBulkSocket(sentOn)) {
         this.mainSentByCmd.set(cmd, (this.mainSentByCmd.get(cmd) ?? 0) + message.length)
         this.noteLinkSent(message.length)
+        entry.backlogMark = this.backlogs.of(sentOn).hand(message.length)
       }
       if (ownBulk) this.bulkOwnWritten += wireBytes
       if (!isInProcessDaemonSocket(sentOn)) { sentOn.send(message); return }
@@ -3851,6 +3873,12 @@ export class DaemonConnection {
 
   /** Bytes put on the session link's path, per second, for the last few seconds (sentOnLinkWithin). */
   private sentPerSecond: Array<[number, number]> = []
+  /** Bytes handed to each socket of the session link's path that no answer has confirmed yet (link-backlog.ts). */
+  private readonly backlogs = new SocketBacklogs<WebSocket>()
+  /** Unconfirmed bytes on the session link's path: its main socket and a bulk socket that shares it. */
+  private unconfirmedOnLink(): number {
+    return this.backlogs.unconfirmed(this.ws, this.sharedBulkWs)
+  }
   private noteLinkSent(bytes: number): void {
     const second = Math.floor(Date.now() / 1000)
     const last = this.sentPerSecond[this.sentPerSecond.length - 1]
@@ -3870,6 +3898,9 @@ export class DaemonConnection {
    * machine that went away while another link uploads for minutes is closed, not kept up by bytes
    * that never were its own (2026-11-23 review). A check after a wake or a network change (not
    * answered since) never counts them: bytes sent then went into the old path and say nothing of the new one.
+   * Beside what was sent in the last PROBE_SENDING_LOOKBACK_MS, bytes sent earlier that no reply or
+   * pong has confirmed count too (link-backlog.ts), within the same CROSS_LINK_BUSY_MAX_MS bound
+   * (2026-12-02: ten of clouddev's 27 counted drops closed a link 3 s after the window passed).
    */
   private busySending(kind: 'read' | 'check' | 'ping'): boolean {
     if (kind === 'check' && !this.provenSinceSignal()) return false
@@ -3878,10 +3909,16 @@ export class DaemonConnection {
     const heardLately = heard > 0 && Date.now() - heard < DaemonConnection.CROSS_LINK_BUSY_MAX_MS
     // The ping loop's misses are the bound on a dead link: frozen only while it heard lately.
     if (kind === 'ping' && !heardLately) return false
-    let sent = this.sentOnLinkWithin(lookback)
+    // What was sent lately, and (while it heard lately) what is still unconfirmed however long ago
+    // it was sent: a backlog drains behind the ping whatever the window (link-backlog.ts).
+    // Bytes sent lately are often the same bytes as the unconfirmed ones: the larger of the two counts.
+    let sent = Math.max(this.sentOnLinkWithin(lookback), heardLately ? this.unconfirmedOnLink() : 0)
     if (this.isNetHost && heardLately) {
       for (const other of connectionPool.values()) {
-        if (other !== this && other._connected && other.isNetHost) sent += other.sentOnLinkWithin(lookback)
+        if (other === this || !other._connected || !other.isNetHost) continue
+        // Another link's backlog only while that link hears too: a dead one's bytes take no room on the path.
+        const otherHeard = Date.now() - other.lastHeardAt() < DaemonConnection.CROSS_LINK_BUSY_MAX_MS
+        sent += Math.max(other.sentOnLinkWithin(lookback), otherHeard ? other.unconfirmedOnLink() : 0)
       }
     }
     return sent >= DaemonConnection.PROBE_SENDING_BYTES
@@ -4764,6 +4801,7 @@ export class DaemonConnection {
           assertFrameFits(message, 'a stream frame', this.hostKey)
           this.mainSentByCmd.set('stream', (this.mainSentByCmd.get('stream') ?? 0) + message.length)
           this.noteLinkSent(message.length)
+          this.backlogs.of(ws).hand(message.length)
           ws.send(message)
         },
         // A host server's browser reaching this Mac: into the tunnel port, which
@@ -5183,6 +5221,8 @@ export class DaemonConnection {
 
   disconnect(opts: { keepSshMaster?: boolean } = {}): void {
     this._destroyed = true
+    // A loss held for a daemon update that never came back is judged now, or never would be.
+    if (this._heldLoss) { judgeHeldLoss(this.hostKey, this._heldLoss, null); this._heldLoss = null }
     // A direct dial in flight is doomed (dialDirect ends it): nobody joins it from now on.
     if (this._directDial) { this._abandonedDial = this._directDial; this._directDial = null }
     this._bootStartKeeper?.stop()
@@ -7179,6 +7219,15 @@ export class DaemonConnection {
           newStartedAt,
         })
       }
+      // A loss held for a daemon update: a new process here was its swap, the same one a real loss.
+      if (this._heldLoss) {
+        const held = this._heldLoss
+        this._heldLoss = null
+        const replaced = judgeHeldLoss(this.hostKey, held, newInstanceId)
+        log.session.info('DaemonConnection: a link loss during a daemon update, judged on reconnect', {
+          host: this.hostKey, updatedBy: held.by, replaced, counted: !replaced,
+        })
+      }
       // What this hello's link dialled; resolved only when a pair is recorded (never on the hello path).
       this._helloTarget = this.sshTarget ? { ...this.sshTarget } : null
       this._daemonInstanceId = newInstanceId
@@ -8924,6 +8973,8 @@ export class DaemonConnection {
     if (pending) {
       clearTimeout(pending.timer)
       this.pendingCommands.delete(msg.id)
+      // The far side read every byte handed on that socket before this command (one ordered stream).
+      if (pending.socket && pending.backlogMark !== undefined) this.backlogs.of(pending.socket).confirm(pending.backlogMark)
       // A reply on a bulk socket of its own connection says nothing of the session link (checkUpstream).
       if (!this.ownBulkSocket(pending.socket)) this._lastReplyAt = Date.now()
       // Per-command round-trip RTT — paired with the `DaemonConnection: send`
@@ -9549,11 +9600,18 @@ export class DaemonConnection {
     if (this._destroyed) return
 
     // The health monitor's "host link keeps dropping" alarm: a close of this server's own stop is not counted.
-    const notCounted = countLinkLost(this.hostKey)
+    // Planned losses are logged and left out (link-lost-metric.ts): this server's stop, a daemon
+    // update by any name of this daemon, a link silent since this Mac's wake or network change.
+    // A loss held for an update whose link never came back counts now.
+    if (this._heldLoss) { judgeHeldLoss(this.hostKey, this._heldLoss, null); this._heldLoss = null }
+    const updatedBy = daemonUpdateUnderWay(this.daemonNamesKnownNow())
+    const notCounted = countLinkLost(this.hostKey, { updatedBy, afterSignal: !this.provenSinceSignal() })
+    if (notCounted === 'held-for-update' && updatedBy) this._heldLoss = { by: updatedBy, instance: this._daemonInstanceId }
     log.session.info('DaemonConnection: connection lost, scheduling reconnect', {
       host: this.hostKey, delayMs: DaemonConnection.RECONNECT_DELAY_MS,
       ...mainUploadSummary(this.mainSentByCmd, this.linkUpAt, Date.now()),
       ...(notCounted ? { notCounted } : {}),
+      ...(notCounted === 'held-for-update' ? { updatedBy } : {}),
     })
 
     // Schedule reconnect with exponential backoff (2s → 4s → 8s → … → 60s max), forever
@@ -10680,7 +10738,7 @@ export class DaemonConnection {
         host: this.hostKey, kind, deadlineMs, roundTripMs: this.roundTripMs, closing: closing && !confirm, extended, pongOnly,
         ...(confirm ? { confirming: true } : {}), ...(confirmed ? { confirmed: true } : {}), ...(superseded ? { superseded: true } : {}),
         ...(relay ? { relayAnswered: !relayQuiet } : {}), ...(heardSome ? { otherSocketHeard: true } : {}),
-        ...(sending ? { stillSending: true } : {}),
+        ...(sending ? { stillSending: true, ownUnconfirmedKB: Math.round(this.unconfirmedOnLink() / 1024) } : {}),
       })
       if (!superseded) this._silentVerdict = { at: Date.now(), heard: this._heardBytes, mainBytes: socketBytesRead(ws) }
       if (confirm) {
@@ -10891,7 +10949,7 @@ export class DaemonConnection {
     const at = Date.now()
     const id = ++this._pingSeq
     const gen = linkSignalGeneration()
-    this._timedPings.set(id, { at, heard: this._heardBytes })
+    this._timedPings.set(id, { at, heard: this._heardBytes, ws, mark: this.backlogs.of(ws).mark() })
     if (this._timedPings.size > DaemonConnection.TIMED_PINGS_KEPT) {
       const oldest = this._timedPings.keys().next().value
       if (oldest !== undefined) this._timedPings.delete(oldest)
@@ -10914,6 +10972,8 @@ export class DaemonConnection {
     const sent = this._timedPings.get(ping.id)
     this._timedPings.delete(ping.id)
     if (!sent) return
+    // The far side read every byte handed before this ping (one ordered stream).
+    this.backlogs.of(sent.ws).confirm(sent.mark)
     this.noteRoundTrip(Date.now() - sent.at, this._heardBytes - sent.heard > DaemonConnection.PONG_SLACK_BYTES)
   }
 

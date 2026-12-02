@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import {
-  UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_SETTLE_MS, UPDATE_CLAIM_TURN_MS, claimDaemonUpdate, daemonUpdateHeldBy, peerUpdatingWhy, resetDaemonUpdateClaims,
+  UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_SETTLE_MS, UPDATE_CLAIM_TURN_MS, claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, peerUpdatingWhy, resetDaemonUpdateClaims,
 } from '../../src/providers/daemon-update-claim.js'
 
 afterEach(() => resetDaemonUpdateClaims())
@@ -168,5 +168,27 @@ describe('whose side said no: only a refusal by the host holds the other names (
       setAcpUpgradeHoldFileForTest(null)
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+// A link lost while its daemon is replaced is a planned loss (link-lost-metric.ts): asked with no
+// I/O at the moment of the loss, by every name of the daemon the link knows.
+describe('daemonUpdateUnderWay', () => {
+  it('names whoever of the names is updating the daemon now or just did; a refused try or another daemon is none', async () => {
+    const now = Date.now()
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now)).toBeNull()
+    const c = await claimDaemonUpdate('newdev', names('newdev', 'clouddev'), now)
+    if ('heldBy' in c) throw new Error('expected a claim')
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now + 1)).toBe('newdev')   // under way, either name asks
+    expect(daemonUpdateUnderWay(['newdev'], now + 1)).toBe('newdev')
+    expect(daemonUpdateUnderWay(['olddev'], now + 1)).toBeNull()                    // another daemon
+    c.release(true)                                                                  // went through: the settle window
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], Date.now() + UPDATE_CLAIM_SETTLE_MS - 5_000)).toBe('newdev')
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], Date.now() + UPDATE_CLAIM_SETTLE_MS + 5_000)).toBeNull()
+    resetDaemonUpdateClaims()
+    const refused = await claimDaemonUpdate('newdev', names('newdev', 'clouddev'), Date.now())
+    if ('heldBy' in refused) throw new Error('expected a claim')
+    refused.release('held')                                                          // the host refused it: nothing changed there
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], Date.now() + 1)).toBeNull()
   })
 })

@@ -2,21 +2,62 @@
  * The one place a host link's loss is counted for the health monitor's "Host link keeps
  * dropping" alarm (`host.link.lost`, core/health-monitor/alarms.ts).
  *
- * A link this server closes on its own way out is not lost: a deploy or an update stops the
- * server, and on the Mac the server's in-process daemon holds the host network (walnut-net), so
- * every host it reaches went down with it, each recorded as a loss while the old server still ran.
- * 2026-11-24: about one loss an hour per host from deploys alone, on a day with six deploys an
- * hour; with a flaky home link on top, home-pc read as broken. Such a close is logged and left
- * out of the count; the next server's links start fresh.
+ * The alarm is for losses nobody planned. A loss is logged either way, and left out of the count
+ * (with why) when it was planned:
+ *   - 'server-stopping': this server closed it on its own way out. A deploy or an update stops
+ *     the server, and on the Mac the server's in-process daemon holds the host network
+ *     (walnut-net), so every host it reaches went down with it. 2026-11-24: about one loss an hour
+ *     per host from deploys alone; with a flaky home link on top, home-pc read as broken.
+ *   - 'after-signal': the link had not answered since this Mac woke or its network changed (the
+ *     recheck after a signal found it gone). 2026-12-02: 9 of clouddev's 27, the Mac's sleeps and
+ *     network losses.
+ *   - the daemon was replaced: 2026-12-02, 7 of clouddev's 27 were swaps of its daemon, most
+ *     started by newdev, its SSH name. A loss while any name of the daemon holds an update claim
+ *     (daemon-update-claim.ts) is held, not counted ('held-for-update'), and judged when the link is
+ *     back (judgeHeldLoss): a new daemon process there was the update's swap; the same one means the
+ *     update did not swap it (a cut upload, a refused try), and the loss counts then. A claim alone
+ *     says too little: it covers the whole upload, and a link cut during it is a real fault.
  */
 import { count } from '../core/observability/metrics.js'
 import { isServerStopping } from '../core/server-stopping.js'
 
 export const LINK_LOST_METRIC = 'host.link.lost'
 
-/** Why a loss is not counted ('server-stopping'), or null when it was counted. */
-export function countLinkLost(host: string): 'server-stopping' | null {
+export type LinkLossNotCounted = 'server-stopping' | 'after-signal' | 'held-for-update'
+
+/** What the link knew when it was lost. */
+export interface LinkLossFacts {
+  /** The name whose update of this link's daemon is under way or just went through, or null. */
+  updatedBy?: string | null
+  /** The link had not answered since this Mac's latest wake or network change. */
+  afterSignal?: boolean
+}
+
+/** A loss held during a daemon update until its link is back. */
+export interface HeldLinkLoss {
+  /** The name whose update claim was held at the loss. */
+  by: string
+  /** The daemon process the link was up on when it was lost (null: unknown, so it counts). */
+  instance: string | null
+}
+
+/** Why a loss is not counted now, or null when it was counted. 'held-for-update': judgeHeldLoss decides later. */
+export function countLinkLost(host: string, facts: LinkLossFacts = {}): LinkLossNotCounted | null {
   if (isServerStopping()) return 'server-stopping'
+  if (facts.afterSignal) return 'after-signal'
+  if (facts.updatedBy) return 'held-for-update'
   count(LINK_LOST_METRIC, 1, { host })
   return null
+}
+
+/**
+ * The link of a held loss is back on daemon process `now` (null: it never came back, judged at its
+ * next loss or when its connection is let go): true when a new process serves it (the update's
+ * swap, not counted), false when it is a real loss, counted unless this server is stopping (a
+ * stop lets every connection go, and the next server starts fresh).
+ */
+export function judgeHeldLoss(host: string, held: HeldLinkLoss, now: string | null): boolean {
+  if (held.instance !== null && now !== null && held.instance !== now) return true
+  if (!isServerStopping()) count(LINK_LOST_METRIC, 1, { host })
+  return false
 }

@@ -122,6 +122,20 @@ export async function daemonUpdateHeldBy(host: string, names: DaemonNames, now =
   return holder(host, await names().catch(() => [host]), ask, now)
 }
 
+/**
+ * The name among `names` (every name of one daemon) whose update of it is under way or just went
+ * through, or null; read with no I/O. A try the host refused ('held') changed nothing there, so it
+ * is not one. A link lost meanwhile is held, and judged when it is back: a new daemon process there
+ * was that update's swap (link-lost-metric.ts).
+ */
+export function daemonUpdateUnderWay(names: readonly string[], now = Date.now()): string | null {
+  for (const name of names) {
+    const c = claims.get(name)
+    if (c && c.until > now && c.state !== 'held') return c.by
+  }
+  return null
+}
+
 /** Claim the update of the daemon `host` reaches. Returns the claim, or the name holding it now. */
 export async function claimDaemonUpdate(host: string, names: DaemonNames, now = Date.now(), ask: ClaimAsk = {}): Promise<UpdateClaim | { heldBy: string }> {
   prune(now)

@@ -22,6 +22,9 @@ import { noteHostSignal, resetHostSignalForTest } from '../../src/providers/daem
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { log } from '../../src/logging/index.js'
 import { startSilentLinkProxy } from '../helpers/silent-link-proxy.js'
+import { resetMetrics, snapshot } from '../../src/core/observability/metrics.js'
+import { LINK_LOST_METRIC } from '../../src/providers/link-lost-metric.js'
+import { claimDaemonUpdate, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 
 let daemon: MockDaemon
 beforeAll(async () => { daemon = await createMockDaemon() })
@@ -80,8 +83,11 @@ describe('a quiet link, asked again', () => {
       const t0 = Date.now()
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
       expect(conn.connected).toBe(false)
-      expect((await waiting)?.message).toBe('DaemonConnection not connected to pcbox: the link stopped answering')
-      expect(Date.now() - t0).toBeLessThan(2_000)
+      // Failed now either way: by the close if it was already handed, or at its send if the close
+      // came first (its admission gates await, and on a loaded host they outlast a 300 ms check).
+      expect((await waiting)?.message).toMatch(/^DaemonConnection not connected to pcbox(: the link stopped answering)?$/)
+      // Long before the command's own timeout (30 s); 2.4 s was measured at load 140 on 48 cores.
+      expect(Date.now() - t0).toBeLessThan(6_000)
     } finally { await done() }
   }, 20_000)
 
@@ -109,6 +115,52 @@ describe('a quiet link, asked again', () => {
       await vi.waitFor(() => expect(idle.conn.connected).toBe(false), { timeout: 5000 })
     } finally { await idle.done() }
   }, 40_000)
+
+  // 2026-12-02: ten of clouddev's counted drops were a read probe closing a live link about 3 s
+  // after the 10 s "sent lately" window passed, while what was sent before it still drained (walnut-net
+  // takes megabytes at once); each link dialled again in about 5 s with no failed try.
+  it('bytes sent before the window that no reply has confirmed still hold a host network link up; once confirmed, a silent link is closed', async () => {
+    const lookback = DaemonConnection.PROBE_SENDING_LOOKBACK_MS
+    DaemonConnection.PROBE_SENDING_LOOKBACK_MS = 300
+    const { conn, proxy, done } = await linked('pcbox-drain', true)
+    try {
+      await wireQuiet(conn)
+      // 1 MB up a 256 KB/s path that waits 1.5 s per chunk: about 5 s to drain, far past the window.
+      proxy.setMode('slow', { delayMs: 1_500, bytesPerSec: 256 * 1024, shared: true, queueBytes: 64 * 1024 })
+      const part = conn.send('fs.writePart', { path: '/tmp/q', offset: 0, data: 'A'.repeat(1024 * 1024) }, 60_000).then(() => 'answered', () => 'failed')
+      await sleep(900)                                    // the window is over; the part is still on its way
+      expect(await conn.probeLiveness(600)).toBe(false)   // no pong in time: the caller hears so
+      await sleep(200)
+      expect(conn.connected).toBe(true)                  // and the link that is draining stays
+      expect(await part).toBe('answered')                // its reply confirms the backlog
+      proxy.setMode('blackhole')                         // the path dies, and what it still held with it
+      proxy.drain()
+      await sleep(300)
+      expect(await conn.probeLiveness(600)).toBe(false)
+      await vi.waitFor(() => expect(conn.connected).toBe(false), { timeout: 25_000 })
+    } finally {
+      DaemonConnection.PROBE_SENDING_LOOKBACK_MS = lookback
+      await done()
+    }
+  }, 40_000)
+
+  it('an unconfirmed backlog holds a link up only while it heard lately: a silent one past CROSS_LINK_BUSY_MAX_MS is closed', async () => {
+    const lookback = DaemonConnection.PROBE_SENDING_LOOKBACK_MS
+    DaemonConnection.PROBE_SENDING_LOOKBACK_MS = 300
+    const { conn, proxy, done } = await linked('pcbox-stale', true)
+    try {
+      await wireQuiet(conn)
+      proxy.setMode('blackhole')                         // the 1 MB below never arrives: it stays unconfirmed
+      void conn.send('fs.writePart', { path: '/tmp/q', offset: 0, data: 'A'.repeat(1024 * 1024) }, 60_000).catch(() => null)
+      await sleep(900)
+      vi.spyOn(conn, 'lastHeardAt').mockReturnValue(Date.now() - DaemonConnection.CROSS_LINK_BUSY_MAX_MS - 1_000)
+      expect(await conn.probeLiveness(600)).toBe(false)
+      await vi.waitFor(() => expect(conn.connected).toBe(false), { timeout: 5000 })
+    } finally {
+      DaemonConnection.PROBE_SENDING_LOOKBACK_MS = lookback
+      await done()
+    }
+  }, 20_000)
 
   it('a quiet check with no wake or network change since (host_exec asks one) leaves a host network link this Mac is still sending on up (2026-11-23)', async () => {
     const { conn, proxy, done } = await linked('pcbox-check', true)
@@ -503,5 +555,93 @@ describe('what a silent link writes to the log', () => {
       expect(await warnsNaming(['devbox'], () => conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })))
         .toEqual(['devbox: DaemonConnection: no answer to a liveness probe'])
     } finally { await done() }
+  }, 20_000)
+})
+
+// The "Host link keeps dropping" alarm counts only losses nobody planned (link-lost-metric.ts).
+// 2026-12-02: of clouddev's 27 counted losses, 7 were swaps of its daemon (most started by newdev,
+// its SSH name) and 9 the Mac's sleeps and network losses.
+describe('which link losses the alarm counts', () => {
+  const lostFor = (host: string) => snapshot().series.find((x) => x.name === LINK_LOST_METRIC && x.labels?.host === host)?.count ?? 0
+  afterEach(() => { resetMetrics(); resetDaemonUpdateClaims() })
+
+  it('a host network link closed for silence with nothing planned counts once', async () => {
+    const { conn, proxy, done } = await linked('lossbox', true)
+    try {
+      await wireQuiet(conn)
+      await blackhole(proxy)
+      expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
+      expect(lostFor('lossbox')).toBe(1)
+    } finally { await done() }
+  }, 20_000)
+
+  // A claim covers the whole update try, its upload too: a link cut during the upload is a real
+  // fault, and a refused try swaps nothing. So the loss waits for the link to come back.
+  for (const swapped of [true, false]) {
+    it(swapped
+      ? 'a link lost while another name of its daemon updates it, back on a new daemon process, was the swap: not counted'
+      : 'a link lost while another name of its daemon updates it, back on the same daemon process, counts once it is back', async () => {
+      const net = await linked('lossbox-net', true)
+      const ssh = await linked('lossbox-ssh')
+      setPooledConnectionForTest('lossbox-net', net.conn)
+      setPooledConnectionForTest('lossbox-ssh', ssh.conn)
+      try {
+        await wireQuiet(net.conn)
+        // The SSH name claims the update of the one daemon both reach, then the link is lost.
+        const claim = await claimDaemonUpdate('lossbox-ssh', async () => ['lossbox-ssh', 'lossbox-net'])
+        expect('heldBy' in claim).toBe(false)
+        const info = vi.spyOn(log.session, 'info')
+        await blackhole(net.proxy)
+        expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
+        expect(lostFor('lossbox-net')).toBe(0)
+        const lost = info.mock.calls.find(([m, meta]) => m === 'DaemonConnection: connection lost, scheduling reconnect' && (meta as { host?: string })?.host === 'lossbox-net')?.[1]
+        expect(lost).toMatchObject({ notCounted: 'held-for-update', updatedBy: 'lossbox-ssh' })
+        if (swapped) daemon.newProcess()
+        net.proxy.setMode('pass')
+        await net.conn.connectDirect(`ws://127.0.0.1:${net.proxy.port}`)
+        const judged = info.mock.calls.find(([m]) => m === 'DaemonConnection: a link loss during a daemon update, judged on reconnect')?.[1]
+        expect(judged).toMatchObject({ host: 'lossbox-net', updatedBy: 'lossbox-ssh', replaced: swapped })
+        expect(lostFor('lossbox-net')).toBe(swapped ? 0 : 1)
+      } finally {
+        for (const h of ['lossbox-net', 'lossbox-ssh']) setPooledConnectionForTest(h, null)
+        await net.done(); await ssh.done()
+      }
+    }, 30_000)
+  }
+
+  it('a claim of a name on another daemon holds nothing: the loss counts at once', async () => {
+    const net = await linked('lossbox-own', true)
+    setPooledConnectionForTest('lossbox-own', net.conn)
+    try {
+      await wireQuiet(net.conn)
+      const claim = await claimDaemonUpdate('lossbox-far', async () => ['lossbox-far'])
+      expect('heldBy' in claim).toBe(false)
+      await blackhole(net.proxy)
+      expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
+      expect(lostFor('lossbox-own')).toBe(1)
+    } finally {
+      setPooledConnectionForTest('lossbox-own', null)
+      await net.done()
+    }
+  }, 20_000)
+
+  it('a link that had not answered since this Mac woke, closed by the recheck, is not counted', async () => {
+    const net = await linked('lossbox-wake', true)
+    const local = await linked('__local__')
+    setPooledConnectionForTest('lossbox-wake', net.conn)
+    setPooledConnectionForTest('__local__', local.conn)
+    try {
+      await wireQuiet(net.conn)
+      await blackhole(net.proxy)
+      const info = vi.spyOn(log.session, 'info')
+      noteHostSignal(Date.now())
+      expect(await recheckQuietLinks({ quietMs: 0, deadlineMs: 300 })).toMatchObject({ 'lossbox-wake': 'dropped' })
+      expect(lostFor('lossbox-wake')).toBe(0)
+      const lost = info.mock.calls.find(([m, meta]) => m === 'DaemonConnection: connection lost, scheduling reconnect' && (meta as { host?: string })?.host === 'lossbox-wake')?.[1]
+      expect(lost).toMatchObject({ notCounted: 'after-signal' })
+    } finally {
+      for (const h of ['lossbox-wake', '__local__']) setPooledConnectionForTest(h, null)
+      await net.done(); await local.done()
+    }
   }, 20_000)
 })
