@@ -1,0 +1,139 @@
+/**
+ * Right after a compaction a session is told which Walnut MCP tools to load again, in one call
+ * (src/core/sessions/loaded-tools.ts).
+ *
+ * 2026-12-02: 248 calls in three days of one host's transcripts were refused by Claude Code because
+ * the tool's schema was not loaded; 232 came after a compaction, which drops every loaded schema.
+ * The class this guards: a Walnut MCP tool a session used before a compaction. It fails when the
+ * op executor stops marking a session's MCP calls or the server stops noting the mark, when the readback stops carrying the line, or when the
+ * line could be cut off the hook's text.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createMockConstants } from '../../helpers/mock-constants.js';
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-loaded-tools-readback'));
+import { WALNUT_HOME } from '../../../src/constants.js';
+import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js';
+import { changeNodeMemory } from '../../../src/core/artifacts/node-memory.js';
+import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js';
+import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
+import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
+import { MCP_TOOL_HEADER, RELOAD_TOOLS_MAX, _resetLoadedToolsForTesting, mcpToolsCalledBy, noteMcpToolCall, noteMcpToolRequest, reloadToolsLine, startLoadedToolsStore, stopLoadedToolsStore } from '../../../src/core/sessions/loaded-tools.js';
+import { executeOp } from '../../../src/ops/index.js';
+import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js';
+import { resetCache } from '../../../src/core/session-message-queue.js';
+
+beforeEach(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true });
+  await fs.mkdir(WALNUT_HOME, { recursive: true });
+  resetCache();
+  _resetLoadedToolsForTesting();
+});
+
+async function session(role?: 'lead') {
+  const { task } = await addTask({ title: role ? 'Lead' : 'Worker', project: 'marina', ...(role ? { org_role: role } : {}) });
+  const sid = randomUUID();
+  await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
+  await updateSessionRecord(sid, { appliedAppendSystemPrompt: (await buildSessionContext(task.id)).systemPrompt });
+  return { sid, task };
+}
+
+describe('the tools a session called, read back after a compaction', () => {
+  it('names the tools last called, the newest first, as one ToolSearch query', () => {
+    noteMcpToolCall('s1', 'task_get', 1);
+    noteMcpToolCall('s1', 'host_exec', 2);
+    noteMcpToolCall('s1', 'task_get', 3);
+    expect(mcpToolsCalledBy('s1')).toEqual(['task_get', 'host_exec']);
+    expect(reloadToolsLine('s1')).toContain('ToolSearch "select:mcp__walnut__task_get,mcp__walnut__host_exec"');
+    expect(reloadToolsLine('another')).toBe('');
+  });
+
+  it('names at most RELOAD_TOOLS_MAX tools, and stays a short line', () => {
+    for (let i = 0; i < 60; i++) noteMcpToolCall('s1', `a_rather_long_op_name_${i}`, i);
+    expect(mcpToolsCalledBy('s1')).toHaveLength(RELOAD_TOOLS_MAX);
+    expect(mcpToolsCalledBy('s1')[0]).toBe('a_rather_long_op_name_59');
+    expect(reloadToolsLine('s1').length).toBeLessThan(900);
+  });
+
+  it('the compaction readback carries the line; a read outside a compaction and a session that called none do not', async () => {
+    const { sid } = await session();
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).not.toContain('ToolSearch');
+    noteMcpToolCall(sid, 'task_send');
+    noteMcpToolCall(sid, 'thread_update');
+    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    expect(hook.text).toContain('ToolSearch "select:mcp__walnut__thread_update,mcp__walnut__task_send"');
+    expect((await collectOpenItems(sid, Date.now())).text).not.toContain('ToolSearch');
+  });
+
+  it('a lead whose restatement is cut still reads the line, after its core instructions', async () => {
+    const { sid, task } = await session('lead');
+    await changeNodeMemory(task.id, () => ({ text: Array.from({ length: 300 }, (_, i) => `- line ${i}: a tracking note about one of the teams, long enough to matter.`).join('\n'), at: new Date().toISOString() }));
+    noteMcpToolCall(sid, 'task_send');
+    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    expect(hook.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
+    expect(hook.text.startsWith('Restated after the compaction')).toBe(true);
+    expect(hook.text).toContain('select:mcp__walnut__task_send');
+  });
+
+  it('a `full` read and a completed task get no line: an engine with no ToolSearch reads `full` too', async () => {
+    const { sid, task } = await session();
+    noteMcpToolCall(sid, 'task_send');
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true, full: true })).text).not.toContain('ToolSearch');
+    await updateTaskRaw(task.id, { phase: 'COMPLETE' });
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).not.toContain('ToolSearch');
+  });
+
+  it('a request marked as a session\'s MCP tool call is noted; one with no session or no tool name is not', () => {
+    noteMcpToolRequest({ [MCP_TOOL_HEADER]: 'task_get', 'x-walnut-caller-sid': 's1' });
+    noteMcpToolRequest({ [MCP_TOOL_HEADER]: 'task_get' });
+    noteMcpToolRequest({ 'x-walnut-caller-sid': 's2' });
+    noteMcpToolRequest({ [MCP_TOOL_HEADER]: 'not a tool", then more', 'x-walnut-caller-sid': 's3' });
+    expect(mcpToolsCalledBy('s1')).toEqual(['task_get']);
+    expect(mcpToolsCalledBy('s2')).toEqual([]);
+    expect(mcpToolsCalledBy('s3')).toEqual([]);
+  });
+
+  it('an MCP tool call through the op executor marks its request and is noted, whichever mount made it; a CLI call is not', async () => {
+    const seen: Array<string | null> = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      seen.push(new Headers(init?.headers).get(MCP_TOOL_HEADER));
+      return new Response(JSON.stringify({ task: { id: 'x' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    try {
+      await executeOp('task_get', { id: 'x' }, { apiBase: 'http://127.0.0.1:9', origin: LOCAL_ORIGIN, callerSid: 'mount-sid', forAgent: 'mcp' });
+      await executeOp('task_get', { id: 'x' }, { apiBase: 'http://127.0.0.1:9', origin: LOCAL_ORIGIN, callerSid: 'cli-sid', forAgent: 'cli' });
+    } finally { fetchMock.mockRestore(); }
+    expect(seen.filter(Boolean)).toEqual(['task_get']);
+    expect(mcpToolsCalledBy('mount-sid')).toEqual(['task_get']);
+    expect(mcpToolsCalledBy('cli-sid')).toEqual([]);
+  });
+
+  it('a restart keeps what was noted: the next server reads the file the last one wrote', async () => {
+    const file = `${WALNUT_HOME}/cache/loaded-tools.json`;
+    await startLoadedToolsStore(file);
+    noteMcpToolCall('s1', 'task_get', 1);
+    noteMcpToolCall('s1', 'host_exec', 2);
+    await stopLoadedToolsStore();
+    _resetLoadedToolsForTesting();
+    expect(mcpToolsCalledBy('s1')).toEqual([]);
+    // A call noted before the file is read stays the newest.
+    noteMcpToolCall('s1', 'task_send', 3);
+    await startLoadedToolsStore(file);
+    expect(mcpToolsCalledBy('s1')).toEqual(['task_send', 'host_exec', 'task_get']);
+    await fs.writeFile(file, 'not json');
+    _resetLoadedToolsForTesting();
+    await startLoadedToolsStore(file);
+    expect(mcpToolsCalledBy('s1')).toEqual([]);
+  });
+
+  it('the server notes the mark on every request, and both MCP mounts call the executor as an MCP surface', () => {
+    const src = (f: string) => readFileSync(new URL(`../../../src/${f}`, import.meta.url), 'utf8');
+    expect(src('core/usage-watch/runtime.ts')).toContain('startLoadedToolsStore(');
+    expect(src('web/middleware/request-logger.ts')).toContain('if (req.headers[MCP_TOOL_HEADER]) noteMcpToolRequest(req.headers)');
+    // The hub mount (Main, the VPs, the asks) and the gateway a host's mount calls through.
+    expect(src('mcp/tools.ts')).toMatch(/executeOpRidingRestart\([^\n]*forAgent: 'mcp'/);
+    expect(src('core/peers/capability-router.ts')).toMatch(/\.\.\.\(forAgent \? \{ forAgent \} : \{\}\)/);
+  });
+});

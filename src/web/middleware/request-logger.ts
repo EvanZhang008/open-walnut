@@ -45,6 +45,7 @@ import { isLongPoll } from '../../core/usage-watch/normalize.js'
 import { recordRequestUse } from '../../core/usage-watch/request-record.js'
 import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
+import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
 import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 
 // Extend Express Request to carry the request ID
@@ -319,6 +320,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // server errors of one polled plugin route, 2026-11-28).
     if (isHostUnreachableAnswer(res)) meta.hostAway = true
     if (isServerStopAnswer(res)) meta.serverStop = true
+    // A session's MCP tool call, for the line its next compaction reads (core/sessions/loaded-tools.ts).
+    if (req.headers[MCP_TOOL_HEADER]) noteMcpToolRequest(req.headers)
     // Real use (core/usage-watch): a request from a browser, the phone (direct or through the cloud
     // relay), a plugin or another client, under the route template Express matched. An op's own call
     // to the API (ops/executor.ts OP_CALL_HEADER) is counted under its tool instead; a test run's

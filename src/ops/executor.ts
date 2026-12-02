@@ -56,6 +56,7 @@ import { opLinkNotes } from '../lib/missing-links.js'
 import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, replyLanguageRefusal } from './reply-language-gate.js'
 import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, ownRefusal } from './own-refusal.js'
 import { codedRefusalOf, isBadArgumentStatus } from '../lib/coded-refusal.js'
+import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.js'
 
 /** How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). */
 export const REQUEST_TIMEOUT_MS = 10_000
@@ -132,6 +133,8 @@ export const CALLER_JOB_HEADER = 'x-walnut-caller-job'
  */
 interface CallerProvenance {
   host?: string; proof?: string; trigger?: string; job?: string; sid?: string; unproven?: true; explicitSid?: string; callerKind: 'person' | 'agent'; pluginId?: string; pluginJob?: string; origin: string; beforeMutation?: () => Promise<void>; sender?: string
+  /** The op, when a session called it as an MCP tool: each request says so (core/sessions/loaded-tools.ts). */
+  mcpTool?: string
   /** Who reads the answer (ExecuteOpOptions.answerReader), for the handler's caller. */
   reader?: AnswerReader
   /** The op call's id (src/lib/op-call-id.ts): each write it makes carries an op id derived from it. */
@@ -282,6 +285,7 @@ async function rawRequest(
         // Always sent, so no self-call can reach a loopback-trusting route unlabelled.
         [ORIGIN_HEADER]: prov.origin,
         [OP_CALL_HEADER]: '1',
+        ...(prov.mcpTool && prov.sid ? { [MCP_TOOL_HEADER]: prov.mcpTool } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Counted awake (lib/awake-deadline.ts): a self-call in flight when the machine slept is not lost at the wake.
@@ -702,11 +706,14 @@ export async function executeOp(
       ...(options.callerProof ? { proof: options.callerProof } : {}),
       ...(options.callerTrigger ? { trigger: options.callerTrigger } : {}),
       ...(options.callerJob ? { job: options.callerJob } : {}),
+      ...(options.forAgent === 'mcp' && !human && !pluginId ? { mcpTool: op.name } : {}),
       ...(options.answerReader ? { reader: options.answerReader } : {}),
       ...(unproven ? { unproven: true as const } : {}),
       ...(once ? { callId: once } : {}),
       writtenIds: sentWrites,
     }
+    // Noted here too: an op that answers without a request of its own (a handler) reaches no logger.
+    if (prov.mcpTool) noteMcpToolCall(explicitSid, prov.mcpTool)
     const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, args, base, prov, fit, agentSurface))))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.

@@ -202,6 +202,9 @@ const CLOSE_SUBSCRIBER = 'usage-watch-close'
 
 export function startRealUse(): void {
   startUsageRecorder()
+  // The MCP tools each session called, kept over a restart for its next compaction (sessions/loaded-tools.ts).
+  void Promise.all([import('../sessions/loaded-tools.js'), import('../../constants.js'), import('node:path')])
+    .then(([m, c, path]) => m.startLoadedToolsStore(path.join(c.WALNUT_HOME, 'cache', 'loaded-tools.json'))).catch(() => {})
   if (timer) return
   // A shipped task closed with no watch (by its lead or a person): the gap is recorded.
   void import('../event-bus.js').then(({ bus, EventNames }) => {
@@ -240,6 +243,7 @@ export function stopRealUse(): void {
   rejudged = false
   void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(CLOSE_SUBSCRIBER)).catch(() => { /* never subscribed */ })
   stopUsageRecorder()
+  void import('../sessions/loaded-tools.js').then((m) => m.stopLoadedToolsStore()).catch(() => {})
 }
 
 export { flushUsage }
