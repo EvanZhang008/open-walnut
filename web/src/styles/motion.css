@@ -13,7 +13,9 @@
        more frames after its 185 ms mount);
      - the picked tab or segment changes: the capsule slides to it (utils/selection-slide.ts);
      - a fold its heading opens: its rows slide down into place under the heading (utils/reveal.ts);
-     - the sidebar slides (utils/layout-slide.ts).
+     - the sidebar slides (utils/layout-slide.ts);
+     - a thread card that leaves a list turns into a grey box that fades, then the cards below
+       glide up into its place (components/org/close-motion.ts, leave-motion.ts).
 
    Only opacity and transform move (the compositor runs them off the page's thread); a property
    that lays the page out again never does (tests/web/layout-animation-guard.test.ts).
@@ -33,6 +35,10 @@
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   /* From one rest to another (a capsule moving between tabs). */
   --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  /* A list closing up over a card that left (components/org/close-motion.ts): slow start, slow
+     end, flatter in the middle than --ease-in-out, so with its length set by the distance no
+     frame moves a card more than about 20 px. */
+  --ease-glide: cubic-bezier(0.37, 0, 0.63, 1);
   /* A light spring (damping 0.72), Apple's popover grow: it lands a hair past and settles.
      Engines without linear() take the soft landing above. */
   --ease-spring: var(--ease-out);

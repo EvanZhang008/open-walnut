@@ -22,6 +22,7 @@ export const EASE = {
   out: 'cubic-bezier(0.22, 1, 0.36, 1)',
   in: 'cubic-bezier(0.4, 0, 1, 1)',
   inOut: 'cubic-bezier(0.45, 0, 0.2, 1)',
+  glide: 'cubic-bezier(0.37, 0, 0.63, 1)',
 } as const;
 
 const REDUCE_QUERY = '(prefers-reduced-motion: reduce)';

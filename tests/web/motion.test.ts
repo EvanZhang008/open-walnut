@@ -148,8 +148,9 @@ describe('the overlay family opens one way', () => {
     expect(value('--ease-out')).toBe(EASE.out)
     expect(value('--ease-in')).toBe(EASE.in)
     expect(value('--ease-in-out')).toBe(EASE.inOut)
+    expect(value('--ease-glide')).toBe(EASE.glide)
     // The script that moves things takes them from there, never a literal of its own.
-    for (const file of ['utils/overlay-exit.ts', 'utils/selection-slide.ts', 'utils/reveal.ts']) {
+    for (const file of ['utils/overlay-exit.ts', 'utils/selection-slide.ts', 'utils/reveal.ts', 'components/org/close-motion.ts']) {
       const src = read(file)
       expect(src, file).not.toMatch(/cubic-bezier\(/)
       expect(src, file).toMatch(/MOTION_MS\./)
