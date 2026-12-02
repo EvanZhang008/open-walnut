@@ -110,10 +110,13 @@ export const refusal = {
     reason: `${thread}: its latest line is ${widthUnits(oneLineOf(given))} width units and his card shows ${LATEST_MAX} under the subject (a CJK character counts 2), so it was written cut: "${cutToWidth(given, LATEST_MAX)}". Keep latest="..." to one short line of what is newest; the rest belongs in the reply.`,
   }),
   /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
-  cut: (name: string, length: number, max: number, thread?: string): LineRefusal => ({
+  /** `inReply` (threads_reply_is_card): the words were a card line's, whose card is the reply; a part's words or a summary's say where they go then. */
+  cut: (name: string, length: number, max: number, thread?: string, inReply?: 'part' | 'summary'): LineRefusal => ({
     kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
-    reason: `${name}: its summary is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; `
-      + 'the rest was dropped. Write it within that with thread_update {"id":"...","reply":"..."}, longer detail in a file by its path.',
+    reason: `${name}: its ${inReply === 'part' ? 'part of the reply' : 'summary'} is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; the rest was dropped. `
+      + (inReply === 'part' ? 'Say less in the reply, or point to a file by its path.'
+        : inReply === 'summary' ? 'Put its words in the reply above its line instead, or point to a file by its path.'
+          : 'Write it within that with thread_update {"id":"...","reply":"..."}, longer detail in a file by its path.'),
   }),
 };
 

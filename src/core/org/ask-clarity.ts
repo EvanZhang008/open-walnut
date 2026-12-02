@@ -30,7 +30,7 @@
  * sentence), whole and as written, and never the body under it. Pure.
  */
 
-import { firstSentence, letteredLacks, NO_BACKGROUND, PATH_OR_LINK, SCAN_MAX, shownBy, showsOnlyItsQuestion, unexplainedOption, weight, type CardShown } from './ask-card-context.js';
+import { firstSentence, letteredLacks, noBackground, PATH_OR_LINK, SCAN_MAX, shownBy, showsOnlyItsQuestion, unexplainedOption, weight, type CardShown } from './ask-card-context.js';
 import { unquoted } from './thread-summary-content.js';
 
 export { backgroundBeyond, firstSentence, questionOfCard, showsOnlyItsQuestion, unexplainedOption, type CardShown } from './ask-card-context.js';
@@ -162,7 +162,7 @@ export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], o
   }
   // Too few words, or its question and nothing under it: with what its lettered choices lack, named at once.
   const lacks = [...(opts.also ?? [])];
-  if (opts.standalone && (weight(t) < THIN_CARD_MIN || (opts.shown && showsOnlyItsQuestion(opts.shown)))) lacks.push(NO_BACKGROUND);
+  if (opts.standalone && (weight(t) < THIN_CARD_MIN || (opts.shown && showsOnlyItsQuestion(opts.shown)))) lacks.push(noBackground());
   if (lacks.length) return `Not sent to the user: ${lacks.join(' Also: ')}`;
   if (!opts.standalone) return null;
   const counted = COUNTED.exec(t);

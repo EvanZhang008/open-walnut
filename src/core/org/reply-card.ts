@@ -189,7 +189,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const part = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;
     const progress = part ? part.progress ?? '' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : '';
     // threads_card_full: a summary over the store's cap is told what it lost (off: today's silent cut).
-    if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id));
+    if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? 'part' : 'summary'));
     else if (!part && max && c.summary && progress.length < c.summary.length) refused.push(refusal.cut(t.id, c.summary.length, max, t.id));
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
     if (opWroteThisTurn(t, op)) {

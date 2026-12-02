@@ -210,7 +210,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       // threads_reply_is_card: a line's words through partWords (reply-part.ts), with the same length; its cut is told.
       'core/org/reply-card.ts: const part = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;',
       'core/org/reply-card.ts: const progress = part ? part.progress ?? \'\' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
-      'core/org/reply-card.ts: if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id));',
+      'core/org/reply-card.ts: if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? \'part\' : \'summary\'));',
       'core/sessions/status-threads.ts: const max = opts.max ?? PROGRESS_MAX;',
       // Not a summary: what a waiting thread waits on, on its status row.
       'core/sessions/status-threads.ts: return { ...asState(report, \'waiting\'), waiting_kind: \'outside\', waiting_on: on.slice(0, cutEnd(on, PROGRESS_MAX)) };',

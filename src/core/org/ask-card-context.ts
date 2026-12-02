@@ -5,6 +5,7 @@
  * buttons "do A" and "B: ..." and no word of what A was, on a design nobody linked. Pure.
  */
 import type { ChoiceShape } from './ask-clarity.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 
 /** At most this much of each text is read: the checks run on the server's event loop. */
 export const SCAN_MAX = 4_000;
@@ -110,10 +111,13 @@ export function shownBy(question: string, detail: string, choices: readonly Choi
   return { headlines: [asks], body: [question, detail, ...choices.map((c) => c.detail ?? '')] };
 }
 
-/** The card shows its question and nothing more: what it lacks, in the refusal's words. */
-export const NO_BACKGROUND = 'the card says too little to decide on: under its question it only says the question again, or a few words. '
+/**
+ * The card shows its question and nothing more: what it lacks, in the refusal's words. With
+ * threads_reply_is_card in force a card line's words are the reply above it, never a summary="...".
+ */
+export const noBackground = (): string => 'the card says too little to decide on: under its question it only says the question again, or a few words. '
   + 'The user has not seen this work: under the question say what it is about, what you recommend and why, and what each choice '
-  + 'does, with the evidence by absolute path or link (a thread: reply, or summary="..." in its card line; a task\'s ask: ask_more; a letter: its body).';
+  + `does, with the evidence by absolute path or link (a thread: reply, or ${replyIsCardNow() ? 'the words above its card line in your reply' : 'summary="..." in its card line'}; a task's ask: ask_more; a letter: its body).`;
 
 /** Option nouns a letter or number follows (Chinese: a scheme, an option, a way of doing it; English: "Option A", "Plan B"). English ones keep their case: "plan a meeting" names nothing. */
 const NOUN_ZH = '\\u65b9\\u6848|\\u9009\\u9879|\\u505a\\u6cd5';
