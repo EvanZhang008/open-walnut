@@ -55,6 +55,15 @@ describe('a chat message paints its boxes in order', () => {
     }
   });
 
+  it('the action strip fades only on hover in: no fade runs when a reply takes the live strip', () => {
+    const all = rules(read('web/src/styles/globals.css'));
+    const base = all.find((r) => r.selectors.includes('.session-msg .session-msg-actions') && /opacity:\s*0\b/.test(r.body));
+    expect(base, 'the strip at rest').toBeTruthy();
+    expect(base!.body).not.toMatch(/transition/);
+    const sticky = all.filter((r) => r.selectors.some((s) => s.includes('.session-msg-actions--sticky')));
+    for (const r of sticky) expect(r.body, r.selectors.join(', ')).not.toMatch(/transition/);
+  });
+
   it('no stylesheet puts one of those boxes back in the flow', () => {
     const offenders: string[] = [];
     const flow = /position:\s*(static|unset|initial|revert|revert-layer)\b/;

@@ -19,7 +19,6 @@ const GLYPHS: Array<{ selector: string; source: string; mark: RegExp }> = [
   { selector: '.ask-walnut-drawer-dot.task-circle-running', source: 'web/src/components/chat/AskWalnutDrawerItem.tsx', mark: /running: 'task-circle-running'/ },
   { selector: '.org-state-dot.org-state-working', source: 'web/src/components/org/OrgAvatar.tsx', mark: /org-state-/ },
   { selector: '.session-taskbar-card[data-running] .session-taskbar-dot', source: 'web/src/components/sessions/SessionTaskbar.tsx', mark: /data-running/ },
-  { selector: "a.task-link[data-user-state='working']::before", source: 'web/src/styles/globals.css', mark: /a\.task-link\[data-user-state\]::before/ },
   { selector: '.task-working-pulse', source: 'web/src/components/org/ThreadTaskChips.tsx', mark: /task-working-pulse/ },
 ];
 
@@ -46,6 +45,23 @@ describe('a Working task glyph breathes', () => {
     const frames = block(PULSE, PULSE.indexOf(`@keyframes ${name}`));
     const props = [...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
     expect(new Set(props)).toEqual(new Set(['opacity']));
+  });
+
+  // A task link's dot sits in a message's text: an opacity animation there is a macOS WebKit layer
+  // that the message's code blocks overlap, made and dropped each time the task starts or stops
+  // working (2026-12-02, chat-layer-memory.ts). It breathes its color instead, never opacity,
+  // transform or filter (each one a layer).
+  it("a task link's dot breathes its color, never a property that makes it a layer", () => {
+    const sel = "a.task-link[data-user-state='working']::before";
+    expect(read('web/src/styles/globals.css')).toMatch(/a\.task-link\[data-user-state\]::before/);
+    const rule = [...MOTION.matchAll(/([^{}]+)\{([^{}]*animation:[^{}]*)\}/g)].find((m) => m[1].split(',').map((s) => s.trim()).includes(sel));
+    expect(rule, 'the task link dot rule').toBeTruthy();
+    const name = rule![2].match(/animation:\s*([\w-]+)[^;]*infinite/)?.[1];
+    expect(name).toBe('task-link-working-pulse');
+    const frames = block(PULSE, PULSE.indexOf(`@keyframes ${name}`));
+    expect(new Set([...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]))).toEqual(new Set(['background-color']));
+    const reduced = REDUCED.match(/\{\s*([^{}]+)\{\s*animation:\s*none;?\s*\}/);
+    expect(reduced![1].split(',').map((s) => s.trim())).toContain(sel);
   });
 
   it.each(GLYPHS)('$selector is still under reduced motion', ({ selector }) => {

@@ -326,7 +326,9 @@ export function chatLayerMemoryReport(): void {
       await fs.writeFile(file, JSON.stringify(out, null, 2));
       expect(Object.keys(out).length).toBe(7);
       // The guard: a streamed code block leaves no dropped layers worth a frame's tiles.
-      expect(shipped.goneMB, 'MB of layers a streamed code block makes and drops').toBeLessThan(10);
+      expect(shipped.goneMB, 'MB of layers a streamed code block makes and drops').toBeLessThan(2);
+      const working = out['cited tasks start working, then stop'] as { goneMB: number };
+      expect(working.goneMB, 'MB of layers cited tasks starting and stopping make and drop').toBeLessThan(2);
     });
   });
 }

@@ -14,8 +14,9 @@
    Every static box made relative also stops it; the sticky code header, the jump button, the
    code status and every ::before do not (the report's variants).
 
-   The action strip goes with them: its opacity fade on hover made a layer per message the pointer
-   crossed, and positioned it makes none. The plain chat's own absolute strip and ⋮ beside the
+   The action strip goes with them: positioned, it is no "overlap" layer either. Its fade is one
+   while it runs, so the strip fades only on hover in and goes at once (globals.css), and a task
+   link's working dot breathes its color, not its opacity (working-pulse.css). The plain chat's own absolute strip and ⋮ beside the
    person's bubble (session-plain-chat.css) outrank this rule and stay where they are.
    Ratchet: tests/web/chat-layer-order.test.ts. */
 .session-msg,

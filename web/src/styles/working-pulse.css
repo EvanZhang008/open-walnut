@@ -2,20 +2,35 @@
    only that glyph: the row's phase circle while its session runs a turn, the Ask Walnut list's dot,
    an Org avatar's corner dot, the session taskbar's dot, a task pill's dot and a thread's task chip.
    Opacity only, so it composites; still under reduced motion. Guard:
-   tests/web/working-pulse-guard.test.ts. */
+   tests/web/working-pulse-guard.test.ts.
+
+   A task link's dot is the exception: it sits in the text of a message, and an opacity animation
+   there is a layer of its own in macOS WebKit that the message's code blocks then overlap. Each
+   time a cited task started or stopped working, the blocks after it were made into layers and
+   dropped again (2026-12-02, 12 MB a change in the layer report, tests/e2e/browser/
+   chat-layer-memory.ts), memory the Mac app holds on to. So the dot breathes its own color
+   instead: the same look (its color at 55%, as opacity 0.55 drew it), repainted in 16 steps,
+   never a layer. */
 .task-working-pulse,
 .task-phase-icon-btn.task-circle-running,
 .task-quick-phase-btn.task-circle-running,
 .ask-walnut-drawer-dot.task-circle-running,
 .org-state-dot.org-state-working,
 [data-running] > * > .session-taskbar-dot,
-.session-taskbar-card[data-running] .session-taskbar-dot,
-a.task-link[data-user-state='working']::before {
+.session-taskbar-card[data-running] .session-taskbar-dot {
   animation: task-working-pulse 2s ease-in-out infinite;
 }
 @keyframes task-working-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
+}
+a.task-link[data-user-state='working']::before {
+  /* Stepped: 8 repaints a second of an 8 px dot (tests/web/infinite-animation-composited.test.ts). */
+  animation: task-link-working-pulse 2s steps(16) infinite;
+}
+@keyframes task-link-working-pulse {
+  0%, 100% { background-color: var(--success); }
+  50% { background-color: color-mix(in srgb, var(--success) 55%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .task-working-pulse,

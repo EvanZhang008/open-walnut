@@ -14,6 +14,11 @@ const KNOWN_REPAINTING: Record<string, string> = {
   'wf-stage-flow': 'the workflow graph page',
   'wf-stage-slide': 'the workflow graph page',
   'wn-phone-sync': 'the phone pairing screen',
+  // A cited task's working dot in a message's text (working-pulse.css): composited, it was a macOS
+  // WebKit layer the message's code blocks overlapped, made and dropped each time the task started
+  // or stopped working (2026-12-02, 12 MB a change), memory the Mac app holds on to. It repaints an
+  // 8 px dot in 16 steps over 2 s (8 small repaints a second), never the line it sits in.
+  'task-link-working-pulse': 'a task link\'s 8 px working dot, stepped',
 }
 
 const COMPOSITED = new Set(['transform', 'opacity', 'offset'])

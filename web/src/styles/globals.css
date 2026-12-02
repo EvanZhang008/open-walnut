@@ -3986,17 +3986,21 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   margin-top: 4px;
 }
 
+/* The strip fades in on hover and goes at once: a fade is a macOS WebKit layer while it runs,
+   and the one that ran when a new reply took the live strip from the last one made a layer per
+   reply (2026-12-02, about 5 MB a reply in tests/e2e/browser/chat-layer-memory.ts), memory the
+   Mac app holds on to. Only the hover in fades now (chat-layer-order.css). */
 .session-msg .session-msg-actions,
 .session-msg-bare .session-msg-actions {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s ease;
 }
 
 .session-msg:hover .session-msg-actions,
 .session-msg-bare:hover .session-msg-actions {
   opacity: 1;
   pointer-events: auto;
+  transition: opacity 0.12s ease;
 }
 
 .msg-copy-actions {
