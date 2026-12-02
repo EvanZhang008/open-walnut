@@ -57,8 +57,11 @@ export interface HandoverInput {
   target: string | null
   /** The leader no longer runs it (held here, settled). */
   leaderStopped: boolean
-  /** Every other machine the plugin was named to that has not confirmed it stopped, with its name for a sentence. */
-  unconfirmed: ReadonlyArray<{ host: string; label: string }>
+  /**
+   * Every other machine the plugin was named to that has not confirmed it stopped, with its name for a sentence, and why its
+   * silence does not count now (its link is up: backend-handover-gate.ts silenceHeld), when it does not.
+   */
+  unconfirmed: ReadonlyArray<{ host: string; label: string; held?: SilenceHeld }>
   /** The target's name for a sentence. */
   targetLabel?: string
 }
@@ -66,11 +69,25 @@ export interface HandoverInput {
 export function handoverStep(o: HandoverInput): HandoverStep {
   if (o.target === null) {
     if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
-    return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (about ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
+    return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (${untilSilent(o.unconfirmed)}): Walnut never runs it on two machines at once.` }
   }
   if (!o.leaderStopped) return { may: false, stopLeader: true, stage: 'stopping-here', waitingOn: [], why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
-  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (about ${LEASE_WORDS} if it does not answer).` }
+  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (${untilSilent(o.unconfirmed)}).` }
   return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
+}
+
+/**
+ * How long the wait for `unconfirmed` lasts if they do not answer: the lease's time, unless a machine's link is up (the
+ * leader never counts it as stopped then), when it says what the wait depends on instead.
+ */
+function untilSilent(unconfirmed: HandoverInput['unconfirmed']): string {
+  const updating = unconfirmed.filter((u) => u.held === 'updating').map((u) => u.label)
+  const linked = unconfirmed.filter((u) => u.held === 'link-up').map((u) => u.label)
+  if (updating.length === 0 && linked.length === 0) return `about ${LEASE_WORDS} if it does not answer`
+  return [
+    ...(updating.length ? [`Walnut on ${listOf(updating)} ${updating.length > 1 ? 'are' : 'is'} updating`] : []),
+    ...(linked.length ? [linked.length > 1 ? `if ${listOf(linked)} do not answer, about ${AFTER_CLOSE_WORDS} after their links close` : `if ${linked[0]} does not answer, about ${AFTER_CLOSE_WORDS} after its link closes`] : []),
+  ].join('; ')
 }
 
 function listOf(names: string[]): string {

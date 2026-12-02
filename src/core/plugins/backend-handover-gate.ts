@@ -214,7 +214,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
             asking.add(key)
             void d.respec(host).then(() => { droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
           }
-          unconfirmed.push({ host, label: d.labelOf?.(host) ?? host })
+          const wait = held.get(host)
+          unconfirmed.push({ host, label: d.labelOf?.(host) ?? host, ...(wait ? { held: wait } : {}) })
           const v = d.view(host)
           const state = `${droppedAt.get(key) ?? 'never'}|${v?.lastReportAt ?? 'none'}|${v?.phase ?? 'no view'}|${v?.program ?? ''}`
           if (waitSaid.get(key) !== state) {
@@ -246,8 +247,9 @@ export function createHandoverGate(d: HandoverGateDeps) {
     stageOf: (id: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null => {
       const step = handover.get(id)
       if (!step || step.may || step.stage === 'go') return null
-      // Silent: a timeout follows. Not while its link is up (it may hear this leader still): then none does.
-      const silent = step.stage === 'confirming' && [...(told.get(id) ?? [])].some((host) => host !== step.target && silentSince.has(host) && !held.has(host))
+      // Silent: a timeout follows. Not while a machine's link is up (it may hear this leader still): then none ends the wait.
+      const waits = [...(told.get(id) ?? [])].filter((host) => host !== step.target)
+      const silent = step.stage === 'confirming' && waits.some((host) => silentSince.has(host)) && !waits.some((host) => held.has(host))
       return { stage: step.stage, waitingOn: step.waitingOn, silent }
     },
     /** Whether `id` is named to `host` (its target) whose Walnut is too old to run it: it stays stopped here and starts nowhere. */

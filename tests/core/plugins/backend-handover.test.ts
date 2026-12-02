@@ -26,6 +26,17 @@ describe('the rule', () => {
     expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] })
   })
 
+  // Review round 1, finding 5 (the whole class): while a machine's link stays up, the leader never counts it as stopped on a
+  // timer (backend-handover-gate.ts silenceHeld), so the words promise no time for it.
+  it('a machine whose link stays up: the words say what the wait depends on, never a time the leader will not keep', () => {
+    expect(handoverStep({ target: null, leaderStopped: true, unconfirmed: [{ host: 'h', label: 'Home PC', held: 'updating' }] }).why)
+      .toBe('It waits for Home PC to confirm it stopped there (Walnut on Home PC is updating): Walnut never runs it on two machines at once.')
+    expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac', held: 'link-up' }], targetLabel: 'Home Mac' }).why)
+      .toBe('It waits for Old Mac to confirm it stopped there, then starts on Home Mac (if Old Mac does not answer, about 2 minutes after its link closes).')
+    expect(handoverStep({ target: null, leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac', held: 'link-up' }, { host: 'h', label: 'Home PC', held: 'updating' }, { host: 'b', label: 'Lab PC' }] }).why)
+      .toBe('It waits for Old Mac, Home PC and Lab PC to confirm it stopped there (Walnut on Home PC is updating; if Old Mac does not answer, about 2 minutes after its link closes): Walnut never runs it on two machines at once.')
+  })
+
   it('a stop is confirmed only by a fresh report, newer than the spec that dropped the plugin, whose applied list no longer holds it, or a replica that runs no plugin backend', () => {
     const view = (over: Partial<BackendHostView & { server: unknown }> = {}): BackendHostView => ({
       phase: 'running', program: 'replica', lastReportAt: 2_000,

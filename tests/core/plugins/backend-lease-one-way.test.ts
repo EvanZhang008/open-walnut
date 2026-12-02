@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+import { _forgetBackendRecordForTesting, noteBackendNamed } from '../../../src/core/plugins/backend-record.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS } from '../../../src/lib/plugin-backend-names.js'
 import { LEASE_WORDS } from '../../../src/core/plugins/backend-handover.js'
@@ -113,6 +113,9 @@ describe('nothing is cut: an install on the machine outlasts the lease', () => {
     m.placed.delete('p')
     for (let i = 0; i < 5; i++) await m.step(SECOND)
     expect(m.runner.handoverStage('p')).toMatchObject({ stage: 'confirming', silent: false })
+    // The plugin's held reason here (its page, a task's sync note) promises no time either.
+    expect(m.runner.elsewhere('p')).toMatch(/waits for Home PC to confirm it stopped there \(Walnut on Home PC is updating\)/)
+    expect(m.runner.elsewhere('p')).not.toMatch(/minutes/)
   })
 
   it('the check can see the fault: with the leader told nothing of its link, both run it from the lease to the install\'s end', async () => {
@@ -242,6 +245,28 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
     expect(await takesOverAt({ phase: 'starting', program: 'replica', server: null, daemon: { state: 'running' } }, { epochAt: reconnect, stale: true })).toBe(-1)
     // A poll on the new connection says it again: the lease and margin from that answer on.
     expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'retrying' } }, { epochAt: reconnect })).toBe(29_000 + LEASE)
+  })
+
+  // Review round 1, finding 5 (the whole class): two machines left to confirm their stop after a restart of this leader, one
+  // whose link is up and one whose link is down. Only the second can count as stopped on a timer, so no time is promised.
+  it('two machines to confirm, one with its link up: the row and the held reason promise no time for the wait', async () => {
+    _forgetBackendRecordForTesting()
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-two-'))
+    homes.push(home)
+    noteBackendNamed('p', 'a', home)
+    noteBackendNamed('p', 'b', home)
+    const t = { now: 1_700_000_000_000 }
+    const runner = createLeaderBackendRunner({
+      home, placed: async () => new Map(), now: () => t.now, strict: () => true, log: () => {}, settle: async () => {},
+      labelOf: (h) => (h === 'a' ? 'Old Mac' : 'Lab PC'),
+      view: () => ({ phase: 'error', program: 'replica', server: null } as BackendHostView),
+      linkOf: (h) => (h === 'a' ? { open: true, epoch: 1 } : { open: false, downSince: t.now - 10_000, epoch: 1 }),
+    })
+    await runner.look()
+    t.now += 5_000
+    await runner.look()
+    expect(runner.handoverStage('p')).toMatchObject({ stage: 'confirming', waitingOn: ['Old Mac', 'Lab PC'], silent: false })
+    expect(runner.elsewhere('p')).toBe('It waits for Old Mac and Lab PC to confirm it stopped there (if Old Mac does not answer, about 2 minutes after its link closes): Walnut never runs it on two machines at once.')
   })
 
   it('its daemon answers that the server is down, or runs and has not reported: the lease and margin, as before', async () => {
