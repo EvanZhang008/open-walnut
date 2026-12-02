@@ -73,7 +73,7 @@ export interface SetUpWitnessesInput {
 }
 
 /** What one witness's sighting says it holds (undefined: it did not answer). */
-export function seenOf(s: WitnessSighting | undefined): WitnessSeen {
+export function witnessSeenOf(s: WitnessSighting | undefined): WitnessSeen {
   if (!s) return 'unreached'
   if (s.absent) return 'absent'
   if (s.held || (s.epoch ?? 0) > 0) return 'record'
@@ -84,7 +84,7 @@ export function seenOf(s: WitnessSighting | undefined): WitnessSeen {
 
 /** What the caller saw at every witness of `list` except `target`. */
 export function evidenceFor(list: string[], target: string, sightings: readonly WitnessSighting[]): WitnessEvidence[] {
-  return list.filter((w) => w !== target).map((witness) => ({ witness, seen: seenOf(sightings.find((x) => x.witness === witness)) }))
+  return list.filter((w) => w !== target).map((witness) => ({ witness, seen: witnessSeenOf(sightings.find((x) => x.witness === witness)) }))
 }
 
 type SetupResult = { ok: true; made: boolean } | { ok: false; error: string }

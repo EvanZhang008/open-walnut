@@ -133,7 +133,9 @@ export interface UndoDeps {
   removeSections(): Promise<void>
 }
 
+/** A refusal of the undo the person can act on (409 with its code: the setup route answers it as is). */
 export class UndoRefused extends Error {
+  readonly status = 409
   constructor(readonly code: string, message: string) { super(message); this.name = 'UndoRefused' }
 }
 

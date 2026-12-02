@@ -148,7 +148,7 @@ leaderHostsSetupRouter.post('/undo', async (req, res, next) => {
       res.json({ undone: true, restart: !currentLeaderPermit() ? 'none' : refused ? 'needed' : 'now', ...(refused ? { why: refused.error } : {}) })
     } catch (err) {
       if (!(err instanceof UndoRefused)) throw err
-      res.status(409).json({ error: err.message, code: err.code })
+      res.status(err.status).json({ error: err.message, code: err.code })
     }
   } catch (err) { next(err) }
 })

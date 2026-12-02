@@ -16,7 +16,7 @@ import { openPermitClient, readStanding } from './permit-ops.js'
 import type { SetupWitness } from './setup-plan.js'
 import type { RemoteWitnessPlace } from './settings.js'
 import { WITNESS_REQUEST_TIMEOUT_MS, thisWalnutId, type RemoteCall } from './witness-transport.js'
-import { seenOf, sightingsOf } from './witness-setup.js'
+import { witnessSeenOf, sightingsOf } from './witness-setup.js'
 import { SETUP_READ_WAIT_MS } from './witness-init.js'
 import type { WitnessSeen } from './witness-wire.js'
 
@@ -63,7 +63,7 @@ export async function readWitnessPlaces(places: RemoteWitnessPlace[], o: ReadOpt
     const r = await readStanding(h, o.waitMs ?? SETUP_READ_WAIT_MS, places.length)
     const sightings = sightingsOf(r.replies, r.absent)
     return places.map((p) => {
-      const seen = seenOf(sightings.find((s) => s.witness === p.id))
+      const seen = witnessSeenOf(sightings.find((s) => s.witness === p.id))
       const why = seen === 'unreached' ? refusalWords(refused.get(p.id)?.status, refused.get(p.id)?.error) : null
       return { id: p.id, seen, ...(why ? { why } : {}) }
     })
