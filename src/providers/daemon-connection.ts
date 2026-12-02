@@ -1785,10 +1785,11 @@ export class DaemonConnection {
    * only by frames on that socket once it is bound (leader.configure, sent after the link is up), so what it heard from
    * this server is never later than this (plugins/backend-handover-gate.ts counts a silent machine's lease from it). The
    * same for a socket to a daemon in this process (in-process-daemon.ts): `_connected` is set the one way for both.
+   * `epoch` is connectionEpoch: an answer that came before it changed came on an earlier connection.
    */
-  sessionWriteBound(): { open: true } | { open: false; downSince: number } | null {
-    if (this._connected) return { open: true }
-    return this._disconnectedSince === null ? null : { open: false, downSince: this._disconnectedSince }
+  sessionWriteBound(): { open: true; epoch: number } | { open: false; downSince: number; epoch: number } | null {
+    if (this._connected) return { open: true, epoch: this._connectionEpoch }
+    return this._disconnectedSince === null ? null : { open: false, downSince: this._disconnectedSince, epoch: this._connectionEpoch }
   }
   /** How long the link has been down while this machine was awake (0 while up). A sleep
    *  with the link down counts one short step, never its length: give up on a session

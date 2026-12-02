@@ -166,20 +166,39 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
   afterAll(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: true }) })
   const LEASE = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
 
-  /** When the leader starts the plugin after its machine's report went (ms), looking every second for `ms`; -1: never. */
-  async function takesOverAt(view: BackendHostView, o: { downAt?: number; ms?: number } = {}): Promise<number> {
+  /**
+   * When the leader starts the plugin after its machine's report went (ms), looking every second for `ms`; -1: never. A second
+   * before, the machine reported on connection 1 of the link. The daemon's answer comes as polls bring it: a new one every
+   * 30 s (the view keeps the same one between), or with `stale` the one the view kept, never asked again. `epochAt`: which
+   * connection of the link is up at each moment (a reconnect makes another).
+   */
+  async function takesOverAt(view: BackendHostView, o: { downAt?: number; ms?: number; epochAt?: (ms: number) => number; stale?: boolean } = {}): Promise<number> {
     _forgetBackendRecordForTesting()
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-floor-'))
     homes.push(home)
     const t = { now: 1_700_000_000_000 }
     const start = t.now
+    let ms = -SECOND
     const runs = new Set<string>()
+    const answers = new Map<number, unknown>()
+    const answerAt = (at: number) => {
+      if (!view.daemon || o.stale) return view.daemon
+      const k = Math.floor(at / 30_000)
+      if (!answers.has(k)) answers.set(k, { ...view.daemon })
+      return answers.get(k)
+    }
     const runner = createLeaderBackendRunner({
-      home, placed: async () => new Map([['p', 'h']]), view: () => ({ ...view, lastReportAt: start - 100_000 }), now: () => t.now, strict: () => true, log: () => {},
+      home, placed: async () => new Map([['p', 'h']]), now: () => t.now, strict: () => true, log: () => {},
+      view: () => (ms < 0
+        ? { phase: 'running', program: 'replica', lastReportAt: t.now, server: { pluginBackends: {}, pluginBackendsApplied: [] } } as BackendHostView
+        : { ...view, daemon: answerAt(ms) as BackendHostView['daemon'], lastReportAt: start - 100_000 }),
       settle: async (id) => { runs[runner.elsewhere(id) ? 'delete' : 'add'](id) },
-      linkOf: () => (o.downAt !== undefined && t.now - start >= o.downAt ? { open: false, downSince: start + o.downAt } : { open: true }),
+      linkOf: () => {
+        const epoch = o.epochAt?.(ms) ?? 1
+        return o.downAt !== undefined && ms >= o.downAt ? { open: false, downSince: start + o.downAt, epoch: epoch + 1 } : { open: true, epoch }
+      },
     })
-    for (let ms = 0; ms <= (o.ms ?? 400_000); ms += SECOND) {
+    for (; ms <= (o.ms ?? 400_000); ms += SECOND) {
       t.now = start + ms
       await runner.look()
       if (runs.has('p')) return ms
@@ -199,6 +218,16 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
 
   it('a setup that failed after a reconnect, the daemon answer kept from the old link saying it ran: never while the link is up', async () => {
     expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'running' } })).toBe(-1)
+  })
+
+  // Review round 1, finding 2: the view keeps the last daemon answer across a drop and a reconnect, and a reconcile that
+  // fails after the reconnect starts no polls again; meanwhile the daemon may have started the server again.
+  it('an answer that the server is down, kept from an earlier connection of the link: never while the link is up', async () => {
+    const reconnect = (at: number) => (at < 20_000 ? 1 : 3)
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'retrying' } }, { epochAt: reconnect, stale: true })).toBe(-1)
+    expect(await takesOverAt({ phase: 'starting', program: 'replica', server: null, daemon: { state: 'running' } }, { epochAt: reconnect, stale: true })).toBe(-1)
+    // A poll on the new connection says it again: the lease and margin from that answer on.
+    expect(await takesOverAt({ phase: 'error', program: 'replica', server: null, daemon: { state: 'retrying' } }, { epochAt: reconnect })).toBe(29_000 + LEASE)
   })
 
   it('its daemon answers that the server is down, or runs and has not reported: the lease and margin, as before', async () => {

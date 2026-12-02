@@ -16,7 +16,7 @@
 import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
-import { createHandoverGate, reported } from './backend-handover-gate.js'
+import { createHandoverGate, reported, type SessionLink } from './backend-handover-gate.js'
 
 export interface LeaderBackendRunnerDeps {
   /** Every placed plugin and its host, now. */
@@ -60,7 +60,7 @@ export interface LeaderBackendRunnerDeps {
   /** A machine's name for a sentence (its label in Settings > Hosts); absent: its key. */
   labelOf?(hostKey: string): string
   /** This leader's session link to a machine's daemon, up or down since when (backend-handover-gate.ts linkOf); absent: none is known. */
-  linkOf?(hostKey: string): { open: true } | { open: false; downSince: number } | null
+  linkOf?(hostKey: string): SessionLink | null
 }
 
 export interface LeaderBackendRunner {

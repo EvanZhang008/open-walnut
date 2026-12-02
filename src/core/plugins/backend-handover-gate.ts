@@ -33,17 +33,22 @@ export interface HandoverGateDeps {
    * This leader's session link to `hostKey`'s daemon (DaemonConnection.sessionWriteBound): up, or down since when; null when
    * none ever came up in this process. What that machine heard last from this leader, it heard on that link.
    */
-  linkOf?(hostKey: string): { open: true } | { open: false; downSince: number } | null
+  linkOf?(hostKey: string): SessionLink | null
 }
+
+/** A session link's state: up or down since when, and which connection of it (`epoch`, one more at each up or down). */
+export type SessionLink = { open: true; epoch?: number } | { open: false; downSince: number; epoch?: number }
 
 /**
  * Whether `view` holds its daemon's answer that the server there does not run or is not ready, or says this leader runs
  * no server there: then a silence counts while the link is up (a server that is not running runs nothing). Any other view
  * on an up link (a status poll with no answer, a look at the host still going on, a setup that failed after a reconnect
- * with polls not started again: its daemon answer is the old link's) lets that machine hear this leader still.
+ * with polls not started again) lets that machine hear this leader still, and so does an answer that came on an earlier
+ * connection of the link (`current` false): the server may have been started again since (review round 1, finding 2).
  */
-function answeredNotRunning(view: BackendHostView | undefined): boolean {
+function answeredNotRunning(view: BackendHostView | undefined, current: boolean): boolean {
   if (!view || view.phase === 'off' || view.phase === 'unsupported' || view.phase === 'not-eligible') return true
+  if (!current) return false
   const state = (view.daemon as { state?: unknown } | null | undefined)?.state
   // An answer that its server is down; one that it runs but has not reported (not ready) reads 'starting'.
   if (view.phase === 'error') return state === 'off' || state === 'retrying'
@@ -87,14 +92,32 @@ export function createHandoverGate(d: HandoverGateDeps) {
    * link is up; once the link is down, the moment it went down.
    */
   const floor = new Map<string, number>()
+  /** The connection of each host's link this gate last looked at, and the connection each daemon answer was first seen on. */
+  const seenEpoch = new Map<string, number>()
+  const answerEpoch = new WeakMap<object, number>()
+  /**
+   * Whether the daemon answer `view` holds came on the link's connection now. The view keeps the last answer across a drop
+   * and a reconnect, so an answer is taken as this connection's only when it first appears at a look after this gate had
+   * already seen the connection up: one there at the first look of a connection may be the one before's.
+   */
+  function onThisLink(host: string, view: BackendHostView | undefined, link: SessionLink | null): boolean {
+    if (!link || link.epoch === undefined) return true
+    const known = seenEpoch.get(host) === link.epoch
+    seenEpoch.set(host, link.epoch)
+    const answer = view?.daemon
+    if (!answer || typeof answer !== 'object') return true
+    if (!answerEpoch.has(answer)) answerEpoch.set(answer, known ? link.epoch : -1)
+    return answerEpoch.get(answer) === link.epoch
+  }
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
   function watch(host: string): void {
     const view = d.view(host)
     const now = d.now()
+    const link = d.linkOf?.(host) ?? null
+    const current = onThisLink(host, view, link)
     if (reported(view, now)) { silentSince.delete(host); floor.delete(host); return }
     if (!silentSince.has(host)) silentSince.set(host, now)
-    const link = d.linkOf?.(host) ?? null
-    const at = !link ? null : !link.open ? link.downSince : answeredNotRunning(view) ? null : now
+    const at = !link ? null : !link.open ? link.downSince : answeredNotRunning(view, current) ? null : now
     if (at !== null) floor.set(host, Math.max(floor.get(host) ?? at, at))
   }
   /** The machine has been silent for the lease and the margin, counted from its link's floor: whatever it ran there has stopped itself. */
