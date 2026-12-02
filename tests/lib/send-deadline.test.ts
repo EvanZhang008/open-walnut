@@ -275,7 +275,10 @@ function reachesQueue(node: ts.Node, names: Set<string>, bound: Set<string>): bo
   return hit;
 }
 
-describe('send deadline ratchet', () => {
+// These read every file of src/ with the TypeScript parser (the first one pays for the parse):
+// a few seconds alone, but past the 15 s a land's guard run gives a test on a loaded host
+// (2026-12-02: 15.1 s at a load of 120 on 48 cores). The time is the parse's, never a hang.
+describe('send deadline ratchet', { timeout: 120_000 }, () => {
   it('every queue send entry point is real and reaches a store', () => {
     const reach = new Set(STORES);
     const defined = new Map<string, ts.Node[]>();
