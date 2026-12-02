@@ -137,6 +137,27 @@ describe('his own action on a card', () => {
     expect(row()?.left).toBeUndefined()
     expect(s.isLeft!(ID, 'card-1')).toBe(false)
   })
+
+  it('an earlier action whose write fails after a newer one began leaves the newer one\'s mark (Follow up, then Acknowledge)', async () => {
+    let settle: ReturnType<NonNullable<typeof s.leave>> = () => {}
+    await act(async () => { settle = s.leave!(ID, 'follow-up', 'Check it again', 'card-1') })
+    await act(async () => { void s.update(ID, { close: 'acked' }, 'card-2'); await vi.advanceTimersByTimeAsync(20) })
+    expect(row()?.left?.how).toBe('ack')
+    await act(async () => { settle(false) })
+    expect(row()?.left?.how).toBe('ack')
+    expect(shown()).toBe(false)
+    expect(s.failureOf!(ID), 'the earlier failure does not show on a card his newer action took away').toBeNull()
+  })
+
+  it('an earlier Acknowledge whose write fails after a newer Follow up began leaves the Follow up\'s mark', async () => {
+    let done: Promise<boolean> = Promise.resolve(true)
+    await act(async () => { done = s.update(ID, { close: 'acked' }, 'card-1'); await vi.advanceTimersByTimeAsync(20) })
+    await act(async () => { s.leave!(ID, 'follow-up', 'Check it again', 'card-2'); await vi.advanceTimersByTimeAsync(20) })
+    expect(row()?.left?.how).toBe('follow-up')
+    await act(async () => { api.patches.shift()!.reject(new Error('refused')); await done })
+    expect(row()?.left?.how).toBe('follow-up')
+    expect(shown()).toBe(false)
+  })
 })
 
 describe('thread-left, pure', () => {

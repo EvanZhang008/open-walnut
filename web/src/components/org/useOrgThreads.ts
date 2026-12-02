@@ -172,8 +172,9 @@ function redraw(taskId: string): OrgThread[] | null {
   return n.drawn;
 }
 
-/** Take a mark away (its timer too). */
-function dropLeft(n: NodeThreads, threadId: string): void {
+/** Take a mark away (its timer too). `only`: just that mark, the one an action set (a newer action's mark stays). */
+function dropLeft(n: NodeThreads, threadId: string, only?: LeftMark): void {
+  if (only && n.left.get(threadId) !== only) return;
   if (!n.left.delete(threadId)) return;
   const timer = n.leftTimers.get(threadId);
   if (timer) clearTimeout(timer);
@@ -181,14 +182,16 @@ function dropLeft(n: NodeThreads, threadId: string): void {
   notifyLeft();
 }
 
-/** He took the card out of his sight: drawn through `view` until a read shows his action, at most LEFT_HOLD_MS. */
-function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMark['view'], card?: string): void {
+/** He took the card out of his sight: drawn through `view` until a read shows his action, at most LEFT_HOLD_MS. Returns the mark, so his action's failure takes away only its own. */
+function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMark['view'], card?: string): LeftMark {
   const n = nodeOf(taskId);
   dropLeft(n, threadId);
   n.failures.delete(threadId);
-  n.left.set(threadId, { ...leftMark(n.read?.find((t) => t.id === threadId), how, view), ...(card ? { card } : {}) });
+  const mark: LeftMark = { ...leftMark(n.read?.find((t) => t.id === threadId), how, view), ...(card ? { card } : {}) };
+  n.left.set(threadId, mark);
   n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) === n) redraw(taskId); }, LEFT_HOLD_MS + 10));
   notifyLeft();
+  return mark;
 }
 
 /** The reasons every surface of one node hears at the same moment: one read answers them all. */
@@ -369,7 +372,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const node = nodeOf(taskId);
     const leaves = leaveAtOnce ? patchLeaves(patch) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
-    if (leaves) { markLeft(taskId, threadId, leaves, (t) => optimistic(t, patch), card); await afterPaint(); }
+    const mark = leaves ? markLeft(taskId, threadId, leaves, (t) => optimistic(t, patch), card) : undefined;
+    if (mark) await afterPaint();
     node.pending.set(threadId, patch);
     const drawn = redraw(taskId);
     // The node's row reads its counts off the task's status: predicted from the same list, now.
@@ -396,7 +400,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       return true;
     } catch (err) {
       log.warn('org-threads', 'thread write failed', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
-      if (leaves) dropLeft(node, threadId);
+      if (mark) dropLeft(node, threadId, mark);
       done();
       redraw(taskId);
       unpredict?.();
@@ -438,15 +442,17 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const node = nodeOf(taskId);
     // Drawn as the server files his words: working, its held ask answered (heardOn). Its cards go now;
     // the node's lists, counts and dots a frame later, so nothing heavy runs before that frame.
-    markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words), card);
+    const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words), card);
     void afterPaint().then(() => { if (nodes.get(taskId) === node) redraw(taskId); });
     let settled = false;
     return (ok, saved, why) => {
       if (settled || nodes.get(taskId) !== node) return;
       settled = true;
       if (!ok) {
+        // A newer action of his on the card keeps it away: only this action's mark goes, and its reason shows only with it.
+        if (node.left.get(threadId) !== mark) { log.info('org-threads', 'an earlier action on the card failed; a newer one keeps it away', { taskId, threadId, how }); return; }
         node.failures.set(threadId, { how, why: why ?? 'Not sent. Your words are still here.' });
-        dropLeft(node, threadId);
+        dropLeft(node, threadId, mark);
         log.info('org-threads', 'card he took away is back: the write failed', { taskId, threadId, how });
         redraw(taskId);
         return;
