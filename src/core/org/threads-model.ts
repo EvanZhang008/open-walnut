@@ -435,9 +435,9 @@ export interface OrgThread {
   foldedUnder?: ThreadFoldedUnder;
   /** It branched out of that thread or named parent of the same matter (experiment threads_layers, thread-layers.ts); stored by threads-store.ts, never by updateThread. An older version keeps it unread. */
   branchOf?: ThreadBranchOf;
-  /** He took it out of a parent or moved it elsewhere (thread-layers.ts withBranch): Walnut never places it again, nor groups it with `apart` (thread-layers-auto-rules.ts). An older version keeps it unread. */
+  /** He took it out of a parent or moved it elsewhere, or anyone did so with a parent Walnut placed (thread-layers.ts withBranch): Walnut never places it again, nor groups it with `apart` (thread-layers-auto-rules.ts). An older version keeps it unread. */
   branchRefused?: ThreadBranchRefused;
-  /** When Walnut's reading of the node's open threads for groups last judged this one (experiment threads_layers_auto, thread-layers-auto.ts): a set it judged is not read again. An older version keeps it unread. */
+  /** When Walnut's reading judged this one (experiment threads_layers_auto, thread-layers-auto.ts: the read of a new thread, or of the node's open threads for groups): a set it judged is not read again. An older version keeps it unread. */
   layersRead?: string;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
   wordsOver?: ThreadWordsOver;

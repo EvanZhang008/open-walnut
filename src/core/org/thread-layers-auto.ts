@@ -8,10 +8,22 @@
  *          open before it, after it is filed and off every reply's path: the change event starts
  *          it a moment later (FILE_SETTLE_MS), outside the request that opened it, with a deadline
  *          (FILE_DEADLINE_MS). No answer in time, or a model failure, places nothing.
+ *          A thread opened for his chat message that waits for the turn answering it (`forNow`,
+ *          thread-for-now.ts) is read only once that turn placed it (noteTurnPlaced): the node's own
+ *          word (its merge line, apart="...", branch_of) comes first and always wins; a later apart or
+ *          branch_of of the node takes a placement of Walnut's off or replaces it. A thread this read
+ *          judged is marked (`layersRead`), so the group read does not read it again.
  *   group  the threads he already has: from the six-hourly sweep (thread-answers.ts sweepAll), each
- *          node holding open threads this read has not judged reads them once as a set (deadline
- *          GROUP_DEADLINE_MS); what it judged is marked (`layersRead`), so the same set is never
- *          read twice. A read with no answer marks nothing and is read again at the next sweep.
+ *          node holding open threads no read has judged reads them once as a set (deadline
+ *          GROUP_DEADLINE_MS), at most GROUP_NODES_PER_SWEEP nodes a sweep, the longest unread
+ *          first; what it judged is marked (`layersRead`), so the same set is never read twice. A
+ *          read with no answer marks nothing and is read again at a later sweep.
+ *
+ * Which nodes: the ones every background read of Walnut's looks at (thread-read-nodes.ts, shared
+ * with the thread check): not a complete task, one with Threads off, a plugin's own record or a
+ * stopped team; nothing while the org is off, on a replica, on an ephemeral server (its threads are
+ * a copy), or once a leader switch's stop began (lib/leader-clocks.ts: asked before every node and
+ * before every write, and no model read starts then, thread-audit-call.ts).
  *
  * Each read is unanimous (unanimous below): the model asked twice at once, and a third time only
  * when those two agree on a placement; only what all three agree on stands (agreedGroups,
@@ -31,6 +43,7 @@
  * already reads its threads (thread_list, thread_get, a write's receipt: ops/org-answer-shapes.ts).
  */
 import { log } from '../../logging/index.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { experimentCache } from '../experimental-cache.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { threadsLayersOn } from './thread-layers-switch.js';
@@ -50,6 +63,8 @@ export async function layersAutoOn(): Promise<boolean> {
 export const FILE_SETTLE_MS = 3_000;
 export const FILE_DEADLINE_MS = 20_000;
 export const GROUP_DEADLINE_MS = 60_000;
+/** How many nodes one sweep reads for groups at most (about 2.4 calls each): the first sweep after the switch is turned on is not hundreds of calls in a row. */
+export const GROUP_NODES_PER_SWEEP = 12;
 /** A change event that names no thread: the threads opened this recently are the new ones. */
 const FILE_WINDOW_MS = 2 * 60_000;
 
@@ -58,7 +73,8 @@ const envMs = (name: string, fallback: number): number => {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
 
-export type ReadOutcome = 'placed' | 'apart' | 'unread' | 'skipped';
+/** `waiting`: the thread waits for the turn that answers his message; it is read once that turn placed it. */
+export type ReadOutcome = 'placed' | 'apart' | 'unread' | 'skipped' | 'waiting';
 
 /** No third read starts with less than this left of the deadline: no answer could come back in time. */
 const THIRD_MIN_MS = 1_000;
@@ -85,9 +101,18 @@ async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => s
   return { agreed: third == null ? null : agree(ab, third), ms: Date.now() - started, called, calls: 3 };
 }
 
-async function leader(): Promise<boolean> {
-  const { isFollower } = await import('../server-role.js');
-  return !isFollower();
+/** Reads may run here now: the leader, not an ephemeral server, no switch stop begun, both switches and the org on. */
+async function readsMayRun(): Promise<boolean> {
+  if (homeWritesStopped()) return false;
+  const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js')]);
+  return !IS_EPHEMERAL && !isFollower() && (await layersAutoOn()) && (await isOrgEnabled());
+}
+
+/** A switch stop began between the read and its write: nothing is written (lib/leader-clocks.ts). */
+function stoppedBeforeWrite(base: Record<string, unknown>): boolean {
+  if (!homeWritesStopped()) return false;
+  log.task.info('thread layers auto: a leader switch stop began, nothing written', base);
+  return true;
 }
 
 /** What one read placed, for the log: the parent and the threads, ids in full. */
@@ -99,10 +124,12 @@ type Placed = Array<{ parent: string; name?: string; threads: string[] }>;
  */
 export async function fileUnderOpen(taskId: string, threadId: string, opts: { deadlineMs?: number } = {}): Promise<ReadOutcome> {
   try {
-    if (!(await leader()) || !(await layersAutoOn())) return 'skipped';
+    if (!(await readsMayRun())) return 'skipped';
     const store = await import('./threads-store.js');
     const file = await store.readThreads(taskId);
     const made = file.threads.find((t) => t.id === threadId);
+    // The turn that answers his message places it first (thread-for-now.ts); it is read after that turn.
+    if (made?.forNow && readable(made)) return 'waiting';
     if (!mayAutoPlace(file, made)) return 'skipped';
     const open = fileCandidates(file, made);
     if (!open.length) return 'skipped';
@@ -118,18 +145,18 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     }
     const answer = read.agreed;
     const under = answer.under ? open[answer.under - 1]!.id : null;
-    if (!under) {
-      log.task.info('thread layers auto: a new thread read as its own matter', { ...base, verdict: 'apart', why: answer.why });
-      return 'apart';
-    }
+    if (stoppedBeforeWrite(base)) return 'skipped';
     const at = new Date().toISOString();
+    // One write: the placement (planned again on the file as it is now) and the mark that this read
+    // judged it, so the next sweep's group read does not read it a second time.
     const placed = await store.writeThreadsFor<Placed>(taskId, (cur) => {
-      const plan = planFile(cur, threadId, under, answer.why);
-      if (!plan) return { file: cur, out: [] };
-      const r = applyAutoPlans(cur, [plan], at);
-      return { file: r.file, out: r.placed, ...(r.placed.length ? { changed: { kind: 'updated' as const, threadId } } : {}) };
+      const plan = under ? planFile(cur, threadId, under, answer.why) : null;
+      const r = plan ? applyAutoPlans(cur, [plan], at) : { file: cur, placed: [] };
+      const marked = r.file.threads.some((t) => t.id === threadId) ? markRead(r.file, [threadId], at) : r.file;
+      return { file: marked, out: r.placed, ...(r.placed.length ? { changed: { kind: 'updated' as const, threadId } } : {}) };
     });
-    log.task.info('thread layers auto: a new thread read as another question of an open one', { ...base, verdict: placed.length ? 'placed' : 'not_placeable', under, placed, why: answer.why });
+    if (!under) log.task.info('thread layers auto: a new thread read as its own matter', { ...base, verdict: 'apart', why: answer.why });
+    else log.task.info('thread layers auto: a new thread read as another question of an open one', { ...base, verdict: placed.length ? 'placed' : 'not_placeable', under, placed, why: answer.why });
     return placed.length ? 'placed' : 'apart';
   } catch (err) {
     log.task.warn('thread layers auto: the read of a new thread failed, nothing placed', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
@@ -143,7 +170,7 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
  */
 export async function groupNode(taskId: string, opts: { deadlineMs?: number } = {}): Promise<ReadOutcome> {
   try {
-    if (!(await leader()) || !(await layersAutoOn())) return 'skipped';
+    if (!(await readsMayRun())) return 'skipped';
     const store = await import('./threads-store.js');
     const set = groupSet(await store.readThreads(taskId));
     if (!set.fresh) return 'skipped';
@@ -156,6 +183,7 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
       log.task.info('thread layers auto: no answer (failed, late or unreadable), nothing placed or marked', { ...base, called: read.called });
       return 'unread';
     }
+    if (stoppedBeforeWrite(base)) return 'skipped';
     const at = new Date().toISOString();
     const placed = await store.writeThreadsFor<Placed>(taskId, (cur) => {
       const r = applyAutoPlans(cur, planGroups(cur, groups, ids), at);
@@ -169,53 +197,92 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
   }
 }
 
-/** The sweep's part (thread-answers.ts sweepAll): every node read for groups, one at a time. Not on an ephemeral server (its threads are a copy). */
-export async function groupAllNodes(): Promise<number> {
-  const { IS_EPHEMERAL } = await import('../../constants.js');
-  if (IS_EPHEMERAL || !(await leader()) || !(await layersAutoOn())) return 0;
-  const store = await import('./threads-store.js');
+/** When each node's group read last ran in this process: the longest unread go first. */
+const groupTriedAt = new Map<string, number>();
+
+/** The nodes Walnut's reads look at that hold threads (thread-read-nodes.ts, the thread check's filter). */
+async function nodesToRead(): Promise<string[]> {
+  const [store, { listTasks }, { nodesWalnutReads }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js'), import('./thread-read-nodes.js')]);
+  const held = new Set(await store.threadTaskIds());
+  return nodesWalnutReads(await listTasks()).filter((id) => held.has(id));
+}
+
+/**
+ * The sweep's part (thread-answers.ts sweepAll): the nodes read for groups one at a time, at most
+ * `max` (GROUP_NODES_PER_SWEEP) of them read, the longest unread first. A switch stop ends it at
+ * the next node. Answers how many nodes got a placement.
+ */
+export async function groupAllNodes(opts: { max?: number } = {}): Promise<number> {
+  if (!(await readsMayRun())) return 0;
+  const max = opts.max ?? GROUP_NODES_PER_SWEEP;
   let placed = 0;
-  for (const node of await store.threadTaskIds()) if ((await groupNode(node)) === 'placed') placed++;
+  let read = 0;
+  for (const node of (await nodesToRead()).sort((a, b) => (groupTriedAt.get(a) ?? 0) - (groupTriedAt.get(b) ?? 0))) {
+    if (read >= max) break;
+    // A leader switch's stop: no node more (lib/leader-clocks.ts; each read asks again before its write).
+    if (homeWritesStopped()) break;
+    const r = await groupNode(node);
+    if (r === 'skipped') continue;
+    read++;
+    groupTriedAt.set(node, Date.now());
+    if (r === 'placed') placed++;
+  }
   return placed;
 }
 
 /** Threads read 1 already took (one process): a second event about one opens no second read. */
 const filed = new Set<string>();
 const FILED_MAX = 2_000;
-const settling = new Map<string, { timer: ReturnType<typeof setTimeout>; ids: Set<string> | null }>();
+/** A node's threads waiting for their read: the ones named, and whether an event named none (`recent`: the ones opened in the last FILE_WINDOW_MS). */
+interface Settling { timer: ReturnType<typeof setTimeout>; ids: Set<string>; recent: boolean }
+const settling = new Map<string, Settling>();
 
-/** The threads of `taskId` a change event opened: the one it names, else the ones opened in the last FILE_WINDOW_MS. */
-async function openedNow(taskId: string, ids: Set<string> | null, now: number): Promise<string[]> {
-  if (ids?.size) return [...ids];
+/** The threads of `taskId` to read: the ones named, and with `recent` the ones opened in the last FILE_WINDOW_MS. */
+async function openedNow(taskId: string, entry: Pick<Settling, 'ids' | 'recent'>, now: number): Promise<string[]> {
+  if (!entry.recent) return [...entry.ids];
   const file = await (await import('./threads-store.js')).readThreads(taskId);
-  return file.threads.filter((t: OrgThread) => readable(t) && now - Date.parse(t.createdAt) <= FILE_WINDOW_MS).map((t) => t.id);
+  return [...new Set([...entry.ids, ...file.threads.filter((t: OrgThread) => readable(t) && now - Date.parse(t.createdAt) <= FILE_WINDOW_MS).map((t) => t.id)])];
 }
 
 /** A change event that opened threads on `taskId`: read them a moment later, outside the request that opened them. */
 export function noteOpenedForLayers(taskId: string, threadId: string | undefined): void {
   const waiting = settling.get(taskId);
   if (waiting) {
-    if (threadId && waiting.ids) waiting.ids.add(threadId); else waiting.ids = null;
+    if (threadId) waiting.ids.add(threadId); else waiting.recent = true;
     return;
   }
-  const entry: { timer: ReturnType<typeof setTimeout>; ids: Set<string> | null } = { ids: threadId ? new Set([threadId]) : null, timer: setTimeout(() => {
+  const entry: Settling = { ids: new Set(threadId ? [threadId] : []), recent: !threadId, timer: setTimeout(() => {
     settling.delete(taskId);
     void (async () => {
       const { withAnswerBy } = await import('../../lib/answer-by.js');
       // Outside the opener's request: no caller's deadline cuts this read, its own does.
       await withAnswerBy(undefined, async () => {
-        if (!(await layersAutoOn())) return;
-        for (const id of await openedNow(taskId, entry.ids, Date.now())) {
+        // A switch stop, the switches, and the nodes Walnut's reads look at (a complete task, Threads off, a stopped team: none).
+        if (homeWritesStopped() || !(await layersAutoOn()) || !(await nodesToRead()).includes(taskId)) return;
+        for (const id of await openedNow(taskId, entry, Date.now())) {
           if (filed.has(id)) continue;
           if (filed.size >= FILED_MAX) filed.clear();
           filed.add(id);
-          await fileUnderOpen(taskId, id);
+          // Waiting for the turn that answers it: read again when that turn placed it (noteTurnPlaced).
+          if ((await fileUnderOpen(taskId, id)) === 'waiting') filed.delete(id);
         }
       }, { fresh: true });
     })().catch((err) => log.task.warn('thread layers auto: a new thread was not read', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }, envMs('WALNUT_LAYERS_AUTO_SETTLE_MS', FILE_SETTLE_MS)) };
   entry.timer.unref?.();
   settling.set(taskId, entry);
+}
+
+/**
+ * The turn that answered his messages placed these threads (thread-for-now.ts writeMarks: their mark
+ * went, none kept apart): each is read for a parent now, a moment later, as a new thread is.
+ */
+export async function noteTurnPlaced(taskId: string, ids: readonly string[]): Promise<void> {
+  if (!(await layersAutoOn())) return;
+  for (const id of ids) {
+    filed.delete(id);
+    noteOpenedForLayers(taskId, id);
+  }
 }
 
 const BUS_NAME = 'org-thread-layers-auto';
@@ -246,4 +313,5 @@ export function resetLayersAutoForTests(): void {
   for (const s of settling.values()) clearTimeout(s.timer);
   settling.clear();
   filed.clear();
+  groupTriedAt.clear();
 }

@@ -1,0 +1,119 @@
+/**
+ * Guard: a writer that walks the nodes one after another stops at a leader switch's stop (beside
+ * switch-stop-writers-ratchet.test.ts, which finds the clocks: a timer's tick asks the gate, but a
+ * loop the tick starts runs on). Found by review (2026-12-02): Walnut's group read for parents
+ * (core/org/thread-layers-auto.ts groupAllNodes) walked every node of the six-hourly sweep, up to a
+ * minute of model calls each, and never asked homeWritesStopped(): a sweep in flight would have
+ * written org threads into the switch's final batch for an hour (the 2026-11-25 rollback class).
+ *
+ * The class, from the source: every `for ... of` loop under src/ over the node list
+ * (`threadTaskIds()`, `nodesWalnutReads(...)`, or a name its file assigns from either). Each is
+ * listed, in its file's order:
+ *   gated  the loop's body asks homeWritesStopped() (a node's work may take seconds or more: model
+ *          calls, a send);
+ *   short  in-process reads and store writes only, a pass of a few milliseconds a node, and its
+ *          file reads no model (no auditRead, callFastModel or sendMessage call): a pass in flight
+ *          lands at most a last write, which the final batch's next pass carries.
+ * A new loop over the nodes fails here until it is classified; a `short` one in a file that reads
+ * a model fails until it asks the gate.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { codeOf, sourcesUnder, spanFrom } from './clock-scan.js'
+
+const ROOT = path.resolve(__dirname, '../../../..')
+const GATE = 'homeWritesStopped()'
+const SEED = /\b(?:threadTaskIds|nodesWalnutReads)\(/
+const MODEL = /\b(?:auditRead|callFastModel|sendMessage)\(/
+
+type Kind = 'gated' | 'short'
+const LOOPS: Record<string, Array<[Kind, string]>> = {
+  // ---- gated: a node's work reads a model ----
+  'src/core/org/thread-audit.ts': [['gated', 'the thread check\'s pass: model reads a node, at most NODES_PER_TICK nodes']],
+  'src/core/org/thread-layers-auto.ts': [['gated', 'Walnut\'s group read for parents: model reads a node, at most GROUP_NODES_PER_SWEEP nodes']],
+  // ---- short: store reads and writes only ----
+  'src/core/sessions/owed-waits.ts': [
+    ['short', 'threadWaitItems: reads each node\'s threads for the waits a task owes'],
+    ['short', 'quietSettledThreads: one patch of the settled threads it finds'],
+    ['short', 'userWordsQuoted: reads only'],
+  ],
+  'src/core/org/held-threads.ts': [['short', 'rebuildLedger: reads each node\'s threads into the in-memory ledger']],
+  'src/core/org/thread-reply.ts': [['short', 'the boot pass over replies on their way: reads, arms a wake per node']],
+  'src/core/org/thread-settle-run.ts': [['short', 'settleAllNodes: at most SWEEP_NODES_MAX nodes, a store write each']],
+  'src/core/org/thread-ended.ts': [['short', 'closeEndedThreads: a close per thread whose work ended, store writes only']],
+  'src/core/org/thread-one-id-view.ts': [['short', 'handedIndex: reads only']],
+  'src/core/org/thread-popup.ts': [['short', 'findThreadOwner: reads only'], ['short', 'locateThread: reads only']],
+  'src/core/org/thread-tree-merge.ts': [['short', 'mergeAcrossTree: one merge he or a node asked for, over the threads of one tree']],
+  'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],
+  'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
+  'src/core/boards/choice-threads.ts': [['short', 'syncAllChoiceThreads: store writes of Board choices\' threads']],
+  'src/core/sign-in-places.ts': [['short', 'readSignInPlaces: reads only']],
+  'src/core/org/thread-merged-ids.ts': [['short', 'keepOldMergedIds\' read of every node (its writes, a loop of their own, ask the gate before each task)']],
+}
+
+/** Every node loop of a file's code: its body. */
+function nodeLoops(code: string): string[] {
+  if (!SEED.test(code)) return []
+  // A function of the file that reads the node list is the list too (`nodesToRead()`), and so is a
+  // name the file assigns straight from either (`const nodes = nodesWalnutReads(all)`).
+  const calls = ['threadTaskIds', 'nodesWalnutReads']
+  for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const body = spanFrom(code, code.indexOf('{', m.index!), '{', '}').text
+    if (SEED.test(body)) calls.push(m[1]!)
+  }
+  const call = new RegExp(`\\b(?:${calls.join('|')})\\(`)
+  const names = [...code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*([^;\n]+)/g)].filter((m) => call.test(m[2]!)).map((m) => m[1]!)
+  const named = (s: string) => call.test(s) || names.some((n) => new RegExp(`(?<![.\\w$])${n}\\b`).test(s))
+  const loops: string[] = []
+  for (const m of code.matchAll(/\bfor\s*(?:await\s*)?\(/g)) {
+    const head = spanFrom(code, m.index!)
+    const of = /\bof\b([\s\S]*)\)$/.exec(head.text)
+    if (!of || !named(of[1]!)) continue
+    const after = head.from + head.text.length
+    const rest = code.slice(after)
+    loops.push(/^\s*\{/.test(rest) ? spanFrom(code, after, '{', '}').text : rest.split('\n')[0]!)
+  }
+  return loops
+}
+
+const found = (): Record<string, string[]> => {
+  const out: Record<string, string[]> = {}
+  for (const file of sourcesUnder(path.join(ROOT, 'src'))) {
+    const loops = nodeLoops(codeOf(fs.readFileSync(file, 'utf8')))
+    if (loops.length) out[path.relative(ROOT, file).split(path.sep).join('/')] = loops
+  }
+  return out
+}
+
+describe('a writer that walks the nodes stops at a leader switch\'s stop', () => {
+  it('finds the shapes: a loop over the list, over a name assigned from it, and over a function that reads it', () => {
+    const code = codeOf([
+      'for (const a of await store.threadTaskIds()) { x(a) }',
+      'const all = nodesWalnutReads(tasks);',
+      'for (const b of dueNodes(all, now)) if (homeWritesStopped()) break',
+      'async function toRead() { return (await threadTaskIds()).filter(Boolean) }',
+      'for (const c of (await toRead()).sort()) { z(c) }',
+      'for (const d of other) { y(d) }',
+    ].join('\n'))
+    expect(nodeLoops(code)).toEqual(['{ x(a) }', ' if (homeWritesStopped()) break', '{ z(c) }'])
+  })
+
+  it('every loop over the nodes is classified, in its file\'s order (a new one: say how a switch stop ends it)', () => {
+    const all = found()
+    const unlisted = Object.entries(all).filter(([f, loops]) => (LOOPS[f]?.length ?? 0) !== loops.length).map(([f, loops]) => `${f}: ${loops.length} loop(s), ${LOOPS[f]?.length ?? 0} listed`)
+    expect(unlisted).toEqual([])
+    expect(Object.keys(LOOPS).filter((f) => !all[f]), 'a listed loop is gone: take it out of LOOPS').toEqual([])
+  })
+
+  it('a gated loop asks the gate in its body; a short one is in a file that reads no model', () => {
+    const all = found()
+    for (const [file, list] of Object.entries(LOOPS)) {
+      const code = codeOf(fs.readFileSync(path.join(ROOT, file), 'utf8'))
+      list.forEach(([kind, why], i) => {
+        if (kind === 'gated') expect(all[file]![i], `${file} loop ${i + 1} (${why})`).toContain(GATE)
+        else expect(MODEL.test(code), `${file} loop ${i + 1} (${why}): its file reads a model, so the loop must ask ${GATE}`).toBe(false)
+      })
+    }
+  })
+})

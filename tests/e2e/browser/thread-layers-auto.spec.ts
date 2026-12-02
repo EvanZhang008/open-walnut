@@ -4,7 +4,9 @@
  *  - only Walnut's rows show "Walnut put it here" and Take out; a row a session named shows neither;
  *  - one click takes it out: its own card again, stored with no parent and his no on it
  *    (`branchRefused`, so Walnut never places it again), and the Undo toast puts it back as Walnut's
- *    placement with his no taken off.
+ *    placement with his no taken off;
+ *  - a branch drawn as its own card with "Under X" (its parent closed, it the only row left) carries
+ *    the same line and Take out (WalnutPlacedMark.tsx, 2026-12-02 review).
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
  * fixture is shared: this file makes its own project and tasks, and puts the flags back.
  */
@@ -28,6 +30,8 @@ const P = 'th-00000000f000'
 const TYRE = 'th-00000000f001'
 const CHAIN = 'th-00000000f002'
 const BRAKES = 'th-00000000f003'
+const TOUR = 'th-00000000f004'
+const ROUTE = 'th-00000000f005'
 
 async function send<T>(request: APIRequestContext, method: 'post' | 'put', url: string, data: unknown): Promise<T> {
   const res = await request[method](url, { data })
@@ -56,6 +60,9 @@ function threadsFile(lead: string) {
     thread(TYRE, 'Which tyre for the rear wheel', 'answered', 80, under('walnut')),
     thread(CHAIN, 'Chain skips on the small cog', 'answered', 70, under('walnut')),
     thread(BRAKES, 'Brake pads: order the spares', 'answered', 60, under('said')),
+    // A parent he closed with one branch Walnut put under it: that branch is drawn as its own card.
+    thread(TOUR, 'Plan the spring tour', 'answered', 20, { closed: { how: 'acked', at: at(30), by: 'human' } }),
+    thread(ROUTE, 'Which route for the second day', 'answered', 90, { branchOf: { id: TOUR, name: 'Plan the spring tour', by: 'agent', at: old, via: 'walnut' } }),
   ] }
 }
 
@@ -122,5 +129,32 @@ test('a row Walnut placed: quiet mark, one-click Take out, and Undo', async ({ p
   await expect(row(page, TYRE).getByTestId('org-thread-branch-takeout')).toBeVisible()
   await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toMatchObject({ id: P, by: 'agent', via: 'walnut' })
   expect((await stored(request, lead, TYRE))?.branchRefused).toBeUndefined()
+  expect(errors).toEqual([])
+})
+
+test('a branch drawn as its own card says Walnut put it there, and takes it out in one click', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const card = page.locator(`[data-testid="org-thread"][data-thread-id="${ROUTE}"]`).first()
+  await expect(card).toBeVisible()
+  await expect(card.getByTestId('org-thread-under')).toHaveText(/Under “Plan the spring tour”/)
+  await expect(card.getByTestId('org-thread-branch-auto')).toHaveText(/Walnut put it here/)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await card.screenshot({ path: `${SHOTS}/walnut-own-card.png` })
+  // A card of a session's own parent, or of no parent, shows none of it.
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${BRAKES}"] [data-testid="org-thread-branch-auto"]`)).toHaveCount(0)
+
+  await card.getByTestId('org-thread-branch-takeout').click()
+  await expect(page.getByText('Taken out of “Plan the spring tour”')).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead, ROUTE))?.branchOf).toBeUndefined()
+  expect((await stored(request, lead, ROUTE))?.branchRefused?.apart).toEqual(expect.arrayContaining([TOUR]))
+  const after = page.locator(`[data-testid="org-thread"][data-thread-id="${ROUTE}"]`).first()
+  await expect(after).toBeVisible()
+  await expect(after.getByTestId('org-thread-under')).toHaveCount(0)
+  await expect(after.getByTestId('org-thread-branch-auto')).toHaveCount(0)
+  await after.screenshot({ path: `${SHOTS}/walnut-own-card-taken-out.png` })
   expect(errors).toEqual([])
 })

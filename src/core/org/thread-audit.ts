@@ -307,12 +307,10 @@ export async function runThreadAuditPass(now = Date.now()): Promise<string[]> {
     if (isFollower() || backgroundAiDisabled() || !(await threadAuditOn()) || !(await isOrgEnabled())) return done;
     const { listTasks } = await import('../task-manager.js');
     const all = await listTasks();
-    const { keepsThreads } = await import('./keeps-threads.js');
-    const { teamOf } = await import('../sessions/team-stop.js');
-    // A team the user stopped in one step (team-stop.ts) is not checked, as the re-check leaves it alone.
-    const quieted = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
+    // The nodes Walnut's background reads look at (thread-read-nodes.ts): a stopped team's are not checked, as the re-check leaves them alone.
+    const { nodesWalnutReads } = await import('./thread-read-nodes.js');
     const last = (await readAudit()).nodes;
-    const nodes = all.filter((t) => keepsThreads(t) && t.phase !== 'COMPLETE' && !t.plugin_only && !quieted.has(t.id)).map((t) => t.id);
+    const nodes = nodesWalnutReads(all);
     for (const id of dueNodes(nodes, last, triedAt, now)) {
       if (done.length >= NODES_PER_TICK) break;
       // A leader switch's stop: a pass in flight (up to PASS_CALLS model calls a node, each further one asking first) writes no more audit state or notes (lib/leader-clocks.ts).

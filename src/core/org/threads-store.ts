@@ -42,7 +42,7 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, withBranch, withLayerErrors } from './thread-layers.js';
+import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, WALNUT_PLACES, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -610,7 +610,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // threads_layers: the thread it branched from, checked against the file as it is now, its own
     // branches hung on the new root in the same write (thread-layers.ts withBranch, one level).
     if (branchTo === undefined) return { file, out: next };
-    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at), { by, at }));
+    // An Undo that puts Walnut's own placement back holds its key (thread-layers.ts WALNUT_PLACES); the route takes `via` walnut only with `by` Walnut.
+    const actor: BranchActor = branchWas?.via === 'walnut' ? { by, at, walnut: WALNUT_PLACES } : { by, at };
+    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at), actor));
     return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
   });
   emit({ taskId, kind: 'updated', threadId: id });

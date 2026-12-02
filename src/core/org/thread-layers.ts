@@ -21,7 +21,13 @@
  * moved it, `split` it was split out of that thread, `walnut` Walnut read the meaning:
  * thread-layers-auto.ts). His word is final (rule 10): when he takes a thread out of its parent or
  * moves it elsewhere, withBranch records it on the thread (`branchRefused`): Walnut never places it
- * again and never groups it with the threads it hung beside (thread-layers-auto-rules.ts).
+ * again and never groups it with the threads it hung beside (thread-layers-auto-rules.ts). So does a
+ * take-out or move of a thread Walnut placed, by anyone (a session taking it out for him, the node
+ * keeping it apart): Walnut's guess was undone, so it is not made again.
+ *
+ * Only Walnut's own writer and the Undo that puts its placement back write a parent that reads as
+ * Walnut's (`via` walnut, or none with `by` Walnut): they pass WALNUT_PLACES, and withBranch refuses
+ * any other such write, however it is spelled (tests/core/org/thread-layers-one-level.test.ts).
  *
  * An older Walnut reads a file with `branchOf` and keeps it (normalizeThread spreads unknown fields),
  * so going back and forth loses nothing and fails nothing.
@@ -157,32 +163,44 @@ export function oneLevel<T extends OrgThread>(threads: T[]): T[] {
   return changed ? oneLevel(out) : threads;
 }
 
-/** Who made a write of a parent, and when: his own (`human`) take-out or move is recorded (hisNo). */
-export interface BranchActor { by: ThreadWriter; at: string }
+/**
+ * The key to a parent that reads as Walnut's own (`via` walnut): held by Walnut's one writer
+ * (thread-layers-auto-rules.ts applyAutoPlans) and by the Undo that puts its placement back
+ * (threads-store.ts patchThread with `branch_was`). Any other write of such a parent is refused.
+ */
+export const WALNUT_PLACES: unique symbol = Symbol('walnut places');
+
+/** Who made a write of a parent, and when: his own (`human`) take-out or move is recorded (hisNo). `walnut`: the key above. */
+export interface BranchActor { by: ThreadWriter; at: string; walnut?: typeof WALNUT_PLACES }
 
 /** How many threads one refusal keeps apart from it at most (the parent and the rows beside it). */
 export const REFUSED_APART_MAX = 40;
 
+/** The parent reads as Walnut's own placement (an older version's copy with its via dropped too). Pure. */
+const walnutsOwn = (b: Pick<ThreadBranchOf, 'via' | 'by'> | undefined): boolean => !!b && branchViaOf(b.via, b.by) === 'walnut';
+
 /**
- * The thread's parent changed by his own hand (rule 10): it had a parent and now has another or
- * none, so Walnut never places it again and never groups it with that parent or the threads that
- * hung beside it (`branchRefused.apart`). An Undo that puts back Walnut's own placement (`via`
- * walnut) takes the refusal of that parent off again. Pure.
+ * The thread's parent changed (rule 10): it had a parent and now has another or none, by his own
+ * hand or, for a parent Walnut placed, by anyone's, so Walnut never places it again and never groups
+ * it with that parent or the threads that hung beside it (`branchRefused.apart`). An Undo that puts
+ * back Walnut's own placement takes the refusal of that parent off again. Pure.
  */
-function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, at: string): OrgThread[] {
+function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, actor: BranchActor): OrgThread[] {
   const was = before.threads.find((t) => t.id === threadId);
   const now = after.find((t) => t.id === threadId);
   if (!was || !now) return after;
   const byId = byIdOf(before.threads);
   const from = rootOf(was, byId)?.id;
   const to = now.branchOf?.id;
-  if (from && from !== to) {
+  // Walnut's guess undone (taken out, or put elsewhere by a hand that is not Walnut's writer): final as his own move.
+  const undone = walnutsOwn(was.branchOf) && !walnutsOwn(now.branchOf);
+  if (from && from !== to && (actor.by === 'human' || undone)) {
     const beside = before.threads.filter((t) => t.id !== threadId && rootOf(t, byId)?.id === from).map((t) => t.id);
     const apart = [...new Set([...(was.branchRefused?.apart ?? []), from, ...beside])].slice(-REFUSED_APART_MAX);
-    return after.map((t) => (t.id === threadId ? { ...t, branchRefused: { at, apart } } : t));
+    return after.map((t) => (t.id === threadId ? { ...t, branchRefused: { at: actor.at, apart } } : t));
   }
-  if (to && now.branchOf?.via === 'walnut' && now.branchRefused) {
-    // His Undo of his own take-out: the parent and its rows are no longer apart from it.
+  if (to && walnutsOwn(now.branchOf) && now.branchRefused && actor.walnut === WALNUT_PLACES && !walnutsOwn(was.branchOf)) {
+    // The Undo of a take-out: the parent and its rows are no longer apart from it.
     const back = new Set([to, ...after.filter((t) => t.branchOf?.id === to).map((t) => t.id)]);
     const apart = now.branchRefused.apart.filter((id) => !back.has(id));
     return after.map((t) => {
@@ -196,28 +214,32 @@ function hisNo(before: ThreadsFile, after: OrgThread[], threadId: string, at: st
 
 /**
  * The file with one thread's parent set (or taken off: null), one level deep after it (oneLevel).
- * `actor`: who wrote it, on every write; his own that takes a thread from its parent records his no
- * (hisNo, rule 10: tests/core/org/thread-layers-one-level.test.ts drives every writer into it).
- * No clock moves: a move is no news. Pure.
+ * `actor`: who wrote it, on every write; a take-out or move by his hand, or of a parent Walnut
+ * placed, records the no (hisNo, rule 10: tests/core/org/thread-layers-one-level.test.ts drives every
+ * writer into it). A parent that reads as Walnut's needs the key (WALNUT_PLACES). No clock moves: a
+ * move is no news. Pure; throws LayerRefusal.
  */
 export function withBranch(file: ThreadsFile, threadId: string, branch: ThreadBranchOf | null, actor: BranchActor): ThreadsFile {
+  if (walnutsOwn(branch ?? undefined) && actor.walnut !== WALNUT_PLACES) {
+    throw new LayerRefusal('bad_input', 409, `Only Walnut's own reading puts a thread under a parent as Walnut's (via walnut): say it yourself (via said or moved).`);
+  }
   const threads = oneLevel(oneLevel(file.threads).map((t) => {
     if (t.id !== threadId) return t;
     const { branchOf: _was, ...rest } = t;
     return branch ? { ...rest, branchOf: branch } : rest;
   }));
-  return { ...file, threads: actor.by === 'human' ? hisNo(file, threads, threadId, actor.at) : threads };
+  return { ...file, threads: hisNo(file, threads, threadId, actor) };
 }
 
 /** A new named parent over these threads (each must be on the node). Pure; throws LayerRefusal. */
-export function nameParent(file: ThreadsFile, name: string, ids: readonly string[], by: ThreadWriter, at: string, via: BranchVia, parentId = newParentId()): { file: ThreadsFile; parent: { id: string; name: string } } {
+export function nameParent(file: ThreadsFile, name: string, ids: readonly string[], by: ThreadWriter, at: string, via: BranchVia, parentId = newParentId(), walnut?: typeof WALNUT_PLACES): { file: ThreadsFile; parent: { id: string; name: string } } {
   const words = name.trim().slice(0, PARENT_NAME_MAX);
   if (!words) throw new LayerRefusal('bad_input', 400, 'A named parent needs a name of a few words.');
   if (!ids.length) throw new LayerRefusal('bad_input', 400, 'Name at least one thread to go under the new parent.');
   let next = file;
   for (const id of ids) {
     if (!file.threads.some((t) => t.id === id)) throw new LayerRefusal('no_thread', 404, `No thread ${id} on this node.`);
-    next = withBranch(next, id, { id: parentId, name: words, by, at, via }, { by, at });
+    next = withBranch(next, id, { id: parentId, name: words, by, at, via }, { by, at, ...(walnut ? { walnut } : {}) });
   }
   return { file: next, parent: { id: parentId, name: words } };
 }

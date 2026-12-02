@@ -344,7 +344,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* In Watching a card is one line (its state, title and time) until a click opens it in place. */}
       {!folded && (<>
       <TopicThreadBadge threadId={t.id} />
-      {under && <ThreadUnderMark under={under} />}
+      {under && <ThreadUnderMark under={under} t={t} state={state} />}
       {snoozed && t.snoozed && <SnoozedUntil until={t.snoozed.until} now={now} />}
       {follows && <p className="org-thread-follows">Asks again about “{follows.title}”</p>}
       {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. */}

@@ -33,6 +33,8 @@
 .org-thread-branch-new { margin-left: 6px; vertical-align: 1px; }
 /* A row Walnut placed by itself: a quiet grey line under it, in line with the row's words, and its Take out. */
 .org-thread-branch-auto { display: flex; align-items: center; gap: 6px; padding: 0 8px 4px 36px; font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* The same line on a card drawn alone, under its "Under X": in line with the card's text. */
+.org-thread-branch-auto.is-on-card { padding: 0; margin: 2px 0 0; }
 /* The parent's own thread, under the head: its latest line and the way to its card. */
 .org-thread-parent-self { margin: 0 0 0 18px; font-size: var(--font-size-sm); color: var(--fg-secondary); overflow-wrap: anywhere; }
 .org-thread-branches.is-self { border-top: 0; }

@@ -1301,8 +1301,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - Walnut's own placements (additive, 2026-12-02, experiment `threads_layers_auto`): `branchOf.via`
   may also be `walnut` (`by: "agent"`), a placement Walnut made by reading the threads; a client
   that knows only the first three values keeps the record and shows it as a parent like any other.
-  A thread the user took out of a parent carries `branchRefused: { at, apart: [ids] }` (Walnut never
-  places it again, nor groups it with `apart`), and one Walnut's read of the node judged carries
+  A thread the user took out of a parent, or one Walnut placed that anyone took out or moved, carries
+  `branchRefused: { at, apart: [ids] }` (Walnut never places it again, nor groups it with `apart`),
+  and one Walnut's read judged carries
   `layersRead` (ISO time). `PATCH` with `branch_was.via: "walnut"` (the Undo of a take-out) is kept
   only with `branch_was.by: "agent"`, and takes `branchRefused` off again.
   Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older

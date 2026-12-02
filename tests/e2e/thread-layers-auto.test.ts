@@ -134,10 +134,18 @@ describe('Walnut puts threads of one matter under one parent', () => {
     expect(out.status).toBe(200)
     expect(out.json.thread.branchOf).toBeUndefined()
     expect(out.json.thread.branchRefused?.apart).toEqual(expect.arrayContaining([(await byTitle('Kitchen tiles'))!.id]))
-    // A new thread of the matter: read 1 places it; the group read that follows proposes grout again and places it nowhere.
+    // A new thread of the matter: read 1 places it, and marks it judged.
     const spacers = await ask('Kitchen tile spacers')
     await until(() => byTitle(spacers.title), (t) => !!t?.branchOf)
+    expect((await byTitle(spacers.title))?.layersRead).toBeTruthy()
+    // One more thread filed while Walnut's reading was off makes the set new: the group read runs, proposes grout again, and places it nowhere.
+    await setFlags({ threads_layers: true, threads_layers_auto: false })
+    await ask('Bike bell')
+    await settle()
+    await setFlags({ threads_layers: true, threads_layers_auto: true })
+    const groupsBefore = calls.filter((c) => c.read === 'group').length
     await groupAllNodes()
+    expect(calls.filter((c) => c.read === 'group').length).toBeGreaterThan(groupsBefore)
     expect(calls.filter((c) => c.read === 'group').at(-1)!.input).toContain('Grout for the kitchen tiles')
     expect((await byTitle('Grout for the kitchen tiles'))?.branchOf).toBeUndefined()
     expect((await byTitle(spacers.title))?.branchOf?.via).toBe('walnut')

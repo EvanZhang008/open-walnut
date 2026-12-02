@@ -24,15 +24,20 @@
  *   final        a thread with a parent by a session (`said`), by him (`moved`) or a split is never
  *                moved by Walnut, nor is a thread that is itself a parent (its rows would move);
  *   rule 10      a thread he took out of a parent or moved elsewhere (`branchRefused`) is never
- *                placed by Walnut again, and never grouped with the threads it was taken from.
+ *                placed by Walnut again, and never grouped with the threads it was taken from; so
+ *                is one Walnut placed that anyone took out or moved (thread-layers.ts hisNo);
+ *   node's word  a thread the node kept apart (`apart`, a card line's apart="..." or the turn
+ *                end's judge, thread-for-now.ts) is never placed, nor grouped with the threads it
+ *                was kept apart from; one still waiting for the turn that answers it (`forNow`)
+ *                waits: that turn's lines come first (thread-layers-auto.ts).
  * Pure.
  */
 import { extractJson } from '../ai/ai-prompt.js';
 import { clip } from './thread-audit-rules.js';
-import { nameParent, rootOf, withBranch, WALNUT_WRITER, type ThreadBranchOf } from './thread-layers.js';
+import { nameParent, rootOf, WALNUT_PLACES, withBranch, WALNUT_WRITER, type ThreadBranchOf } from './thread-layers.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 
-/** Walnut's own `via`: the one value only this module writes (tests/core/org/thread-layers-one-level.test.ts). */
+/** Walnut's own `via`: only this module writes it, with the key (thread-layers.ts WALNUT_PLACES; tests/core/org/thread-layers-one-level.test.ts). */
 export const AUTO_VIA = 'walnut' as const;
 /** How many open threads one read holds at most (the newest), and how much of each it reads. */
 export const READ_THREADS_MAX = 60;
@@ -184,17 +189,23 @@ const isParentNow = (file: Pick<ThreadsFile, 'threads'>, id: string): boolean =>
 
 /**
  * May Walnut put this thread under a parent? Open, its own, under nothing yet (a parent by a session,
- * by him or a split is final; one of Walnut's own is placed already), not a parent itself, and not one
- * he took out of a parent (rule 10). Pure.
+ * by him or a split is final; one of Walnut's own is placed already), not a parent itself, not one
+ * taken out of a parent (rule 10), not one the node kept apart, and not one still waiting for the
+ * turn that answers his message (the node's word comes first). Pure.
  */
 export function mayAutoPlace(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
-  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !isParentNow(file, t.id);
+  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !t.apart && !t.forNow && !isParentNow(file, t.id);
 }
 
-/** He kept these two apart (rule 10): either one's refusal names the other, read through merges. Pure. */
+/**
+ * Kept apart, read through merges: either one's refusal names the other (rule 10), or the node
+ * placed either apart from the other (`apart.from`, the pair thread-one-matter.ts keptApartPair
+ * reads). Pure.
+ */
 export function apartOf(file: Pick<ThreadsFile, 'threads'>, a: string, b: string): boolean {
   const byId = byIdOf(file);
-  const names = (x: string, y: string) => (byId.get(x)?.branchRefused?.apart ?? []).some((id) => id === y || threadIdNow(file, id) === y);
+  const now = (id: string, y: string) => id === y || threadIdNow(file, id) === y;
+  const names = (x: string, y: string) => [...(byId.get(x)?.branchRefused?.apart ?? []), ...(byId.get(x)?.apart?.from ?? [])].some((id) => now(id, y));
   return names(a, b) || names(b, a);
 }
 
@@ -292,13 +303,13 @@ export function applyAutoPlans(file: ThreadsFile, plans: readonly AutoPlan[], at
       if (!parent && !name) continue;
       for (const id of threads) {
         const branch: ThreadBranchOf = { id: p.under, ...(name ? { name: name.slice(0, 120) } : {}), by: WALNUT_WRITER, at, via: AUTO_VIA };
-        next = withBranch(next, id, branch, { by: WALNUT_WRITER, at });
+        next = withBranch(next, id, branch, { by: WALNUT_WRITER, at, walnut: WALNUT_PLACES });
       }
       placed.push({ parent: p.under, threads });
     } else {
       const threads = placeable(next, p.threads, null);
       if (threads.length < 2) continue;
-      const r = nameParent(next, p.name, threads, WALNUT_WRITER, at, AUTO_VIA);
+      const r = nameParent(next, p.name, threads, WALNUT_WRITER, at, AUTO_VIA, undefined, WALNUT_PLACES);
       next = r.file;
       placed.push({ parent: r.parent.id, name: r.parent.name, threads });
     }

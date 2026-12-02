@@ -15,10 +15,13 @@
  *   group    a node's open threads read once as a set for threads of one matter (the same).
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
- * null: the check goes on without it.
+ * null: the check goes on without it. Once a leader switch's stop began (lib/leader-clocks.ts), no
+ * read starts, seam or not: every writer that acts on a read's answer finds none and writes nothing
+ * more into the switch's final batch (2026-12-02 review: a sweep in flight read node after node).
  */
 import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 
 /** The send source of the check's notes and the usage source of its calls (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
@@ -45,6 +48,7 @@ export const newMarker = (): string => `<<${crypto.randomBytes(8).toString('hex'
  * Never throws.
  */
 export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number }): Promise<{ text: string | null; called: boolean; ms: number }> {
+  if (homeWritesStopped()) return { text: null, called: false, ms: 0 };
   const seam = seams[read];
   if (!seam) {
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);

@@ -186,10 +186,19 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
   }
 }
 
-/** One locked write: the marks of `ids` go, and a reason to keep one apart stays on it. `when`: only a thread that still reads so (else its mark alone goes). Answers the ids written as asked. */
+/**
+ * One locked write: the marks of `ids` go, and a reason to keep one apart stays on it. `when`: only a
+ * thread that still reads so (else its mark alone goes). Answers the ids written as asked. The node's
+ * word on a thread outranks Walnut's own placing (experiment threads_layers_auto): one kept apart
+ * loses a parent Walnut gave it, in the same write (which records the no: thread-layers.ts hisNo),
+ * and one whose mark went with no reason is read for a parent only now (thread-layers-auto.ts
+ * noteTurnPlaced), after the turn that answered it.
+ */
 async function writeMarks(taskId: string, ids: readonly string[], apart: ReadonlyMap<string, ThreadApart>, when?: (t: OrgThread) => boolean): Promise<string[]> {
   const store = await import('./threads-store.js');
-  return store.writeThreadsFor(taskId, (cur) => {
+  const { withBranch, branchViaOf } = await import('./thread-layers.js');
+  const placed: string[] = [];
+  const written = await store.writeThreadsFor(taskId, (cur) => {
     const asked: string[] = [];
     const wrote: string[] = [];
     const threads = cur.threads.map((t) => {
@@ -203,10 +212,18 @@ async function writeMarks(taskId: string, ids: readonly string[], apart: Readonl
       asked.push(t.id);
       return { ...rest, apart: apart.get(t.id)! };
     });
+    let file: ThreadsFile = { ...cur, threads };
+    for (const id of asked) {
+      const t = file.threads.find((x) => x.id === id);
+      if (t?.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut') file = withBranch(file, id, null, { by: apart.get(id)!.by, at: apart.get(id)!.at });
+    }
+    placed.push(...wrote.filter((id) => !asked.includes(id)));
     // The pages hear it (org-threads:changed): a thread placed leaves Pending triage at once, not at their next read (2026-12-01).
     const changed = wrote.length === 1 ? { kind: 'updated' as const, threadId: wrote[0]! } : wrote.length ? { kind: 'swept' as const } : undefined;
-    return { file: { ...cur, threads }, out: asked, ...(changed ? { changed } : {}) };
+    return { file, out: asked, ...(changed ? { changed } : {}) };
   });
+  if (placed.length) void import('./thread-layers-auto.js').then((m) => m.noteTurnPlaced(taskId, placed)).catch(() => {});
+  return written;
 }
 
 interface Judged { t: OrgThread; candidates: OrgThread[]; sig: string }

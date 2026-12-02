@@ -19,7 +19,7 @@ import {
   agreedGroups, agreedUnder, apartOf, applyAutoPlans, fileCandidates, fileInput, groupInput, groupSet, mayAutoPlace, planFile, planGroups, readFileAnswer, readGroupAnswer, type AnsweredGroup,
 } from '../../../src/core/org/thread-layers-auto-rules.js'
 import { fileUnderOpen, groupNode, resetLayersAutoForTests } from '../../../src/core/org/thread-layers-auto.js'
-import { normalizeBranchOf, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
+import { normalizeBranchOf, WALNUT_PLACES, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { branchViaOf } from '../../../src/core/org/thread-layers-view.js'
 import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
@@ -82,10 +82,15 @@ describe('who Walnut may place', () => {
     expect(mayAutoPlace(out, t)).toBe(false)
     expect(apartOf(out, edging.id, soil.id)).toBe(true)
     expect(planGroups(out, [{ threads: [1, 2], root: 1, name: null, why: '' }], [soil.id, edging.id])).toEqual([])
-    // A session's or his own take-out of another kind records the same; Walnut's own write records nothing.
-    expect(withBranch(file([beds, soil, edging]), soil.id, null, { by: 'agent', at: AT }).threads.find((x) => x.id === soil.id)!.branchRefused).toBeUndefined()
-    // His Undo puts Walnut's placement back: the no is gone.
-    const back = withBranch(out, soil.id, under(beds.id, 'walnut'), { by: 'human', at: AT }).threads.find((x) => x.id === soil.id)!
+    // A session's take-out of a thread Walnut placed (a task, or one untracked: the same `by` as Walnut's) records the same no, and so does its move elsewhere.
+    for (const by of ['agent', 'task:garden-lead'] as const) expect(withBranch(file([beds, soil, edging]), soil.id, null, { by, at: AT }).threads.find((x) => x.id === soil.id)!.branchRefused?.apart).toContain(beds.id)
+    const pots = thread('Plant the pots')
+    expect(withBranch(file([beds, soil, edging, pots]), soil.id, under(pots.id, 'said', 'task:garden-lead'), { by: 'task:garden-lead', at: AT }).threads.find((x) => x.id === soil.id)!.branchRefused?.apart).toContain(beds.id)
+    // A session's take-out of a parent it named itself is no such no: nothing of Walnut's was undone.
+    const named = thread('Named by the session', { branchOf: under(beds.id, 'said', 'task:garden-lead') })
+    expect(withBranch(file([beds, named]), named.id, null, { by: 'task:garden-lead', at: AT }).threads.find((x) => x.id === named.id)!.branchRefused).toBeUndefined()
+    // His Undo puts Walnut's placement back (it holds Walnut's key): the no is gone.
+    const back = withBranch(out, soil.id, under(beds.id, 'walnut'), { by: 'human', at: AT, walnut: WALNUT_PLACES }).threads.find((x) => x.id === soil.id)!
     expect(back.branchOf?.via).toBe('walnut')
     expect(back.branchRefused).toBeUndefined()
   })
@@ -228,14 +233,20 @@ describe('the two reads on a real store', () => {
     stub('file', (input) => (++k === 3 ? '{"under":null,"why":"its own matter"}' : `{"under":${noOf(input, 'Plan the raised beds')}}`))
     expect(await fileUnderOpen(NODE, soil.id)).toBe('apart')
     expect(calls.length).toBe(3)
-    expect(await stored()).toBe(before)
+    // Placed nowhere: only the mark that this read judged it (the group read does not read it again).
+    const marked = await readThreads(NODE)
+    expect(marked.threads.map((t) => t.branchOf)).toEqual([undefined, undefined, undefined])
+    expect(marked.threads.filter((t) => t.layersRead).map((t) => t.id)).toEqual([soil.id])
+    await seed([beds, tomato, soil])
     // Two answers that disagree: no third call, nothing placed.
     calls = []
     let j = 0
     stub('file', (input) => `{"under":${noOf(input, ++j === 1 ? 'Plan the raised beds' : 'Tomato varieties')}}`)
     expect(await fileUnderOpen(NODE, soil.id)).toBe('apart')
     expect(calls.length).toBe(2)
-    // A third answer that does not come before the deadline: nothing placed.
+    expect((await readThreads(NODE)).threads.find((t) => t.id === soil.id)?.branchOf).toBeUndefined()
+    await seed([beds, tomato, soil])
+    // A third answer that does not come before the deadline: nothing placed, nothing marked.
     calls = []
     let i = 0
     stub('file', (input) => (++i === 3 ? new Promise<string>((r) => setTimeout(() => r('{"under":1}'), 1_600)) : `{"under":${noOf(input, 'Plan the raised beds')}}`))
