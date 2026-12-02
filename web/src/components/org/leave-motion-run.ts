@@ -1,0 +1,135 @@
+/**
+ * One card's close, step by step, for the run of its surface (leave-motion.ts): the fade (a grey box
+ * under its words, the copy fading as a whole), its placing out of the flow, and the closing-up of
+ * what follows it (leave-glide.ts).
+ */
+import { closeFrames, type ClosePlan } from './close-motion';
+import { glideFrom, spotsOf } from './leave-glide';
+import { motionMode } from '@/utils/motion';
+import { roomBelow } from '@/hooks/scroll-anchor';
+import type { edgeRoom } from '@/hooks/useScrollAnchor';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, showAgain, slides, stopSlide } from './leave-motion-parts';
+
+export interface Ghost {
+  el: HTMLElement;
+  /** The card in it: the node itself, or the one card of a list removed whole. */
+  card: HTMLElement;
+  ids: string[];
+  /** He took it away himself (or the focus was in it). */
+  acted: boolean;
+  /** The element that held the focus as it went, and whether he was typing there. */
+  focus: Element | null;
+  typing: boolean;
+  /** Another card took its place in the same batch: it fades over that one. */
+  swap: boolean;
+  /** What React removed around it a commit later (its group, now empty), put back with it: it leaves the flow in its place. */
+  wrap: HTMLElement | null;
+  /** When React took it out (performance.now()): its fade runs from there, however late the next frame is drawn. */
+  at: number;
+  state: 'hold' | 'fade' | 'held' | 'out' | 'done';
+  deferred: boolean;
+  plan: ClosePlan | null;
+  fades: Animation[];
+  /** The fade of the copy as a whole (one of `fades`). */
+  boxFade: Animation | null;
+  slides: Animation[];
+  timer: Animation | null;
+  lifted: HTMLElement | null;
+  box: HTMLElement | null;
+  /** It told the page it left the flow (LEFT_FLOW_EVENT): once. */
+  left: boolean;
+  /** What React drew beside it while it held its room, unseen until it leaves the flow (holdBeside). */
+  hid: Array<{ el: HTMLElement; display: string }>;
+}
+
+type Room = ReturnType<typeof edgeRoom>;
+
+export function fade(g: Ghost, plan: ClosePlan): void {
+  const frames = closeFrames(plan);
+  const opts: KeyframeAnimationOptions = { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' };
+  // A close taken over from the root that went (handoff): its grey box and words fade on as they were.
+  if (plan.grey && !g.card.querySelector(':scope > .thread-leaving-fill')) {
+    // The grey box under its words: its own layer in the card, under every child (close-motion.css).
+    const card = g.card;
+    if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
+    card.style.isolation = 'isolate';
+    for (const child of Array.from(card.children)) g.fades.push(child.animate(frames.words, opts));
+    const layer = document.createElement('div');
+    layer.className = 'thread-leaving-fill';
+    card.prepend(layer);
+    g.fades.push(layer.animate(frames.grey, opts));
+  }
+  g.boxFade = g.el.animate(frames.box, opts);
+  g.fades.push(g.boxFade);
+  // Timed from his action, not from the first frame the page gets to draw after it (a busy commit
+  // can hold that frame back by 90 ms): a late frame shows the fade as far as it has come.
+  for (const a of g.fades) a.startTime = g.at;
+}
+
+/**
+ * Out of the flow, drawn where it stands: under the rows (z -1) or, over a card that took its place,
+ * above it. A surface's copy is placed in the box its layers already use (its offset parent), the
+ * box it leaves never positioned, at its own depth, last in that box.
+ */
+export function place(g: Ghost, z: number, surface: boolean): void {
+  const out = g.wrap ?? g.el;
+  const r = out.getBoundingClientRect();
+  stopSlide(out);
+  let at = out.parentElement!;
+  const op = surface ? out.offsetParent : null;
+  if (op instanceof HTMLElement && op !== document.body) at = op;
+  else { liftParent(at); g.lifted = at; }
+  const pr = at.getBoundingClientRect();
+  Object.assign(out.style, {
+    position: 'absolute', top: `${r.top - pr.top - at.clientTop + at.scrollTop}px`, left: `${r.left - pr.left - at.clientLeft + at.scrollLeft}px`,
+    width: `${r.width}px`, height: `${r.height}px`, margin: '0', boxSizing: 'border-box',
+  });
+  if (!surface) out.style.zIndex = String(z);
+  // Last in its box: the rules that read the box's first child or a row's neighbour (the chat's room
+  // under its top) read the rows as they will stand.
+  else out.parentElement!.appendChild(out);
+  leftFlow(g);
+}
+
+/** The page learns the copy no longer holds its room (a surface's own keeper of it lets the room go: SessionActionStrip). */
+export function leftFlow(g: Ghost): void {
+  if (g.left) return;
+  g.left = true;
+  (g.wrap ?? g.el).dispatchEvent(new Event(LEFT_FLOW_EVENT));
+}
+
+/**
+ * The faded card leaves the flow and what follows it glides up over its place. `b`: the box the list
+ * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
+ */
+export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, wasHeld: boolean): void {
+  const out = g.wrap ?? g.el;
+  const followers = followersOf(out, b ?? document.body);
+  for (const f of followers) stopSlide(f);
+  const before = spotsOf(followers);
+  const st0 = b?.scrollTop ?? 0;
+  const was = room.px;
+  const pad = out.getBoundingClientRect().height + gapOf(out.parentElement) + 64;
+  // Room enough that nothing clamps the scroll as it leaves the flow; then only the room the scroll
+  // stands in stays (nothing above moves), and his own scroll takes that back (trimRoom).
+  if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }
+  place(g, -1, surface);
+  showAgain(g.hid);
+  if (b) {
+    room.set(root, Math.max(was, roomBelow(st0, b.scrollHeight - b.clientHeight - room.px)));
+    if (Math.abs(b.scrollTop - st0) >= 0.5) { markProgrammaticScroll(); b.scrollTop = st0; }
+  }
+  if (motionMode() !== 'full') return;
+  // On the close's own timeline (from his action), so a busy frame that ran this late shows the glide
+  // as far as it has come; a held card's starts now, when he left.
+  const start = wasHeld || !g.plan ? null : g.at + g.plan.coverMs;
+  followers.forEach((f, i) => {
+    const a = glideFrom(f, before[i]!);
+    if (!a) return;
+    if (start !== null && start < performance.now()) a.startTime = start;
+    slides.set(f, a);
+    g.slides.push(a);
+    a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
+  });
+}
