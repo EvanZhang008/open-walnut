@@ -62,6 +62,9 @@ function useClock(on: boolean): number {
   return now
 }
 
+/** What the pill says while it works, announced outside the button (a button's words are not a live region); it takes no room. */
+const announce = (words: string) => <span className="walnut-narration-sr" role="status">{words}</span>
+
 /** The pill in the top bar: one button, one size, one place, whatever the recorder does. */
 export function NarrationControl({ recorder, path }: { recorder: NarrationRecorder; path: string | null }) {
   const state = useRecorderState(recorder)
@@ -79,7 +82,7 @@ export function NarrationControl({ recorder, path }: { recorder: NarrationRecord
           <span className="walnut-narration-dot" aria-hidden="true" />
           <span>{starting ? 'Starting…' : `${elapsed(now - (state.startedAt ?? now))} Stop`}</span>
         </button>
-        {starting && <span className="walnut-narration-sr" role="status">Starting the walkthrough recording</span>}
+        {starting && announce('Starting the walkthrough recording')}
       </>
     )
   }
@@ -90,8 +93,7 @@ export function NarrationControl({ recorder, path }: { recorder: NarrationRecord
           <span className="walnut-narration-dot" aria-hidden="true" />
           <span>{phase === 'saving' ? 'Saving…' : 'Saved'}</span>
         </button>
-        {/* Announced outside the button (a button's words are not a live region); it takes no room. */}
-        <span className="walnut-narration-sr" role="status">{phase === 'saving' ? 'Saving the walkthrough' : 'Walkthrough saved'}</span>
+        {announce(phase === 'saving' ? 'Saving the walkthrough' : 'Walkthrough saved')}
       </>
     )
   }

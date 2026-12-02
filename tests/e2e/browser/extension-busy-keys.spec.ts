@@ -21,7 +21,6 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import type { AddressInfo } from 'node:net'
 import { execFileSync } from 'node:child_process'
 import { bunRuntime } from '../../helpers/bun-runtime'
 import { openPanel, openView, passwordsView, askView, tasksView, startPanelLab, sw, type PanelLab } from './extension-panel-harness'
@@ -29,8 +28,10 @@ import { ensureVaultSetUp, vaultSession, VAULT_MASTER } from './vault-session-he
 import { holdVaultLock } from './vault-lock'
 import { pixelContrast } from './pixel-contrast'
 import { startRpSite, type RpSite } from './passkey-rp-site'
+import { reservePort } from './fixture-port'
 
-test.describe.configure({ mode: 'default' })
+// One lab, one vault and one shop for every test (beforeAll): serial, holding the vault lock for the file.
+test.describe.configure({ mode: 'serial' })
 holdVaultLock('shared', 'file')
 
 const SCHEME = (process.env.OFFKEY_SCHEME ?? 'light') as 'light' | 'dark'
@@ -235,7 +236,8 @@ test.beforeAll(async ({}, info) => {
       <input name="email" id="user" autocomplete="username"><input name="password" type="password" id="pass" autocomplete="current-password">
       <button type="submit" id="go">Sign in</button></form></body></html>`)
   })
-  await new Promise<void>((r2) => shop.listen(0, '127.0.0.1', () => { shopPort = (shop.address() as AddressInfo).port; r2() }))
+  shopPort = await reservePort()
+  await new Promise<void>((r2) => shop.listen(shopPort, '127.0.0.1', () => r2()))
 })
 
 test.afterAll(async () => {
