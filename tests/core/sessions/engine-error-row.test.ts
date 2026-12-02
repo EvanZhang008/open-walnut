@@ -10,7 +10,9 @@
  */
 import { describe, it, expect } from 'vitest'
 import { isEngineErrorText, isEngineRow } from '../../../src/core/sessions/engine-error-row.js'
-import { CLI_ERROR_PREFIX } from '../../../src/core/sessions/cli-error-reply.js'
+import { CLI_ERROR_PREFIX, isCliErrorText } from '../../../src/core/sessions/cli-error-reply.js'
+import { titleRefusal } from '../../../src/core/title-answer.js'
+import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { answersFromRows, isReplyRow, letterAnswerOf, resendsMessage, type AnswerRow } from '../../../src/core/org/thread-answers.js'
 import { turnReply } from '../../../src/core/org/thread-answered-check.js'
 import { answerThreads } from '../../../src/core/org/reply-thread.js'
@@ -56,6 +58,7 @@ const says = (s: number, text: string): AnswerRow => ({ role: 'assistant', text,
 /** Claude Code's error reply as the projection serves it: the turn's last words, marked. */
 const cliError = (s: number, text = KINDS['safeguards refusal']): AnswerRow => ({ role: 'assistant', text, timestamp: at(s), cliError: true })
 const note = (s: number, text: string): AnswerRow => ({ role: 'user', sentBy: 'agent', text, timestamp: at(s) })
+const note60 = (text: string) => note(60, text)
 const msg = (id: string, s: number, text: string, extra: Partial<ThreadMessage> = {}): ThreadMessage => ({ id, at: at(s), text, via: 'chat', ...extra })
 const QUESTION = 'Which ferry leaves the harbour first on Sunday?'
 const REAL = 'The 7:10 ferry leaves first; the 8:40 one is the backup.'
@@ -98,6 +101,37 @@ describe('the predicate: every kind of engine row', () => {
 
 })
 
+describe('the CLI\'s own lines, and sentences that only open like them', () => {
+  /** One line per phrasing added 2026-12-02, as Claude Code prints it (model names invented). */
+  const LINES = [
+    'Request timed out', 'Request timed out.', 'Repeated 529 Overloaded errors',
+    'Lumen is experiencing high load, please use /model to switch to Sonnet', 'Lumen is experiencing high load. Switch to Sonnet.',
+    'Server is temporarily limiting requests (not your usage limit)',
+    'OAuth token revoked \u00b7 Please run /login', 'Login expired \u00b7 Run /login to sign in again, or re-authenticate your profile',
+    'Login reached its time limit \u00b7 Please run /login', 'Your account does not have access to Claude Code. Please run /login.',
+    "You've hit your monthly spend limit.", 'You\u2019ve reached your Lumen limit.', "You've hit your team's shared budget. Switch to another model to continue.",
+    "You've hit your limit \u00b7 resets 5pm", "You're out of usage credits. Switch to another model to continue.", "You're out of extra usage",
+    "Claude's response exceeded the 32000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.",
+  ]
+  /** Real sentences (titles, replies) that open the same way (review 2026-12-02). */
+  const SENTENCES = [
+    'Login expired for the VPN; please sign in again', "You've hit your limit on retries, so I stopped",
+    'Server is temporarily limiting requests from your IP', 'Opus is experiencing high load, so I used Sonnet',
+    "You've reached your budget for the trip planning", "You're out of usage this month on the free plan",
+    'Request timed out on the staging box, retried', "Claude's response exceeded the 32000 output token maximum",
+  ]
+  it.each(LINES)('%s is the CLI\'s line', (line) => {
+    expect(isCliErrorText(line)).toBe(true)
+    expect(isEngineErrorText(`${CLI_ERROR_PREFIX}${line}`)).toBe(true)
+    expect(titleRefusal(line)).toBe('cli_error')
+  })
+  it.each(SENTENCES)('%s is a sentence, never an error line, and a title', (text) => {
+    expect(isCliErrorText(text)).toBe(false)
+    expect(isEngineErrorText(`${CLI_ERROR_PREFIX}${text}`)).toBe(false)
+    expect(titleRefusal(text)).not.toBe('cli_error')
+  })
+})
+
 describe('every place that turns a row into something on a thread skips it', () => {
   const finished = at(600)
 
@@ -130,6 +164,32 @@ describe('every place that turns a row into something on a thread skips it', () 
     expect(resendsMessage(note(60, SWITCH), { text: 'Which ferry?', via: 'chat' })).toBe(false)
     expect(resendsMessage(his(60, QUESTION), { text: QUESTION, via: 'chat' })).toBe(false)
     expect(resendsMessage(note(60, `Walnut compacted this conversation. ${QUESTION}`), { text: QUESTION, via: 'chat' })).toBe(false)
+  })
+
+  it('a real resend: each item is the queue row, his words with their hints and any context block in front', () => {
+    const hinted = composeHinted(QUESTION, { before: [], after: [renderHintBlock('threads', 'Walnut filed this message in thread th-000000000001.')] })
+    const banner = `[Conversation context]\nEarlier lines of the chat.\n[/Conversation context]\n\n${hinted}`
+    for (const owed of [hinted, banner]) {
+      const note = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: owed, at: at(1), sentBy: 'person' }])
+      expect(resendsMessage({ role: 'user', text: note, timestamp: at(60) }, { text: QUESTION, via: 'chat' })).toBe(true)
+      const got = answersFromRows([msg('tm-1', 1, QUESTION)], [his(1, QUESTION), cliError(20), note60(note), says(70, REAL)], { wholeUntil: finished })
+      expect(got.get('tm-1')?.text).toBe(REAL)
+    }
+  })
+
+  it('two messages of his that open alike for more than the compared opening: a resend of one never answers the other', () => {
+    const opening = 'About the harbour timetable for the long weekend, with the extra boats the council added in spring and the shuttle from the station that meets the first and the last ferry of each day: '
+    expect(opening.length).toBeGreaterThan(160)
+    const a = `${opening}which boat leaves first on Saturday?`
+    const b = `${opening}which boat comes back last on Monday?`
+    const note = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: b, at: at(30), sentBy: 'person' }])
+    const rows = [his(1, a), cliError(10), his(30, b), cliError(40), note60(note), says(70, REAL)]
+    const got = answersFromRows([msg('tm-a', 1, a), msg('tm-b', 30, b)], rows, { wholeUntil: finished })
+    expect(got.get('tm-b')?.text).toBe(REAL)
+    expect(got.has('tm-a')).toBe(false)
+    // A resend item cut to the note's budget still hands his message on, by its opening.
+    const cut = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: b + 'x'.repeat(130_000), at: at(30), sentBy: 'person' }])
+    expect(resendsMessage(note60(cut), { text: b + 'x'.repeat(130_000), via: 'chat' })).toBe(true)
   })
 
   it('the answered check: a turn that ended on an error line answered nothing, never an older turn\'s words', () => {

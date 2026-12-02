@@ -6,6 +6,8 @@
  */
 import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
 import { splitComposedFraming } from '../../lib/composed-framing.js';
+import { walnutAddedOf } from '../../lib/walnut-added.js';
+import { parseHinted } from '../hints/hint-format.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { readAboutTag, stripAboutTag } from './message-about.js';
 import { userWordsOf } from './thread-capture.js';
@@ -33,9 +35,10 @@ const COMPARE_CHARS = 160;
 /** A Walnut notice batched in front of his words in one chat row (its body escapes every tag). */
 const LEADING_ENVELOPE_RE = /^<walnut-message\b[^>]*>[\s\S]*?<\/walnut-message>\s*/;
 
-/** Words as two sides compare them: spaces folded, the opening COMPARE_CHARS. */
-export function norm(s: string): string {
-  return s.replace(/\s+/g, ' ').trim().slice(0, COMPARE_CHARS);
+/** Words as two sides compare them: spaces folded, the opening COMPARE_CHARS (`whole`: all of them). */
+export function norm(s: string, whole = false): string {
+  const folded = s.replace(/\s+/g, ' ').trim();
+  return whole ? folded : folded.slice(0, COMPARE_CHARS);
 }
 
 /** The reply as words: without the turn marker and the tasks line, is anything said? */
@@ -69,18 +72,22 @@ function withoutFraming(text: string): string {
   return splitComposedFraming(text)?.words || text;
 }
 
-/** Is this chat row the message he filed (his words, as both sides keep them)? Pure. */
-export function rowMatches(row: AnswerRow, m: Pick<ThreadMessage, 'text' | 'images' | 'via'>): boolean {
+/**
+ * Is this chat row the message he filed (his words, as both sides keep them)? Their openings are
+ * compared; `whole`: all of their words, or the row's as a cut-short start of his (a resend item
+ * cut by Walnut's budget or by the read's clip, at least COMPARE_CHARS long). Pure.
+ */
+export function rowMatches(row: AnswerRow, m: Pick<ThreadMessage, 'text' | 'images' | 'via'>, opts: { whole?: boolean } = {}): boolean {
   if (row.role !== 'user') return false;
   const words = rowWords(row, m.via !== 'letter');
   if (!words) return false;
   // The composer's framing (a Tree Mode page's line) is on the filed message and off the row's
   // `textWithoutContext`: both sides are compared without it.
-  const a = norm(withoutFraming(words.text));
-  const b = norm(withoutFraming(m.text));
+  const a = norm(withoutFraming(words.text), opts.whole);
+  const b = norm(withoutFraming(m.text), opts.whole);
   // Exactly his words: "this" is not the start of "this has subagent ...".
   if (!a && !b) return !!m.images?.length && words.images[0] === m.images[0];
-  return a === b;
+  return a === b || (!!opts.whole && a.length >= COMPARE_CHARS && b.startsWith(a));
 }
 
 /**
@@ -180,11 +187,24 @@ type AnswerFor = Pick<ThreadMessage, 'text' | 'images' | 'via'>;
  */
 const RESENT_ITEM_RE = /^--- Message \d+ of \d+, from [^\n]*? ---\n/m;
 
-/** Walnut's note that hands the session `m` again: an input row whose items hold his words. Pure. */
+/** The line Walnut puts under an item it cut to the note's budget. */
+const RESENT_CUT_RE = /\n\[\d+ more characters of this message are left out here[^\n]*\]\s*$/;
+
+/**
+ * Walnut's note that hands the session `m` again: an input row one of whose items is his words. An
+ * item is the queue's row as it reached the session, his words with the hint blocks they rode
+ * (`<system-reminder>Walnut ...`) and any context block in front (`[Conversation context]`): both
+ * come off the way every reader of a delivered message takes them off (parseHinted, walnutAddedOf),
+ * and all of his words must match, so two messages of his that open alike are never one. Pure.
+ */
 export function resendsMessage(row: AnswerRow, m: AnswerFor): boolean {
   if (row.role !== 'user') return false;
   const items = (row.textWithoutContext ?? row.text).split(RESENT_ITEM_RE).slice(1);
-  return items.some((text) => rowMatches({ role: 'user', text: text.trim(), timestamp: row.timestamp }, m));
+  return items.some((item) => {
+    const words = parseHinted(item.replace(RESENT_CUT_RE, '').trim()).text;
+    const own = (walnutAddedOf(words).textWithoutContext ?? words).trim();
+    return rowMatches({ role: 'user', text: own, timestamp: row.timestamp }, m, { whole: true });
+  });
 }
 
 /** The answer of the turn Walnut resent `m` to, after the error at `from`; null while none was resent. */

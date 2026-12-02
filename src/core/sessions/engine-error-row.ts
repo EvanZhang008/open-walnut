@@ -27,18 +27,16 @@
 import { CLI_ERROR_PREFIX, isCliErrorText } from './cli-error-reply.js'
 import { readExecutorError } from '../../providers/acp-worker/executor-error.js'
 
-/**
- * How much of a labelled row's start its phrasing is read from: the CLI's words open it, however
- * long the rest runs, so the unlabelled reader's length cap does not apply after the label.
- */
-const PHRASE_HEAD = 120
+/** How much of a labelled row's first line its phrasing is read from (the text reader's own cap is 300). */
+const PHRASE_HEAD = 299
 
 /** Text that is wholly an engine's error line (see the header). Pure. */
 export function isEngineErrorText(text: string | null | undefined): boolean {
   const t = (text ?? '').trim()
   if (!t) return false
   // Labelled by Walnut as Claude Code's line: no model writes that label, the parse does (history-parse.ts).
-  if (t.startsWith(CLI_ERROR_PREFIX)) return isCliErrorText(t.slice(CLI_ERROR_PREFIX.length, CLI_ERROR_PREFIX.length + PHRASE_HEAD))
+  // Its first line is the CLI's line (an end-anchored phrasing reads it whole); a longer one, its opening.
+  if (t.startsWith(CLI_ERROR_PREFIX)) return isCliErrorText(t.slice(CLI_ERROR_PREFIX.length).split('\n', 1)[0].slice(0, PHRASE_HEAD))
   // An adapter's executor-error line as the turn's only words (a model quoting one writes more lines).
   return !t.includes('\n') && readExecutorError(t, 0) !== undefined
 }

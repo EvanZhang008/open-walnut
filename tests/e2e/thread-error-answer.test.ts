@@ -20,6 +20,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { resendNoteText } from '../../src/core/sessions/safeguard-stop.js'
+import { composeHinted } from '../../src/core/hints/hint-format.js'
 import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000e4404'
@@ -103,4 +104,28 @@ describe('an error turn answers nothing on his thread', () => {
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000, interval: 100 })
   }, 60_000)
+
+  it.each([
+    ['his words with their hint block', (row: string) => row],
+    ['a context block in front of them', (row: string) => `[Conversation context]\nEarlier lines of the chat.\n[/Conversation context]\n\n${row}`],
+  ])('a resend of the queue row as it reached the session (%s) is answered under his message, once', async (_shape, owedOf) => {
+    const question = _shape.startsWith('his') ? 'Can the tender take bicycles on the noon crossing?' : 'Does the noon crossing stop at the island pier?'
+    const real = _shape.startsWith('his') ? 'Yes: the tender takes up to six bicycles at noon.' : 'It stops at the island pier only on weekdays.'
+    await say(question)
+    const rows = await cliTakes()
+    const thread = filedUnder(rows[0])
+    // The queued row carries his words and the threads hint Walnut added to them.
+    expect(rows[0].message).toContain('system-reminder')
+    await errorTurnEnds(rows, REFUSAL)
+    await new Promise((r) => setTimeout(r, 2000))
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    expect((await threadNow(thread)).messages[0].answer).toBeUndefined()
+    // Walnut resends what got no answer: the queue's rows as they were, through the send path (escaped as every send is).
+    const note = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: owedOf(rows[0].message), at: new Date().toISOString(), sentBy: 'person' }])
+    await questionAfter(await noticeTurnEnds(composeHinted(note, { before: [], after: [] }), `${real}\n\n<walnut-card thread="${thread}" state="answered"/>`))
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(real) }, { timeout: 10_000, interval: 100 })
+    const all = (await readThreads(flow.taskId)).threads.flatMap((t) => t.messages)
+    expect(all.filter((m) => m.answer?.text.includes(real))).toHaveLength(1)
+  }, 90_000)
 })
