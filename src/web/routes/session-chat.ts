@@ -39,6 +39,10 @@ import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
 import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
+import { stepClock, type StepClock } from '../../lib/step-clock.js'
+
+/** A send that takes this long logs where it waited (`session:send slow`). */
+const SLOW_SEND_MS = 1000
 
 /**
  * v4 uuid, and ONLY v4. The value becomes the CLI's own transcript-line uuid
@@ -126,8 +130,17 @@ export function registerSessionChatRpc(): void {
     }, ['session-runner'], { source: 'web-ui' })
   })
 
-  registerMethod('session:send', inSendTestRun((payload: unknown) => oneSendAtATime(sendKeyOf(payload), () => sendRpc(payload))))
-  async function sendRpc(payload: unknown): Promise<unknown> {
+  registerMethod('session:send', inSendTestRun((payload: unknown) => {
+    // A send that took a second or more says which step held it (2026-12-01: four sends waited 4 to
+    // 21 s before they were queued while the loop itself never stalled a second).
+    const clock = stepClock()
+    return oneSendAtATime(sendKeyOf(payload), () => { clock.mark('turn'); return sendRpc(payload, clock) })
+      .finally(() => {
+        const slow = clock.slow(SLOW_SEND_MS)
+        if (slow) log.web.warn('session:send slow', { sessionId: (payload as { sessionId?: unknown } | null)?.sessionId, ...slow })
+      })
+  }))
+  async function sendRpc(payload: unknown, clock: StepClock): Promise<unknown> {
     if (typeof payload !== 'object' || payload === null) {
       throw new Error('session:send requires an object payload')
     }
@@ -164,6 +177,7 @@ export function registerSessionChatRpc(): void {
     // a failed save used to be skipped, and the words went on alone.
     let augmentedMessage = data.message as string
     const savedPaths = await saveSessionPictures(data.images, data.imageRefs)
+    clock.mark('pictures')
 
     if (savedPaths.length > 0) {
       augmentedMessage = `${attachmentHeaderBlock('images', savedPaths)}${data.message}`
@@ -171,6 +185,7 @@ export function registerSessionChatRpc(): void {
 
     // Check if this is an embedded session — route to SubagentRunner instead of CLI queue
     const record = await getSessionByClaudeId(data.sessionId)
+    clock.mark('record')
 
     // A FILED side thread stays filed. Its process was retired on purpose, so a send
     // would cold-resume a fork the user put away — and a lane session is hidden from
@@ -269,6 +284,7 @@ export function registerSessionChatRpc(): void {
     const cardLetter = person && !namedThread && record?.taskId
       ? await (await import('../../core/org/card-answer-thread.js')).cardAnswerLetter(record.taskId, data.message as string) : null
     const sentThread = namedThread ?? cardLetter?.threadId
+    clock.mark('cardLetter')
     if (person && sentThread && record?.taskId) {
       const { answerLetterOnThread } = await import('../../core/org/letter-follow-up.js')
       const confirmOnly = data.confirmLetterAnswer === true
@@ -290,6 +306,7 @@ export function registerSessionChatRpc(): void {
       })
       if (chose) return { messageId: `choice-${chose.threadId}`, answeredChoice: { board: chose.board, id: chose.choiceId, threadId: chose.threadId } }
     }
+    clock.mark('letter')
     // A client asking whether a lost send answered a letter never enqueues anything.
     if (data.confirmLetterAnswer === true) return { notKept: true }
 
@@ -363,6 +380,7 @@ export function registerSessionChatRpc(): void {
       const refCards = await buildReferenceCards(data.message as string)
       if (refCards) augmentedMessage = appendReferenceCards(augmentedMessage, refCards)
     }
+    clock.mark('refCards')
 
     // Engine switch (core/sessions/engine-switch.ts): the composer picked another
     // engine, so this message starts the task's new session instead of reaching
@@ -401,6 +419,7 @@ export function registerSessionChatRpc(): void {
       ...(typeof data.retryOf === 'string' && data.retryOf ? { threads: false } : {}),
     })
     augmentedMessage = outputMode.enqueueText
+    clock.mark('hints')
 
     // Enqueue and notify in one call. augmentedMessage may include image refs;
     // original data.message is used for bus events (UI display).
@@ -423,10 +442,12 @@ export function registerSessionChatRpc(): void {
       ...(dictation ? { dictation } : {}),
     })
 
+    clock.mark('enqueue')
     // Advance the edge only AFTER the text is safely queued: a throw above must
     // leave the session still "owing" the instruction, or the mode change would
     // be silently lost.
     await outputMode.commit()
+    clock.mark('commit')
 
     // Lane-bound session (thin-layer main-AI chat): the transcript lives in the
     // CLI's JSONL, so chat-history's touchConversation never runs — feed the
