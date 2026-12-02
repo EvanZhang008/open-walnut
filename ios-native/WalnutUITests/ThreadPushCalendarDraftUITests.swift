@@ -52,7 +52,19 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         // the sheet has settled: the keyboard the title raised moves it, and a point read while it
         // moved missed the switch on CI (iOS 26.5, 2026-11-16).
         waitStill(allDay)
+        // Diagnostic (2026-12-02, CI run 46812325402: the tap landed on a switch that sat still at the
+        // failure and flipped nothing): what the tap was aimed at, as steps in the timeline.
+        let track = allDay.switches.firstMatch
+        func note(_ what: String) {
+            let sheetFrame = el("calendar.createSheet").frame
+            XCTContext.runActivity(named: "allDay \(what): row \(allDay.frame) track \(track.exists ? "\(track.frame)" : "none") "
+                + "hittable \(allDay.isHittable) sheet \(sheetFrame) keyboardTop \(keyboardTop(app).map { "\($0)" } ?? "none") "
+                + "value \(allDay.value as? String ?? "nil")") { _ in }
+        }
+        note("before tap")
         allDay.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        note("right after tap")
+        shot("C-after-allday-tap")
         XCTAssertTrue(poll(5) { (allDay.value as? String) != before }, "the all-day switch did not change")
         let changed = allDay.value as? String
         shot("C-draft")

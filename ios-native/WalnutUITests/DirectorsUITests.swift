@@ -90,6 +90,8 @@ final class DirectorsUITests: XCTestCase {
         return "after the press the drawer is \(drawer ? "out" : "gone"), the row \(row ? "shown" : "gone"), "
             + (opened ? "and the row's chat opened: the press acted as a tap" : "and no chat opened")
             + "; requests from 2 s before the press (s after its start): \(org.requests(since: pressedAt, before: 2))"
+            + "; the app's own log lines uploaded so far, from 2 s before the press (s after its start): "
+            + org.appLog(since: pressedAt, before: 2)
     }
 
     func testFoldRemoveAndNewDirectorFromTheDrawer() throws {
@@ -215,6 +217,38 @@ final class DirectorsFixture: @unchecked Sendable {
         return list.isEmpty ? "none" : list.prefix(24).joined(separator: ", ")
     }
 
+    /// The app's own log lines (`POST /api/v1/client-logs`), each with the time it was written. A long
+    /// press that ended as a tap, with no request answered during it (CI run 46812325402: the row's
+    /// chat was asked for 3.5 s after the finger lifted), may be a main thread that was busy: the app's
+    /// freeze watchdog logs a "stall sample" with the main thread's stack once it has been busy for
+    /// 1.5 s, and that line is the only record of what the thread was doing.
+    private var appLines: [(at: Date, text: String)] = []
+
+    /// Keeps the lines of one uploaded batch; called with the lock held.
+    private func noteAppLog(_ body: Data) {
+        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let parse = ISO8601DateFormatter()
+        parse.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for line in (object?["lines"] as? [[String: Any]]) ?? [] {
+            guard let ts = line["ts"] as? String, let at = parse.date(from: ts) else { continue }
+            let meta = line.filter { $0.key.hasPrefix("m_") }
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key.dropFirst(2))=\(String(describing: $0.value).prefix(300))" }
+                .joined(separator: " ")
+            appLines.append((at, "\(line["subsystem"] as? String ?? "?"): \(line["message"] as? String ?? "") \(meta)"))
+        }
+    }
+
+    /// The app's log lines written from `before` seconds ahead of `start` on, each with its time after
+    /// `start`, the first 12 (a stall sample's stack is long), or "none".
+    func appLog(since start: Date, before: TimeInterval) -> String {
+        lock.lock(); defer { lock.unlock() }
+        let from = start.addingTimeInterval(-before)
+        let list = appLines.filter { $0.at >= from }
+            .map { "[\(String(format: "%+.2f", $0.at.timeIntervalSince(start))) \($0.text)]" }
+        return list.isEmpty ? "none" : list.prefix(12).joined(separator: " ")
+    }
+
     /// True once the app read the org tree after the last write it sent (its reload after a Remove).
     var readOrgSinceLastWrite: Bool {
         lock.lock(); defer { lock.unlock() }
@@ -230,6 +264,7 @@ final class DirectorsFixture: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let path = target.split(separator: "?").first.map(String.init) ?? target
         seen.append((Date(), "\(method) \(path)"))
+        if method == "POST", path == "/api/v1/client-logs" { noteAppLog(body) }
         let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         switch (method, path) {
         case ("GET", "/api/v1/org"):

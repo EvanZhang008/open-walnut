@@ -87,11 +87,31 @@ final class ChatPlaceUITests: XCTestCase {
         // Just back on the chat, the page may still be sliding in: a tap then opened no drawer
         // (2026-11-16, CI on iOS 26.5), so the button holds still first.
         waitStill(menu)
+        // What a failure needs to tell "the tap never reached the button" from "the drawer opened and
+        // shut again": the button's state at the tap, and where the drawer panel was at each look
+        // (2026-12-02, CI run 46812325402: the tap was sent, the drawer stayed shut for 10 s, and the
+        // hierarchy before and after the tap was identical).
+        let panel = app.descendants(matching: .any)["chat.drawer"].firstMatch
+        let atTap = "menu hittable=\(menu.isHittable) frame=\(menu.frame) drawer minX=\(panel.exists ? "\(panel.frame.minX)" : "none")"
         menu.tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10), "the chat drawer did not open")
+        let looks = DrawerLooks()
+        let opened = waitToMatch(picker, NSPredicate { _, _ in
+            looks.note(panel.exists ? panel.frame.minX : nil)
+            return picker.exists
+        }, timeout: 10)
+        XCTAssertTrue(opened, "the chat drawer did not open; at the tap: \(atTap); drawer minX at each look: \(looks.summary)")
         let segment = picker.buttons[view]
         if segment.exists, !segment.isSelected { segment.tap() }
+    }
+
+    /// The drawer panel's left edge at each look while a drawer is awaited: shut it sits at its own
+    /// minus width, open at 0, so a run of looks that never leaves the shut value says the drawer
+    /// never moved, and one that does says it opened and went back.
+    private final class DrawerLooks: @unchecked Sendable {
+        private var xs: [String] = []
+        func note(_ minX: CGFloat?) { xs.append(minX.map { String(format: "%.1f", $0) } ?? "none") }
+        var summary: String { xs.isEmpty ? "no look" : xs.joined(separator: " ") }
     }
 
     /// The Tasks tab with nothing in Recently opened shows its board drawer first, and
