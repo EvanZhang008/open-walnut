@@ -3,6 +3,12 @@
   --fg: #1d1d1f; --fg2: #3c3c43; --muted: #86868b; --line: #e8e3dc; --bg: #ffffff; --bg2: #f8f5f1;
   --accent: #8a5a2b; --accent-hover: #74481f; --accent-soft: #f4ece3; --ok: #2e7d32; --bad: #c62828;
   --radius: 12px; color-scheme: light dark;
+  /* A key that cannot be pressed: Walnut's off key (web/src/styles/buttons.css), never faded. Its words
+     reach 5.1:1 or more on its grey fill over --bg and --bg2, in both themes. */
+  --off-text: #5E5E62; --off-fill: color-mix(in srgb, var(--fg) 8%, transparent);
+  /* The words on an accent fill (the main key, Fill): white on the dark brown, dark on the light one,
+     where white is too faint to read. Not on an off key, which is grey. */
+  --on-accent: #fff;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 /* Chrome gives extension pages a default body { font-size: 75% }: every inherited size would be
@@ -13,12 +19,9 @@ html body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Display", 
    frame tells the extension page that theme (panel-theme.ts), which marks <html> theme-light or
    theme-dark, so the key popover and the Passwords view match the frame beside them. */
 @media (prefers-color-scheme: dark) {
-  :root:not(.theme-light) { --fg: #f5f5f7; --fg2: #d1d1d6; --muted: #98989d; --line: #3a3530; --bg: #1f1d1b; --bg2: #2a2724; --accent: #d8a26a; --accent-hover: #e8b47e; --accent-soft: #3a2f24; }
-  /* Dark text on the light brown: white on it is too faint to read. */
-  :root:not(.theme-light) .btn-primary, :root:not(.theme-light) .fill-pill { color: #1f1d1b !important; }
+  :root:not(.theme-light) { --fg: #f5f5f7; --fg2: #d1d1d6; --muted: #98989d; --line: #3a3530; --bg: #1f1d1b; --bg2: #2a2724; --accent: #d8a26a; --accent-hover: #e8b47e; --accent-soft: #3a2f24; --off-text: #AEAEB2; --on-accent: var(--bg); }
 }
-:root.theme-dark { --fg: #f5f5f7; --fg2: #d1d1d6; --muted: #98989d; --line: #3a3530; --bg: #1f1d1b; --bg2: #2a2724; --accent: #d8a26a; --accent-hover: #e8b47e; --accent-soft: #3a2f24; color-scheme: dark; }
-:root.theme-dark .btn-primary, :root.theme-dark .fill-pill { color: #1f1d1b !important; }
+:root.theme-dark { --fg: #f5f5f7; --fg2: #d1d1d6; --muted: #98989d; --line: #3a3530; --bg: #1f1d1b; --bg2: #2a2724; --accent: #d8a26a; --accent-hover: #e8b47e; --accent-soft: #3a2f24; --off-text: #AEAEB2; --on-accent: var(--bg); color-scheme: dark; }
 :root.theme-light { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; color: var(--fg); background: var(--bg); }
@@ -28,11 +31,15 @@ input { font: inherit; color: inherit; }
 
 .btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btn:hover:not(:disabled) { background: var(--bg2); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-quiet { border-color: transparent; background: none; color: var(--muted); }
 .btn-quiet:hover:not(:disabled) { color: var(--fg); }
+/* Off, after every look: the grey fill and the off words at full strength; a quiet key keeps no fill.
+   A key that only waits for its own answer (aria-busy) keeps its colour. */
+.btn:disabled:not([aria-busy='true']) { border-color: transparent; background: var(--off-fill); color: var(--off-text); cursor: default; }
+.btn.btn-quiet:disabled { background: none; }
+.btn[aria-busy='true'] { cursor: progress; }
 .btn:focus-visible, .icon-btn:focus-visible, .back-btn:focus-visible, .fill-pill:focus-visible, .totp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .btn-block { width: 100%; height: 36px; font-size: 14px; }
 .input { width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); outline: none; }
@@ -157,7 +164,7 @@ body.popup .item [data-tip]::after { top: auto; bottom: calc(100% + 4px); }
 .item:has(.revealed) .totp-chip { display: none; }
 .item:has(.revealed) .fill-pill { display: inline-flex; align-items: center; }
 @keyframes reveal-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-.fill-pill { display: none; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.fill-pill { display: none; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; flex: none; }
 .fill-pill:hover { background: var(--accent-hover); }
 .item:hover .fill-pill, .item:focus-within .fill-pill { display: inline-flex; align-items: center; }
 /* A shown secret is shown whole: wrapped, monospace, never cut with an ellipsis. */
@@ -224,8 +231,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .never-row .row-title { flex: 1; font-weight: 500; }
 .gen-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .gen-kinds { display: flex; gap: 4px; background: var(--bg2); padding: 3px; border-radius: 9px; margin-bottom: 10px; }
-.gen-kinds button { flex: 1; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-weight: 500; }
-.gen-kinds button[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.gen-kinds .gen-kind { flex: 1; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-weight: 500; }
+.gen-kinds .gen-kind[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .gen-sets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 10px; }
 .gen-sets label { display: flex; gap: 8px; align-items: center; }
 .notice { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--bg2); color: var(--fg2); font-size: 12px; margin: 6px 0; text-align: left; }
@@ -261,8 +268,8 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .quiet-line { margin: 8px 16px 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .quiet-line .link-btn { font-size: 12px; }
 .hint-shown { margin: 0; color: var(--fg2); overflow-wrap: anywhere; }
-.btn-danger { color: var(--bad); }
-.btn-danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn-danger:is(:not(:disabled), [aria-busy='true']) { color: var(--bad); }
+.btn-danger-solid:is(:not(:disabled), [aria-busy='true']) { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn-danger-solid:hover:not(:disabled) { filter: brightness(.92); }
 .confirm-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg2); }
 .confirm-box p { margin: 4px 0 10px; color: var(--fg2); font-size: 12px; line-height: 1.45; }
@@ -546,7 +553,6 @@ body.passkey { margin: 0; background: var(--bg); }
 .pk { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 16px; box-sizing: border-box; }
 .pk .row-sub { color: var(--fg2); }
 .pk.busy { cursor: progress; }
-.pk.busy .pk-main:disabled { opacity: 1; color: #fff; }
 .pk-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
 .pk-title { margin: 6px 0 2px; font-size: 18px; line-height: 1.3; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
 .pk-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }

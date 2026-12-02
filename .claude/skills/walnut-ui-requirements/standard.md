@@ -97,8 +97,9 @@ says so), or it reads fainter than its off look. The off look wins
 over every other state of the key: a rule for a variant, a state of its own (unconfigured, danger,
 recommended) or the pointer leaves the off state out (`:not(:disabled):not([aria-disabled='true'])`).
 Both tokens are in `buttons.css` `:root`; a key drawn outside the family writes them in its own off
-rule (for now the guards below read the console's own pages, web/src; the shipped plugins and the
-browser extension follow). A row or a group
+rule (the guards below read the console's own pages, the shipped plugins and the browser extension's
+pages; the extension's `ui.css` writes `--off-text` and `--off-fill`, and `--on-accent` for words on its
+accent fill). A row or a group
 that is off (Settings) is never faded either: its words take the off words, its keys the off key, its
 switches and boxes their own fade. A question's choices that are locked (its answer on the way)
 read off the same way, with no hover, and the one picked keeps a neutral ring on the off grey, never

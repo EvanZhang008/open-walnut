@@ -28,8 +28,8 @@ export const WEB_SRC = path.join(__dirname, '../../web/src');
 export const PLUGIN_SRC = path.join(__dirname, '../../plugin-store');
 export const EXAMPLE_PLUGIN_SRC = path.join(__dirname, '../../examples/plugins');
 export const PLUGIN_SRCS = [PLUGIN_SRC, EXAMPLE_PLUGIN_SRC];
-/** A file of the console's own pages (web/src), not a plugin's. */
-const isWebSrc = (file: string): boolean => !path.relative(WEB_SRC, file).startsWith('..');
+/** The browser extension's pages (popup, in-page menu, save bar): read for the off key only. */
+export const EXTENSION_SRC = path.join(__dirname, '../../packages/browser-extension/src');
 /** Every TSX file a key can be written in: the console's and the shipped plugins'. */
 export const keyFiles = (exts: string[] = ['.tsx']): string[] => [...walk(WEB_SRC, exts), ...PLUGIN_SRCS.flatMap((dir) => walk(dir, exts))];
 /**
@@ -501,13 +501,18 @@ export function countAll(onOffKey?: (kind: OffKeyKind, file: string, line: numbe
     return rules;
   });
   // The off key (ui-off-key-scan.ts): which classes are keys and which of them can be off, from the TSX and every sheet.
-  // For now its kinds count the console's own pages (web/src) only; the shipped plugins and the browser
-  // extension follow in a change of their own.
-  const offSheets = sheets.map(([file]) => isWebSrc(file));
-  const tsx = walk(WEB_SRC, ['.tsx']).map((f) => fs.readFileSync(f, 'utf8'));
+  const tsx = [...keyFiles(), ...walk(EXTENSION_SRC, ['.ts', '.tsx'])].map((f) => fs.readFileSync(f, 'utf8'));
   const { keys: offKeys, canBeOff, fieldsets, together } = keyClasses(tsx, pressables);
-  offStateClasses(ruleSets.filter((_, i) => offSheets[i]).flatMap((r) => [...r.values()]), offKeys, new Set([...fields, ...fieldsets]));
-  const overrides = offOverrides(ruleSets.filter((_, i) => offSheets[i]).map((r) => [...r.values()].flat()), offKeys, canBeOff, together);
+  offStateClasses(ruleSets.flatMap((r) => [...r.values()]), offKeys, new Set([...fields, ...fieldsets]));
+  // The browser extension's pages are the app's too: their keys take the same off look (off-key kinds only).
+  const extensionSheets = walk(EXTENSION_SRC, ['.css']).sort().map((f) => scanCss(path.relative(WEB_SRC, f), fs.readFileSync(f, 'utf8')));
+  for (const decls of extensionSheets) {
+    const rules = new Map<string, Decl[]>();
+    for (const d of decls) rules.set(d.selectors.join(', '), [...(rules.get(d.selectors.join(', ')) ?? []), d]);
+    for (const r of rules.values()) for (const kind of offKeyBreaks(r, offKeys, canBeOff)) { bump(out[kind], r[0].file); onOffKey?.(kind, r[0].file, r[0].line, r[0].selectors.join(', ')); }
+  }
+  // The extension is its own page with its own `.btn`: its rules never meet the console's.
+  const overrides = [...offOverrides(ruleSets.map((r) => [...r.values()].flat()), offKeys, canBeOff, together), ...offOverrides(extensionSheets, offKeys, canBeOff, together)];
   for (const { kind, hit } of overrides) {
     bump(out[kind], hit.file);
     onOffKey?.(kind, hit.file, hit.line, `${hit.selector} (${hit.why})`);
@@ -521,7 +526,7 @@ export function countAll(onOffKey?: (kind: OffKeyKind, file: string, line: numbe
         for (const kind of tokenBreaks(d)) if (kind !== 'fontSizeOffScale' || !SIZE_MARK.test(lines[d.line - 1] ?? '')) bump(out[kind], rel);
         if (d.prop === 'border-radius' && !SHAPE_MARK.test(lines[d.line - 1] ?? '') && d.selectors.some((x) => isSquareKey(x, d.value, pressables))) bump(out.squareKey, rel);
       }
-      if (offSheets[at]) for (const kind of offKeyBreaks(decls, offKeys, canBeOff)) { bump(out[kind], rel); onOffKey?.(kind, rel, decls[0].line, decls[0].selectors.join(', ')); }
+      for (const kind of offKeyBreaks(decls, offKeys, canBeOff)) { bump(out[kind], rel); onOffKey?.(kind, rel, decls[0].line, decls[0].selectors.join(', ')); }
     }
     for (const [, decls] of rules) {
       const sels = decls[0].selectors;
@@ -548,7 +553,7 @@ export function countAll(onOffKey?: (kind: OffKeyKind, file: string, line: numbe
     const n = buttonTags(fs.readFileSync(file, 'utf8')).filter(isBareButton).length;
     if (n) out.bareButton[path.relative(WEB_SRC, file)] = n;
   }
-  for (const file of walk(WEB_SRC, ['.tsx']).sort()) {
+  for (const file of keyFiles().sort()) {
     const n = keyTags(fs.readFileSync(file, 'utf8')).filter(fadesInline).length;
     if (n) out.fadedKey[path.relative(WEB_SRC, file)] = (out.fadedKey[path.relative(WEB_SRC, file)] ?? 0) + n;
   }

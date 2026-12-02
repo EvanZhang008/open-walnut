@@ -71,7 +71,7 @@ export function NarrationControl({ recorder, path }: { recorder: NarrationRecord
   const common = { type: 'button' as const, 'data-phase': phase }
   if (phase === 'recording' || phase === 'starting') {
     return (
-      <button className={`btn btn-sm${danger ? ' btn-danger' : ''} walnut-narration-pill`} {...common} onClick={() => void recorder.stop()} aria-label="Stop recording the walkthrough" title="Stop and save the walkthrough">
+      <button aria-busy={phase === 'starting' ? true : undefined} className={`btn btn-sm${danger ? ' btn-danger' : ''} walnut-narration-pill`} {...common} onClick={() => void recorder.stop()} aria-label="Stop recording the walkthrough" title="Stop and save the walkthrough">
         <span className="walnut-narration-dot" aria-hidden="true" />
         <span>{phase === 'starting' ? 'Starting…' : `${elapsed(now - (state.startedAt ?? now))} Stop`}</span>
       </button>
@@ -80,7 +80,7 @@ export function NarrationControl({ recorder, path }: { recorder: NarrationRecord
   if (phase === 'saving' || phase === 'saved') {
     return (
       <>
-        <button className={`btn btn-sm${danger ? ' btn-danger' : ''} walnut-narration-pill`} {...common} aria-disabled="true" tabIndex={-1} title={phase === 'saving' ? 'Saving the walkthrough beside the drawing' : 'The walkthrough is saved beside the drawing'}>
+        <button aria-busy={phase === 'saving' ? true : undefined} className={`btn btn-sm${danger ? ' btn-danger' : ''} walnut-narration-pill`} {...common} aria-disabled="true" tabIndex={-1} title={phase === 'saving' ? 'Saving the walkthrough beside the drawing' : 'The walkthrough is saved beside the drawing'}>
           <span className="walnut-narration-dot" aria-hidden="true" />
           <span>{phase === 'saving' ? 'Saving…' : 'Saved'}</span>
         </button>

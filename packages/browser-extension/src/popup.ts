@@ -87,6 +87,8 @@ function askButton(): HTMLElement | null {
 
 function busy(b: HTMLButtonElement, on: boolean, label?: string): void {
   b.disabled = on
+  if (on) b.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
+  else b.removeAttribute('aria-busy')
   if (label) b.textContent = label
 }
 

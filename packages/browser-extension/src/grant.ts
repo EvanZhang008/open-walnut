@@ -37,9 +37,10 @@ export async function startGrantPage(root: HTMLElement): Promise<void> {
   allow.onclick = () => {
     // Asked inside the click: nothing is awaited before Chrome's permission request.
     allow.disabled = true
+    allow.setAttribute('aria-busy', 'true') // waits for Chrome's answer: busy, not off
     // What real input is now is read inside this click (grantLivePictures), never kept from the page's opening.
     void grantLivePictures().then((on) => {
-      if (!on) { line.textContent = GRANT_WORDS.no; allow.disabled = false; return }
+      if (!on) { line.textContent = GRANT_WORDS.no; allow.disabled = false; allow.removeAttribute('aria-busy'); return }
       line.textContent = GRANT_WORDS.done
       allow.remove()
       setTimeout(closeSelf, CLOSE_MS)

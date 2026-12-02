@@ -62,7 +62,7 @@ export function ConnectSteps({ store }: { store: ImportStore }) {
               onChange={(event) => { setSecret(event.target.value); setProblem(null) }}
               data-testid="ni-secret"
             />
-            <button className="btn btn-primary" type="submit" disabled={!secret.trim() || busy} data-testid="ni-connect">
+            <button aria-busy={busy ? true : undefined} className="btn btn-primary" type="submit" disabled={!secret.trim() || busy} data-testid="ni-connect">
               {busy ? 'Checking…' : 'Connect'}
             </button>
           </form>

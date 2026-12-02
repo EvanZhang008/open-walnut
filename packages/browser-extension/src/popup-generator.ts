@@ -59,7 +59,7 @@ export async function generatorView(root: HTMLElement, back: () => void): Promis
     }
   }
   const kindBtn = (kind: GeneratorPrefs['kind'], label: string) => {
-    const b = h('button', { type: 'button', 'aria-pressed': String(prefs.kind === kind), 'data-testid': `gen-kind-${kind}` }, label)
+    const b = h('button', { class: 'gen-kind', type: 'button', 'aria-pressed': String(prefs.kind === kind), 'data-testid': `gen-kind-${kind}` }, label)
     b.onclick = () => {
       prefs.kind = kind
       for (const x of kinds.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b))

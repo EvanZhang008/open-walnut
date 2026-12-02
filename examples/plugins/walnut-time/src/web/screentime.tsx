@@ -112,6 +112,7 @@ function ScreenTimeInvite({ busy, onEnable, error }: {
       </ul>
       {error && <div className="wt-degraded">Error: {error}</div>}
       <button
+        aria-busy={busy ? true : undefined}
         type="button"
         className="btn btn-primary"
         data-testid="time-app-screentime-enable"
@@ -219,6 +220,7 @@ function ScreenTimeAccessCard({ day, busy, onRetry, onOpenSettings }: {
           </button>
         )}
         <button
+          aria-busy={busy ? true : undefined}
           type="button"
           className="btn btn-sm"
           data-testid="time-app-screentime-retry"
@@ -247,7 +249,7 @@ function ScreenTimeEmpty({ date, day, busy, onRefresh }: {
         ? `Apple reported no device activity on ${dayLabel(date)}.`
         : `Nothing captured for ${dayLabel(date)} yet. Walnut only has the days it snapshotted.`}
       {' '}
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={onRefresh}>
+      <button aria-busy={busy ? true : undefined} type="button" className="btn btn-sm" disabled={busy} onClick={onRefresh}>
         {busy ? 'Reading…' : 'Read Apple Screen Time now'}
       </button>
     </p>

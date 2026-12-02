@@ -136,6 +136,7 @@ el('say-form').addEventListener('submit', async (event) => {
   if (!text) return;
 
   button.disabled = true;
+  button.setAttribute('aria-busy', 'true'); // waits for its answer: busy, not off
   hint.textContent = 'Sending…';
   try {
     const conversationId = await resolveConversationId();
@@ -147,6 +148,7 @@ el('say-form').addEventListener('submit', async (event) => {
     hint.textContent = `Could not send: ${err && err.message ? err.message : 'unknown error'}`;
   } finally {
     button.disabled = false;
+    button.removeAttribute('aria-busy');
   }
 });
 

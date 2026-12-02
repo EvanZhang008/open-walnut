@@ -18,6 +18,7 @@ export function disconnectControl(st: { serverUrl?: string }, back: () => void):
     const yes = h('button', { class: 'btn btn-danger-solid', type: 'button', 'data-testid': 'popup-disconnect-confirm' }, 'Disconnect')
     yes.onclick = async () => {
       yes.disabled = true
+      yes.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
       // Offered again on the connect view.
       if (st.serverUrl) rememberServer(st.serverUrl)
       nextView() // nothing still out draws over what comes next

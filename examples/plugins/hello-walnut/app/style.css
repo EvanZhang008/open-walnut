@@ -15,6 +15,8 @@
   --ok: #3f8f5f;
   --bad: #b4442e;
   --radius: 10px;
+  --off-text: #5e5e62;
+  --off-fill: rgba(28, 27, 25, 0.08);
 }
 
 [data-theme='dark'] {
@@ -27,6 +29,8 @@
   --accent-soft: #2b2521;
   --ok: #6cc38b;
   --bad: #e0806c;
+  --off-text: #aeaeb2;
+  --off-fill: rgba(236, 235, 232, 0.08);
 }
 
 * { box-sizing: border-box; }
@@ -229,7 +233,10 @@ button {
   cursor: pointer;
 }
 
-button:disabled { opacity: 0.55; cursor: progress; }
+/* A key that waits for its own answer is busy, not off: it keeps its colour and only the cursor says wait. */
+button[aria-busy='true'] { cursor: progress; }
+/* A key that cannot be pressed reads off at full strength (words at 4.5:1 or more on the grey), never faded. */
+button:disabled:not([aria-busy='true']) { border-color: transparent; background: var(--off-fill); color: var(--off-text); cursor: default; }
 
 button.ghost {
   padding: 4px 10px;

@@ -219,6 +219,7 @@ function AppsInvite({ busy, onEnable }: { busy: boolean; onEnable: () => void })
         <li>Idle and locked time never counts, and none of it leaves this Mac.</li>
       </ul>
       <button
+        aria-busy={busy ? true : undefined}
         type="button"
         className="btn btn-primary"
         data-testid="time-app-apps-enable"
@@ -288,6 +289,7 @@ function AppsDay({ day, date, busy, onPause }: {
         )}
 
       <button
+        aria-busy={busy ? true : undefined}
         type="button"
         className="btn btn-sm wt-ap-pause"
         data-testid="time-app-apps-pause"

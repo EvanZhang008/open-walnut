@@ -268,7 +268,7 @@ export function ImportPanel(props: { walnut: WalnutWebApi; store: ImportStore; s
             {problem && <span className="ni-help" data-tone="error" role="alert" data-testid="ni-import-error">{problem}</span>}
           </div>
           <div className="ni-row-actions">
-            <button className="btn btn-primary" disabled={!canStart} onClick={() => void start()} data-testid="ni-import">
+            <button aria-busy={busy ? true : undefined} className="btn btn-primary" disabled={!canStart} onClick={() => void start()} data-testid="ni-import">
               {busy ? 'Starting…' : job?.phase === 'cancelled' && job.folder === target ? 'Carry on' : before ? 'Import changes' : 'Import'}
             </button>
           </div>
