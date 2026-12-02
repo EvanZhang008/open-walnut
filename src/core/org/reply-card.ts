@@ -192,7 +192,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
     if (opWroteThisTurn(t, op)) {
       if (saysWhatStands(t, c, progress)) opWon.push(t.id);
-      else refused.push(refusal.yielded(c));
+      else refused.push(refusal.yielded(c, !op?.since));
     } else threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}) });
     if (c.title && (!t.titled || staleAskTitle(t))) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
@@ -333,7 +333,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     }
     try {
       const r = await applyNeedsCard(task.id, sessionId, c, bound);
-      if (r.yielded) { refuse(refusal.yielded(c)); yielded.push(c.thread); continue; }
+      if (r.yielded) { refuse(refusal.yielded(c, !bound.since)); yielded.push(c.thread); continue; }
       applied.push(c.thread);
       // A new decision is its own thread: named, so the status question after this turn lists it.
       if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }

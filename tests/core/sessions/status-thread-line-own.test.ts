@@ -15,6 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setSettle } from '../../../src/core/org/thread-settle.js'
 import { lineOutcome, planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
+import { refusal, refusalText } from '../../../src/core/org/reply-card-told.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 7, min)).toISOString()
 const NODE = 'task:bike-1' as const
@@ -70,6 +71,29 @@ describe('with the switch on, an answered or done line over the node\'s own resu
     const out = lineOutcome(of(big.f, big.id), line(of(big.f, big.id), 'answered', WORDS))
     expect(out).toMatchObject({ patch: null, why: 'kept_result' })
     expect((out as { room?: number }).room).toBeLessThan(WORDS.length)
+  })
+})
+
+describe('a result he has read, or one too long for words above it', () => {
+  it('once he has read the result the words are the summary, however long that result is', () => {
+    setLineWordsCurrent(true)
+    for (const reply of [OP, 'y'.repeat(THREAD_REPLY_MAX - 20)]) {
+      const { f, id } = byOp(reply)
+      const read = updateThread(f, id, { known: 'all' }, 'human', at(4)).file
+      expect(lineOutcome(of(read, id), line(of(read, id), 'answered', WORDS)).patch).toEqual({ state: 'answered', reply: WORDS })
+      expect(lineOutcome(of(read, id), line(of(read, id), 'done', WORDS)).patch).toMatchObject({ state: 'answered', reply: WORDS })
+    }
+  })
+
+  it('unread and filling the card: kept_result with room 0, told to write the whole card with thread_update', async () => {
+    setLineWordsCurrent(true)
+    const { f, id } = byOp('z'.repeat(THREAD_REPLY_MAX - 5))
+    const out = lineOutcome(of(f, id), line(of(f, id), 'answered', WORDS))
+    expect(out).toEqual({ patch: null, why: 'kept_result', room: 0 })
+    const told = await refusalText(refusal.unwritten(id, 'kept_result', undefined, 0))
+    expect(told).toContain('(0 characters)')
+    expect(told).toContain(`thread_update {"id":"${id}","state":"answered"`)
+    expect(told).toContain('within 2,000 characters')
   })
 })
 

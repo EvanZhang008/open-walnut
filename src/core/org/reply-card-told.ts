@@ -36,6 +36,7 @@ import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
+import { THREAD_REPLY_MAX } from './threads-model.js';
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
@@ -60,6 +61,8 @@ export interface LineRefusal {
   store?: { code: string; text: string };
   /** kept_result: how many characters the new words may take above the whole result. */
   room?: number;
+  /** yielded with no earlier turn end known (reply-card-op.ts): the op may be older than this turn. */
+  unbounded?: true;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -89,7 +92,7 @@ export const refusal = {
     : { kind: 'needs', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
   waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
-  yielded: (c: CardTag): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update of this turn stands, its line was not written` }),
+  yielded: (c: CardTag, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
@@ -111,7 +114,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
   switch (why) {
     // The numbers make it followable: a whole over the card's size is clipped, cutting the result's tail.
     case 'kept_result': return room !== undefined && room < 1
-      ? `${head}: the result he has not read fills its card by itself. Shorten nothing; write your new words as a new answered summary only once he has read the result.`
+      ? `${head}: the result he has not read fills its card by itself, with no room for words above it (0 characters). Write the whole card yourself with thread_update {"id":"${thread}","state":"answered","reply":"<your new words and what of the result still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`
       : `${head}: its card holds a result he has not read, and your words with that whole result do not fit on it. Give its line again with words of at most ${room ?? 'a few hundred'} characters: Walnut keeps the result under them itself, whole and unshortened.`;
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
@@ -130,6 +133,10 @@ export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered
 /** A line that yielded to the turn's own thread_update: what stands, and where a newer word goes. */
 export const yieldedText = (thread: string): string =>
   `${thread}: your thread_update of this turn stands, so this card line (its state and summary) was not written. A newer word for it goes in with thread_update {"id":"${thread}","reply":"...","state":"..."}.`;
+
+/** The same, when no earlier turn end was known (reply-card-op.ts): the op may be from any turn. */
+export const yieldedUnboundedText = (thread: string): string =>
+  `${thread}: the summary your thread_update wrote on it stands, so this card line (its state and summary) was not written. To change it, write it with thread_update {"id":"${thread}","reply":"...","state":"..."}.`;
 
 /** The thread a reader's error names, if any. */
 export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,32}\b/.exec(error)?.[0];
@@ -160,7 +167,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'needs': return L.needs(t, r.reason);
     case 'returned': return L.returned(t, r.lacks ?? []);
     case 'waits': return L.waits(t);
-    case 'yielded': return yieldedText(t);
+    case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'thin':

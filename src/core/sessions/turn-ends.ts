@@ -15,9 +15,12 @@ export function lastTurnEnd(sessionId: string): number | undefined {
 
 /** A turn of the session ended at `at`: answers when the one before it ended, if known. */
 export function noteTurnEnd(sessionId: string, at: number): number | undefined {
-  if (ended.size > MAX) ended.clear();
   const prev = ended.get(sessionId);
+  // The newest last, so only the session silent the longest is forgotten (a whole-map clear gave
+  // every session one turn with no bound: review 2026-12-02).
+  ended.delete(sessionId);
   ended.set(sessionId, at);
+  while (ended.size > MAX) ended.delete(ended.keys().next().value!);
   return prev;
 }
 

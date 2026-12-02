@@ -236,7 +236,7 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
  * The summary an answered or done line writes, with threads_line_words_current on (2026-12-02,
  * production: an answered line's 240 characters replaced the node's own summary of a turn before,
  * its usage, what was left and the path of its proof video). Over an answered card that still holds
- * (cardHolds) whose result is the node's own (ownResult: its thread_update or thread_create, or the
+ * (cardHolds) whose result he has not read yet (hasThreadNews) and is the node's own (ownResult: its thread_update or thread_create, or the
  * result a line's words already went above), the words go ABOVE that result, kept whole as its
  * earlier note with the mark (`words_over`) that lets the next line replace only the words; words
  * the card says already are `same`, and no room for both is `room`. Anywhere else (the switch off,
@@ -245,7 +245,8 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
  */
 export function answeredSummary(t: OrgThread, words: string | undefined, settled = false): { patch: Pick<ThreadPatch, 'reply' | 'words_over'>; same?: true } | { room: number } {
   if (!words) return { patch: {} };
-  if (settled || !lineWordsCurrentNow() || t.state !== 'answered' || !cardHolds(t) || !ownResult(t)) return { patch: { reply: words } };
+  // Once he has read the result (no news on the card) the result he knows may go, as before (review 2026-12-02: a long read result left every later line kept_result for good).
+  if (settled || !lineWordsCurrentNow() || t.state !== 'answered' || !cardHolds(t) || !hasThreadNews(t) || !ownResult(t)) return { patch: { reply: words } };
   if (flat(t.reply ?? '').includes(flat(withoutEarlier(words)))) return { patch: {}, same: true };
   const above = composeAbove(t, words);
   return 'room' in above ? above : { patch: above };
