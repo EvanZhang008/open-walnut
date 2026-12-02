@@ -290,10 +290,14 @@ export function startThreadAnswers(): { stop: () => void } {
   // A thread that sat too long with nothing from the node wakes it (thread-recheck.ts).
   let recheck: { stop: () => void } | null = null;
   void import('./thread-recheck.js').then((m) => { if (!stopped) recheck = m.startThreadRecheck(); });
+  // experiment threads_layers_auto: a thread just opened is read for the open thread it came out of (thread-layers-auto.ts).
+  let layers: { stop: () => void } | null = null;
+  void import('./thread-layers-auto.js').then((m) => { if (!stopped) layers = m.startLayersAuto(); });
   return {
     stop: () => {
       stopped = true;
       recheck?.stop();
+      layers?.stop();
       clearInterval(sweep);
       clearTimeout(first);
       settle.clear();
@@ -326,6 +330,9 @@ async function sweepAll(): Promise<void> {
     if (dropped) log.task.info('org threads: closed threads past their week deleted', { dropped });
     // A thread out of his sight whose work ended closes (thread-ended.ts).
     await (await import('./thread-ended.js')).closeEndedThreads();
+    // experiment threads_layers_auto: the open threads of each node read once for threads of one matter (thread-layers-auto.ts).
+    const grouped = await (await import('./thread-layers-auto.js')).groupAllNodes();
+    if (grouped) log.task.info('org threads: nodes whose threads Walnut put under parents', { nodes: grouped });
   } catch (err) {
     log.task.warn('org threads: sweep failed', { error: err instanceof Error ? err.message : String(err) });
   }

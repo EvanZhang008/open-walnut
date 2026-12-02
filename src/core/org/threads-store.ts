@@ -447,7 +447,7 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
     fold.done = f.folded;
     // Its parent, in this same write: a refusal here writes nothing, so a retry never makes a second card.
-    const file = opts.branchUnder ? withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at))) : f.file;
+    const file = opts.branchUnder ? withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at), { by, at })) : f.file;
     return { file, out: f.folded || opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
@@ -610,7 +610,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // threads_layers: the thread it branched from, checked against the file as it is now, its own
     // branches hung on the new root in the same write (thread-layers.ts withBranch, one level).
     if (branchTo === undefined) return { file, out: next };
-    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at)));
+    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at), { by, at }));
     return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
   });
   emit({ taskId, kind: 'updated', threadId: id });

@@ -3,7 +3,10 @@
  * bold and its latest line in grey under it, as the design the user chose draws it, and its time.
  * A click opens it in place as its own card (ThreadParentCard). A branch waiting on him says so and
  * its Open in Needs you jumps to its own card in Needs you (rule 5); one that moved to another lead's list says whose
- * (rule 9) and has nothing to open here.
+ * (rule 9) and has nothing to open here. One Walnut put there by itself (`via` walnut, experiment
+ * threads_layers_auto) says so in grey under it, with a one-click Take out on the row itself: one
+ * click undoes Walnut's guess, with the same Undo toast as the card menu's (useThreadLayerMove.ts),
+ * and Walnut never places that thread again.
  */
 import { cardView } from '@open-walnut/thread-view';
 import type { LayerRow } from '@open-walnut/thread-groups';
@@ -14,6 +17,7 @@ import { askThreadFocus } from './thread-focus';
 import { DisclosureButton } from '@/components/controls';
 import type { OrgThreadsState } from './useOrgThreads';
 import { useLeftNow } from './useLeaveCard';
+import { useThreadLayerMove } from './useThreadLayerMove';
 
 /** The card's latest line as one plain line: the node's summary, else Walnut's stand-in (thread-view.ts cardView). Pure. */
 export function latestLine(t: OrgThread): string {
@@ -33,8 +37,13 @@ export function branchDot(row: Pick<LayerRow<OrgThread>, 'kind' | 'thread'>, now
   return GROUP_DOT.done;
 }
 
-export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, onOpen }: {
+/** Walnut put it under its parent by itself (its reading of the meaning), so the row offers to take it out. Pure. */
+export const placedByWalnut = (t: Pick<OrgThread, 'branchOf'>): boolean => t.branchOf?.via === 'walnut';
+
+export function ThreadBranchRow({ row, now, node, state, cardId, parentTitle, isNew = false, onOpen }: {
   row: LayerRow<OrgThread>; now: number; node: string | undefined;
+  /** The parent card's title: the Take out toast names it. */
+  parentTitle?: string;
   /** The list's threads and the parent card's id: a row Acknowledge all took leaves in the frame of the click (useLeaveCard.ts). */
   state: OrgThreadsState; cardId: string;
   /** It arrived since he last unfolded the card: a quiet New beside its title. */
@@ -43,6 +52,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
 }) {
   const t = row.thread;
   const left = useLeftNow(state, t.id, cardId);
+  const move = useThreadLayerMove(state);
   const moved = row.kind === 'moved';
   const needs = row.kind === 'needs';
   const dot = branchDot(row, now);
@@ -65,6 +75,13 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
   );
   const dotMark = <i className="org-thread-branch-dot" style={{ background: dot }} aria-hidden="true" />;
   const time = <span className="org-thread-branch-time" title={fullTime(t.updatedAt)}>{timeAgo(t.updatedAt, { now })}</span>;
+  // A row of the threads he moved, a session named or a split made shows nothing of this.
+  const walnut = placedByWalnut(t) && !moved ? (
+    <div className="org-thread-branch-auto" data-testid="org-thread-branch-auto">
+      <span>Walnut put it here</span>
+      <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-branch-takeout" title="Walnut read it as part of this matter: take it out to its own card" onClick={() => { void move(t, null, parentTitle); }}>Take out</button>
+    </div>
+  ) : null;
   if (left) return null;
   return (
     <li className={`org-thread-branch is-${row.kind}`} data-testid="org-thread-branch" data-thread-id={t.id} data-kind={row.kind} data-group={row.group}>
@@ -76,6 +93,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
             {dotMark}{words}
           </DisclosureButton>
         )}
+      {walnut}
     </li>
   );
 }

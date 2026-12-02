@@ -1298,6 +1298,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   (`201 { task_id, parent: { id, name }, threads }`), `PATCH /api/v1/tasks/:id/thread-parents/:parent
   { name }` renames it (`404 no_thread` for one no thread carries). Moving or merging carries
   `branchOf` with the thread; the merged thread's branches hang under the thread it went into.
+- Walnut's own placements (additive, 2026-12-02, experiment `threads_layers_auto`): `branchOf.via`
+  may also be `walnut` (`by: "agent"`), a placement Walnut made by reading the threads; a client
+  that knows only the first three values keeps the record and shows it as a parent like any other.
+  A thread the user took out of a parent carries `branchRefused: { at, apart: [ids] }` (Walnut never
+  places it again, nor groups it with `apart`), and one Walnut's read of the node judged carries
+  `layersRead` (ISO time). `PATCH` with `branch_was.via: "walnut"` (the Undo of a take-out) is kept
+  only with `branch_was.by: "agent"`, and takes `branchRefused` off again.
   Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older
   client ignores both fields; an older server keeps `branchOf` on the threads it rewrites. Ops
   `thread_update` and `thread_create` (`branch_of`), `thread_parent`.

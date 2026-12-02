@@ -137,6 +137,8 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.askedIn?.task ? { asked_in: t.askedIn.task } : {}),
     ...(t.ackPlaced && !t.closed ? { placed: t.ackPlaced.to } : {}),
     ...(t.movedTo ? { moved_to: t.movedTo.task } : {}),
+    // threads_layers: the parent it hangs under, as thread_update's branch_of names it, and who put it there (core/org/thread-layers.ts).
+    ...(t.branchOf && !t.closed ? { branch_of: t.branchOf.id, ...(t.branchOf.name ? { branch_name: line(t.branchOf.name, 80) } : {}), ...(t.branchOf.via ? { branch_via: t.branchOf.via } : {}) } : {}),
     // Closed as merged (core/org/thread-merged-record.ts): the thread it went into.
     ...(t.closed && t.mergedInto?.id ? { merged_into: t.mergedInto.id } : {}),
   }

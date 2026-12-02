@@ -1,0 +1,126 @@
+/**
+ * A row Walnut put under its parent by itself (experiment threads_layers_auto; `via` walnut,
+ * web/src/components/org/ThreadBranchRow.tsx) says so quietly and has a one-click Take out on the row:
+ *  - only Walnut's rows show "Walnut put it here" and Take out; a row a session named shows neither;
+ *  - one click takes it out: its own card again, stored with no parent and his no on it
+ *    (`branchRefused`, so Walnut never places it again), and the Undo toast puts it back as Walnut's
+ *    placement with his no taken off.
+ * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
+ * fixture is shared: this file makes its own project and tasks, and puts the flags back.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Bike repairs ${STAMP}`
+const made: string[] = []
+const SHOTS = 'test-results/thread-layers-auto-shots'
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(180_000)
+test.use({ viewport: { width: 1440, height: 900 } })
+
+const P = 'th-00000000f000'
+const TYRE = 'th-00000000f001'
+const CHAIN = 'th-00000000f002'
+const BRAKES = 'th-00000000f003'
+
+async function send<T>(request: APIRequestContext, method: 'post' | 'put', url: string, data: unknown): Promise<T> {
+  const res = await request[method](url, { data })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return (await res.json()) as T
+}
+
+interface Stored { id: string; branchOf?: { id: string; by: string; via?: string }; branchRefused?: { apart: string[] } }
+async function stored(request: APIRequestContext, lead: string, id: string): Promise<Stored | undefined> {
+  return ((await (await request.get(`/api/v1/tasks/${lead}/threads?closed=all`)).json()) as { threads: Stored[] }).threads.find((t) => t.id === id)
+}
+
+/** A parent with three branches with a result: two Walnut put there, one the session named. */
+function threadsFile(lead: string) {
+  const t0 = Date.now() - 3 * 60 * 60_000
+  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString()
+  const under = (via: string) => ({ branchOf: { id: P, by: via === 'walnut' ? 'agent' : 'node', at: old, via } })
+  const thread = (id: string, title: string, state: string, min: number, extra: Record<string, unknown> = {}) => ({
+    id, title, titled: true, state, reply: `${title}: where it stands now.`, createdAt: at(min - 5), updatedAt: at(min),
+    messages: [{ id: id.replace('th-', 'tm-'), at: at(min - 1), text: `${title}?`, via: 'chat', ...(state === 'answered' ? { answer: { at: at(min), text: `${title}: the answer is in.` } } : {}) }],
+    ...extra,
+  })
+  return { version: 1, taskId: lead, threads: [
+    thread(P, 'Service the road bike', 'working', 40),
+    thread(TYRE, 'Which tyre for the rear wheel', 'answered', 80, under('walnut')),
+    thread(CHAIN, 'Chain skips on the small cog', 'answered', 70, under('walnut')),
+    thread(BRAKES, 'Brake pads: order the spares', 'answered', 60, under('said')),
+  ] }
+}
+
+let lead = ''
+test.beforeAll(async ({ request }) => {
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Service the bikes ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead)))
+  await send(request, 'put', '/api/config', { experimental: { brief_off: true, threads_layers: true, threads_layers_auto: true } })
+})
+
+test.afterAll(async ({ request }) => {
+  await request.put('/api/config', { data: { experimental: { brief_off: false, threads_layers: false, threads_layers_auto: false } } })
+  for (const id of made) {
+    for (let i = 0; i < 10; i++) {
+      const res = await request.delete(`/api/tasks/${id}?force=true`)
+      if (res.ok() || res.status() === 404) break
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+})
+
+async function openLead(page: Page): Promise<void> {
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
+}
+
+const row = (page: Page, id: string) => page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"] [data-testid="org-thread-branch"][data-thread-id="${id}"]`)
+
+test('a row Walnut placed: quiet mark, one-click Take out, and Undo', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const card = page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)
+  await expect(card).toBeVisible()
+  // Only Walnut's rows say so and offer Take out; the session's row shows neither.
+  await expect(row(page, TYRE).getByTestId('org-thread-branch-auto')).toHaveText(/Walnut put it here/)
+  await expect(row(page, CHAIN).getByTestId('org-thread-branch-takeout')).toBeVisible()
+  await expect(row(page, BRAKES).getByTestId('org-thread-branch-auto')).toHaveCount(0)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await card.screenshot({ path: `${SHOTS}/walnut-rows.png` })
+
+  // One click: out of the card, its own card again; stored with no parent and his no on it.
+  await row(page, TYRE).getByTestId('org-thread-branch-takeout').click()
+  await expect(row(page, TYRE)).toHaveCount(0)
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"]`).first()).toBeVisible()
+  await expect(page.getByText('Taken out of “Service the road bike”')).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toBeUndefined()
+  expect((await stored(request, lead, TYRE))?.branchRefused?.apart).toEqual(expect.arrayContaining([P, CHAIN, BRAKES]))
+  await page.screenshot({ path: `${SHOTS}/taken-out.png` })
+
+  // Undo: back as Walnut's placement, his no taken off.
+  await page.getByRole('button', { name: 'Undo' }).first().click()
+  await expect(row(page, TYRE)).toBeVisible()
+  await expect(row(page, TYRE).getByTestId('org-thread-branch-takeout')).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toMatchObject({ id: P, by: 'agent', via: 'walnut' })
+  expect((await stored(request, lead, TYRE))?.branchRefused).toBeUndefined()
+  expect(errors).toEqual([])
+})

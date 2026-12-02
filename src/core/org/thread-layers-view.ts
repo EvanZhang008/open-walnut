@@ -28,7 +28,26 @@ const THREAD_ID = /^th-[a-f0-9]{6,32}$/;
 /** A parent id as written: a thread's or a named parent's. */
 export const isParentId = (id: unknown): id is string => typeof id === 'string' && (THREAD_ID.test(id) || PARENT_ID_RE.test(id));
 
-export type BranchVia = 'said' | 'moved' | 'split';
+/**
+ * Who put a thread under its parent: `said` a session named it, `moved` the user moved it, `split` it
+ * was split out of that thread, `walnut` Walnut read the meaning and put it there (experiment
+ * threads_layers_auto, thread-layers-auto.ts): the only one the row offers to take out in one click.
+ */
+export const BRANCH_VIAS = ['said', 'moved', 'split', 'walnut'] as const;
+export type BranchVia = typeof BRANCH_VIAS[number];
+/** Walnut's own writer (threads-model.ts ThreadWriter 'agent'): its placements carry it as `by`. */
+export const WALNUT_WRITER = 'agent';
+
+/**
+ * A stored or sent `via` as this version reads it, else undefined. A placement of Walnut's that an
+ * older version wrote back lost its `via` (that one knew only the first three) and kept `by`, so a
+ * parent with no `via` and Walnut's writer as `by` reads as Walnut's again: back and forth loses
+ * nothing. Pure.
+ */
+export function branchViaOf(via: unknown, by?: unknown): BranchVia | undefined {
+  if ((BRANCH_VIAS as readonly unknown[]).includes(via)) return via as BranchVia;
+  return via === undefined && by === WALNUT_WRITER ? 'walnut' : undefined;
+}
 
 /** The thread a thread branched from, as stored on the branch (thread-layers.ts). */
 export interface ThreadBranchOf {

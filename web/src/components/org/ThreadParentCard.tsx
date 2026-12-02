@@ -113,7 +113,7 @@ export function ThreadParentCard({ entry }: { entry: ParentEntry<OrgThread> }) {
   );
   const items: ReactNode[] = rows.map((row) => (row.thread.id === inPlaceId && row.kind !== 'moved' && row.kind !== 'needs'
     ? inPlace(row.thread)
-    : <ThreadBranchRow key={row.thread.id} row={row} now={now} node={layers.node} state={layers.state} cardId={cardId} isNew={isNew(row)} onOpen={open} />));
+    : <ThreadBranchRow key={row.thread.id} row={row} now={now} node={layers.node} state={layers.state} cardId={cardId} parentTitle={entry.parent.title} isNew={isNew(row)} onOpen={open} />));
   const self = entry.self;
   const roll = parentRollUp(entry.counts, arrivals);
   return (

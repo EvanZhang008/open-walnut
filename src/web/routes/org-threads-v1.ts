@@ -78,6 +78,7 @@ import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
+import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -551,7 +552,9 @@ function branchWasOf(v: unknown): ThreadPatch['branch_was'] {
   if (!v || typeof v !== 'object') return undefined
   const x = v as Record<string, unknown>
   if (typeof x.by !== 'string' || !x.by || typeof x.at !== 'string' || Number.isNaN(Date.parse(x.at))) return undefined
-  const via = x.via === 'said' || x.via === 'moved' || x.via === 'split' ? x.via : undefined
+  // Only Walnut's own writer puts back a placement as Walnut's (thread-layers-view.ts branchViaOf).
+  const read = branchViaOf(x.via)
+  const via = read === 'walnut' && x.by !== WALNUT_WRITER ? undefined : read
   return { by: x.by as ThreadWriter, at: x.at, ...(via ? { via } : {}) }
 }
 

@@ -31,6 +31,8 @@
 .org-thread-branch-line { font-size: var(--font-size-sm); font-weight: 400; line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .org-thread-branch-time { flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 20px; }
 .org-thread-branch-new { margin-left: 6px; vertical-align: 1px; }
+/* A row Walnut placed by itself: a quiet grey line under it, in line with the row's words, and its Take out. */
+.org-thread-branch-auto { display: flex; align-items: center; gap: 6px; padding: 0 8px 4px 36px; font-size: var(--font-size-xs); color: var(--fg-muted); }
 /* The parent's own thread, under the head: its latest line and the way to its card. */
 .org-thread-parent-self { margin: 0 0 0 18px; font-size: var(--font-size-sm); color: var(--fg-secondary); overflow-wrap: anywhere; }
 .org-thread-branches.is-self { border-top: 0; }

@@ -80,7 +80,7 @@ import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedStat
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
-import { branchesAfterMerge, normalizeBranchOf, type BranchVia, type ThreadBranchOf } from './thread-layers.js';
+import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 
 export { isPlainReaction };
@@ -435,6 +435,10 @@ export interface OrgThread {
   foldedUnder?: ThreadFoldedUnder;
   /** It branched out of that thread or named parent of the same matter (experiment threads_layers, thread-layers.ts); stored by threads-store.ts, never by updateThread. An older version keeps it unread. */
   branchOf?: ThreadBranchOf;
+  /** He took it out of a parent or moved it elsewhere (thread-layers.ts withBranch): Walnut never places it again, nor groups it with `apart` (thread-layers-auto-rules.ts). An older version keeps it unread. */
+  branchRefused?: ThreadBranchRefused;
+  /** When Walnut's reading of the node's open threads for groups last judged this one (experiment threads_layers_auto, thread-layers-auto.ts): a set it judged is not read again. An older version keeps it unread. */
+  layersRead?: string;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
   wordsOver?: ThreadWordsOver;
   messages: ThreadMessage[];
@@ -713,6 +717,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
   if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }
   if (next.branchOf !== undefined) { const b = normalizeBranchOf(next.branchOf, next.id); if (b) next.branchOf = b; else delete next.branchOf; }
+  if (next.branchRefused !== undefined) { const r = normalizeBranchRefused(next.branchRefused); if (r) next.branchRefused = r; else delete next.branchRefused; }
+  if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;

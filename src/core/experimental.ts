@@ -415,6 +415,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_layers_auto',
+    name: 'Walnut puts threads of one matter under one parent',
+    description: 'With "Threads under a parent thread" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A row Walnut placed says so and has a one-click "Take out"; a thread you take out is never placed by Walnut again, and a thread an agent or you placed is never moved by it. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',
+    summary: 'Walnut reads new and existing threads and puts the ones of one matter under one parent; one click takes a row out.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
   id: 'threads_dup_record',
   name: 'Duplicate checks under Threads',
   description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',

@@ -49,7 +49,7 @@ describe('rule 1: one level only', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil for the beds', 'working', 20, { branchOf: under(beds) })
     expect(() => branchFor(file([beds, soil]), beds.id, { id: soil.id, via: 'moved' }, 'human', AT)).toThrow(LayerRefusal)
-    expect(() => branchFor(file([beds]), beds.id, { id: beds.id, via: 'moved' }, 'human', AT)).toThrow(/cannot hang under itself/)
+    expect(() => branchFor(file([beds]), beds.id, { id: beds.id, via: 'moved' }, 'human', AT), { by: 'human', at: AT }).toThrow(/cannot hang under itself/)
     // A cycle on disk (hand-edited) reads without hanging and draws every card.
     const a = thread('Apples', 'working', 5)
     const b = thread('Pears', 'working', 4)
@@ -275,9 +275,9 @@ describe('the store', () => {
   it('a move under or out moves no clock (no reordering), and take out restores the plain thread', () => {
     const beds = thread('Raised beds', 'working', 30)
     const soil = thread('Soil', 'answered', 20)
-    const f = withBranch(file([beds, soil]), soil.id, branchFor(file([beds, soil]), soil.id, { id: beds.id, via: 'moved' }, 'human', AT))
+    const f = withBranch(file([beds, soil]), soil.id, branchFor(file([beds, soil]), soil.id, { id: beds.id, via: 'moved' }, 'human', AT), { by: 'human', at: AT })
     expect(f.threads[1].updatedAt).toBe(soil.updatedAt)
-    expect(withBranch(f, soil.id, null).threads[1]).toEqual(soil)
+    expect(withBranch(f, soil.id, null, { by: 'agent', at: AT }).threads[1]).toEqual(soil)
   })
 
   it('Move under lists open top-level threads and parents, never the thread itself or a branch', () => {

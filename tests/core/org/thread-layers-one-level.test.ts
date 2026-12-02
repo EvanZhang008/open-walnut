@@ -14,6 +14,7 @@ import path from 'node:path'
 import { branchesAfterMerge, branchFor, nameParent, oneLevel, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { threadParents } from '../../../src/core/org/thread-layers-view.js'
+import { applyAutoPlans } from '../../../src/core/org/thread-layers-auto-rules.js'
 import { mergeThreads, splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const AT = '2026-12-02T10:00:00.000Z'
@@ -39,7 +40,7 @@ afterEach(() => { threadsLayersFlag.forget() })
  * Reads (`t.branchOf?.id`) are not writes.
  */
 const WRITERS: Record<string, string> = {
-  'src/core/org/thread-layers.ts': 'the writers themselves: oneLevel, withBranch, nameParent, renameParent, branchesAfterMerge, splitBranch (each ends one level deep)',
+  'src/core/org/thread-layers.ts': 'the writers themselves: oneLevel, withBranch, nameParent, renameParent, branchesAfterMerge, splitBranch (each ends one level deep; withBranch takes who wrote it on every call and records his no, hisNo)',
   'src/core/org/threads-model.ts': 'normalizeThread keeps a stored parent whole; a moved thread and its pointer keep the parent they had (no new link)',
 }
 
@@ -82,7 +83,7 @@ describe('every writer of branchOf keeps one level and makes no cycle', () => {
 
   it('withBranch (a move, the store\'s patch and open): a thread with branches takes them to its new root', () => {
     const a = thread('Apple trees'); const b = thread('Pear trees'); const c = thread('Prune the apples', { branchOf: under(a) })
-    const f = withBranch(file([a, b, c]), a.id, branchFor(file([a, b, c]), a.id, { id: b.id, via: 'moved' }, 'human', AT))
+    const f = withBranch(file([a, b, c]), a.id, branchFor(file([a, b, c]), a.id, { id: b.id, via: 'moved' }, 'human', AT), { by: 'human', at: AT })
     expect(parentOf(f, a.id)).toBe(b.id)
     expect(parentOf(f, c.id)).toBe(b.id)
     expect(flat(f.threads)).toBe(true)
@@ -151,5 +152,46 @@ describe('the read is linear in the threads', () => {
     expect(ratio).toBeLessThan(24)
     // And 8,000 threads read well inside a frame's budget on any machine.
     expect(best(big)).toBeLessThan(100)
+  })
+})
+
+/**
+ * His no is final (rule 10, experiment threads_layers_auto): every writer that moves a thread off its
+ * parent by his hand records it on the thread, and Walnut's own writer (applyAutoPlans, the one place
+ * `via` walnut is written) never places a thread he took out, nor one whose parent a session, he or a
+ * split gave it, nor one that is a parent itself.
+ */
+describe('his no is final, and Walnut writes its parents in one place', () => {
+  /** A write of Walnut's own `via`: the literal, or the constant that holds it. */
+  const AUTO_WRITE = /\bvia:\s*(?:'walnut'|AUTO_VIA)\b/
+  it('only applyAutoPlans writes via walnut', () => {
+    const found = walk('src').filter((f) => fs.readFileSync(f, 'utf8').split('\n').some((l) => !/^\s*(\/\/|\*)/.test(l) && AUTO_WRITE.test(l)))
+    expect(found, 'a new writer of Walnut\'s own parents: go through applyAutoPlans (thread-layers-auto-rules.ts), which keeps one level and his no').toEqual(['src/core/org/thread-layers-auto-rules.ts'])
+  })
+
+  it('withBranch and nameParent by his hand record his no; Walnut\'s and a session\'s writes do not', () => {
+    const a = thread('Apple trees'); const c = thread('Prune the apples', { branchOf: under(a) }); const d = thread('Pick the apples', { branchOf: under(a) })
+    const out = withBranch(file([a, c, d]), c.id, null, { by: 'human', at: AT })
+    expect(out.threads.find((t) => t.id === c.id)?.branchRefused?.apart.sort()).toEqual([a.id, d.id].sort())
+    const named = nameParent(file([a, c, d]), 'Orchard', [c.id], 'human', AT, 'moved', 'tp-bbbbbbbbbbbb').file
+    expect(named.threads.find((t) => t.id === c.id)?.branchRefused?.apart).toContain(a.id)
+    for (const by of ['agent', 'task:orchard-lead'] as const) expect(withBranch(file([a, c, d]), c.id, null, { by, at: AT }).threads.find((t) => t.id === c.id)?.branchRefused).toBeUndefined()
+  })
+
+  it('Walnut\'s writer places none of a refused, a final, or a parent thread, and keeps one level', () => {
+    const a = thread('Apple trees'); const b = thread('Pear trees')
+    const refused = thread('Ladders', { branchRefused: { at: AT, apart: [] } })
+    const said = thread('Prune the pears', { branchOf: { ...under(b), via: 'said' } })
+    const split = thread('Pick the pears', { branchOf: { ...under(b), via: 'split' } })
+    const x = thread('Water the trees')
+    const f = file([a, b, refused, said, split, x])
+    const r = applyAutoPlans(f, [{ under: a.id, threads: [refused.id, said.id, split.id, b.id, x.id], why: '' }], AT)
+    // b is a parent (said and split hang under it); only x goes, under a.
+    expect(r.placed).toEqual([{ parent: a.id, threads: [x.id] }])
+    expect(flat(r.file.threads)).toBe(true)
+    // Under a branch: on its root.
+    const r2 = applyAutoPlans(f, [{ under: said.id, threads: [x.id], why: '' }], AT)
+    expect(parentOf(r2.file, x.id)).toBe(b.id)
+    expect(flat(r2.file.threads)).toBe(true)
   })
 })
