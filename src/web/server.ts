@@ -3082,6 +3082,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // The org nodes' move after a switch (routes/agents-follow.ts): file reads, answered while the permit runs or the
   // experiment is on, so the experiment's switch decides at once whether Settings shows its card.
   app.use('/api/leader', (await import('./routes/agents-follow.js')).agentsFollowRouter(() => leaderPermitHandle !== null))
+  // The switchable leader in Settings > Remote Hosts (routes/leader-hosts.ts): `{ on: false }` with the experiment off.
+  app.use('/api/leader-hosts', (await import('./routes/leader-hosts.js')).leaderHostsRouter)
   app.use('/api/places', (await import('./routes/places.js')).placesRouter)
   app.use('/api/images', imagesRouter)
   app.use('/api/local-image', localImageRouter)

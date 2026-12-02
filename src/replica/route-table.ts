@@ -172,6 +172,10 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // with this replica's own (empty or wrong) facts in the Mac's place.
   //   who leads the hosts (this replica would call itself the primary)
   { method: 'GET', pattern: '/api/leader', away: 'needs-leader', why: 'fleet_needs_mac' },
+  //   which machine is the main Walnut, its standby copy and the witnesses, and a readiness check (routes/leader-hosts.ts)
+  { method: 'GET', pattern: '/api/leader-hosts', away: 'needs-leader', why: 'fleet_needs_mac' },
+  { method: 'GET', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
+  { method: 'WRITE', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
   //   every host's connect state (this replica has no ssh pool: every host would read idle),
   //   and the key the Mac signs in to a host with (not this replica's own)
   { method: 'GET', pattern: '/api/hosts/status', away: 'needs-leader', why: 'fleet_needs_mac' },

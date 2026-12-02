@@ -118,7 +118,21 @@ export interface CheckReport {
   reach?: Array<{ id: string; answered: boolean; way?: string; via?: string; held: { holder?: string; kind?: string; number?: number } | null; why?: string }>
   /** What the check found worth saying that refuses nothing (a commit majority that rests on one relay's door); printed by the source job. */
   notes?: string[]
+  /**
+   * Each part of the check on its own, for a reader that shows them apart (readiness.ts): null passed, a string is its
+   * problem (also in `problems`), absent not reached. Absent as a whole: a build before it (its problems are the whole answer).
+   */
+  checks?: CheckParts
+  /** What the check read: the copy, the disk where the new home goes, and how many witnesses it reached (alone: without the host link). */
+  read?: {
+    copy?: { batch: number | null; takenAt: string | null; landedAgoS: number | null; bytes: number }
+    disk?: { freeBytes: number | null; needBytes: number }
+    reach?: { answered: number; alone: number; need: number; of: number }
+  }
 }
+
+/** The parts of the candidate's check (CheckReport.checks). */
+export interface CheckParts { setup?: string | null; server?: string | null; copy?: string | null; disk?: string | null; reach?: string | null }
 
 export function readSwitchFile<T>(standbyDir: string, name: string): T | null {
   try { return JSON.parse(fs.readFileSync(path.join(switchFolder(standbyDir), name), 'utf8')) as T } catch { return null }

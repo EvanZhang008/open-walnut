@@ -1,0 +1,147 @@
+/**
+ * /api/leader-hosts (src/web/routes/leader-hosts.ts): with the experiment switchable_leader off it says `{ on: false }`
+ * and its check routes are not there, so Settings > Remote Hosts stays as it was; on, it names each host row's role and
+ * who may act; a readiness check starts only from this machine, only on the row that keeps the standby copy, only when
+ * that row is one of the switch's machines, and one at a time. The check's parts are stand-ins here (readiness-deps.ts
+ * is mocked); their real run is the rehearsal's (scripts/leader-switch/hosts-view-rehearsal.ts).
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createMockConstants } from '../../helpers/mock-constants.js';
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-hosts-route'));
+
+// The check's parts wait on `gate` so a second ask meets the first still running.
+let gate: Promise<void> = Promise.resolve();
+vi.mock('../../../src/core/leader/switch/readiness-deps.js', () => ({
+  productionReadinessDeps: () => ({
+    permit: () => ({ machine: 'machine-a', state: 'leading', mayAct: true }),
+    readWitnesses: async () => { await gate; return { answered: 3, of: 3, need: 2, naming: 3, standingHolder: 'machine-a' }; },
+    begin: async () => ({ ok: false, status: 409, why: 'stand-in' }),
+    candidate: async () => ({ ok: false, why: 'stand-in' }),
+    catchUp: async () => ({ ok: false, why: 'stand-in' }),
+    wayBack: async () => ({ answered: 1, alone: 1, need: 2, of: 3, relayNeeded: true, relayCommit: false }),
+    commitWindowMs: () => 300_000,
+    version: () => '0.0.0',
+    newSwitchId: () => `sw-${Math.random().toString(36).slice(2)}`,
+    olderVersion: () => false,
+    now: () => Date.now(),
+  }),
+}));
+
+import express from 'express';
+import request from 'supertest';
+import { WALNUT_HOME } from '../../../src/constants.js';
+import { updateConfig } from '../../../src/core/config-manager.js';
+import { leaderHostsRouter } from '../../../src/web/routes/leader-hosts.js';
+import { readinessCheck, resetReadinessForTests } from '../../../src/core/leader/switch/readiness.js';
+
+function app() {
+  const a = express();
+  a.use(express.json());
+  a.use('/api/leader-hosts', leaderHostsRouter);
+  return a;
+}
+/** A caller off this machine, as a phone through the tunnel (request-origin.ts: the header only lowers trust). */
+const PHONE = { 'x-walnut-origin': 'remote-http' };
+
+function section(hostKey: string) {
+  const root = path.join(WALNUT_HOME, 'switch');
+  const witnesses = ['w1', 'w2', 'w3'].map((id) => ({ id, dir: path.join(root, 'witnesses', id) }));
+  const machines = [
+    { id: 'machine-a', home: WALNUT_HOME, standby_dir: path.join(root, 'a-standby'), port: 4950 },
+    { id: 'machine-b', home: path.join(root, 'b-home'), standby_dir: path.join(root, 'b-standby'), port: 4951, host_key: hostKey },
+  ];
+  return { witnesses, machines };
+}
+
+async function on(over: Record<string, unknown> = {}) {
+  await updateConfig({
+    experimental: { switchable_leader: true },
+    hosts: { 'cloud-box': { hostname: 'cloud-box.example.net' }, 'spare-box': { hostname: 'spare-box.example.net' } },
+    standby: { dir: path.join(WALNUT_HOME, 'switch', 'b-copy'), host: 'cloud-box' },
+    leader_switch: section('cloud-box'),
+    ...over,
+  } as never);
+}
+
+beforeEach(async () => {
+  resetReadinessForTests();
+  gate = Promise.resolve();
+  fs.rmSync(WALNUT_HOME, { recursive: true, force: true });
+  fs.mkdirSync(WALNUT_HOME, { recursive: true });
+  await updateConfig({ experimental: { switchable_leader: false } } as never);
+});
+afterEach(() => {
+  resetReadinessForTests();
+  fs.rmSync(WALNUT_HOME, { recursive: true, force: true });
+});
+
+describe('/api/leader-hosts', () => {
+  it('off: the page reads `{ on: false }` and the check routes are not there', async () => {
+    expect((await request(app()).get('/api/leader-hosts')).body).toEqual({ on: false });
+    expect((await request(app()).get('/api/leader-hosts/check')).status).toBe(404);
+    expect((await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' })).status).toBe(404);
+  });
+
+  it('on: each row\'s role, the standby copy, and who may act', async () => {
+    await on();
+    const here = await request(app()).get('/api/leader-hosts');
+    expect(here.status).toBe(200);
+    expect(here.body).toMatchObject({
+      on: true, canAct: true, section: { ok: true, relayCommit: false, takeover: null },
+      standby: { host: 'cloud-box', behindS: null },
+      hosts: { 'cloud-box': { machine: 'machine-b', role: 'standby', switchTarget: true }, 'spare-box': { role: null, switchTarget: false } },
+      check: null,
+    });
+    expect(here.body.witnessPlaces.map((w: { id: string }) => w.id)).toEqual(['w1', 'w2', 'w3']);
+    const phone = await request(app()).get('/api/leader-hosts').set(PHONE);
+    expect(phone.body).toMatchObject({ on: true, canAct: false, standby: { host: 'cloud-box' } });
+  });
+
+  it('a section that does not parse is named, and no check starts', async () => {
+    await on({ leader_switch: { witnesses: [], machines: [] } });
+    const res = await request(app()).get('/api/leader-hosts');
+    expect(res.body.section.ok).toBe(false);
+    expect(res.body.section.problem).toMatch(/witnesses/);
+    const start = await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' });
+    expect(start.status).toBe(409);
+    expect(start.body.code).toBe('not_set_up');
+  });
+
+  it('a check starts only from this machine, on the standby\'s row, when that row is a switch machine', async () => {
+    await on();
+    const phone = await request(app()).post('/api/leader-hosts/check').set(PHONE).send({ host: 'cloud-box' });
+    expect(phone.status).toBe(403);
+    expect(phone.body.code).toBe('not_on_this_machine');
+    const other = await request(app()).post('/api/leader-hosts/check').send({ host: 'spare-box' });
+    expect(other.status).toBe(409);
+    expect(other.body.code).toBe('not_standby');
+    expect(readinessCheck()).toBeNull();
+
+    await on({ leader_switch: section('some-other-name') });
+    const notMachine = await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' });
+    expect(notMachine.status).toBe(409);
+    expect(notMachine.body.code).toBe('not_a_machine');
+    expect(readinessCheck()).toBeNull();
+  });
+
+  it('one check at a time: asking again while it runs gets the running one; it ends with its verdict', async () => {
+    await on();
+    let release!: () => void;
+    gate = new Promise((r) => { release = r; });
+    const first = await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' });
+    expect(first.status).toBe(200);
+    expect(first.body.check).toMatchObject({ host: 'cloud-box', machine: 'machine-b' });
+    expect(first.body.check.finishedAt).toBeUndefined();
+    const again = await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' });
+    expect(again.body.check.id).toBe(first.body.check.id);
+    const read = await request(app()).get('/api/leader-hosts/check');
+    expect(read.body.check.id).toBe(first.body.check.id);
+    release();
+    for (let i = 0; i < 200 && !readinessCheck()?.finishedAt; i++) await new Promise((r) => setTimeout(r, 5));
+    const ended = (await request(app()).get('/api/leader-hosts')).body.check;
+    expect(ended).toMatchObject({ id: first.body.check.id, verdict: 'refused' });
+  });
+});

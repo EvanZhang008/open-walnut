@@ -26,6 +26,7 @@ import { useMenuButton } from './useMenuButton';
 import { useRowReport } from './host-list-store';
 import { useHostSettingsLook } from './host-settings-data';
 import type { RowReport } from './host-row-model';
+import { useLeaderRow } from './leader/useLeaderRow';
 
 export interface RowPrimary {
   /** What the button says now (its busy words while it runs). */
@@ -115,6 +116,8 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   // A host turned off needs no look: it was turned off on purpose (2026-11-05 review).
   const settingsLook = useHostSettingsLook(report?.counted && !off ? (report.local ? '__local__' : alias) : undefined);
   const look = (!!needsLook || !!settingsLook) && !!report?.counted && !off;
+  // The main Walnut's part of a machine's row (leader/useLeaderRow.tsx): its tag, its standby copy, its menu's first item.
+  const leader = useLeaderRow(report ? { alias, local: !!report.local, name } : null, () => requestAnimationFrame(() => focusLanded(moreRef.current)));
   useRowReport(report ? { ...report, key: rowKey, name, needsLook: look } : null);
   // Every row the count counts says what to look at, in one line: its own warning, else what its
   // settings need (2026-11-05 review: four status lines stacked on one row).
@@ -135,7 +138,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   }, [primaryKey]);
 
   const items = [
-    ...menu.map((m) => ({ key: m.key, label: m.label, disabled: m.disabled, title: m.title, onSelect: () => { m.onSelect(); backToMore(); } })),
+    ...[...leader.menu, ...menu].map((m) => ({ key: m.key, label: m.label, disabled: m.disabled, title: m.title, onSelect: () => { m.onSelect(); backToMore(); } })),
     ...(onRemove ? [{ key: 'remove', label: 'Remove', danger: true, onSelect: () => setConfirming(true) }] : []),
   ];
 
@@ -171,13 +174,14 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
             <span className="rh-host-name">{name}</span>
             {sub}
             {tag}
+            {leader.tag}
             {unsaved && <SettingsTag tone="warning" title="Walnut keeps it on this page until it saves">Not saved</SettingsTag>}
             {look && <span className="rh-look-tag" data-testid="rh-look-tag" title={settingsLook && warned ? `Also: ${settingsLook}` : undefined}>
               <NoticeStatus tone="warn">Needs a look</NoticeStatus>
             </span>}
           </span>
         }
-        help={<span className="rh-row-state" data-testid="rh-row-state">{state}</span>}
+        help={<span className="rh-row-state" data-testid="rh-row-state">{state}{leader.state && <span data-testid="rh-row-leader-state">, {leader.state}</span>}</span>}
         children={shownLines?.length ? <span className="rh-row-lines">{shownLines}</span> : undefined}
         control={
           <span className="rh-row-actions" ref={anchor}>
@@ -247,6 +251,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           onConfirm={() => void remove()}
         />
       )}
+      {leader.panel}
       {panel}
     </>
   );

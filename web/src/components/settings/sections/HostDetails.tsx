@@ -17,7 +17,7 @@
  * A folded part renders nothing until it is opened, so an open Details stays light; which parts
  * are open is remembered for the browser session.
  */
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { type KeyboardEvent, type ReactNode } from 'react';
 import type { FleetHost } from '@/api/hosts-fleet';
 import { useHostStatus } from '@/hooks/useHostStatus';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
@@ -29,14 +29,12 @@ import { HostProfileDisclosure, profileSystemLine, useHostProfile } from './Host
 import { HostThisPart } from './HostThisPart';
 import { SettingsButton } from '../inputs/SettingsButton';
 import '@/styles/header-fit.css';
-import { keepPress } from '../../controls/press-keeps-target';
-import { DisclosureChevron } from '@/components/controls';
-import { readDisclosureOpen, sessionStore, writeDisclosureOpen } from '../SettingsSection';
+import { DetailsPart as Part } from './DetailsPart';
 import { hostKindLabel } from '@/components/transfer/transfer-model';
 import { EmptyState } from '@/components/common/EmptyState';
 
 export type HostKind = 'local' | 'ssh' | 'net' | 'fleet';
-export type DetailsPartId = 'status' | 'this-host' | 'knows';
+export type { DetailsPartId } from './DetailsPart';
 
 interface Props {
   alias: string;
@@ -50,30 +48,6 @@ interface Props {
   rowProblem: string | null;
   /** Hide details (its button, or Escape inside them). */
   onClose: () => void;
-}
-
-/** One part of the Details: a heading line that folds it, and its contents only while open. */
-function Part({ id, title, summary, defaultOpen, titleTestId, children }: { id: DetailsPartId; title: string; summary?: ReactNode; defaultOpen: boolean; titleTestId?: string; children: () => ReactNode }) {
-  const key = `rh-details-${id}`;
-  const [open, setOpen] = useState(() => readDisclosureOpen(sessionStore(), key, defaultOpen));
-  return (
-    <section className="rh-details-part" data-part={id} data-open={open ? 'true' : 'false'}>
-      <button
-        type="button"
-        tabIndex={0}
-        className="rh-details-part-head"
-        aria-expanded={open}
-        data-testid={`rh-details-part-${id}`}
-        onClick={() => { setOpen(!open); writeDisclosureOpen(sessionStore(), key, !open); }}
-        onPointerDown={(e) => keepPress(e.currentTarget, e)}
-      >
-        <DisclosureChevron open={open} className="settings-disclosure-chevron" />
-        <span className="rh-details-part-title" data-testid={titleTestId}>{title}</span>
-        {summary && !open && <span className="rh-details-part-summary">{summary}</span>}
-      </button>
-      {open && <div className="rh-details-part-body">{children()}</div>}
-    </section>
-  );
 }
 
 /**

@@ -1,0 +1,97 @@
+/**
+ * The facts Settings > Remote Hosts reads of the switchable leader (core/leader/switch/hosts-view.ts): each host
+ * row's role, the witnesses' places, how far behind the copy is, and the witnesses' read for the page (cached,
+ * each one's last confirmation kept).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { behindSeconds, hostRoles, machineOfHost, resetWitnessCacheForTests, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
+
+const settings = {
+  witnesses: [
+    { id: 'w-b', host: 'cloud-box', machine: 'm-b' },
+    { id: 'w-k', url: 'https://companion.example.net/leader-witness', key: 'a'.repeat(64) },
+    { id: 'w-s', host: 'spare-box', relay: 'w-k' },
+  ],
+  machines: [
+    { id: 'm-a', home: '/a', standbyDir: '/a/s', port: 3456 },
+    { id: 'm-b', home: '/b', standbyDir: '/b/s', port: 3456, hostKey: 'cloud-box' },
+  ],
+} as unknown as LeaderSwitchSettings
+
+afterEach(() => resetWitnessCacheForTests())
+
+describe('host roles', () => {
+  it('the standby host that is a machine of the switch is its target; another host is neither', () => {
+    expect(machineOfHost(settings, 'cloud-box')).toBe('m-b')
+    expect(machineOfHost(settings, 'm-b')).toBe('m-b')
+    expect(machineOfHost(settings, 'home-pc')).toBeUndefined()
+    expect(hostRoles({ aliases: ['cloud-box', 'spare-box', 'home-pc'], standbyHost: 'cloud-box', settings })).toEqual({
+      'cloud-box': { machine: 'm-b', role: 'standby', switchTarget: true },
+      'spare-box': { role: null, switchTarget: false },
+      'home-pc': { role: null, switchTarget: false },
+    })
+  })
+
+  it('a standby on a host no machine names is the standby, never a target; no section: no machines', () => {
+    expect(hostRoles({ aliases: ['spare-box'], standbyHost: 'spare-box', settings })).toEqual({ 'spare-box': { role: 'standby', switchTarget: false } })
+    expect(hostRoles({ aliases: ['cloud-box'], standbyHost: 'cloud-box', settings: null })).toEqual({ 'cloud-box': { role: 'standby', switchTarget: false } })
+  })
+})
+
+describe('witness places', () => {
+  it('names the host row, this machine, the door host and how many it relays', () => {
+    expect(witnessPlaceFacts(settings.witnesses, 'm-b')).toEqual([
+      { id: 'w-b', host: 'cloud-box', here: true },
+      { id: 'w-k', doorHost: 'companion.example.net', relays: 1 },
+      { id: 'w-s', host: 'spare-box' },
+    ])
+    expect(witnessPlaceFacts([{ id: 'w1', dir: '/w/1' }], null)).toEqual([{ id: 'w1', here: true }])
+  })
+})
+
+describe('copy behind', () => {
+  it('by the moment of the batch the copy holds; none held: null', () => {
+    const now = Date.parse('2026-12-01T21:41:00.000Z')
+    expect(behindSeconds({ host: 'cloud-box', dir: '/s', held: { batch: 3, takenAt: '2026-12-01T21:40:48.000Z' } }, now)).toBe(12)
+    expect(behindSeconds({ host: 'cloud-box', dir: '/s', held: null }, now)).toBeNull()
+    expect(behindSeconds(null, now)).toBeNull()
+  })
+})
+
+describe('witness read for the page', () => {
+  const list = ['w-b', 'w-k', 'w-s']
+  it('counts the ones that hold this record, lists the others with when they last did, and reads again only after its interval', async () => {
+    let reads = 0
+    let answer = { answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), behind: [] as string[], leading: true }
+    const read = async () => { reads++; return answer }
+    const t0 = Date.now()
+    const a = await witnessFacts(read, list, t0)
+    expect(a).toMatchObject({ answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [] })
+    // Within the interval: the same read.
+    await witnessFacts(read, list, t0 + 1_000)
+    expect(reads).toBe(1)
+    // The companion's witness misses this record: unconfirmed, since its last confirmation.
+    answer = { answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), behind: ['w-k'], leading: true }
+    await witnessFacts(read, list, t0 + WITNESS_READ_MS + 1)
+    await new Promise((r) => setTimeout(r, 0))
+    const b = await witnessFacts(read, list, t0 + WITNESS_READ_MS + 2)
+    expect(reads).toBe(2)
+    expect(b).toMatchObject({ naming: 2, unconfirmed: [{ id: 'w-k', since: expect.any(Number) }] })
+    expect(b!.unconfirmed[0]!.since).toBe(a!.at)
+  })
+
+  it('a witness that does not answer is unconfirmed; a read that fails keeps the last one with its error', async () => {
+    const first = await witnessFacts(async () => ({ answered: 2, of: 3, sightings: [{ witness: 'w-b' }, { witness: 'w-s' }], behind: [], leading: true }), list, Date.now())
+    expect(first).toMatchObject({ naming: 2, unconfirmed: [{ id: 'w-k', since: null }] })
+    await witnessFacts(async () => { throw new Error('closed') }, list, Date.now() + WITNESS_READ_MS + 1)
+    await new Promise((r) => setTimeout(r, 0))
+    const after = await witnessFacts(async () => { throw new Error('closed') }, list, Date.now() + WITNESS_READ_MS + 2)
+    expect(after).toMatchObject({ naming: 2, error: 'closed' })
+  })
+
+  it('a server that does not lead confirms none', async () => {
+    const r = await witnessFacts(async () => ({ answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), leading: false }), list, Date.now())
+    expect(r).toMatchObject({ naming: 0, unconfirmed: list.map((id) => ({ id })) })
+  })
+})

@@ -1707,6 +1707,9 @@ an op shaped in its caller's process (every /api answer of a server that is no M
 /api/config, `web/src/utils/host-display-label.ts`). `tests/core/own-machine-words-ratchet.test.ts`
 lists every "this Mac" still written in the source and why it stays.
 
+The console's Settings > Remote Hosts names the main Walnut and its standby copy and checks a move from the standby's
+row, changing nothing: [The main Walnut in Remote Hosts](./leader-switch-hosts.md).
+
 ## Between two machines, end to end
 
 A leads, B will lead; H is any other host. Everything below is the sections above in the order a switch meets

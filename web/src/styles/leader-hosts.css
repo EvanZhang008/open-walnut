@@ -1,0 +1,24 @@
+/*
+ * The main Walnut on Settings > Remote Hosts (components/settings/sections/leader/): the line under the Hosts
+ * heading and the readiness check under a host's row. The row itself, its tags, its menu and the panel frame are the
+ * page's own (remote-hosts.css, .rh-details); only what is new is here.
+ */
+
+/* Under the Hosts heading: the state word and its sentence on one line, the help line under it. */
+.rh-leader-hosts { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rh-leader-hosts-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.rh-leader-hosts-state > .wn-notice-status { flex: none; color: var(--fg); }
+/* The sentence shares the word's line, and goes under it only when the pane is too narrow for 16em of it. */
+.rh-leader-hosts-text { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.rh-leader-hosts-help { min-width: 0; overflow-wrap: anywhere; }
+
+/* The readiness check's rows: the panel's own rows, a hairline between them, the state word on the right. */
+.rh-leader-rows { display: flex; flex-direction: column; min-width: 0; }
+.rh-leader-rows > .settings-row { padding-left: 0; padding-right: 0; }
+.rh-leader-rows > .settings-row + .settings-row { border-top: 1px solid var(--settings-hairline); }
+.rh-leader-line, .rh-leader-detail, .rh-leader-note { overflow-wrap: anywhere; }
+.rh-leader-detail, .rh-leader-note { display: block; margin-top: 4px; font-size: var(--font-size-sm); line-height: 16px; color: var(--fg-muted); }
+.rh-leader-note code { font-family: var(--font-mono); font-size: var(--font-size-sm); }
+/* The first line says why no move is offered (or that it is ready) in its tone. */
+.rh-leader-head[data-tone='warn'] { color: var(--priority-important-text); }
+.rh-leader-head[data-tone='ok'] { color: var(--fg-secondary); }

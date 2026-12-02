@@ -37,6 +37,7 @@ import { INCOMING, RECEIVE_MARK, type ApplyAnswer, type InitAnswer, type Manifes
 import { runApplyJob, type ApplyJobLink, type JobProbe } from './remote-apply.js'
 import { ChunkSpool } from './remote-spool.js'
 import { chunkIds, type BatchFile, type BatchManifest, type BatchUpload, type CommitResult, type StandbyState, type StandbyTransport } from './types.js'
+import type { CopyProgressBytes } from './copy-state.js'
 
 const gzip = promisify(zlib.gzip)
 const gunzip = promisify(zlib.gunzip)
@@ -428,6 +429,14 @@ export class RemoteStandbyTarget implements StandbyTransport {
 
   private see(state: StandbyState): void {
     this.seen = state.current ? { batch: state.current.batch, takenAt: state.current.takenAt } : null
+  }
+
+  /** Where the batch under way stands in bytes (copy-state.ts): its chunks staged and sent so far, or its apply there. */
+  progressBytes(): CopyProgressBytes | null {
+    if (this.applying !== null) return { stagedBytes: 0, sentBytes: 0, applying: true }
+    const staged = this.spool.stats.spooledBytes - this.batchSpoolStart
+    if (staged <= 0) return null
+    return { stagedBytes: staged, sentBytes: Math.max(0, staged - this.spool.heldBytes) }
   }
 
   /** Where the batch under way stands, for a notice: its apply there, or its chunks sent so far (null: nothing to say). */

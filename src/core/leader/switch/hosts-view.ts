@@ -1,0 +1,142 @@
+/**
+ * What Settings > Remote Hosts shows of the switchable leader (GET /api/leader-hosts, web/routes/leader-hosts.ts):
+ * which machine is the main Walnut and which keeps its standby copy, how far behind that copy is and how its batch
+ * under way stands, how the witnesses answer this machine, which host rows a switch could go to, and the readiness
+ * check running or last run. Facts only: the window writes the words (web/src/.../leader/leader-hosts-model.ts).
+ *
+ * Off (the experiment switchable_leader off): `{ on: false }` and nothing else is read, so the page stays as it is.
+ * The witnesses are read at most every WITNESS_READ_MS (a read is a round to each witness, serialised with the
+ * permission's own renews), each read within its deadline; a read that fails keeps the last one with its error.
+ */
+import { withDeadline } from '../../../lib/with-deadline.js'
+import type { CopyState } from '../../standby/copy-state.js'
+import type { ReadinessCheckState } from './readiness.js'
+import type { LeaderSwitchSettings, WitnessPlace } from './settings.js'
+
+/** How often the witnesses are read for the page at most, and how long one read may take. */
+export const WITNESS_READ_MS = 15_000
+const WITNESS_DEADLINE_MS = 3_000
+
+export interface WitnessFacts {
+  answered: number
+  of: number
+  need: number
+  /** Witnesses holding this server's own record. */
+  naming: number
+  /** Witnesses that did not confirm this machine in the last read, with when they last did (ms, null: not since this server started). */
+  unconfirmed: Array<{ id: string; since: number | null }>
+  /** When the read was made (ms), and why the last one failed (the read before it stands). */
+  at: number
+  error?: string
+}
+
+export interface WitnessPlaceFacts {
+  id: string
+  /** The Remote Hosts row it is kept by (a hosts alias), when the config names one. */
+  host?: string
+  /** Kept by this machine itself. */
+  here?: boolean
+  /** Reached at a direct door (the host name of its url), and how many other witnesses are relayed through it. */
+  doorHost?: string
+  relays?: number
+}
+
+export interface HostRoleFacts {
+  /** The machine of leader_switch.machines this row is, when one is. */
+  machine?: string
+  role: 'standby' | null
+  /** A switch could go to this row: it keeps the standby copy and is a machine of the switch. */
+  switchTarget: boolean
+}
+
+export interface LeaderHostsFacts {
+  on: boolean
+  /** This caller may start a check, a switch or a change here (the person at this machine); else the page is read only. */
+  canAct?: boolean
+  at?: number
+  /** leader_switch read from config.yaml: ok, or why not. */
+  section?: { ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null }
+  /** This server: its machine id, whether it is the main Walnut, and its permission. */
+  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number } | null }
+  /** The standby copy (null: standby.dir not set), with how far behind it is by this server's clock. */
+  standby?: (CopyState & { behindS: number | null }) | null
+  witnesses?: WitnessFacts | null
+  witnessPlaces?: WitnessPlaceFacts[]
+  hosts?: Record<string, HostRoleFacts>
+  check?: ReadinessCheckState | null
+}
+
+/** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */
+export function machineOfHost(settings: LeaderSwitchSettings | null, alias: string): string | undefined {
+  return settings?.machines.find((m) => m.id === alias || m.hostKey === alias)?.id
+}
+
+export function hostRoles(o: { aliases: readonly string[]; standbyHost: string | null; settings: LeaderSwitchSettings | null }): Record<string, HostRoleFacts> {
+  const out: Record<string, HostRoleFacts> = {}
+  for (const alias of o.aliases) {
+    const machine = machineOfHost(o.settings, alias)
+    const standby = o.standbyHost === alias
+    out[alias] = { ...(machine ? { machine } : {}), role: standby ? 'standby' : null, switchTarget: standby && !!machine }
+  }
+  return out
+}
+
+export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string | null): WitnessPlaceFacts[] {
+  return places.map((w) => {
+    if ('dir' in w) return { id: w.id, here: true }
+    let doorHost: string | undefined
+    try { doorHost = w.url ? new URL(w.url).hostname : undefined } catch { /* no door */ }
+    const relays = places.filter((v) => !('dir' in v) && v.relay === w.id).length
+    return { id: w.id, ...(w.host ? { host: w.host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}) }
+  })
+}
+
+/** How far behind the copy is (s), by the moment of the batch it holds; null when it holds none. */
+export function behindSeconds(copy: CopyState | null, now: number): number | null {
+  const at = copy?.held?.takenAt ? Date.parse(copy.held.takenAt) : NaN
+  return Number.isFinite(at) ? Math.max(0, Math.round((now - at) / 1000)) : null
+}
+
+/** The witnesses' last read for the page, and when each last confirmed this machine (in memory). */
+interface WitnessCache { facts: WitnessFacts | null; reading: Promise<void> | null; confirmedAt: Map<string, number> }
+const cache: WitnessCache = { facts: null, reading: null, confirmedAt: new Map() }
+
+/** Tests: forget the cached read. */
+export function resetWitnessCacheForTests(): void {
+  cache.facts = null
+  cache.reading = null
+  cache.confirmedAt.clear()
+}
+
+/**
+ * The witnesses as this server reads them, read anew when the last read is older than WITNESS_READ_MS (one read at a
+ * time; a caller meanwhile gets the last one). `read` is the permission runtime's (runtime.ts readWitnesses).
+ */
+export async function witnessFacts(read: () => Promise<{ answered: number; of: number; sightings: ReadonlyArray<{ witness: string; absent?: true }>; behind?: string[]; leading: boolean }>, list: readonly string[], now = Date.now()): Promise<WitnessFacts | null> {
+  const fresh = cache.facts && now - cache.facts.at < WITNESS_READ_MS && !cache.facts.error
+  if (!fresh && !cache.reading) {
+    cache.reading = (async () => {
+      const need = Math.floor(list.length / 2) + 1
+      try {
+        const r = await withDeadline(read(), WITNESS_DEADLINE_MS, () => { throw new Error(`the witnesses did not answer within ${WITNESS_DEADLINE_MS / 1000} s`) })
+        const at = now
+        const answeredIds = new Set(r.sightings.filter((s) => !s.absent).map((s) => s.witness))
+        const behind = new Set(r.leading ? r.behind ?? [] : list)
+        const confirmed = list.filter((id) => answeredIds.has(id) && !behind.has(id))
+        for (const id of confirmed) cache.confirmedAt.set(id, at)
+        cache.facts = {
+          answered: r.answered, of: r.of, need, naming: confirmed.length, at,
+          unconfirmed: list.filter((id) => !confirmed.includes(id)).map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })),
+        }
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err)
+        cache.facts = cache.facts ? { ...cache.facts, error } : { answered: 0, of: list.length, need, naming: 0, unconfirmed: list.map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })), at: now, error }
+      } finally {
+        cache.reading = null
+      }
+    })()
+  }
+  // The first read is waited for; later ones run beside the page's answer.
+  if (!cache.facts && cache.reading) await cache.reading
+  return cache.facts ? { ...cache.facts, unconfirmed: cache.facts.unconfirmed.map((u) => ({ ...u })) } : null
+}

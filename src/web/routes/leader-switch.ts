@@ -176,16 +176,9 @@ async function switchLink(to: string, me: string): Promise<import('../../core/le
   return (await import('../../core/leader/switch/switch-link.js')).switchLink(to, me)
 }
 
-/** What the host steps of this switch's handover need, or null when this machine or `to` is not in the list. */
+/** What the host steps of this switch's handover need (core/leader/switch/switch-checks.ts). */
 async function hostStepsContext(settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings, me: string, to: string, switchId: string): Promise<import('../../core/leader/switch/handover-host-steps.js').HostStepsContext | null> {
-  const [{ machineById }, { thisWalnutId }, { WALNUT_HOME }] = await Promise.all([
-    import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/witness-transport.js'), import('../../constants.js'),
-  ])
-  const self = machineById(settings, me)
-  const target = machineById(settings, to)
-  const walnutId = await thisWalnutId().catch(() => null)
-  if (!self || !target || !walnutId) return null
-  return { home: WALNUT_HOME, walnutId, machineId: me, self, target, commitWindowMs: settings.commitWindowMs, switchId, log: (level, msg, data) => log.web[level](msg, data) }
+  return (await import('../../core/leader/switch/switch-checks.js')).hostStepsContext(settings, me, to, switchId)
 }
 
 /** How long the stop of the sessions in the data home may take: within the commit window, at most 30 s. */
@@ -223,14 +216,9 @@ async function stopSessionsInHome(home: string, sw: import('../../core/leader/sw
   }
 }
 
-/** Whether the sessions' records are behind on the standby, said with a catch-up's refusal (session-carry.ts carryBehind). */
+/** Whether the sessions' records are behind on the standby (core/leader/switch/switch-checks.ts). */
 async function carryBehindNow(runner: import('../../core/standby/runner.js').StandbyRunner | null, batches: ReadonlyArray<{ ms: number; sentBytes: number }>): Promise<string | null> {
-  if (!runner) return null
-  const [{ carryBehind }, { WALNUT_HOME }] = await Promise.all([import('../../core/leader/switch/session-carry.js'), import('../../constants.js')])
-  // The org nodes' records (carry-org) are only said: those sessions keep running across the switch, never its refusal.
-  const org = runner.orgCarryState()
-  log.web.info('leader switch: the org nodes\' records with the standby', { lastAt: org.last?.at ?? null, lastOk: org.last?.ok ?? null, reason: org.last?.reason ?? null, underWaySince: org.underWaySince ?? null })
-  return carryBehind(WALNUT_HOME, runner.carryState(), batches)
+  return (await import('../../core/leader/switch/switch-checks.js')).carryBehindNow(runner, batches)
 }
 
 /**
@@ -473,57 +461,20 @@ leaderSwitchRouter.get('/switch/target', thisMachineOnly, async (req, res) => {
   }
 })
 
-/** How long GET /switch/target waits for the copy link; how long /switch/check takes in all (its link, the clear, the verify, the job, its report). */
+/** How long GET /switch/target waits for the copy link. */
 const TARGET_READ_MS = 10_000
-const CHECK_DEADLINE_MS = 150_000
-/** Kept for the check job and its report after the verify (a verify waits for an apply under way only until then). */
-const CHECK_AFTER_VERIFY_MS = 60_000
 
 /** The candidate's check: the target job in check mode on the new leader's machine, started over the copy link; its report. */
 leaderSwitchRouter.post('/switch/check', thisMachineOnly, async (req, res) => {
   const to = typeof req.body?.to === 'string' ? req.body.to : ''
-  const [{ isSwitchId, checkReportName }] = await Promise.all([import('../../core/leader/switch/ticket.js')])
+  const [{ isSwitchId }, { candidateCheck }] = await Promise.all([import('../../core/leader/switch/ticket.js'), import('../../core/leader/switch/switch-checks.js')])
   const switchId: unknown = req.body?.switchId
   if (!isSwitchId(switchId)) { res.status(400).json({ ok: false, why: 'not a switch id' }); return }
   const p = currentLeaderPermit()
   if (!p || p.trial) { res.status(409).json({ ok: false, why: 'this server does not hold the write permission' }); return }
-  // One deadline for all of it (a link that drops would otherwise hold each step for its own wait); the peer is
-  // closed however it ends.
-  const until = Date.now() + CHECK_DEADLINE_MS
-  const left = () => Math.max(0, until - Date.now())
-  const late = (what: string) => (): never => { throw new Error(`${what} did not finish within the check's ${CHECK_DEADLINE_MS / 1000} s`) }
-  let peer: import('../../core/leader/switch/peer.js').SwitchPeer | null = null
-  const linking = switchLink(to, p.machine)
-  try {
-    const link = await withDeadline(linking, left(), late('the copy link'))
-    if ('refused' in link) { res.status(409).json({ ok: false, why: link.refused }); return }
-    peer = link.peer
-    // An earlier report of this switch is cleared first (on every kind: a null report is none). Not cleared, an
-    // old report could be read as this check's: the check does not run.
-    const cleared = await withDeadline(link.peer.writeFile(checkReportName(switchId), null).then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err))), left(), late('clearing the last report'))
-    if (cleared) { res.status(409).json({ ok: false, why: `the last check report on ${to} could not be cleared: ${cleared}` }); return }
-    // The copy there, verified before the candidate reads it (repaired from its chunks where it drifted). This leader's
-    // own periodic batch may be applying there: waited out (the target refuses a verify meanwhile), within the deadline.
-    const { whenStandbyIdle } = await import('../../core/leader/switch/catch-up.js')
-    const verifyBy = Date.now() + Math.max(0, left() - CHECK_AFTER_VERIFY_MS)
-    const verified = await withDeadline(whenStandbyIdle(() => link.peer.verify(), { untilMs: verifyBy }).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) })), left(), late('the verify'))
-    const job = await withDeadline(link.peer.startTargetJob(switchId, { check: true }), left(), late('starting the check'))
-    if (!job.ok) { res.status(409).json({ ok: false, why: `the check did not start on ${to}: ${job.why}` }); return }
-    const reportMs = Math.min(90_000, left())
-    const reportBy = Date.now() + reportMs
-    while (Date.now() < reportBy) {
-      const report = await withDeadline(link.peer.readFile(checkReportName(switchId)).catch(() => null), Math.max(1, reportBy - Date.now()), () => null)
-      if (report) { res.json({ ok: true, report, verify: verified }); return }
-      await new Promise((r) => setTimeout(r, 300))
-    }
-    res.status(504).json({ ok: false, why: `the check on ${to} did not report within ${Math.round(reportMs / 1000)} s` })
-  } catch (err) {
-    res.status(504).json({ ok: false, why: err instanceof Error ? err.message : String(err) })
-    // A link that came after the deadline is closed when it comes.
-    if (!peer) void linking.then((l) => { if (!('refused' in l)) l.peer.close() }, () => {})
-  } finally {
-    peer?.close()
-  }
+  const r = await candidateCheck({ to, me: p.machine, switchId })
+  if (r.ok) res.json({ ok: true, report: r.report, verify: r.verify })
+  else res.status(r.status).json({ ok: false, why: r.why })
 })
 
 /**
@@ -534,20 +485,10 @@ leaderSwitchRouter.post('/switch/check', thisMachineOnly, async (req, res) => {
 leaderSwitchRouter.post('/switch/catch-up', thisMachineOnly, async (req, res) => {
   const p = currentLeaderPermit()
   if (!p || p.trial) { res.status(409).json({ ok: false, why: 'this server does not hold the write permission' }); return }
-  const [{ isSwitchId }, { readHomeSwitchConfig }, { catchUpStandby }, { standbyRunner }, { WALNUT_HOME }] = await Promise.all([
-    import('../../core/leader/switch/ticket.js'), import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/catch-up.js'),
-    import('../../core/standby/runner.js'), import('../../constants.js'),
-  ])
+  const [{ isSwitchId }, { standbyCatchUp }] = await Promise.all([import('../../core/leader/switch/ticket.js'), import('../../core/leader/switch/switch-checks.js')])
   const switchId: unknown = req.body?.switchId
   if (!isSwitchId(switchId)) { res.status(400).json({ ok: false, why: 'not a switch id' }); return }
-  const cfg = readHomeSwitchConfig(WALNUT_HOME)
-  if (!cfg.settings) { res.status(409).json({ ok: false, why: cfg.problem ?? 'no leader_switch section' }); return }
-  // A history rewrite or gc of the data repo runs for minutes: the switch stop would end it part way. Try again after it.
-  const gitSync = await import('../../integrations/git-sync.js')
-  if (gitSync.compactionInProgress) { res.status(409).json({ ok: false, why: 'a history rewrite or gc of the data repo runs now (minutes): switch once it ended' }); return }
-  const runner = standbyRunner()
-  const r = await catchUpStandby({ runOnce: () => (runner ? runner.runOnce() : Promise.resolve(null)), commitWindowMs: cfg.settings.commitWindowMs, behind: (b) => carryBehindNow(runner, b) })
-  log.web.info(`leader switch: the standby ${r.ok ? 'caught up' : 'did not catch up'}`, { switchId, ms: r.ms, budgetMs: r.budgetMs, batches: r.batches, ...(r.ok ? {} : { why: r.why }) })
+  const r = await standbyCatchUp(switchId)
   res.status(r.ok ? 200 : 409).json(r)
 })
 
@@ -569,28 +510,10 @@ leaderSwitchRouter.post('/switch/begin', thisMachineOnly, async (req, res) => {
   // In memory, else as the relay door kept it on disk (a restart of this server since): only the link's word counts.
   const fwd = forwardedBeginOf(switchId, WALNUT_HOME)
   if (fwd && fwd.to !== to) { res.status(409).json({ ok: false, why: `switch ${switchId} was begun for ${fwd.to}` }); return }
-  const link = await switchLink(to, p.machine)
-  if ('refused' in link) { res.status(403).json({ ok: false, why: link.refused }); return }
-  link.peer.close()
-  // The sessions in the data home: this machine's runtime must stop them for the switch and refuse new ones there
-  // (home-session-runtime.ts); what the switch does with each is said now, before anything is handed over.
-  const [{ homeStopRuntimeRefusal }, { planHomeSessions, planLine }, { listSessions }] = await Promise.all([
-    import('../../core/leader/switch/home-session-runtime.js'), import('../../core/leader/switch/home-sessions.js'), import('../../core/session-tracker.js'),
-  ])
-  const plan = planHomeSessions(await listSessions(), WALNUT_HOME)
-  const cannot = await homeStopRuntimeRefusal(plan.live.turn + plan.live.idle)
-  if (cannot) { res.status(409).json({ ok: false, why: cannot, code: 'home_stop_unavailable', machine: p.machine }); return }
-  // The host service the handover leaves on this machine must stay on under the new leader (its row for this machine,
-  // old-machine-service.ts), and this machine's daemon must take it (host-follow-ready.ts): refused now, before
-  // anything changes, never halfway through the handover or seconds after the commit.
-  const ctx = await hostStepsContext(link.settings, p.machine, to, switchId)
-  // A look that cannot be made (no link to the daemon) leaves it to the handover's configure, as before.
-  const hostSteps = ctx ? await (await import('../../core/leader/switch/handover-host-steps.js')).beforeHandoverRefusal(ctx)
-    .catch((err: unknown) => { log.web.warn('leader switch: the host steps were not looked at before the switch', { error: err instanceof Error ? err.message : String(err) }); return null }) : null
-  if (hostSteps) { res.status(409).json({ ok: false, why: hostSteps.why, code: hostSteps.code, machine: p.machine }); return }
-  const homeSessions = planLine(plan)
-  // Will the new leader reach this machine as a host afterwards (old-machine-reach.ts)? Said now, in plain words.
-  const reach = await (await import('../../core/leader/switch/old-machine-reach.js')).oldMachineReachNow({ settings: link.settings, machine: p.machine, to, peerKind: link.peer.kind })
+  const checks = await (await import('../../core/leader/switch/switch-checks.js')).beginChecks({ to, me: p.machine, switchId })
+  if (!checks.ok) { res.status(checks.status).json({ ok: false, why: checks.why, ...(checks.status === 409 ? { code: checks.code, machine: p.machine } : {}) }); return }
+  const { homeSessions } = checks
+  const reach = checks.oldMachine
   const said = { homeSessions, ...(reach ? { oldMachine: reach } : {}) }
   if (fwd) { res.json({ ok: true, startedBy: fwd.by, ...said }); return }
   const startedBy = { machine: p.machine, via: 'cli' as const }

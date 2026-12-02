@@ -28,7 +28,7 @@ import { commitReach, reachedHolding, reachSentence, relayNeed } from './witness
 import { permitHolderId } from './machine-id.js'
 import {
   checkReportName, finalMarkName, readSwitchFile, removeSwitchClaim, switchFolder, ticketName, targetStateName, validFinalMark, validTicket, writeSwitchClaim, writeSwitchFile,
-  type CheckReport, type FinalMark, type SwitchTicket,
+  type CheckReport, type CheckParts, type FinalMark, type SwitchTicket,
 } from './ticket.js'
 import {
   StayPut, StepFailed, SwitchRefused, TARGET_FINAL, accountHomes, commitOutcome, committedRecord, freeBytes, handoverStanding, heldMessage, killPoint, listUnsettledSends, readTargetState, stepLogger, takeBackMs, targetCancelName, waitDoorsOpen,
@@ -167,38 +167,52 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
   const copy = path.join(o.standbyDir, 'copy')
   const me = permitHolderId(env)
   const report: CheckReport = { switchId: o.switchId, machine: me, ok: false, problems, version: env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(), storeFormats: { ...SESSION_STORE_FORMATS }, at: '' }
+  // Each part apart too (CheckReport.checks), for the window's readiness rows; `problems` stays the whole answer.
+  const checks: CheckParts = {}
+  const read: NonNullable<CheckReport['read']> = {}
+  report.checks = checks
+  report.read = read
+  const fail = (part: keyof CheckParts, why: string) => { problems.push(why); checks[part] ??= why }
   try {
     const cfg = await readCopySwitchConfig(copy)
-    if (!cfg.flag || !cfg.settings) throw new Error('the standby copy\'s config.yaml does not have the experiment and leader_switch set: the new leader would not hold the permission')
+    if (!cfg.flag || !cfg.settings) { checks.setup = 'the standby copy\'s config.yaml does not have the experiment and leader_switch set: the new leader would not hold the permission'; throw new Error(checks.setup) }
     const self = machineById(cfg.settings, me ?? '')
-    if (!self) throw new Error(`this machine (${me ?? 'no id'}) is not one of leader_switch.machines`)
+    if (!self) { checks.setup = `this machine (${me ?? 'no id'}) is not one of leader_switch.machines`; throw new Error(checks.setup) }
+    checks.setup = null
     const side = o.side ?? new LocalSide(self)
-    if (side.runningServer()) problems.push(`a server already runs on the new leader's home ${self.home}`)
+    checks.server = null
+    if (side.runningServer()) fail('server', `a server already runs on the new leader's home ${self.home}`)
     // The copy: complete and recent (its batches still come). The old leader's server verified it just before.
     const status = await standbyStatus(o.standbyDir)
-    if (status.batch === null) problems.push(`the standby copy ${o.standbyDir} holds no complete batch yet`)
+    checks.copy = null
+    read.copy = { batch: status.batch, takenAt: status.takenAt, landedAgoS: status.batch === null ? null : sinceLanded(status), bytes: status.bytes }
+    if (status.batch === null) fail('copy', `the standby copy ${o.standbyDir} holds no complete batch yet`)
     else {
       const stale = staleCopyProblem(status, sinceLanded(status) <= RECENT_BATCH_S ? null : status.committedAt ? await batchUnderWay(o.standbyDir, status.committedAt) : 'unknown')
-      if (stale) problems.push(stale)
+      if (stale) fail('copy', stale)
     }
     const free = freeBytes(self.home)
     const need = Math.max(1024 ** 3, status.bytes * 0.2)
-    if (free !== null && free < need) problems.push(`only ${(free / 1024 ** 3).toFixed(1)} GB free where the new home goes; ${(need / 1024 ** 3).toFixed(1)} GB needed`)
+    checks.disk = null
+    read.disk = { freeBytes: free, needBytes: need }
+    if (free !== null && free < need) fail('disk', `only ${(free / 1024 ** 3).toFixed(1)} GB free where the new home goes; ${(need / 1024 ** 3).toFixed(1)} GB needed`)
     const reach = await side.reachWitnesses(copy)
     const need2 = majorityOf(cfg.settings.witnesses.map((w) => w.id))
-    if (!reach.majority) problems.push(`the new leader cannot reach a majority of the witnesses on its own: ${reachSentence(reach, cfg.settings.witnesses.length)} (${need2} needed)`)
+    checks.reach = null
+    read.reach = { answered: reach.witnesses.filter((w) => w.answered).length, alone: commitReach(reach), need: need2, of: cfg.settings.witnesses.length }
+    if (!reach.majority) fail('reach', `the new leader cannot reach a majority of the witnesses on its own: ${reachSentence(reach, cfg.settings.witnesses.length)} (${need2} needed)`)
     // The host link to the leader (leader-relay.ts) closes at the old leader's switch stop, before this machine's
     // commit: the commit needs a majority without it (docs/reference/leader-switch.md, "The leader relay ends at the stop").
     else if (commitReach(reach) < need2) {
       const via = reach.witnesses.filter((w) => w.answered && w.way === 'host-link').map((w) => w.id)
-      problems.push(`the new leader reaches a majority of the witnesses only through its host link to the leader (${via.join(', ')}), which closes at the old leader's stop, before the commit: without it ${commitReach(reach)} of ${cfg.settings.witnesses.length} answer (${need2} needed). This machine needs a witness of its own, or direct doors to a majority: ${reachSentence(reach, cfg.settings.witnesses.length)}`)
+      fail('reach', `the new leader reaches a majority of the witnesses only through its host link to the leader (${via.join(', ')}), which closes at the old leader's stop, before the commit: without it ${commitReach(reach)} of ${cfg.settings.witnesses.length} answer (${need2} needed). This machine needs a witness of its own, or direct doors to a majority: ${reachSentence(reach, cfg.settings.witnesses.length)}`)
     } else {
       // A relay (witness-relay.ts) stands after the old leader's stop, so the commit can count it. This phase a switch
       // whose commit needs one (a machine with no witness of its own, the Mac) stays refused unless relay_commit lifts it.
       const rn = relayNeed(reach, need2)
       const relayed = reach.witnesses.filter((w) => w.answered && w.way === 'relay').map((w) => `${w.id} through ${w.via}`)
       if (rn.needsRelay && !cfg.settings.relayCommit) {
-        problems.push(`the new leader's commit majority needs a relay (${relayed.join(', ')}): without it ${rn.without} of ${cfg.settings.witnesses.length} answer (${need2} needed). A switch to a machine that reaches a majority only through a relay is refused in this phase (leader_switch.relay_commit is off): ${reachSentence(reach, cfg.settings.witnesses.length)}`)
+        fail('reach', `the new leader's commit majority needs a relay (${relayed.join(', ')}): without it ${rn.without} of ${cfg.settings.witnesses.length} answer (${need2} needed). A switch to a machine that reaches a majority only through a relay is refused in this phase (leader_switch.relay_commit is off): ${reachSentence(reach, cfg.settings.witnesses.length)}`)
       }
       if (rn.onePath) {
         const v = rn.onePath.via

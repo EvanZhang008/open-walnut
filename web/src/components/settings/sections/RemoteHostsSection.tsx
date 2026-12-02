@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Config } from '@open-walnut/core';
 import { SectionCard } from '../inputs/SectionCard';
-import { SettingsGroup, SettingsRow } from '../SettingsSection';
+import { SettingsRow } from '../SettingsSection';
 import { hydrateHostStatus } from '@/hooks/useHostStatus';
 import { useHostDisplayLabels } from '@/hooks/useHostDisplayLabel';
 import { ReplicaRemovalGroup } from './ReplicaRemovalGroup';
@@ -47,6 +47,9 @@ import '@/styles/host-status.css';
 import '@/styles/host-fleet.css';
 import '@/styles/remote-hosts.css';
 import { EmptyState } from '@/components/common/EmptyState';
+import { LeaderHostsProvider } from './leader/LeaderHostsContext';
+import { LeaderHostsGroup } from './leader/LeaderHostsLine';
+import '@/styles/leader-hosts.css';
 
 interface Props {
   config: Config;
@@ -262,6 +265,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
   const empty = hosts.length === 0 && machines.length === 0 && !local && !network.invite && !network.inviteError && !network.making;
   return (
     <HostSettingsProvider hosts={config.hosts} labels={hostLabels} limits={editor.sessionLimits} onLimits={editor.setSessionLimits}>
+      <LeaderHostsProvider labels={hostLabels}>
       <SectionCard
         id="remote-hosts"
         title="Remote Hosts"
@@ -277,7 +281,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
       >
         <div ref={root} className="rh-page" data-testid="remote-hosts-page">
           <HostFleetOverview fleet={fleet} onPickRow={land.showHostRow} />
-          <SettingsGroup heading="Hosts" data-testid="remote-hosts-list">
+          <LeaderHostsGroup>
             {join}
             {drafts.map(sshRow)}
             {local && <FleetHostRow card={local} now={fleet.now} {...detailsOf(`fleet:${local.host}`, local.host)} boot={fleet.boot[local.host]} onBootStart={() => fleet.bootStart(local.host)} />}
@@ -302,11 +306,12 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
             {empty && <EmptyState title="No remote hosts yet" hint="Add host, at the top of the page, adds one." />}
             {network.loadError && !network.net && <SettingsRow state="warning" label="Could not read the machines that joined with a link" help={network.loadError} />}
             {network.net?.error && <SettingsRow state="warning" data-testid="host-network-sync-error" label="Machines that joined with a link" help={network.net.error} />}
-          </SettingsGroup>
+          </LeaderHostsGroup>
           <ReplicaRemovalGroup only="host" labels={Object.fromEntries(Object.entries(hostLabels).map(([key, label]) => [`host:${key}`, label]))} />
           <RemoteHostsMore hostLabels={hostLabels} net={network.net} onNetChanged={() => void network.load()} />
         </div>
       </SectionCard>
+      </LeaderHostsProvider>
     </HostSettingsProvider>
   );
 }

@@ -1,0 +1,62 @@
+/**
+ * The readiness check's parts in a leader server (readiness.ts): this server's permission and its read of the
+ * witnesses, the switch's own checks (switch-checks.ts), and the way back, which is this machine's reach of the
+ * witnesses as a candidate (witness-reach.ts: its own witness, direct doors and relays, never a leader link).
+ */
+import { WALNUT_HOME } from '../../../constants.js'
+import { getVersion } from '../../version.js'
+import { majorityOf } from '../permit/types.js'
+import { currentLeaderPermit } from './boot.js'
+import { readHomeSwitchConfig } from './settings.js'
+import { olderVersion } from './self-check.js'
+import { newSwitchId } from './ticket.js'
+import type { ReadinessDeps, WayBackReach } from './readiness.js'
+
+export function productionReadinessDeps(): ReadinessDeps {
+  const settings = () => readHomeSwitchConfig(WALNUT_HOME).settings
+  const held = () => { const p = currentLeaderPermit(); return p && !p.trial ? p : null }
+  return {
+    permit: () => {
+      const p = held()
+      if (!p) return null
+      const s = p.runtime.status()
+      return { machine: p.machine, state: s.state, mayAct: s.mayAct }
+    },
+    readWitnesses: async () => {
+      const p = held()
+      const s = settings()
+      if (!p || !s) throw new Error('this server does not run the write permission')
+      const r = await p.runtime.readWitnesses()
+      const need = majorityOf(s.witnesses.map((w) => w.id))
+      const naming = r.leading ? r.answered - (r.behind?.length ?? 0) : 0
+      return { answered: r.answered, of: r.of, need, naming, standingHolder: r.standing?.holder ?? null }
+    },
+    begin: async (to, switchId) => (await import('./switch-checks.js')).beginChecks({ to, me: held()?.machine ?? '', switchId }),
+    candidate: async (to, switchId) => (await import('./switch-checks.js')).candidateCheck({ to, me: held()?.machine ?? '', switchId }),
+    catchUp: async (switchId) => (await import('./switch-checks.js')).standbyCatchUp(switchId),
+    wayBack: () => wayBackReach(),
+    commitWindowMs: () => settings()?.commitWindowMs ?? 300_000,
+    version: () => process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+    newSwitchId: () => newSwitchId(),
+    olderVersion: (a, b) => !!a && !!b && olderVersion(a, b),
+    now: () => Date.now(),
+  }
+}
+
+/**
+ * Could this machine lead again after the switch: the witnesses it reaches as a candidate would (no leader link, no
+ * host link: that one closes at the other leader's stop), and whether that majority needs a relay, which a switch
+ * takes only with leader_switch.relay_commit.
+ */
+export async function wayBackReach(): Promise<WayBackReach> {
+  const [{ probeWitnessReach, commitReach, relayNeed }, { thisMachine }, { thisWalnutId }] = await Promise.all([
+    import('./witness-reach.js'), import('./permit-ops.js'), import('./witness-transport.js'),
+  ])
+  const s = readHomeSwitchConfig(WALNUT_HOME).settings
+  if (!s) throw new Error('config.yaml has no leader_switch section')
+  const walnutId = await thisWalnutId()
+  const r = await probeWitnessReach({ places: s.witnesses, params: s.params, here: thisMachine(process.env, walnutId), walnutId })
+  const need = majorityOf(s.witnesses.map((w) => w.id))
+  const rn = relayNeed(r, need)
+  return { answered: r.answered, alone: commitReach(r), need, of: s.witnesses.length, relayNeeded: rn.needsRelay, relayCommit: s.relayCommit }
+}

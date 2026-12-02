@@ -1,0 +1,90 @@
+/**
+ * The main Walnut (the leader) on Settings > Remote Hosts: one read of GET /api/leader-hosts for the page, kept
+ * fresh while the page is open (every 15 s; every second while a readiness check runs), and the row whose readiness
+ * check is open. Rows read their part with useLeaderRow (HostRow.tsx); with the experiment off the server answers
+ * `{ on: false }` and every row stays as it is.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { fetchLeaderCheck, fetchLeaderHosts, startLeaderCheck, type LeaderHostsFacts } from '@/api/leader-hosts';
+import { log } from '@/utils/log';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+import type { Names } from './leader-hosts-model';
+
+const READ_MS = 15_000;
+const CHECK_READ_MS = 1_000;
+
+export interface LeaderHostsValue {
+  facts: LeaderHostsFacts | null;
+  names: Names;
+  /** The host row whose readiness check is open under it (one at a time). */
+  open: string | null;
+  setOpen: (host: string | null) => void;
+  /** Start a readiness check of a host row (the running one of it is shown as it is). */
+  check: (host: string) => Promise<void>;
+  checkError: string | null;
+}
+
+const Ctx = createContext<LeaderHostsValue | null>(null);
+
+export function LeaderHostsProvider({ labels, children }: { labels: Record<string, string>; children: ReactNode }) {
+  const [facts, setFacts] = useState<LeaderHostsFacts | null>(null);
+  const [open, setOpenState] = useState<string | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const read = useCallback(async () => {
+    try {
+      const f = await fetchLeaderHosts();
+      if (alive.current) setFacts(f);
+    } catch (err) {
+      // An older server has no such route (404): the page stays as it was.
+      log.debug('leader-hosts', 'read failed', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }, []);
+
+  const checking = !!facts?.check && !facts.check.finishedAt;
+  useEffect(() => {
+    void read();
+  }, [read]);
+  useEffect(() => {
+    if (facts && !facts.on) return undefined;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (checking) {
+        void fetchLeaderCheck().then((r) => { if (alive.current) setFacts((f) => (f ? { ...f, check: r.check } : f)); }, () => {});
+      } else void read();
+    }, checking ? CHECK_READ_MS : READ_MS);
+    return () => clearInterval(t);
+  }, [read, checking, facts?.on]);
+  // A check that just finished: the whole page again (its verdict changes the line under Hosts).
+  const wasChecking = useRef(false);
+  useEffect(() => {
+    if (wasChecking.current && !checking) void read();
+    wasChecking.current = checking;
+  }, [checking, read]);
+
+  const check = useCallback(async (host: string) => {
+    setCheckError(null);
+    try {
+      const r = await startLeaderCheck(host);
+      if (alive.current) setFacts((f) => (f ? { ...f, check: r.check } : f));
+    } catch (err) {
+      if (alive.current) setCheckError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const setOpen = useCallback((host: string | null) => {
+    setOpenState(host);
+    setCheckError(null);
+  }, []);
+
+  const names = useMemo<Names>(() => ({ local: localHostLabel(), localWords: localHostWords(), host: (alias: string) => labels[alias] ?? alias }), [labels]);
+  const value = useMemo<LeaderHostsValue>(() => ({ facts, names, open, setOpen, check, checkError }), [facts, names, open, setOpen, check, checkError]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The page's leader facts, or null outside Remote Hosts (or before its first read). */
+export function useLeaderHosts(): LeaderHostsValue | null {
+  return useContext(Ctx);
+}

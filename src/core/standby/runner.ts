@@ -21,6 +21,7 @@ import { snapshotTo, standbyStatus, takeBatch, verifyStandby, type BatchOutcome,
 import { RemoteStandbyTarget, type DaemonLink } from './remote-transport.js'
 import type { CarrySource } from './scan.js'
 import { carryOrgTargetDir, carryTargetDir } from './target-files.js'
+import { CopyStateKeeper, type CopyProgressBytes, type CopyState } from './copy-state.js'
 
 const SUBSCRIBER = 'standby-runner'
 const BEHIND_MS = 5 * 60_000
@@ -96,6 +97,8 @@ interface StandbySite {
   seen?(): { batch: number; takenAt: string } | null | undefined
   /** How far the batch under way got (its chunks sent, its apply), or null. */
   progress?(): string | null
+  /** The same in bytes (copy-state.ts), or null. */
+  progressBytes?(): CopyProgressBytes | null
   /** One batch of a carry source into the site's carry target of that name. */
   carry(src: CarrySource, name: CarryName): Promise<BatchOutcome>
 }
@@ -139,6 +142,7 @@ function remoteSite(home: string, host: string, dir: string, walnut: string[] | 
     },
     seen: () => target.seen,
     progress: () => target.progress(),
+    progressBytes: () => target.progressBytes(),
   }
 }
 
@@ -239,6 +243,8 @@ export interface StandbyRunner {
    * Null when there is nothing to send (not off by the experiment, no standby.dir, refused: boot.ts batchRefusal).
    */
   lastBatch(): Promise<RunnerOutcome | null>
+  /** What this runner knows of its copy (copy-state.ts), or null while no batches run. */
+  copyState(): CopyState | null
 }
 
 let running: StandbyRunner | null = null
@@ -276,7 +282,7 @@ export async function whenStandbyRunner(maxMs: number): Promise<StandbyRunner | 
 
 export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
   let stopped = false
-  type Live = { stop: () => void; runOnce: () => Promise<RunnerOutcome | null>; last: () => Promise<RunnerOutcome | null>; carryState: () => CarryState; orgCarryState: () => CarryState }
+  type Live = { stop: () => void; runOnce: () => Promise<RunnerOutcome | null>; last: () => Promise<RunnerOutcome | null>; carryState: () => CarryState; orgCarryState: () => CarryState; copyState: () => CopyState }
   let live: Live | null = null
   /** A last batch taken where no batches run (lastBatch), ended with the runner. */
   let lastOne: Live | null = null
@@ -297,6 +303,7 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
     const site = s.host ? remoteSite(s.home, s.host, s.dir, s.walnut, d.connect ?? defaultConnect, d.linkWaitMs) : localSite(s.home, s.dir)
     /** The last batch the site was known to hold (a host out of reach cannot say). */
     let known: { batch: number; takenAt: string } | null = null
+    const copy = new CopyStateKeeper(s.host ?? null, s.dir, site.progressBytes ? () => site.progressBytes!() : undefined)
     const report = (r: DriftReport & { total?: number }) => d.notify({
       title: 'Standby copy: files changed there directly',
       body: `The standby copy at ${site.label} had ${r.total ?? r.items.length} path(s) changed in it directly; each was saved under drift/ and the copy put back to batch ${r.batch}: ${r.items.slice(0, 5).map((i) => `${i.p} (${i.kind})`).join(', ')}`,
@@ -330,10 +337,14 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
       const since = Date.now()
       const tick = setInterval(() => { void tellWhileRunning(since).catch(() => {}) }, behindMs)
       tick.unref?.()
+      copy.started(since)
+      let out: BatchOutcome | null = null
       try {
-        return await batchOnce()
+        out = await batchOnce()
+        return out
       } finally {
         clearInterval(tick)
+        copy.ended({ landed: !!out?.ok, ...(out && !out.ok ? { reason: out.reason } : {}), held: known, unreachable: site.unreachable?.() === true })
       }
     }
     const batchOnce = async (): Promise<BatchOutcome | null> => {
@@ -426,6 +437,7 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
       runOnce,
       // A batch begun before the experiment went off read the home before: the last one is a new batch after it.
       last: async () => { await running?.catch(() => null); return runOnce() },
+      copyState: () => { if (site.seen) copy.seen(site.seen()); return copy.read() },
       carryState: () => ({ ...carry, ...(carry.last ? { last: { ...carry.last } } : {}) }),
       orgCarryState: () => ({ ...orgCarry, ...(orgCarry.last ? { last: { ...orgCarry.last } } : {}) }),
       stop: () => {
@@ -479,6 +491,7 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
     running: () => live !== null,
     runOnce: () => live ? live.runOnce() : Promise.resolve(null),
     carryState: () => live ? live.carryState() : {},
+    copyState: () => live ? live.copyState() : null,
     orgCarryState: () => live ? live.orgCarryState() : {},
     lastBatch() {
       let out: RunnerOutcome | null = null

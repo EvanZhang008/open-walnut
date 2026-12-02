@@ -63,6 +63,8 @@ must live under one of these top-level categories instead of directly under
   cancel that cannot both stand (core only, not wired yet).
 - [The manual leader switch](reference/leader-switch.md): moving the leader to another machine
   by hand with nothing lost or sent twice, the standby the old home becomes, and the way back.
+- [The main Walnut in Remote Hosts](reference/leader-switch-hosts.md): which machine leads, its standby copy
+  and the witnesses on Settings > Remote Hosts, and the readiness check from a host's row.
 - [The old leader's console](reference/leader-switch-console.md): after a switch the old
   machine's console at its old address, served by its replica of the new leader; what works
   there, what does not, and the Mac app at each moment.

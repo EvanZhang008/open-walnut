@@ -40,6 +40,7 @@ import { orgNodesFaults } from './org-follow-faults.js'
 import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
 import { forwardedPrepSwitches, type HostRows } from './forwarded-prep.js'
 import { oldMachineService, type ServiceKit } from './old-machine-service-rehearsal.js'
+import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -1429,6 +1430,10 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   c.add('mac-shaped: the companion\'s relay answers for w-h with w-h\'s own door (H\'s service, a real follower of A on H\'s daemon, parked its streams at the companion over H\'s bridge)',
     parked?.status === 200, JSON.stringify(parked))
 
+  // Settings > Remote Hosts on A: B's check refused, as the command's preflight below (its commit needs the relay).
+  await writeAndBatch(x, 'mac-0')
+  await hostsView(hostsViewKit(x, A, B), 'mac-shaped hosts-view (A leads)', 'refused')
+
   // 1. The refusal of this phase: relay_commit is off.
   await writeAndBatch(x, 'mac-1')
   let before = (await switchState(A.home))?.id ?? null
@@ -1497,6 +1502,17 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   await oneLeader(x, 'mac-shaped', B)
   // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
   if (then) { await then(x, walnutId); return }
+
+  // Settings > Remote Hosts on B, the Mac-shaped leader, as today's Mac reads it (relay_commit off): A could take over,
+  // but B could not come back (its majority needs the relay), so the window offers no move. Then relay_commit as it was.
+  const bCfgFile = path.join(B.home, 'config.yaml')
+  const bCfg = (await text(bCfgFile)) ?? ''
+  const offCfg = YAML.parse(bCfg) as { leader_switch: { relay_commit?: boolean } }
+  offCfg.leader_switch.relay_commit = false
+  await write(bCfgFile, YAML.stringify(offCfg))
+  await writeAndBatch(x, 'mac-view')
+  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way', 2)
+  await write(bCfgFile, bCfg)
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).
   await writeAndBatch(x, 'mac-back')
@@ -1852,7 +1868,14 @@ function serviceKit(x: Ctx): ServiceKit {
   }
 }
 
+/** Settings > Remote Hosts' part of the switch (hosts-view-rehearsal.ts) on the leader of the moment, about the other machine. */
+function hostsViewKit(x: Ctx, leader = x.roles.leader, other = x.roles.other): HostsViewKit {
+  return { c: x.c, api: (m, method, urlPath, body, opId, headers) => x.w.api(m, method, urlPath, body, opId, headers), leader, other, otherHost: other.id, marker, switchState, waitFor, log: x.log }
+}
+
 const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
+  // First: it reads the world as the boot and main left it, and changes nothing.
+  ['hosts-view', (x) => hostsView(hostsViewKit(x), 'hosts-view', 'ready')],
   ['forwarded', forwarded],
   ['net-miss', netMiss],
   ['split-after-handover', splitAfterHandover],
