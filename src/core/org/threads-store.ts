@@ -504,7 +504,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // Last, after every cheap refusal: one matter, one card (threads_card_check). The model's verdict
   // `same` refuses naming the card to write on; no answer in time makes the card as before.
   const matter = opts.matter !== undefined ? opts.matter : opts.sameSubject && !input.quiet_summary?.trim()
-    ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs' }, by)
+    ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs', ...(opts.branchUnder ? { opensUnder: opts.branchUnder } : {}) }, by)
     : null;
   return { replaced, elsewhere, judged, matter };
 }

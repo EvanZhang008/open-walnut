@@ -670,8 +670,11 @@ moment it is made, by meaning, with the thread check's own judge (`thread-one-ma
 `sameMatter`: `AUDIT_JUDGE_SYSTEM`, `judgeInput`, `readJudgement`, the read `matter` of
 `thread-audit-call.ts`). It reads the open cards that could take the new one (`thread-one-matter.ts`
 `takesNewCard`: never a decision still waiting on him, a letter, a Board choice, a task's ask, a
-closed or moved card, or one the new card supersedes), the node's own and a task's below it or named,
-at most 16; ids, title words and linked tasks only order what it reads. Only `same` decides,
+closed or moved card, one the new card supersedes, or the thread it opens under with `branch_of`;
+and for a decision, never a card that asked him one before and that he wrote on since, since
+thread_update refuses a new decision there and names thread_create: 2026-12-02, the two doors sent a
+node back and forth until it passed `decision: "same"` for a new decision), the node's own and a
+task's below it or named, at most 16; ids, title words and linked tasks only order what it reads. Only `same` decides,
 `unsure` never; a call has 6 s (`MATTER_DEADLINE_MS`), and no answer makes the card as before, with
 the check's soon read armed. Its verdicts go into the thread check's store with the card's id
 (`recordMadeCard`, nominated `made`), so the clocked check judges those pairs no more and his

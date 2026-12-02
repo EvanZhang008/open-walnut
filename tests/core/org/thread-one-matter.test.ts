@@ -77,8 +77,53 @@ describe('which cards it reads', () => {
     expect(takesNewCard(card('th-g3', { letter: { id: 'lt-1' } as OrgThread['letter'] }))).toBe(false)
     expect(takesNewCard(card('th-g4', { reportAsk: { id: 'd-1', at: at(H) } }))).toBe(false)
     expect(takesNewCard(card('th-g5', { closed: { at: at(H), by: 'human', how: 'acked' } as OrgThread['closed'] }))).toBe(false)
-    expect(takesNewCard(card('th-g6'), ['th-g6'])).toBe(false)
-    expect(takesNewCard(card('th-g7', { was: ['th-old'] }), ['th-old'])).toBe(false)
+    expect(takesNewCard(card('th-g6'), { supersedes: ['th-g6'] })).toBe(false)
+    expect(takesNewCard(card('th-g7', { was: ['th-old'] }), { supersedes: ['th-old'] })).toBe(false)
+  })
+  it('never the thread the new card opens under (its branch_of), by its id now or one it had', () => {
+    expect(takesNewCard(card('th-g8'), { under: ['th-g8'] })).toBe(false)
+    expect(takesNewCard(card('th-g9', { was: ['th-before'] }), { under: ['th-before'] })).toBe(false)
+    expect(takesNewCard(card('th-g10'), { under: ['th-other'] })).toBe(true)
+  })
+  it('a branch is not read against its parent, nor against the parent its parent hangs under; its siblings are read', () => {
+    const by = { by: 'agent' as const, at: at(H), via: 'said' as const }
+    const own = [card('th-root', { title: 'Greenhouse vents' }), card('th-mid', { title: 'Vent motor', branchOf: { id: 'th-root', ...by } as OrgThread['branchOf'] }), card('th-sib', { title: 'Vent timer', branchOf: { id: 'th-root', ...by } as OrgThread['branchOf'] })]
+    expect(matterCandidates(NODE, tree(own), NEW, NOW).map((s) => s.thread.id).sort()).toEqual(['th-mid', 'th-root', 'th-sib'])
+    expect(matterCandidates(NODE, tree(own), { ...NEW, opensUnder: 'th-root' }, NOW).map((s) => s.thread.id).sort()).toEqual(['th-mid', 'th-sib'])
+    expect(matterCandidates(NODE, tree(own), { ...NEW, opensUnder: 'th-mid' }, NOW).map((s) => s.thread.id)).toEqual(['th-sib'])
+  })
+  /**
+   * The two doors never point at each other (2026-12-02, production: thread_update refused a new
+   * decision on a card that had asked before and named thread_create; thread_create's check then
+   * named that same card; the node passed decision "same" to get through). Every shape of a card
+   * that thread_update refuses a new decision on is a card the check never reads a decision against.
+   */
+  it('a card thread_update refuses a new decision on is never a card a decision is read against', () => {
+    const his = [{ id: 'tm-x1', at: at(4 * H), text: 'Go with the cheaper one.', via: 'chat' }] as OrgThread['messages']
+    const shapes: OrgThread[] = [
+      card('th-s1', { needsAt: at(5 * H), messages: his }),
+      card('th-s2', { needsAt: at(5 * H), state: 'working', messages: his }),
+      card('th-s3', { options: [{ id: 'o1', label: 'Motor A' }] as OrgThread['options'], messages: his }),
+    ]
+    const patch = { state: 'needs' as const, ask: 'Which seed tray size?', since_you_wrote: 'Ordered the cheaper motor.', decision: 'new' as const }
+    for (const on of [false, true]) {
+      setCardCheck(on)
+      for (const t of shapes) {
+        expect(returnLack(t, patch, 'task:node-garden', true), t.id).toBe('new')
+        expect(takesNewCard(t, { decision: true }), t.id).toBe(false)
+        // A result about its matter is still written there.
+        expect(takesNewCard(t, { decision: false }), t.id).toBe(true)
+      }
+    }
+    // The other way: a card that takes a decision by thread_update is one the check may name for it
+    // (one that never asked, and one that asked and he has not written on since).
+    for (const t of [card('th-s5'), card('th-s6', { needsAt: at(5 * H) })]) {
+      expect(returnLack(t, patch, 'task:node-garden', true), t.id).toBeNull()
+      expect(takesNewCard(t, { decision: true }), t.id).toBe(true)
+    }
+    const NEEDS = { title: 'Seed tray size', ask: 'Which seed tray size do we buy?', reply: 'Buy the large trays.', state: 'needs' as const }
+    expect(matterCandidates(NODE, tree([shapes[0]!, card('th-s5')]), NEEDS, NOW).map((s) => s.thread.id)).toEqual(['th-s5'])
+    expect(matterCandidates(NODE, tree([shapes[0]!, card('th-s5')]), NEW, NOW).map((s) => s.thread.id).sort()).toEqual(['th-s1', 'th-s5'])
   })
   it('the node\'s own and a task below it, a card it names first, at most MATTER_PAIRS', () => {
     const own = Array.from({ length: MATTER_PAIRS + 4 }, (_, i) => card(`th-h${String(i).padStart(2, '0')}`, { title: `Seed order ${i}` }))

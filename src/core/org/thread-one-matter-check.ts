@@ -56,6 +56,8 @@ export interface NewCard {
   tasks?: readonly string[];
   /** The cards it replaces (thread_create supersedes): never a card it could be written on. */
   supersedes?: readonly string[];
+  /** The thread it opens under (thread_create branch_of, threads_layers): another question of that card's matter, so never a card it could be written on. */
+  opensUnder?: string;
 }
 
 export interface MatterJudged { side: RepeatSide; verdict: PairVerdict; reason: string }
@@ -83,12 +85,18 @@ const linkedTasks = (t: Pick<OrgThread, 'tasks'>, node: string): string[] => (t.
  */
 export function matterCandidates(taskId: string, tree: readonly TreeThreads[], card: NewCard, now: number): RepeatSide[] {
   const named = new Set(card.tasks ?? []);
-  const supersedes = card.supersedes ?? [];
+  // The thread it opens under, and the parent that thread hangs under itself (layers are one level deep).
+  const parent = card.opensUnder ? tree.find((b) => b.task.id === taskId)?.threads.find((t) => t.id === card.opensUnder || (t.was ?? []).includes(card.opensUnder!)) : undefined;
+  const taken = {
+    supersedes: card.supersedes ?? [],
+    under: card.opensUnder ? [card.opensUnder, ...(parent?.branchOf?.id ? [parent.branchOf.id] : [])] : [],
+    decision: (card.state ?? 'needs') === 'needs',
+  };
   const sides: RepeatSide[] = [];
   for (const b of tree) {
     const mine = b.task.id === taskId;
     if (!mine && !b.below && !named.has(b.task.id)) continue;
-    for (const t of b.threads) if (takesNewCard(t, supersedes)) sides.push({ thread: t, taskId: b.task.id, taskTitle: b.task.title });
+    for (const t of b.threads) if (takesNewCard(t, taken)) sides.push({ thread: t, taskId: b.task.id, taskTitle: b.task.title });
   }
   if (!sides.length) return [];
   const words = new Map(candidatesIn(subjectIndex(tree, now), card.title).map((c) => [`${c.taskId}\u0001${c.id}`, c.shared]));

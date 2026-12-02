@@ -241,6 +241,66 @@ describe('one matter, one card', () => {
     expect((await open(lead))).toHaveLength(1)
   })
 
+  /**
+   * Production, 2026-12-02: a card had asked him a decision, he wrote back, and the node had another
+   * decision on the same matter. thread_update refused it there ("a new decision is its own card",
+   * naming thread_create); thread_create's check then named that same card ("write it there
+   * instead"); the node passed decision "same" for the new decision to get through.
+   */
+  it('a new decision on a matter whose card asked him before opens as its own card: the two doors never point at each other', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: the vent motor again'
+    const lead = await newLead()
+    const card = await ventCard(lead)
+    // It asked him which motor, he wrote back, and the node answered his message there, as thread_update's refusal says to.
+    await writeThreadsFor(lead.id, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => (t.id === card ? { ...t, needsAt: ago(100), ask: 'Which vent motor do we order?', messages: [...t.messages, { id: 'tm-0d0d0d0d0d0d', at: ago(90), text: 'order the quiet one', via: 'follow-up' as const, answer: { text: 'Ordered motor A.', at: ago(80) } }] } : t)) },
+      out: undefined,
+    }))
+    const decision = {
+      reply: 'Keep motor A in stock: it fits both greenhouses; B fits only the small one.',
+      options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
+    }
+    const onCard = await op(lead, 'thread_update', { id: card, state: 'needs', decision: 'new', since_you_wrote: 'Ordered motor A as you said.', ask: 'Which spare vent motor do we keep in stock?', ...decision })
+    expect(onCard.ok).toBe(false)
+    expect(JSON.stringify(onCard)).toMatch(/a new decision is its own card.*thread_create/)
+    const before = reads.matter.length
+    const made = await op(lead, 'thread_create', { title: 'Spare vent motor', text: 'Which spare vent motor do we keep in stock?', from: 'node', state: 'needs', ...decision })
+    expect(made.ok, JSON.stringify(made)).toBe(true)
+    // The only open card of the node asked before: no card could take a decision, so no model was asked.
+    expect(reads.matter.length).toBe(before)
+    const cards = await open(lead)
+    expect(cards).toHaveLength(2)
+    const old = cards.find((t) => t.id === card)!
+    expect(old.state).toBe('answered')
+    expect(old.ask).toBe('Which vent motor do we order?')
+    expect(old.reply).toContain('The vent motor burned out')
+    const fresh = cards.find((t) => t.id !== card)!
+    expect(fresh.state).toBe('needs')
+    expect(fresh.options?.map((o) => o.label)).toEqual(['Motor A', 'Motor B'])
+    // A result about that matter is still read against the card and written there.
+    const result = await op(lead, 'thread_create', RESULT)
+    expect(result.ok).toBe(false)
+    expect(JSON.stringify(result)).toContain(`thread_update {\\"id\\":\\"${card}\\",\\"state\\":\\"answered\\"`)
+  })
+
+  it('a card that names the open card as the thread it branches from is made under it, never sent back to it', async () => {
+    expect((await api('PUT', '/api/config', { experimental: { threads_audit: true, threads_one_matter: true, threads_card_check: true, threads_layers: true, threads_auto_merge: false, threads_merge_lossless: false } })).status).toBe(200)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: the vent motor again'
+    const lead = await newLead()
+    const card = await ventCard(lead)
+    const refused = await op(lead, 'thread_create', RESULT)
+    expect(refused.ok).toBe(false)
+    const made = await op(lead, 'thread_create', { ...RESULT, title: 'Vent motor warranty', reply: 'The new vent motor is under warranty until May.', branch_of: card })
+    expect(made.ok, JSON.stringify(made)).toBe(true)
+    const cards = await open(lead)
+    expect(cards).toHaveLength(2)
+    expect(cards.find((t) => t.id !== card)!.branchOf?.id).toBe(card)
+    expect((await api('PUT', '/api/config', { experimental: { threads_layers: false } })).status).toBe(200)
+  })
+
   it('a card line\'s new decision reads its matter once: a read that timed out is not asked again for the open', async () => {
     await setSwitches(true)
     resetOneMatterForTests()

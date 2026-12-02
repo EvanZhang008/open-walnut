@@ -23,6 +23,7 @@ import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
+import { wroteSinceNeeds } from './thread-return.js';
 
 const flag = experimentCache('threads_one_matter');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -103,13 +104,24 @@ export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThr
  * A card a new card on its matter could be written on instead: open here, not a decision still
  * waiting on him (one decision per card: a second one is never written over one he has not
  * answered), not a card that holds words that are not the node's (a letter, a Board choice, a task's
- * own ask or a pointer to it), and not one the new card replaces (`supersedes`). Pure.
+ * own ask or a pointer to it), and not one the new card names itself: the cards it replaces
+ * (`supersedes`) and the thread it opens under (`under`: its branch_of and that thread's own parent;
+ * the node said it is another question of that matter). A decision (`decision`) is never written
+ * on a card that asked him one before and that he wrote on since: thread_update refuses it there
+ * and sends the node to thread_create (thread-return.ts returnLack 'new'), so naming that card
+ * here sent it back again (2026-12-02, production: a node passed decision "same" for a new
+ * decision to get through). Pure.
  */
-export function takesNewCard(t: Pick<OrgThread, 'id' | 'closed' | 'movedTo' | 'state' | 'letter' | 'choice' | 'reportAsk' | 'askOwner' | 'was'>, supersedes: readonly string[] = []): boolean {
+export function takesNewCard(
+  t: Pick<OrgThread, 'id' | 'closed' | 'movedTo' | 'state' | 'letter' | 'choice' | 'reportAsk' | 'askOwner' | 'was' | 'needsAt' | 'options' | 'messages'>,
+  card: { supersedes?: readonly string[]; under?: readonly string[]; decision?: boolean } = {},
+): boolean {
   if (t.closed || t.movedTo) return false;
   if (t.state === 'needs') return false;
   if (t.letter || t.choice || t.reportAsk || t.askOwner) return false;
-  return !supersedes.includes(t.id) && !(t.was ?? []).some((id) => supersedes.includes(id));
+  if (card.decision && wroteSinceNeeds(t)) return false;
+  const named = [...(card.supersedes ?? []), ...(card.under ?? [])];
+  return !named.includes(t.id) && !(t.was ?? []).some((id) => named.includes(id));
 }
 
 /** How much of an earlier result rides under a new summary. */
