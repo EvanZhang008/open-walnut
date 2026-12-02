@@ -20,7 +20,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const DIR = 'web/src/components'
+const DIR = 'web/src'
 const LIST = 'leader-subtasks-flyout'
 const KEY = 'leader-sub-unlink'
 const KEY_FILE = 'web/src/components/tasks/TeamUnlinkButton.tsx'
@@ -47,10 +47,13 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 /** Source without its comments, so a word in a comment never counts as code. */
 const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
+/** True when a source names the team list's class anywhere in its code (a literal, a template, a helper call). */
+const drawsTeamList = (body: string) => new RegExp(`(?<![\\w-])${LIST}(?![\\w-])`).test(body.replace(/data-testid="[^"]*"/g, ''))
+
 /** What is wrong with one component that draws a list of a team; empty when nothing is. */
 export function teamListProblems(file: string, src: string): string[] {
   const body = code(src)
-  if (!new RegExp(`className="[^"]*\\b${LIST}\\b`).test(body)) return []
+  if (!drawsTeamList(body)) return []
   const problems: string[] = []
   if (!/<TeamUnlinkButton\b/.test(body)) problems.push(`${file}: a list of a team with no unlink key (TeamUnlinkButton)`)
   // The unlink is the one shared key: a second, hand-made one drifts from it.
@@ -63,7 +66,8 @@ export function hiddenAtRest(file: string, css: string): string[] {
   const problems: string[] = []
   for (const m of code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const selector = m[1]!.trim(), decls = m[2]!
-    if (!selector.includes(`.${KEY}`) || selector.includes(`.${KEY}-gap`)) continue
+    // Each comma part on its own: the key itself, never the gap that stands in for it.
+    if (!selector.split(',').some((part) => new RegExp(`\\.${KEY}(?![\\w-])`).test(part))) continue
     const opacity = decls.match(/(^|[;\s])opacity\s*:\s*([\d.]+)/)?.[2]
     const hides = (opacity !== undefined && Number(opacity) < 1) || /(^|[;\s])(visibility\s*:\s*hidden|display\s*:\s*none)/.test(decls)
     // The reverse too: a rule that shows it only under the pointer or with focus means it rests hidden.
@@ -77,7 +81,7 @@ describe('every list of a team carries the unlink key, shown at rest', () => {
   const files = tsxFiles(DIR)
 
   it('finds the two lists of a team', () => {
-    const lists = files.filter((f) => new RegExp(`className="[^"]*\\b${LIST}\\b`).test(code(read(f))))
+    const lists = files.filter((f) => drawsTeamList(code(read(f))))
     expect(lists).toContain('web/src/components/tasks/LeaderPill.tsx')
     expect(lists).toContain('web/src/components/tasks/SubtaskPill.tsx')
   })
@@ -108,10 +112,15 @@ describe('every list of a team carries the unlink key, shown at rest', () => {
     expect(teamListProblems('x.tsx', `<div className="${LIST}"><button className="${KEY}" /><TeamUnlinkButton /></div>`)).toHaveLength(1)
     expect(teamListProblems('x.tsx', `<div className="${LIST}"><TeamUnlinkButton testId="t" /><span className="${KEY}-gap" /></div>`)).toEqual([])
     expect(teamListProblems('x.tsx', `// ${LIST}\n<div className="other" />`)).toEqual([])
+    // Written as a template or through a helper, it is still a list of a team; a longer name is not.
+    expect(teamListProblems('x.tsx', `<div className={\`${LIST} \${extra}\`} />`)).toHaveLength(1)
+    expect(teamListProblems('x.tsx', `<div className={cx('${LIST}')} />`)).toHaveLength(1)
+    expect(teamListProblems('x.tsx', `<div className="my-${LIST}-x" />`)).toEqual([])
     // The rule the leader's list had before.
     expect(hiddenAtRest('x.css', `.${KEY} { color: var(--fg-muted); opacity: 0.45; }`)).toHaveLength(1)
     expect(hiddenAtRest('x.css', `.leader-sub-item:hover .${KEY} { opacity: 1; }`)).toHaveLength(1)
     expect(hiddenAtRest('x.css', `.${KEY} { visibility: hidden; }`)).toHaveLength(1)
+    expect(hiddenAtRest('x.css', `.${KEY}-gap, .${KEY} { opacity: 0; }`)).toHaveLength(1)
     expect(hiddenAtRest('x.css', `.${KEY} { flex: 0 0 auto; }\n.${KEY}-gap { flex: 0 0 24px; }`)).toEqual([])
   })
 })

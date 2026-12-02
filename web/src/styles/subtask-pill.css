@@ -52,14 +52,16 @@
 }
 
 /* A row and its unlink icon (TeamUnlinkButton.tsx: the family's small icon key). The icon is shown
-   at rest, so the way out of a team is seen without pointing at the row. */
+   at rest, so the way out of a team is seen without pointing at the row. It sits on the row's first
+   line with the circle and the state, however many lines the title takes: that 18 px line starts
+   6 px under the row's top, so 2 px down puts the 24 px key on it (within a pixel of its centre). */
 .leader-sub-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
 }
 .leader-sub-item > .leader-sub-row { flex: 1 1 auto; min-width: 0; }
-.leader-sub-unlink { flex: 0 0 auto; }
+.leader-sub-unlink { flex: 0 0 auto; margin-top: 2px; }
 /* A row with no unlink of its own (another worker, in a worker's list) keeps the icon's width, so
    every row's state ends on one line. */
 .leader-sub-unlink-gap { flex: 0 0 24px; }

@@ -1,6 +1,6 @@
 import { resolveTaskToken, subscribeEntityLabels, getEntityLabelsVersion } from '@/stores/entity-label-store';
 import { matchParentRef } from '../../../../src/lib/id-ref';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { binaryPhaseIcon } from '@/components/common/Icons';
@@ -13,7 +13,7 @@ import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState }
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import { leaderWord } from './team-menu-model';
-import { TeamUnlinkButton } from './TeamUnlinkButton';
+import { TeamUnlinkButton, keepKeysInList } from './TeamUnlinkButton';
 import { log } from '@/utils/log';
 import '@/styles/subtask-pill.css';
 
@@ -70,6 +70,11 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   useOverlayLayer({ passOutsideClick: true, open, refs: [menuRef, triggerRef], onClose: (reason) => close(reason === 'escape') });
 
   const parentId = task.parent_task_id;
+  // The link went while the list was open (released here, or from another window): the pill goes,
+  // and its list must not stay open behind it, holding Escape and Tab for a list nobody sees.
+  useEffect(() => {
+    if (open && !parentId) setOpen(false);
+  }, [open, parentId]);
   if (!parentId) return null;
   // parent_task_id may be a short prefix (legacy data): the store's rule everywhere.
   const parent = (store ? matchParentRef(store.tasks, { id: task.id ?? '', parent_task_id: parentId }) : undefined) ?? null;
@@ -86,6 +91,8 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   // write as the kebab's "Leave leader"). The pill goes with the link, so the list closes first.
   const canLeave = !!store && !!task.id;
   const leaderName = parentTitle ?? 'its leader';
+  // One sentence on both rows: the two icons do the same thing.
+  const leaveTitle = `Leave "${leaderName}". This task keeps running on its own.`;
   const leave = () => {
     if (!store || !task.id) return;
     log.info('tasks', 'worker left its leader', { workerTaskId: task.id, leaderTaskId: leaderId, from: 'worker-pill' });
@@ -167,6 +174,7 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
               style={menuPlacementStyle(placement)}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
+              onKeyDown={keepKeysInList}
             >
               <div className="leader-subtasks-title wn-title">Team</div>
               <ul className="leader-subtasks-list">
@@ -181,7 +189,7 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                     <TeamUnlinkButton
                       testId="worker-team-unlink"
                       taskId={leaderId}
-                      title={`Leave "${leaderName}". This task keeps running on its own.`}
+                      title={leaveTitle}
                       label={`Leave ${leaderName}`}
                       onRelease={leave}
                     />
@@ -201,8 +209,8 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                           <TeamUnlinkButton
                             testId="worker-team-unlink"
                             taskId={w.id}
-                            title={`Release this task from "${leaderName}". It keeps running on its own.`}
-                            label={`Release this task from ${leaderName}`}
+                            title={leaveTitle}
+                            label={`Leave ${leaderName} (this task)`}
                             onRelease={leave}
                           />
                         ) : <span className="leader-sub-unlink-gap" aria-hidden="true" />)}

@@ -1,3 +1,15 @@
+import type { KeyboardEvent } from 'react';
+
+/**
+ * A list of a team is portalled to <body>, but React still hands its key presses up to the row
+ * the pill sits in, and a task row opens its task on Enter (a pinned card also cancels the key,
+ * so Enter never reached the button under it). A key pressed in the list stays in the list.
+ * Escape goes on: it closes the list (the overlay layer hears it at the window).
+ */
+export function keepKeysInList(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') e.stopPropagation();
+}
+
 /** A broken chain link: a team row's "release from this team" control. */
 const ICON_UNLINK = (
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

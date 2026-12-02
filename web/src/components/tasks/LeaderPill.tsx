@@ -10,7 +10,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { AdoptWorkerFlyout } from './AdoptWorkerFlyout';
-import { TeamUnlinkButton } from './TeamUnlinkButton';
+import { TeamUnlinkButton, keepKeysInList } from './TeamUnlinkButton';
 import { doneSubtaskCount, leaderPillTitle, openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import '@/styles/subtask-pill.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -131,6 +131,7 @@ export function LeaderPill({ task, className }: { task: Task; className?: string
               style={menuPlacementStyle(placement)}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
+              onKeyDown={keepKeysInList}
             >
               <div className="leader-subtasks-title wn-title">
                 {subtasks.length === 1 ? 'Open subtask' : `${subtasks.length} open subtasks`} of &ldquo;{orgDisplayTitle(task)}&rdquo;
