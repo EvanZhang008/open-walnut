@@ -2,7 +2,7 @@
  * Ops for an Org node's Threads (src/core/org/threads-model.ts, routes src/web/routes/org-threads-v1.ts):
  * the user's own requests to Main, a VP or a lead, one thread per subject.
  */
-import { summaryLengthHint } from '../core/org/card-full.js'
+import { summaryLengthHint } from '../core/org/card-full-switch.js'
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
