@@ -535,8 +535,11 @@ struct TalkUnsentList: View {
                         Label(
                             talk.lastResentCopied
                                 ? "Copied: \u{201C}\(TalkSession.preview(words))\u{201D}"
-                                : "Sent to your CEO chat: \u{201C}\(TalkSession.preview(words))\u{201D}",
-                            systemImage: talk.lastResentCopied ? "doc.on.doc.fill" : "checkmark.circle.fill"
+                                : talk.lastResentHeld
+                                    // Held for a Mac that is away: never "Sent" (2026-12-02).
+                                    ? "Saved for your CEO: \u{201C}\(TalkSession.preview(words))\u{201D}. \(TalkReason.heldLine)"
+                                    : "Sent to your CEO chat: \u{201C}\(TalkSession.preview(words))\u{201D}",
+                            systemImage: talk.lastResentCopied ? "doc.on.doc.fill" : talk.lastResentHeld ? "clock.fill" : "checkmark.circle.fill"
                         )
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(TalkTone.green)
@@ -556,7 +559,8 @@ struct TalkUnsentList: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("talk.unsent.sent")
                     .task(id: words) {
-                        try? await Task.sleep(for: .seconds(NoticeTiming.seconds(6)))
+                        // A held one has a sentence more to read.
+                        try? await Task.sleep(for: .seconds(NoticeTiming.seconds(talk.lastResentHeld ? 10 : 6)))
                         if talk.lastResent == words { talk.clearResentNotice() }
                     }
                 }

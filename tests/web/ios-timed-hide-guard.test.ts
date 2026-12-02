@@ -114,6 +114,7 @@ const KNOWN: KnownHide[] = [
   k('Stores/VoiceModeController.swift', 'since since.at', 'how long voice mode waits for the final words before it speaks; nothing shown goes'),
   k('Stores/PasswordsStore.swift', 'since at', 'Passwords lock after the app sat in the background; a lock, not a passing thing'),
   k('Core/OrgNodeLink.swift', 'since since', BUDGET),
+  k('Core/SendAttemptIds.swift', 'since $0.value.at', 'a retry\'s message id is forgotten after a week; nothing shown goes'),
   k('Core/RouteSelector.swift', 'since last', AGAIN),
   k('Core/VoiceLiveWords.swift', 'since since', 'how often live words are sent; nothing shown goes'),
   k('Core/VoiceRecordingStore.swift', 'since last', AGAIN),

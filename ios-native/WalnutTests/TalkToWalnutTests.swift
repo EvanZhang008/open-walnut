@@ -564,8 +564,24 @@ final class TalkSessionTests: XCTestCase {
         XCTAssertEqual(sender.sent.map(\.messageId), [entry.messageId], "a resend is the same message to the server")
         XCTAssertTrue(outbox.entries.isEmpty)
         XCTAssertEqual(talk.lastResent, "hello", "the list says which words went out")
+        XCTAssertFalse(talk.lastResentHeld, "it reached the CEO")
         talk.clearResentNotice()
         XCTAssertNil(talk.lastResent)
+    }
+
+    /// A Resend the server holds for a Mac that is away says so in the list it was tapped in,
+    /// never "Sent" (2026-12-02: the resend path threw the held answer away).
+    func testAResendTheServerHoldsForTheMacSaysSo() async throws {
+        sender.failures = [APIError.network(underlying: URLError(.notConnectedToInternet))]
+        let talk = session()
+        try await pressTwice(talk)
+        let entry = try XCTUnwrap(outbox.unsent.first)
+        sender.holds = true
+        let sent = await talk.resend(entry.id)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(talk.lastResent, "hello")
+        XCTAssertTrue(talk.lastResentHeld, "the list must say the CEO gets it when the Mac is back")
+        XCTAssertTrue(outbox.entries.isEmpty, "the server has it: nothing is kept on the phone")
     }
 
     func testAFailedTranscriptionKeepsTheRecordingAndAResendTranscribesItFirst() async throws {

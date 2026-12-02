@@ -5,11 +5,14 @@
 # the lost answers the tests are about.
 #
 # Usage, from anywhere in the checkout:
-#   WALNUT_UITEST_UDID=<simulator udid> ios-native/tests/ui/run-send-once-ui.sh
+#   WALNUT_UITEST_UDID=<simulator udid> ios-native/tests/ui/run-send-once-ui.sh [-only-testing:...]
 #       start the harness, run the tests through run-ui-tests.sh (which builds, and
 #       takes its own lease, /tmp/walnut-ios-sim.lock) on that simulator, stop the
 #       harness. The device is named, never guessed: with two simulators booted,
-#       "the booted one" is whichever simctl lists first.
+#       "the booted one" is whichever simctl lists first. With no test named it runs
+#       SendOnceUITests; name another test of this harness to run it instead
+#       (-only-testing:WalnutUITests/TalkMacAwayUITests: Talk to Walnut while the Mac is
+#       away, a voice run that no Mac of the fleet takes).
 #   ios-native/tests/ui/run-send-once-ui.sh --serve [seconds]
 #       start the harness only, print its address and token, and keep it up for the
 #       given seconds (default 1800) or until <out>/done exists. For a caller that
@@ -74,8 +77,10 @@ if [ "${1:-}" = "--serve" ]; then
   exit 0
 fi
 
+TESTS=("$@")
+[ ${#TESTS[@]} -gt 0 ] || TESTS=(-only-testing:WalnutUITests/SendOnceUITests)
 WALNUT_UITEST_SERVER="$SERVER" WALNUT_UITEST_TOKEN="$TOKEN" WALNUT_UITEST_UDID="$WALNUT_UITEST_UDID" \
-  "$ROOT/ios-native/tests/ui/run-ui-tests.sh" -only-testing:WalnutUITests/SendOnceUITests
+  "$ROOT/ios-native/tests/ui/run-ui-tests.sh" "${TESTS[@]}"
 rc=$?
 say "step log $OUT/uitest.log, proxy log $OUT/proxy.jsonl, screenshots $OUT/shots"
 exit $rc

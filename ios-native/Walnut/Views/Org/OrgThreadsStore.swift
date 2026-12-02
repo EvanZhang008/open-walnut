@@ -470,7 +470,11 @@ final class OrgThreadsStore {
         // His reply makes it the node's move: out of his view at once, the node's count with it.
         let change = begin(threadId, .followUp)
         let unpredict = predictNode()
-        let messageId = SendRetryPolicy.newMessageId()
+        let draftKey = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
+        let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
+        // The same words and pictures sent again (Send after an answer that never came back) are the
+        // same send, under the id the first try had: never a second message (`SendAttemptIds`).
+        let messageId = SendAttemptIds.id(draftKey, fingerprint: SendAttemptIds.fingerprint(words, images: payloads))
         let receipt: SessionSendReceipt
         do {
             // The thread first: through the companion the words reach the Mac without it, and the
@@ -481,12 +485,12 @@ final class OrgThreadsStore {
             } catch {
                 AppLog.warn("org", "thread follow-up not announced", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
             }
-            let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
             // Held for the Mac and then let go unsent, the words come back to this thread's box.
-            HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)))
+            HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey))
             receipt = try await WalnutAPI().sendThreadFollowUp(
                 sessionId: sessionId, threadId: threadId, text: words, images: payloads,
                 messageId: messageId)
+            SendAttemptIds.taken(draftKey)
         } catch {
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)

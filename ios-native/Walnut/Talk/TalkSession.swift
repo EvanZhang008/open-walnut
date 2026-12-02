@@ -95,13 +95,16 @@ final class TalkSession {
     private(set) var startedAt: Date?
     /// Unsent entries being resent right now (their rows show progress).
     private(set) var resending: Set<String> = []
-    /// The words of the last take a Resend delivered, so the list the person
-    /// tapped it in says it went out (its row leaves, as a Delete's does).
     /// The take just sent was held by the server for a Mac that is away (`TalkDelivery.held`).
     private(set) var sentHeld = false
+    /// The words of the last take a Resend delivered, so the list the person
+    /// tapped it in says it went out (its row leaves, as a Delete's does).
     private(set) var lastResent: String?
     /// The last take a Resend delivered was copied, not sent.
     private(set) var lastResentCopied = false
+    /// The last take a Resend sent was held by the server for a Mac that is away: the list
+    /// says the CEO gets it when the Mac is back, never "Sent" (2026-12-02).
+    private(set) var lastResentHeld = false
     /// The kept entry the dictation page shows.
     private(set) var reviewTake: String?
     /// The takes Walnut already offered in the unsent sheet, kept across launches (the
@@ -421,10 +424,14 @@ final class TalkSession {
                 return false
             }
         }
-        let sent = entry.copy == true ? copyOut(entry) : await deliver(entry, live: false)
+        let delivery: TalkDelivery? = entry.copy == true
+            ? (copyOut(entry) ? .delivered : nil)
+            : await deliver(entry, live: false)
+        let sent = delivery != nil
         if sent {
             lastResent = entry.text
             lastResentCopied = entry.copy == true
+            lastResentHeld = delivery == .held
             // The words are on the clipboard: the audio they came from can go.
             if entry.copy == true, let recordingID = entry.recordingID { recorder.forget(recordingID: recordingID) }
         }
@@ -459,7 +466,7 @@ final class TalkSession {
         // A Send followed at once by leaving Walnut still finishes.
         let background = BackgroundWork.begin("talk-send")
         defer { background.end() }
-        if await deliver(entry, live: true), isForeground() { openCEOChat() }
+        if await deliver(entry, live: true) != nil, isForeground() { openCEOChat() }
     }
 
     /// The page's Copy: the words, as the person left them, onto the clipboard. False when
@@ -687,10 +694,11 @@ final class TalkSession {
         )
     }
 
-    /// Send one entry. `live` = the take just spoken (its Live Activity is up).
+    /// Send one entry. `live` = the take just spoken (its Live Activity is up). Where the words
+    /// are (`TalkDelivery`), or nil when they did not go out.
     @discardableResult
-    private func deliver(_ entry: TalkOutbox.Entry, live: Bool) async -> Bool {
-        guard let text = entry.text else { return false }
+    private func deliver(_ entry: TalkOutbox.Entry, live: Bool) async -> TalkDelivery? {
+        guard let text = entry.text else { return nil }
         if live {
             // On disk before the send: a process that dies mid-send leaves it here.
             outbox.begin(entry)
@@ -717,7 +725,7 @@ final class TalkSession {
                 // The server answers again: what it missed before goes now.
                 Task { await resendKept(source: "after-send") }
             }
-            return true
+            return delivery
         } catch {
             let reason = TalkMainSender.reason(for: error)
             outbox.update(entry.id) {
@@ -726,7 +734,7 @@ final class TalkSession {
             }
             AppLog.warn("talk", "send failed", ["reason": reason, "live": live ? "true" : "false"])
             if live { finishNotSent(reason, kept: true, linger: notSentLinger, words: text, take: entry.id) }
-            return false
+            return nil
         }
     }
 

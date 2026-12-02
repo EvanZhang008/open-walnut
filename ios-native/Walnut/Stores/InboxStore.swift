@@ -542,18 +542,6 @@ final class InboxStore {
         }
     }
 
-    /// Free-text reply from the human.
-    func reply(id: String, text: String) async -> Result<LetterActionResult, Error> {
-        do {
-            let result = try await api.replyToLetter(id: id, text: text)
-            adopt(result)
-            return .success(result)
-        } catch {
-            reportIfNetwork(error)
-            return .failure(error)
-        }
-    }
-
     // MARK: - Plumbing
 
     /// One optimistic toggle: flip locally, call, adopt the server row, revert

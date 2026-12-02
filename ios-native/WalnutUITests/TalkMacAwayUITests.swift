@@ -15,7 +15,8 @@ import XCTest
 /// `bank` step answers as the companion does while the Mac is away, and whose `mac-back` hands
 /// the kept send to the server under its own id. The take is silent (`AudioSilence`); its words
 /// are the launch's `walnut.debug.dictationText`. Run it with
-/// `ios-native/tests/ui/run-send-once-ui.sh`; without that harness it skips.
+/// `ios-native/tests/ui/run-send-once-ui.sh -only-testing:WalnutUITests/TalkMacAwayUITests`;
+/// without that harness it skips. A voice run: no Mac of the fleet takes it (ios-fleet-test.sh).
 final class TalkMacAwayUITests: XCTestCase {
     struct Seeded: Decodable { let sessionId: String; let taskId: String }
     struct Config: Decodable { let token: String; let sessions: [String: Seeded] }
@@ -107,6 +108,8 @@ final class TalkMacAwayUITests: XCTestCase {
         XCTAssertTrue(film("ceo-chat", seconds: 30) { shown.exists }, "the CEO chat does not show the words")
         videoMark("delivered")
         _ = film("ceo-chat-read", seconds: 5) { false }
+        // Once on the page: the person's row, never a second one (the CEO's answer quotes them).
+        XCTAssertEqual(copies(app, words, excluding: "I processed your message"), 1, "the CEO chat shows the words other than once")
 
         let sent = posts(runTag)
         XCTAssertEqual(sent.count, 1, "the phone sent the words other than once: \(sent)")
@@ -133,6 +136,28 @@ final class TalkMacAwayUITests: XCTestCase {
         return around.allElementsBoundByIndex.first {
             $0.isHittable && $0.elementType != .staticText && !$0.frame.intersects(searchFrame)
         } ?? matches.firstMatch
+    }
+
+    /// How many rows of the conversation hold `words` (SendOnceUITests.copies): elements between
+    /// the page's header and its composer whose label holds them and not `excluding`, a cell and
+    /// the text inside it counted once (the same row within 14 pt).
+    private func copies(_ app: XCUIApplication, _ words: String, excluding: String) -> Int {
+        guard let root = try? app.snapshot() else { return -1 }
+        var all: [(frame: CGRect, id: String, label: String, type: XCUIElement.ElementType)] = []
+        func collect(_ s: XCUIElementSnapshot) {
+            all.append((s.frame, s.identifier, s.label, s.elementType))
+            for child in s.children { collect(child) }
+        }
+        collect(root)
+        let headerBottom = all.filter { $0.id == "chat.menu" || $0.id == "tasks.menu" }.map(\.frame.maxY).max() ?? 0
+        let composerTop = all.first { $0.id == "chat.composer" }?.frame.minY ?? app.frame.maxY
+        var ys: [CGFloat] = []
+        for e in all where e.frame.height > 0 && e.label.contains(words) && !e.label.contains(excluding)
+            && e.type != .application && e.type != .window
+            && e.frame.minY >= headerBottom && e.frame.maxY <= composerTop + 2 {
+            if !ys.contains(where: { abs($0 - e.frame.minY) < 14 }) { ys.append(e.frame.minY) }
+        }
+        return ys.count
     }
 
     private func labelled(_ app: XCUIApplication, _ fragment: String) -> XCUIElement {

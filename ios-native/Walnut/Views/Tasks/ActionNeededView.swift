@@ -167,8 +167,9 @@ enum ActionNeededModel {
         var held = false
     }
 
-    /// What an answer the server keeps for an away Mac says under it.
-    static let heldLine = "Your Mac is away: Walnut has it, and its session gets it when your Mac is back."
+    /// What an answer the server keeps for an away Mac says under it. Said of the moment it was
+    /// sent, so it stays true once the Mac is back and the session has it.
+    static let heldLine = "Your Mac was away, so Walnut kept it: its session gets it once your Mac is back."
 
     /// The pages (the web's ask-pages.ts pagesOf): the task's asks in their order, one shown at a
     /// time, with the ones answered here kept at their place while an ask shown with them is open.
@@ -244,10 +245,6 @@ struct ActionNeededView: View {
     @State private var error: String?
     /// A line under an item its words reached without answering it (an approval's note).
     @State private var notes: [String: String] = [:]
-    /// One id per letter reply until it is taken, so a retry after a lost answer is the same reply.
-    @State private var replyIDs: [String: String] = [:]
-    /// One message id per answer's words to a session until it is taken (`sendToSession`).
-    @State private var sendIDs: [String: String] = [:]
     /// The asks whose why is opened whole (Expand).
     @State private var wholeDetail: Set<String> = []
     /// What the open asks were when the X folded the card (`foldSignature`): it stays one line while
@@ -343,15 +340,15 @@ struct ActionNeededView: View {
     }
 
     /// One answer's words to its session, under one message id until the server took them: a retry
-    /// after a lost answer is the same send (the server runs an id once), never a second one. The id
-    /// is the words' own, so other words on the same ask go as a send of their own.
+    /// after a lost answer is the same send (the server runs an id once), never a second one, also
+    /// after the page was left (`SendAttemptIds`, on disk). Other words or pictures on the same ask
+    /// go as a send of their own.
     private func sendToSession(_ sid: String, _ item: WalnutActionItem, _ text: String,
                                images: [ImagePayload]) async throws -> SessionSendReceipt {
-        let key = item.id + "\n" + text
-        let messageId = sendIDs[key] ?? SendRetryPolicy.newMessageId()
-        sendIDs[key] = messageId
+        let key = "ask-send:\(task.id):\(item.id)"
+        let messageId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: images))
         let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId)
-        sendIDs[key] = nil
+        SendAttemptIds.taken(key)
         return receipt
     }
 
@@ -593,10 +590,11 @@ struct ActionNeededView: View {
             case .none:
                 return false
             case .letterReply:
-                let clientId = replyIDs[item.id] ?? UUID().uuidString
-                replyIDs[item.id] = clientId
+                // One id per reply until it is taken, so a retry after a lost answer is the same reply.
+                let key = "ask-letter-reply:\(item.id)"
+                let clientId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: payloads), mint: { UUID().uuidString })
                 let result = try await api.replyToLetter(id: item.id, text: text, clientId: clientId, images: payloads)
-                replyIDs[item.id] = nil
+                SendAttemptIds.taken(key)
                 markAnswered(item, said: text)
                 markHeld(item, result.delivery?.isHeldForMac == true)
             case .approvalNote:

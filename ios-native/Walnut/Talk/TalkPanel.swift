@@ -256,7 +256,8 @@ struct TalkPanelView: View {
         case .listening: return "Listening"
         case .transcribing: return "Getting your words"
         case .sending: return "Sending to your CEO"
-        case .sent: return "Sent to your CEO"
+        // Held for a Mac that is away: as the Lock Screen card says (TalkActivityAttributes).
+        case .sent: return talk.sentHeld ? "Saved for your CEO" : "Sent to your CEO"
         case .copied: return "Copied"
         case .notSent(let reason, let kept):
             if dictating { return "Couldn't get your words" }
