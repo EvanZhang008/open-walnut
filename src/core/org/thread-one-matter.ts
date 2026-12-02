@@ -19,6 +19,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
+import { earlierHeadFor } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -128,7 +129,6 @@ export function takesNewCard(
 
 /** How much of an earlier result rides under a new summary. */
 export const EARLIER_MAX = 400;
-const EARLIER_HEAD = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' };
 /** The note an earlier write left at the summary's end: the next one replaces it (a card is no log of its thread). */
 const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -161,7 +161,7 @@ export function withEarlier(summary: string, earlier: string | undefined, max: n
   const main = withoutEarlier(summary);
   const before = withoutEarlier(earlier ?? '');
   if (!before || flat(main).includes(flat(before))) return main;
-  const head = /[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en;
+  const head = headFor(main, before);
   const room = Math.min(EARLIER_MAX, max - main.length - head.length - 3);
   if (room < 40) return main;
   const points = Array.from(flat(before));
@@ -190,7 +190,7 @@ export function earlierWholeRoom(summary: string, earlier: string, max: number):
   return Math.max(0, max - before.length - headFor(main, before).length - 3);
 }
 
-const headFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en);
+const headFor = earlierHeadFor;
 
 /**
  * The summary a card stands for, as the rules that keep it read it: on a card a status line's words

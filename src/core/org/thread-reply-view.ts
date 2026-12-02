@@ -36,6 +36,11 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
+/** The label of the earlier note a card keeps under newer words (thread-one-matter.ts withEarlier, the reply's own: cardView). */
+export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;
+/** The label in the card's own language. Pure. */
+export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
+
 /**
  * A card's description whole: the reply's part kept whole (`replyWhole`, threads_reply_is_card) when
  * it is longer than `reply` holds, else `reply`. `reply` stays what every other reader knows (at

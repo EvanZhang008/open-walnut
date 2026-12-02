@@ -82,8 +82,9 @@ import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type 
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyLatest, noteTitleTaken, onlyLatestMoved, replyHead, titleKept } from './thread-latest-write.js';
+import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { descriptionOf } from './thread-reply-view.js';
+import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 
 export { isPlainReaction };
 
@@ -418,6 +419,12 @@ export interface OrgThread {
    */
   replyWhole?: string;
   /**
+   * The result a reply's part replaced while he had not seen it, its head (reply-earlier.ts): drawn as
+   * one earlier note under the part while the summary is unread; `reply` carries it too. Any other
+   * write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.
+   */
+  replyEarlier?: string;
+  /**
    * One line under the subject: what is newest on it (his newest question while it waits for an
    * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
    * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
@@ -695,6 +702,7 @@ function setReply(next: OrgThread, text: string | undefined, by: ThreadWriter | 
   // Any other write of the summary is no longer the chat reply itself (OrgThread.replyIs).
   delete next.replyIs;
   delete next.replyWhole;
+  delete next.replyEarlier;
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
   delete next.latest;
   delete next.latest_at;
@@ -1635,10 +1643,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // One matter, one card (threads_card_check): a decision asked on a card that held a result keeps
   // that result under the new question, unless an answer there still says it (thread-one-matter.ts).
-  if (handing && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
+  // A reply's part keeps the earlier result beside it instead, never inside it (reply-earlier.ts).
+  const part = patch.reply_is === 'reply';
+  if (handing && !part && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
-  } else if (!handing && by !== 'human' && !opts.line && !patch.close && cardCheckNow() && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
+  } else if (!handing && !part && by !== 'human' && !opts.line && !patch.close && cardCheckNow() && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
     // ...and a node's new summary over a result he has not read keeps that result under it: the
     // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
     // and a wrong "same" must never replace what he has not read.
@@ -1693,11 +1703,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const whole = patch.reply_is === 'reply';
     // A reply's part: kept whole, `reply` its bounded head (replyWhole beside it when longer).
     const full = patch.reply.trim() ? clip(patch.reply, whole ? THREAD_ANSWER_MAX : THREAD_REPLY_MAX) : undefined;
-    const text = full && whole ? replyHead(full, THREAD_REPLY_MAX) : full;
+    // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
+    const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : undefined;
+    const text = full && whole ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
     if (full !== descriptionOf(cur)) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
-      if (text && whole) { next.replyIs = 'reply'; if (full!.length > text.length) next.replyWhole = full; }
+      if (text && whole) { next.replyIs = 'reply'; if (full !== text) next.replyWhole = full; if (earlier) next.replyEarlier = earlier; }
       if (text) next.replyAt = at; else delete next.replyAt;
       // Whose words the summary is now: a line's, or anyone else's (thread-known.ts ackHoldsResult).
       next.lineReplyAt = opts.line && text ? at : NO_LINE_REPLY;

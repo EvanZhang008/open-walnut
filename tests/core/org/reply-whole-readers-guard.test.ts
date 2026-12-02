@@ -48,7 +48,7 @@ describe('a reply whole is read only through descriptionOf', () => {
     const model = code('src/core/org/threads-model.ts')
     expect(model.match(/\breplyWhole\b/g)?.length).toBe(3)
     expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
-    expect(model).toMatch(/if \(full!\.length > text\.length\) next\.replyWhole = full;/)
+    expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
     expect(code('src/web/routes/org-threads-v1.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     // The readers named in the design: the card view, the one-reply merge, the line pipeline's compares.
     for (const [f, re] of [
@@ -58,5 +58,34 @@ describe('a reply whole is read only through descriptionOf', () => {
       ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionOf\(t\) : undefined\) \?\? ''/],
       ['src/core/sessions/status-thread-line.ts', /\(descriptionOf\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
     ] as const) expect(code(f), f).toMatch(re)
+  })
+})
+
+/**
+ * The earlier note beside a part (fix pass 2 F9; reply-earlier.ts): written in the store's one place
+ * for a part, from replyEarlierOf, dropped by setReply on any other write, drawn by the card view
+ * only. A new writer or reader fails here until it is listed.
+ */
+const EARLIER: Record<string, string> = {
+  'src/core/org/threads-model.ts': 'the type, its one writer (a reply\'s part, from replyEarlierOf) and setReply, which drops it',
+  'src/core/org/thread-view.ts': 'the view thread type, and cardView, which draws it under the part while the summary is unread',
+}
+
+describe('the earlier note beside a part has one writer and one reader', () => {
+  it('every file that names replyEarlier is listed', () => {
+    const found = [...walk('src'), ...walk('web/src')].filter((f) => /\breplyEarlier\b/.test(code(f))).sort()
+    expect(found, 'a new writer or reader of replyEarlier: list it here with why').toEqual(Object.keys(EARLIER).sort())
+  })
+
+  it('the store writes it only with a part, from replyEarlierOf, and drops it in setReply', () => {
+    const model = code('src/core/org/threads-model.ts')
+    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(3)
+    expect(model).toMatch(/const earlier = full && whole \? replyEarlierOf\(cur, full, /)
+    expect(model).toMatch(/if \(earlier\) next\.replyEarlier = earlier;/)
+    expect(model).toMatch(/delete next\.replyWhole;\s*delete next\.replyEarlier;/)
+    // The kept-result composes of the other doors never run on a part: its earlier result is the note, never inside it.
+    expect(model).toMatch(/if \(handing && !part && by !== 'human' && cardCheckNow\(\)/)
+    expect(model).toMatch(/\} else if \(!handing && !part && by !== 'human' && !opts\.line/)
+    expect(code('src/core/org/thread-view.ts')).toMatch(/t\.replyEarlier\?\.trim\(\) && summaryUnread\(t\)/)
   })
 })

@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, replyDescription } from './thread-reply-view.js';
+import { answerIsDescription, earlierHeadFor, replyDescription } from './thread-reply-view.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -95,6 +95,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   replyIs?: string;
   /** That reply whole, when `reply` holds only its head (OrgThread.replyWhole): read through descriptionOf. */
   replyWhole?: string;
+  /** The result that part replaced while he had not seen it, its head (OrgThread.replyEarlier): drawn under it while the summary is unread. */
+  replyEarlier?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;
@@ -327,6 +329,8 @@ export interface SummaryLine<M extends ViewMessage = ViewMessage> {
   /** threads_reply_is_card (cardView's `reply` option): the text is the node's reply whole, its description (thread-reply-view.ts), written at `at`. */
   whole?: true;
   at?: string;
+  /** threads_reply_is_card: the result the reply replaced while he had not seen it, as the earlier note `text` ends with. */
+  earlier?: string;
 }
 
 /** How a card reads. `reply`: threads_reply_is_card is on, so the reply is the card (thread-reply-view.ts). */
@@ -345,14 +349,19 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   exchanges.forEach((x, i) => { if (x.answer || x.opener) lastSaid = i; });
   // threads_reply_is_card: the newer of the stored description and the newest answer, whole; the answer it is never shows twice.
   const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
-  const unread = described ? unreadOf(t, exchanges, shared).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared);
+  const unread = described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared);
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
   const { repliedAt } = replyStanding(t);
   const waiting = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
   let summary: SummaryLine<M>;
   const at = described?.at ? { at: described.at } : {};
   if (described?.exchange) summary = { text: described.text, by: 'node', from: 'answer', exchange: described.exchange, whole: true, ...at };
-  else if (described) summary = { text: described.text, by: 'node', whole: true, ...at, ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  else if (described) {
+    // The result this part replaced, while he has not seen it: one earlier note under the reply (reply-earlier.ts).
+    const earlier = t.replyEarlier?.trim() && summaryUnread(t) ? t.replyEarlier.trim() : undefined;
+    const text = earlier ? `${described.text}\n\n${earlierHeadFor(described.text, earlier)} ${earlier}` : described.text;
+    summary = { text, by: 'node', whole: true, ...at, ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  }
   else if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {
     // The newest of the node's own words on the thread, never one reply shared with another thread.
@@ -370,8 +379,9 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
 }
 
 /** The node's words he has not reacted to that no summary superseded (the stand-in line not counted). */
-function unreadOf<M extends ViewMessage>(t: ViewThread<M>, exchanges: ThreadExchange<M>[], shared: ReadonlySet<string>): ThreadExchange<M>[] {
-  return exchanges.filter((x) => (x.answer || x.opener) && !x.known && !x.messages.some((m) => shared.has(m.id)) && !supersededBySummary(t, x));
+function unreadOf<M extends ViewMessage>(t: ViewThread<M>, exchanges: ThreadExchange<M>[], shared: ReadonlySet<string>, reply = false): ThreadExchange<M>[] {
+  // threads_reply_is_card: a later reply part never covers an answer he has not seen (reply-earlier.ts keeps no note of it: it is listed here).
+  return exchanges.filter((x) => (x.answer || x.opener) && !x.known && !x.messages.some((m) => shared.has(m.id)) && (reply || !supersededBySummary(t, x)));
 }
 
 /** Markdown and markup to one plain paragraph of at most STAND_IN_MAX characters (by code point). */
@@ -550,15 +560,20 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
   return t.lineReplyAt !== undefined ? t.lineReplyAt === t.replyAt : !!t.lineState && t.lineState >= t.ackedAt;
 }
 
-/** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */
-export function hasThreadNews(t: ViewThread, shared: ReadonlySet<string> = NONE): boolean {
+/** The summary is newer than what he read of it: his reaction after he could read it, or his own Acknowledge. Pure. */
+export function summaryUnread(t: ViewThread): boolean {
   const reaction = threadReactionAt(t);
   const summary = summaryAt(t);
   // His reaction reads the summary only when it came after he could read it (readAfter); his own
   // Acknowledge (a human known mark) always does.
   const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: t.reply }, reaction) ? '' : reaction;
   const summaryRead = t.known?.by === 'human' && t.known.at && t.known.at > reacted ? t.known.at : reacted;
-  if (t.reply?.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t)) return true;
+  return !!(t.reply?.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
+}
+
+/** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */
+export function hasThreadNews(t: ViewThread, shared: ReadonlySet<string> = NONE): boolean {
+  if (summaryUnread(t)) return true;
   return exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known
     && !x.messages.some((m) => shared.has(m.id)));
 }
