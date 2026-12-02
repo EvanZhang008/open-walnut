@@ -59,6 +59,8 @@ export interface LeaderBackendRunnerDeps {
   leaseRefused?(pluginId: string, hostKey: string): boolean
   /** A machine's name for a sentence (its label in Settings > Hosts); absent: its key. */
   labelOf?(hostKey: string): string
+  /** This leader's session link to a machine's daemon, up or down since when (backend-handover-gate.ts linkOf); absent: none is known. */
+  linkOf?(hostKey: string): { open: true } | { open: false; downSince: number } | null
 }
 
 export interface LeaderBackendRunner {
@@ -108,7 +110,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   /** What each host's spec was last asked to name (respec): a change asks again. */
   const specNamed = new Map<string, string>()
   const gateState = createHandoverGate({
-    strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log,
+    strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log, linkOf: deps.linkOf,
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
   })
 
@@ -371,8 +373,9 @@ interface Running {
 }
 
 async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<Running> {
-  const [{ getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }, placeability] = await Promise.all([
+  const [{ getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }, placeability, { peekDaemonConnection }] = await Promise.all([
     import('../config-manager.js'), import('../host-server/index.js'), import('../event-bus.js'), import('./backend-elsewhere.js'), loaderPlaceability(),
+    import('../../providers/daemon-connection.js'),
   ])
   let placed: Promise<Map<string, string>> | null = null
   let off = false
@@ -391,6 +394,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     strict: placeability.strict,
     leaseRefused: placeability.leaseRefusedOn,
     labelOf: (hostKey) => labels[hostKey]?.label?.trim() || hostKey,
+    linkOf: (hostKey) => peekDaemonConnection(hostKey)?.sessionWriteBound() ?? null,
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
   const graceEnd = bootHeld.size ? setTimeout(() => { void lookThenMaybeStop() }, BACKEND_BOOT_GRACE_MS + 1_000) : null

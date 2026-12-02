@@ -61,7 +61,7 @@ const STATES = {
   /** 4: the machine's Walnut is too old to run it: it stays stopped. */
   tooOld: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, tooOld: true }),
   /** 3: picked on home-pc, which stopped answering for the lease. */
-  fellBackLease: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', kind: 'silent', why: 'home-pc did not answer for 2 minutes' } }),
+  fellBackLease: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: false, fellBack: { host: 'home-pc', kind: 'silent', why: 'home-pc did not answer for 3 minutes' } }),
   /** 4: picked on home-pc; it stops here first, then waits for the machine it ran on to confirm, then starts there. */
   stopping: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, handover: { stage: 'stopping-here', waitingOn: [], silent: false } }),
   confirming: () => viewOf({ chosen: 'home-pc', placedOn: 'home-pc', formerLeader: null, placedOwn: true, reportStands: true, runsHereNow: false, handover: { stage: 'confirming', waitingOn: ['Home Mac'], silent: false } }),
@@ -198,7 +198,7 @@ test('3 it could not be run there, so it runs here: the row says what it does no
   await shots(page, () => group, '3-runs-here-could-not-load')
   fake.view = STATES.fellBackLease()
   await openImap(page)
-  await expect(help).toHaveText('Runs here on cloud-box: home-pc did not answer for 2 minutes.')
+  await expect(help).toHaveText('Runs here on cloud-box: home-pc did not answer for 3 minutes.')
   await shots(page, () => group, '3-runs-here-lease', false)
   // The receipt of the key, from the fallback state itself: the same pick again, said as a retry.
   await page.getByTestId('plugin-runs-on-try-again-mail-imap').click()
@@ -220,11 +220,11 @@ test('4 the row says which stage the handover is at, and that nothing is asked o
   fake.view = STATES.confirming()
   await openImap(page)
   await expect(help).toHaveText('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do.')
-  await expect(help).not.toContainText('2 minutes')
+  await expect(help).not.toContainText('3 minutes')
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-waiting-for-the-machine')
   fake.view = STATES.confirmingSilent()
   await openImap(page)
-  await expect(help).toContainText('If Home Mac stays silent for about 2 minutes, it counts as stopped.')
+  await expect(help).toContainText('If Home Mac stays silent for about 3 minutes, it counts as stopped.')
   await shots(page, () => page.getByTestId('plugin-machine-mail-imap'), '4-row-waiting-silent')
   fake.view = STATES.starting()
   await openImap(page)

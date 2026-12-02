@@ -318,6 +318,8 @@ export interface BackendHostView {
   server?: { pluginBackends?: unknown; installedPlugins?: unknown; pluginBackendsLeasesBuiltins?: unknown } | null
   /** When its replica last reported (ms since the epoch). */
   lastReportAt?: number
+  /** Its daemon's answer to the last status poll (host-server/manager.ts refreshStatus); absent when that poll got none. */
+  daemon?: unknown
 }
 
 /**

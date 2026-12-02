@@ -118,7 +118,7 @@ describe('a machine the leader cannot reach (the lease)', () => {
     expect(leaderStartedAt).toBeGreaterThanOrEqual(hostStoppedAt)
     expect(leaderStartedAt).toBeGreaterThanOrEqual(LEASE + MARGIN)
     expect(w.overlaps).toEqual([])
-    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Home Mac did not answer for 2 minutes', kind: 'silent' })
+    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Home Mac did not answer for 3 minutes', kind: 'silent' })
     expect(w.runner.elsewhere('p')).toBeNull()
   })
 

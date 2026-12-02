@@ -29,6 +29,21 @@ export interface HandoverGateDeps {
   /** Look again soon. */
   look(): void
   log?(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
+  /**
+   * This leader's session link to `hostKey`'s daemon (DaemonConnection.sessionWriteBound): up, or down since when; null when
+   * none ever came up in this process. What that machine heard last from this leader, it heard on that link.
+   */
+  linkOf?(hostKey: string): { open: true } | { open: false; downSince: number } | null
+}
+
+/**
+ * Whether `view` holds its daemon's answer that the server there does not run or is not ready, or says this leader runs
+ * no server there: then a silence counts while the link is up (a server that is not running runs nothing). Any other view
+ * on an up link (a status poll with no answer, a look at the host still going on) lets that machine hear this leader still.
+ */
+function answeredNotRunning(view: BackendHostView | undefined): boolean {
+  if (!view || view.phase === 'off' || view.phase === 'unsupported' || view.phase === 'not-eligible') return true
+  return (view.phase === 'error' || view.phase === 'starting') && view.daemon != null
 }
 
 export type HandoverState = HandoverStep & { target: string | null }
@@ -61,13 +76,28 @@ export function createHandoverGate(d: HandoverGateDeps) {
   const trying = new Map<string, string>()
   /** Since when a machine has had no standing report of its replica (the leader's clock). */
   const silentSince = new Map<string, number>()
+  /**
+   * The earliest its silence counts from by this leader's link to it, while no report stands: the machine's lease counts
+   * from the last frame it heard from this leader, which is never later than this leader's last write to that link. A
+   * poll whose answer is lost (a cut of only the way back: that machine still hears this leader) keeps it at now while the
+   * link is up; once the link is down, the moment it went down.
+   */
+  const floor = new Map<string, number>()
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
   function watch(host: string): void {
-    if (reported(d.view(host), d.now())) silentSince.delete(host)
-    else if (!silentSince.has(host)) silentSince.set(host, d.now())
+    const view = d.view(host)
+    const now = d.now()
+    if (reported(view, now)) { silentSince.delete(host); floor.delete(host); return }
+    if (!silentSince.has(host)) silentSince.set(host, now)
+    const link = d.linkOf?.(host) ?? null
+    const at = !link ? null : !link.open ? link.downSince : answeredNotRunning(view) ? null : now
+    if (at !== null) floor.set(host, Math.max(floor.get(host) ?? at, at))
   }
-  /** The machine has been silent for the lease and the margin: whatever it ran there has stopped itself. */
-  const leaseOver = (host: string): boolean => { const at = silentSince.get(host); return at !== undefined && d.now() - at >= leaseMs }
+  /** The machine has been silent for the lease and the margin, counted from its link's floor: whatever it ran there has stopped itself. */
+  const leaseOver = (host: string): boolean => {
+    const at = silentSince.get(host)
+    return at !== undefined && d.now() - Math.max(at, floor.get(host) ?? at) >= leaseMs
+  }
 
   /** The machine reports but sends no applied list a while after it was named the plugin: its Walnut is too old to run it with its own sign-in. */
   function tooOld(id: string, host: string, view: BackendHostView | undefined): boolean {

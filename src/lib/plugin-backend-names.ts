@@ -65,7 +65,8 @@ export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: s
  * never runs on two machines at once). The machine that runs it stops it by itself once it has not
  * heard from the leader for this long (its own monotonic and wall clocks, whichever shows more). The
  * leader, once that machine's report is gone, waits this long plus the slack (the machine's check
- * runs every 10 s, a load or an unload gets at most BACKEND_STEP_MS, and a margin) on its own clock, then runs the plugin here. One constant for both sides.
+ * runs every 10 s, a load or an unload gets at most BACKEND_STEP_MS, and a margin) on its own clock, then runs the plugin here;
+ * never counted from before its own last write to that machine (LEADER_LINK_CLOSE_MS). One constant for both sides.
  */
 export const INSTALLED_PLUGIN_LEASE_MS = 60_000
 
@@ -87,6 +88,15 @@ export const REPLICA_STOP_WORST_MS = INSTALLED_PLUGIN_LEASE_MS + LEASE_CHECK_TIC
 
 /** What the leader waits beyond the lease before it runs the plugin itself: the machine's tick and unload, and the margin. */
 export const INSTALLED_PLUGIN_LEASE_SLACK_MS = LEASE_CHECK_TICK_MS + BACKEND_STEP_MS + LEASE_MARGIN_MS
+
+/**
+ * The latest the leader's session link to a machine that stopped answering is down: its ping loop closes a link after
+ * three ticks of 15 s with no pong and no byte (daemon-connection.ts startPing), so 45 to 60 s. While that link is up and
+ * its polls get no answer, the machine may still hear the leader (only the way back is cut), so the leader's wait (the
+ * lease and the slack) counts from that close (backend-handover-gate.ts, its link floor). A cut of only the way there
+ * keeps the link up longer: the machine's daemon drops it after eight silent beats of 15 s (120 to 135 s).
+ */
+export const LEADER_LINK_CLOSE_MS = 60_000
 
 /** A plugin the lease stopped waits this long after the leader is heard again, for the leader's current spec to arrive. */
 export const RELINK_SETTLE_MS = 15_000

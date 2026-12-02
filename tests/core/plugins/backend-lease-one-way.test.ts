@@ -1,0 +1,96 @@
+/**
+ * The lease of an installed plugin when the path between its machine and the leader fails one way only,
+ * both real sides on one fake clock (backend-lease-machines.ts). The machine's lease counts from the last
+ * frame it heard from the leader; the leader's silence clock counts from its first look with no standing
+ * report. When only the answers are lost, the machine keeps hearing the leader until the leader's link
+ * closes, so the leader's clock may not start before the last moment it wrote to that link
+ * (backend-handover-gate.ts, its link floor). Worst cases on both sides: the leader looks every second
+ * (it acts the moment its clock allows), the machine only at its lease tick, and its unload takes all but a
+ * second of BACKEND_STEP_MS. Fake plugins, fake machines.
+ */
+import fs from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS } from '../../../src/lib/plugin-backend-names.js'
+import { LEASE_WORDS } from '../../../src/core/plugins/backend-handover.js'
+import { LEADER_CLOSES_MS, machines, type MachinesOptions } from './backend-lease-machines.js'
+
+const SECOND = 1_000
+const WORST: MachinesOptions = { leaderEveryMs: SECOND, machineEveryMs: LEASE_CHECK_TICK_MS, unloadMs: BACKEND_STEP_MS - SECOND }
+
+/** Runs a cut through, a second at a time: when the machine stopped and when the leader started, from the cut. */
+async function through(m: Awaited<ReturnType<typeof machines>>, cut: () => void, seconds = 320) {
+  for (let i = 0; i < 12; i++) await m.step(SECOND)
+  expect(m.machineRuns()).toBe(true)
+  expect(m.leaderRuns.has('p')).toBe(false)
+  const at = m.t.now
+  cut()
+  let stopped = -1
+  let started = -1
+  for (let i = 0; i < seconds; i++) {
+    await m.step(SECOND)
+    if (!m.machineRuns() && stopped < 0) stopped = m.t.now - at
+    if (m.leaderRuns.has('p') && started < 0) started = m.t.now - at
+  }
+  return { stopped, started }
+}
+
+describe('only the answers are lost: the machine still hears the leader until the leader closes its link', () => {
+  for (const pollFails of [10, 25, 40]) {
+    for (const lastFrame of [30, 45, 58]) {
+      it(`the poll fails at +${pollFails} s, the last frame reaches it at +${lastFrame} s: it stops first, then the leader starts it, a margin apart`, async () => {
+        const m = await machines(WORST)
+        const { stopped, started } = await through(m, () => m.cutOneWay('answers', { pollFails: pollFails * SECOND, lastFrame: lastFrame * SECOND, close: (lastFrame + 2) * SECOND }))
+        expect(stopped).toBeGreaterThan(0)
+        expect(started).toBeGreaterThan(0)
+        expect(m.overlaps).toEqual([])
+        expect(started - stopped).toBeGreaterThanOrEqual(LEASE_MARGIN_MS)
+      })
+    }
+  }
+
+  it('the check can see the fault: with the leader told nothing of its link, the worst alignment runs it on both machines', async () => {
+    const m = await machines({ ...WORST, noLinkState: true })
+    await through(m, () => m.cutOneWay('answers', { pollFails: 10 * SECOND, lastFrame: 58 * SECOND, close: 60 * SECOND }))
+    expect(m.overlaps.length).toBeGreaterThan(0)
+  })
+})
+
+describe('only the requests are lost: the machine hears nothing, the leader still hears the machine until its daemon drops the link', () => {
+  it('it stops within the lease of the cut; the leader starts it only after its link closed and the lease and margin passed', async () => {
+    const m = await machines(WORST)
+    // The daemon drops a socket it heard nothing on for eight beats of 15 s (daemon-standalone.ts CLIENT_KEEPALIVE_MISSED).
+    const close = 125 * SECOND
+    const { stopped, started } = await through(m, () => m.cutOneWay('requests', { pollFails: 10 * SECOND, close }))
+    expect(m.overlaps).toEqual([])
+    expect(stopped).toBeLessThanOrEqual(INSTALLED_PLUGIN_LEASE_MS + LEASE_CHECK_TICK_MS + BACKEND_STEP_MS)
+    expect(started).toBeGreaterThanOrEqual(close + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS)
+  })
+})
+
+describe('a poll that is answered: the server there is down, the link up', () => {
+  it('the leader runs it after the lease and margin, as before (a server that is not running runs nothing)', async () => {
+    const m = await machines({ leaderEveryMs: SECOND })
+    const { started } = await through(m, () => m.serverDown(), 200)
+    expect(m.overlaps).toEqual([])
+    expect(started).toBeGreaterThanOrEqual(INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS)
+    expect(started).toBeLessThanOrEqual(INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS + 2 * SECOND)
+  })
+})
+
+describe('the words and the constants say what the links do', () => {
+  it('the leader closes a link it hears nothing on within LEADER_LINK_CLOSE_MS, and the daemon drops one after eight silent beats', () => {
+    const conn = fs.readFileSync(new URL('../../../src/providers/daemon-connection.ts', import.meta.url), 'utf8')
+    const beat = Number(/private static PING_INTERVAL_MS = ([\d_]+)/.exec(conn)?.[1]?.replace(/_/g, ''))
+    const misses = Number(/this\._missedPongs >= (\d+)\)/.exec(conn)?.[1])
+    // Closed at the tick after the last missed pong: three misses, at most one tick before the first.
+    expect((misses + 1) * beat).toBe(LEADER_LINK_CLOSE_MS)
+    expect(LEADER_CLOSES_MS).toBeLessThanOrEqual(LEADER_LINK_CLOSE_MS)
+    const daemon = fs.readFileSync(new URL('../../../src/providers/daemon-standalone.ts', import.meta.url), 'utf8')
+    expect(/const CLIENT_KEEPALIVE_MISSED = 8\b/.test(daemon)).toBe(true)
+  })
+
+  it('the person reads the wait from its link closing, the lease and the margin', () => {
+    expect(LEASE_WORDS).toBe(`${Math.ceil((LEADER_LINK_CLOSE_MS + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`)
+    expect(LEASE_WORDS).toBe('3 minutes')
+  })
+})

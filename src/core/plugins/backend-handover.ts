@@ -14,10 +14,13 @@
  * plugin-backends.ts) no longer holds it and whose entry for it, if any, is not live.
  */
 import type { BackendHostView } from './backend-placement.js'
-import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
+import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS } from '../../lib/plugin-backend-names.js'
 
-/** The longest wait for a machine that does not answer (its lease and the leader's margin), in words. */
-export const LEASE_WORDS = `${Math.ceil((INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`
+/**
+ * The wait for a machine that does not answer, in words: its link closing, then its lease and the leader's margin
+ * (a cut of both ways, or of only the way back). A cut of only the way there takes about a minute more.
+ */
+export const LEASE_WORDS = `${Math.ceil((LEADER_LINK_CLOSE_MS + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`
 
 /** Where a handover stands, and what the runner does next. */
 export interface HandoverStep {

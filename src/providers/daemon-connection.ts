@@ -1779,6 +1779,17 @@ export class DaemonConnection {
   /** When a byte last came on any of this link's sockets (a check's progress after a signal: startProbe). */
   private _lastByteAt = 0
   get disconnectedSince(): number | null { return this._disconnectedSince }
+  /**
+   * The latest moment this server may have written to the daemon on its session socket, read only: `open` while the link
+   * is up (it may be writing now), else when it went down; null before it ever came up. The daemon counts this Walnut heard
+   * only by frames on that socket once it is bound (leader.configure, sent after the link is up), so what it heard from
+   * this server is never later than this (plugins/backend-handover-gate.ts counts a silent machine's lease from it). The
+   * same for a socket to a daemon in this process (in-process-daemon.ts): `_connected` is set the one way for both.
+   */
+  sessionWriteBound(): { open: true } | { open: false; downSince: number } | null {
+    if (this._connected) return { open: true }
+    return this._disconnectedSince === null ? null : { open: false, downSince: this._disconnectedSince }
+  }
   /** How long the link has been down while this machine was awake (0 while up). A sleep
    *  with the link down counts one short step, never its length: give up on a session
    *  by this, never by `disconnectedSince` (awake-down-clock.ts). */

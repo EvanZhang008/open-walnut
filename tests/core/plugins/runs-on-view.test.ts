@@ -315,7 +315,7 @@ describe('the Runs on row', () => {
     // Sol round 2: a fallback says what it does now and the one thing to do; the specific reason is in Details; a retry is a real key.
     const fell = (kind: 'code' | 'load' | 'silent', over: Partial<RunsOnInput> = {}) => runsOnView(base({
       chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: true,
-      fellBack: { host: 'home-mac', kind, why: kind === 'code' ? 'Its code is not on Home Mac' : kind === 'load' ? 'Home Mac could not load it: syntax error' : 'Home Mac did not answer for 2 minutes', ...(kind === 'load' ? { detail: 'syntax error' } : {}) }, ...over,
+      fellBack: { host: 'home-mac', kind, why: kind === 'code' ? 'Its code is not on Home Mac' : kind === 'load' ? 'Home Mac could not load it: syntax error' : 'Home Mac did not answer for 3 minutes', ...(kind === 'load' ? { detail: 'syntax error' } : {}) }, ...over,
     }))
 
     it('code missing on the machine: runs here, installs there or picks another, and has no retry key', () => {
@@ -336,9 +336,9 @@ describe('the Runs on row', () => {
 
     it('did not answer: runs here, the key is "Try Home Mac again", Details says how long Walnut waited', () => {
       const v = fell('silent')
-      expect(v.help.text).toBe('Runs here on cloud-box: Home Mac did not answer for 2 minutes.')
+      expect(v.help.text).toBe('Runs here on cloud-box: Home Mac did not answer for 3 minutes.')
       expect(v.retry!.action).toBe('Try Home Mac again')
-      expect(v.details).toContain('Walnut waits 2 minutes for a machine that does not answer, then runs Acme Relay here. Try again once Home Mac is back.')
+      expect(v.details).toContain('Walnut waits 3 minutes for a machine that does not answer, then runs Acme Relay here. Try again once Home Mac is back.')
     })
 
     it('Install it there is a link to the steps for installing a plugin in Walnut on that machine, only where the code is missing', () => {
@@ -460,7 +460,7 @@ describe('the Runs on row', () => {
       expect(option(v, 'home-mac').detail).not.toContain('cannot run there')
     })
 
-    // Sol round 2: the waiting row names the stage; "about 2 minutes" is what happens when the other side stays silent.
+    // Sol round 2: the waiting row names the stage; "about 3 minutes" is what happens when the other side stays silent.
     describe('an installed plugin waiting for its handover', () => {
       const wait = (handover: RunsOnInput['handover'], over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, liveThere: false, reportStands: true, handover, ...over })).help
       it('stopping on this machine first', () => {
@@ -471,13 +471,13 @@ describe('the Runs on row', () => {
       })
       it('waiting for a machine that stays silent: the timeout is what happens after it', () => {
         expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: true }).text)
-          .toBe('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do. If Home Mac stays silent for about 2 minutes, it counts as stopped.')
+          .toBe('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do. If Home Mac stays silent for about 3 minutes, it counts as stopped.')
       })
       it('starting there now', () => {
         expect(wait(undefined).text).toBe('Starting on home-pc.')
       })
       it('a target that has not answered yet says the timeout as what happens next', () => {
-        expect(wait(undefined, { reportStands: false }).text).toBe('Starting on home-pc: it has not answered yet. If it stays silent for about 2 minutes, it runs here instead.')
+        expect(wait(undefined, { reportStands: false }).text).toBe('Starting on home-pc: it has not answered yet. If it stays silent for about 3 minutes, it runs here instead.')
       })
       it('a plugin this server still runs, with no handover under way, is never said to be starting elsewhere (a solo leader\'s built-in with no runner holding it)', () => {
         const here = wait(undefined, { reportStands: false, runsHereNow: true })
@@ -486,10 +486,10 @@ describe('the Runs on row', () => {
         // A handover the runner names is said as its stage, whether or not it still runs here.
         expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }, { runsHereNow: true }).text).toBe('Stopping here first. It starts on home-pc next: nothing to do.')
       })
-      it('"about 2 minutes" appears only where the other side really does not answer', () => {
-        expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }).text).not.toContain('2 minutes')
-        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).not.toContain('2 minutes')
-        expect(wait(undefined).text).not.toContain('2 minutes')
+      it('"about 3 minutes" appears only where the other side really does not answer', () => {
+        expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }).text).not.toContain('3 minutes')
+        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).not.toContain('3 minutes')
+        expect(wait(undefined).text).not.toContain('3 minutes')
       })
     })
 
