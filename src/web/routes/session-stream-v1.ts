@@ -37,7 +37,8 @@ import { CLOUD_MODE } from '../../constants.js'
 import { role } from '../../core/server-role.js'
 import { bus } from '../../core/event-bus.js'
 import { attachSse, sseConnCount } from '../sse-channels.js'
-import { emitSessionEventSse, sessionChannelKey as channelKey } from '../session-event-sse.js'
+import { emitSessionEventSse, sessionChannelKey as channelKey, withoutHeldWords } from '../session-event-sse.js'
+import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { sessionStreamBuffer, budgetSnapshotBlocks } from '../session-stream-buffer.js'
 import { resolveCloudSessionHost, PrimaryUnreachableError } from '../../core/sessions/cloud-session-host.js'
 import { resolveHostOrAnswer } from './cloud-session-send.js'
@@ -114,6 +115,8 @@ function ensureBusSubscriber(): void {
   // keeps its zero-subscriber behavior.
   if (busSubscribed || (CLOUD_MODE && !busAllowedOnCloud)) return
   busSubscribed = true
+  // Read the user's script now, so the first reply a phone streams is held to it (session-event-sse.ts).
+  liveHoldScript()
   bus.subscribe('session-sse', async (event) => {
     const d = event.data as Record<string, unknown>
     const sid = typeof d.sessionId === 'string' ? d.sessionId : undefined
@@ -287,7 +290,8 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
     // and the phone hard-caps a line at 4MB — an unbounded whale-turn
     // snapshot livelocked the client in a reconnect→same-snapshot loop
     // (audit IO-3). The phone renders only the newest ~96K chars anyway.
-    const snapshot = budgetSnapshotBlocks(sessionStreamBuffer.getSnapshot(sessionId))
+    // Without the words of a reply the stream holds for its language (session-event-sse.ts).
+    const snapshot = withoutHeldWords(sessionId, budgetSnapshotBlocks(sessionStreamBuffer.getSnapshot(sessionId)))
     // ownedLocally is the ONLY thing that unlatches the bus subscriber on a
     // cloud box: we have already proved this session's CLI is here.
     addInterest(sessionId, ownedLocally)

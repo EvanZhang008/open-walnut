@@ -9,6 +9,10 @@
  * The session's events are injected on the page's own socket (the captured-WS harness of
  * turn-end-tail-visible.spec.ts); the history route serves only the person's question until the
  * turn ends, then the real answer. PW_PROOF_VIDEO=1 records it.
+ *
+ * The reply is not drawn while it streams either (src/lib/reply-language-live.ts, stream/sent-back.ts
+ * heldTail): it does not read in his language, so the check may send it back; it would show once a
+ * tool followed it or the turn ended. The user's script is served as the gate's route answers it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -42,6 +46,23 @@ function deltasOf(text: string): string[] {
   return out
 }
 
+/** The gate's answer: his setting asks for Chinese, with the `reply_language_gate` experiment on. */
+async function routeReplyLanguage(page: Page) {
+  await page.route('**/api/v1/me/reply-language', (route) => route.fulfill({ json: { rule: 'Talk to the user in Chinese.', script: 'han', on: true, outward: null } }))
+}
+
+/** Counts every moment `token` is on screen in the chat, from now on. */
+async function watchFor(page: Page, hist: ReturnType<Page['locator']>, token: string) {
+  await hist.evaluate((el, token) => {
+    const w = window as unknown as { __heldSeen?: number }
+    w.__heldSeen = 0
+    const check = () => { if ((el.textContent || '').includes(token)) w.__heldSeen = (w.__heldSeen ?? 0) + 1 }
+    new MutationObserver(check).observe(el, { subtree: true, childList: true, characterData: true })
+    setInterval(check, 30)
+  }, token)
+}
+const heldSeen = (page: Page) => page.evaluate(() => (window as unknown as { __heldSeen?: number }).__heldSeen)
+
 async function stream(page: Page, text: string, msgId: string, pauseMs: number) {
   for (const delta of deltasOf(text)) {
     await injectEvent(page, 'session:text-delta', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, delta, msgId })
@@ -68,6 +89,7 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await pinHiddenLines(page, false)
+  await routeReplyLanguage(page)
 
   // History: the question alone while the turn runs, the server's real parse once it ended.
   let turnDone = false
@@ -103,28 +125,25 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   await page.waitForFunction(() => (window as unknown as { __capturedWs?: WebSocket }).__capturedWs?.readyState === WebSocket.OPEN, null, { timeout: 30_000 })
   await page.waitForTimeout(800)
 
-  // 1. The English reply streams, as Claude Code writes it before the Stop hook runs.
+  // 1. The English reply streams, as Claude Code writes it before the Stop hook runs: it does not read
+  // in his language, so no frame shows it while it streams.
+  await watchFor(page, hist, HELD_TOKEN)
   await stream(page, RL_ORIGINAL, 'msg_rl_1', 90)
-  await expect(hist).toContainText(HELD_TOKEN)
   await page.waitForTimeout(600)
+  await expect(hist).not.toContainText(HELD_TOKEN)
   await page.screenshot({ path: path.join(SHOTS, 'live-1-before-hold.png'), clip: (await panel.boundingBox())! })
 
-  // 2. The server sends it back: from here on no frame may show it.
+  // 2. The server sends it back: it never shows.
   await injectEvent(page, 'session:reply-sent-back', { sessionId: RL_SESSION_ID, msgIds: ['msg_rl_1'] })
-  await expect(hist).not.toContainText(HELD_TOKEN, { timeout: 1_000 })
-  await hist.evaluate((el, token) => {
-    const w = window as unknown as { __heldSeen?: number }
-    w.__heldSeen = 0
-    const check = () => { if ((el.textContent || '').includes(token)) w.__heldSeen = (w.__heldSeen ?? 0) + 1 }
-    new MutationObserver(check).observe(el, { subtree: true, childList: true, characterData: true })
-    setInterval(check, 30)
-  }, HELD_TOKEN)
+  await page.waitForTimeout(300)
+  await expect(hist).not.toContainText(HELD_TOKEN)
 
   // 3. A late piece of the held reply (it raced the hook's call) stays hidden, then the rewrite streams.
   await injectEvent(page, 'session:text-delta', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, delta: ` ${HELD_TOKEN} a late tail.`, msgId: 'msg_rl_1' })
   await page.waitForTimeout(400)
+  // The rewrite: a few words of his language around the English answer he asked for. Too few words
+  // to be sure of while it streams, so it shows by the turn's end at the latest.
   await stream(page, RL_REWRITE, 'msg_rl_2', 90)
-  await expect(hist).toContainText('RL_REWRITE')
   await page.waitForTimeout(600)
   await page.screenshot({ path: path.join(SHOTS, 'live-2-rewrite-streamed.png'), clip: (await panel.boundingBox())! })
 
@@ -138,6 +157,41 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   await expect(hist).not.toContainText(HELD_TOKEN)
   await page.screenshot({ path: path.join(SHOTS, 'live-3-turn-ended.png'), clip: (await panel.boundingBox())! })
 
-  expect(await page.evaluate(() => (window as unknown as { __heldSeen?: number }).__heldSeen)).toBe(0)
+  expect(await heldSeen(page)).toBe(0)
   expect(errors).toEqual([])
 })
+
+test('words in another language before a tool show once the tool starts: they were no final reply', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await pinHiddenLines(page, false)
+  await routeReplyLanguage(page)
+  // History: the question alone (the turn runs for the whole test).
+  await page.route(`**/api/sessions/${RL_SESSION_ID}/history**`, async (route) => {
+    const res = await route.fetch()
+    const body = await res.json() as { messages: unknown[] } & Record<string, unknown>
+    await route.fulfill({ response: res, json: { ...body, messages: body.messages.slice(0, 1), cursor: 1 } })
+  })
+  await page.goto('/')
+  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
+  const row = page.locator(`.todo-panel-item[data-task-id="${RL_TASK_ID}"]`)
+  await expect(async () => {
+    await page.locator('.todo-search-input').fill(RL_TASK_ID)
+    await expect(row).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
+  await row.locator('.todo-item-title').click()
+  const hist = page.locator(`.session-panel[data-session-id="${RL_SESSION_ID}"] .session-history`)
+  await expect(hist).toContainText('RL_ASK', { timeout: 30_000 })
+  await page.waitForFunction(() => (window as unknown as { __capturedWs?: WebSocket }).__capturedWs?.readyState === WebSocket.OPEN, null, { timeout: 30_000 })
+  await page.waitForTimeout(800)
+
+  await stream(page, 'RL_INTERIM Let me read the rebase log first, and then I will explain what it did.', 'msg_rl_interim', 60)
+  await page.waitForTimeout(400)
+  await expect(hist).not.toContainText('RL_INTERIM')
+  await injectEvent(page, 'session:tool-use', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, toolName: 'Bash', toolUseId: 'toolu_rl_1', input: { command: 'git log --oneline -3', description: 'Read the log' }, msgId: 'msg_rl_interim' })
+  // The running turn folds its steps ("Ran 1 tool"): the words sit in that fold, as any step's words do.
+  await hist.getByText(/Ran 1 tool/).click()
+  await expect(hist).toContainText('RL_INTERIM', { timeout: 3_000 })
+  expect(errors).toEqual([])
+})
+

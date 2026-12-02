@@ -7,11 +7,59 @@
  *
  * Main lane only: deltas and tools carrying parentToolUseId belong to inline subagents; the phone
  * conversation page renders the primary lane, as the web UI does by default.
+ *
+ * A reply that does not read in the user's language is held while it streams (lib/reply-language-live.ts):
+ * the phone cannot take back words it drew, and the turn-end check may send that reply back to be
+ * written again. Its words go out once they read in his language, once a tool shows it was no
+ * final reply, or at the turn's end; a reply sent back (`session:reply-sent-back`) never does, and a
+ * phone that attaches part way through gets a snapshot without the words held (withoutHeldWords).
  */
 import { emitSse } from './sse-channels.js'
+import { LiveReplyHold } from '../lib/reply-language-live.js'
+import { liveHoldScript } from '../core/reply-language-gate-setting.js'
 
 export function sessionChannelKey(sessionId: string): string {
   return `session:${sessionId}`
+}
+
+/** Sessions whose stream holds a reply; the oldest is forgotten past this many. */
+const MAX_HELD = 500
+const holds = new Map<string, LiveReplyHold>()
+
+function holdOf(sid: string): LiveReplyHold {
+  let h = holds.get(sid)
+  if (h) { holds.delete(sid); holds.set(sid, h); return h }
+  h = new LiveReplyHold()
+  holds.set(sid, h)
+  if (holds.size > MAX_HELD) holds.delete(holds.keys().next().value as string)
+  return h
+}
+
+/**
+ * The attach snapshot without the words the stream holds: its last main-lane block, while the turn
+ * streams, is the reply being written; the words of it not known to stay are taken out and held,
+ * to go out on the stream as the turn goes on (once, for every phone).
+ */
+export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
+  const script = liveHoldScript()
+  if (!script || !snapshot.isStreaming) return snapshot
+  const { blocks } = snapshot
+  let i = blocks.length - 1
+  while (i >= 0 && blocks[i]!.parentToolUseId) i--
+  const b = blocks[i]
+  if (!b || b.type !== 'text' || typeof b.content !== 'string') return snapshot
+  const shown = holdOf(sid).adopt(b.msgId, b.content, script)
+  if (shown === b.content) return snapshot
+  const next = blocks.slice()
+  next[i] = { ...b, content: shown }
+  return { ...snapshot, blocks: next }
+}
+
+/** The words `sid`'s stream still holds go out now: the reply was no final reply, or its turn ended. */
+function release(key: string, sid: string, next = false): void {
+  const h = holds.get(sid)
+  const words = h ? (next ? h.next() : h.flush()) : ''
+  if (words) emitSse(key, 'text-delta', { delta: words })
 }
 
 /** Emit the frames of one event of `sid` on its stream channel (nothing for an event the phone does not draw). */
@@ -20,7 +68,12 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
   switch (name) {
     case 'session:text-delta': {
       if (d.parentToolUseId) return
-      emitSse(key, 'text-delta', { delta: d.delta ?? '' })
+      const words = holdOf(sid).text(typeof d.msgId === 'string' ? d.msgId : undefined, typeof d.delta === 'string' ? d.delta : '', liveHoldScript())
+      if (words) emitSse(key, 'text-delta', { delta: words })
+      return
+    }
+    case 'session:reply-sent-back': {
+      holdOf(sid).sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
       return
     }
     case 'session:thinking-delta': {
@@ -30,6 +83,7 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:tool-use': {
       if (d.parentToolUseId) return
+      release(key, sid)
       const { toolDetail, toolInputPreview } = await import('../core/tool-summary.js')
       const input = d.input as Record<string, unknown> | undefined
       const detail = toolDetail(String(d.toolName ?? ''), input)
@@ -67,16 +121,22 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       // artifact (SSH flap), NOT a turn — treating it as one gave phones
       // phantom turn boundaries (same guard as server.ts markStreaming).
       if (ps === 'running' && source !== 'daemon-reconnect' && source !== 'session-tracker') {
+        release(key, sid, true)
         emitSse(key, 'turn-start', {}, { reset: true })
+      } else if (ps !== 'running') {
+        // The turn is over however it ended: what is still held is its reply.
+        release(key, sid, true)
       }
       emitSse(key, 'status', { processStatus: ps })
       return
     }
     case 'session:result': {
+      release(key, sid, true)
       emitSse(key, 'turn-end', {})
       return
     }
     case 'session:error': {
+      release(key, sid, true)
       emitSse(key, 'error', { message: typeof d.error === 'string' ? d.error : 'session error' })
       return
     }

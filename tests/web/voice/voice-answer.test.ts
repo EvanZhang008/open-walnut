@@ -26,6 +26,10 @@ vi.mock('../../../web/src/api/voice', () => ({
   SpeakError: class extends Error {},
 }))
 
+/** The script a streaming reply is held to: none unless a test sets it (the gate off). */
+let holdScript: 'han' | null = null
+vi.mock('../../../web/src/api/reply-language', () => ({ replyHoldScript: () => holdScript }))
+
 import { clearLanguage, VoiceAnswer } from '../../../web/src/voice/voice-answer'
 import type { VoiceEvent, VoiceState } from '../../../web/src/voice/conversation-machine'
 
@@ -41,7 +45,7 @@ function setup(state: Partial<VoiceState> = {}) {
   return { answer, events, delta, result, set: (s: Partial<VoiceState>) => { current = { ...current, ...s } } }
 }
 
-beforeEach(() => { calls.length = 0; gate = null })
+beforeEach(() => { calls.length = 0; gate = null; holdScript = null })
 
 describe('voice answer', () => {
   it('cleans each part as a piece and hands the pieces on in order, a slow first one included', async () => {
@@ -221,3 +225,48 @@ describe('voice answer', () => {
     expect(clearLanguage('\u3067\u3059\u3002')).toBe('ja-JP')
   })
 })
+
+// 2026-12-02, Walnut's lead agent for the user: a reply the turn-end check may send back for its language is never
+// said while it streams (src/lib/reply-language-live.ts): words said cannot be taken back.
+describe('voice answer: a reply held for its language', () => {
+  const HELD = 'The deploy went out and every check passed on production today. '
+  // "Deployed, every check passed." in the user's script.
+  const ZH = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'
+
+  it('a reply sent back is never said; its rewrite is', async () => {
+    holdScript = 'han'
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta(HELD, 'm1')
+    await settle()
+    expect(calls).toEqual([])
+    answer.onSentBack({ sessionId: SID, msgIds: ['m1'] })
+    delta('Late words of it. ', 'm1')
+    delta(ZH, 'm2')
+    result(ZH)
+    await settle()
+    expect(calls.map((c) => c.text).join(' ')).not.toContain('deploy went out')
+    expect(calls.map((c) => c.text).join(' ')).not.toContain('Late words')
+    expect(events.filter((e) => e.type === 'piece').map((e) => (e as { spoken: string }).spoken).join('')).toContain(ZH)
+  })
+
+  it('words before a tool are said when the tool starts; a reply that stays is said at the turn end', async () => {
+    holdScript = 'han'
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta('Let me read the deploy log first, then I will tell you. ', 'm0')
+    await settle()
+    expect(calls).toEqual([])
+    answer.onToolUse({ sessionId: SID, toolName: 'Bash', toolUseId: 't1' })
+    await settle()
+    expect(calls.map((c) => c.text).join(' ')).toContain('deploy log')
+    delta(HELD, 'm1')
+    await settle()
+    expect(calls.map((c) => c.text).join(' ')).not.toContain('deploy went out')
+    result(HELD.trim())
+    await settle()
+    expect(calls.map((c) => c.text).join(' ')).toContain('deploy went out')
+    expect(events.at(-1)).toMatchObject({ type: 'reply' })
+  })
+})
+

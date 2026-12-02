@@ -8,6 +8,11 @@
  * end it adds the rest-on-screen line when the reader cut something, and falls back
  * to reading the whole result when none of it streamed (events missed, an error).
  *
+ * A reply that does not read in the user's language is not said while it streams
+ * (src/lib/reply-language-live.ts): the turn-end check may send it back to be
+ * written again, and words said cannot be taken back. It is said once a tool or
+ * the turn's end shows it stays; a reply sent back is never said.
+ *
  * No React here: useVoiceConversation makes one and forwards the events to it.
  */
 
@@ -15,6 +20,8 @@ import { spokenReply, type SpokenReply } from '../api/voice';
 import { log } from '../utils/log';
 import { joinSpoken, type VoiceEvent, type VoiceState } from './conversation-machine';
 import { StreamReader } from './stream-reader';
+import { LiveReplyHold } from '../../../src/lib/reply-language-live';
+import { replyHoldScript } from '../api/reply-language';
 
 export interface VoiceAnswerHost {
   sessionId(): string;
@@ -36,6 +43,7 @@ interface StreamEvent {
   sessionId?: string;
   delta?: string;
   msgId?: string;
+  msgIds?: unknown;
   parentToolUseId?: string;
   result?: string;
   isError?: boolean;
@@ -86,6 +94,8 @@ export class VoiceAnswer {
   private stopped = false;
   /** The last answer read, so a result announced twice is read once. */
   private lastResult: { text: string; at: number } | null = null;
+  /** The words of a reply held while they do not read in the user's language. */
+  private hold = new LiveReplyHold();
 
   constructor(private readonly host: VoiceAnswerHost) {}
 
@@ -116,6 +126,7 @@ export class VoiceAnswer {
   reset(): void {
     this.turn = null;
     this.ending = null;
+    this.hold = new LiveReplyHold();
     this.chain = Promise.resolve();
   }
 
@@ -139,13 +150,34 @@ export class VoiceAnswer {
       if (!(s.phase === 'waiting' || s.phase === 'speaking' || (s.phase === 'listening' && !s.heard && !s.listenFirst))) return;
       this.turn = newTurn();
     }
-    this.release(this.turn, this.turn.reader.feed(ev.msgId, ev.delta));
+    // Another message: the words held of the one before are said, or dropped when they were the
+    // turn's held last words (LiveReplyHold.switchTo).
+    const prevId = this.hold.currentId;
+    const prev = this.hold.switchTo(ev.msgId);
+    if (prev) this.release(this.turn, this.turn.reader.feed(prevId, prev));
+    const words = this.hold.text(ev.msgId, ev.delta, replyHoldScript());
+    if (words) this.release(this.turn, this.turn.reader.feed(ev.msgId, words));
   }
 
   onToolUse(data: unknown): void {
     const ev = data as StreamEvent;
     if (!this.mine(ev) || ev.parentToolUseId || !this.turn) return;
+    this.releaseHeld(this.turn);
     this.release(this.turn, this.turn.reader.closeOpen());
+  }
+
+  /** `session:reply-sent-back`: the held reply is never said. */
+  onSentBack(data: unknown): void {
+    const ev = data as StreamEvent;
+    if (!this.mine(ev)) return;
+    this.hold.sentBack(Array.isArray(ev.msgIds) ? ev.msgIds : []);
+  }
+
+  /** The words held so far are said: their reply stays. */
+  private releaseHeld(turn: Turn): void {
+    const id = this.hold.currentId;
+    const words = this.hold.flush();
+    if (words) this.release(turn, turn.reader.feed(id, words));
   }
 
   onResult(data: unknown): void {
@@ -167,11 +199,15 @@ export class VoiceAnswer {
     if (ev.interrupted && (this.stopped || !(ev.result ?? '').trim())) {
       this.stopped = false;
       this.turn = null;
+      this.hold.next();
       turn?.reader.mute();
       this.host.dispatch({ type: 'reply', spoken: null });
       return;
     }
     this.lastResult = { text, at: now };
+    // The turn ended without sending the held words back: they are its answer.
+    if (turn) this.releaseHeld(turn);
+    this.hold.next();
     if (turn) this.release(turn, turn.reader.finish());
     const { outcome, index } = turn && !ev.isError ? turn.reader.match(text) : { outcome: 'unseen' as const, index: -1 };
     // A message sent while this turn ran gets a turn of its own when this result answers

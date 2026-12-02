@@ -64,11 +64,11 @@ const refused = (r: { ok: boolean; message?: string }) => !r.ok && /was not sent
 describe('the route', () => {
   it('names the script while the setting names a language and the experiment is on', async () => {
     await setting(RULE, true)
-    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: RULE, script: 'han', on: true, outward: null })
+    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: RULE, script: 'han', on: true, outward: null, holdLive: 'han' })
     await setting(RULE, false)
-    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: RULE, script: null, on: false, outward: null })
+    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: RULE, script: null, on: false, outward: null, holdLive: null })
     await setting(null, true)
-    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: null, script: null, on: true, outward: null })
+    expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: null, script: null, on: true, outward: null, holdLive: null })
   })
 })
 

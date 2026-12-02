@@ -327,6 +327,7 @@ export function useVoiceConversation(
   useEvent('session:text-delta', (data) => answer().onDelta(data));
   useEvent('session:tool-use', (data) => answer().onToolUse(data));
   useEvent('session:result', (data) => answer().onResult(data));
+  useEvent('session:reply-sent-back', (data) => answer().onSentBack(data));
 
   // Another session, or the page going away: the conversation ends.
   useEffect(() => {

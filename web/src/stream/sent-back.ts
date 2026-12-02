@@ -14,6 +14,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { StreamingBlock } from '@/stream/stream-reducer';
+import { judgeAgainAt, liveReplyVerdict, type LiveVerdict } from '../../../src/lib/reply-language-live';
+import type { Script } from '../../../src/lib/reply-language';
 
 /** Sessions remembered; a held reply only matters while its turn's blocks are held. */
 const MAX_SESSIONS = 200;
@@ -92,5 +94,70 @@ export function withoutSentBackRows<T extends { role: string; msgId?: string; te
     if (r.role !== 'assistant' || !r.msgId || !msgIds.has(r.msgId)) { out.push(r); continue; }
     if (r.tools?.length) out.push({ ...r, text: '' });
   }
+  return out;
+}
+
+/** The last verdicts by message id, so a long reply is not counted again on every increment. */
+const verdicts = new Map<string, { len: number; verdict: LiveVerdict }>();
+
+function verdictOf(msgId: string | undefined, content: string, script: Script): LiveVerdict {
+  const seen = msgId ? verdicts.get(msgId) : undefined;
+  if (seen && seen.verdict !== 'wait' && content.length < judgeAgainAt(seen.len)) return seen.verdict;
+  const verdict = liveReplyVerdict(content, script);
+  if (msgId) {
+    verdicts.delete(msgId);
+    verdicts.set(msgId, { len: content.length, verdict });
+    while (verdicts.size > MAX_IDS) verdicts.delete(verdicts.keys().next().value as string);
+  }
+  return verdict;
+}
+
+/** Blocks that say nothing about the reply before them: a notice, thinking. */
+const PASS_OVER = new Set(['system', 'thinking']);
+
+/**
+ * The replies held for their language (src/lib/reply-language-live.ts), as main-lane text blocks:
+ *   - the last one while the turn streams (a line the person sent since may follow it), when its
+ *     words are not known to read in the user's language yet: the turn-end check may send it back,
+ *     so it is not drawn until a tool follows it or the turn ends (then it stays);
+ *   - one that does not read in his language followed by another message with no tool and no line
+ *     of his between: the turn went on after it, which only a Stop hold does (it was sent back even
+ *     when the `session:reply-sent-back` event did not reach this page).
+ * Their indices and message ids.
+ */
+export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: boolean, script: Script | null): Array<{ index: number; msgId?: string }> {
+  const out: Array<{ index: number; msgId?: string }> = [];
+  if (!script) return out;
+  const main: number[] = [];
+  blocks.forEach((b, i) => { if (!(b as { parentToolUseId?: string }).parentToolUseId && !PASS_OVER.has(b.type)) main.push(i); });
+  // From the end: whether only the person's lines come after, and the next block.
+  let tail = true;
+  for (let k = main.length - 1; k >= 0; k--) {
+    const b = blocks[main[k]!]!;
+    const next = k + 1 < main.length ? blocks[main[k + 1]!]! : null;
+    if (b.type === 'text') {
+      const held = tail
+        ? isStreaming && verdictOf(b.msgId, b.content, script) !== 'show'
+        : next!.type === 'text' && next!.msgId !== b.msgId && verdictOf(b.msgId, b.content, script) === 'hold';
+      if (held) out.unshift({ index: main[k]!, ...(b.msgId ? { msgId: b.msgId } : {}) });
+    }
+    if (b.type !== 'user_line') tail = false;
+  }
+  return out;
+}
+
+/** `ids` with the held replies' message ids added; the same Set when none is new. */
+export function withHeldTailId(ids: ReadonlySet<string>, held: ReadonlyArray<{ msgId?: string }>): ReadonlySet<string> {
+  const add = held.map((h) => h.msgId).filter((id): id is string => !!id && !ids.has(id));
+  if (add.length === 0) return ids;
+  return new Set([...ids, ...add]);
+}
+
+/** `hidden` with the held replies' blocks added; the same Set when none is new. */
+export function withHeldTailHidden(hidden: Set<number>, held: ReadonlyArray<{ index: number }>): Set<number> {
+  const add = held.filter((h) => !hidden.has(h.index));
+  if (add.length === 0) return hidden;
+  const out = new Set(hidden);
+  for (const h of add) out.add(h.index);
   return out;
 }

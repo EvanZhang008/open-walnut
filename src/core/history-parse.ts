@@ -1640,6 +1640,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
         const m = messageMap.get(keys[at]!)!;
         if (m.parentToolUseId) continue;
         if (m.role === 'assistant' && m.contentBlocks.some((b) => b.type === 'text' && b.text?.trim())) rewritten = true;
+        // A rewrite that calls a tool first: its results come back as user lines of tool_result blocks.
+        else if (m.role === 'user' && !m.injected && m.contentBlocks.length > 0 && m.contentBlocks.every((b) => b.type === 'tool_result')) continue;
         else if (m.role === 'user' && !m.injected) rewritten = false;
         else if (m.role === 'system') rewritten = false;
       }

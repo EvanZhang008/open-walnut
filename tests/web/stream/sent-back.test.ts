@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { computeRenderFilter, allBlocksAbsorbed } from '@/stream/render-filter';
-import { noteSentBack, sentBackMsgIdsOf, resetSentBack, withSentBackHidden, sentBackBlockIndices, withoutSentBackRows } from '@/stream/sent-back';
+import { noteSentBack, sentBackMsgIdsOf, resetSentBack, withSentBackHidden, sentBackBlockIndices, withoutSentBackRows, heldReplies, withHeldTailHidden, withHeldTailId } from '@/stream/sent-back';
 import type { StreamingBlock } from '@/stream/stream-reducer';
 import type { SessionHistoryMessage } from '@/types/session';
 
@@ -89,5 +89,52 @@ describe('history rows of a sent-back reply', () => {
     expect(withoutSentBackRows(rows, new Set(['msg_none']))).toBe(rows);
     const out = withoutSentBackRows(rows, new Set(['msg_held', 'msg_steps']));
     expect(out.map((r) => [r.msgId, r.text])).toEqual([['u1', 'Q'], ['msg_steps', ''], ['msg_other', 'Other reply']]);
+  });
+});
+
+// 2026-12-02, Walnut's lead agent for the user: a reply the check may send back is not drawn while it streams
+// (src/lib/reply-language-live.ts), so he never reads it even for the seconds before the hold.
+describe('the streaming reply held for its language', () => {
+  const EN = 'The deploy went out and every check passed on production today.';
+  // "Deployed, every check passed." twice, in the user's script.
+  const ZH = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'.repeat(2);
+  const tool = { type: 'tool_call', toolUseId: 't1', name: 'Bash', input: {}, status: 'done', result: 'ok' } as unknown as StreamingBlock;
+  const line = { type: 'user_line', text: 'one more thing' } as unknown as StreamingBlock;
+  const thinking = { type: 'thinking', content: 'Translate it.' } as unknown as StreamingBlock;
+
+  it('holds the last main-lane text while the turn streams and it is not known to read in his language', () => {
+    expect(heldReplies([text(EN, 'm1')], true, 'han')).toEqual([{ index: 0, msgId: 'm1' }]);
+    // A subagent's words or a line the person sent after it change nothing.
+    expect(heldReplies([text(EN, 'm2'), text('sub words', 's1', 'tu-1'), line], true, 'han')).toEqual([{ index: 0, msgId: 'm2' }]);
+    // Too few words to tell yet: held too.
+    expect(heldReplies([text('The deploy', 'm3')], true, 'han')).toEqual([{ index: 0, msgId: 'm3' }]);
+  });
+
+  it('draws it once it reads in his language, a tool follows it, the turn ends, or no script is set', () => {
+    expect(heldReplies([text(ZH, 'm4')], true, 'han')).toEqual([]);
+    expect(heldReplies([text(EN, 'm5'), tool], true, 'han')).toEqual([]);
+    expect(heldReplies([text(EN, 'm6')], false, 'han')).toEqual([]);
+    expect(heldReplies([text(EN, 'm7')], true, null)).toEqual([]);
+  });
+
+  it('a reply judged missing that another message follows with no tool between stays hidden, even when the turn ended', () => {
+    for (const streaming of [true, false]) {
+      expect(heldReplies([text(EN, 'm8'), thinking, text(ZH, 'm9')], streaming, 'han')).toEqual([{ index: 0, msgId: 'm8' }]);
+    }
+    // A line of the person's between: the next message answers him, the reply stays.
+    expect(heldReplies([text(EN, 'm10'), line, text(ZH, 'm11')], false, 'han')).toEqual([]);
+    // Too short to judge: it stays.
+    expect(heldReplies([text('Checking now.', 'm12'), text(ZH, 'm13')], false, 'han')).toEqual([]);
+  });
+
+  it('hides its block and its history row while held', () => {
+    const held = heldReplies([text(EN, 'm14')], true, 'han');
+    expect(withHeldTailHidden(new Set(), held)).toEqual(new Set([0]));
+    expect(withHeldTailHidden(new Set([3]), [])).toEqual(new Set([3]));
+    const ids = withHeldTailId(new Set(['old']), held);
+    expect([...ids].sort()).toEqual(['m14', 'old']);
+    const rows = [user('How did it go?'), { role: 'assistant', text: EN, msgId: 'm14', timestamp: '' } as SessionHistoryMessage];
+    expect(withoutSentBackRows(rows, ids).map((r) => r.role)).toEqual(['user']);
+    expect(withHeldTailId(ids, [])).toBe(ids);
   });
 });

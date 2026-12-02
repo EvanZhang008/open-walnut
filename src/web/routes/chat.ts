@@ -789,11 +789,22 @@ export function registerChatRpc(): void {
           }
           thinkingBuf = ''
         }
+        // A reply that does not read in the user's language is held while it streams
+        // (lib/reply-language-live.ts): the turn-end check may send it back to be written again.
+        const { LiveReplyHold } = await import('../../lib/reply-language-live.js')
+        const { primeLiveHoldScript, liveHoldScript } = await import('../../core/reply-language-gate-setting.js')
+        await primeLiveHoldScript()
+        const hold = new LiveReplyHold()
+        // No sessionId in the payload: useChat drops agent:text-delta
+        // events that carry one (they'd be a session's, not the chat's).
+        const sayText = (delta: string): void => {
+          if (delta) broadcastEvent(EventNames.AGENT_TEXT_DELTA, { delta, agentId, conversationId, turnId })
+        }
         bus.subscribe(relayName, (event) => {
           const d = event.data as {
             sessionId?: string; parentToolUseId?: string; replayed?: boolean;
             delta?: string; toolName?: string; toolUseId?: string;
-            input?: Record<string, unknown>; result?: string;
+            input?: Record<string, unknown>; result?: string; msgId?: string; msgIds?: unknown;
           }
           if (relaySessionId === null || d.sessionId !== relaySessionId) return
           // Subagent output belongs to its own lane, and a replayed event is
@@ -801,17 +812,16 @@ export function registerChatRpc(): void {
           if (d.parentToolUseId || d.replayed) return
           if (event.name === EventNames.SESSION_TEXT_DELTA) {
             flushThinking()
-            // No sessionId in the payload: useChat drops agent:text-delta
-            // events that carry one (they'd be a session's, not the chat's).
-            if (d.delta) {
-              broadcastEvent(EventNames.AGENT_TEXT_DELTA, { delta: d.delta, agentId, conversationId, turnId })
-            }
+            if (d.delta) sayText(hold.text(d.msgId, d.delta, liveHoldScript()))
+          } else if (event.name === EventNames.SESSION_REPLY_SENT_BACK) {
+            hold.sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
           } else if (event.name === EventNames.SESSION_THINKING_DELTA) {
             if (d.delta) {
               thinkingBuf += d.delta
               thinkingTimer ??= setTimeout(flushThinking, 1500)
             }
           } else if (event.name === EventNames.SESSION_TOOL_USE) {
+            sayText(hold.flush())
             flushThinking()
             // Real per-tool counting for the working-memory trigger.
             trackWmToolCall(agentId, conversationId)
@@ -826,7 +836,7 @@ export function registerChatRpc(): void {
           }
         }, { global: true, interest: [
           EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_THINKING_DELTA,
-          EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT,
+          EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
         ] })
 
         try {
@@ -842,6 +852,8 @@ export function registerChatRpc(): void {
           const { sessionId, resultText } = turn
           laneSessionId = sessionId
           flushThinking()
+          // The turn ended without sending the held words back: they are its reply.
+          sayText(hold.flush())
 
           // ── Working-memory updater ──
           // Tool calls were counted per relayed session:tool-use above; the token

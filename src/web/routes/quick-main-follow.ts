@@ -15,12 +15,18 @@
  * in a second result 4 s after the first). So when the send found Main working, the end of the
  * running turn is held for MID_TURN_NEXT_MS: a new turn starting in that time is the reply, and a
  * `reset` line tells the client to drop the words it showed so far.
+ *
+ * A reply that does not read in the user's language is held while it streams (lib/reply-language-live.ts):
+ * the turn-end check may send it back to be written again (`session:reply-sent-back`), and then
+ * none of it was shown; the words before it in the turn stay.
  */
 
 import { bus, EventNames, type BusEvent } from '../../core/event-bus.js'
 import { toolDetail } from '../../core/tool-summary.js'
 import { isQuietTurn } from '../../core/sessions/quiet-turn.js'
 import { stripInternalLines } from '../../lib/internal-lines.js'
+import { LiveReplyHold } from '../../lib/reply-language-live.js'
+import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 
 /** A follow that sees no end in this long stops; the reply is still in Main's chat. */
 export const MAIN_FOLLOW_MAX_MS = 15 * 60_000
@@ -62,8 +68,14 @@ export function followMainReply(
   /** The running turn ended; waiting MID_TURN_NEXT_MS to see whether the next one is the reply. */
   let held: { timer: ReturnType<typeof setTimeout>; last: FollowLine } | null = null
   const early: BusEvent[] = []
-  /** Messages of replies sent back for their language. */
-  const sentBackIds = new Set<string>()
+  /** The words of a reply held while they do not read in the user's language. */
+  let hold = new LiveReplyHold()
+  liveHoldScript()
+  const say = (delta: string) => {
+    if (!delta) return
+    text += delta
+    onLine({ type: 'text', delta })
+  }
 
   const finish = (last?: FollowLine) => {
     if (over) return
@@ -83,6 +95,7 @@ export function followMainReply(
     midTurn = false
     gen = undefined
     text = ''
+    hold = new LiveReplyHold()
     onLine({ type: 'reset' })
   }
 
@@ -109,24 +122,21 @@ export function followMainReply(
         return
       }
       case EventNames.SESSION_TEXT_DELTA: {
-        if (!delivered || d.parentToolUseId || (typeof d.msgId === 'string' && sentBackIds.has(d.msgId))) return
+        if (!delivered || d.parentToolUseId) return
         const delta = typeof d.delta === 'string' ? d.delta : ''
-        if (!delta) return
-        text += delta
-        onLine({ type: 'text', delta })
+        say(hold.text(typeof d.msgId === 'string' ? d.msgId : undefined, delta, liveHoldScript()))
         return
       }
       case EventNames.SESSION_REPLY_SENT_BACK: {
-        // The reply was sent back for its language (core/sessions/reply-sent-back.ts): the words
-        // shown so far go, and its rewrite streams in their place; a late delta of it stays out.
-        for (const id of Array.isArray(d.msgIds) ? d.msgIds : []) if (typeof id === 'string') sentBackIds.add(id)
-        if (!delivered || !text) return
-        text = ''
-        onLine({ type: 'reset' })
+        // The reply was sent back for its language (core/sessions/reply-sent-back.ts): its held
+        // words never show, and its rewrite streams in their place; a late delta of it stays out.
+        hold.sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
         return
       }
       case EventNames.SESSION_TOOL_USE: {
         if (!delivered || d.parentToolUseId) return
+        // Words held before a tool were no final reply.
+        say(hold.flush())
         const name = typeof d.toolName === 'string' ? d.toolName : ''
         if (!name) return
         const input = d.input && typeof d.input === 'object' ? d.input as Record<string, unknown> : undefined
@@ -142,6 +152,8 @@ export function followMainReply(
           return
         }
         if (held) return
+        // The turn ended without sending the held words back: they are its reply.
+        say(hold.flush())
         const result = typeof d.result === 'string' ? d.result : ''
         // The streamed words when there were any (the result is only the turn's last message),
         // as a person reads them: no status report lines (internal-lines.ts).

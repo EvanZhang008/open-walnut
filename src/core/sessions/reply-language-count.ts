@@ -9,9 +9,31 @@
  * from the transcript and counts it here. tests/core/sessions/reply-language-stop.test.ts runs both
  * counters on one table, so they never drift apart.
  */
-import type { ReplyCounts } from './reply-language-stop.js'
+import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
 import { cardLinesOf } from '../../lib/card-tag.js'
 import { outsideFence } from '../org/message-about.js'
+
+/**
+ * Fewer words than this pass: a short line, a command, a name. 15 until 2026-12-02, when an English
+ * reply of 8 words ("I've sent the lead the results for both gaps.") reached the user.
+ */
+export const STOP_MIN_WORDS = 8
+
+export interface ReplyCounts { han: number; latin: number }
+
+/**
+ * Whether a reply with these counts reads in another language than `script`: words enough, and under
+ * the send gate's share in his script (lib/reply-language.ts GATE_MIN_SHARE, measured on his own
+ * messages). 2026-12-01: an English reply of 276 words passed with 13 Chinese characters, a task's
+ * title quoted in a tag, while the check held only a reply with none.
+ */
+export function replyMissesScript(c: ReplyCounts, script: Script | null): boolean {
+  const words = c.han + c.latin
+  if (words < STOP_MIN_WORDS) return false
+  if (script === 'han') return c.han / words < GATE_MIN_SHARE
+  if (script === 'latin') return c.latin / words < GATE_MIN_SHARE
+  return false
+}
 
 // U+4000 to U+9FFF: the UTF-8 lead bytes \344 to \351 the awk counts.
 const HAN = /[\u4000-\u9fff]/g

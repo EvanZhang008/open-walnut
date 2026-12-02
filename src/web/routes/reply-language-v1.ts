@@ -16,5 +16,8 @@ replyLanguageV1Router.get('/me/reply-language', async (_req: Request, res: Respo
   const { refreshUserProfile } = await import('../../core/sessions/user-profile-context.js')
   const { userNameOf } = await import('../../core/sessions/owed-to-user.js')
   const name = userNameOf((await refreshUserProfile().catch(() => null))?.text ?? '')
-  res.json({ ...gate, ...(name ? { name } : {}) })
+  // `holdLive`: the script live views hold a streaming reply to (lib/reply-language-live.ts); null
+  // while the turn-end check is off by WALNUT_REPLY_LANGUAGE_GATE=0, as it then sends none back.
+  const holdLive = process.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? null : gate.script
+  res.json({ ...gate, holdLive, ...(name ? { name } : {}) })
 })

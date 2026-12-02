@@ -20,7 +20,7 @@ const READERS: Record<string, string> = {
   'src/web/server.ts': 'live chat (web, Mac app): deltas go into the stream buffer, which drops a sent-back reply (dropSentBackReply); a late delta of it is neither kept nor sent to a browser',
   'web/src/hooks/useSessionStream.ts': 'live chat: its blocks are drawn through computeRenderFilter with sentBackMsgIds (SessionChatHistory)',
   'web/src/cache/session-cache.ts': 'live chat of a column not open yet: the same blocks and filter; it feeds the sent-back store (noteSentBack)',
-  'src/web/routes/quick-main-follow.ts': 'quick box: drops the words it showed on session:reply-sent-back (a reset line)',
+  'src/web/routes/quick-main-follow.ts': 'quick box: holds the reply (LiveReplyHold) and drops it on session:reply-sent-back; the words before it in the turn stay',
   // No chat.
   'src/core/event-bus.ts': 'no reader: the event name',
   'src/core/event-types.ts': 'no reader: the event type',
@@ -38,13 +38,14 @@ const READERS: Record<string, string> = {
   'src/core/subagents/on-host.ts': 'no chat: a subagent run\'s own answer',
   'src/core/ai/ai-agent.ts': 'no chat: an internal model call\'s answer',
   'web/src/api/ws.ts': 'no reader: the log suppression list',
-  // Not covered yet: each shows a sent-back reply while its rewrite is written.
-  'src/web/session-event-sse.ts': 'NOT COVERED: the phone\'s session stream (iOS has no frame for it yet)',
-  'src/core/session-channel/companion-listener.ts': 'NOT COVERED: the companion\'s phone stream, through session-event-sse.ts',
-  'src/web/routes/lane-turn-sse.ts': 'NOT COVERED: the phone\'s lane chat frames',
-  'src/web/routes/api-v1.ts': 'NOT COVERED: a comment on the phone\'s lane chat frames (lane-turn-sse.ts)',
-  'src/web/routes/chat.ts': 'NOT COVERED: the old chat relay a stale bundle calls',
-  'web/src/hooks/useVoiceConversation.ts': 'NOT COVERED: a voice conversation says the answer as it streams',
+  // Views that cannot take back what they showed or said: each holds a reply that does not read in the
+  // user's language while it streams (lib/reply-language-live.ts LiveReplyHold), so a sent-back one never goes out.
+  'src/web/session-event-sse.ts': 'the phone\'s session stream (and the companion\'s, through it): holds the reply (LiveReplyHold), drops it on session:reply-sent-back',
+  'src/core/session-channel/companion-listener.ts': 'the companion\'s phone stream: says a host\'s events through session-event-sse.ts, which holds the reply',
+  'src/web/routes/lane-turn-sse.ts': 'the phone\'s lane chat frames: holds the reply (LiveReplyHold), drops it on session:reply-sent-back',
+  'src/web/routes/api-v1.ts': 'no reader: a comment on the phone\'s lane chat frames (lane-turn-sse.ts)',
+  'src/web/routes/chat.ts': 'the old chat relay a stale bundle calls: holds the reply (LiveReplyHold), drops it on session:reply-sent-back',
+  'web/src/hooks/useVoiceConversation.ts': 'a voice conversation: voice-answer.ts holds the reply before it is said (LiveReplyHold), drops it on session:reply-sent-back',
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -83,7 +84,17 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     // Each takes only the reply the Stop call was about (read before its checks ran).
     expect(read('src/web/routes/api-v1.ts').match(/if \(language && sid\) await sendReplyBackLive\(sid, candidate\)/g)).toHaveLength(2)
     expect(read('src/web/routes/api-v1.ts')).toContain('const candidate = await heldReplyCandidate(sid)')
+    // The views that cannot take a word back hold the reply and drop it when it is sent back.
+    for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {
+      expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
+      expect(read(f), f).toMatch(/\.sentBack\(/)
+    }
+    expect(read('web/src/hooks/useVoiceConversation.ts')).toContain("useEvent('session:reply-sent-back', (data) => answer().onSentBack(data))")
+    // The live chat draws no held tail either, nor its history row (stream/sent-back.ts heldTail).
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held)')
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds)')
+    // An older page's window that ends on a sent-back reply reads through its note (history-window-sent-back.ts).
+    expect(read('src/core/session-history.ts')).toContain('ahead.sentBackLookahead(next)')
     // A history read between the reply and its note draws no row of it either.
-    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), sentBackMsgIds)')
   })
 })

@@ -23,34 +23,15 @@
  */
 import { log } from '../../logging/index.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_LANGUAGE } from '../../lib/hidden-from-chat.js'
-import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
+import type { Script } from '../../lib/reply-language.js'
 
-/**
- * Fewer words than this pass: a short line, a command, a name. 15 until 2026-12-02, when "I've sent
- * the CEO the results for both gaps." (8 words) reached the user in English.
- */
-export const STOP_MIN_WORDS = 8
-
-export interface ReplyCounts { han: number; latin: number }
+export { STOP_MIN_WORDS, replyMissesScript, type ReplyCounts } from './reply-language-count.js'
+import { replyMissesScript, STOP_MIN_WORDS, type ReplyCounts } from './reply-language-count.js'
 
 /** The hook's `reply_lang` ("12:340"), or null when it is not one. */
 export function replyCountsOf(raw: unknown): ReplyCounts | null {
   const m = typeof raw === 'string' ? /^(\d{1,7}):(\d{1,7})$/.exec(raw.trim()) : null
   return m ? { han: Number(m[1]), latin: Number(m[2]) } : null
-}
-
-/**
- * Whether a reply with these counts reads in another language than `script`: words enough, and under
- * the send gate's share in his script (lib/reply-language.ts GATE_MIN_SHARE, measured on his own
- * messages). 2026-12-01: an English reply of 276 words passed with 13 Chinese characters, a task's
- * title quoted in a tag, while the check held only a reply with none.
- */
-export function replyMissesScript(c: ReplyCounts, script: Script | null): boolean {
-  const words = c.han + c.latin
-  if (words < STOP_MIN_WORDS) return false
-  if (script === 'han') return c.han / words < GATE_MIN_SHARE
-  if (script === 'latin') return c.latin / words < GATE_MIN_SHARE
-  return false
 }
 
 /** The note the session gets; the user never sees it. `again`: its rewrite still missed. */

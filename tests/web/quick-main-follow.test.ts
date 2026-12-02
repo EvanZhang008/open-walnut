@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { Script } from '../../src/lib/reply-language.js'
+
+/** The script the live views hold a reply to: none unless a test sets it (the gate off). */
+let holdScript: Script | null = null
+vi.mock('../../src/core/reply-language-gate-setting.js', () => ({ liveHoldScript: () => holdScript }))
+
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { followMainReply, MID_TURN_NEXT_MS, type FollowLine } from '../../src/web/routes/quick-main-follow.js'
 
@@ -53,19 +59,52 @@ describe('quick input: Main reply follow', () => {
     expect(f.ended()).toBe(true)
   })
 
-  // 2026-12-02: a reply the reply-language check sent back (core/sessions/reply-sent-back.ts) leaves the box.
-  it('a reply sent back for its language: its words go, the rewrite is the reply', async () => {
-    const f = follow()
-    f.follower.bind(SID, { fresh: true })
-    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'English words' })
-    emit(EventNames.SESSION_REPLY_SENT_BACK, { msgIds: ['m1'] })
-    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'late held words', msgId: 'm1' })
-    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'REWRITE', msgId: 'm2' })
-    emit(EventNames.SESSION_RESULT, { result: 'REWRITE' })
-    await tick()
-    expect(f.lines).toEqual([
-      { type: 'text', delta: 'English words' }, { type: 'reset' }, { type: 'text', delta: 'REWRITE' }, { type: 'result', text: 'REWRITE' },
-    ])
+  // 2026-12-02: a reply the reply-language check may send back (core/sessions/reply-sent-back.ts) is
+  // held while it streams (lib/reply-language-live.ts): the box never shows it, and the words of the
+  // turn before it stay (a reset dropped them too).
+  it('a reply sent back for its language never shows; the words before it stay, the rewrite is the reply', async () => {
+    holdScript = 'han'
+    try {
+      const f = follow()
+      f.follower.bind(SID, { fresh: true })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will report back.', msgId: 'm0' })
+      emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't1', input: { command: 'cat log', description: 'Read the log' } })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
+      emit(EventNames.SESSION_REPLY_SENT_BACK, { msgIds: ['m1'] })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: ' Late held words.', msgId: 'm1' })
+      // "Deployed, every check passed." in the user's script, as escapes.
+      const zh = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm2' })
+      emit(EventNames.SESSION_RESULT, { result: zh })
+      await tick()
+      expect(f.lines).toEqual([
+        { type: 'text', delta: 'Let me read the deploy log first, then I will report back.' },
+        { type: 'activity', detail: expect.stringContaining('Read the log') },
+        { type: 'text', delta: zh },
+        { type: 'result', text: `Let me read the deploy log first, then I will report back.${zh}` },
+      ])
+      expect(JSON.stringify(f.lines)).not.toContain('deploy went out')
+    } finally {
+      holdScript = null
+    }
+  })
+
+  it('an English reply the check let pass shows at the turn end', async () => {
+    holdScript = 'han'
+    try {
+      const f = follow()
+      f.follower.bind(SID, { fresh: true })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
+      expect(f.lines).toEqual([])
+      emit(EventNames.SESSION_RESULT, { result: 'The deploy went out and every check passed on production today.' })
+      await tick()
+      expect(f.lines).toEqual([
+        { type: 'text', delta: 'The deploy went out and every check passed on production today.' },
+        { type: 'result', text: 'The deploy went out and every check passed on production today.' },
+      ])
+    } finally {
+      holdScript = null
+    }
   })
 
   it('a fresh session: its first turn is the reply; another session is ignored', async () => {

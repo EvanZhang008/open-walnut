@@ -16,10 +16,16 @@
  *   - `session:tool-use`       → `tool`, `session:tool-result` → `tool-result`,
  *     `session:thinking-delta` → `thinking`. Relaying only text is what made a lane
  *     turn look like a blinking "Thinking…" with no tool ever named.
+ *
+ * A reply that does not read in the user's language is held while it streams, as on the phone's
+ * session stream (lib/reply-language-live.ts): the turn-end check may send it back to be written
+ * again (`session:reply-sent-back`), and the phone cannot take back words it drew.
  */
 
 import { bus, EventNames } from '../../core/event-bus.js'
 import { toolDetail, toolResultPreview, toolInputPreview } from '../../core/tool-summary.js'
+import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
+import { LiveReplyHold } from '../../lib/reply-language-live.js'
 
 /** Emit one frame on the conversation's SSE channel. */
 export type LaneFrameEmitter = (event: string, data: unknown) => void
@@ -54,6 +60,13 @@ const THINKING_FLUSH_MS = 120
  */
 export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter): LaneTurnFrameRelay {
   let laneSessionId: string | null = null
+  // The words of a reply held while they do not read in the user's language; read his script now.
+  const hold = new LiveReplyHold()
+  liveHoldScript()
+  const releaseText = (): void => {
+    const delta = hold.flush()
+    if (delta) emit('text-delta', { delta })
+  }
 
   let thinkingBuf = ''
   let thinkingTimer: NodeJS.Timeout | null = null
@@ -84,7 +97,7 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
   bus.subscribe(subName, (event) => {
     const d = event.data as {
       sessionId?: string; delta?: string; parentToolUseId?: string; replayed?: boolean
-      toolName?: string; toolUseId?: string; input?: unknown; result?: string
+      toolName?: string; toolUseId?: string; input?: unknown; result?: string; msgId?: string; msgIds?: unknown
     }
     if (turnSettled) return
     // Own lane only, and never a `replayed` event (JSONL history being re-read,
@@ -100,7 +113,12 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
     switch (event.name) {
       case EventNames.SESSION_TEXT_DELTA: {
         if (!d.delta) return
-        emit('text-delta', { delta: d.delta })
+        const delta = hold.text(typeof d.msgId === 'string' ? d.msgId : undefined, d.delta, liveHoldScript())
+        if (delta) emit('text-delta', { delta })
+        return
+      }
+      case EventNames.SESSION_REPLY_SENT_BACK: {
+        hold.sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
         return
       }
       case EventNames.SESSION_THINKING_DELTA: {
@@ -116,6 +134,8 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
         if (!d.toolName) return
         // A tool starting ENDS the reasoning burst it followed: flush first so the
         // frames stay in causal order on a channel the client reads as a sequence.
+        // Words held before it were no final reply: they go out ahead of the tool.
+        releaseText()
         flushThinking()
         const input = d.input as Record<string, unknown> | undefined
         // `detail` is the collapsed one-liner (Bash prefers `description`, so the
@@ -156,15 +176,17 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
     global: true,
     interest: [
       EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_THINKING_DELTA,
-      EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT,
+      EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_REPLY_SENT_BACK,
     ],
   })
 
   return {
     setSessionId: (sessionId) => { laneSessionId = sessionId },
     settle: () => {
-      // Hand the client the reasoning tail BEFORE any terminal frame, then stop.
+      // Hand the client the reasoning tail BEFORE any terminal frame, then the words still held
+      // (the turn ended without sending them back), then stop.
       flushThinking()
+      releaseText()
       turnSettled = true
     },
     dispose: () => {

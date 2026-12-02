@@ -1581,21 +1581,32 @@ async function readSessionHistoryRangeHere(
   const stamps = text.match(/"timestamp":"([^"]+)"/g) ?? [];
   const first = stamps[0]?.slice(13, -1);
   const last = stamps[stamps.length - 1]?.slice(13, -1);
-  let merged = text;
+  // A reply this window ends on may have been sent back for its language by a note the next window
+  // starts with: the parse reads through it (history-window-sent-back.ts), and drops the rows it borrowed.
+  let borrowed: { lines: string; ids: Set<string> } | null = null;
+  if (stop < st.size) {
+    const ahead = await import('./history-window-sent-back.js');
+    if (ahead.endsOnReply(text)) {
+      const next = await readKeptJsonlLineWindow(reader, statPath, file, stop, Math.min(stop + ahead.SENT_BACK_LOOKAHEAD_BYTES, st.size), DaemonFileReader.maxReadBytes()).catch(() => null);
+      borrowed = next ? ahead.sentBackLookahead(next) : null;
+    }
+  }
+  let merged = borrowed ? `${text}\n${borrowed.lines}` : text;
   let injected: string[] = [];
   if (first && last) {
     injected = (await mergeSyntheticUserEvents(sessionId, '')).split('\n').filter((line) => {
       const ts = /"timestamp":"([^"]+)"/.exec(line)?.[1];
       return ts !== undefined && ts >= first && ts <= last;
     });
-    if (injected.length > 0) merged = text + '\n' + injected.join('\n');
+    if (injected.length > 0) merged = merged + '\n' + injected.join('\n');
   }
   // The same bytes of the same file incarnation parse the same: kept (history-window-parsed.ts).
   const { keepParsedWindow, keptParsedWindow, parsedWindowKey } = await import('./history-window-parsed.js');
   // Only a window read complete (its text kept): a last line still being written may grow.
-  const parsedKey = file === undefined || !isKeptJsonlLineWindow(file, start, stop) ? undefined : parsedWindowKey(file, start, stop, injected);
+  const parsedKey = file === undefined || !isKeptJsonlLineWindow(file, start, stop) ? undefined : parsedWindowKey(file, start, stop, borrowed ? [...injected, borrowed.lines] : injected);
   const hit = parsedKey === undefined ? undefined : keptParsedWindow(parsedKey);
-  const messages = hit ?? parseSessionMessages(merged, start > 0 ? { startsMidFile: true } : undefined);
+  const parsed = hit ?? parseSessionMessages(merged, start > 0 ? { startsMidFile: true } : undefined);
+  const messages = borrowed && !hit ? (await import('./history-window-sent-back.js')).withoutBorrowedRows(parsed, borrowed.ids) : parsed;
   if (!hit && parsedKey !== undefined) keepParsedWindow(parsedKey, messages, merged.length);
   try {
     const { bindEchoClaims } = await import('./echo-claims.js');

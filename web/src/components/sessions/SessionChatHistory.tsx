@@ -60,7 +60,8 @@ import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, i
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
 import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow } from '@/stream/render-filter';
-import { useSentBackMsgIds, withSentBackHidden, withoutSentBackRows } from '@/stream/sent-back';
+import { heldReplies, useSentBackMsgIds, withHeldTailHidden, withHeldTailId, withSentBackHidden, withoutSentBackRows } from '@/stream/sent-back';
+import { useReplyHoldScript } from '@/api/reply-language';
 import { isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
 import { bubbleIndexOf, cardLiveRounds, liveLineOwners, midTurnQuestionLines, splitQueuedTail, takenLinesOf, type TakenLines } from '@/stream/chat-order';
 import { getFinishedAgentIds, subscribeFinishedAgentIds } from '@/cache/finished-agents-store';
@@ -932,8 +933,16 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // twin. The fork boundary is an index, so it follows its row.
   // Replies the turn-end reply-language check sent back (stream/sent-back.ts): never drawn, from the
   // stream or from a history read that came while the rewrite was written.
+  const ownStream = useSessionStream(readTimeline ? null : sessionId);
+  const { blocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
-  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), sentBackMsgIds), [loadedMessages, sentBackMsgIds]);
+  // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
+  // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
+  // read that came while it was held has it as a row: that row waits too.
+  const holdScript = useReplyHoldScript();
+  const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
+  const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
+  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds), [loadedMessages, unshownReplyIds]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;
@@ -960,8 +969,6 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     return gap ? <HistoryGapDivider state={gapStatus[gap.afterKey]} onLoad={() => fillHistoryGap(gap.afterKey)} /> : null;
   };
   const historyUnavailableRaw = parseHistoryUnavailable(error);
-  const ownStream = useSessionStream(readTimeline ? null : sessionId);
-  const { blocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   // Only the stream's owner removes absorbed blocks.
   const resetIfAbsorbed = readTimeline ? NEVER_RESET : ownStream.resetIfAbsorbed;
   // The panel's timeline: what a second view of the session reads (timeline-share.ts).
@@ -1185,8 +1192,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const frozenHiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
   // A sent-back reply leaves even under a selection: the user never reads it.
   const hiddenBlocks = useMemo(
-    () => withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds),
-    [frozenHiddenBlocks, blocks, sentBackMsgIds],
+    () => withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held),
+    [frozenHiddenBlocks, blocks, sentBackMsgIds, held],
   );
   // Until this session's history has had a server answer, the rows shown (a
   // cached copy, or none) may stop short of the newest turn while the stream
