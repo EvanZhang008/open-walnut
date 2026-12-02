@@ -66,6 +66,28 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(files, 'a new reader of live reply text: hide a sent-back reply (session:reply-sent-back) if it draws a chat, then list it').toEqual(Object.keys(READERS).sort())
   })
 
+  // Review 2026-12-02: the companion's bridge sent a host's deltas to the phone as they came, and the
+  // scan above never saw it (it names no session:text-delta). Every source of the phone's text-delta
+  // frames holds them, or relays frames a hold already let go.
+  it('every file that sends the phone text-delta frames holds them (guard)', () => {
+    const SENDERS: Record<string, string> = {
+      'src/web/session-event-sse.ts': 'holds (LiveReplyHold)',
+      'src/web/routes/lane-turn-sse.ts': 'holds (LiveReplyHold)',
+      'src/web/ws/bridge-registry.ts': 'holds (LiveReplyHold): a host\'s session streamed straight to the companion',
+      'src/web/routes/chat-turn-relay.ts': 'relays the primary\'s lane frames (lane-turn-sse.ts), already held',
+      'src/web/routes/api-v1.ts': 'no sender: a comment on the lane frames (lane-turn-sse.ts)',
+    }
+    const files = walk(path.join(ROOT, 'src'))
+      .filter((f) => /['"`]text-delta['"`]/.test(fs.readFileSync(f, 'utf8')) && /\bemit\w*\(/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+      .sort()
+    expect(files, 'a new sender of phone text-delta frames: hold them (LiveReplyHold), then list it').toEqual(Object.keys(SENDERS).sort())
+    for (const [f, how] of Object.entries(SENDERS)) if (how.startsWith('holds')) {
+      expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
+      expect(read(f), f).toMatch(/\.toolStarts\(liveHoldScript\(\)\)/)
+    }
+  })
+
   it('every render filter call in the web chat passes the sent-back ids', () => {
     const calls = walk(path.join(ROOT, 'web/src'))
       .filter((f) => !f.endsWith(path.join('stream', 'render-filter.ts')))
@@ -89,10 +111,21 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
       expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
       expect(read(f), f).toMatch(/\.sentBack\(/)
     }
+    // 2026-12-02: a progress line in another language (words a tool call follows) never goes out either:
+    // each of these views lets held words go before a tool through toolStarts, never a bare flush.
+    for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {
+      expect(read(f), f).toMatch(/\.toolStarts\((?:liveHoldScript|replyHoldScript)\(\)\)/)
+    }
+    // The phone's attach snapshot, transcript and chat rows leave such lines out too.
+    expect(read('src/web/session-event-sse.ts')).toContain('offLanguageStepIndices(snapshot.blocks, script)')
+    expect(read('src/web/routes/api-v1.ts')).toContain('withoutOffLanguageStepRows(rows as Array<{ role: string; text: string; kind?: string }>, liveHoldScript())')
+    expect(read('src/web/routes/api-v1.ts')).toContain('for (const row of withoutOffLanguageStepRows(rows, liveHoldScript()))')
+    expect(read('src/web/routes/api-v1.ts')).toContain("stepMissesScript(textParts.join(''), liveHoldScript())")
+    expect(read('web/src/voice/voice-answer.ts')).toContain('this.releaseHeld(this.turn, true)')
     expect(read('web/src/hooks/useVoiceConversation.ts')).toContain("useEvent('session:reply-sent-back', (data) => answer().onSentBack(data))")
     // The live chat draws no held tail either, nor its history row (stream/sent-back.ts heldTail).
     expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held)')
-    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds)')
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript)')
     // An older page's window that ends on a sent-back reply reads through its note (history-window-sent-back.ts).
     expect(read('src/core/session-history.ts')).toContain('ahead.sentBackLookahead(next)')
     // A history read between the reply and its note draws no row of it either.

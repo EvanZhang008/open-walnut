@@ -53,6 +53,8 @@ const bufferText = () => JSON.stringify(sessionStreamBuffer.getSnapshot(SID).blo
 
 // Test data in the user's script, as escapes: "The fence is up and the deer stay out."
 const REWRITE = '\u56f4\u680f\u5df2\u7ecf\u88c5\u597d\uff0c\u9e7f\u8fdb\u4e0d\u6765\u4e86\u3002'
+// "First the posts on the north side, then the gate."
+const STEP_ZH = '\u5148\u770b\u5317\u8fb9\u7684\u67f1\u5b50\uff0c\u518d\u770b\u95e8\u3002'
 
 interface Frame { event: string; data: Record<string, unknown> }
 
@@ -144,7 +146,7 @@ describe('the Stop route takes a held reply out of the live chat', () => {
 })
 
 describe('the phone\'s session stream holds a reply until it is known to stay', () => {
-  it('a held reply never reaches it; words before a tool and the rewrite do, in their order', async () => {
+  it('a held reply never reaches it; words before a tool in his language and the rewrite do, in their order', async () => {
     await primeLiveHoldScript()
     const phone = await phoneStream()
     try {
@@ -152,10 +154,14 @@ describe('the phone\'s session stream holds a reply until it is known to stay', 
       const starts = phone.count('turn-start')
       startTurn()
       await phone.until('turn-start', starts)
-      // Words before a tool are no final reply: they go out ahead of the tool.
-      streamReply('Let me look at the posts on the north side first, then at the gate itself.', 'msg_before_tool')
-      bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: SID, toolName: 'Bash', toolUseId: 'tu-fence' }, ['main-ai'], { source: 'session-runner' })
+      // 2026-12-02: a progress line in another language never goes out (his setting names progress lines too).
+      streamReply('Let me look at the posts on the north side first, then at the gate itself.', 'msg_step_en')
+      bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: SID, toolName: 'Bash', toolUseId: 'tu-posts' }, ['main-ai'], { source: 'session-runner' })
       await phone.until('tool')
+      // Words before a tool in his language are no final reply: they go out ahead of the tool.
+      streamReply(`${STEP_ZH}${STEP_ZH}`, 'msg_before_tool')
+      bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: SID, toolName: 'Bash', toolUseId: 'tu-fence' }, ['main-ai'], { source: 'session-runner' })
+      await phone.until('tool', 1)
       // The final reply, in English: held, then sent back; its rewrite streams in its place.
       streamReply(HELD, 'msg_held_phone')
       expect((await stop('0:120')).decision).toBe('block')
@@ -167,11 +173,22 @@ describe('the phone\'s session stream holds a reply until it is known to stay', 
       const text = phoneText(phone.frames)
       expect(text).not.toContain('deer stay out')
       expect(text).not.toContain('late words')
-      expect(text).toContain('north side')
+      expect(text).not.toContain('north side')
+      expect(text).toContain(STEP_ZH)
       expect(text).toContain(REWRITE)
-      const order = phone.frames.map((f) => f.event === 'text-delta' ? (String(f.data.delta).includes('north') ? 'before' : String(f.data.delta).includes('\u56f4') ? 'rewrite' : 'text') : f.event)
-      expect(order.indexOf('before')).toBeLessThan(order.indexOf('tool'))
-      expect(order.indexOf('tool')).toBeLessThan(order.indexOf('rewrite'))
+      const order = phone.frames.map((f) => f.event === 'text-delta' ? (String(f.data.delta).includes('\u5317') ? 'before' : String(f.data.delta).includes('\u56f4') ? 'rewrite' : 'text') : f.event)
+      expect(order.indexOf('before')).toBeLessThan(order.lastIndexOf('tool'))
+      expect(order.lastIndexOf('tool')).toBeLessThan(order.indexOf('rewrite'))
+      // A phone that attaches now gets no word of the English progress line in its snapshot either.
+      const late = await phoneStream()
+      try {
+        await late.until('snapshot')
+        const snap = JSON.stringify(late.frames.find((f) => f.event === 'snapshot')!.data)
+        expect(bufferText()).toContain('north side')
+        expect(snap).not.toContain('north side')
+      } finally {
+        late.close()
+      }
     } finally {
       phone.close()
     }

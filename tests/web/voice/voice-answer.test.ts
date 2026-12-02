@@ -250,16 +250,23 @@ describe('voice answer: a reply held for its language', () => {
     expect(events.filter((e) => e.type === 'piece').map((e) => (e as { spoken: string }).spoken).join('')).toContain(ZH)
   })
 
-  it('words before a tool are said when the tool starts; a reply that stays is said at the turn end', async () => {
+  it('words before a tool are said when the tool starts, never in another language; a reply that stays is said at the turn end', async () => {
     holdScript = 'han'
     const { answer, events, delta, result } = setup()
     answer.sent()
+    // 2026-12-02: a progress line in another language is never said (his setting names progress lines too).
     delta('Let me read the deploy log first, then I will tell you. ', 'm0')
     await settle()
     expect(calls).toEqual([])
     answer.onToolUse({ sessionId: SID, toolName: 'Bash', toolUseId: 't1' })
     await settle()
-    expect(calls.map((c) => c.text).join(' ')).toContain('deploy log')
+    expect(calls.map((c) => c.text).join(' ')).not.toContain('deploy log')
+    // In his language it is said once the tool starts.
+    delta(ZH, 'm0b')
+    await settle()
+    answer.onToolUse({ sessionId: SID, toolName: 'Bash', toolUseId: 't2' })
+    await settle()
+    expect(calls.map((c) => c.text).join('')).toContain(ZH.slice(0, 6))
     delta(HELD, 'm1')
     await settle()
     expect(calls.map((c) => c.text).join(' ')).not.toContain('deploy went out')

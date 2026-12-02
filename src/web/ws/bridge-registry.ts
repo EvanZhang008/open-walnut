@@ -31,6 +31,8 @@ import { getSelfApiRoot } from '../../lib/self-api-root.js'
 import { emitSse, sseConnCount } from '../sse-channels.js'
 import { toolDetail, toolInputPreview, toolResultPreview, toolResultText } from '../../core/tool-summary.js'
 import { cliErrorRowText } from '../../core/sessions/cli-error-reply.js'
+import { LiveReplyHold } from '../../lib/reply-language-live.js'
+import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { log } from '../../logging/index.js'
 import { noteSessionContentChanged } from './bridge-read-history.js'
 import {
@@ -250,8 +252,30 @@ function noteCliState(sessionId: string, state: string): string | undefined {
   return prev
 }
 
+/**
+ * The words a host's session streams to the phone through this bridge, held while they do not read
+ * in the user's language (lib/reply-language-live.ts), as the primary's own stream holds them
+ * (session-event-sse.ts): a reply the turn-end check sends back, or a progress line in another
+ * language, never reaches the phone. Per session, the message being written and its hold.
+ */
+const MAX_HELD = 500
+const held = new Map<string, { hold: LiveReplyHold; msgId?: string }>()
+function heldOf(sessionId: string): { hold: LiveReplyHold; msgId?: string } {
+  let h = held.get(sessionId)
+  if (h) { held.delete(sessionId); held.set(sessionId, h); return h }
+  h = { hold: new LiveReplyHold() }
+  held.set(sessionId, h)
+  while (held.size > MAX_HELD) held.delete(held.keys().next().value as string)
+  return h
+}
+/** A turn starts or ends: what is still held was its reply, and goes out now. */
+function releaseHeld(key: string, sessionId: string): void {
+  const words = held.get(sessionId)?.hold.next() ?? ''
+  if (words) emitSse(key, 'text-delta', { delta: words })
+}
+
 /** Map a raw daemon jsonl line to phone SSE events (main lane only). */
-function forwardJsonlLine(sessionId: string, line: string): void {
+export function forwardJsonlLine(sessionId: string, line: string): void {
   let parsed: Record<string, unknown>
   try { parsed = JSON.parse(line) } catch { return }
   const key = channelKey(sessionId)
@@ -260,9 +284,18 @@ function forwardJsonlLine(sessionId: string, line: string): void {
   if (type === 'stream_event') {
     // Live deltas. Subagent deltas arrive via full assistant lines instead,
     // so no parent_tool_use_id filtering is needed on this branch.
-    const se = parsed as { event?: { type?: string; delta?: { type?: string; text?: string; thinking?: string } } }
+    const se = parsed as { event?: { type?: string; message?: { id?: unknown }; delta?: { type?: string; text?: string; thinking?: string } } }
+    if (se.event?.type === 'message_start') {
+      const id = se.event.message?.id
+      heldOf(sessionId).msgId = typeof id === 'string' && id ? id : undefined
+      return
+    }
     const delta = se.event?.type === 'content_block_delta' ? se.event.delta : undefined
-    if (delta?.type === 'text_delta' && delta.text) emitSse(key, 'text-delta', { delta: delta.text })
+    if (delta?.type === 'text_delta' && delta.text) {
+      const h = heldOf(sessionId)
+      const words = h.hold.text(h.msgId, delta.text, liveHoldScript())
+      if (words) emitSse(key, 'text-delta', { delta: words })
+    }
     else if (delta?.type === 'thinking_delta' && delta.thinking) emitSse(key, 'thinking', { delta: delta.thinking })
     return
   }
@@ -284,6 +317,11 @@ function forwardJsonlLine(sessionId: string, line: string): void {
     }
     const content = (parsed.message as { content?: unknown[] } | undefined)?.content
     if (!Array.isArray(content)) return
+    // A tool starts: the words held before it were a progress line, shown unless they read in another language.
+    if (content.some((block) => (block as { type?: string }).type === 'tool_use')) {
+      const words = held.get(sessionId)?.hold.toolStarts(liveHoldScript()) ?? ''
+      if (words) emitSse(key, 'text-delta', { delta: words })
+    }
     for (const block of content) {
       const b = block as { type?: string; id?: string; name?: string; input?: Record<string, unknown> }
       if (b.type === 'tool_use') {
@@ -330,6 +368,7 @@ function forwardJsonlLine(sessionId: string, line: string): void {
   }
 
   if (type === 'result') {
+    releaseHeld(key, sessionId)
     emitSse(key, 'turn-end', {})
     return
   }
@@ -351,6 +390,7 @@ function forwardJsonlLine(sessionId: string, line: string): void {
       // spanned every turn since the channel was created, and a reconnecting
       // phone was replayed all of them.
       if (state === 'running' && prev !== 'running' && prev !== 'requires_action') {
+        releaseHeld(key, sessionId)
         emitSse(key, 'turn-start', {}, { reset: true })
       }
       emitSse(key, 'status', { processStatus: 'running' })

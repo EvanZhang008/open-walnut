@@ -821,7 +821,8 @@ export function registerChatRpc(): void {
               thinkingTimer ??= setTimeout(flushThinking, 1500)
             }
           } else if (event.name === EventNames.SESSION_TOOL_USE) {
-            sayText(hold.flush())
+            // Words held before a tool: a progress line, dropped when it reads in another language.
+            sayText(hold.toolStarts(liveHoldScript()))
             flushThinking()
             // Real per-tool counting for the working-memory trigger.
             trackWmToolCall(agentId, conversationId)

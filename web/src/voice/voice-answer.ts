@@ -162,7 +162,8 @@ export class VoiceAnswer {
   onToolUse(data: unknown): void {
     const ev = data as StreamEvent;
     if (!this.mine(ev) || ev.parentToolUseId || !this.turn) return;
-    this.releaseHeld(this.turn);
+    // A progress line in another language is never said (stepMissesScript).
+    this.releaseHeld(this.turn, true);
     this.release(this.turn, this.turn.reader.closeOpen());
   }
 
@@ -174,9 +175,9 @@ export class VoiceAnswer {
   }
 
   /** The words held so far are said: their reply stays. */
-  private releaseHeld(turn: Turn): void {
+  private releaseHeld(turn: Turn, step = false): void {
     const id = this.hold.currentId;
-    const words = this.hold.flush();
+    const words = step ? this.hold.toolStarts(replyHoldScript()) : this.hold.flush();
     if (words) this.release(turn, turn.reader.feed(id, words));
   }
 

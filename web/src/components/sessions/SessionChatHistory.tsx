@@ -942,7 +942,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const holdScript = useReplyHoldScript();
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
-  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds), [loadedMessages, unshownReplyIds]);
+  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;

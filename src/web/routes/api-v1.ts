@@ -19,6 +19,8 @@
 
 import { projectOrInbox } from '../../core/inbox-project.js'
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../../core/sessions/instruction-hook-parts.js'
+import { stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
+import { liveHoldScript, primeLiveHoldScript } from '../../core/reply-language-gate-setting.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -81,6 +83,13 @@ import { nameAnswersHere } from '../middleware/answer-name.js'
 export const apiV1Router = Router()
 // A middleware below may answer before the route: real use names it as that route (answer-name.ts).
 apiV1Router.use(nameAnswersHere())
+// The reads that leave out progress lines in another language (withoutOffLanguageStepRows,
+// stepMissesScript) know the user's script before their first row: a first read after a restart
+// would otherwise draw them all, and the phone keeps what it read.
+apiV1Router.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.method !== 'GET' || !/\/(?:transcript|messages)(?:\/|$)/.test(req.path)) { next(); return }
+  primeLiveHoldScript().then(() => next(), () => next())
+})
 // A host replica reads its notes from the daemon's copy (WP6); a pass-through on the Mac and the companion.
 apiV1Router.use(replicaNotesReads('v1'))
 // The companion's own note saves go into its journal once its notes copy is held (stage 4c).
@@ -584,7 +593,10 @@ export function normalizeEntries(entries: ChatEntry[]): ApiV1Message[] {
         textParts.push(block.text)
       }
     }
-    if (textParts.length > 0) {
+    // A progress line (its message goes on to tool calls) in another language than the user's Reply
+    // language is no row (lib/reply-language-live.ts stepMissesScript).
+    const step = blocks.some((b) => b.type === 'tool_use') && stepMissesScript(textParts.join(''), liveHoldScript())
+    if (textParts.length > 0 && !step) {
       push({ role: 'assistant', text: stripEntityRefs(textParts.join('')), createdAt, ...answeredBy })
     }
     for (const block of blocks) {
@@ -913,7 +925,8 @@ function isPreSpawnSession(record: {
  */
 function laneTranscriptToApiV1(rows: ProjectedTranscriptMessage[]): Array<Omit<ApiV1Message, 'id'>> {
   const out: Array<Omit<ApiV1Message, 'id'>> = []
-  for (const row of rows) {
+  // A progress line in another language than the user's Reply language is no row (lib/reply-language-live.ts).
+  for (const row of withoutOffLanguageStepRows(rows, liveHoldScript())) {
     const role: 'user' | 'assistant' = row.role === 'user' ? 'user' : 'assistant'
     const createdAt = row.timestamp
     const raw = row.text ?? ''
@@ -4174,6 +4187,13 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
      * shape). A client that did not ask has nothing to learn from it.
      */
     const answer = (body: object, rich: boolean, pageable = false): void => {
+      // Progress lines in another language than the user's Reply language are no row of the phone's
+      // (lib/reply-language-live.ts stepMissesScript): his setting names the progress lines too.
+      const rows = (body as { messages?: unknown }).messages
+      if (Array.isArray(rows)) {
+        const kept = withoutOffLanguageStepRows(rows as Array<{ role: string; text: string; kind?: string }>, liveHoldScript())
+        if (kept !== rows) body = { ...body, messages: kept }
+      }
       res.json(wantRich ? { ...body, rich, ...(pageable ? { pageable: true } : {}) } : body)
     }
     // Just-created session (record seeded, CLI not spawned yet — no pid, no

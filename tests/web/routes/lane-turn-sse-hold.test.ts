@@ -28,11 +28,15 @@ function relay(name: string) {
 }
 
 describe('lane chat frames hold a reply for its language', () => {
-  it('a reply sent back never reaches the phone; words before a tool and the rewrite do, in order', () => {
+  it('a reply sent back never reaches the phone; words before a tool in his language and the rewrite do, in order', () => {
     const { r, frames, text } = relay('lane-hold-test-1')
     try {
-      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will tell you.', msgId: 'm0' })
-      expect(frames).toEqual([])
+      // 2026-12-02: a progress line in another language never goes out (his setting names progress lines too).
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will tell you.', msgId: 'm00' })
+      emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't0', input: { command: 'ls' } })
+      expect(frames.map((f) => f.event)).toEqual(['tool'])
+      frames.length = 0
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: ZH, msgId: 'm0' })
       emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't1', input: { command: 'cat log' } })
       expect(frames.map((f) => f.event)).toEqual(['text-delta', 'tool'])
       emit(EventNames.SESSION_TEXT_DELTA, { delta: HELD, msgId: 'm1' })
@@ -40,7 +44,7 @@ describe('lane chat frames hold a reply for its language', () => {
       emit(EventNames.SESSION_TEXT_DELTA, { delta: ' late words', msgId: 'm1' })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: ZH, msgId: 'm2' })
       r.settle()
-      expect(text()).toBe(`Let me read the deploy log first, then I will tell you.${ZH}`)
+      expect(text()).toBe(`${ZH}${ZH}`)
     } finally {
       r.dispose()
     }

@@ -15,7 +15,7 @@
  * phone that attaches part way through gets a snapshot without the words held (withoutHeldWords).
  */
 import { emitSse } from './sse-channels.js'
-import { LiveReplyHold } from '../lib/reply-language-live.js'
+import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
 import { liveHoldScript } from '../core/reply-language-gate-setting.js'
 
 export function sessionChannelKey(sessionId: string): string {
@@ -42,7 +42,11 @@ function holdOf(sid: string): LiveReplyHold {
  */
 export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
   const script = liveHoldScript()
-  if (!script || !snapshot.isStreaming) return snapshot
+  if (!script) return snapshot
+  // Progress lines in another language (a tool followed them) are no row of the phone's either.
+  const steps = offLanguageStepIndices(snapshot.blocks, script)
+  if (steps.length) snapshot = { ...snapshot, blocks: snapshot.blocks.filter((_, i) => !steps.includes(i)) }
+  if (!snapshot.isStreaming) return snapshot
   const { blocks } = snapshot
   let i = blocks.length - 1
   while (i >= 0 && blocks[i]!.parentToolUseId) i--
@@ -59,6 +63,12 @@ export function withoutHeldWords<T extends { blocks: Array<{ type: string; conte
 function release(key: string, sid: string, next = false): void {
   const h = holds.get(sid)
   const words = h ? (next ? h.next() : h.flush()) : ''
+  if (words) emitSse(key, 'text-delta', { delta: words })
+}
+
+/** A tool starts: the words held before it were a progress line, shown unless they read in another language (stepMissesScript). */
+function releaseStep(key: string, sid: string): void {
+  const words = holds.get(sid)?.toolStarts(liveHoldScript()) ?? ''
   if (words) emitSse(key, 'text-delta', { delta: words })
 }
 
@@ -83,7 +93,7 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:tool-use': {
       if (d.parentToolUseId) return
-      release(key, sid)
+      releaseStep(key, sid)
       const { toolDetail, toolInputPreview } = await import('../core/tool-summary.js')
       const input = d.input as Record<string, unknown> | undefined
       const detail = toolDetail(String(d.toolName ?? ''), input)

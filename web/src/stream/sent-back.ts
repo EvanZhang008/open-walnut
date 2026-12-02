@@ -14,7 +14,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { StreamingBlock } from '@/stream/stream-reducer';
-import { judgeAgainAt, liveReplyVerdict, type LiveVerdict } from '../../../src/lib/reply-language-live';
+import { judgeAgainAt, liveReplyVerdict, stepMissesScript, type LiveVerdict } from '../../../src/lib/reply-language-live';
 import type { Script } from '../../../src/lib/reply-language';
 
 /** Sessions remembered; a held reply only matters while its turn's blocks are held. */
@@ -82,17 +82,25 @@ export function resetSentBack(): void {
   for (const fn of listeners) fn();
 }
 
+/** Whether a history row is a progress line in another language: its message goes on to tool calls, its words miss `script`. */
+function offLanguageStepRow(r: { role: string; text?: string; tools?: readonly unknown[] }, script: Script | null | undefined): boolean {
+  return r.role === 'assistant' && !!r.tools?.length && !!r.text && stepMissesScript(r.text, script);
+}
+
 /**
  * History rows without a sent-back reply: a history read that came after the CLI wrote the reply and
  * before it wrote the note (the hook runs between them) has the reply as a row of its own. A row with
- * steps keeps them, its words gone. The same array when nothing matches.
+ * steps keeps them, its words gone. With `script`, a progress line in another language (the words of
+ * a message that goes on to tool calls, stepMissesScript) loses its words the same way: the user's
+ * Reply language setting names the progress lines too. The same array when nothing matches.
  */
-export function withoutSentBackRows<T extends { role: string; msgId?: string; text?: string; tools?: readonly unknown[] }>(rows: T[], msgIds: ReadonlySet<string>): T[] {
-  if (msgIds.size === 0 || !rows.some((r) => r.role === 'assistant' && !!r.msgId && msgIds.has(r.msgId))) return rows;
+export function withoutSentBackRows<T extends { role: string; msgId?: string; text?: string; tools?: readonly unknown[] }>(rows: T[], msgIds: ReadonlySet<string>, script?: Script | null): T[] {
+  const sent = (r: T) => r.role === 'assistant' && !!r.msgId && msgIds.has(r.msgId);
+  if (!rows.some((r) => sent(r) || offLanguageStepRow(r, script))) return rows;
   const out: T[] = [];
   for (const r of rows) {
-    if (r.role !== 'assistant' || !r.msgId || !msgIds.has(r.msgId)) { out.push(r); continue; }
-    if (r.tools?.length) out.push({ ...r, text: '' });
+    if (sent(r)) { if (r.tools?.length) out.push({ ...r, text: '' }); continue; }
+    out.push(offLanguageStepRow(r, script) ? { ...r, text: '' } : r);
   }
   return out;
 }
@@ -112,6 +120,21 @@ function verdictOf(msgId: string | undefined, content: string, script: Script): 
   return verdict;
 }
 
+/** Progress lines judged, by message id and length: a turn's earlier steps are not counted again on every increment. */
+const steps = new Map<string, { len: number; miss: boolean }>();
+
+function stepMisses(msgId: string | undefined, content: string, script: Script): boolean {
+  const seen = msgId ? steps.get(msgId) : undefined;
+  if (seen && seen.len === content.length) return seen.miss;
+  const miss = stepMissesScript(content, script);
+  if (msgId) {
+    steps.delete(msgId);
+    steps.set(msgId, { len: content.length, miss });
+    while (steps.size > MAX_IDS * 4) steps.delete(steps.keys().next().value as string);
+  }
+  return miss;
+}
+
 /** Blocks that say nothing about the reply before them: a notice, thinking. */
 const PASS_OVER = new Set(['system', 'thinking']);
 
@@ -122,7 +145,9 @@ const PASS_OVER = new Set(['system', 'thinking']);
  *     so it is not drawn until a tool follows it or the turn ends (then it stays);
  *   - one that does not read in his language followed by another message with no tool and no line
  *     of his between: the turn went on after it, which only a Stop hold does (it was sent back even
- *     when the `session:reply-sent-back` event did not reach this page).
+ *     when the `session:reply-sent-back` event did not reach this page);
+ *   - a progress line a tool call follows, in another language (stepMissesScript): no check
+ *     rewrites it, and his setting names the progress lines too.
  * Their indices and message ids.
  */
 export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: boolean, script: Script | null): Array<{ index: number; msgId?: string }> {
@@ -135,10 +160,17 @@ export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: bool
   for (let k = main.length - 1; k >= 0; k--) {
     const b = blocks[main[k]!]!;
     const next = k + 1 < main.length ? blocks[main[k + 1]!]! : null;
+    // The step a progress line leads to: a line the person sent mid-turn is passed over.
+    let s = k + 1;
+    while (s < main.length && blocks[main[s]!]!.type === 'user_line') s++;
+    const step = s < main.length ? blocks[main[s]!]!.type : null;
     if (b.type === 'text') {
       const held = tail
         ? isStreaming && verdictOf(b.msgId, b.content, script) !== 'show'
-        : next!.type === 'text' && next!.msgId !== b.msgId && verdictOf(b.msgId, b.content, script) === 'hold';
+        // A progress line (a tool follows it) in another language: never drawn (stepMissesScript).
+        : (step === 'tool_call' || step === 'permission')
+          ? stepMisses(b.msgId, b.content, script)
+          : next!.type === 'text' && next!.msgId !== b.msgId && verdictOf(b.msgId, b.content, script) === 'hold';
       if (held) out.unshift({ index: main[k]!, ...(b.msgId ? { msgId: b.msgId } : {}) });
     }
     if (b.type !== 'user_line') tail = false;

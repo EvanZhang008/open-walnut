@@ -63,8 +63,9 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
   // The words of a reply held while they do not read in the user's language; read his script now.
   const hold = new LiveReplyHold()
   liveHoldScript()
-  const releaseText = (): void => {
-    const delta = hold.flush()
+  const releaseText = (step = false): void => {
+    // Before a tool: a progress line, dropped when it reads in another language (stepMissesScript).
+    const delta = step ? hold.toolStarts(liveHoldScript()) : hold.flush()
     if (delta) emit('text-delta', { delta })
   }
 
@@ -134,8 +135,8 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
         if (!d.toolName) return
         // A tool starting ENDS the reasoning burst it followed: flush first so the
         // frames stay in causal order on a channel the client reads as a sequence.
-        // Words held before it were no final reply: they go out ahead of the tool.
-        releaseText()
+        // Words held before it were no final reply: they go out ahead of the tool (not a progress line in another language).
+        releaseText(true)
         flushThinking()
         const input = d.input as Record<string, unknown> | undefined
         // `detail` is the collapsed one-liner (Bash prefers `description`, so the

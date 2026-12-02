@@ -135,8 +135,8 @@ export function followMainReply(
       }
       case EventNames.SESSION_TOOL_USE: {
         if (!delivered || d.parentToolUseId) return
-        // Words held before a tool were no final reply.
-        say(hold.flush())
+        // Words held before a tool were no final reply: a progress line, dropped when it reads in another language.
+        say(hold.toolStarts(liveHoldScript()))
         const name = typeof d.toolName === 'string' ? d.toolName : ''
         if (!name) return
         const input = d.input && typeof d.input === 'object' ? d.input as Record<string, unknown> : undefined

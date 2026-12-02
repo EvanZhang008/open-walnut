@@ -161,7 +161,9 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   expect(errors).toEqual([])
 })
 
-test('words in another language before a tool show once the tool starts: they were no final reply', async ({ page }) => {
+// 2026-12-02: a progress line in another language never shows (his setting names progress lines too);
+// one in his language shows once its tool starts.
+test('words before a tool show once the tool starts in his language, never in another', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await pinHiddenLines(page, false)
@@ -189,9 +191,15 @@ test('words in another language before a tool show once the tool starts: they we
   await page.waitForTimeout(400)
   await expect(hist).not.toContainText('RL_INTERIM')
   await injectEvent(page, 'session:tool-use', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, toolName: 'Bash', toolUseId: 'toolu_rl_1', input: { command: 'git log --oneline -3', description: 'Read the log' }, msgId: 'msg_rl_interim' })
-  // The running turn folds its steps ("Ran 1 tool"): the words sit in that fold, as any step's words do.
-  await hist.getByText(/Ran 1 tool/).click()
-  await expect(hist).toContainText('RL_INTERIM', { timeout: 3_000 })
+  // "First I read the log, then I explain." in the user's script.
+  const zh = 'RL_STEP_ZH \u5148\u8bfb\u4e00\u4e0b\u65e5\u5fd7\uff0c\u518d\u544a\u8bc9\u4f60\u5b83\u505a\u4e86\u4ec0\u4e48\u3002'
+  await stream(page, zh, 'msg_rl_step_zh', 60)
+  await injectEvent(page, 'session:tool-use', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, toolName: 'Bash', toolUseId: 'toolu_rl_2', input: { command: 'git status', description: 'Read the status' }, msgId: 'msg_rl_step_zh' })
+  // The running turn folds its steps ("Ran 2 tools"): the words sit in that fold, as any step's words do.
+  await hist.getByText(/Ran 2 tools/).click()
+  await expect(hist).toContainText('RL_STEP_ZH', { timeout: 3_000 })
+  await page.waitForTimeout(600)
+  await expect(hist).not.toContainText('RL_INTERIM')
   expect(errors).toEqual([])
 })
 

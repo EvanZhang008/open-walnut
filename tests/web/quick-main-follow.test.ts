@@ -62,28 +62,33 @@ describe('quick input: Main reply follow', () => {
   // 2026-12-02: a reply the reply-language check may send back (core/sessions/reply-sent-back.ts) is
   // held while it streams (lib/reply-language-live.ts): the box never shows it, and the words of the
   // turn before it stay (a reset dropped them too).
-  it('a reply sent back for its language never shows; the words before it stay, the rewrite is the reply', async () => {
+  it('a reply sent back for its language never shows; the words before it in his language stay, the rewrite is the reply', async () => {
     holdScript = 'han'
     try {
       const f = follow()
       f.follower.bind(SID, { fresh: true })
-      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will report back.', msgId: 'm0' })
+      // "Deployed, every check passed." in the user's script, as escapes.
+      const zh = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'
+      // 2026-12-02: a progress line in another language never shows (his setting names progress lines too).
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will report back.', msgId: 'm00' })
+      emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't0', input: { command: 'ls', description: 'List' } })
+      emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm0' })
       emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't1', input: { command: 'cat log', description: 'Read the log' } })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
       emit(EventNames.SESSION_REPLY_SENT_BACK, { msgIds: ['m1'] })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: ' Late held words.', msgId: 'm1' })
-      // "Deployed, every check passed." in the user's script, as escapes.
-      const zh = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'
       emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm2' })
       emit(EventNames.SESSION_RESULT, { result: zh })
       await tick()
       expect(f.lines).toEqual([
-        { type: 'text', delta: 'Let me read the deploy log first, then I will report back.' },
+        { type: 'activity', detail: expect.stringContaining('List') },
+        { type: 'text', delta: zh },
         { type: 'activity', detail: expect.stringContaining('Read the log') },
         { type: 'text', delta: zh },
-        { type: 'result', text: `Let me read the deploy log first, then I will report back.${zh}` },
+        { type: 'result', text: `${zh}${zh}` },
       ])
       expect(JSON.stringify(f.lines)).not.toContain('deploy went out')
+      expect(JSON.stringify(f.lines)).not.toContain('deploy log')
     } finally {
       holdScript = null
     }

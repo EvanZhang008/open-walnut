@@ -112,9 +112,30 @@ describe('the streaming reply held for its language', () => {
 
   it('draws it once it reads in his language, a tool follows it, the turn ends, or no script is set', () => {
     expect(heldReplies([text(ZH, 'm4')], true, 'han')).toEqual([]);
-    expect(heldReplies([text(EN, 'm5'), tool], true, 'han')).toEqual([]);
+    expect(heldReplies([text(ZH, 'm5'), tool], true, 'han')).toEqual([]);
+    expect(heldReplies([text('Checking now.', 'm5b'), tool], true, 'han')).toEqual([]);
     expect(heldReplies([text(EN, 'm6')], false, 'han')).toEqual([]);
     expect(heldReplies([text(EN, 'm7')], true, null)).toEqual([]);
+  });
+
+  // 2026-12-02: 97 English progress lines in one night; his setting names the progress lines too.
+  it('a progress line in another language (a tool call follows it) is never drawn, live or in history', () => {
+    for (const streaming of [true, false]) {
+      expect(heldReplies([text(EN, 'm20'), thinking, tool, text(ZH, 'm21')], streaming, 'han')).toEqual([{ index: 0, msgId: 'm20' }]);
+    }
+    expect(heldReplies([text('Running the tests now.', 'm22'), tool], false, 'han')).toEqual([{ index: 0, msgId: 'm22' }]);
+    expect(heldReplies([text(EN, 'm23'), tool], false, null)).toEqual([]);
+    // A line the person sent mid-turn between the words and their tool changes nothing.
+    expect(heldReplies([text(EN, 'm27'), line, tool], false, 'han')).toEqual([{ index: 0, msgId: 'm27' }]);
+    const rows = [
+      user('Q'),
+      { role: 'assistant', text: EN, msgId: 'm24', tools: [{ name: 'Bash' }], timestamp: '' },
+      { role: 'assistant', text: ZH, msgId: 'm25', tools: [{ name: 'Bash' }], timestamp: '' },
+      { role: 'assistant', text: EN, msgId: 'm26', timestamp: '' },
+    ] as unknown as SessionHistoryMessage[];
+    // Its words go, its steps stay; his language and a reply with no tools are left as they are.
+    expect(withoutSentBackRows(rows, new Set(), 'han').map((r) => r.text)).toEqual(['Q', '', ZH, EN]);
+    expect(withoutSentBackRows(rows, new Set(), null)).toBe(rows);
   });
 
   it('a reply judged missing that another message follows with no tool between stays hidden, even when the turn ended', () => {

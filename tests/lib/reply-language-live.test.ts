@@ -5,7 +5,7 @@
  * turn-end check sent back never goes out. Non-ASCII test data is written as \u escapes.
  */
 import { describe, expect, it } from 'vitest'
-import { LiveReplyHold, liveReplyVerdict } from '../../src/lib/reply-language-live.js'
+import { LiveReplyHold, liveReplyVerdict, offLanguageStepIndices, stepMissesScript, withoutOffLanguageStepRows } from '../../src/lib/reply-language-live.js'
 
 // "The fence is up and the deer stay out now." in the user's script.
 const ZH = '\u56f4\u680f\u5df2\u7ecf\u88c5\u597d\u4e86\uff0c\u73b0\u5728\u9e7f\u8fdb\u4e0d\u6765\u4e86\u3002'
@@ -47,12 +47,50 @@ describe('a reply held while it streams', () => {
     expect(h.next()).toBe('')
   })
 
-  it('a reply in another language is held; a tool after it lets it go, it was no final reply', () => {
+  it('words a tool follows were no final reply: in his language they go out, in another they never do', () => {
+    // 2026-12-02: 97 English progress lines in one night; his setting names the progress lines too.
     const h = new LiveReplyHold()
     expect(stream(h, 'm1', EN)).toBe('')
     expect(h.holding).toBe(true)
-    expect(h.flush()).toBe(EN)
-    expect(h.flush()).toBe('')
+    expect(h.toolStarts('han')).toBe('')
+    expect(h.holding).toBe(false)
+    // A late word of that message stays out; a phone attaching now gets none of it.
+    expect(h.text('m1', ' late words of it here', 'han')).toBe('')
+    expect(h.adopt('m1', EN, 'han')).toBe('')
+    // The next message is judged on its own.
+    expect(stream(h, 'm2', ZH2)).toBe(ZH2)
+    // A short line in his language, held while too short to judge, goes out before its tool.
+    const g = new LiveReplyHold()
+    expect(stream(g, 'm1', ZH)).toBe('')
+    expect(g.toolStarts('han')).toBe(ZH)
+    // Too short to read as a language (under three words): it goes out.
+    const k = new LiveReplyHold()
+    expect(stream(k, 'm1', 'OK.')).toBe('')
+    expect(k.toolStarts('han')).toBe('OK.')
+    // With no script nothing is held at all.
+    const n = new LiveReplyHold()
+    expect(stream(n, 'm1', EN, null)).toBe(EN)
+    expect(n.toolStarts(null)).toBe('')
+    // At the turn's end (no tool after it) a reply not sent back goes out, as before.
+    const t = new LiveReplyHold()
+    stream(t, 'm1', EN)
+    expect(t.flush()).toBe(EN)
+  })
+
+  // Review 2026-12-02: with no message id, the reply after a dropped line was taken for that line.
+  it('words with no message id: the words after a dropped line are judged on their own', () => {
+    const h = new LiveReplyHold()
+    expect(stream(h, undefined, EN)).toBe('')
+    expect(h.toolStarts('han')).toBe('')
+    expect(stream(h, undefined, ZH2)).toBe(ZH2)
+  })
+
+  it('words partly shown already go out in full before the tool', () => {
+    const h = new LiveReplyHold()
+    expect(stream(h, 'm1', ZH2)).toBe(ZH2)
+    const more = ` ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN}`
+    const out = stream(h, 'm1', more)
+    expect(out + h.toolStarts('han')).toBe(more)
   })
 
   it('a reply the check sent back never goes out, nor a late word of it; its rewrite does', () => {
@@ -130,5 +168,62 @@ describe('a reply held while it streams', () => {
   it('with no script nothing is held', () => {
     const h = new LiveReplyHold()
     expect(stream(h, 'm1', EN, null)).toBe(EN)
+  })
+})
+
+describe('a progress line in another language (words a tool call follows)', () => {
+  it('reads three words or more with none in his script, or the Stop check\'s rule, as missing', () => {
+    expect(stepMissesScript('Running the tests now.', 'han')).toBe(true)
+    expect(stepMissesScript('Review found 1 high and 4 medium issues. Fixing them now, starting with the server side.', 'han')).toBe(true)
+    expect(stepMissesScript(EN, 'han')).toBe(true)
+    // Too short to tell, code only, or in his script.
+    expect(stepMissesScript('OK.', 'han')).toBe(false)
+    expect(stepMissesScript('`bun run test`', 'han')).toBe(false)
+    expect(stepMissesScript(ZH, 'han')).toBe(false)
+    expect(stepMissesScript(`${ZH} \`git log\``, 'han')).toBe(false)
+    // Mostly his script with a term or two in another.
+    expect(stepMissesScript(`${ZH} Playwright`, 'han')).toBe(false)
+    // The other direction, and no setting.
+    expect(stepMissesScript(ZH2, 'latin')).toBe(true)
+    expect(stepMissesScript(EN, 'latin')).toBe(false)
+    expect(stepMissesScript(EN, null)).toBe(false)
+  })
+
+  it('a stream\'s blocks: only main-lane text a tool call follows', () => {
+    const blocks = [
+      { type: 'user_line' },
+      { type: 'text', content: EN },
+      { type: 'thinking', content: 'x' },
+      { type: 'tool_call' },
+      { type: 'text', content: ZH },
+      { type: 'tool_call' },
+      { type: 'text', content: 'Subagent words in English here.', parentToolUseId: 't1' },
+      { type: 'tool_call', parentToolUseId: 't1' },
+      { type: 'text', content: EN },
+      { type: 'permission' },
+      { type: 'text', content: EN },
+    ]
+    // A line the person sent mid-turn between the words and their tool changes nothing.
+    expect(offLanguageStepIndices([{ type: 'text', content: EN }, { type: 'user_line' }, { type: 'tool_call' }], 'han')).toEqual([0])
+    // The last text is the turn's reply so far (the Stop check judges it), never a step.
+    expect(offLanguageStepIndices(blocks, 'han')).toEqual([1, 8])
+    expect(offLanguageStepIndices(blocks, null)).toEqual([])
+  })
+
+  it('transcript rows: an assistant text row a tool row follows (thinking passed over)', () => {
+    const rows = [
+      { role: 'user', text: 'How did it go?' },
+      { role: 'assistant', text: EN },
+      { role: 'assistant', text: 'Bash', kind: 'tool' },
+      { role: 'assistant', text: 'thinking', kind: 'thinking' },
+      { role: 'assistant', text: ZH },
+      { role: 'assistant', text: 'Read', kind: 'tool' },
+      { role: 'assistant', text: EN },
+    ]
+    const kept = withoutOffLanguageStepRows(rows, 'han')
+    expect(kept.map((r) => r.text)).toEqual(['How did it go?', 'Bash', 'thinking', ZH, 'Read', EN])
+    expect(withoutOffLanguageStepRows(rows, null)).toBe(rows)
+    const none = rows.slice(4)
+    expect(withoutOffLanguageStepRows(none, 'han')).toBe(none)
   })
 })

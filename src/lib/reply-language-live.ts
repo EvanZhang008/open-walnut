@@ -49,6 +49,65 @@ export function liveReplyVerdict(text: string, script: Script | null | undefined
   return 'wait'
 }
 
+/**
+ * A progress line (words a tool call follows) this many words long, none of them in the user's
+ * script, is held too: the turn-end check never judges it, so no rewrite follows. 2026-12-02, Walnut's
+ * lead agent for the user: 97 English progress lines in one night ("Review found 1 high and 4 medium
+ * issues. Fixing them now."), and his Reply language setting names the progress lines too.
+ */
+export const STEP_MIN_WORDS = 3
+
+/** Whether the words before a tool call read in another language than `script` (held, never shown). */
+export function stepMissesScript(text: string, script: Script | null | undefined): boolean {
+  if (!script) return false
+  const c = countReplyWords(text)
+  const words = c.han + c.latin
+  if (words < STEP_MIN_WORDS) return false
+  const own = script === 'han' ? c.han : script === 'latin' ? c.latin : words
+  return own === 0 || replyMissesScript(c, script)
+}
+
+/** A stream block as the server's buffer and the web's reducer keep them. */
+interface StepBlock { type: string; content?: string; parentToolUseId?: string }
+/** Blocks that say nothing about the words before them (a line the person sent mid-turn included). */
+const PASS_OVER_STEP = new Set(['thinking', 'system', 'user_line'])
+
+/**
+ * The main-lane text blocks of `blocks` that are progress lines in another language: a tool call
+ * (or its permission ask) follows them, and stepMissesScript says so. A view that draws a stream's
+ * blocks leaves them out.
+ */
+export function offLanguageStepIndices(blocks: readonly StepBlock[], script: Script | null | undefined): number[] {
+  const out: number[] = []
+  if (!script) return out
+  let after: string | null = null
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!
+    if (b.parentToolUseId || PASS_OVER_STEP.has(b.type)) continue
+    if (b.type === 'text' && (after === 'tool_call' || after === 'permission') && typeof b.content === 'string' && stepMissesScript(b.content, script)) out.unshift(i)
+    after = b.type
+  }
+  return out
+}
+
+/**
+ * Transcript rows (core/session-projection.ts: a message's thinking row, its text row, then its tool
+ * rows) without the progress lines in another language: an assistant text row a tool row follows.
+ * The same array when none is.
+ */
+export function withoutOffLanguageStepRows<T extends { role: string; text: string; kind?: string }>(rows: T[], script: Script | null | undefined): T[] {
+  if (!script) return rows
+  const drop = new Set<number>()
+  let after: string | undefined
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i]!
+    if (r.kind === 'thinking') continue
+    if (r.role === 'assistant' && !r.kind && after === 'tool' && stepMissesScript(r.text, script)) drop.add(i)
+    after = r.role === 'assistant' ? r.kind ?? 'text' : r.role
+  }
+  return drop.size ? rows.filter((_, i) => !drop.has(i)) : rows
+}
+
 /** A reply is judged again once it grew this much (a long reply is not counted on every word). */
 export function judgeAgainAt(judgedLen: number): number {
   return judgedLen + Math.max(48, Math.floor(judgedLen / 10))
@@ -125,7 +184,24 @@ export class LiveReplyHold {
     return verdict === 'show' ? text : ''
   }
 
-  /** The reply is no final reply, or the turn ended without a send-back: its held words, to show now. */
+  /**
+   * A tool call follows the words held now: they were a progress line, no final reply. Shown now,
+   * unless none of them showed yet and they read in another language (stepMissesScript): then they
+   * are dropped, and a late word of that message stays out. Words with no message id: the words
+   * after the tool are judged as a message of their own (2026-12-02 review: a Chinese reply with no
+   * id after a dropped line was taken for that line and dropped too).
+   */
+  toolStarts(script: Script | null | undefined): string {
+    const c = this.cur
+    if (c && c.pending && c.pending === c.text && stepMissesScript(c.text, script)) {
+      if (c.id) this.remember(c.id)
+      this.cur = null
+      return ''
+    }
+    return this.flush()
+  }
+
+  /** The turn ended without a send-back: the held words, to show now. */
   flush(): string {
     const c = this.cur
     if (!c) return ''
