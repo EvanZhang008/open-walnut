@@ -128,7 +128,8 @@ describe('a quiet link, asked again', () => {
       // 1 MB up a 256 KB/s path that waits 1.5 s per chunk: about 5 s to drain, far past the window.
       proxy.setMode('slow', { delayMs: 1_500, bytesPerSec: 256 * 1024, shared: true, queueBytes: 64 * 1024 })
       const part = conn.send('fs.writePart', { path: '/tmp/q', offset: 0, data: 'A'.repeat(1024 * 1024) }, 60_000).then(() => 'answered', () => 'failed')
-      await sleep(900)                                    // the window is over; the part is still on its way
+      // The window is over; the part is still on its way.
+      await sleep(900)
       expect(await conn.probeLiveness(600)).toBe(false)   // no pong in time: the caller hears so
       await sleep(200)
       expect(conn.connected).toBe(true)                  // and the link that is draining stays
