@@ -61,13 +61,15 @@ function joinedOf(body: unknown): JoinedLetter | undefined {
 }
 
 /** An update filed to a thread instead of a letter (core/human-inbox/letter-to-thread.ts). */
-function filedOf(body: unknown): { threadId: string; title: string; created: boolean; state: string; clipped?: true; ignoredThread?: string } | undefined {
+function filedOf(body: unknown): { threadId: string; title: string; created: boolean; state: string; clipped?: true; ignoredThread?: string; card_note?: string } | undefined {
   const f = (body as { filedToThread?: unknown } | undefined)?.filedToThread as Record<string, unknown> | undefined
   return f && typeof f.threadId === 'string'
     ? {
       threadId: f.threadId, title: String(f.title ?? ''), created: f.created === true, state: String(f.state ?? ''),
       ...(f.clipped === true ? { clipped: true as const } : {}),
       ...(typeof f.ignoredThread === 'string' ? { ignoredThread: f.ignoredThread } : {}),
+      // threads_card_full: what the card it wrote leaves unsaid; told here, so it must reach the session.
+      ...(typeof f.card_note === 'string' ? { card_note: f.card_note } : {}),
     }
     : undefined
 }
@@ -182,6 +184,7 @@ defineOp({
           + 'routine progress goes to threads, a letter only for what needs him right away (a decision, a review, or a letter he asked for: user_asked). '
           + (filed.ignoredThread ? `${filed.ignoredThread} is not one of your open threads, so it went by its subject. ` : '')
           + (filed.clipped ? 'It was longer than a thread summary holds and was cut: keep updates short, link the rest by path. ' : '')
+          + (filed.card_note ? `${filed.card_note} ` : '')
           + 'Keep that thread current with thread_update.',
       }
     }
