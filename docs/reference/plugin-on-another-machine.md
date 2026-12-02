@@ -47,8 +47,18 @@ again**. When the link comes back, the other machine asks this Walnut first and 
 only if it is still placed there. It asks the same way every time Walnut starts on that machine and every
 time the plugin is placed there anew, so a placement that machine kept from before a cut never starts it.
 While the link stays up but that machine does not answer (an update of Walnut there, say), the plugin
-stays there and is not run here. When this Walnut holds no link of its own to that machine's daemon, it
-cannot tell that, and counts the 3 minutes from that machine's last report. A machine whose Walnut is too
-old to ask is not given such a plugin: update Walnut there first.
+stays there and is not run here. That machine hears this Walnut on any of its rows in Settings > Remote
+Hosts (an SSH row and its host network row are one machine), so while one row's link is up, the plugin
+stays there even if the row it is placed on is down. When this Walnut holds no link of its own to that
+machine's daemon, it cannot tell that, and counts the 3 minutes from that machine's last report. A machine
+whose Walnut is too old to ask is not given such a plugin: update Walnut there first. A machine this
+Walnut has never heard ask (one that was cut off while this Walnut updated, so it still runs an older
+build) is waited for instead of counted as stopped: the plugin runs nowhere until it answers, because an
+older build starts the plugin again by itself when it comes back. Remove or turn off that machine in
+Settings > Remote Hosts to run the plugin here after the 3 minutes.
+
+With **Plugins on other machines** turned off (Settings > Experimental), every plugin runs on this
+machine whatever its Runs on says; the pick is kept for when it is turned on again. A plugin whose sign-in
+changed on another machine runs nowhere then, until you sign it in here again.
 
 See also [Plugin development](plugin-development.md) for the sources Get more accepts.

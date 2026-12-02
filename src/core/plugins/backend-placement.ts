@@ -133,9 +133,14 @@ export function moveBackRefusal(pluginName: string, host: string): string {
   return `${pluginName} cannot move back to this machine yet: its sign-in changed on ${host} while it ran there, and the new one is only on ${host}. Ask Walnut to sign ${pluginName} in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision. Nothing was copied.`
 }
 
-/** Why the leader holds a plugin whose sign-in changed on `host` (backend-record.ts recordHold). */
-export function wroteSecretHoldWords(host: string): string {
-  return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, so it runs there and not here. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
+/**
+ * Why the leader holds a plugin whose sign-in changed on `host` (backend-record.ts recordHold). `there`: it is placed on that
+ * machine now; otherwise (plugins on other machines turned off, or it is picked elsewhere) nothing runs it on that machine either.
+ */
+export function wroteSecretHoldWords(host: string, there = true): string {
+  const now = there ? 'so it runs there and not here'
+    : `so it does not run here, and it does not run on ${host} now either: it runs there only while it is set to run there and plugins on other machines are turned on (Settings > Experimental)`
+  return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, ${now}. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
 }
 
 /** One short line the page shows right after a write, and the detail it opens on request. */

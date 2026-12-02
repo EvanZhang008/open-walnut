@@ -12,7 +12,7 @@ import { answerBackendLeader, registerBackendLeaderRoute } from '../../../src/co
 import { installPlacementAsk } from '../../../src/core/plugins/backend-placement-ask.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+import { _forgetBackendRecordForTesting, noteBackendHostAsks, noteBackendNamed } from '../../../src/core/plugins/backend-record.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { askLeaderPlaces, LeaderAway, type BackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
 import { BACKEND_LEADER_PREFIX, BACKEND_PLACEMENT_ASK, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../../src/lib/plugin-backend-names.js'
@@ -51,8 +51,12 @@ describe('the runner\'s answer', () => {
     const leaderRuns = new Set<string>(['p'])
     // The machine has not reported since the cut: no view of it stands.
     const view = (): BackendHostView => ({ phase: 'error', program: 'replica', server: null })
+    // An earlier report of that machine said it asks before it starts a plugin again (the record keeps it).
+    const home = tmp()
+    noteBackendNamed('p', 'h', home)
+    noteBackendHostAsks('h', true, home)
     const runner = createLeaderBackendRunner({
-      home: tmp(), placed: async () => new Map([['p', 'h']]), view, now: () => t.now, strict: () => true, log: () => {},
+      home, placed: async () => new Map([['p', 'h']]), view, now: () => t.now, strict: () => true, log: () => {},
       settle: async (id) => { leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id) },
     })
     return { t, runner, leaderRuns }

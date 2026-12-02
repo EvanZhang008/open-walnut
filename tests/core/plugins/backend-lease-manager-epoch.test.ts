@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createHostServerManager, type HostServerSettings, type ManagerDeps } from '../../../src/core/host-server/manager.js'
 import type { HostFileSource } from '../../../src/core/host-server/host-file.js'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+import { _forgetBackendRecordForTesting, noteBackendHostAsks, noteBackendNamed } from '../../../src/core/plugins/backend-record.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../../src/lib/plugin-backend-names.js'
 import { fakeHost, type FakeHost } from '../../helpers/host-server-fake-host.js'
@@ -50,6 +50,9 @@ function replicaHost(): FakeHost & { connectionEpoch: number } {
 async function takesOverAt(view: () => BackendHostView | undefined, link: () => { open: true; epoch: number }, ms = 300_000): Promise<number> {
   _forgetBackendRecordForTesting()
   const home = fs.mkdtempSync(path.join(dir, 'home-'))
+  // An earlier report of that machine said it asks before it starts a plugin again (the record keeps it): only the link decides here.
+  noteBackendNamed('p', 'devbox', home)
+  noteBackendHostAsks('devbox', true, home)
   const t = { now: Date.now() }
   const start = t.now
   const runs = new Set<string>()

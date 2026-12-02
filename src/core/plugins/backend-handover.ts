@@ -27,9 +27,14 @@ export const AFTER_CLOSE_WORDS = `${Math.ceil((INSTALLED_PLUGIN_LEASE_MS + INSTA
 
 /**
  * Why a machine's silence does not count although no report of it stands (backend-handover-gate.ts): its link is up, so it
- * may hear this leader still, while Walnut updates there (`updating`) or not (`link-up`). The leader never takes over then.
+ * may hear this leader still, while Walnut updates there (`updating`) or not (`link-up`); or no report of it ever said it asks
+ * this leader before it starts a plugin again (`unasked`: an older Walnut there starts one again by itself once it hears this
+ * leader, from the spec it kept). The leader never takes over then.
  */
-export type SilenceHeld = 'updating' | 'link-up'
+export type SilenceHeld = 'updating' | 'link-up' | 'unasked'
+
+/** Why a plugin is not run here while `label` is silent and not known to ask first (SilenceHeld `unasked`). */
+export const UNASKED_WORDS = (label: string): string => `It is not run here until ${label} answers: an older Walnut there could start it again by itself when it comes back.`
 
 /** Where a handover stands, and what the runner does next. */
 export interface HandoverStep {
@@ -83,8 +88,10 @@ export function handoverStep(o: HandoverInput): HandoverStep {
 function untilSilent(unconfirmed: HandoverInput['unconfirmed']): string {
   const updating = unconfirmed.filter((u) => u.held === 'updating').map((u) => u.label)
   const linked = unconfirmed.filter((u) => u.held === 'link-up').map((u) => u.label)
-  if (updating.length === 0 && linked.length === 0) return `about ${LEASE_WORDS} if it does not answer`
+  const unasked = unconfirmed.filter((u) => u.held === 'unasked').map((u) => u.label)
+  if (updating.length === 0 && linked.length === 0 && unasked.length === 0) return `about ${LEASE_WORDS} if it does not answer`
   return [
+    ...(unasked.length ? [`an older Walnut on ${listOf(unasked)} could start it again by itself when it comes back, so only ${unasked.length > 1 ? 'their answers end' : 'its answer ends'} the wait`] : []),
     ...(updating.length ? [`Walnut on ${listOf(updating)} ${updating.length > 1 ? 'are' : 'is'} updating`] : []),
     ...(linked.length ? [linked.length > 1 ? `if ${listOf(linked)} do not answer, about ${AFTER_CLOSE_WORDS} after their links close` : `if ${linked[0]} does not answer, about ${AFTER_CLOSE_WORDS} after its link closes`] : []),
   ].join('; ')

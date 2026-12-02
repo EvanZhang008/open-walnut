@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
-import { _forgetBackendRecordForTesting, noteBackendNamed } from '../../../src/core/plugins/backend-record.js'
+import { _forgetBackendRecordForTesting, noteBackendNamed, noteBackendHostAsks } from '../../../src/core/plugins/backend-record.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS } from '../../../src/lib/plugin-backend-names.js'
 import { LEASE_WORDS } from '../../../src/core/plugins/backend-handover.js'
@@ -206,7 +206,7 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
     const runner = createLeaderBackendRunner({
       home, placed: async () => new Map([['p', 'h']]), now: () => t.now, strict: () => true, log: () => {},
       view: () => (ms < 0
-        ? { phase: 'running', program: 'replica', lastReportAt: t.now, server: { pluginBackends: {}, pluginBackendsApplied: [] } } as BackendHostView
+        ? { phase: 'running', program: 'replica', lastReportAt: t.now, server: { pluginBackends: {}, pluginBackendsApplied: [], pluginBackendsAsksPlacement: true } } as BackendHostView
         : { ...view, ...answerAt(ms), lastReportAt: start - 100_000 }),
       settle: async (id) => { runs[runner.elsewhere(id) ? 'delete' : 'add'](id) },
       linkOf: () => {
@@ -254,6 +254,9 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
     homes.push(home)
     noteBackendNamed('p', 'a', home)
     noteBackendNamed('p', 'b', home)
+    // Both machines' earlier reports said they ask before they start a plugin again (the record keeps it).
+    noteBackendHostAsks('a', true, home)
+    noteBackendHostAsks('b', true, home)
     const t = { now: 1_700_000_000_000 }
     const runner = createLeaderBackendRunner({
       home, placed: async () => new Map(), now: () => t.now, strict: () => true, log: () => {}, settle: async () => {},

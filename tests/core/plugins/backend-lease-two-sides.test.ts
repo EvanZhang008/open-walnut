@@ -150,7 +150,8 @@ describe('the cut heals after the leader took the plugin, and its new spec is la
   }
 
   it('the check can see the fault: without the placement ask (the wiring before), it starts again from the spec it held and both run it', async () => {
-    const m = await machines({ specDelayMs: 45 * SECOND, noAsk: true })
+    // Its report claims the ask, as the leader's wiring before the older-machine fix never looked: the leader takes it over.
+    const m = await machines({ specDelayMs: 45 * SECOND, noAsk: true, claimsAsk: true })
     await takeOver(m)
     m.rejoin()
     for (let i = 0; i < 105; i++) await m.step(SECOND)

@@ -18,13 +18,20 @@
  *                        polls wait for that reconcile and so does any spec, while the old server runs on and hears the leader;
  *                        `installDone()` starts the new build's server with the spec the install's configure step carries.
  * And `restart('server' | 'machine')`: the machine's server starts again mid-cut from the spec its daemon kept, the daemon
- * too for a machine (it has not heard the leader since it started).
+ * too for a machine (it has not heard the leader since it started); `restartLeader()`: the leader's server starts again (its
+ * memory is gone, its record on disk stays) while the machine goes on as it was.
+ *
+ * `otherRow`: the leader reaches the machine's daemon under a second row too (an SSH row and its host network row:
+ * core/hosts/daemon-twins.ts), always up unless `closeOtherRow()`. `cutRow()` cuts only the row the plugin is placed on:
+ * its polls and specs stop, while the daemon goes on hearing the leader on the other row.
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll } from 'vitest'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
+import { mergeMachineLinks } from '../../../src/core/plugins/backend-machine-link.js'
+import type { SessionLink } from '../../../src/core/plugins/backend-handover-gate.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 import { startHostPluginBackends } from '../../../src/replica/plugin-backends.js'
@@ -52,9 +59,20 @@ export interface MachinesOptions {
   leaderEveryMs?: number
   /** The leader is told nothing of its link (the wiring before the one-way fix): its silence counts from its first look alone. */
   noLinkState?: boolean
-  /** The machine has no placement ask (the wiring before the heal fix), or its leader is an older build that answers it 404. */
+  /**
+   * The machine has no placement ask (a build from before it: its report does not say it asks, and it starts a plugin its
+   * lease stopped again 15 s after it hears the leader, from the spec it kept), or its leader is an older build that answers it 404.
+   */
   noAsk?: boolean
+  /** With `noAsk`: its report says it asks all the same (the leader's wiring before the older-machine fix, which never looked). */
+  claimsAsk?: boolean
   olderLeader?: boolean
+  /** The leader reaches the machine's daemon under a second row too (see the header). */
+  otherRow?: boolean
+  /** With `otherRow`: the leader counts the placed row's link alone (the wiring before the rows were taken together). */
+  rowsApart?: boolean
+  /** Whether the machine is still one of Walnut's (backend-runner.ts inWalnut); absent: it is. */
+  inWalnut?: () => boolean
   /** After a rejoin, how long the leader's new spec takes to reach the machine (its link set up again first). */
   specDelayMs?: number
 }
@@ -67,6 +85,7 @@ type Cut =
   | { kind: 'requests'; at: number; pollFailsAt: number; closeAt: number }
   | { kind: 'down'; at: number; closeAt: number }
   | { kind: 'install'; at: number; closeAt: number }
+  | { kind: 'row'; at: number; closeAt: number }
 
 export async function machines(o: MachinesOptions = {}) {
   _forgetBackendRecordForTesting()
@@ -81,6 +100,7 @@ export async function machines(o: MachinesOptions = {}) {
   /** Whether the leader's link to the daemon is down now (its own ping loop closed it, or the daemon dropped it). */
   const closed = () => cut.kind !== 'none' && t.now >= cut.closeAt
   /** Whether the leader's frames reach the daemon now (its request, its spec, its pings). */
+  // The placed row carries the spec: cut on its own, the spec waits as for any cut.
   const reachesMachine = () => cut.kind === 'none' || cut.kind === 'install' || (cut.kind === 'answers' && t.now < Math.min(cut.lastFrameAt, cut.closeAt))
   /** When the last rejoin was (the leader's spec reaches the machine `specDelayMs` after it). */
   let rejoinedAt = -Infinity
@@ -101,8 +121,12 @@ export async function machines(o: MachinesOptions = {}) {
       }
       case 'requests': return { primaryConnected: t.now < cut.closeAt && t.now - cut.at < 60_000, primaryHeardAgoMs: t.now - cut.at }
       case 'down': case 'install': return { primaryConnected: true, primaryHeardAgoMs: 0 }
+      // Only the placed row is cut: the daemon hears the leader on the other row while it is up.
+      case 'row': return otherRowDownAt === null ? { primaryConnected: true, primaryHeardAgoMs: 0 } : { primaryConnected: t.now - otherRowDownAt < 60_000, primaryHeardAgoMs: t.now - otherRowDownAt }
     }
   }
+  /** When the other row's link went down (null: up, while there is one). */
+  let otherRowDownAt: number | null = null
   /** When the daemon itself last started while the leader was away (a machine restart): it has not heard the leader since. */
   let daemonBootAt: number | null = null
   const link = {
@@ -165,7 +189,7 @@ export async function machines(o: MachinesOptions = {}) {
   const view = (): BackendHostView | undefined => {
     if (answered()) {
       lastReportAt = t.now
-      return { phase: 'running', program: 'replica', lastReportAt, daemon: { state: 'running' }, server: { pluginBackends: replica.report() ?? {}, pluginBackendsApplied: replica.applied() ?? [] } } as BackendHostView
+      return { phase: 'running', program: 'replica', lastReportAt, daemon: { state: 'running' }, server: { pluginBackends: replica.report() ?? {}, pluginBackendsApplied: replica.applied() ?? [], ...(!o.noAsk || o.claimsAsk ? { pluginBackendsAsksPlacement: true } : {}) } } as BackendHostView
     }
     // The daemon answers that its server is not running; a poll with no answer leaves no daemon status; a dropped link leaves the host waiting.
     if (cut.kind === 'down') return { phase: 'error', program: 'replica', lastReportAt, daemon: { state: 'retrying' }, server: null } as BackendHostView
@@ -176,8 +200,14 @@ export async function machines(o: MachinesOptions = {}) {
   const placed = new Map<string, string>([['p', 'h']])
   const sample = () => { if (leaderRuns.has('p') && machineRuns()) overlaps.push(`t+${t.now}`) }
 
-  const runner = createLeaderBackendRunner({
-    home: tmp(),
+  const home = tmp()
+  /** The placed row's own link, as the leader's connection under that row says it. */
+  /** Whether the leader's link under that row came up in this leader process (a restart mid-cut has none until the rejoin). */
+  let linkUpHere = true
+  const ownLink = (): SessionLink | null => (!linkUpHere ? null : cut.kind !== 'none' && closed() ? { open: false as const, downSince: cut.closeAt } : { open: true as const })
+  const otherLink = (): SessionLink | null => (!o.otherRow ? null : otherRowDownAt === null ? { open: true } : { open: false, downSince: otherRowDownAt })
+  const buildRunner = () => createLeaderBackendRunner({
+    home,
     placed: async () => new Map(placed),
     view: () => view(),
     settle: async (id) => { leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); sample() },
@@ -185,7 +215,8 @@ export async function machines(o: MachinesOptions = {}) {
     now: () => t.now,
     strict: () => true,
     labelOf: () => 'Home PC',
-    ...(o.noLinkState ? {} : { linkOf: () => (cut.kind !== 'none' && closed() ? { open: false as const, downSince: cut.closeAt } : { open: true as const }) }),
+    ...(o.noLinkState ? {} : { linkOf: () => (o.rowsApart ? ownLink() : mergeMachineLinks(ownLink(), [otherLink()])) }),
+    ...(o.inWalnut ? { inWalnut: o.inWalnut } : {}),
     // The spec reaches the machine only through the tunnel: cut, the send fails and is tried again later.
     respec: async () => {
       if (!reachesMachine() || closed()) throw new Error('the tunnel is down')
@@ -196,6 +227,7 @@ export async function machines(o: MachinesOptions = {}) {
       await replica.look()
     },
   })
+  let runner = buildRunner()
 
   let lastMachineLook = -Infinity
   let lastLeaderLook = -Infinity
@@ -207,7 +239,17 @@ export async function machines(o: MachinesOptions = {}) {
     sample()
   }
   return {
-    t, leaderRuns, running, overlaps, runner, step, placed, machineRuns,
+    t, leaderRuns, running, overlaps, step, placed, machineRuns, home,
+    /** The leader's runner now (a leader restart starts another). */
+    get runner() { return runner },
+    /**
+     * The leader's server starts again: a new runner with this leader's record on disk, nothing in memory. What its loader
+     * holds at boot is what the record keeps; the plugin is not run here until that runner says so.
+     */
+    restartLeader: () => { _forgetBackendRecordForTesting(); leaderRuns.clear(); linkUpHere = cut.kind === 'none'; runner = buildRunner() },
+    /** Only the placed row's link is cut (its polls and specs stop); the other row still carries the leader's frames. */
+    cutRow: () => { cut = { kind: 'row', at: t.now, closeAt: t.now } },
+    closeOtherRow: () => { otherRowDownAt = t.now },
     /** The machine's module now (a restart starts another). */
     get replica() { return replica },
     cut: () => { cut = { kind: 'both', at: t.now, closeAt: t.now + LEADER_CLOSES_MS } },
@@ -230,7 +272,7 @@ export async function machines(o: MachinesOptions = {}) {
       replica = startServer()
       await replica.look()
     },
-    rejoin: () => { cut = { kind: 'none' }; daemonBootAt = null; rejoinedAt = t.now; for (const cb of listeners) cb() },
+    rejoin: () => { cut = { kind: 'none' }; daemonBootAt = null; rejoinedAt = t.now; linkUpHere = true; otherRowDownAt = null; for (const cb of listeners) cb() },
     /** The server on the machine starts again (its daemon kept its spec); `machine`: the daemon too (it has not heard the leader since). */
     restart: async (what: 'server' | 'machine') => {
       await replica.stop()

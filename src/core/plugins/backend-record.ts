@@ -20,6 +20,10 @@
  *     have not yet confirmed they stopped it. A restart reads it back, so a handover waiting for a
  *     machine's confirmation is still waiting after it: the plugin is never run here (or elsewhere)
  *     while that machine may still run it (backend-handover-gate.ts).
+ *   - `asks`: of those machines, the ones whose last report said they ask this leader before they
+ *     start a plugin their lease stopped (`pluginBackendsAsksPlacement`). A restart reads it back, so a
+ *     machine silent since before the restart may still be counted stopped by its lease; one not listed
+ *     (an older build, or one that never reported to this version) is waited for (backend-handover-gate.ts).
  *
  * Read once into memory (a small file) and written through on every change; nothing in it is a
  * credential, only plugin ids, host keys and times. With the experiment never turned on the file
@@ -42,6 +46,8 @@ export interface BackendRecordEntry {
   signedInHereBy?: string
   /** The machines it was named to that have not confirmed a stop yet (installed plugins only). */
   named?: string[]
+  /** Machines whose last report said they ask before they start a plugin again (the placement ask). */
+  asks?: string[]
 }
 
 type Record_ = Record<string, BackendRecordEntry>
@@ -67,6 +73,7 @@ function entriesOf(home: string): Record_ {
             ...(typeof v.signedInHereAt === 'string' ? { signedInHereAt: v.signedInHereAt } : {}),
             ...(typeof v.signedInHereBy === 'string' ? { signedInHereBy: v.signedInHereBy } : {}),
             ...(Array.isArray(v.named) && v.named.length ? { named: v.named.filter((h): h is string => typeof h === 'string') } : {}),
+            ...(Array.isArray(v.asks) && v.asks.length ? { asks: v.asks.filter((h): h is string => typeof h === 'string') } : {}),
           }
         }
       }
@@ -110,7 +117,7 @@ export function noteBackendHeld(pluginId: string, host: string, home: string = W
   // Held for another machine now: a credential written on the first one still stands.
   if (e?.wroteSecretAt) return
   // A machine named the plugin before that has not confirmed a stop yet is still owed: it stays named.
-  entries[pluginId] = { host, heldAt: new Date().toISOString(), ...(e?.named?.length ? { named: e.named } : {}) }
+  entries[pluginId] = { host, heldAt: new Date().toISOString(), ...(e?.named?.length ? { named: e.named } : {}), ...(e?.asks?.length ? { asks: e.asks } : {}) }
   save(home, entries)
 }
 
@@ -120,7 +127,7 @@ export function noteBackendWroteSecret(pluginId: string, host: string, home: str
   const e = entries[pluginId]
   if (e?.wroteSecretAt) return
   const now = new Date().toISOString()
-  entries[pluginId] = { host, heldAt: e?.heldAt ?? now, wroteSecretAt: now }
+  entries[pluginId] = { host, heldAt: e?.heldAt ?? now, wroteSecretAt: now, ...(e?.asks?.length ? { asks: e.asks } : {}) }
   save(home, entries)
 }
 
@@ -162,15 +169,46 @@ export function noteBackendStopConfirmed(pluginId: string, host: string, home: s
   save(home, entries)
 }
 
+/**
+ * `host`'s report said whether it asks before it starts a plugin again: kept on every plugin named to it (or taken off all
+ * of them), so a restart still knows. Written only on a change.
+ */
+export function noteBackendHostAsks(host: string, asks: boolean, home: string = WALNUT_HOME): void {
+  const entries = entriesOf(home)
+  let changed = false
+  const next: Record_ = {}
+  for (const [id, e] of Object.entries(entries)) {
+    const has = !!e.asks?.includes(host)
+    if (asks && !has && e.named?.includes(host)) { next[id] = { ...e, asks: [...(e.asks ?? []), host].sort() }; changed = true; continue }
+    if (!asks && has) {
+      const left = e.asks!.filter((h) => h !== host)
+      const { asks: _was, ...rest } = e
+      next[id] = left.length ? { ...rest, asks: left } : rest
+      changed = true
+      continue
+    }
+    next[id] = e
+  }
+  if (changed) save(home, next)
+}
+
+/** Whether a report of `host` said it asks before it starts a plugin again, as the record keeps it. */
+export function backendHostAsked(host: string, home: string = WALNUT_HOME): boolean {
+  return Object.values(entriesOf(home)).some((e) => !!e.asks?.includes(host))
+}
+
 /** The machines each plugin was named to that have not confirmed a stop (read back after a restart). */
 export function backendNamedUnconfirmed(home: string = WALNUT_HOME): Map<string, string[]> {
   return new Map(Object.entries(entriesOf(home)).filter(([, e]) => e.named?.length).map(([id, e]) => [id, [...e.named!]]))
 }
 
-/** The hold the record keeps even with no runner (the experiment off): null when there is none. */
-export function recordHold(pluginId: string, home?: string): { why: string; host: string } | null {
+/**
+ * The hold the record keeps even with no runner (the experiment off): null when there is none. `there`: the plugin is placed
+ * on that machine now (its words say it runs there); not, with no runner or none placed there.
+ */
+export function recordHold(pluginId: string, home?: string, there = false): { why: string; host: string } | null {
   const host = backendWroteSecretOn(pluginId, home)
-  return host ? { why: wroteSecretHoldWords(host), host } : null
+  return host ? { why: wroteSecretHoldWords(host, there), host } : null
 }
 
 /** Tests: read the file again. */

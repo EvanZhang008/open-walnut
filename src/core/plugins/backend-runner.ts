@@ -14,9 +14,10 @@
  * there also with no config change (Automatic, once that machine's facts arrive).
  */
 import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
-import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
+import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, backendWroteSecretOn, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
 import { createHandoverGate, reported, type SessionLink } from './backend-handover-gate.js'
+import { machineLinkOf } from './backend-machine-link.js'
 import type { SilenceHeld } from './backend-handover.js'
 
 export interface LeaderBackendRunnerDeps {
@@ -60,8 +61,10 @@ export interface LeaderBackendRunnerDeps {
   leaseRefused?(pluginId: string, hostKey: string): boolean
   /** A machine's name for a sentence (its label in Settings > Hosts); absent: its key. */
   labelOf?(hostKey: string): string
-  /** This leader's session link to a machine's daemon, up or down since when (backend-handover-gate.ts linkOf); absent: none is known. */
+  /** This leader's session links to a machine's daemon, every row of it, up or down since when (backend-handover-gate.ts linkOf); absent: none is known. */
   linkOf?(hostKey: string): SessionLink | null
+  /** Whether a machine is still one of Walnut's (backend-handover-gate.ts inWalnut); absent: every machine is. */
+  inWalnut?(hostKey: string): boolean
 }
 
 export interface LeaderBackendRunner {
@@ -122,6 +125,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   let lastPlaced: ReadonlyMap<string, string> = new Map()
   const gateState = createHandoverGate({
     strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log, linkOf: deps.linkOf,
+    ...(deps.inWalnut ? { inWalnut: deps.inWalnut } : {}),
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
   })
 
@@ -164,7 +168,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     if (!d.runs && host) return { why: d.why, host }
     // Once it wrote a credential on a machine, never here: not while that machine is away, not on a
     // plugin error there, not with the experiment off, not after this server restarts.
-    const kept = recordHold(id, deps.home)
+    // Placed on the machine it wrote the credential on: it runs there; anywhere else (or nowhere), it does not.
+    const kept = recordHold(id, deps.home, !!host && host === backendWroteSecretOn(id, deps.home))
     if (kept) return { why: kept.why, host: null }
     const boot = deps.bootHeld?.get(id)
     if (boot && boot === host && !reported(view, now()) && now() - started < grace) return { why: bootHoldWords(boot), host: null }
@@ -252,6 +257,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     silenceHeld: gateState.silenceHeld,
     retry: (id) => { gateState.retry(id); void look() },
     placedOn: (id, host) => {
+      // Asking at all says that machine's build asks before it starts a plugin again.
+      gateState.asked(host)
       if (lastPlaced.get(id) !== host) return false
       gateState.heard(host)
       return true
@@ -396,15 +403,16 @@ interface Running {
 }
 
 async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<Running> {
-  const [{ getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }, placeability, { peekDaemonConnection }] = await Promise.all([
+  const [{ getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }, placeability, { peekDaemonConnection }, { daemonTwinsOfNow }] = await Promise.all([
     import('../config-manager.js'), import('../host-server/index.js'), import('../event-bus.js'), import('./backend-elsewhere.js'), loaderPlaceability(),
-    import('../../providers/daemon-connection.js'),
+    import('../../providers/daemon-connection.js'), import('../hosts/daemon-twins.js'),
   ])
   let placed: Promise<Map<string, string>> | null = null
   let off = false
-  let labels: Record<string, { label?: string } | undefined> = {}
+  /** Walnut's machines as the config last read them (null before the first read: every machine counts as one of them). */
+  let labels: Record<string, { label?: string; enabled?: unknown } | undefined> | null = null
   const runner = createLeaderBackendRunner({
-    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => { labels = c.hosts ?? {}; return readPlacedBackends(c, { ...placeability, leaseRefusedOn: undefined }) })
+    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => { labels = (c.hosts ?? {}) as NonNullable<typeof labels>; return readPlacedBackends(c, { ...placeability, leaseRefusedOn: undefined }) })
       .catch((err) => { placed = null; throw err }))),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,
@@ -416,8 +424,10 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     respec: (hostKey) => hosts.reconcileHostServer(hostKey),
     strict: placeability.strict,
     leaseRefused: placeability.leaseRefusedOn,
-    labelOf: (hostKey) => labels[hostKey]?.label?.trim() || hostKey,
-    linkOf: (hostKey) => peekDaemonConnection(hostKey)?.sessionWriteBound() ?? null,
+    labelOf: (hostKey) => labels?.[hostKey]?.label?.trim() || hostKey,
+    // Every row that reaches that machine's daemon: it hears this leader on any of them (backend-machine-link.ts).
+    linkOf: (hostKey) => machineLinkOf(hostKey, { peek: peekDaemonConnection, twins: daemonTwinsOfNow, hostKeys: () => Object.keys(labels ?? {}) }),
+    inWalnut: (hostKey) => labels === null || (Object.hasOwn(labels, hostKey) && labels[hostKey]?.enabled !== false),
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
   const graceEnd = bootHeld.size ? setTimeout(() => { void lookThenMaybeStop() }, BACKEND_BOOT_GRACE_MS + 1_000) : null

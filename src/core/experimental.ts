@@ -596,9 +596,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'plugin_backend_on_host',
-    name: 'Plugins on the machine that led before',
-    description: 'After this Walnut moved to another machine, a plugin whose "Runs on" is set to the machine that led before runs there (Walnut\'s built-in plugins only), with the settings and credentials that machine still keeps; this machine runs it until that machine says it runs there. Its pages and tools are reached through this machine, what it writes to Walnut is written here, and each message it sends to your accounts is counted here first, so it goes once and nothing goes while that machine cannot reach this one. Any other machine is refused, and nothing is copied. Off: every plugin runs on this machine, as before. "Every experiment on" does not turn this on: it changes which machine uses a plugin\'s credentials, so it keeps its own switch.',
-    summary: 'A plugin can run on the machine that led before a switch, with the credentials kept there.',
+    name: 'Plugins on other machines',
+    description: 'A plugin whose "Runs on" is set to another of your machines runs there. On the machine that led before a switch it uses the settings and sign-in that machine still keeps; on any other machine you sign it in there, and nothing is copied. This machine runs it until that machine says it runs there, and a plugin whose sends nothing counts stops on one machine before it starts on the other. Its pages and tools are reached through this machine, what it writes to Walnut is written here, and each message it sends to your accounts is counted here first, so it goes once and nothing goes while that machine cannot reach this one. Off: every plugin runs on this machine, as before, except one whose sign-in changed on another machine: it waits until you sign it in here again. "Every experiment on" does not turn this on: it changes which machine uses a plugin\'s credentials, so it keeps its own switch.',
+    summary: 'A plugin can run on another of your machines, with that machine\'s own sign-in.',
     default: false,
     ownSwitchOnly: true,
   },

@@ -199,6 +199,9 @@ function wordOf(w: string): string {
   return w
 }
 
+/** Where the switch for running a plugin's backend on another machine is (the experiment `plugin_backend_on_host`). */
+export const OTHER_MACHINES_SWITCH = 'Plugins on other machines in Settings > Experimental'
+
 const listWords = (ws: readonly string[]) => (ws.length <= 1 ? ws.map(wordOf).join('') : `${ws.slice(0, -1).map(wordOf).join(', ')} and ${wordOf(ws.at(-1)!)}`)
 
 /** "a Mac", "a Windows machine", ... : the machine a plugin needs, for a sentence. */
@@ -243,6 +246,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const lacksHere = local ? missingRequires(requires, local.tags).filter((w) => !notReported(local, w)) : []
   const whichLocalLacks = lacksHere.length ? `which ${localLabel} lacks` : `which ${localLabel} has not said it has`
   const placesBackend = input.experimentOn && input.movesBackend
+  // Its backend would move, but moving one is turned off: it runs here whatever is picked, and a pick waits for the switch.
+  const switchedOff = !input.experimentOn && input.movesBackend
   // The write's own rule (plugin-jobs-routes.ts backendPlacement) for a machine other than this one:
   // the machine that led before holds the plugin's sign-in; any other starts with none.
   const refusalFor = (key: string) => (key === input.formerLeader || (input.strict && input.homeKeepers?.includes(key)) ? input.refusal : input.ownRefusal === undefined ? input.refusal : input.ownRefusal)
@@ -282,7 +287,14 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   let help: string
   let tone: 'warning' | null = null
   let needsLine: string | null = null
-  if (chosen) {
+  if (chosen && switchedOff) {
+    // The pick is kept for when the switch is on; meanwhile it runs here, doing its work only where this machine has what it needs.
+    state = 'misfit'
+    tone = 'warning'
+    help = works ? `Set to run on ${labelOf(chosen)}, but plugins on other machines are turned off: runs here on ${localLabel}.`
+      : `Set to run on ${labelOf(chosen)}, but plugins on other machines are turned off, and ${localLabel} lacks ${needs}.`
+    needsLine = !works && requires.length ? `Needs ${aMachineWith(requires)}: turn on ${OTHER_MACHINES_SWITCH} first.` : null
+  } else if (chosen) {
     if (runsOn === chosen && works) {
       state = 'chosen'
       help = `Runs on ${labelOf(chosen)}, as you chose, and stays there if Walnut moves.${ownedHere(chosen) ? ` ${ownSentence}.` : ''}`
@@ -310,6 +322,11 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       : runsOn === input.formerLeader
         ? `Needs ${needs}, ${whichLocalLacks}. Runs on ${labelOf(runsOn)}, where Walnut ran before it moved.`
         : `Runs on ${labelOf(runsOn)}.`
+  } else if (switchedOff) {
+    tone = 'warning'
+    state = 'none'
+    help = `Needs ${needs}, ${whichLocalLacks}, and plugins on other machines are turned off.`
+    needsLine = `Needs ${aMachineWith(requires)}: turn on ${OTHER_MACHINES_SWITCH} first.`
   } else {
     tone = 'warning'
     const lead = `Needs ${needs}, ${whichLocalLacks}.`
@@ -382,7 +399,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // Coming back here: stopped on the machine that ran it and not started here until that is confirmed (nothing runs it meanwhile),
   // also with the experiment turned off while a runner still waits for that stop (backend-runner.ts lingering).
   const comingHere = !placedElsewhere && input.handover?.stage === 'confirming'
-  if (input.strict && ((handingOver && placedElsewhere && !input.liveThere && !fellBack) || comingHere) && (state === 'chosen' || state === 'automatic')) {
+  if (input.strict && ((handingOver && placedElsewhere && !input.liveThere && !fellBack) || comingHere) && (state === 'chosen' || state === 'automatic' || comingHere)) {
     const there = placedElsewhere ? labelOf(placedElsewhere) : `here on ${localLabel}`
     const startsNext = placedElsewhere ? `It starts on ${there} next` : `It starts ${there} next`
     const names = input.handover?.waitingOn.join(', ') ?? ''
@@ -397,6 +414,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
         : input.reportStands ? `Starting on ${there}.`
           : input.waitHeld === 'updating' ? `Walnut on ${there} is updating: ${name} stays on ${there} and is not run here meanwhile.`
             : input.waitHeld === 'link-up' ? `Starting on ${there}: it has not answered yet. If the link to ${there} closes, it runs here about ${AFTER_CLOSE_WORDS} later.`
+              : input.waitHeld === 'unasked' ? `Starting on ${there}: it has not answered yet. It is not run here until ${there} answers.`
               : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
     if (!input.tooOld) tone = null
   }
@@ -412,6 +430,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
   const autoWhere = placesBackend
     ? input.automaticOn ?? (fits(local) ? RUNS_ON_LOCAL : null)
+    : switchedOff ? RUNS_ON_LOCAL
     : fits(local) ? RUNS_ON_LOCAL : input.formerLeader && fits(byKey.get(input.formerLeader)) ? input.formerLeader : null
 
   // The hold. Signed in here again, it runs here, unless Automatic keeps it on that machine because
@@ -429,12 +448,16 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     words: ownStep.words,
     more: `${name} uses ${labelOf(ownHost)}'s own sign-in: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`,
   } : null
+  // Placed there and running there, or not: with the switch off, or picked elsewhere, nothing runs it on that machine.
+  const heldThere = !!held && placesBackend && input.placedOn === held
   const hold = held ? {
     host: held,
     label: labelOf(held),
     words: stays
       ? `Its sign-in changed on ${labelOf(held)}, and ${name} stays there: ${localLabel} lacks ${needs}.`
-      : `Its sign-in changed on ${labelOf(held)}, so ${name} stays there until you use this machine's own sign-in.`,
+      : heldThere ? `Its sign-in changed on ${labelOf(held)}, so ${name} stays there until you use this machine's own sign-in.`
+        : switchedOff ? `Its sign-in changed on ${labelOf(held)}, and plugins on other machines are turned off: ${name} runs nowhere now.`
+          : `Its sign-in changed on ${labelOf(held)}, so ${name} runs neither here nor on ${labelOf(held)} now.`,
     action: stays ? null : 'Use this machine\'s sign-in',
     actionTitle: stays ? '' : `Runs ${name} on ${localLabel} again with this machine's own sign-in, older than the one on ${labelOf(held)}. Nothing is copied; if it no longer works, ${name} asks you to sign in.`,
   } : null
@@ -449,6 +472,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const inUse = (key: string) => (key !== placedElsewhere || input.liveThere ? `In use: ${labelOf(key)}`
     : input.reportStands ? `Uses ${labelOf(key)} once it runs ${name}` : `Uses ${labelOf(key)} once it answers`)
   const autoDetail = autoHeld ? `Use this machine's sign-in first: its sign-in changed on ${hold!.label}`
+    : switchedOff ? (fits(local) ? `Moves with Walnut, now ${localLabel}` : `Runs here on ${localLabel}, which lacks ${needs}`)
     : !chosen
       ? autoNow === RUNS_ON_LOCAL ? `In use: ${localLabel}, where Walnut runs`
         : autoNow ? `${inUse(autoNow)}, because ${lack}`
@@ -464,7 +488,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     const picked = chosen === h.key
     let detail: string
     let enabled = false
-    if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
+    if (switchedOff) detail = `${os ? `${os}: ` : ''}${picked ? 'Picked, but plugins on other machines are turned off' : `Turn on ${OTHER_MACHINES_SWITCH} first`}`
+    else if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
     else if (leaseGone(h.key)) detail = `${os ? `${os}: ` : ''}Update Walnut on ${h.label} first: this version cannot hand a plugin over safely`
@@ -502,6 +527,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // What the row opens on request. Never needed to act: the main line says what to do.
   function detailsOf(): string | null {
     const parts: string[] = []
+    if (switchedOff && (chosen || !works || held)) parts.push(`Turn on ${OTHER_MACHINES_SWITCH} to run ${name} on another machine.`)
+    if (input.strict && placedElsewhere && input.waitHeld === 'unasked' && !input.liveThere) parts.push(`An older Walnut on ${labelOf(placedElsewhere)} could start ${name} again by itself when it comes back, so Walnut waits for its answer.`)
     if (fellBack) {
       const kind = kindOf(fellBack)
       if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${clause(fellBack.detail)}.`)
@@ -522,7 +549,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       : 'Choose a machine'
   // Nothing to pick and nothing to read in the menu (no machine still to say what it has): the button rests.
   const nothingToRead = !remote.some((h) => missingRequires(requires, h.tags).some((w) => notReported(h, w)))
-  const disabled = state === 'none' && pickable.length === 0 && nothingToRead && !hold
+  // With the switch off and nothing picked there is nothing to pick: every other machine waits for the switch.
+  const disabled = (state === 'none' && pickable.length === 0 && nothingToRead && !hold) || (switchedOff && !chosen && !hold)
 
   return {
     pluginId: plugin.id,
