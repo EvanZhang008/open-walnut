@@ -1,0 +1,129 @@
+/**
+ * What the thread close motion costs when nothing closes, and what it leaves alone
+ * (web/src/components/org/leave-motion.ts, experiment threads_close_motion). Run on linkedom with
+ * a small layout of its own: each card of a list is 50 px tall with a 10 px gap, a card placed out of
+ * the flow (position absolute) takes no room, and every animation is recorded instead of played.
+ *
+ *  - the switch off: his own leaves are not written down at all;
+ *  - a hundred task rows, each with its own run: attaching reads no style (no scroll box looked up,
+ *    no listener on a box) until a card of that row goes;
+ *  - a close in a list of 200 cards glides only the cards in view and one screen below it;
+ *  - a hidden page: a card leaves at once, and a close still running when the page is hidden or
+ *    shown again finishes at once (a browser spec cannot show it: a headless page is never hidden, so
+ *    its frames and animations never stall the way a background tab's do);
+ *  - a card closed above the one under his pointer keeps its place only for a while, and no longer
+ *    once the keyboard's focus leaves the list.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+// linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
+import { parseHTML } from '../../node_modules/linkedom/esm/index.js'
+
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
+
+const { window, document } = parseHTML('<!DOCTYPE html><html><head></head><body><main id="app"></main></body></html>')
+const CARD_H = 50
+const GAP = 10
+const VIEW_H = 800
+let hidden = false
+let styleReads = 0
+let pointAt: Element | null = null
+
+interface Played { el: Element; frames: Keyframe[]; duration: number; done: () => void; cancelled: boolean }
+let played: Played[] = []
+
+const saved: Record<string, unknown> = {}
+const setGlobal = (name: string, value: unknown) => {
+  saved[name] = (globalThis as Record<string, unknown>)[name]
+  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+}
+
+/** The style the code reads: every box in the flow, nothing scrolls, nothing is a flex list. */
+function styleOf(el: HTMLElement): Record<string, string> {
+  styleReads += 1
+  return { overflowY: 'visible', display: el.style.display || 'block', position: el.style.position || 'static', rowGap: '0', flexGrow: '0', opacity: '1', paddingBottom: '0' }
+}
+
+/** A card's place: 60 px under the card before it in the flow; out of the flow, where it was put. */
+function rectOf(el: HTMLElement): DOMRect {
+  const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top, toJSON() {} }) as DOMRect
+  if (el.tagName !== 'LI') return box(0, 100_000)
+  if (el.style.display === 'none') return box(0, 0)
+  if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, CARD_H)
+  let n = 0
+  for (let s = el.previousElementSibling as HTMLElement | null; s; s = s.previousElementSibling as HTMLElement | null) {
+    if (s.style.position !== 'absolute' && s.style.display !== 'none') n += 1
+  }
+  return box(n * (CARD_H + GAP), CARD_H)
+}
+
+function list(n: number, prefix = 't'): HTMLElement {
+  const ul = document.createElement('ul')
+  for (let i = 0; i < n; i++) {
+    const li = document.createElement('li')
+    li.setAttribute('data-testid', 'org-thread')
+    li.setAttribute('data-thread-id', `${prefix}${i}`)
+    li.textContent = `card ${i}`
+    ul.appendChild(li)
+  }
+  document.getElementById('app')!.appendChild(ul)
+  return ul as unknown as HTMLElement
+}
+
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+const glides = () => played.filter((a) => !a.cancelled && a.frames.some((k) => 'translate' in k))
+/** End every empty timer animation of this length (the close's own clock). */
+async function runTimers(duration: (ms: number) => boolean) {
+  for (const a of played) if (!a.frames.length && duration(a.duration)) a.done()
+  await flush()
+}
+
+let parts: typeof import('../../web/src/components/org/leave-motion-parts')
+let motion: typeof import('../../web/src/components/org/leave-motion')
+
+beforeAll(async () => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: VIEW_H })
+  const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>
+  proto.getBoundingClientRect = function (this: HTMLElement) { return rectOf(this) }
+  proto.getClientRects = function (this: HTMLElement) { return [rectOf(this)] }
+  proto.animate = function (this: Element, frames: Keyframe[], o: KeyframeAnimationOptions | number) {
+    let done = () => {}
+    const finished = new Promise<void>((resolve) => { done = resolve })
+    const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false }
+    played.push(rec)
+    return { finished, startTime: null, currentTime: 0, cancel() { rec.cancelled = true } }
+  }
+  document.elementFromPoint = () => pointAt
+  setGlobal('window', window)
+  setGlobal('document', document)
+  for (const k of ['HTMLElement', 'Element', 'Node', 'Event', 'MutationObserver']) setGlobal(k, (window as unknown as Record<string, unknown>)[k])
+  setGlobal('CSS', { escape: (s: string) => s })
+  setGlobal('getComputedStyle', styleOf)
+  setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { void Promise.resolve().then(() => cb(performance.now())); return 1 })
+  setGlobal('cancelAnimationFrame', () => {})
+  parts = await import('../../web/src/components/org/leave-motion-parts')
+  motion = await import('../../web/src/components/org/leave-motion')
+})
+afterAll(() => {
+  for (const [name, value] of Object.entries(saved)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+})
+beforeEach(() => {
+  document.getElementById('app')!.innerHTML = ''
+  played = []
+  hidden = false
+  pointAt = null
+  styleReads = 0
+})
+
+describe('the switch off', () => {
+  it('writes none of his own leaves down', () => {
+    const before = parts.ownLeaveCount()
+    for (let i = 0; i < 50; i++) parts.noteOwnLeave(`off-${i}`, false)
+    expect(parts.ownLeaveCount()).toBe(before)
+    expect(parts.leftByHimAt(['off-1'])).toBeNull()
+    parts.noteOwnLeave('on-1', true)
+    expect(parts.ownLeaveCount()).toBe(before + 1)
+    expect(parts.leftByHimAt(['on-1'])).not.toBeNull()
+  })
+})

@@ -40,13 +40,14 @@ export const ThreadCardId = createContext<string | undefined>(undefined);
 
 export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeave {
   const atOnce = useExperimental('threads_leave_at_once');
+  const motion = useExperimental('threads_close_motion');
   const card = useContext(ThreadCardId);
   const failure = useSyncExternalStore(state.subscribeLeft ?? NOOP_SUBSCRIBE, state.failureOf ? () => state.failureOf!(threadId) : NO_FAILURE);
   const on = atOnce && !!state.leave;
   return {
     words: async (how, words, send) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
-      noteOwnLeave(threadId);
+      noteOwnLeave(threadId, motion);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
@@ -59,11 +60,11 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       return ok;
     },
     patch: (patch) => {
-      if (patchLeaves(patch)) noteOwnLeave(threadId);
+      if (patchLeaves(patch)) noteOwnLeave(threadId, motion);
       return state.update(threadId, patch, card);
     },
     answer: (said) => {
-      noteOwnLeave(threadId);
+      noteOwnLeave(threadId, motion);
       if (!on) return noSettle;
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);

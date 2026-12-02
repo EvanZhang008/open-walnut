@@ -23,12 +23,24 @@ const OWN_LEAVE_MS = 30_000;
 /** Each thread he just took away himself: when (performance.now()). */
 const ownLeaves = new Map<string, number>();
 
-/** He took this thread's card away himself (useLeaveCard): its close is his, never held for the pointer. */
-export function noteOwnLeave(threadId: string): void {
+/**
+ * He took this thread's card away himself (useLeaveCard): its close is his, never held for the
+ * pointer. With the switch off (`on` false) nothing is written: nothing would read it.
+ */
+export function noteOwnLeave(threadId: string, on: boolean): void {
+  if (!on) return;
   const now = performance.now();
+  pruneOwnLeaves(now);
   // Timed from the press itself when this runs in its handler (the event reached the page a moment before).
   ownLeaves.set(threadId, input && now - input.at < INPUT_MS ? input.at : now);
 }
+
+function pruneOwnLeaves(now: number): void {
+  for (const [id, at] of ownLeaves) if (now - at > OWN_LEAVE_MS) ownLeaves.delete(id);
+}
+
+/** How many of his own leaves are kept now (tests/web/leave-motion-costs.test.ts). */
+export const ownLeaveCount = (): number => ownLeaves.size;
 
 /** His last press (a click, a key): when, and whether it was a click outside every card (his own change of the view). */
 let input: { at: number; outside: boolean } | null = null;
@@ -52,8 +64,7 @@ export function viewChangedAt(): number {
 
 /** When he took one of these threads' cards away himself, or null: none of them is his (lately). */
 export function leftByHimAt(ids: readonly string[]): number | null {
-  const now = performance.now();
-  for (const [id, at] of ownLeaves) if (now - at > OWN_LEAVE_MS) ownLeaves.delete(id);
+  pruneOwnLeaves(performance.now());
   const at = ids.map((id) => ownLeaves.get(id)).filter((x): x is number => x !== undefined);
   return at.length ? Math.max(...at) : null;
 }

@@ -107,8 +107,11 @@ describe('every surface that draws thread cards runs the shared close motion', (
 
   it('his own actions on a card tell it the close is his', () => {
     const code = codeOf('web/src/components/org/useLeaveCard.ts')
-    expect(code.match(/noteOwnLeave\(threadId\)/g)?.length).toBe(3)
-    expect(code).toMatch(/if \(patchLeaves\(patch\)\) noteOwnLeave\(threadId\)/)
+    // With its own switch, so the switch off writes nothing (tests/web/leave-motion-costs.test.ts).
+    expect(code).toMatch(/const motion = useExperimental\('threads_close_motion'\)/)
+    expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(3)
+    expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
+    expect(code).toMatch(/if \(patchLeaves\(patch\)\) noteOwnLeave\(threadId, motion\)/)
   })
 
   it('stays behind its own switch, off by default and never turned on by every experiment', () => {
