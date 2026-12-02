@@ -34,7 +34,7 @@ import { toDisplayedUserText } from '../sessions/reference-cards.js';
 import { isAwaitingTurnEnd } from '../sessions/self-complete-stop.js';
 import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentMemoryField, splitAgentMemory } from '../sessions/agent-memory.js';
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
-import { lastTurnEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, turnBegan } from '../sessions/turn-ends.js';
+import { lastTurnEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, settledEndAt, turnBegan } from '../sessions/turn-ends.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
 
 /** The summary's own hold on the report: a session whose status the turn-end side question asks
@@ -1323,9 +1323,11 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // A turn end heard late (`late`) is dated when it happened, so an early op of the next turn is no older than it.
     const endedAt = (p.late && Date.parse(p.timestamp)) || Date.now();
     // After a restart the record's turn ends (only a turn's end writes them), never a report written mid-turn.
-    noteTurnEnd(p.sessionId, endedAt);
-    const prevEnded = turnBegan(p.sessionId, p.session, endedAt);
-    void persistTurnEnd(p.sessionId, endedAt, prevEnded);
+    // A settle is dated when the session went idle, so the same end heard again adds none (turn-ends.ts).
+    const boundAt = p.late || p.event === EventNames.SESSION_RESULT ? endedAt : settledEndAt(p.session, endedAt);
+    noteTurnEnd(p.sessionId, boundAt);
+    const prevEnded = turnBegan(p.sessionId, p.session, boundAt);
+    void persistTurnEnd(p.sessionId, boundAt, prevEnded);
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.

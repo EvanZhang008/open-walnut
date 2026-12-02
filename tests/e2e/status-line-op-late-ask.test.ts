@@ -7,7 +7,10 @@
  *     missed, and the loop asks about that turn with the session's last status change, a moment
  *     after the hook noted the turn's end;
  *   - the idle watch (task-watch.ts runWatchPass), after a restart: it asks about the missed turn at
- *     "now", minutes later, the turn ends read back from the session record.
+ *     "now", minutes later, the turn ends read back from the session record;
+ *   - a restart's ask for the report it lost (report-phase.ts askMissedReports): a settle for a turn
+ *     whose end is already on the record, heard seconds or minutes after it, is dated when the
+ *     session went idle and adds no end.
  * Either way the question leaves the op's thread out and the card holds the op's summary.
  *
  * What's real: server, routes, stores, the op through the executor, the turn end, the reconcile and
@@ -22,12 +25,13 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-status-line-op-late-ask', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
+import { resetTurnEnds, SAME_END_MS } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { runStatusReconcile } from '../../src/core/sessions/status-reconcile.js'
@@ -41,6 +45,7 @@ const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Fitting the garage shelv
 const TITLE = 'Garage shelves'
 const PICTURE = 'Garage shelves: the wall is concrete, so the rails take 8 mm anchors at 60 cm. Left: the top shelf, waiting on the second rail. Drawing at /tmp/garage/shelves.png'
 const PICTURE2 = 'Garage shelves, revised: the top shelf moves down one slot to clear the door spring. Anchors: 8 x 60 mm, two boxes left. Drawing at /tmp/garage/shelves-2.png'
+const PICTURE3 = 'Garage shelves: the second rail is up and level with the first; the top shelf sits one slot down, clear of the door spring. Left: the end caps. Photo at /tmp/garage/shelves-3.png'
 const SHORT = 'Shelves: rails up.'
 
 const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
@@ -121,5 +126,19 @@ describe('a status answer asked late about the op\'s turn never replaces the op\
     expect(flow.asked.length).toBe(before + 1)
     expect(refOf(flow.asked[before].prompt)).toBeUndefined()
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE2 })
+  }, 40_000)
+
+  it('a restart\'s ask for the lost report, seconds after the turn: its settle adds no end, the thread is left out, the card holds', async () => {
+    const ended = await missedTurn(id, 'Is the second rail up?', PICTURE3, 300)
+    // Past the time two hearings of one end fall together by themselves.
+    await new Promise((r) => setTimeout(r, Math.max(0, ended + SAME_END_MS + 400 - Date.now())))
+    restart()
+    const before = flow.asked.length
+    // What report-phase.ts askMissedReports sends for a task whose report a restart lost.
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: SID, taskId: flow.taskId, source: 'restart' }, ['*'], { source: 'report-phase' })
+    await vi.waitFor(() => { expect(flow.asked.length).toBe(before + 1) }, { timeout: 15_000, interval: 100 })
+    await settleStatusQuestion(SID, 10_000)
+    expect(refOf(flow.asked[before].prompt)).toBeUndefined()
+    expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE3 })
   }, 40_000)
 })

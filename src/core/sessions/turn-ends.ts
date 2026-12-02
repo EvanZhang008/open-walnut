@@ -58,6 +58,19 @@ export function noteTurnEnd(sessionId: string, at: number): number | undefined {
   return i > 0 ? all[i - 1] : undefined;
 }
 
+/**
+ * When a turn the hook heard end at `heardAt` really ended, for the bound. A settle has no result
+ * of its own: a snapshot, a reconcile or a restart saw the session idle (the restart's ask for a
+ * report it lost comes minutes after the turn: sessions/report-phase.ts), so it is dated when the
+ * session went idle, as its record says, never when it was heard. It then falls on the end that
+ * turn's result already noted (SAME_END_MS) instead of adding one. A record that does not read
+ * idle, or holds no usable time, leaves it at `heardAt`. Pure.
+ */
+export function settledEndAt(rec: Pick<SessionRecord, 'process_status' | 'last_status_change'> | null | undefined, heardAt: number): number {
+  const idleAt = rec?.process_status === 'idle' ? Date.parse(rec.last_status_change ?? '') : NaN;
+  return Number.isFinite(idleAt) && idleAt <= heardAt ? idleAt : heardAt;
+}
+
 /** Every end known of the session, oldest first, each once: this server's memory and the record's `turnEnds`. Pure but for the memory. */
 function endsOf(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number[] {
   const stored = [rec?.turnEnds?.last, rec?.turnEnds?.prev].map((v) => Date.parse(v ?? '')).filter(Number.isFinite);

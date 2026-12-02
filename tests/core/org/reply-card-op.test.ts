@@ -21,7 +21,7 @@ import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { answerBound, noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { refusalText, yieldedText, yieldedUnboundedText } from '../../../src/core/org/reply-card-told.js'
-import { lastTurnEnd, latestEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds, SAME_END_MS, turnBegan } from '../../../src/core/sessions/turn-ends.js'
+import { lastTurnEnd, latestEnd, noteTurnEnd, recordedEndBefore, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../../../src/core/sessions/turn-ends.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -136,6 +136,28 @@ describe('the turn ends kept in memory', () => {
     // With the end before it in memory, the turn began there.
     noteTurnEnd(SID, Date.parse(at(1)))
     expect(turnBegan(SID, rec, end + 60_000)).toBe(Date.parse(at(1)))
+    resetTurnEnds()
+  })
+
+  it('a settle is dated when the session went idle: a restart\'s ask minutes later falls on the end already on the record', () => {
+    resetTurnEnds()
+    const prev = Date.parse(at(1)), end = Date.parse(at(9)), heard = Date.parse(at(30))
+    const idle = { process_status: 'idle' as const, last_status_change: new Date(end + 41).toISOString() }
+    expect(settledEndAt(idle, heard)).toBe(end + 41)
+    // A record that does not read idle, holds no time, or a time after the hearing: the hearing's own time.
+    expect(settledEndAt({ process_status: 'running', last_status_change: idle.last_status_change }, heard)).toBe(heard)
+    expect(settledEndAt({ process_status: 'idle' }, heard)).toBe(heard)
+    expect(settledEndAt({ process_status: 'idle', last_status_change: new Date(heard + 5).toISOString() }, heard)).toBe(heard)
+    expect(settledEndAt(null, heard)).toBe(heard)
+    // After a restart (nothing in memory) the record holds the turn's end and the one before it.
+    const rec = { turnEnds: { last: new Date(end + 3).toISOString(), prev: new Date(prev).toISOString() } }
+    noteTurnEnd(SID, settledEndAt(idle, heard))
+    expect(turnBegan(SID, rec, heard)).toBe(prev)
+    expect(opWroteThisTurn(byUpdate(8).f.threads[0], answerBound(SID, rec, heard))).toBe(true)
+    // Dated when it was heard, the same settle is a second end, and the op reads as an older turn's.
+    resetTurnEnds()
+    noteTurnEnd(SID, heard)
+    expect(turnBegan(SID, rec, heard)).toBe(end + 3)
     resetTurnEnds()
   })
 
