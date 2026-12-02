@@ -32,4 +32,14 @@ Walnut Health says to check it by hand. With [the leader switch](leader-switch.m
 up, its write permission counts them, and it takes over what that file holds. A built-in plugin is placed on a machine only when
 that machine's Walnut stops it at the lease (an older Walnut there is refused: update it first).
 
+## When the network between the machines fails
+
+A plugin you installed, and every plugin on a Walnut with no leader switch, never runs on two machines
+at once, also when the link fails. The machine that runs it stops it by itself after a minute without
+word from this Walnut. This Walnut starts it here about 3 minutes after the link failed (about a minute
+more when only the way to that machine is lost), and the row says it runs here instead, with **Try
+again**. When the link comes back, the other machine asks this Walnut first and starts the plugin again
+only if it is still placed there; the same holds when that machine restarts while it cannot reach this
+Walnut.
+
 See also [Plugin development](plugin-development.md) for the sources Get more accepts.
