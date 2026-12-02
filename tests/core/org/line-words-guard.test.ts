@@ -5,8 +5,9 @@
  *
  * 2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written
  * nor refused; 91 of them were one rule (words over a result he has not read). So:
- *  (a) every reason a line can come to is classified once: WRITTEN, TOLD (the session hears it) or
- *      QUIET (with why it may stay so), and a new reason fails here until it is;
+ *  (a) every reason a line can come to is classified once: WRITTEN, TOLD (the session hears it),
+ *      WRITTEN_TOLD (written, and the session hears what it cost) or QUIET (with why it may stay
+ *      so), and a new reason fails here until it is;
  *  (b) every thread state x the facts that matter x every line state, each with NEW words, through
  *      the real cardLines and then the real store write, as writeCards makes it (applyThreadLines:
  *      planThreadWrites, threads-store.ts writeOwnThreads, withStoreRefusals), with the switch on:
@@ -47,6 +48,8 @@ afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
 const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']
+/** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
+const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
 /** Told by a refusal of its own (refusal.yielded), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
 const YIELDED: readonly LineReason[] = ['yielded']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
@@ -61,14 +64,14 @@ const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
 
 describe('(a) every reason is classified once', () => {
   it('each reason of the union is WRITTEN, TOLD or QUIET, exactly once, and QUIET says why', () => {
-    const all = [...WRITTEN, ...TOLD, ...YIELDED, ...Object.keys(QUIET)]
+    const all = [...WRITTEN, ...WRITTEN_TOLD, ...TOLD, ...YIELDED, ...Object.keys(QUIET)]
     expect([...all].sort()).toEqual([...LINE_REASONS].sort())
     expect(new Set(all).size).toBe(all.length)
     for (const [why, because] of Object.entries(QUIET)) expect(because!.length, why).toBeGreaterThan(20)
   })
 
   it('the code tells exactly the TOLD reasons', () => {
-    expect([...LINE_TOLD].sort()).toEqual([...TOLD].sort())
+    expect([...LINE_TOLD].sort()).toEqual([...TOLD, ...WRITTEN_TOLD].sort())
   })
 
   it('a yielded line is told as refusal.yielded by the status answer\'s write', () => {
@@ -166,6 +169,8 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     if (fact === 'closed by Walnut as settled' && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
     if (o.why === 'written') {
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
+      // Words alone over the node's own picture: the session hears that picture is gone.
+      if (o.lost) expect(unwrittenRefusals(outcomes).map((r) => [r.thread, r.why])).toEqual([[b.id, 'picture_lost']])
       // A progress line never takes off what he has not read.
       if (unread && (line === 'working' || line === 'waiting')) expect(flat(t.reply), 'the unread result stays on the card').toContain(flat(unread))
       return
@@ -241,6 +246,7 @@ describe('a line\'s unwritten words are told once while the reason stands', () =
     expect(await refusalText(refusal.unwritten(T, 'words_dropped'))).toContain('summary itself')
     expect(await refusalText(refusal.unwritten(T, 'waits_on_him'))).toContain('only with a needs line')
     for (const why of TOLD) expect(unwrittenText(T, why as never)).toMatch(new RegExp(`^${T}: the words of this card line were not written: `))
+    expect(await refusalText(refusal.unwritten(T, 'picture_lost'))).toMatch(new RegExp(`^${T}: its line's state and words were written, .*no longer on the card.*thread_update \\{"id":"${T}","reply":`))
   })
 
   it('told at the first turn end, not at the next ones while it stands, and again once a line wrote the thread', async () => {

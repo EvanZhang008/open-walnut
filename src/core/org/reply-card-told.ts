@@ -110,6 +110,7 @@ export const refusal = {
 
 /** What a state line whose new words wrote nothing is told, by why: what stands, and what to do instead. */
 export function unwrittenText(thread: string, why: LineUnwrittenReason | undefined, store?: { code: string; text: string }, room?: number): string {
+  if (why === 'picture_lost') return lostPictureText(thread);
   const head = `${thread}: the words of this card line were not written`;
   switch (why) {
     // The numbers make it followable: a whole over the card's size is clipped, cutting the result's tail.
@@ -126,6 +127,10 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     default: return `${head}${why ? ` (${why})` : ''}.`;
   }
 }
+
+/** A line moved its card's state with words that do not fit above the node's own picture (sessions/status-thread-line.ts picture_lost). */
+export const lostPictureText = (thread: string): string =>
+  `${thread}: its line's state and words were written, but they did not fit above the fuller summary your thread_update had written there, so that summary is no longer on the card. To keep what of it still holds, write the whole card again with thread_update {"id":"${thread}","reply":"<your new words and what of that summary still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`;
 
 /** After the Stop line of a late Done verdict: the card stands as given, and the node's next line is its word. */
 export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered after your turn could be sent back); your next line for it is taken as written.';
