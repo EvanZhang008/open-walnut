@@ -196,9 +196,14 @@ function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
-/** A job lock another live process holds: its content as read when the lock was refused (SwitchLockInfo for a source job's). */
+/**
+ * A job lock another live process holds: its content as read when the lock was refused (SwitchLockInfo for a source job's).
+ * The caller's to settle (wait for that job, or stop it), so it is a coded refusal (src/lib/coded-refusal.ts).
+ */
 export class JobLockHeld extends Error {
-  constructor(message: string, readonly holder: (SwitchLockInfo & { pid: number; at?: string }) | null) { super(message) }
+  readonly status = 409
+  readonly code = 'switch_job_running'
+  constructor(message: string, readonly holder: (SwitchLockInfo & { pid: number; at?: string }) | null) { super(message); this.name = 'JobLockHeld' }
 }
 
 /** The lock of one job (`file`): see takeSwitchLock. `what` names it in the refusal. */
