@@ -106,10 +106,12 @@ export function keyPopover(o: {
     fill.onclick = async () => {
       fill.disabled = true
       fill.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
+      fill.textContent = 'Filling\u2026'
       if (said) said.textContent = ''
       const ok = await fillTab(it, ctx())
       fill.disabled = false
       fill.removeAttribute('aria-busy')
+      fill.textContent = 'Fill'
       // Filled: the popover closes, as Fill does everywhere else, so the page under it shows its
       // filled form (review R3-9: in the popup's own window it stayed open with no word).
       if (ok) { close(); o.onEscape() }

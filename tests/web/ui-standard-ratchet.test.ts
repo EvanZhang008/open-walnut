@@ -271,10 +271,14 @@ describe('UI standard: one look per kind of control', () => {
     expect(busyWordsUnmarked("<button className=\"btn\" disabled={busy} aria-busy={busy || undefined}>{busy ? 'Saving…' : 'Save'}</button>")).toEqual([]);
     // The extension's pages build their keys by hand: a key turned off while it waits says so too.
     const byHand = walk(EXTENSION_SRC, ['.ts']).flatMap((f) => busyKeysUnmarked(fs.readFileSync(f, 'utf8')).map((n) => `${path.relative(path.join(WEB_SRC, '../..'), f)}:${n}`));
-    expect(byHand, "set aria-busy beside the `.disabled = true` of a key that waits for its answer (packages/browser-extension/src/ui.css)").toEqual([]);
+    expect(byHand, "set aria-busy and say it in the words (textContent, as Filling…) beside the `.disabled = true` of a key that waits for its answer (packages/browser-extension/src/ui.css)").toEqual([]);
     expect(busyKeysUnmarked("b.disabled = true\nb.textContent = 'x'")).toEqual([1]);
-    expect(busyKeysUnmarked("b.disabled = true\nb.setAttribute('aria-busy', 'true')")).toEqual([]);
+    expect(busyKeysUnmarked("b.disabled = true\nb.setAttribute('aria-busy', 'true')")).toEqual([1]);
+    expect(busyKeysUnmarked("b.disabled = true\nb.setAttribute('aria-busy', 'true')\nb.textContent = 'Saving\\u2026'")).toEqual([]);
     expect(busyKeysUnmarked('b.disabled = false')).toEqual([]);
+    // The condition may use optional chaining (the panel's Save: `saving?.state === 'busy'`).
+    expect(busyWordsUnmarked("<button className=\"btn btn-sm\" disabled={saving?.state === 'busy'}>{saving?.state === 'busy' ? 'Saving…' : 'Save'}</button>")).toHaveLength(1);
+    expect(busyWordsUnmarked("<button className=\"btn btn-sm\" disabled={saving?.state === 'busy'} aria-busy={saving?.state === 'busy' ? true : undefined}>{saving?.state === 'busy' ? 'Saving…' : 'Save'}</button>")).toEqual([]);
     // Words that say a state, not work (no ellipsis), and a key outside the family.
     expect(busyWordsUnmarked("<button className=\"btn\" onClick={t}>{only ? 'Showing unread letters only' : 'Show all'}</button>")).toEqual([]);
     expect(busyWordsUnmarked("<button className=\"own-key\" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>")).toEqual([]);

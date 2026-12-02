@@ -115,9 +115,9 @@ function connectView(st: State): HTMLElement {
   const err = errLine()
   const go = h('button', { class: 'btn btn-primary btn-block', type: 'button', 'data-testid': 'popup-connect' }, 'Connect')
   go.onclick = async () => {
-    busy(go, true)
+    busy(go, true, 'Connecting\u2026')
     const r = await ask({ type: 'start-connect', serverUrl: server.value })
-    busy(go, false)
+    busy(go, false, 'Connect')
     if (!r.ok) { err.textContent = r.error ?? ''; return }
     rememberServer(server.value)
     if (!inWindow) window.close()
@@ -125,9 +125,9 @@ function connectView(st: State): HTMLElement {
   const code = h('input', { class: 'input mono', id: 'code', placeholder: 'ABCD-EFGH', 'aria-label': 'Pairing code', autocomplete: 'off', spellcheck: 'false' })
   const useCode = h('button', { class: 'btn', type: 'button', style: 'margin-top:8px;width:100%' }, 'Connect with this code')
   useCode.onclick = async () => {
-    busy(useCode, true)
+    busy(useCode, true, 'Connecting\u2026')
     const r = await ask({ type: 'pair-code', serverUrl: server.value, code: code.value })
-    busy(useCode, false)
+    busy(useCode, false, 'Connect with this code')
     if (!r.ok) { err.textContent = r.error ?? ''; return }
     rememberServer(server.value)
     void render()

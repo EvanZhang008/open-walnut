@@ -126,7 +126,7 @@ function ExtTasks() {
 
   return <div className="ext-panel ext-tasks" data-testid="ext-tasks" data-lists={fresh ? 'fresh' : kept ? 'kept' : 'loading'}>
     <div className="ext-tasks-save">
-      <button type="button" className="btn btn-sm" data-testid="ext-tasks-save-page" disabled={!current || saving?.state === 'busy' || saving?.state === 'done'} onClick={() => void savePage()}
+      <button type="button" className="btn btn-sm" data-testid="ext-tasks-save-page" disabled={!current || saving?.state === 'busy' || saving?.state === 'done'} aria-busy={saving?.state === 'busy' ? true : undefined} onClick={() => void savePage()}
         title={current ? `A task for later: ${current.title ?? hostOf(current.url)}` : 'Open a web page to save it as a task'}>
         {saving?.state === 'busy' ? 'Saving…' : saving?.state === 'done' ? 'Saved as a task' : 'Save this page as a task'}
       </button>

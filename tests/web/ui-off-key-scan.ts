@@ -216,18 +216,20 @@ function classWords(tag: string, src: string): string[] {
 }
 
 /** A key's words while it works: `{saving ? 'Saving…' : 'Save'}`, an -ing word ending in an ellipsis. */
-const BUSY_WORDS = /\{\s*([^{}?]+?)\s*\?\s*(['"`])([A-Z][a-z]+ing\b[^'"`]*?(?:…|\.\.\.|\\u2026))\2/;
+const BUSY_WORDS = /\{\s*((?:[^{}?]|\?\.)+?)\s*\?(?!\.)\s*(['"`])([A-Z][a-z]+ing\b[^'"`]*?(?:…|\.\.\.|\\u2026))\2/;
 /**
  * The keys a page builds by hand (the browser extension's pages, no JSX) that are turned off while they
  * wait for their answer (`key.disabled = true`) without saying so to the page (`aria-busy` within the next
- * three lines): off meanwhile, they would read as off, not busy. The line numbers.
+ * three lines) or in their words (a `textContent` there too: "Filling…"): off meanwhile, they would read as
+ * off, not busy, and say nothing of what they do. The line numbers.
  */
 export function busyKeysUnmarked(src: string): number[] {
   const lines = src.split('\n');
   const out: number[] = [];
   lines.forEach((line, i) => {
     if (!/\.disabled\s*=\s*(?:true|on|busy)\b/.test(line)) return;
-    if (!lines.slice(i, i + 4).some((l) => l.includes('aria-busy'))) out.push(i + 1);
+    const near = lines.slice(i, i + 4);
+    if (!near.some((l) => l.includes('aria-busy')) || !near.some((l) => l.includes('textContent'))) out.push(i + 1);
   });
   return out;
 }

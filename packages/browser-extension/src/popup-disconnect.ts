@@ -19,6 +19,7 @@ export function disconnectControl(st: { serverUrl?: string }, back: () => void):
     yes.onclick = async () => {
       yes.disabled = true
       yes.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
+      yes.textContent = 'Disconnecting\u2026'
       // Offered again on the connect view.
       if (st.serverUrl) rememberServer(st.serverUrl)
       nextView() // nothing still out draws over what comes next

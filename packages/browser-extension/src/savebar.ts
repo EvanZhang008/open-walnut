@@ -59,9 +59,10 @@ async function act(action: string, extra: Record<string, unknown> = {}, label = 
     undo.onclick = guard.wrap(() => {
       undo.disabled = true
       undo.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
+      undo.textContent = 'Undoing\u2026'
       void ask({ type: 'savebar-action', action: 'undo-never', entry }).then((u) => {
         if (u.ok) done(`Walnut will offer to save logins on ${entry} again.`, 1800)
-        else { undo.disabled = false; undo.removeAttribute('aria-busy') }
+        else { undo.disabled = false; undo.removeAttribute('aria-busy'); undo.textContent = 'Undo' }
       })
     })
     done(`Walnut won\u2019t offer to save logins on ${entry}. Settings lists it.`, 6000, undo)
