@@ -43,7 +43,6 @@ const BASELINE: Record<string, number> = {
   'src/core/leader/switch/self-check.ts': 2,
   'src/core/leader/switch/session-carry.ts': 2,
   'src/core/leader/switch/settings.ts': 2,
-  'src/core/leader/switch/source-job.ts': 5,
   'src/core/leader/switch/switch-command.ts': 5,
   'src/core/leader/switch/takeover-settle.ts': 1,
   'src/core/leader/switch/target-job.ts': 3,

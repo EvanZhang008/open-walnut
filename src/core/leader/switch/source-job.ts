@@ -230,8 +230,12 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
     while (await stopping() && Date.now() < until) await sleep(200)
     return !(await stopping())
   }
-  const cancelRequest = (): { switchId?: string; at?: string } | null => { try { return JSON.parse(fs.readFileSync(sourceCancelFile(home), 'utf8')) as { switchId?: string; at?: string } } catch { return null } }
-  const cancelAsked = () => cancelRequest()?.switchId === s.id
+  // Read between steps and in the job's waits: fs/promises, so no wait holds the event loop on a read.
+  const cancelRequest = async (): Promise<{ switchId?: string; at?: string } | null> => {
+    try { return JSON.parse(await fs.promises.readFile(sourceCancelFile(home), 'utf8')) as { switchId?: string; at?: string } } catch { return null }
+  }
+  const cancelAsked = async () => (await cancelRequest())?.switchId === s.id
+  const dropCancel = () => fs.promises.unlink(sourceCancelFile(home)).catch(() => { /* none */ })
   /**
    * The old leader's switch stop ended with its final mark: from here a cancel no longer rolls back on its own word.
    * The new leader may be promoting on that mark (on another machine its job never sees this cancel, and the old
@@ -245,8 +249,8 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
    * asked) for a switch that went forward (lateCancelWords). On one computer the new leader's job reads the cancel too
    * and may give up before its commit: then the switch rolls back by that, and the record says so instead.
    */
-  const tooLate = () => {
-    const asked = cancelRequest()
+  const tooLate = async () => {
+    const asked = await cancelRequest()
     if (s.cancelTooLate || asked?.switchId !== s.id) return
     s.cancelTooLate = typeof asked.at === 'string' && Number.isFinite(Date.parse(asked.at)) ? asked.at : new Date().toISOString()
     writeDurableJson(switchStateFile(home), s)
@@ -287,8 +291,8 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
     try {
       // A cancel by hand rolls back only before the old leader's switch stop: once its server is in that stop (its
       // lock gone), the stop's end decides (its final mark: too late; its giving up: a rollback by its reason).
-      if (cancelAsked() && PRE_COMMIT.has(s.step) && s.step !== 'preflight') {
-        if (pastFinalMark()) tooLate()
+      if (PRE_COMMIT.has(s.step) && s.step !== 'preflight' && await cancelAsked()) {
+        if (pastFinalMark()) await tooLate()
         else if (!(s.step === 'stop-source' && await stopping())) { s.rollbackWhy ??= 'cancelled by hand'; save('cancel', 'cancelled by hand'); continue }
       }
       switch (s.step) {
@@ -383,7 +387,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
             if (n?.step === 'gave-up') fail(`${s.to} gave up: ${n.why ?? 'no reason given'}`)
             const line = n ? `waiting for ${s.to} (its last note: ${n.step}, ${Math.round((Date.now() - Date.parse(n.at)) / 1000)} s ago)` : `waiting for ${s.to}`
             if (n?.step !== told) { out(line); told = n?.step ?? '' }
-            tooLate()
+            await tooLate()
             if (Date.now() > until) fail(`${s.to} did not commit before its deadline (${s.commitDeadline}) and the take-back time`)
             await sleep(500)
           }
@@ -401,11 +405,11 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           // Records first (the marker), mode second: this machine's service follows the new leader as
           // its replica (the mode's home: the Walnut it follows, the new leader's data dir). The pointer
           // lets the service's start hook find this record when a kill fell between the two.
-          tooLate()
+          await tooLate()
           writeSwitchPointer({ switchId: s.id, side: 'source', stateFile: switchStateFile(home) }, env)
           const walnutId = await instanceIdAt(s.sourceHome).catch(() => null) ?? ''
           const r = await applyServiceRole({ want: { role: 'replica', home: s.targetHome, walnutId }, switchId: s.id, current: s.serviceRole, set: o.setServiceRole, record: (x) => { s.serviceRole = x; writeDurableJson(switchStateFile(home), s) } })
-          try { fs.unlinkSync(sourceCancelFile(home)) } catch { /* none */ }
+          await dropCancel()
           save('done', `${s.to} leads; this home is handed over${r.set ? '; service role: replica' : `; service role not set (${r.why})`}${s.cancelTooLate ? `; ${lateCancelWords(s)}` : ''}`)
           await note('handed-off')
           return s
@@ -424,7 +428,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           const until = Date.parse(s.commitDeadline ?? '') + takeBackMs(settings)
           if (fin?.ok && !side.runningServer() && (standingNow === undefined || handoverStanding(standingNow, s)) && (await theirs())?.step !== 'gave-up' && Date.now() < until) {
             out(`cancel: the old leader ended with its final mark and ${standingNow === undefined ? 'no record stands at a majority now' : 'the handover stands'}; waiting for the new leader instead`)
-            tooLate()
+            await tooLate()
             s.rollbackWhy = undefined
             const door = await afterFinalMark()
             save('wait-target', `the final mark is out: the new leader decides (the old leader stopped after its final batch ${fin.batch})${door}`)
@@ -473,7 +477,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           }
           // A restarted old leader holds again only once its handover ran out (up to a minute).
           const leads = s.sourceWasRunning ? await waitDoorsOpen(side, takeBackMs(settings) + (byLauncher ? LAUNCHER_RESTART_MS : 0)) : true
-          try { fs.unlinkSync(sourceCancelFile(home)) } catch { /* none */ }
+          await dropCancel()
           s.cancelTooLate = undefined
           save('rolled-back', `${s.rollbackWhy ?? ''}${leads ? '' : ` (${s.from} has not taken the permission back yet; it keeps asking)`}`)
           await note('rolled-back', s.rollbackWhy)
