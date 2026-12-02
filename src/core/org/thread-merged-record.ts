@@ -15,9 +15,17 @@
  * (as it was gone before this change) and an older database read keeps it as an ordinary closed
  * thread, swept after its week like the others. A merge across a task tree leaves the same record
  * on the pointer the thread left behind (threads-store.ts markMergedThere), so both read alike.
- * Pure; no store import.
+ *
+ * Who opened it and why it was kept apart stay on the record too (2026-12-02: a day's audit counted 9
+ * cards a node opened as his, and lost the reasons the node had kept 6 merged cards apart with):
+ * `opened` says whether the node opened it (its first post) or a message of his did, when and how
+ * that message came, never its words (an `opener` with text would make an older release read the
+ * record as an open thread); `apart` is kept as the thread had it. Pure; no store import.
  */
-import type { OrgThread, ThreadWriter } from './threads-model.js';
+import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
+
+/** Who opened a merged thread: the node with its first post, or a message of his (`via`: chat, follow-up, letter). */
+export interface ThreadOpened { by: 'node' | 'him'; at: string; via?: string }
 
 /** Where a merged thread went: the thread (and its title then), who merged it, when; `task` when it is on another node. */
 export interface ThreadMerged {
@@ -49,13 +57,37 @@ export function mergedAway(t: Pick<OrgThread, 'closed' | 'mergedInto'>): boolean
  * at the merge, pointing at `into`. Never his words or the node's (they are in `into`). Pure.
  */
 export function mergedRecord(from: OrgThread, into: Pick<OrgThread, 'id' | 'title'>, by: ThreadWriter, at: string): OrgThread {
+  const opened = openedOf(from);
   return {
     id: from.id, title: from.title, state: from.state, messages: [],
     createdAt: from.createdAt, updatedAt: at, by,
     closed: { how: 'dropped', at, by, told: true },
     mergedInto: { id: into.id, title: into.title, at, by },
+    ...(opened ? { opened } : {}),
+    ...(from.apart ? { apart: from.apart } : {}),
   };
 }
+
+/** Who opened `t`, as its record keeps it (a record merged again keeps its own). Pure. */
+export function openedOf(t: Pick<OrgThread, 'opener' | 'messages' | 'opened'>): ThreadOpened | undefined {
+  if (t.opened) return t.opened;
+  if (t.opener) return { by: 'node', at: t.opener.at };
+  const first = t.messages[0];
+  return first ? { by: 'him', at: first.at, ...(first.via ? { via: first.via } : {}) } : undefined;
+}
+
+/** `opened` as read from disk: kept only whole, else dropped. Pure. */
+export function validOpened(v: unknown): ThreadOpened | undefined {
+  const x = v as Partial<ThreadOpened> | undefined;
+  if (!x || typeof x !== 'object' || (x.by !== 'node' && x.by !== 'him') || !isStr(x.at)) return undefined;
+  return { by: x.by, at: x.at, ...(isStr(x.via) ? { via: x.via } : {}) };
+}
+
+/** `apart` as read from disk on a record: kept only whole, else dropped. Pure. */
+const validApart = (v: unknown): ThreadApart | undefined => {
+  const x = v as Partial<ThreadApart> | undefined;
+  return x && typeof x === 'object' && isStr(x.reason) && isStr(x.at) && isStr(x.by) && Array.isArray(x.from) ? { reason: x.reason, at: x.at, by: x.by as ThreadWriter, from: x.from.filter(isStr) } : undefined;
+};
 
 /**
  * The threads after a merge: `from` leaves its record in its place (none when `record` is false: a
@@ -73,9 +105,13 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   const into = validMerged(x.mergedInto);
   if (!into || messageCount || x.opener || x.movedTo || !x.closed || !isStr(x.id) || !isStr(x.title) || !isStr(x.updatedAt)) return null;
   const closedAt = isStr(x.closed.at) ? x.closed.at : x.updatedAt;
+  const { opened: rawOpened, apart: rawApart, ...rest } = x;
+  const opened = validOpened(rawOpened);
+  const apart = validApart(rawApart);
   return {
-    ...x, id: x.id, title: x.title, state: isStr(x.state) ? x.state : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt,
+    ...rest, id: x.id, title: x.title, state: isStr(x.state) ? x.state : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt,
     closed: { ...x.closed, how: 'dropped', at: closedAt, by: isStr(x.closed.by) ? x.closed.by : into.by }, mergedInto: into,
+    ...(opened ? { opened } : {}), ...(apart ? { apart } : {}),
   } as OrgThread;
 }
 

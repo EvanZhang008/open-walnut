@@ -55,7 +55,7 @@
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, cardSummaryOf, earlierResultOf, forNowMark, joinRefusal, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, cardSummaryOf, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -77,7 +77,7 @@ import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, s
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
-import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
+import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
@@ -483,6 +483,8 @@ export interface OrgThread {
   movedTo?: ThreadMove;
   /** Closed here as merged: the thread it went into (thread-merged-record.ts), its messages there. */
   mergedInto?: ThreadMerged;
+  /** On a merged record only: who opened the thread, the node or a message of his (thread-merged-record.ts). An older version keeps it unread. */
+  opened?: ThreadOpened;
   /** It came from this node with its work: his messages and that node's answers came with it. */
   movedFrom?: ThreadMove;
   /** The node said this thread's ask is the decision a task of its team already asks (thread-task-ask.ts). */
@@ -1782,9 +1784,11 @@ export interface MergeOptions {
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
   /**
-   * Walnut's own merge with threads_merge_lossless on (thread-audit-merge.ts): the moving card's summary
-   * is carried onto the kept card, the newer of the two first and the other under it as an earlier
-   * note (thread-one-matter.ts withEarlier), so the merge takes no result out of his sight.
+   * The moving card's summary is carried onto the kept card, the newer of the two first and the other
+   * under it as an earlier note (thread-one-matter.ts withEarlier), so the merge takes no result out of
+   * his sight. Unset: with threads_merge_lossless on, every merge but his own carries it (a node's
+   * merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges of a
+   * card with a summary lost it); off, only a caller that asks (Walnut's auto merge) carries it.
    */
   carry?: boolean;
 }
@@ -1865,7 +1869,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     // Its writer as recorded with it (none recorded stays unknown, never guessed).
     setReply(next, clip(carried.text, THREAD_REPLY_MAX), carried.by ?? null, carried.sid ? { sid: carried.sid, ...(carried.host ? { host: carried.host } : {}) } : undefined);
     next.replyAt = carried.at;
-  } else if (opts.carry) carrySummary(next, from, into);
+  } else if (opts.carry ?? (by !== 'human' && mergeLosslessNow())) carrySummary(next, from, into);
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
   const threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);

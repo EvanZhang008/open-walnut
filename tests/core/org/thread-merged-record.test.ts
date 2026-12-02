@@ -99,11 +99,29 @@ describe('a merge leaves a closed record', () => {
     expect(r.file.threads.some((t) => t.mergedInto)).toBe(false)
   })
 
-  it('the record holds nothing of the thread but its id, title and state', () => {
+  it('the record holds nothing of the thread but its id, title and state, who opened it and why it was kept apart', () => {
     const { f, b } = two()
     const from = { ...f.threads.find((t) => t.id === b)!, reply: 'Checked the posts.', tasks: ['t-1'], watched: { at: at(1), by: 'human' as const } }
     const rec = mergedRecord(from, { id: 'th-00aa00aa', title: 'Fence' }, 'agent', at(300))
-    expect(Object.keys(rec).sort()).toEqual(['by', 'closed', 'createdAt', 'id', 'mergedInto', 'messages', 'state', 'title', 'updatedAt'].sort())
+    expect(Object.keys(rec).sort()).toEqual(['by', 'closed', 'createdAt', 'id', 'mergedInto', 'messages', 'opened', 'state', 'title', 'updatedAt'].sort())
+    // His message opened it: how and when, never his words (2026-12-02: a day's audit could not tell his cards from a node's).
+    expect(rec.opened).toEqual({ by: 'him', at: at(240), via: 'chat' })
+    // A node's card keeps that it was the node's (its first post's words stay out: an older release would read an opener as an open thread).
+    const nodes = mergedRecord({ ...from, messages: [], opener: { text: 'Fence plan', at: at(5), from: 'node' } }, { id: 'th-00aa00aa', title: 'Fence' }, 'agent', at(300))
+    expect(nodes.opened).toEqual({ by: 'node', at: at(5) })
+    expect(nodes.opener).toBeUndefined()
+    // The reason the node kept it apart stays on the record, and both read back from disk.
+    const apart = { reason: 'the gate hinge, not the fence posts', at: at(241), by: NODE, from: ['th-00aa00aa'] }
+    const kept = mergedRecord({ ...from, apart }, { id: 'th-00aa00aa', title: 'Fence' }, 'agent', at(300))
+    expect(kept.apart).toEqual(apart)
+    const back = normalizeThreads(JSON.parse(JSON.stringify({ threads: [kept] })), TASK).threads[0]!
+    expect(back).toMatchObject({ opened: { by: 'him', via: 'chat' }, apart })
+    // A record merged on again keeps who opened it first.
+    expect(mergedRecord(back, { id: 'th-00bb00bb', title: 'Yard' }, 'agent', at(400)).opened).toEqual(back.opened)
+    // A broken field from disk is dropped, never half kept.
+    const broken = normalizeThreads({ threads: [{ ...kept, opened: { by: 'someone' }, apart: { reason: 3 } }] }, TASK).threads[0]!
+    expect(broken.opened).toBeUndefined()
+    expect(broken.apart).toBeUndefined()
   })
 })
 
