@@ -138,7 +138,7 @@ describe('the Stop hold offers three outcomes', () => {
     const words = CARD_STOP_LINES.forNow(held[0]!)
     expect(words).toContain(`${hull.id} "Hull paint for the dinghy" (waits on his decision: under only)`)
     expect(words).toMatch(/Serves its work \(how a part works[^)]*\): .*merge="th-\.\.\."/)
-    expect(words).toMatch(/A separate question of it \(another part, a second decision\): .*under="th-\.\.\."/)
+    expect(words).toMatch(/A separate question of it \(a second decision or piece of work\): .*under="th-\.\.\."/)
     expect(words).toMatch(/Another matter \(another thing, a person, a story\): .*apart="<why>"/)
     expect(words).not.toMatch(/thread_update/)
     // Its line's under places it.
@@ -180,7 +180,7 @@ describe('the thread check knows layers', () => {
     layersOn()
     const on = findingLine(f, false)
     expect(on).toContain('): thread_update {"id":"th-aaaaaaaaaaa1","merge_into":"th-aaaaaaaaaaa2"}')
-    expect(on).toContain('A separate question of it (another part, a second decision): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
+    expect(on).toContain('A separate question of it (a second decision or piece of work): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
     // Across tasks a branch cannot go (it is node-local): only the merge.
     expect(findingLine({ ...f, other: { ...f.other!, taskId: 'yard-crew' } }, false)).not.toMatch(/branch_of/)
   })
@@ -201,7 +201,7 @@ describe('the card check\'s words name the branch on this node', () => {
     expect(sameMatterWords(c, 'one job', false, true)).toContain('send it again with branch_of "th-aaaaaaaaaaa2" and separate_reason')
     expect(sameMatterWords({ ...c, taskId: 'yard-crew' }, 'one job', false, true)).not.toMatch(/branch_of/)
     expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job')).not.toMatch(/branch_of/)
-    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job', true)).toContain('A separate question of it (another part, a second decision): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
+    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job', true)).toContain('A separate question of it (a second decision or piece of work): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
   })
 })
 
@@ -230,7 +230,7 @@ describe('a merge never loses the moving card\'s summary', () => {
     expect(mergeThreads(f, moving.id, kept.id, BY, at(30), { userWords: 'Put the keel one with the hull one, please' }).thread.reply).toBe('Two coats of the white, dry by Friday.')
   })
 
-  it('a result he already acknowledged never becomes the kept card\'s top: the earlier note, or nothing', () => {
+  it('a result he already acknowledged never goes above the kept card\'s summary: its earlier note, or the summary of a card with none', () => {
     setMergeLossless(true)
     const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
     const acked = thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25), ackedAt: at(26) })
@@ -240,9 +240,9 @@ describe('a merge never loses the moving card\'s summary', () => {
       const reply = mergeThreads(file([kept, moving]), moving.id, kept.id, BY, at(30)).thread.reply!
       expect(reply.startsWith('Two coats of the white, dry by Friday.'), reply).toBe(true)
       expect(reply).toContain(moving.reply!)
-      // No summary on the kept card: his known result is not put on top of it either.
+      // No summary on the kept card: the result is kept as its summary, never dropped (review 2026-12-02).
       const bare = thread('Hull paint', {})
-      expect(mergeThreads(file([bare, moving]), moving.id, bare.id, BY, at(30)).thread.reply).toBeUndefined()
+      expect(mergeThreads(file([bare, moving]), moving.id, bare.id, BY, at(30)).thread.reply).toBe(moving.reply)
     }
     // Acknowledged before a newer result was written: that newer one is news, and goes on top.
     const newer = thread('Keel coats', { createdAt: at(20), reply: 'Now four coats: the yard found blisters.', replyAt: at(28), ackedAt: at(26) })

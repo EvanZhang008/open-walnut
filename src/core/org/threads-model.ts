@@ -1790,7 +1790,7 @@ export interface MergeOptions {
    * merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges of a
    * card with a summary lost it); his own is his hand or a merge he asked for (`userWords`). Off, only
    * a caller that asks (Walnut's auto merge) carries it. A result he already acknowledged never
-   * becomes the kept card's top (carrySummary).
+   * goes above the kept card's own summary (carrySummary).
    */
   carry?: boolean;
 }
@@ -1905,16 +1905,16 @@ function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
   const fromAt = from.replyAt ?? from.updatedAt;
   const intoAt = into.replyAt ?? into.updatedAt;
   // A result he already acknowledged (his Acknowledge, or marked known since it was written) is no
-  // news: it never becomes the kept card's top, only its earlier note (none at all on a card with no summary).
+  // news: it never goes above the kept card's own summary, only under it as its earlier note. A kept
+  // card with no summary still takes it, so the merge drops nothing (review 2026-12-02).
   const heKnew = resultKnown(from, fromAt);
-  if (heKnew && !kept) return;
   // The kept card is no longer the write a line's mark names (thread-words-over.ts).
   if (heldResult(into) !== undefined) delete next.wordsOver;
-  if ((!kept || fromAt > intoAt) && !heKnew) {
+  if (!kept || (fromAt > intoAt && !heKnew)) {
     setReply(next, withEarlierOf(moving, into, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
     next.replyAt = fromAt;
     if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
-  } else if (kept) {
+  } else {
     // The kept card's own summary stays on top, by its writer; only the note under it is new.
     setReply(next, withEarlierOf(kept, from, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
   }

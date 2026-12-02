@@ -14,7 +14,7 @@
  * that each names the three the same way. No imports: every one of them may read it.
  */
 export const JOIN_ASKS = 'how a part works, a why, a number or method for it, an objection to or correction of your answer';
-export const UNDER_ASKS = 'another part, a second decision';
+export const UNDER_ASKS = 'a second decision or piece of work';
 export const APART_ASKS = 'another thing, a person, a story';
 
 /** The example of each, from his pruning story (thread-rules.ts oneMatterRule). */

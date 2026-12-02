@@ -6,7 +6,7 @@
  * examples are byte for byte the same on and off. In the other modes, one sentence after the rules.
  *
  * Bytes, 2026-12-02 (switch on, one-matter on): today's rule plus its 126-byte sentence (128 with the
- * paragraph break) became the rule alone, 120 bytes longer (card lines) or 115 (ops): 8 and 13 fewer.
+ * paragraph break) became the rule alone, 123 bytes longer (card lines) or 118 (ops): 5 and 10 fewer.
  *
  * The three ways are named in one set of words (thread-asks.ts) by the rule, the Stop hold, the turn
  * end's judge, the thread check's repeat notice and docs/reference/threads.md.

@@ -1202,7 +1202,7 @@ of 2026-11-30, word for word):
 | Way | Which asks | Example (his pruning story) | What happens |
 |---|---|---|---|
 | join | an ask that serves the open thread's work (how a part works, a why, a number or method for it, an objection to or correction of your answer) | the saw's angle | merged into it (a merge line, `merge_into`) |
-| under | a separate question of it, which he would follow as its own line (another part, a second decision) | which saw to buy | a row under it (a card line's `under="th-..."`, or `branch_of`) |
+| under | a separate question of it, which he would follow as its own line (a second decision or piece of work) | which saw to buy | a row under it (a card line's `under="th-..."`, or `branch_of`) |
 | apart | a tangent, another matter (another thing, a person, a story) | "who invented grafting" | its own thread (`apart="<why>"`) |
 
 Off, the doors are as before, with three differences that stay: a merged record keeps `opened` and
@@ -1216,7 +1216,7 @@ not his own carries its summary only with `threads_merge_lossless` on (below).
 | The Stop hold | Names the three ways with the rule's words and examples, the candidates being the threads it could join and those it could go under: a thread waiting on his decision is one ("under only"), since a branch keeps the decision on its card where a merge would read his chat words as his answer. A line's `under` places the thread, as a merge or an apart does | `thread-for-now.ts` `forNowAtStop`, `CARD_STOP_LINES.forNow` |
 | The turn end | A thread put under a parent loses its `forNow` mark in that write (`patchThread`). The judge's SAME is word for word what it was; of what it read as DIFFERENT it may answer BRANCH. A BRANCH neither merges nor keeps apart: the mark goes and the thread goes at once (3 s) to Walnut's own grouping (`noteTurnPlaced`: the unanimous read of `threads_layers_auto`, a placement as Walnut's, undoable, never again once he or the node took it out). With `threads_layers_auto` off it stays its own card, as an UNSURE did | `thread-for-now.ts` `judgeJoin`, `joinJudged`, `thread-audit-rules.ts` `judgeInput` |
 | Refusal words | A merge into his decision (`joinRefusal`), thread_create refused as an open card's matter (`sameMatterWords`: send it again with `branch_of` and `separate_reason`), a status answer's subject read as one (`sameMatterOpenedWords`), the note on his message, the create answer, his own question still waiting (`ownQuestionRefusal`), a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-dup-words.ts`, `thread-capture.ts`, `threads-held.ts`, `thread-question.ts`, `reply-card-stop.ts` |
-| The always-loaded rule | One rule: with threads_one_matter on, the third way is one clause and one example inside it (`ONE_MATTER_*_RULE_UNDER`, +120 bytes with card lines, +115 with ops, where today's sentence beside it was 128); its joining sentence is byte for byte the same on and off. In the other modes one sentence after the rules (`THREADS_BRANCH_RULE`) | `thread-rules.ts`, `session-context.ts` `withLayers` |
+| The always-loaded rule | One rule: with threads_one_matter on, the third way is one clause and one example inside it (`ONE_MATTER_*_RULE_UNDER`, +123 bytes with card lines, +118 with ops, where today's sentence beside it was 128); its joining sentence is byte for byte the same on and off. In the other modes one sentence after the rules (`THREADS_BRANCH_RULE`) | `thread-rules.ts`, `session-context.ts` `withLayers` |
 | The thread check | Never pairs a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and its judge reads one subject, not one question, so every such pair would read as a repeat and its notice would undo the branches. Two branches that are the same question twice are therefore never told: they sit as two rows of one card, where he or the node merges them (thread_update `merge_into`). Its repeat notice on one node names the three ways and both calls. Walnut's own merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `findingLine`, `thread-audit-merge.ts` `mergePair` |
 | Join later | A remembered join is given up (`branched`) once its thread sits in one layer with its target | `thread-join-due.ts` `joinsDue` |
 | Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
@@ -1226,8 +1226,9 @@ and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). 
 `threads_merge_lossless` on, every merge that is not his own carries the moving card's summary (newer
 first, the other as the earlier note: `threads-model.ts` `mergeThreads`); before, only Walnut's auto
 merge did. His own is his hand or a merge he asked for (`user_words`, a merge line's `words`). A result
-he already acknowledged (his Acknowledge, or marked known since it was written) never becomes the kept
-card's top: it is the earlier note, or nothing on a card with no summary. A merged record keeps who
+he already acknowledged (his Acknowledge, or marked known since it was written) never goes above the
+kept card's own summary: it is the earlier note under it, and the summary of a kept card that has none
+(a merge drops no result). A merged record keeps who
 opened the thread (`opened`: the node, or his message and how it came, never the words) and the
 node's `apart`; each placement of a thread his message opened writes one row `one matter: placed` (a
 session's or his join and branch from the store's own write, with `how` joined or branch). The guard

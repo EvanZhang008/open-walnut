@@ -95,7 +95,7 @@ describe('his second question about an open thread\'s matter', () => {
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`${hull} "Dinghy hull sanding"`)
     expect(held.reason).toContain(`an objection to or correction of your answer): <walnut-card thread="${id}" merge="th-..."/>`)
-    expect(held.reason).toContain(`A separate question of it (another part, a second decision): <walnut-card thread="${id}" state="answered" under="th-..."/>`)
+    expect(held.reason).toContain(`A separate question of it (a second decision or piece of work): <walnut-card thread="${id}" state="answered" under="th-..."/>`)
     expect(held.reason).toContain('Another matter (another thing, a person, a story):')
     expect(held.reason).toContain('which saw to buy goes under it')
     const placed = `Three on the keel, two above the waterline.\n\n${line(id, ` title="Keel coats" under="${hull}"`)}`
