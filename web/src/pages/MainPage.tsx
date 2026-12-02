@@ -113,6 +113,7 @@ import {
   regrowColumns,
   pendingRegrow,
 } from './sessionColumns';
+import { usePhoneShownColumn } from './phone-shown-column';
 import { nextLine, useColumnCompleteClose } from './useColumnCompleteClose';
 import { columnOfTask, makeAdvance, type AdvanceInfo, type AdvanceResult } from './advance-after-complete';
 import { focusColumnComposer, focusTaskRow, noteKeyboardMove, personMovedSince, useHomeKeyboard } from './useHomeKeyboard';
@@ -1069,15 +1070,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     [colWeights, colCount],
   );
 
-  // On phones only ONE column is displayed (`.is-mobile-active`; every sibling is
-  // display:none). The rule used to be "the last column", which broke "+": drafts
-  // insert LEFTMOST, so on a phone the new composer was the one hidden column and
-  // the tap looked like it did nothing. Prefer the first draft, else keep the old
-  // rightmost default (a launch/open still lands on the newest real session).
-  const mobileActiveIdx = useMemo(() => {
-    const draftIdx = sessionColumns.findIndex(s => isDraftColumnId(s.id));
-    return draftIdx >= 0 ? draftIdx : sessionColumns.length - 1;
-  }, [sessionColumns]);
+  // On phones only ONE column is displayed (`.is-mobile-active`; every sibling is parked): the
+  // one opened last, whatever its place on the strip (phone-shown-column.ts).
+  const phoneShown = usePhoneShownColumn(sessionColumns);
+  const mobileActiveIdx = phoneShown.index;
 
   // Drop the focus when the task leaves the list (deleted elsewhere). Keeping the
   // row itself in sync is no longer this effect's job — `focusedTask` reads the
@@ -1895,6 +1891,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // A fullscreen panel would cover the column this opens (useFullscreen explains).
     // After the lock check: a refused open changes nothing on screen, so it must
     // not collapse the view the user is in either.
+    // The session a phone shows from here on, also when its column is on the strip already.
+    phoneShown.opened(sessionId);
     beginSessionOpen(sessionId, opts?.restore ? 'restore' : 'home-column');
     primeSessionOpenHistory(sessionId);
     yieldFullscreen('open-session');
@@ -1975,11 +1973,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // on home (C26); a reload puts the open session, its message and the home
   // list's scroll back where they were (C80).
   const [phoneDeepLinkBase] = useState(() => deepLinkBaseUrl(window.location.href));
-  const phoneColumnsRef = useRef(sessionColumns);
-  phoneColumnsRef.current = sessionColumns;
   usePhoneRestore({
     ready: !loading,
-    isSessionOpen: (sid) => phoneColumnsRef.current.some((c) => c.id === sid),
+    // Open means on screen: a column parked behind another one is opened again (and shown).
+    isSessionOpen: phoneShown.shows,
     openSession: (sid) => openSessionOrToast(sid, { restore: true }),
   });
 

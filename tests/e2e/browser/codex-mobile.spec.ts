@@ -36,9 +36,9 @@ async function expectFullWidth(page: Page, selector: string): Promise<void> {
  * are already loaded). "+" grows the draft and the SAME picker lives inside it,
  * so ./draft-helpers owns the route in; every `.sps-*` selector is unchanged.
  *
- * Mobile detail: drafts insert LEFTMOST and `mobileActiveIdx` prefers the draft,
- * so on a phone the new column IS the visible one — which is why the composer
- * returned here is reachable at 390px.
+ * Mobile detail: a phone shows the column opened last (phone-shown-column.ts),
+ * so the new draft IS the visible one — which is why the composer returned
+ * here is reachable at 390px.
  */
 async function chooseCodexQuickStart(page: Page): Promise<Locator> {
   return openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Codex' })

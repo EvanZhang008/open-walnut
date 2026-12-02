@@ -13,7 +13,7 @@
 import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { REAL_PANEL } from './draft-helpers'
+import { REAL_PANEL, patchClientConfig } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { call, kanbanApi, pollUntil, startSession, type KanbanApi } from './board-kanban-fixture'
 
@@ -384,10 +384,64 @@ test('on a phone an unlink key never takes a tap meant for a chip: a tap at a ch
   expect(hit, 'the tap point is the chip').toMatch(/^button\.wn-chip/)
   await page.mouse.click(at.x, at.y)
   // The chip took the tap: the address names that worker and its session, and nothing was released.
-  // (Which chat a phone then shows is the open's own matter, not this line's.)
   await expect(page).toHaveURL(new RegExp(`[?&]task=${id}(&|$)`), { timeout: 15_000 })
   expect(page.url()).toContain(workerSids[id]!)
   expect(await parentOf(id), 'the tapped worker keeps its lead').toBe(lead)
-  await expect(line.getByTestId('session-worker-unlink')).toHaveCount(TITLES.length)
+  // The phone is on that worker's chat now (the case below); back on the lead, every worker has its key still.
+  await expect(page.locator(`${REAL_PANEL}[data-session-id="${workerSids[id]}"]`)).toBeVisible({ timeout: 15_000 })
+  await page.goBack()
+  await expect(panel).toBeVisible({ timeout: 15_000 })
+  await expect((await openLine(panel)).getByTestId('session-worker-unlink')).toHaveCount(TITLES.length)
+  expect(errors).toEqual([])
+})
+
+// 2026-12-02: with a panel count of 2 the tap changed the address to the worker while the phone
+// stayed on the lead's chat. An open puts its column at the strip's left and the phone showed the
+// last column; it shows the one opened last (web/src/pages/phone-shown-column.ts).
+test('on a phone a tap on a worker shows that worker\'s chat: Back returns to the lead, and a reload keeps the worker', async ({ page }) => {
+  test.setTimeout(300_000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await patchClientConfig(page, { sessionPanels: '2' })
+  const leadPanel = await openLead(page, true)
+  const tapWorker = async (): Promise<{ id: string; panel: Locator }> => {
+    const line = await openLine(leadPanel)
+    const first = line.getByTestId('session-worker-item').first()
+    const id = (await first.getAttribute('data-task-id'))!
+    const chip = first.locator('.wn-chip')
+    await chip.scrollIntoViewIfNeeded()
+    await chip.click()
+    return { id, panel: page.locator(`${REAL_PANEL}[data-session-id="${workerSids[id]}"]`) }
+  }
+  /** What the phone has on screen: the one column drawn, and the columns parked behind it. */
+  const screen = () => page.evaluate(() => ({
+    shown: [...document.querySelectorAll<HTMLElement>('.main-page-session-column.is-mobile-active')].map((c) => c.dataset.columnId),
+    parked: [...document.querySelectorAll<HTMLElement>('.main-page-session-column[data-phone-parked="true"]')].map((c) => c.dataset.columnId),
+    panels: [...document.querySelectorAll<HTMLElement>('.main-page-session-column .session-panel[data-session-id]')].filter((p) => p.getClientRects().length > 0).map((p) => p.dataset.sessionId),
+  }))
+
+  const { id, panel: workerPanel } = await tapWorker()
+  const sid = workerSids[id]!
+  await expect(workerPanel).toBeVisible({ timeout: 15_000 })
+  await expect(page).toHaveURL(new RegExp(`[?&]task=${id}(&|$)`), { timeout: 15_000 })
+  expect(page.url()).toContain(sid)
+  // The address and the screen name one session: the worker's is drawn, the lead's is parked behind it.
+  expect(await screen()).toEqual({ shown: [sid], parked: [leadSid], panels: [sid] })
+
+  // Back closes the worker's chat and lands on the lead's, where the tap was made.
+  await page.goBack()
+  await expect(leadPanel).toBeVisible({ timeout: 15_000 })
+  await expect(workerPanel).toHaveCount(0)
+  expect(await screen()).toEqual({ shown: [leadSid], parked: [], panels: [leadSid] })
+  expect(page.url()).not.toContain(sid)
+
+  // Again, then a reload: the phone comes back on the worker, the session it had on screen.
+  await tapWorker()
+  await expect(workerPanel).toBeVisible({ timeout: 15_000 })
+  await page.reload()
+  await expect(workerPanel).toBeVisible({ timeout: 60_000 })
+  await expect.poll(screen, { timeout: 15_000 }).toEqual({ shown: [sid], parked: [leadSid], panels: [sid] })
+  expect(page.url()).toContain(sid)
   expect(errors).toEqual([])
 })
