@@ -2,7 +2,7 @@
  * The inputs of a session's default instructions that live outside the task (session-context.ts
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
- * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_each_question, ask_threads,
+ * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_reply_is_card, threads_each_question, ask_threads,
  * threads_close_settled and brief_off (the wording of the Threads and Brief rules). Every switch the prompt builder reads
  * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
  * instructions or restates them reads them all first, through this one call.
@@ -16,6 +16,7 @@ import { refreshReplyLanguage } from './reply-language-context.js'
 import { setThreadsForEveryTask, setThreadsModes } from '../org/keeps-threads.js'
 import { setThreadsKept } from '../org/threads-kept.js'
 import { setReplyTag } from '../org/reply-card-switch.js'
+import { setReplyIsCard } from '../org/reply-is-card-switch.js'
 import { setBriefOff } from '../org/brief-off.js'
 import { setEachQuestion } from '../org/thread-question.js'
 import { setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
@@ -35,6 +36,7 @@ async function readSwitches(): Promise<void> {
     setThreadsModes(experimentalEnabled(flags, 'threads_modes'))
     setThreadsKept(experimentalEnabled(flags, 'threads_kept_by_walnut'))
     setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'))
+    setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'))
     setBriefOff(experimentalEnabled(flags, 'brief_off'))
     setEachQuestion(experimentalEnabled(flags, 'threads_each_question'))
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))

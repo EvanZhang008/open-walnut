@@ -351,6 +351,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_reply_is_card',
+    name: 'The reply is the card',
+    description: 'An agent answers you once: the reply you read in its chat is also the card of the thread it answers, whole (a table, a list and links included), so the chat and the card never say two different things, in Threads on and Threads only alike. The hidden line at the reply marks which thread it is for; a reply for several threads puts each line under its own part. Each card gets two titles: its subject, which stays as it was first named (your own rename, a split or a merge still change it), and one short line under it with what is newest. Walnut\'s question after the turn only updates that short line, and a reply about something else never replaces a card. "Every experiment on" does not turn this on: it changes what every agent writes and what every card shows, so it keeps its own switch. Off: a card shows a summary the agent writes apart, as before.',
+    summary: 'The agent\'s reply in the chat is also its thread\'s card, whole, under the subject and one line of what is newest.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
     description: 'When an agent opens a card for you, the thread check\'s small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',

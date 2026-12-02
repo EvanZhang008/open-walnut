@@ -1,0 +1,18 @@
+/**
+ * The switch of the experiment `threads_reply_is_card` (experimental.ts). On: the reply a session
+ * writes in its chat is also the card of the thread its card line names, whole (the reply's part
+ * above the line: reply-part.ts), so the chat and the card never say two things; a card line is read
+ * wherever it stands; a line's `latest` (or the status answer's words) is the card's one line of what
+ * is newest; and the subject a session gave once stays. Off: every one of those reads as before.
+ * No store import here: the prompt builder, the line reader and the stores read it.
+ */
+import { experimentCache } from '../experimental-cache.js';
+
+const flag = experimentCache('threads_reply_is_card');
+/** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
+export const setReplyIsCard = flag.set;
+export const replyIsCardNow = flag.now;
+/** The experiment, read from the config now. */
+export const replyIsCardOn = flag.on;
+/** Tests only: back to the boot state. */
+export const forgetReplyIsCard = flag.forget;

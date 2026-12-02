@@ -403,6 +403,26 @@ export interface OrgThread {
   reply_sid?: string;
   reply_host?: string;
   /**
+   * `reply` is the node's chat reply itself, whole (its part above the card line, reply-part.ts;
+   * experiment threads_reply_is_card), not a summary written apart. Gone once anyone writes `reply`
+   * otherwise. An older version keeps it unread.
+   */
+  replyIs?: 'reply';
+  /**
+   * One line under the subject: what is newest on it (his newest question while it waits for an
+   * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
+   * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
+   * An older version keeps them unread.
+   */
+  latest?: string;
+  latest_at?: string;
+  /**
+   * When a session's own title was taken (threads_reply_is_card): Walnut keeps the subject from then
+   * on, and a later one is not written; his rename, a split and a merge still change it. An older
+   * version keeps it unread.
+   */
+  titleTaken?: string;
+  /**
    * When the task's status answer last moved this thread's state (sessions/status-threads.ts,
    * updateThread's `line`); gone once any other write sets it. A pending with none (the task's own thread_update, his
    * Acknowledge, Walnut's own park) is kept: a status line never moves it back to working.
