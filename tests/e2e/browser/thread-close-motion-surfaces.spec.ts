@@ -7,6 +7,10 @@
  *  3. A task row's card in the lead's Tasks (the row is the card): it fades with its section, whose
  *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
  *     moves to another section, its asks with it: that is the row's move, never a close of the card.)
+ *  4. Threads only, grouped by state: a card leaving a group with others in it, then the last card
+ *     of a group leaving, its head fading with it in the same box and the group below gliding up.
+ *  5. Threads only under the see-through header (chat_glass_edges): the card nearest the top leaves;
+ *     its copy is drawn under the header at every frame, never over it.
  * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame.
  */
 import fs from 'node:fs'
@@ -23,12 +27,13 @@ import { OUT, STAMP, call, goneAt, greyAt80, longestFrame, maxMove, peakStep, si
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
 const ids = { task: '', sid: '' }
-/** The project's lead: its Tasks list the project's asks. */
+/** The project's lead: its Threads are grouped by state (a leader's, the Brief off). */
 const lead = { task: '', sid: '' }
 const made: string[] = []
 const measured: Record<string, unknown> = {}
 let oneCardWas: OneCardWas | null = null
 const api = threadsOf(ids)
+const leadApi = threadsOf(lead)
 const PICK = `Paint it green ${STAMP}`
 const PROJECT = `Close surfaces ${STAMP}`
 
@@ -123,6 +128,8 @@ test.beforeAll(async ({ request }) => {
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
   await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   // Its first turn's own report lands a moment after the turn: then it waits on something outside,
   // so a thread that asks him is what its status names.
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
@@ -217,5 +224,114 @@ test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its s
   measured.taskRow = { ...m, section: marked }
   console.log('close motion, a task row\'s card', JSON.stringify(measured.taskRow))
   await video.stop('close-motion-task-row')
+  expect(errors).toEqual([])
+})
+
+/** The task's page is its Threads, grouped by state (Threads only). */
+async function threadsOnly(page: Page, request: APIRequestContext, glass: boolean): Promise<Locator> {
+  await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+  const panel = await open(page, [...ON, 'threads_modes', 'brief_off', ...(glass ? ['chat_glass_edges'] : [])], glass ? [] : ['chat_glass_edges'], lead.sid)
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  return view
+}
+const IN_VIEW = '[data-testid="threads-only-view"]'
+const CARD = (id: string) => `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
+const GROUP = (g: string) => `[data-testid="threads-only-view"] [data-testid="org-thread-group"][data-group="${g}"]`
+
+test('Threads only, by state: a card leaves its group, then the last card of a group leaves and its head goes with it, calmly', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const opened = await leadApi.fresh(request, 'Ten', 3)
+  const needs = await asks(request, 'shed roof', lead)
+  const video = await startProofVideo(page)
+  const view = await threadsOnly(page, request, false)
+  const card = (id: string) => view.locator(CARD(id))
+  await expect(card(needs)).toBeVisible({ timeout: 30_000 })
+  for (const id of opened) await expect(card(id)).toBeVisible()
+  // The answered cards' group, and its cards top to bottom.
+  const groups = await view.locator('[data-testid="org-thread-group"]').evaluateAll((els) => els.map((g) => ({
+    group: (g as HTMLElement).dataset.group!, cards: Array.from(g.querySelectorAll<HTMLElement>('[data-testid="org-thread"]')).map((c) => c.dataset.threadId!),
+  })))
+  console.log('Threads only groups', JSON.stringify(groups))
+  const home = groups.find((g) => opened.every((id) => g.cards.includes(id)))!
+  expect(home, 'the three answered cards in one group').toBeTruthy()
+  const read = home.cards.filter((id) => opened.includes(id))
+  // a. A card leaves a group that keeps others: the cards below it in the group glide up.
+  await video.caption('Threads only: Acknowledge on a card of Done, the others stay in their group')
+  const ack = card(read[1]!).getByTestId('org-thread-ack')
+  await ack.hover()
+  const cardSel = (id: string) => `${IN_VIEW} ${CARD(id)}`
+  await watchFrames(page, { needs: cardSel(needs), above: cardSel(read[0]!), below: cardSel(read[2]!), readHead: `${GROUP(home.group)} [data-testid="org-thread-group-head"]` })
+  await ack.click()
+  await page.waitForTimeout(1_000)
+  const ra = await stopFrames(page)
+  measured.groupedCard = expectClose(ra, ['below'], ['needs', 'above', 'readHead'], 'grouped-card')
+  console.log('close motion, Threads only, a card of a group', JSON.stringify(measured.groupedCard))
+  // b. The last card of a group: its head fades with it in one box, then the group below glides up.
+  await video.caption('The last card of Needs you leaves: its head fades with it, then Done glides up')
+  const pick = card(needs).getByTestId('org-answer-option').first()
+  await pick.hover()
+  await watchFrames(page, { first: cardSel(read[0]!), readHead: `${GROUP(home.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
+  await pick.click()
+  await page.waitForTimeout(1_000)
+  const rb = await stopFrames(page)
+  await video.hold(800)
+  await expect(view.locator(GROUP('needs'))).toHaveCount(0)
+  measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last')
+  // The head: where it stood until it was faint, and fading on the box's own curve, never alone.
+  const head = rb.frames.filter((f) => typeof f.cards['~needsHead'] === 'number' && f.ghosts.length)
+  expect(head.length, 'the head drawn while its card fades').toBeGreaterThan(1)
+  const top0 = head[0]!.cards['~needsHead']!
+  for (const f of head.filter((x) => x.ghosts[0]!.opacity > 0.15)) {
+    expect(Math.abs(f.cards['~needsHead']! - top0), `the head at ${Math.round(since(rb, f))} ms`).toBeLessThanOrEqual(1)
+    expect(Math.abs((f.opacity?.['~needsHead'] ?? 1) - f.ghosts[0]!.opacity), 'the head fades with its card').toBeLessThanOrEqual(0.12)
+  }
+  ;(measured.groupedLast as Record<string, unknown>).head = { framesDrawn: head.length, movedBeforeFaintPx: 0, fadesWithCard: true }
+  console.log('close motion, Threads only, the last card of a group', JSON.stringify(measured.groupedLast))
+  await video.stop('close-motion-grouped')
+  await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+  expect(errors).toEqual([])
+})
+
+test('Threads only under the see-through header: the card nearest the top leaves under the glass, never over it', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const opened = await leadApi.fresh(request, 'Eleven', 8)
+  const video = await startProofVideo(page)
+  const view = await threadsOnly(page, request, true)
+  const glass = `.session-panel[data-session-id="${lead.sid}"] .session-panel-header`
+  const cardSel = (id: string) => `${IN_VIEW} ${CARD(id)}`
+  for (const id of opened) await expect(view.locator(CARD(id))).toHaveCount(1, { timeout: 30_000 })
+  // The cards top to bottom; the list scrolled so the first one's top is behind the glass, its Acknowledge below it.
+  const read = await view.locator(`[data-testid="org-thread"]:not([data-copy])`).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!).filter(Boolean))
+  const first = read[0]!
+  const at = await page.evaluate(({ sel, glass }) => {
+    const c = document.querySelector(sel)!
+    let v: HTMLElement | null = c.parentElement
+    while (v && !/auto|scroll/.test(getComputedStyle(v).overflowY)) v = v.parentElement
+    const g = document.querySelector(glass)!.getBoundingClientRect()
+    v!.scrollTop += c.getBoundingClientRect().top - (g.bottom - 40)
+    return { cardTop: c.getBoundingClientRect().top, glassBottom: g.bottom, scrollTop: v!.scrollTop, box: v!.className }
+  }, { sel: cardSel(first), glass })
+  expect(at.cardTop, 'the first card\'s top behind the glass').toBeLessThan(at.glassBottom - 20)
+  console.log('under the glass', JSON.stringify(at))
+  await video.caption('Under the see-through header: Acknowledge on the card at the top, its copy stays under the glass')
+  const ack = view.locator(CARD(first)).getByTestId('org-thread-ack')
+  await ack.hover()
+  await watchFrames(page, { second: cardSel(read[1]!), header: glass }, { box: '[data-testid="threads-only-view"]', glass })
+  await ack.click()
+  await page.waitForTimeout(1_000)
+  const r = await stopFrames(page)
+  await video.hold(800)
+  const m = expectClose(r, ['second'], ['header'], 'under-glass')
+  const checked = r.frames.flatMap((f) => f.ghosts).filter((g) => g.under !== null && g.under !== undefined)
+  expect(checked.length, 'frames with the copy under the header').toBeGreaterThan(3)
+  expect(checked.every((g) => g.under), 'the copy is drawn under the glass at every frame').toBe(true)
+  expect(Math.max(...r.frames.map((f) => Math.abs(f.scrollTop - r.frames[0]!.scrollTop))), 'the scroll').toBeLessThanOrEqual(1)
+  measured.underGlass = { ...m, framesUnderGlass: checked.length, overGlass: 0 }
+  console.log('close motion, under the glass', JSON.stringify(measured.underGlass))
+  await video.stop('close-motion-under-glass')
+  await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   expect(errors).toEqual([])
 })
