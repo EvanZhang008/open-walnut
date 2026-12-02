@@ -1,0 +1,45 @@
+/**
+ * What a card's description is with threads_reply_is_card on (thread-view.ts cardView, its `reply`
+ * option; the web and the phone say whether the switch is on): the reply is the card, so the
+ * description is the newer of the node's stored description (`reply`, the reply's part a card line
+ * wrote, or an older summary) and its newest answer under a message of his, shown whole. A reply
+ * with no card line at all is that answer. The answer that IS the description (the same words, or
+ * the reply a part of which the description is) is not listed again among the answers he has not
+ * read: one reply, shown once. Off: cardView reads as before. Pure.
+ */
+import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
+
+/** How one card's description reads with the switch on. */
+export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
+  /** The words, whole. */
+  text: string;
+  /** Read from an answer under his message (no newer description is stored), and which exchange. */
+  exchange?: ThreadExchange<M>;
+  /** When its words were written: the answer's time, or the stored description's (summaryAt). */
+  at?: string;
+}
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * The description: the newest answer under a message of his (never one reply shared with another
+ * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
+ * when neither holds words. `storedAt`: when the stored one was written (thread-reply-standing.ts summaryAt). Pure.
+ */
+export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply'>, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
+  const stored = t.reply?.trim() ?? '';
+  const said = exchanges.filter((x) => !!x.answer?.text.trim() && !x.messages.some((m) => shared.has(m.id)));
+  const newest = said[said.length - 1];
+  if (newest && (!stored || (!!storedAt && newest.answer!.at > storedAt && flat(newest.answer!.text) !== flat(stored)))) {
+    return { text: newest.answer!.text.trim(), exchange: newest, at: newest.answer!.at };
+  }
+  return stored ? { text: stored, ...(storedAt ? { at: storedAt } : {}) } : undefined;
+}
+
+/** The answer is the description: the same words, or the reply the description is a part of (`isReply`: OrgThread.replyIs). Pure. */
+export function answerIsDescription(answer: string | undefined, description: string, isReply: boolean): boolean {
+  if (!answer) return false;
+  const a = flat(answer);
+  const d = flat(description);
+  return !!d && (a === d || (isReply && a.includes(d)));
+}

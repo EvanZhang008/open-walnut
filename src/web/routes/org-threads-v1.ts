@@ -293,6 +293,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // phone's read fits what the companion carries back from the Mac; an answer his card shows (not
   // reacted to yet) stays whole, and `GET .../threads/:thread` gives one thread whole.
   const answerMax = positive(req.query.answer_max)
+  const replyIsCard = answerMax !== undefined && await (await import('../../core/org/reply-is-card-switch.js')).replyIsCardOn()
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
   const popped = popUp ? await poppedThreadsFor(task.id, { answerable: true }) : []
   const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
@@ -310,7 +311,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const out = [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
-      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax), shared),
+      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared),
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
       // its count and its list agree. The web draws it in its own group from the thread itself.
@@ -356,8 +357,10 @@ export function clipAnswerText(text: string, max: number): string {
   return `${head.trimEnd()}\u2026`
 }
 
-function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): OrgThread {
-  const onCard = new Set(cardView(t, shared).unread.flatMap((x) => x.messages.map((m) => m.id)))
+function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, reply = false): OrgThread {
+  // threads_reply_is_card: the answer that is the card's description is on the card too, whole.
+  const card = cardView(t, shared, { reply })
+  const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : [])].flatMap((x) => x.messages.map((m) => m.id)))
   return {
     ...t,
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
@@ -630,6 +633,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     // The same refusal as the op's own check (ops/org-threads.ts), under the same code.
     throw new ThreadError('bad_input', 400, `merge_into goes alone (this thread is gone after the merge, so ${Object.keys(patch).join(', ')} would be lost): send { merge_into } by itself, then change ${mergeInto} with its own update.`)
   }
+  // threads_reply_is_card: a session's second subject for a thread is not written, and the answer says so (core/org/thread-latest-write.ts).
+  const titleKeptNote = patch.title !== undefined && !mergeInto ? await titleKeptFor(task.id, id, patch.title, by) : undefined
+  if (titleKeptNote) delete patch.title
   let thread
   // A task's thread below: changed on its one record, where it lives.
   const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
@@ -663,11 +669,20 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     if (across) mergedOn = across.on
     thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}) })
   }
+  if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}) })
 }))
+
+/** The words a session hears when its title for this thread is not written (the subject was taken), or undefined. */
+async function titleKeptFor(taskId: string, id: string, title: string, by: ThreadWriter): Promise<string | undefined> {
+  const [{ titleKept, TITLE_KEPT }, { replyIsCardOn }] = await Promise.all([import('../../core/org/thread-latest-write.js'), import('../../core/org/reply-is-card-switch.js')])
+  if (by === 'human' || !await replyIsCardOn()) return undefined
+  const t = (await readThreads(taskId)).threads.find((x) => x.id === id)
+  return t && titleKept(t, by) && t.title.trim() !== title.trim() ? TITLE_KEPT : undefined
+}
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {
   const task = await nodeTask(req)

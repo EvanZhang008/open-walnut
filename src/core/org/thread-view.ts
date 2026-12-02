@@ -19,6 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
+import { answerIsDescription, replyDescription } from './thread-reply-view.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -88,6 +89,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   replyAt?: string;
   /** Who wrote the summary (threads-model.ts OrgThread.reply_by): one he wrote never answers him (thread-reply-standing.ts). */
   reply_by?: string;
+  /** `reply` is the node's chat reply itself (threads-model.ts OrgThread.replyIs; threads_reply_is_card). */
+  replyIs?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;
@@ -317,25 +320,36 @@ export interface SummaryLine<M extends ViewMessage = ViewMessage> {
   stale?: boolean;
   /** The exchange a stand-in from an answer or the opener was cut from: the writer of its words is the line's writer. */
   exchange?: ThreadExchange<M>;
+  /** threads_reply_is_card (cardView's `reply` option): the text is the node's reply whole, its description (thread-reply-view.ts), written at `at`. */
+  whole?: true;
+  at?: string;
 }
+
+/** How a card reads. `reply`: threads_reply_is_card is on, so the reply is the card (thread-reply-view.ts). */
+export interface CardViewOptions { reply?: boolean }
 
 /** How much of an answer Walnut's stand-in line keeps: its first sentence of at least STAND_IN_MIN characters, at most STAND_IN_MAX. */
 export const STAND_IN_MAX = 160;
 const STAND_IN_MIN = 12;
 
-export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: ReadonlySet<string> = NONE): CardView<M> {
+export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: ReadonlySet<string> = NONE, opts: CardViewOptions = {}): CardView<M> {
   // A message joined only for its timing is not on the card until the node checked it is this subject.
   const shown = cardMessages(whole);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if (x.answer || x.opener) lastSaid = i; });
-  const unread = unreadOf(t, exchanges, shared);
+  // threads_reply_is_card: the newer of the stored description and the newest answer, whole; the answer it is never shows twice.
+  const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
+  const unread = described ? unreadOf(t, exchanges, shared).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared);
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
   const { repliedAt } = replyStanding(t);
   const waiting = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
   let summary: SummaryLine<M>;
-  if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  const at = described?.at ? { at: described.at } : {};
+  if (described?.exchange) summary = { text: described.text, by: 'node', from: 'answer', exchange: described.exchange, whole: true, ...at };
+  else if (described) summary = { text: described.text, by: 'node', whole: true, ...at, ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  else if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {
     // The newest of the node's own words on the thread, never one reply shared with another thread.
     const said = exchanges.filter((x) => (x.answer || x.opener) && !x.messages.some((m) => shared.has(m.id)));

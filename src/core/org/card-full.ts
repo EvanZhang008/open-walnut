@@ -170,9 +170,11 @@ export function clearCardFull(): void { tellings.clear(); }
 export async function cardFullSettled(): Promise<void> { while (pending.size) await Promise.allSettled([...pending]); }
 
 /** The words the session is told, the model's words for what is unsaid in them. Pure. */
-export function fullNote(thread: string, missing: string): string {
-  return `${thread} is written and his card shows it, but read alone it leaves unsaid: ${missing.replace(/[.\s]+$/, '')}. `
-    + `Write the whole picture with thread_update {"id":"${thread}","reply":"..."}: up to 2,000 characters, lists welcome, each thing named with what it is.`;
+export function fullNote(thread: string, missing: string, reply = false): string {
+  const head = `${thread} is written and his card shows it, but read alone it leaves unsaid: ${missing.replace(/[.\s]+$/, '')}. `;
+  // threads_reply_is_card: the card is the reply itself, so the fix is the next reply for it, never a summary written apart.
+  if (reply) return `${head}His card is your reply itself: say that in your next reply for it, its line under it, each thing named with what it is.`;
+  return head + `Write the whole picture with thread_update {"id":"${thread}","reply":"..."}: up to 2,000 characters, lists welcome, each thing named with what it is.`;
 }
 
 /** Where a session's summary reached his sight. */
@@ -200,7 +202,7 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (j.verdict !== 'missing' || told.sigs.includes(j.sig)) return { note: null, verdict: j.verdict };
     // Counted only once it reached the session (noteTold), never here.
-    return { note: fullNote(after.id, j.missing ?? 'what the things it names are'), verdict: 'missing', sig: j.sig };
+    return { note: fullNote(after.id, j.missing ?? 'what the things it names are', after.replyIs === 'reply'), verdict: 'missing', sig: j.sig };
   } catch (err) {
     log.task.warn('card full: read failed, the card stands as written', { taskId, threadId: after.id, door, error: err instanceof Error ? err.message : String(err) });
     return { note: null, verdict: 'unknown' };

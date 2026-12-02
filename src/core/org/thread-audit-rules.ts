@@ -25,7 +25,8 @@ import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
 import { asksHimNow, holdsChoices, summaryPointsElsewhere } from './thread-summary-content.js';
-import { snoozedNow } from './thread-view.js';
+import { cardView, snoozedNow } from './thread-view.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
 import { agoWords } from '../user-status.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
@@ -126,7 +127,9 @@ export function staleFinding(t: OrgThread, taskId: string, now: number, tasks: R
 /** A summary he cannot read alone, on a card that shows him a result or an ask (answered, needs). */
 export function thinFinding(t: OrgThread, taskId: string): AuditFinding | null {
   if (!isOpen(t) || notItsWords(t)) return null;
-  const reply = (t.reply ?? '').trim();
+  // threads_reply_is_card: the card he reads is its description, the reply itself or its newest answer, whole.
+  const card = replyIsCardNow() ? cardView(t, undefined, { reply: true }).summary : null;
+  const reply = card?.whole ? card.text : (t.reply ?? '').trim();
   const needs = t.state === 'needs';
   const shown = needs || t.state === 'answered';
   let why = '';

@@ -1,0 +1,95 @@
+/**
+ * A card with threads_reply_is_card on (src/core/org/thread-view.ts cardView, its `reply` option;
+ * thread-reply-view.ts): the description is the newer of the stored one and the newest answer under
+ * his message, whole, and the answer that is the description is not listed again. A thread whose
+ * two cards say one reply joins as one (thread-one-reply.ts). Off: as before. Invented garden data.
+ */
+import { describe, it, expect, afterEach } from 'vitest'
+import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { fullNote } from '../../../src/core/org/card-full.js'
+import { thinFinding } from '../../../src/core/org/thread-audit-rules.js'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
+afterEach(() => { setReplyIsCard(false); setEachQuestion(false) })
+
+const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
+const ANSWER = `The fence height by case:\n\n${TABLE}\n\n${'The posts go in on Monday. '.repeat(20).trim()}`
+
+const thread = (over: Partial<OrgThread> = {}): OrgThread => ({
+  id: 'th-aaaaaaaaaaaa', title: 'Orchard fence', state: 'answered', createdAt: at(0), updatedAt: at(2), by: 'task:lead-1',
+  messages: [{ id: 'tm-aaaaaaaaaaaa', text: 'how tall should the fence be?', via: 'chat', at: at(0), answer: { text: ANSWER, at: at(1) } }],
+  ...over,
+} as OrgThread)
+
+describe('the card with the switch on', () => {
+  it('no line: the newest answer is the description whole, and it is not listed again', () => {
+    const v = cardView(thread(), undefined, { reply: true })
+    expect(v.summary).toMatchObject({ text: ANSWER, by: 'node', from: 'answer', whole: true, at: at(1) })
+    expect(v.unread).toEqual([])
+    // Off: Walnut's one-sentence stand-in, the answer listed under it.
+    const off = cardView(thread())
+    expect(off.summary.by).toBe('walnut')
+    expect(Array.from(off.summary.text).length).toBeLessThanOrEqual(STAND_IN_MAX)
+    expect(off.unread).toHaveLength(1)
+  })
+
+  it('a reply written as the description: shown whole, its answer under his message not shown twice', () => {
+    const t = thread({ reply: ANSWER, replyIs: 'reply', replyAt: at(2), reply_by: 'task:lead-1' })
+    const v = cardView(t, undefined, { reply: true })
+    expect(v.summary).toMatchObject({ text: ANSWER, whole: true, at: at(2) })
+    expect(v.unread).toEqual([])
+  })
+
+  it('a part of a reply for several threads: the answer that holds it is not listed again either', () => {
+    const part = `The fence height by case:\n\n${TABLE}`
+    const t = thread({ reply: part, replyIs: 'reply', replyAt: at(2), reply_by: 'task:lead-1' })
+    expect(cardView(t, undefined, { reply: true }).unread).toEqual([])
+  })
+
+  it('an answer newer than the stored description is the description', () => {
+    const t = thread({ reply: 'Two metres.', replyAt: at(1), reply_by: 'task:lead-1', messages: [
+      { id: 'tm-aaaaaaaaaaaa', text: 'how tall?', via: 'chat', at: at(0), answer: { text: 'Two metres.', at: at(1) } },
+      { id: 'tm-bbbbbbbbbbbb', text: 'and for rabbits?', via: 'chat', at: at(3), answer: { text: ANSWER, at: at(4) } },
+    ] })
+    expect(cardView(t, undefined, { reply: true }).summary).toMatchObject({ text: ANSWER, from: 'answer', whole: true })
+  })
+})
+
+describe('two cards whose descriptions are one shared reply are one card', () => {
+  const file = (reply: (n: number) => string): ThreadsFile => ({
+    version: 1, taskId: 'lead-1',
+    threads: [1, 2].map((n) => ({
+      id: `th-${String(n).repeat(12)}`, title: n === 1 ? 'Fence height' : 'Gate swing', titled: true, state: 'answered', createdAt: at(n), updatedAt: at(5), by: 'task:lead-1',
+      reply: reply(n), replyIs: 'reply', replyAt: at(5), reply_by: 'task:lead-1',
+      messages: [{ id: `tm-${String(n).repeat(12)}`, text: n === 1 ? 'how tall is the fence?' : 'which way does the gate swing?', via: 'chat', at: at(n), answer: { text: ANSWER, at: at(4) } }],
+    } as OrgThread)),
+  })
+
+  it('the whole reply on both: merged into the older question\'s thread', () => {
+    setEachQuestion(true); setReplyIsCard(true)
+    const out = mergeOneReply(file(() => ANSWER), at(6))
+    expect(out.merged).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
+  })
+
+  it('each its own part: two cards; and with the switch off a description of its own keeps them apart', () => {
+    setEachQuestion(true); setReplyIsCard(true)
+    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6)).merged).toEqual([])
+    setReplyIsCard(false)
+    expect(mergeOneReply(file(() => ANSWER), at(6)).merged).toEqual([])
+  })
+})
+
+describe('the checks that read the description read the reply card', () => {
+  it('the thin count reads the answer that is the card, and the card-full note asks for the next reply, not a summary apart', () => {
+    expect(thinFinding(thread(), 'lead-1')?.why).toBe('no summary')
+    setReplyIsCard(true)
+    expect(thinFinding(thread(), 'lead-1')).toBeNull()
+    expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).toContain('His card is your reply itself')
+    expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).not.toContain('thread_update')
+    expect(fullNote('th-aaaaaaaaaaaa', 'which posts')).toContain('thread_update')
+  })
+})

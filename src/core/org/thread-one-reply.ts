@@ -23,8 +23,14 @@
  * review 2026-11-26). A thread that holds a letter, a choice or the task's ask is left alone, and so
  * is one a split took out of another thread (review 2026-11-27: the merge would undo his split). The
  * oldest question's thread keeps; it still reads answered and is titled by every question it holds.
+ *
+ * With threads_reply_is_card on, a card's description may be that very reply (OrgThread.replyIs, the
+ * reply's words above its line: reply-part.ts): such a card says the reply too, so two cards whose
+ * descriptions are the one reply they share join as before. A description that is only a part of
+ * the reply (a reply for several threads, a part each) says something the other does not.
  */
 import { eachQuestionNow, ownQuestionOf } from './thread-question.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
 const TITLE_JOIN = ' \u00b7 ';
@@ -67,19 +73,26 @@ interface SaysReply { thread: OrgThread; question: ThreadMessage; key: string }
 function saysReply(t: OrgThread): SaysReply | null {
   if (t.closed || t.movedTo || t.snoozed || t.state !== 'answered') return null;
   // A summary of its own is what its card shows: it says something the other does not.
-  if (t.reply?.trim()) return null;
+  const question = ownQuestionOf(t);
+  const answer = question?.answer;
+  if (t.reply?.trim() && !(answer && isTheReply(t, answer.text))) return null;
   // What it holds beyond his words stays where it is.
   if (t.letter || t.choice || t.reportAsk || t.watched) return null;
   if (t.ackedAt || t.known) return null;
   // Taken out of another thread on purpose: it stays its own.
   if (t.splitOut) return null;
-  const question = ownQuestionOf(t);
-  const answer = question?.answer;
   if (!question || !answer) return null;
   // Every word of his there has its answer, and he has read none of them yet.
   if (t.messages.some((m) => !m.answer || (!!m.readAt && m.readAt >= m.answer.at))) return null;
   if (t.reactedAt && t.reactedAt >= answer.at) return null;
   return { thread: t, question, key: `${answer.at}\n${answer.text}` };
+}
+
+const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Its description is the chat reply itself and says that whole reply (threads_reply_is_card). Pure but for the switch. */
+function isTheReply(t: Pick<OrgThread, 'reply' | 'replyIs'>, answer: string): boolean {
+  return replyIsCardNow() && t.replyIs === 'reply' && flat(t.reply ?? '') === flat(answer);
 }
 
 export interface OneReplyMerge { into: string; from: string[] }
