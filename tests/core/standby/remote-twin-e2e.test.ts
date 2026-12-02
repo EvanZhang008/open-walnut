@@ -322,6 +322,7 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
         expect(overhead).toBeGreaterThan(1.3)
       } else {
         expect(r.stats.base64Parts).toBe(0)
+        expect(r.stats.rawParts).toBeGreaterThan(5)
         expect(overhead).toBeLessThan(1.1)
       }
       await expectCopyIsHome()
