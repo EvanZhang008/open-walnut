@@ -3,7 +3,9 @@
  * two titles, option A; 2026-12-02: the node's reply is the card, one text in the chat and on the
  * thread). The model is thread-reply-card-model.ts; OrgThreads.tsx draws these only with the switch on.
  *
- *   the head          the subject in bold, whole; under it the grey latest line (ThreadLatest)
+ *   the head          the subject in bold, whole; under it the grey latest line (ThreadLatest), only
+ *                     when the thread has one of its own not older than the description (the folded
+ *                     row, where the description is out of sight, falls back to its first sentence)
  *   You asked         his first message's start and date; a click opens the conversation there
  *   the description   the reply as markdown, in a box of about 12 lines that fades at its end with
  *                     "Show all (N more lines)"; opened, the same box at the same height scrolls

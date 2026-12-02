@@ -109,7 +109,7 @@ import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
 import { AnswerIsDescription, ThreadLatest, ThreadReplyDescription, ThreadYouAsked } from './thread-reply-card';
-import { firstAsk, latestLine } from './thread-reply-card-model';
+import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -301,6 +301,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard]);
   const desc = replyCard && card.summary.whole ? card.summary : null;
   const latest = replyCard ? latestLine(t, desc) : null;
+  const headLatest = replyCard ? openCardLatest(t, desc) : null;
   const hisFirst = replyCard ? firstAsk(t) : null;
   const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
@@ -355,7 +356,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
-        {latest && <ThreadLatest text={latest.text} from={latest.from} />}
+        {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
+        {headLatest && <ThreadLatest text={headLatest.text} from={headLatest.from} />}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />

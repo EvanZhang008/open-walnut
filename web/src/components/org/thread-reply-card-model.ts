@@ -5,7 +5,9 @@
  *
  *  - The subject is the thread's title, bold and whole. Under it one grey line says what is newest
  *    (`latest`, written with the node's card line). With none, or one written before the current
- *    description, the line is the description's first sentence, cut at LATEST_MAX width units.
+ *    description, the line is the description's first sentence, cut at LATEST_MAX width units:
+ *    the folded row shows that fallback; the open card shows only a latest line of its own, since
+ *    the description under it starts with the same sentence.
  *  - "You asked": the start of his first message on the thread and its date.
  */
 import { cardMessages, type ViewMessage, type ViewThread } from '@open-walnut/thread-view';
@@ -20,6 +22,12 @@ export function latestLine(t: { latest?: string; latest_at?: string }, d: { text
   if (own && (!t.latest_at || !d?.at || t.latest_at >= d.at)) return { text: own, from: 'latest' };
   const head = d ? firstSentenceLatest(d.text) : '';
   return head ? { text: head, from: 'description' } : null;
+}
+
+/** The grey line on the open card: only a latest line of its own (the description under it starts with its first sentence). */
+export function openCardLatest(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
+  const line = latestLine(t, d);
+  return line?.from === 'latest' ? { text: line.text, from: 'latest' } : null;
 }
 
 /** How much of his first message the You asked line carries (the line itself ends in an ellipsis where it runs out). */

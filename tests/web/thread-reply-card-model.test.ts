@@ -5,7 +5,7 @@
  * is his first message. The description the card shows is cardView's (`{ reply: true }`), whole.
  */
 import { describe, expect, it } from 'vitest'
-import { firstAsk, latestLine, widthUnits } from '../../web/src/components/org/thread-reply-card-model'
+import { firstAsk, latestLine, openCardLatest, widthUnits } from '../../web/src/components/org/thread-reply-card-model'
 import { cardView } from '../../src/core/org/thread-view'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 30, 9, min)).toISOString()
@@ -38,6 +38,18 @@ describe('the grey latest line', () => {
   })
   it('reads a description that starts with a table from its first line of words', () => {
     expect(latestLine({}, { text: '| Case | State |\n| --- | --- |\n| Gate | open |\n\nThe gate waits on review.' })?.text).toBe('The gate waits on review.')
+  })
+})
+
+describe('the grey line on the open card', () => {
+  const d = { text: 'The gate one waits on the review. The path is shut.', at: at(5) }
+  it('is only a latest line of its own: no fallback above the description it would repeat', () => {
+    expect(openCardLatest({ latest: 'Result: one waits on review', latest_at: at(5) }, d)).toEqual({ text: 'Result: one waits on review', from: 'latest' })
+    expect(openCardLatest({}, d)).toBeNull()
+    // One older than the description counts as none.
+    expect(openCardLatest({ latest: 'Old news', latest_at: at(2) }, d)).toBeNull()
+    // The folded row still falls back to the first sentence.
+    expect(latestLine({}, d)?.text).toBe('The gate one waits on the review.')
   })
 })
 
