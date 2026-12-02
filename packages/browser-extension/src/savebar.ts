@@ -44,7 +44,7 @@ function done(text: string, ms: number, ...extra: HTMLElement[]): void {
 }
 
 /** What the key that asked says while the answer is out. */
-const ACT_WORDS: Record<string, string> = { save: 'Saving\u2026', update: 'Updating\u2026', unlock: 'Unlocking\u2026', never: 'Saving\u2026', later: 'Closing\u2026' }
+const ACT_WORDS: Record<string, string> = { save: 'Saving\u2026', update: 'Updating\u2026', unlock: 'Unlocking\u2026', never: 'Turning off for this site\u2026', later: 'Closing\u2026' }
 
 /** One bar action; `key` is the control that started it: the only one that shows it waits (busy.ts). */
 async function act(key: HTMLElement, action: string, extra: Record<string, unknown> = {}, label = ''): Promise<void> {
@@ -173,8 +173,13 @@ async function render(): Promise<void> {
   go.onclick = guard.wrap(() => {
     const fields = { username: user.value.trim(), password: pw.input.value }
     if (!fields.password) { pw.input.focus(); return }
-    if (target.value === NEW) void act(go, 'save', { ...fields, title: title.value.trim() }, title.value.trim() || d.title)
-    else void act(go, 'update', { ...fields, itemId: target.value }, choices.find((c) => c.id === target.value)?.title ?? '')
+    // The target is fixed while the request is out (the key's words say what that request does); afterwards
+    // the key's words are worked out again from the target as it stands now.
+    target.disabled = true
+    const sent = target.value === NEW
+      ? act(go, 'save', { ...fields, title: title.value.trim() }, title.value.trim() || d.title)
+      : act(go, 'update', { ...fields, itemId: target.value }, choices.find((c) => c.id === target.value)?.title ?? '')
+    void sent.finally(() => { target.disabled = false; if (go.isConnected) sync() })
   })
   const never = h('button', { class: 'btn btn-quiet', type: 'button' }, 'Never for this site') as HTMLButtonElement
   never.onclick = guard.wrap(() => void act(never, 'never'))

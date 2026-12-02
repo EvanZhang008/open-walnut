@@ -167,6 +167,10 @@ body.popup .item [data-tip]::after { top: auto; bottom: calc(100% + 4px); }
 .fill-pill { display: none; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; flex: none; }
 .fill-pill:hover { background: var(--accent-hover); }
 .item:hover .fill-pill, .item:focus-within .fill-pill { display: inline-flex; align-items: center; }
+/* A row whose Fill waits for its answer keeps the hovered look (the key, its buttons) after the pointer or focus leaves, so the busy words never vanish. */
+.item:has(.fill-pill[aria-busy='true']) .fill-pill { display: inline-flex; align-items: center; }
+.item:has(.fill-pill[aria-busy='true']) .item-actions { display: flex; }
+.item:has(.fill-pill[aria-busy='true']) .totp-chip { display: none; }
 /* A shown secret is shown whole: wrapped, monospace, never cut with an ellipsis. */
 .revealed { white-space: pre-wrap !important; word-break: break-all; overflow: visible !important; text-overflow: clip !important; font-family: ui-monospace, "SF Mono", Menlo, monospace; line-height: 1.5; color: var(--fg); }
 .foot { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--bg); }

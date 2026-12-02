@@ -144,7 +144,8 @@ async function exercise(o: Run): Promise<void> {
   expect(busyLook.bg, `${o.name}: busy keeps its fill`).toBe(restLook.bg)
   expect(busyLook.opacity, `${o.name}: never faded`).toBe('1')
   expect(busyLook.cursor, `${o.name}: the progress cursor`).toBe('progress')
-  const busy = await shoot(o.page, key, o.name, 'busy', o.pad, o.keepPointer)
+  // The pointer leaves for the busy picture: a key that waits stays shown without it.
+  const busy = await shoot(o.page, key, o.name, 'busy', o.pad, false)
   if (o.quiet) expect(busy.ratio, `${o.name}: busy reads as it rests`).toBeCloseTo(rest.ratio, 1)
   else {
     expect(busy.ratio, `${o.name}: busy words`).toBeGreaterThanOrEqual(4.5)
@@ -338,6 +339,14 @@ for (const mode of ['pass', 'fail'] as const) {
     await expect(pill).toHaveAttribute('aria-busy', 'true')
     await expect(pill).toHaveText('Filling…')
     expect(await pv.locator('[aria-busy="true"]').count()).toBe(1)
+    // The wait is still said when the pointer leaves the row and focus moves away: a key that waits stays shown.
+    await panel.mouse.move(2, 2)
+    await pwFrame.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await expect(row.locator(':focus-within')).toHaveCount(0)
+    await expect(row.locator('.fill-pill')).toBeVisible()
+    await expect(pill).toHaveText('Filling…')
+    await expect(pill).toHaveAttribute('aria-busy', 'true')
+    note(`popup-fill row press (${mode}): pointer left and focus moved, the busy key stays shown`)
     await hold(pwFrame)(null)
     await expect(pill).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 })
     await expect(pill).toHaveText('Fill')
@@ -408,8 +417,8 @@ for (const mode of ['pass', 'fail'] as const) {
     await s.page.close()
     // Never for this site, then its Undo.
     s = await signInOnShop(`never-${stamp}-${mode}`, `pw-${stamp}`)
-    const never = s.bar.getByRole('button', { name: /^Never for this site$|^Saving…$/ })
-    await exercise({ name: 'savebar-never', page: s.page, owner: s.bar, key: never, rest: /^Never for this site$/, busy: /^Saving…$/, mode, only: ['savebar-action'], click: () => never.click(), leaves: mode === 'pass', pad: 20, quiet: true })
+    const never = s.bar.getByRole('button', { name: /^Never for this site$|^Turning off for this site…$/ })
+    await exercise({ name: 'savebar-never', page: s.page, owner: s.bar, key: never, rest: /^Never for this site$/, busy: /^Turning off for this site…$/, mode, only: ['savebar-action'], click: () => never.click(), leaves: mode === 'pass', pad: 20, quiet: true })
     if (mode === 'pass') {
       // The bar's own closing timer is stretched, so the Undo stays up while it is pressed.
       await s.bar.evaluate(() => { const st = window.setTimeout.bind(window); (window as any).setTimeout = (f: TimerHandler, ms?: number, ...a: unknown[]) => st(f, (ms ?? 0) >= 5000 ? 10 * 60_000 : ms, ...a) }).catch(() => undefined)
@@ -438,6 +447,37 @@ for (const mode of ['pass', 'fail'] as const) {
     await s.page.close()
   })
 }
+
+test('the save bar: the save target stays fixed while a request is out, and the key says the right action after a failure', async () => {
+  test.setTimeout(240_000)
+  await unlockInPopup()
+  // A saved login of this site: the bar offers to update it, and the target choice lists it and "A new login".
+  const { page, bar } = await signInOnShop(`known-${stamp}`, `latest-${stamp}`)
+  const target = bar.getByTestId('savebar-target')
+  const update = bar.getByTestId('savebar-update')
+  await expect(update).toHaveText('Update')
+  await hold(bar)({ ms: HOLD, mode: 'fail', only: ['savebar-action'] })
+  await update.click()
+  await expect(update).toHaveAttribute('aria-busy', 'true', { timeout: 5000 })
+  await expect(update).toHaveText('Updating…')
+  // Nothing can change the request's target meanwhile, so the key's words stay those of the request.
+  await expect(target).toBeDisabled()
+  await expect(target).toHaveValue(/.+/)
+  await expect(target.selectOption('__new__', { timeout: 800 })).rejects.toThrow()
+  await expect(update).toHaveText('Updating…')
+  await hold(bar)(null)
+  await expect(update).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 })
+  // The failure leaves the key with the action of the target as it stands now.
+  await expect(bar.getByText('Walnut did not answer this time.')).toBeVisible()
+  await expect(target).toBeEnabled()
+  await expect(bar.getByTestId('savebar-update')).toHaveText('Update')
+  await target.selectOption('__new__')
+  await expect(bar.getByTestId('savebar-save')).toHaveText('Save')
+  await target.selectOption({ index: 0 })
+  await expect(bar.getByTestId('savebar-update')).toHaveText('Update')
+  note('savebar target: disabled during the wait, enabled after the failure, the key says Update / Save for the current target')
+  await page.close()
+})
 
 test('the save bar: Unlock, when the vault is locked as the login is sent (pass and fail)', async () => {
   test.setTimeout(240_000)
