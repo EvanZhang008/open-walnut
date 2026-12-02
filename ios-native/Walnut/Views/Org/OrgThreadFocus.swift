@@ -5,6 +5,9 @@ import SwiftUI
 struct OrgThreadFocus: Hashable {
     let threadId: String
     let at: Date
+    /// The keyboard stays up: the Threads only page reveals the thread his message went to while
+    /// he may go on typing in its box (a push or a link puts the keyboard away).
+    var keepsKeyboard = false
 }
 
 /// What an Org node's page does with an open request (a thread push, a link). A request can come
@@ -149,7 +152,7 @@ enum OrgThreadRevealModel {
             guard let probe, probe.startedAt >= focus.at else { return .probe }
             if probe.result == .failed { return .unchecked }
         }
-        if sections.open.contains(where: { $0.id == id }) { return .show(nil) }
+        if sections.open.contains(where: { $0.id == id }) || sections.triage.contains(where: { $0.id == id }) { return .show(nil) }
         if let fold = Fold.allCases.first(where: { $0.threads(in: sections).contains { $0.id == id } }) { return .show(fold) }
         // A failed read proves nothing about the thread; the page's own error line says so.
         if lastRead.failed || broughtNone { return .wait }
@@ -166,7 +169,7 @@ enum OrgThreadRevealModel {
 
     /// The read brought none of the threads the server's or the node's count says are his.
     static func broughtNone(threads: [OrgThread]?, sections: OrgThreadModel.Sections, serverCount: Int?, nodeCount: Int?) -> Bool {
-        threads != nil && OrgThreadModel.unreadCount(serverCount: serverCount, nodeCount: nodeCount, read: sections.open.count) != nil
+        threads != nil && OrgThreadModel.unreadCount(serverCount: serverCount, nodeCount: nodeCount, read: sections.open.count + sections.triage.count) != nil
     }
 
     /// The page still owes `focus` its reveal (each request once, a repeated tap again).

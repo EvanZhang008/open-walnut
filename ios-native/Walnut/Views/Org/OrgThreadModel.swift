@@ -23,6 +23,8 @@ enum OrgThreadModel {
     struct Sections: Equatable {
         /// Watching: the ones he watches, oldest watch first; each is in its own section too.
         var watching: [OrgThread] = []
+        /// Pending triage (`OrgThreadTriage`): drawn first, newest change first; in no other group.
+        var triage: [OrgThread] = []
         /// For him now: newest change first.
         var open: [OrgThread] = []
         /// Put aside, soonest back first (under Waiting / Snoozed).
@@ -248,14 +250,18 @@ enum OrgThreadModel {
             .sorted { $0.updatedAt > $1.updatedAt }
         s.watching = watching(threads)
         s.open = shown
+        let shownIds = Set(shown.map(\.id))
+        s.triage = threads.filter { !shownIds.contains($0.id) && !snoozedNow($0, now: now) && OrgThreadTriage.inPending($0, list: threads, now: now) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        let triageIds = Set(s.triage.map(\.id))
         s.snoozed = threads.filter { !inView($0, shared: shared, now: now) && snoozedNow($0, now: now) }
             .sorted { ($0.snoozed?.until ?? "") < ($1.snoozed?.until ?? "") }
-        let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !inView($0, shared: shared, now: now) }
+        let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !inView($0, shared: shared, now: now) && !triageIds.contains($0.id) }
         s.working = rest.filter { group($0, inView: false, now: now) == .working }
         s.known = rest.filter { group($0, inView: false, now: now) == .known }
         s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known }
         // Newest close first, and a closed row's time is its close (`shownAt`), so the list reads in order.
-        let closed = threads.filter { $0.closed != nil }.sorted { shownAt($0) > shownAt($1) }
+        let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) }.sorted { shownAt($0) > shownAt($1) }
         s.closed = closed.filter { !archivedNow($0, now: now) }
         s.archived = closed.filter { archivedNow($0, now: now) }
         return s
@@ -355,12 +361,21 @@ enum OrgThreadModel {
 
     // MARK: - Words
 
+    /// No word of his on it since his last Acknowledge: a message Walnut joined and the node has not
+    /// checked yet is not his reaction (server thread-known.ts quietSinceAck, thread-view.ts readsAsReaction).
+    static func quietSinceAck(_ t: OrgThread) -> Bool {
+        guard let acked = t.ackedAt.flatMap(WalnutTask.parseISO) else { return false }
+        return !t.messages.contains { m in
+            m.joined != "recent" && (WalnutTask.parseISO(m.at).map { $0 > acked } ?? false)
+        }
+    }
+
     /// A thread's state as the user reads it: the task-state names where they mean the same.
     /// He acknowledged it while its work ran and it still waits: pending, open, no word of his since
     /// (the server's thread-known.ts isKnown).
     static func isKnown(_ t: OrgThread) -> Bool {
-        guard t.closed == nil, t.state == "pending", let acked = t.ackedAt else { return false }
-        return !t.messages.contains { $0.at > acked }
+        guard t.closed == nil, t.state == "pending" else { return false }
+        return quietSinceAck(t)
     }
 
     /// Its placement since his last Acknowledge (server thread-known.ts placedSinceAck).
@@ -373,8 +388,8 @@ enum OrgThreadModel {
     /// deciding; or where it went and why; nil on any other card.
     static func ackCardLine(_ t: OrgThread) -> String? {
         if isKnown(t) && placedSinceAck(t) == nil { return "AI is deciding where this goes." }
-        guard let p = placedSinceAck(t), let acked = t.ackedAt else { return nil }
-        let shows = p.to == "closed" ? t.closed != nil && !t.messages.contains { $0.at > acked } : isKnown(t)
+        guard let p = placedSinceAck(t) else { return nil }
+        let shows = p.to == "closed" ? t.closed != nil && quietSinceAck(t) : isKnown(t)
         guard shows else { return nil }
         let place = ["working": "Working", "waiting": "Waiting", "closed": "Closed"][p.to] ?? p.to.capitalized
         let why = p.why.map { ": \($0)" } ?? "."
@@ -385,7 +400,10 @@ enum OrgThreadModel {
     /// closed card reads Closed, never Done or Moved, and a pending one Waiting / Snoozed (2026-11-20,
     /// the user: "why the done here means close"; 2026-11-21, a review: a badge disagreed with its group).
     static func stateLabel(_ t: OrgThread, inView: Bool = true, now: Date = Date()) -> String {
-        group(t, inView: inView, now: now).label
+        let g = group(t, inView: inView, now: now)
+        // Drawn under Pending triage: that group's word; still the agent's move (Working) for every count.
+        if g == .working, OrgThreadTriage.awaits(t, now: now) { return OrgThreadTriage.label }
+        return g.label
     }
 
     /// Where a thread the node opened itself came from (threads-model.ts THREAD_SOURCES).

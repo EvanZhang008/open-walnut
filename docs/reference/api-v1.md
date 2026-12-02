@@ -1316,6 +1316,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older
   client ignores both fields; an older server keeps `branchOf` on the threads it rewrites. Ops
   `thread_update` and `thread_create` (`branch_of`), `thread_parent`.
+- Threads modes (additive, 2026-12-01, experiment `threads_modes`): `PATCH /api/v1/tasks/:id`
+  also accepts `threads_only`: `true` sets Threads only (the session page is the task's threads),
+  `false` or `null` clears it; anything else is `400 bad_request`. `threads_on: false` clears it
+  too. A row carries `threads_only: true` while it is set, and Main's and a lead's rows now carry
+  their `threads_on` as well (under the experiment he can turn a leader's Threads off); a router's
+  row never carries either. A client that does not know `threads_only` shows the task as On.
 - Thread check (additive, 2026-11-25, experiment `threads_audit`): `GET /api/v1/thread-audit[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }`, newest day first
   (N from 1 to 60, default 7), where counts = `{ passes, found, reported, fixed, calls, callMs }` and

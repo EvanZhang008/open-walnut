@@ -1527,13 +1527,68 @@ struct ComposerBar: View {
                     .padding(.vertical, 10)
             }
         default:
-            if let action = plusActions.first(where: { $0.id == item }) {
+            if let action = plusActions.first(where: { $0.id == item }), let choice = action.choice {
+                plusMenuChoiceRow(action, choice: choice)
+            } else if let action = plusActions.first(where: { $0.id == item }) {
                 plusMenuRow(
                     title: action.title, icon: action.systemImage, identifier: action.id,
                     enabled: true, action: action.perform
                 )
             }
         }
+    }
+
+    /// A `+` menu row that picks one of a few values (`ComposerPlusAction.choice`): its name, the
+    /// value now, and a menu of the values, each with its one line, the picked one checked. A pick
+    /// closes the `+` menu, so he sees the page change under it.
+    private func plusMenuChoiceRow(_ action: ComposerPlusAction, choice: ComposerPlusAction.Choice) -> some View {
+        Menu {
+            ForEach(choice.options) { option in
+                Button {
+                    showAttachmentMenu = false
+                    if !option.picked { choice.pick(option.id) }
+                } label: {
+                    if option.picked {
+                        Label {
+                            Text(option.title)
+                            Text(option.hint)
+                        } icon: {
+                            Image(systemName: "checkmark")
+                        }
+                    } else {
+                        Text(option.title)
+                        Text(option.hint)
+                    }
+                }
+                .accessibilityIdentifier("\(action.id).\(option.id)")
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Label {
+                    Text(action.title)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: action.systemImage)
+                }
+                Spacer(minLength: 8)
+                Text(choice.value)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.primary)
+        .accessibilityLabel(action.title)
+        .accessibilityValue(choice.value)
+        .accessibilityIdentifier(action.id)
     }
 
     /// A `+` menu row: an image source, or one of the owner's actions.
@@ -2850,6 +2905,32 @@ struct ComposerPlusAction: Identifiable {
     let title: String
     let systemImage: String
     let perform: () -> Void
+    /// A row that picks one of a few values (Threads: Off, On, Threads only) instead of acting: it
+    /// names the current value and opens a menu of the values (the web's PlusMenuChoice).
+    var choice: Choice? = nil
+
+    struct Choice {
+        /// The picked value's name, said on the row.
+        let value: String
+        let options: [Option]
+        /// A value picked (its id); the `+` menu has closed by then.
+        let pick: (String) -> Void
+    }
+
+    struct Option: Identifiable, Equatable {
+        /// Also its menu item's identifier, after the row's ("<row>.<option>").
+        let id: String
+        let title: String
+        let hint: String
+        let picked: Bool
+    }
+}
+
+extension ComposerPlusAction {
+    /// A choice row (`choice`): it has nothing of its own to perform.
+    init(id: String, title: String, systemImage: String, choice: Choice) {
+        self.init(id: id, title: title, systemImage: systemImage, perform: {}, choice: choice)
+    }
 }
 
 // MARK: - The floating card

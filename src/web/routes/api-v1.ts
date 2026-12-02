@@ -3255,7 +3255,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
     const { status, phase, wait_until: waitUntilRaw, priority, due_date: dueDate, start_date: startDate, end_date: endDateRaw,
       project, title, description, tags,
       unread, parent_task_id: parentTaskId, watched_at: watchedAt, background_at: backgroundAt, threads_on: threadsOn,
-      director: directorRaw } = (req.body ?? {}) as {
+      threads_only: threadsOnly, director: directorRaw } = (req.body ?? {}) as {
       status?: unknown
       phase?: unknown
       wait_until?: unknown
@@ -3272,6 +3272,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       watched_at?: unknown
       background_at?: unknown
       threads_on?: unknown
+      threads_only?: unknown
       director?: unknown
     }
     // Reassignable: clearing start_date cascades an end_date clear (below).
@@ -3375,6 +3376,12 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       sendError(res, 400, 'bad_request', 'threads_on must be a boolean')
       return
     }
+    // Threads only (additive, 2026-12-01, experiment threads_modes): true sets it, false or null
+    // clears it (Task.threads_only; the web route takes the same, src/web/routes/tasks.ts).
+    if (threadsOnly !== undefined && threadsOnly !== null && typeof threadsOnly !== 'boolean') {
+      sendError(res, 400, 'bad_request', 'threads_only must be a boolean, or null to clear it')
+      return
+    }
     // Director (additive, 2026-11-20): Task.director, 'auto' / null = the default (core/task-director.ts).
     const { parseDirectorInput, directorRefusal, OrgNodeDirectorError } = await import('../../core/task-director.js')
     const directorParse = parseDirectorInput(directorRaw)
@@ -3407,8 +3414,8 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
     if (status === undefined && phase === undefined && waitUntil === undefined && priority === undefined && dueDate === undefined
         && startDate === undefined && endDate === undefined && project === undefined && title === undefined
         && description === undefined && tags === undefined && unread === undefined && parentTaskId === undefined
-        && watchedAt === undefined && backgroundAt === undefined && threadsOn === undefined && director === undefined && !pinPatch) {
-      sendError(res, 400, 'bad_request', 'at least one updatable field is required (status/phase/wait_until/priority/due_date/start_date/end_date/project/title/description/tags/unread/watched_at/background_at/threads_on/director/parent_task_id/pinned/focus_tier)')
+        && watchedAt === undefined && backgroundAt === undefined && threadsOn === undefined && threadsOnly === undefined && director === undefined && !pinPatch) {
+      sendError(res, 400, 'bad_request', 'at least one updatable field is required (status/phase/wait_until/priority/due_date/start_date/end_date/project/title/description/tags/unread/watched_at/background_at/threads_on/threads_only/director/parent_task_id/pinned/focus_tier)')
       return
     }
     if (waitUntil !== undefined && normalizeDateField(waitUntil) && phase === undefined) {
@@ -3655,6 +3662,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         ...(watchedAt !== undefined ? { watched_at: normalizeDateField(watchedAt) } : {}),
         ...(backgroundAt !== undefined ? { background_at: normalizeDateField(backgroundAt) } : {}),
         ...(threadsOn !== undefined ? { threads_on: threadsOn as boolean } : {}),
+        ...(threadsOnly !== undefined ? { threads_only: threadsOnly as boolean | null } : {}),
         ...(director !== undefined ? { director } : {}),
         // '' = release (updateTask's clear); otherwise the resolved full id.
         ...(parentChanged ? { parent_task_id: parentLink?.leader?.id ?? '' } : {}),

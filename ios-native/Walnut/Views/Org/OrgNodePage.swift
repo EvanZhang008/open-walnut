@@ -21,6 +21,20 @@ enum OrgNodeTab: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+extension OrgNodeTab {
+    /// The views in order, with or without Threads.
+    static func shown(threads: Bool) -> [OrgNodeTab] { threads ? allCases : allCases.filter { $0 != .threads } }
+
+    /// Does the node show its Threads view beside its chat? Not while the user turned its Threads
+    /// off or to Threads only (experiment threads_modes; the web's OrgNodeDetail threadsTab). A
+    /// node the phone has no row for shows it, as before.
+    @MainActor static func threadsTabShown(_ node: WalnutTask?) -> Bool {
+        let settings = ServerClientSettings.shared
+        guard let node, settings.isOn(ThreadsMode.experimentID) else { return true }
+        return ThreadsMode.of(node, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: true) == .on
+    }
+}
+
 /// Which node page to show, and on which view: an item for `navigationDestination`.
 struct OrgNodeRoute: Hashable, Identifiable {
     let nodeId: String
@@ -28,6 +42,9 @@ struct OrgNodeRoute: Hashable, Identifiable {
     let isMain: Bool
     let sessionId: String?
     var tab: OrgNodeTab = .threads
+    /// The node shows its Threads view (false while the user turned them off or to Threads only;
+    /// `OrgNodeTab.threadsTabShown`): the chat that opens the page knows, Main's row included.
+    var threadsTab = true
     var threadId: String? = nil
     /// When a push or a link asked for this (nil for the bar's own buttons). A second request
     /// for the page already shown is told apart by it, a repeated tap of one thread included.
@@ -239,6 +256,11 @@ struct OrgNodePage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        // Threads turned off or to Threads only: a page kept on Threads (the route's default, the
+        // remembered view) opens on Tasks instead, never on a view that would only say "off".
+        .onChange(of: tabs, initial: true) { _, offered in
+            if !offered.contains(page.tab) { page.tab = .tasks }
+        }
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
         // The title with the node's avatar before it (the Back button keeps the plain name).
@@ -316,9 +338,18 @@ struct OrgNodePage: View {
     /// on every read of its threads (a failed read is tried again every few seconds), and a menu
     /// rebuilt while it is open dropped the row he tapped (OrgLargeTypeUITests: "picking Brief left
     /// the picker on View: Tasks"). Equal values leave the open menu alone.
+    /// The views the picker offers: Threads leaves it while the user turned the node's Threads off
+    /// or to Threads only (experiment threads_modes: its chat shows them then), unless a request
+    /// opened the page on them.
+    private var tabs: [OrgNodeTab] {
+        OrgNodeTab.shown(threads: threadsShown || page.focus != nil)
+    }
+
+    private var threadsShown: Bool { route.threadsTab && OrgNodeTab.threadsTabShown(node) }
+
     private var viewPicker: some View {
         OrgNodeViewPicker(
-            tab: page.tab, labels: OrgNodeTab.allCases.map { label($0) },
+            tab: page.tab, tabs: tabs, labels: tabs.map { label($0) },
             collapses: OrgNodeBarLayout.collapses(typeSize),
             pick: { page.tab = $0 })
             .equatable()
@@ -388,6 +419,8 @@ enum OrgNodeBarLayout {
 struct OrgNodeBar: View {
     let node: WalnutTask
     let open: (OrgNodeTab) -> Void
+    /// Its buttons: no Threads while the user turned the node's Threads off or to Threads only.
+    var tabs: [OrgNodeTab] = OrgNodeTab.allCases
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var briefSeen = OrgBriefSeen.shared
 
@@ -396,7 +429,7 @@ struct OrgNodeBar: View {
         let compact = OrgNodeBarLayout.collapses(typeSize)
         let briefNew = briefSeen.isNew(node.id, briefAt: node.briefAt)
         HStack(spacing: 8) {
-            ForEach(OrgNodeTab.allCases) { t in
+            ForEach(tabs) { t in
                 Button { open(t) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: t.symbol).font(compact ? .body : .footnote)
@@ -454,17 +487,19 @@ struct OrgNodeBar: View {
 /// another reason does not rebuild a menu he has open.
 struct OrgNodeViewPicker: View, Equatable {
     let tab: OrgNodeTab
-    /// One per `OrgNodeTab.allCases`, in that order.
+    /// The views offered, in order (`OrgNodeTab.shown`).
+    var tabs: [OrgNodeTab] = OrgNodeTab.allCases
+    /// One per `tabs`, in that order.
     let labels: [String]
     let collapses: Bool
     let pick: (OrgNodeTab) -> Void
 
     static func == (a: Self, b: Self) -> Bool {
-        a.tab == b.tab && a.labels == b.labels && a.collapses == b.collapses
+        a.tab == b.tab && a.tabs == b.tabs && a.labels == b.labels && a.collapses == b.collapses
     }
 
     private func label(_ t: OrgNodeTab) -> String {
-        OrgNodeTab.allCases.firstIndex(of: t).flatMap { labels.indices.contains($0) ? labels[$0] : nil } ?? t.label
+        tabs.firstIndex(of: t).flatMap { labels.indices.contains($0) ? labels[$0] : nil } ?? t.label
     }
 
     private var selection: Binding<OrgNodeTab> {
@@ -475,7 +510,7 @@ struct OrgNodeViewPicker: View, Equatable {
         if collapses {
             Menu {
                 Picker("View", selection: selection) {
-                    ForEach(OrgNodeTab.allCases) { t in
+                    ForEach(tabs) { t in
                         Label(label(t), systemImage: t.symbol).tag(t)
                     }
                 }
@@ -499,7 +534,7 @@ struct OrgNodeViewPicker: View, Equatable {
             .accessibilityIdentifier("org.node.tabs")
         } else {
             WalnutSegmentedPicker("View", selection: selection,
-                                  items: OrgNodeTab.allCases.map { ($0, label($0)) },
+                                  items: tabs.map { ($0, label($0)) },
                                   identifier: "org.node.tabs")
         }
     }

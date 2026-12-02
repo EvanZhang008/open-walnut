@@ -43,6 +43,9 @@ extension OrgThreadModel {
                 t.watched = nil
                 t.pinned = nil
             }
+        case .edit(.branchOf(let id, let name)):
+            // Under its new parent at once: the list draws its card or row there before the write is answered.
+            t.branchOf = id.isEmpty ? nil : .init(id: id, name: name, by: "human", at: at, via: "moved")
         case .edit(.watchAt(let place)):
             t.watched = .init(at: place, by: watch(t)?.by ?? "human")
             t.pinned = nil

@@ -538,9 +538,13 @@ struct WalnutTask: Codable, Identifiable, Equatable {
     /// tasks, a node with no Brief, and from an older server.
     var briefAt: String? = nil
     /// The user turned Threads on for this task (additive, 2026-11-18; server
-    /// `src/core/org/keeps-threads.ts`): its session menu opens them. nil when off, on Main and
-    /// the leads (they always keep Threads), and from an older server.
+    /// `src/core/org/keeps-threads.ts`): its session menu opens them. nil when unset, and from an
+    /// older server; Main's and a lead's since 2026-12-01 (threads_modes can turn theirs off).
     var threadsOn: Bool? = nil
+    /// The user set Threads only for this task (additive, 2026-12-01, experiment threads_modes;
+    /// `ThreadsMode`): its session page is its threads. nil when unset and from an older server,
+    /// which shows the task as On. Every copy of a row (`applyEdit`, `withPinned`) carries it.
+    var threadsOnly: Bool? = nil
     /// The user's Director choice (additive, 2026-11-20; `DirectorRule`): `yes` or `no`, nil = auto
     /// and from an older server. Every copy of a row (`applyEdit`, `withPinned`) carries it.
     var director: DirectorChoice? = nil
@@ -597,6 +601,7 @@ struct WalnutTask: Codable, Identifiable, Equatable {
         case orgRole = "org_role"
         case briefAt = "brief_at"
         case threadsOn = "threads_on"
+        case threadsOnly = "threads_only"
         case director
         case liveActivity = "live_activity"
         case resultReport = "result_report"

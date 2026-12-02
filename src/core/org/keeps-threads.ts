@@ -46,6 +46,14 @@ export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask
   return task.threads_on === true || (forEveryTask && task.threads_on !== false);
 }
 
+/**
+ * Is the task's threads_on the user's own switch, so a row may carry it (task-projection.ts)? Any
+ * task but a router; Main's and a lead's too, since threads_modes can turn theirs off or to Only.
+ */
+export function threadsSwitchable(task: ThreadKeeper | null | undefined): boolean {
+  return !!task && (!task.org_role || keepsThreads({ org_role: task.org_role }, false, false));
+}
+
 /** Does this task keep Threads only (no chat of its own for him)? Only one that keeps Threads, under threads_modes. */
 export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = threadsModes, forEveryTask = everyTask): boolean {
   return modes && task?.threads_only === true && keepsThreads(task, forEveryTask, modes);

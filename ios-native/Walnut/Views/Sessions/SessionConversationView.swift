@@ -63,6 +63,14 @@ struct SessionConversationView: View {
     /// A leader's Threads (additive, 2026-11-18): the sheet, and a switch that did not save.
     @State private var showThreads = false
     @State private var threadsFailed = false
+    /// Threads modes (experiment threads_modes, the `+` menu's Threads row): what the Threads only
+    /// page's box sent and the page has not flown yet, its open thread, its chat shown in its
+    /// place (the ⋮ menu's Show Chat), the thread a push asked for, and a mode on its way.
+    @State private var onlySends: [ThreadsOnlySend] = []
+    @State private var onlyOpen: ThreadsOnlyOpen?
+    @State private var onlyChatShown = false
+    @State private var onlyFocus: OrgThreadFocus?
+    @State private var modeSaving = false
     // Wave-2 extras — presented from the session menu.
     @State private var showQueue = false
     @State private var showPlan = false
@@ -152,7 +160,7 @@ struct SessionConversationView: View {
         VStack(spacing: 0) {
             // An Org node's chat (the CEO, a VP): its Threads, Tasks and Brief one tap away.
             if let node = orgNode {
-                OrgNodeBar(node: node) { openOrgPage($0) }
+                OrgNodeBar(node: node, open: { openOrgPage($0) }, tabs: OrgNodeTab.shown(threads: OrgNodeTab.threadsTabShown(node)))
             }
             // Only after 10 s of continuous absence (SessionConnectionNotice):
             // a ~1.3 s bridge redial never reaches the reader.
@@ -202,7 +210,7 @@ struct SessionConversationView: View {
                     }
                 }
             )
-            messageList
+            conversationBody
                 // A short absence is a passing notice at the top (`NoticeCenter`), not a
                 // strip in the page: a transient state must not move the rows.
                 .onChange(of: store.connectionNotice, initial: true) { _, notice in
@@ -259,7 +267,7 @@ struct SessionConversationView: View {
             .onChange(of: OrgNodePageLink.shared.pending, initial: true) { _, _ in takeThreadsLink() }
             // A cold launch: the push came before the task's row, or the phone's copy of it is older
             // than his turning Threads on elsewhere; it is taken once the row says they are on.
-            .onChange(of: threadsTask?.threadsOn) { _, _ in takeThreadsLink() }
+            .onChange(of: threadsKept) { _, _ in takeThreadsLink() }
     }
 
     var body: some View {
@@ -323,7 +331,7 @@ struct SessionConversationView: View {
             ToolbarItem(placement: .principal) {
                 if session.taskId != nil, tasksStore != nil {
                     // An Org node's title opens its page (Threads first); its task details stay in ⋯.
-                    Button { if orgNode != nil { openOrgPage(.threads) } else { showTask = true } } label: {
+                    Button { if orgNode != nil { openOrgPage(OrgNodeTab.threadsTabShown(orgNode) ? .threads : .tasks) } else { showTask = true } } label: {
                         navTitle(opensTask: true)
                     }
                     .buttonStyle(.plain)
@@ -573,7 +581,8 @@ struct SessionConversationView: View {
 
     private var composer: some View {
         ComposerBar(
-            placeholder: "Message this session",
+            // Threads only: the box files each message under its subject.
+            placeholder: threadsOnlyActive && !onlyChatShown ? "Filed by subject" : "Message this session",
             // A turn runs: the primary button is Stop while the field is empty and Send once
             // there are words (a send mid-turn joins the turn or waits behind it, and shows in
             // the queue above); "Interrupt & send" stops the turn first.
@@ -581,7 +590,10 @@ struct SessionConversationView: View {
             onStop: { await requestStop() },
             stopping: store.stopRequestedAt != nil,
             onInterruptSend: { text, images, files in
-                await store.sendFromComposer(text, images: images, files: files, interrupt: true)
+                let sent = threadsOnlyActive && !onlyChatShown && files.isEmpty ? noteOnlySend(text, threadId: nil) : nil
+                let ok = await store.sendFromComposer(text, images: images, files: files, interrupt: true)
+                if !ok, let sent { onlySends.removeAll { $0.id == sent } }
+                return ok
             },
             topAccessory: AnyView(accessoryStack),
             onSaveForLater: saveForLaterAction,
@@ -609,8 +621,125 @@ struct SessionConversationView: View {
             onSendFiles: { text, images, files in await store.sendFromComposer(text, images: images, files: files) },
             // `@` names a task or a session; `/` lists the commands of this session's folder.
             suggestScope: .init(selfTaskId: session.taskId, commands: true, commandsCwd: session.cwd, commandsHost: session.host),
-            onSend: { text, images in await store.sendFromComposer(text, images: images) }
+            onSend: { text, images in
+                if threadsOnlyActive && !onlyChatShown { return await sendFromOnly(text, images: images) }
+                return await store.sendFromComposer(text, images: images)
+            }
         )
+    }
+
+    // MARK: - Threads modes (experiment threads_modes)
+
+    /// The task this page's Threads mode is read from: the live row, else the one read by id.
+    private var modeTask: WalnutTask? { linkedTask ?? fetchedTask }
+
+    /// The `+` menu has the Threads row: under the experiment, for any task but a router.
+    private var threadsChoiceOffered: Bool {
+        session.taskId != nil && tasksStore != nil
+            && ServerClientSettings.shared.isOn(ThreadsMode.experimentID) && ThreadsMode.offered(modeTask)
+    }
+
+    private var threadsMode: ThreadsMode {
+        let settings = ServerClientSettings.shared
+        return ThreadsMode.of(modeTask, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: settings.isOn(ThreadsMode.experimentID))
+    }
+
+    /// The page is the task's threads (`ThreadsOnlyView`).
+    private var threadsOnlyActive: Bool { threadsChoiceOffered && threadsMode == .only }
+
+    /// The transcript, or under Threads only the task's threads (its chat one ⋮ tap away).
+    @ViewBuilder
+    private var conversationBody: some View {
+        if threadsOnlyActive, let taskId = session.taskId {
+            if onlyChatShown {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button { onlyChatShown = false } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                                Text("Threads")
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.tint)
+                        .accessibilityIdentifier("threadsOnly.chatBack")
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    messageList
+                }
+            } else {
+                ThreadsOnlyView(
+                    store: OrgThreadsStore.forNode(taskId), name: modeTask?.title ?? session.taskTitle ?? "Task",
+                    sessionId: session.id, sends: $onlySends, focus: onlyFocus, onOpen: { onlyOpen = $0 },
+                    // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
+                    onFocusTaken: { onlyFocus = nil })
+            }
+        } else {
+            messageList
+        }
+    }
+
+    /// The `+` menu's Threads row: Off, On or Threads only, the one picked named on the row.
+    private var threadsModeAction: ComposerPlusAction {
+        let mode = threadsMode
+        return ComposerPlusAction(
+            id: "session.threadsMode", title: "Threads", systemImage: "bubble.left.and.text.bubble.right",
+            choice: .init(
+                value: mode.valueLabel,
+                options: ThreadsMode.allCases.map { .init(id: $0.rawValue, title: $0.title, hint: $0.hint, picked: $0 == mode) },
+                pick: { id in
+                    guard let picked = ThreadsMode(rawValue: id) else { return }
+                    Task { await pickThreadsMode(picked) }
+                }))
+    }
+
+    /// Save a Threads mode. On opens an ordinary task's Threads (a leader's are on its Org page).
+    private func pickThreadsMode(_ mode: ThreadsMode) async {
+        guard let taskId = session.taskId, !modeSaving else { return }
+        modeSaving = true
+        defer { modeSaving = false }
+        do {
+            let updated = try await WalnutAPI().setTaskThreadsMode(id: taskId, mode: mode)
+            tasksStore?.adoptRow(updated)
+            if fetchedTask?.id == taskId { fetchedTask = updated }
+            onlyChatShown = false
+            onlySends = []
+            AppLog.info("threads", "threads mode set", ["taskId": taskId, "mode": mode.rawValue])
+            if mode == .on, orgNode == nil { showThreads = true }
+        } catch {
+            AppLog.info("threads", "threads mode did not save", ["taskId": taskId, "mode": mode.rawValue])
+            threadsFailed = true
+        }
+    }
+
+    /// A message from the Threads only page's box: a short remark while the open card waits on his
+    /// decision answers that card; anything else goes to the session, which files it by subject.
+    /// Either way its bubble flies to where it went.
+    private func sendFromOnly(_ text: String, images: [SelectedImage]) async -> Bool {
+        let target = images.isEmpty ? ThreadsOnlyFiling.target(text, open: onlyOpen) : nil
+        let sent = noteOnlySend(text, threadId: target)
+        let ok: Bool
+        if let target, let taskId = session.taskId {
+            ok = await OrgThreadsStore.forNode(taskId).followUp(target, sessionId: session.id, text: text, images: images)
+        } else {
+            ok = await store.sendFromComposer(text, images: images)
+        }
+        if !ok, let sent { onlySends.removeAll { $0.id == sent } }
+        return ok
+    }
+
+    /// The bubble of a message the box sends under Threads only.
+    @discardableResult
+    private func noteOnlySend(_ text: String, threadId: String?) -> UUID? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, session.taskId != nil else { return nil }
+        let had = Set((OrgThreadsStore.forNode(session.taskId ?? "").threads ?? []).map(\.id))
+        let send = ThreadsOnlySend(text: words, at: Date(), threadId: threadId, known: had)
+        onlySends.append(send)
+        return send.id
     }
 
     private struct VoiceTurnKey: Equatable {
@@ -665,7 +794,7 @@ struct SessionConversationView: View {
             ComposerPlusAction(
                 id: "session.forkMenu", title: "Fork", systemImage: "arrow.triangle.branch"
             ) { showFork = true },
-        ]
+        ] + (threadsChoiceOffered ? [threadsModeAction] : [])
     }
 
     /// THE toolbar entry: one ellipsis menu, grouped like the web session menu
@@ -701,14 +830,29 @@ struct SessionConversationView: View {
                     }
                     .accessibilityIdentifier("session.memoryInstructions")
                 }
-                if let task = threadsTask {
+                if threadsOnlyActive {
+                    // Threads only: the chat is the session's raw record, shown in the threads' place.
                     Button {
-                        if task.threadsOn == true { showThreads = true } else { Task { await turnThreads(on: true) } }
+                        onlyChatShown.toggle()
                     } label: {
-                        Label(task.threadsOn == true ? "Threads" : "Turn On Threads", systemImage: "bubble.left.and.text.bubble.right")
+                        Label(onlyChatShown ? "Show Threads" : "Show Chat",
+                              systemImage: onlyChatShown ? "bubble.left.and.text.bubble.right" : "text.bubble")
+                    }
+                    .accessibilityIdentifier("session.onlyChat")
+                    Button {
+                        Task { await pickThreadsMode(.off) }
+                    } label: {
+                        Label("Turn Off Threads", systemImage: "bubble.left.and.bubble.right")
+                    }
+                    .accessibilityIdentifier("session.threadsOff")
+                } else if threadsTask != nil {
+                    Button {
+                        if threadsKept { showThreads = true } else { Task { await turnThreads(on: true) } }
+                    } label: {
+                        Label(threadsKept ? "Threads" : "Turn On Threads", systemImage: "bubble.left.and.text.bubble.right")
                     }
                     .accessibilityIdentifier("session.threads")
-                    if task.threadsOn == true {
+                    if threadsKept {
                         Button {
                             Task { await turnThreads(on: false) }
                         } label: {
@@ -830,14 +974,23 @@ struct SessionConversationView: View {
     }
 
     /// The linked task when its menu offers Threads (additive, 2026-11-18; server
-    /// `src/core/org/keeps-threads.ts`): a leader (a task with an open subtask) or one already on.
+    /// `src/core/org/keeps-threads.ts`): a leader (a task with an open subtask) or one that keeps them.
     /// Never the CEO or a VP: their Threads are on their Org page.
     private var threadsTask: WalnutTask? {
         guard let task = linkedTask ?? fetchedTask, task.orgRole == nil else { return nil }
-        if task.threadsOn == true { return task }
+        if ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID)) { return task }
         let leads = tasksStore?.tasks.contains { $0.parentTaskId == task.id && $0.status != "done" && $0.phase != "COMPLETE" } ?? false
         return leads ? task : nil
     }
+
+    /// The linked task keeps Threads (server keepsThreads): turned on, or every task's under the
+    /// experiment task_threads unless turned off.
+    private var threadsKept: Bool {
+        guard let task = threadsTask else { return false }
+        return ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID))
+    }
+
+    private func settingsOn(_ id: String) -> Bool { ServerClientSettings.shared.isOn(id) }
 
     /// Turn the task's Threads on (then open them) or off. True when the server took it. From the
     /// sheet, which says a failure itself, no alert (one under a sheet never shows).
@@ -862,8 +1015,14 @@ struct SessionConversationView: View {
     /// own): take the request and show them. Only the Chat tab's copy of the chat follows links,
     /// as `OrgNodePageHost` does.
     private func takeThreadsLink() {
-        guard followsOrgLinks, let taskId = session.taskId, threadsTask?.threadsOn == true,
-              OrgNodePageLink.shared.take(nodeId: taskId, sessionId: session.id) != nil else { return }
+        guard followsOrgLinks, let taskId = session.taskId, threadsKept,
+              let request = OrgNodePageLink.shared.take(nodeId: taskId, sessionId: session.id) else { return }
+        // Threads only: the page is its threads already; the thread asked for opens on it.
+        if threadsOnlyActive {
+            onlyChatShown = false
+            if let id = request.threadId { onlyFocus = OrgThreadFocus(threadId: id, at: request.at) }
+            return
+        }
         showThreads = true
     }
 
@@ -923,7 +1082,8 @@ struct SessionConversationView: View {
     /// The bar's buttons: the node's page on that view.
     private func openOrgPage(_ tab: OrgNodeTab) {
         guard let node = orgNodeIdentity else { return }
-        orgRoute = OrgNodeRoute(nodeId: node.id, name: node.name, isMain: node.isMain, sessionId: session.id, tab: tab)
+        orgRoute = OrgNodeRoute(nodeId: node.id, name: node.name, isMain: node.isMain, sessionId: session.id, tab: tab,
+                                threadsTab: OrgNodeTab.threadsTabShown(orgNode))
     }
 
     /// The two-line principal title. A chevron says it opens something when it does.

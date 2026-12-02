@@ -38,6 +38,7 @@ import {
 import type { Task } from './types.js'
 import { v1ProjectName } from './inbox-project.js'
 import { isPartial } from './peers/structured-reply.js'
+import { threadsSwitchable } from './org/keeps-threads.js'
 
 /** LEGACY git-synced path — dual-written while `sync.legacy_projection_files`
  *  is on (see projection-cache.ts); cache/projections/tasks.json is the live copy. */
@@ -144,7 +145,8 @@ export interface ProjectedTask {
    *  never places its work beside it, as the Mac does not. Omitted otherwise. */
   walnut_agent?: true
   /** The user turned Threads on (true) or off (false) for this task (Task.threads_on; additive,
-   *  2026-11-18, false since 2026-11-19). Omitted when unset. */
+   *  2026-11-18, false since 2026-11-19; Main's and a lead's since 2026-12-01, never a router's).
+   *  Omitted when unset. */
   threads_on?: boolean
   /** The user set Threads only for this task (Task.threads_only; additive, 2026-11-30). Omitted when unset. */
   threads_only?: true
@@ -249,8 +251,11 @@ export function projectTask(t: Task): ProjectedTask {
     ...(t.self_router && !t.org_role ? { self_router: { links: [...(t.self_router.links ?? [])], ...(t.self_router.name ? { name: t.self_router.name } : {}) } } : {}),
     ...(t.org_role === 'lead' && t.org_leads?.length ? { org_leads: [...t.org_leads] } : {}),
     ...(t.walnut_agent ? { walnut_agent: true as const } : {}),
-    ...(typeof t.threads_on === 'boolean' && !t.org_role ? { threads_on: t.threads_on } : {}),
-    ...(t.threads_only === true && !t.org_role ? { threads_only: true as const } : {}),
+    // Main's and a lead's too (2026-12-01): under threads_modes he can turn a leader's Threads off or
+    // to Threads only (core/org/keeps-threads.ts), and the phone reads its mode off this row. Never a
+    // router's: its threads_on is never his switch.
+    ...(typeof t.threads_on === 'boolean' && threadsSwitchable(t) ? { threads_on: t.threads_on } : {}),
+    ...(t.threads_only === true && threadsSwitchable(t) ? { threads_only: true as const } : {}),
     ...((t.director === 'yes' || t.director === 'no') && !t.org_role ? { director: t.director } : {}),
     ...(isPartial(t.result_report) ? { result_report: {
       at: t.result_report!.at, not_done: t.result_report!.not_done!,

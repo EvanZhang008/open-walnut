@@ -556,6 +556,8 @@ struct TaskDetail: Codable {
     var orgRole: String? = nil
     /// Threads on for this task (additive, 2026-11-18; see `WalnutTask.threadsOn`).
     var threadsOn: Bool? = nil
+    /// Threads only for this task (additive, 2026-12-01; see `WalnutTask.threadsOnly`).
+    var threadsOnly: Bool? = nil
     /// The user's Director choice (additive, 2026-11-20; see `WalnutTask.director`).
     var director: DirectorChoice? = nil
     /// The user's own standing instructions for the CEO or a VP (additive, 2026-10).
@@ -590,6 +592,7 @@ struct TaskDetail: Codable {
         case parentTaskId = "parent_task_id"
         case orgRole = "org_role"
         case threadsOn = "threads_on"
+        case threadsOnly = "threads_only"
         case director
         case orgInstructions = "org_instructions"
         case createdAt = "created_at"

@@ -30,6 +30,9 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var via: String? = nil
     /// The letter a `letter` message answered.
     var about: String? = nil
+    /// Walnut joined it to this thread and the node has not checked the join yet ("recent"): never
+    /// read as his reaction (server thread-view.ts readsAsReaction). Absent from an older server.
+    var joined: String? = nil
     var answer: Answer? = nil
     /// Its answer is one reply that also sits under another thread's message (additive,
     /// 2026-11-06), judged by the server over every thread.
@@ -117,6 +120,38 @@ struct OrgThread: Codable, Equatable, Identifiable {
     struct AckPlaced: Codable, Equatable { let to: String; let by: String; let at: String; var why: String? = nil }
     var ackPlaced: AckPlaced? = nil
     var awaits: Awaits? = nil
+    /// The threads merged into this one, newest last (additive; server threads-model.ts `was`): the
+    /// Threads only page flies a merged row into this one's.
+    var was: [String]? = nil
+    /// Walnut opened it for his chat message and the turn that answers it has not placed it yet
+    /// (additive, experiment threads_one_matter; server core/org/thread-for-now.ts): it waits in
+    /// Pending triage (`OrgThreadTriage`). When the agent last wrote its summary.
+    var forNow: String? = nil
+    var replyAt: String? = nil
+    /// A merged record: the thread it was merged into, and when (server thread-merged-record.ts).
+    struct MergedInto: Codable, Equatable { let id: String; let at: String; var title: String? = nil; var by: String? = nil }
+    var mergedInto: MergedInto? = nil
+    /// A thread of a task below, or one whose ask a task already puts to him: that task places it.
+    var owner: OrgThreadPresence? = nil
+    var askedIn: OrgThreadPresence? = nil
+    /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
+    /// `id` a thread of this node (`th-`) or a named parent (`tp-`); `name` that parent's name, or the
+    /// parent thread's title when it was put under it; `via` said, moved or split.
+    struct BranchOf: Codable, Equatable { let id: String; var name: String? = nil; let by: String; let at: String; var via: String? = nil }
+    var branchOf: BranchOf? = nil
+    /// It went to another lead's list (a closed pointer here): that list's name.
+    struct MovedTo: Codable, Equatable { let title: String }
+    var movedTo: MovedTo? = nil
+}
+
+/// A field read only for whether the server sent it (its shape is the server's own business).
+struct OrgThreadPresence: Codable, Equatable {
+    init() {}
+    init(from decoder: Decoder) throws {}
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(true)
+    }
 }
 
 /// What one read of a node's threads brought: the threads, and how many his view shows by the
@@ -144,6 +179,9 @@ enum OrgThreadEdit: Equatable {
     case watch(Bool)
     /// Its place on the Watching list (an ISO time; oldest first).
     case watchAt(String)
+    /// Hang it under a thread (`th-`) or a named parent (`tp-`); "" takes it out. `name`: a named
+    /// parent's name, sent only by an undo that brings back a parent nothing else carries any more.
+    case branchOf(String, name: String? = nil)
 
     var body: [String: AnyEncodable] {
         switch self {
@@ -153,6 +191,10 @@ enum OrgThreadEdit: Equatable {
         // `pin` too: a Mac on the build before the watch reads only that name.
         case .watch(let on): return ["watch": AnyEncodable(on), "pin": AnyEncodable(on)]
         case .watchAt(let at): return ["watch_at": AnyEncodable(at)]
+        case .branchOf(let id, let name):
+            var body: [String: AnyEncodable] = ["branch_of": AnyEncodable(id)]
+            if let name { body["branch_name"] = AnyEncodable(name) }
+            return body
         }
     }
 }

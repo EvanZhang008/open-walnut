@@ -113,3 +113,49 @@ describe('a leader\'s Threads modes', () => {
     setThreadsModes(false)
   })
 })
+
+// The phone's route (frozen /api/v1, additive 2026-12-01): the same switch, and the rows it reads
+// the mode from carry it for Main and a lead too, never for a router.
+describe('the phone\'s /api/v1', () => {
+  async function v1Patch(id: string, body: Record<string, unknown>): Promise<Response> {
+    return fetch(`${base}/api/v1/tasks/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  }
+  async function listed(id: string): Promise<Record<string, unknown> | undefined> {
+    const body = await (await fetch(`${base}/api/v1/tasks`)).json() as { tasks: Record<string, unknown>[] }
+    return body.tasks.find((t) => t.id === id)
+  }
+
+  it('PATCH takes threads_only, refuses a value that is no boolean, and null clears it', async () => {
+    const id = (await addTask({ title: 'Phone trip', project: 'Home' })).task.id
+    expect((await v1Patch(id, { threads_only: 'yes' })).status).toBe(400)
+    // threads_only alone is an updatable field (no "at least one field" refusal).
+    const only = await v1Patch(id, { threads_on: true, threads_only: true })
+    expect(only.status).toBe(200)
+    const row = (await only.json() as { task: Record<string, unknown> }).task
+    expect(row.threads_on).toBe(true)
+    expect(row.threads_only).toBe(true)
+    expect((await getTask(id)).threads_only).toBe(true)
+    expect((await listed(id))?.threads_only).toBe(true)
+    const on = await v1Patch(id, { threads_on: true, threads_only: null })
+    expect(on.status).toBe(200)
+    expect((await on.json() as { task: Record<string, unknown> }).task.threads_only).toBeUndefined()
+    expect((await getTask(id)).threads_only).toBeUndefined()
+    expect((await v1Patch(id, { threads_only: false })).status).toBe(200)
+  })
+
+  it('a lead\'s row says its mode; a router\'s never carries the switch', async () => {
+    const lead = (await addTask({ title: 'Phone VP', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
+    const res = await v1Patch(lead.id, { threads_on: true, threads_only: true })
+    expect(res.status).toBe(200)
+    expect((await res.json() as { task: Record<string, unknown> }).task.threads_only).toBe(true)
+    const row = await listed(lead.id)
+    expect(row?.threads_on).toBe(true)
+    expect(row?.threads_only).toBe(true)
+    await v1Patch(lead.id, { threads_on: false, threads_only: null })
+    expect((await listed(lead.id))?.threads_on).toBe(false)
+    const { projectTask } = await import('../../src/core/task-projection.js')
+    const router = projectTask({ ...(await getTask(lead.id)), org_role: 'router', threads_on: true, threads_only: true } as never)
+    expect(router.threads_on).toBeUndefined()
+    expect(router.threads_only).toBeUndefined()
+  })
+})

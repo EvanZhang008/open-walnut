@@ -234,6 +234,15 @@ struct WalnutAPI {
         return updated.task
     }
 
+    /// Set a task's Threads mode (additive, 2026-12-01, experiment threads_modes): Off and On
+    /// clear Threads only (`threads_only: null`), Only keeps Threads on. Answers the updated row.
+    /// An older server ignores `threads_only` (the row then reads On); the row is offered only
+    /// under the experiment, which such a server does not have.
+    func setTaskThreadsMode(id: String, mode: ThreadsMode) async throws -> WalnutTask {
+        let updated: TaskCreated = try await send("PATCH", "/tasks/\(escape(id))", body: ThreadsModeBody(mode: mode))
+        return updated.task
+    }
+
     // MARK: - Session control (model / effort / fork — additive, 2026-08)
 
     /// Picker data for the model sheet: selectable models + current model/effort.
