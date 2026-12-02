@@ -112,8 +112,9 @@ describe('the final batch', () => {
       lost: () => gone,
     })
     const t0 = Date.now()
-    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 3_000, signal: live() })
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 10_000, signal: live() })
+    // At once, not at the 10 s deadline (one batch: the guard; the time is generous for a loaded machine).
+    expect(Date.now() - t0).toBeLessThan(3_000)
     expect(peer.batches).toBe(1)
     expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 1 })
     expect(!r.ok && r.why).not.toMatch(/within the commit window/)
@@ -128,10 +129,20 @@ describe('the final batch', () => {
     Object.assign(peer, { batch: async () => { gone = DROPPED; return { ok: false, reason: `standby receive init on dev-b: ${DROPPED}`, stats: {} } }, lost: () => gone })
     const t0 = Date.now()
     const r = await finishSwitchStop({ home, sw: { switchId: 'S10', to: 'machine-b', peer, commitDeadline: Date.now() + PROMOTE_TRIAL_MS + 60_000, phase: 'stopping' }, stoppedAt: new Date().toISOString(), signal: live(), log: () => {} })
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    expect(Date.now() - t0).toBeLessThan(10_000)
     expect(r.ok).toBe(false)
     expect(readFinalStopResult(home, 'S10')).toMatchObject({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped.*\(1 batch\(es\)\)$/) })
     expect(files.has(finalMarkName('S10'))).toBe(false)
+  })
+
+  it('lost during the pause after a void batch: no batch more', async () => {
+    let gone: string | null = null
+    const peer = fakePeer(['void'])
+    const real = peer.batch.bind(peer)
+    Object.assign(peer, { batch: async () => { const r = await real(); setTimeout(() => { gone = 'the copy link was closed' }, 50); return r }, lost: () => gone })
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 10_000, signal: live() })
+    expect(peer.batches).toBe(1)
+    expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link was closed \(1 batch\(es\)\)$/), batches: 1 })
   })
 
   it('a failure that can heal (a write at the wrong instant) is tried again with a growing pause, bounded by the deadline: no hot loop', async () => {

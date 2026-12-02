@@ -221,9 +221,11 @@ export class DaemonPeer implements SwitchPeer {
           const kind = linkFailureKind(err)
           if (!kind) throw err
           const why = `the copy link held for the switch stop dropped (${err instanceof Error ? err.message : String(err)}): no new link is dialled in a stop`
-          // Gone, or never there: no dial brings it back in a stop, so it stays lost (a link that reads `connected` says so
-          // itself as well). No answer in time is no loss: the link may be up, and a command after it may still go.
-          if (kind !== 'no-answer') h.dropped ??= why
+          // A link that says whether it is up (a DaemonConnection's `connected`) is judged by that alone: its main
+          // connection, once down, stays down in a stop (no dial), while its upload channel fails commands `lost` or
+          // `no-link` on a cut and dials itself again (a void batch the next one heals). A link that says nothing is
+          // lost for good on a loss under a command. No answer in time is no loss: a command after it may still go.
+          if (kind !== 'no-answer' && typeof (h.link as { connected?: unknown }).connected !== 'boolean') h.dropped ??= why
           throw new Error(why)
         }
       },
@@ -389,7 +391,7 @@ export class DaemonPeer implements SwitchPeer {
 /** The link held through a switch stop: its release, the time no command over it may outlive, and why it was lost under a command. */
 interface Held { link: DaemonLink; release: () => void; until?: number; dropped?: string }
 
-/** A held link that may carry a command now: not past its `until`, not dropped (a DaemonConnection says `connected`; any link, a loss under a command). */
+/** A held link that may carry a command now: not past its `until`, not dropped (a DaemonConnection says `connected`; a link that says nothing, a loss under a command). */
 function heldUsable(h: Held): void {
   if (h.until !== undefined && Date.now() >= h.until) throw new Error('the switch stop is past its commit deadline: nothing more goes over the copy link')
   if ((h.link as { connected?: unknown }).connected === false) throw new Error('the copy link held for the switch stop dropped: no new link is dialled in a stop')

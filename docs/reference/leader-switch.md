@@ -560,16 +560,18 @@ ordinary planned stop). In order (`server.ts` `stopServer`, `final-stop.ts`):
    nothing changed.
 3. **The final batch**: standby batches of the stopped home until one finds nothing changed (a
    void batch is tried again after 250 ms, the pause doubling with each void one in a row up to 2 s; one the
-   target refuses while it applies this server's last periodic batch, after 1 s; a void batch while the copy
-   link can carry nothing more in the stop, `peer.lost()`: its held link dropped, which no dial brings back in
-   a stop, ends the stop at once with that reason instead: 2026-12-02 under load 120 to 195 on 48 cores, 766 to
-   916 batches failed at once until the window ended), ending 30 s before the commit deadline (the new leader's promote, trial
+   target refuses while it applies this server's last periodic batch, after 1 s), ending 30 s before the commit deadline (the new leader's promote, trial
    and commit, `catch-up.ts` `PROMOTE_TRIAL_MS`), then a verify pass. A writer that lands
    after one batch is in the next: the mark names only a batch that found nothing changed. Out of time,
    its reason says which: the final batch did not finish within the window (what it had to carry was too
    much for the link), or the home still changed at the deadline, by this server's own writer named
    (past its budget) or else by a writer the stop did not end (a write already past its gate, or
    another process on this machine).
+   A copy link that can carry nothing more in the stop (`peer.lost()`) ends it at once, before the next batch
+   (within the 2 s pause at most), with that reason: the held connection reads down (no dial brings it back
+   in a stop), a link that does not say whether it is up lost a command, or the link was closed. A cut of the
+   connection's upload channel is no such loss: it dials itself again and the next batch goes. Before this,
+   2026-12-02 under load 120 to 195 on 48 cores, 766 to 916 batches each failed at once until the window ended.
 4. **The final mark** goes over the copy link into the target's `standby_dir/switch/` (the
    batch number, `stoppedAt`); the result also goes beside the old home's switch state
    (`local/leader-switch/final-stop.json`, machine data, never batched), for the source job.

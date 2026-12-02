@@ -266,7 +266,7 @@ describe('the copy link held through a switch stop', () => {
     return home
   }
 
-  it('a held link that drops (the connection says so) ends the final batch within a second, with that reason', async () => {
+  it('a held link that dropped (the connection says so) ends the final batch at once, with that reason', async () => {
     const root = dir()
     let up = true
     const link = Object.assign(fakeLink(DAEMON_PEER_CAPABILITIES, () => ({ ok: true })), {})
@@ -278,8 +278,10 @@ describe('the copy link held through a switch stop', () => {
     expect(peer.lost()).toMatch(/held for the switch stop dropped/)
     const t0 = Date.now()
     const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 20_000, signal: new AbortController().signal })
-    expect(Date.now() - t0).toBeLessThan(1_500)
-    expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 1 })
+    // At once, not at the 20 s deadline (generous for a loaded machine: one batch, a few dynamic imports).
+    expect(Date.now() - t0).toBeLessThan(5_000)
+    // Down before the first batch: no batch at all.
+    expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 0 })
     peer.close()
   }, 30_000)
 
@@ -292,13 +294,31 @@ describe('the copy link held through a switch stop', () => {
     lostNow = true
     const t0 = Date.now()
     const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 20_000, signal: new AbortController().signal })
-    expect(Date.now() - t0).toBeLessThan(1_500)
+    // At once, not at the 20 s deadline (generous for a loaded machine: one batch, a few dynamic imports).
+    expect(Date.now() - t0).toBeLessThan(5_000)
     expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: .*held for the switch stop dropped \(socket closed\)/), batches: 1 })
     const sent = link.sent.length
     await expect(peer.writeFile('S7.final.json', { v: 1 })).rejects.toThrow(/held for the switch stop dropped/)
     expect(link.sent.length).toBe(sent)
     peer.close()
   }, 30_000)
+
+  it('a link that says it is up is judged by that: a loss under a command (its upload channel cut, which dials itself again) is no lost link', async () => {
+    const root = dir()
+    let cut = true
+    const link = fakeLink(DAEMON_PEER_CAPABILITIES, () => {
+      if (!cut) return { ok: true }
+      cut = false
+      return markLinkFailure(new Error('the upload channel to dev-b dropped while it waited; try again'), 'lost')
+    })
+    Object.defineProperty(link, 'connected', { get: () => true })
+    const peer = await heldPeer(root, async () => link)
+    await peer.hold({ until: Date.now() + 60_000 })
+    await expect(peer.writeFile('S9.final.json', { v: 1 })).rejects.toThrow(/upload channel/)
+    expect(peer.lost()).toBeNull()
+    await peer.writeFile('S9.final.json', { v: 1 })
+    peer.close()
+  })
 
   it('a slow answer cut short (no answer in time) is no lost link: the next command still goes', async () => {
     const root = dir()

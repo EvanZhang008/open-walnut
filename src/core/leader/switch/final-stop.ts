@@ -202,9 +202,13 @@ export async function runFinalBatch(o: { home: string; peer: SwitchPeer; deadlin
   /** Void batches in a row (the pause after one grows with them). */
   let voids = 0
   const stopped = () => ({ ok: false as const, why: `the final batch was stopped (${String(o.signal.reason ?? 'a signal')}): no final mark`, batches })
+  const gaveUp = (lost: string, reason?: string) => ({ ok: false as const, why: `the copy link to ${o.peer.machine.id} can carry nothing more in this stop: ${lost} (${batches} batch(es)${!reason || reason.includes(lost) ? '' : `; the last one void: ${reason}`})`, batches })
   for (;;) {
     if (o.signal.aborted) return stopped()
     if (now() > o.deadlineAt) return { ok: false, why: lateWhy({ writer: laterChanges > 0, last, batches, writers: o.writers }), batches }
+    // Lost during the pause after a void batch: no batch more.
+    const lostNow = o.peer.lost()
+    if (lostNow) return gaveUp(lostNow)
     const r = await send.batch().catch((err: unknown) => ({ ok: false as const, reason: err instanceof Error ? err.message : String(err) }))
     batches++
     if (o.signal.aborted) return stopped()
@@ -213,9 +217,11 @@ export async function runFinalBatch(o: { home: string; peer: SwitchPeer; deadlin
     if (!r.ok) {
       last = `void: ${r.reason}`
       const lost = o.peer.lost()
-      if (lost) return { ok: false, why: `the copy link to ${o.peer.machine.id} can carry nothing more in this stop: ${lost} (${batches} batch(es)${r.reason.includes(lost) ? '' : `; the last one void: ${r.reason}`})`, batches }
+      if (lost) return gaveUp(lost, r.reason)
+      // The target busy is waited out each second and counts no void in a row (a real void after it pauses 250 ms).
+      if (standbyBusy(r.reason)) { await pause(BUSY_RETRY_MS, o.signal); continue }
       voids++
-      await pause(standbyBusy(r.reason) ? BUSY_RETRY_MS : Math.min(VOID_RETRY_MAX_MS, VOID_RETRY_MS * 2 ** (voids - 1)), o.signal)
+      await pause(Math.min(VOID_RETRY_MAX_MS, VOID_RETRY_MS * 2 ** (voids - 1)), o.signal)
       continue
     }
     voids = 0
