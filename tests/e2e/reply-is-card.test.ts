@@ -12,10 +12,13 @@
  *      agent within today's sizes (fix pass 1, F6);
  *   4. the answer kept under his message is that same reply, and the card lists it once;
  *   5. a later turn he did not start reports a result, is held by the Stop check and ends on a
- *      message of lines only: the result's words, read from the turn's last message with words, are
- *      the description (fix pass 1, F2).
- * No CLI runs: the test takes his message out of the queue as a CLI does and writes the chat the
- * way a CLI writes its transcript. Invented garden data.
+ *      message of lines only: the result's words above its line in that turn are the description
+ *      (fix pass 1, F2);
+ *   6. the review's two repros (round 1, M1, M2): a held line keeps its part when the turn ends on
+ *      another thread's words, and a placement line alone never takes another thread's result.
+ * No CLI runs: the test takes his message out of the queue as a CLI does, writes the chat the way a
+ * CLI writes its transcript, and gives each of its messages to the bus as the session's runner does
+ * when it reads the CLI's stream. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -47,6 +50,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
+import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { LATEST_MAX, widthUnits } from '../../src/lib/thread-latest.js'
@@ -97,6 +101,11 @@ async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string 
   const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
   await fs.mkdir(dir, { recursive: true })
   await fs.appendFile(path.join(dir, `${LEAD_SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  // The runner's stream events for each message of the CLI (providers/claude-code-session.ts).
+  for (const l of lines) {
+    if (l.type !== 'assistant') continue
+    bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: LEAD_SID, taskId: leadId, delta: (l.message.content[0] as { text: string }).text, msgId: (l.message as { id: string }).id }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+  }
 }
 
 /** The Stop hook's call, with the shape of the reply's last lines (words as "x", a card line whole). */
@@ -200,5 +209,46 @@ describe('the reply is the card', () => {
     await vi.waitFor(async () => {
       expect((await threads()).find((x) => x.id === fence)).toMatchObject({ state: 'answered', reply: RESULT, replyIs: 'reply' })
     }, { timeout: 20_000, interval: 300 })
+  }, 60_000)
+
+  // Review round 1 (M1): a line held at a Stop block keeps its part when the turn then ends on another thread's words and line.
+  it('a line held at a Stop block, the turn then ending on words for another thread, keeps its part', async () => {
+    const fence = (await threads()).find((x) => x.title === 'Orchard fence')!.id
+    await new Promise((r) => setTimeout(r, 300))
+    const asRead = await typeIntoChat('Separately: which seed potatoes should I order for spring?')
+    const seeds = filedUnder(asRead)
+    expect(seeds).not.toBe(fence)
+    const RESULT2 = 'The gate is hung and swings east; the latch is on the inside.'
+    const fenceLine = `<walnut-card thread="${fence}" state="answered"/>`
+    // The Stop check sees the fence line only: a line is owed for the seeds message, so it holds.
+    await stop(`x\n\n${fenceLine}`)
+    const seedsLine = `<walnut-card thread="${seeds}" state="answered"/>`
+    const FINAL = `Seed potatoes: order Charlotte and Pink Fir Apple, about 5 kg.\n\n${seedsLine}`
+    await writeChat([{ type: 'user', text: asRead }, { type: 'assistant', text: `${RESULT2}\n\n${fenceLine}` }, { type: 'assistant', text: FINAL }], Date.now() - 100)
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: FINAL, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+    await vi.waitFor(async () => {
+      expect((await threads()).find((x) => x.id === seeds)).toMatchObject({ replyIs: 'reply' })
+      expect(descriptionOf((await threads()).find((x) => x.id === fence)!)).toBe(RESULT2)
+    }, { timeout: 20_000, interval: 300 })
+  }, 60_000)
+
+  // Review round 1 (M2): a turn ending on a placement line alone never gives another thread's result to its card.
+  it('a placement line alone after another thread\'s result and line: that result stays off its card', async () => {
+    const fence = (await threads()).find((x) => x.title === 'Orchard fence')!.id
+    await new Promise((r) => setTimeout(r, 300))
+    const asRead = await typeIntoChat('And which onions for the north bed?')
+    const onions = filedUnder(asRead)
+    expect(onions).not.toBe(fence)
+    const RESULT3 = 'The gate latch is fitted and the hinge oiled.'
+    const fenceLine = `<walnut-card thread="${fence}" state="answered"/>`
+    await stop(`x\n\n${fenceLine}`)
+    const FINAL = `<walnut-card thread="${onions}" state="working" title="North bed onions" apart="another subject"/>`
+    await writeChat([{ type: 'user', text: asRead }, { type: 'assistant', text: `${RESULT3}\n\n${fenceLine}` }, { type: 'assistant', text: FINAL }], Date.now() - 100)
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: FINAL, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+    await vi.waitFor(async () => {
+      expect((await threads()).find((x) => x.id === onions)!.title).toBe('North bed onions')
+      expect(descriptionOf((await threads()).find((x) => x.id === fence)!)).toBe(RESULT3)
+    }, { timeout: 20_000, interval: 300 })
+    expect((await threads()).find((x) => x.id === onions)!.reply ?? '').not.toContain('latch')
   }, 60_000)
 })

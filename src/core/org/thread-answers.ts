@@ -293,11 +293,15 @@ export function startThreadAnswers(): { stop: () => void } {
   // experiment threads_layers_auto: a thread just opened is read for the open thread it came out of (thread-layers-auto.ts).
   let layers: { stop: () => void } | null = null;
   void import('./thread-layers-auto.js').then((m) => { if (!stopped) layers = m.startLayersAuto(); });
+  // experiment threads_reply_is_card: each session's words of the turn, lines where they stood (reply-card-earlier.ts).
+  let texts: { stop: () => void } | null = null;
+  void import('./reply-card-earlier.js').then((m) => m.startTurnTexts()).then((h) => { if (stopped) h.stop(); else texts = h; }).catch(() => {});
   return {
     stop: () => {
       stopped = true;
       recheck?.stop();
       layers?.stop();
+      texts?.stop();
       clearInterval(sweep);
       clearTimeout(first);
       settle.clear();
