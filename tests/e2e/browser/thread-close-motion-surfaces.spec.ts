@@ -1,0 +1,221 @@
+/**
+ * The close motion (experiment threads_close_motion) on the surfaces beyond the flat Threads list,
+ * measured frame by frame in the page (web/src/components/org/leave-handover.ts, leave-glide.ts):
+ *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card's
+ *     grey box has faded, then the chat takes the room back by the glide; nothing above moves.
+ *  2. The same with the top floating on glass over the chat (chat_glass_edges).
+ *  3. A task row's card in the lead's Tasks (the row is the card): it fades with its section, whose
+ *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
+ *     moves to another section, its asks with it: that is the row's move, never a close of the card.)
+ * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { showTasks } from './org-view-helpers'
+import { startProofVideo } from './proof-video'
+import { pinPageFlags } from './page-flags'
+import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { OUT, STAMP, call, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
+const ids = { task: '', sid: '' }
+/** The project's lead: its Tasks list the project's asks. */
+const lead = { task: '', sid: '' }
+const made: string[] = []
+const measured: Record<string, unknown> = {}
+let oneCardWas: OneCardWas | null = null
+const api = threadsOf(ids)
+const PICK = `Paint it green ${STAMP}`
+const PROJECT = `Close surfaces ${STAMP}`
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+test.use({ viewport: { width: 1280, height: 900 } })
+
+/** The task's session asks him on a thread of its own, with two choices: a card under its row and in Needs you. */
+async function asks(request: APIRequestContext, title: string, on = ids): Promise<string> {
+  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `${threadsOf(on).url()}/open`, {
+    title: `${title} ${STAMP}`, text: `Which colour for the ${title}? Green matches the fence, grey hides the dirt. ${STAMP}`,
+    reply: `Which colour for the ${title}? Green matches the fence, grey hides the dirt. ${STAMP}`, state: 'needs', from: 'node',
+    user_kind: 'user_own', user_kind_why: 'It is his own shed.',
+    options: [{ id: 'green', label: PICK, recommended: true }, { id: 'grey', label: `Paint it grey ${STAMP}` }],
+  }, on.sid)
+  return thread.id
+}
+/** The task's status names its thread: what the row's card and the chat's top draw. */
+async function statusNames(request: APIRequestContext, thread: string): Promise<void> {
+  await expect.poll(async () => {
+    const s = ((await (await request.get(`/api/tasks/${ids.task}`)).json()).task?.user_status ?? {}) as { source?: string; threads?: { id?: string } }
+    return `${s.source}|${s.threads?.id}`
+  }, { timeout: 60_000 }).toBe(`thread|${thread}`)
+}
+
+async function open(page: Page, flags: readonly string[], off: readonly string[] = [], sid = ids.sid): Promise<Locator> {
+  await isolateUiPrefs(page)
+  await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  await pinPageFlags(page, flags, off)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  return panel
+}
+
+/** Marks what the frames follow (`data-cm`): the panel's first and last message and its threads chip. */
+async function markChat(panel: Locator): Promise<void> {
+  await panel.evaluate((p) => {
+    const msgs = p.querySelectorAll('.session-panel-body .session-msg')
+    msgs[msgs.length - 1]?.setAttribute('data-cm', 'last')
+    if (msgs.length > 1) msgs[0]!.setAttribute('data-cm', 'first')
+    p.querySelector('[data-testid="session-threads-chip"]')?.setAttribute('data-cm', 'chip')
+  })
+}
+const chat = () => ({ chip: '[data-cm="chip"]', first: '[data-cm="first"]', last: '[data-cm="last"]', composer: `.main-page-session-column .session-panel[data-session-id="${ids.sid}"] .session-panel-input .chat-input-box` })
+
+/** The common bar every surface meets: grey by 80 ms, gone by about 0.6 s, `below` still until the box is faint and never over about 20 px a frame. */
+function expectClose(r: Rec, below: readonly string[], still: readonly string[], name: string): Record<string, unknown> {
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(`${OUT}/frames-${name}.json`, JSON.stringify(r))
+  const grey = greyAt80(r)
+  expect(grey, 'a copy with its grey layer by 80 ms').toBeTruthy()
+  expect(grey!.ghost.fill, 'the grey layer at full by 80 ms').toBeGreaterThanOrEqual(0.95)
+  for (const c of grey!.painted) expect(255 - c, `painted ${grey!.painted.map(Math.round).join(', ')}`).toBeGreaterThanOrEqual(15)
+  const early = r.frames.filter((f) => f.ghosts.length && f.ghosts[0]!.opacity > 0.15)
+  for (const id of below) {
+    const start = r.frames[0]!.cards[id]
+    if (typeof start !== 'number') continue
+    for (const f of early) expect(Math.abs((f.cards[id] ?? start) - start), `${id} at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
+    expect(peakStep(r, id), `${id}: px a frame`).toBeLessThanOrEqual(21)
+  }
+  for (const id of still) expect(maxMove(r, id), `${id} never moves`).toBeLessThanOrEqual(1)
+  const gone = goneAt(r)
+  // About 0.6 s for a card of the usual height. A taller one glides further, and its glide keeps to
+  // about 20 px a frame (close-motion.ts glideMs: 1.35 ms a px from 220 ms), so it ends that much later.
+  const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
+  const bound = Math.max(700, 275.5 + 1.35 * far + 120)
+  expect(gone, `gone by about 0.6 s, or ${Math.round(bound)} ms for a glide of ${Math.round(far)} px`).toBeLessThan(bound)
+  return {
+    // The longest the page went without a frame from his action on (its own render work: the motion
+    // is timed, so a late frame shows it as far as it has come).
+    longestFrameMs: Math.round(longestFrame(r)),
+    greyAtMs: Math.round(since(r, grey!.frame)), greyFill: grey!.ghost.fill, painted: grey!.painted.map(Math.round), goneMs: Math.round(gone), glidePx: Math.round(far),
+    peakStepPx: Object.fromEntries(below.map((id) => [id, +peakStep(r, id).toFixed(1)])),
+    movedPx: Object.fromEntries([...below, ...still].map((id) => [id, +maxMove(r, id).toFixed(1)])),
+  }
+}
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
+  oneCardWas = await setOneCard(request, true)
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  // A project with two or more teams gets a lead (org_contact): its Tasks list the project's asks.
+  for (const title of [`Compost ${STAMP}`, `Hedges ${STAMP}`]) made.push((await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await call<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shed ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })
+  made.push(task.id)
+  ids.task = task.id
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  // Its first turn's own report lands a moment after the turn: then it waits on something outside,
+  // so a thread that asks him is what its status names.
+  await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
+  const waits = await request.put(`/api/v1/tasks/${task.id}/report`, { data: { state: 'waiting', waiting_on: `The paint shop ${STAMP}`, waiting_kind: 'outside' } })
+  expect(waits.ok(), await waits.text()).toBe(true)
+})
+
+test.afterAll(async ({ request }) => {
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(`${OUT}/measured-surfaces-${test.info().project.name}.json`, JSON.stringify(measured, null, 2))
+  await restoreOneCard(request, oneCardWas)
+  for (const id of [...made].reverse()) {
+    const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+    if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })
+    await request.delete(`/api/tasks/${id}?force=true`)
+  }
+})
+
+for (const glass of [false, true]) {
+  test(`the only card above the chat${glass ? ', on glass' : ''}: the chat keeps its room until the grey box faded, then takes it back by the glide`, async ({ page, request }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await api.fresh(request, glass ? 'Glass' : 'Top', 1)
+    const video = await startProofVideo(page)
+    const panel = await open(page, [...ON, 'top_thread', ...(glass ? ['chat_glass_edges'] : [])], glass ? [] : ['chat_glass_edges'])
+    const chip = panel.getByTestId('session-threads-chip')
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+    const top = panel.getByTestId('session-top')
+    await expect(top).toBeVisible({ timeout: 15_000 })
+    await expect(top.getByTestId('org-thread')).toHaveCount(1)
+    if (glass) await expect(top).toHaveAttribute('data-float', '')
+    else await expect(top).not.toHaveAttribute('data-float', '')
+    await markChat(panel)
+    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades as a grey box, then the chat takes its room back`)
+    const ack = top.getByTestId('org-thread-ack')
+    await ack.hover()
+    await watchFrames(page, chat())
+    await ack.click()
+    await page.waitForTimeout(1_000)
+    const r = await stopFrames(page)
+    await video.hold(800)
+    await expect(top).toHaveCount(0)
+    expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+    const m = expectClose(r, ['first', 'last'], ['chip', 'composer'], glass ? 'chat-top-glass' : 'chat-top')
+    measured[glass ? 'chatTopGlass' : 'chatTop'] = m
+    console.log(`close motion, the only card above the chat${glass ? ' on glass' : ''}`, JSON.stringify(m))
+    await video.stop(glass ? 'close-motion-chat-top-glass' : 'close-motion-chat-top')
+    expect(errors).toEqual([])
+  })
+}
+
+const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
+
+test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its section, then the sections below glide up', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await api.closeAll(request)
+  const thread = await asks(request, 'shed door')
+  await statusNames(request, thread)
+  const video = await startProofVideo(page)
+  await open(page, ON)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.getByTestId('org-search').fill(PROJECT)
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
+  await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
+  await showTasks(page)
+  const rail = page.getByTestId('org-rail')
+  const card = rail.locator(`[data-testid="thread-ask-card"][data-task-id="${ids.task}"]`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  // What the frames follow: the section head over it and the first section under it.
+  const marked = await card.evaluate((c) => {
+    const section = c.closest('[data-testid="org-task-section"]')
+    section?.querySelector('[data-testid="org-task-section-head"]')?.setAttribute('data-cm', 'head')
+    let next = section?.nextElementSibling ?? null
+    while (next && !(next as HTMLElement).offsetHeight) next = next.nextElementSibling
+    next?.setAttribute('data-cm', 'next')
+    return { section: section?.getAttribute('data-tab') ?? null, cards: section?.querySelectorAll('[data-testid="org-thread"]').length ?? 0, next: next?.getAttribute('data-tab') ?? next?.className ?? null }
+  })
+  console.log('the card\'s section', JSON.stringify(marked))
+  await video.caption('The lead\'s Tasks: a choice answers the card, it fades as a grey box with its section, then the list closes up')
+  const pick = card.getByTestId('org-answer-option').first()
+  await pick.hover()
+  await watchFrames(page, { next: '[data-cm="next"]', '~head': '[data-cm="head"]', rail: '[data-testid="org-rail"]' })
+  await pick.click()
+  await page.waitForTimeout(1_000)
+  const r = await stopFrames(page)
+  await video.hold(800)
+  await expect(card).toHaveCount(0)
+  const m = expectClose(r, marked.next ? ['next'] : [], ['rail'], 'task-row')
+  measured.taskRow = { ...m, section: marked }
+  console.log('close motion, a task row\'s card', JSON.stringify(measured.taskRow))
+  await video.stop('close-motion-task-row')
+  expect(errors).toEqual([])
+})

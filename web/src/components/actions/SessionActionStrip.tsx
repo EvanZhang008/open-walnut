@@ -24,6 +24,8 @@ import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { frameLater } from '@/utils/frame-later';
+import { whenRoomGoes } from '@/components/org/leave-handover';
+import { motionMode } from '@/utils/motion';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -141,7 +143,7 @@ function floorWords(top: HTMLElement, lines: number): void {
   }
 }
 
-function useTopRoom(shown: boolean, float: boolean) {
+function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -174,7 +176,7 @@ function useTopRoom(shown: boolean, float: boolean) {
     changed.observe(el, { childList: true, subtree: true, characterData: true });
     return () => { resized.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); };
   }, [shown]);
-  useTopFloat(ref, shown && float);
+  useTopFloat(ref, shown && float, leaves);
   return ref;
 }
 
@@ -188,18 +190,24 @@ function useTopRoom(shown: boolean, float: boolean) {
  * flow as before and the variable is gone. Only with the chat_glass_edges experiment on (`on`):
  * `data-float` is what session-scroll-glass.css and the glass header's offset rules key on.
  */
-function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean) {
+function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves: boolean) {
   useLayoutEffect(() => {
     const el = ref.current;
     const body = el?.parentElement;
     if (!el || !body || !on) return;
+    const drop = () => {
+      if (floats.get(body) !== el) return;
+      floats.delete(body);
+      body.style.removeProperty('--sp-top-h');
+    };
     const apply = () => {
       if (body.firstElementChild !== el || el.getClientRects().length === 0) {
         delete el.dataset.float;
-        body.style.removeProperty('--sp-top-h');
+        drop();
         return;
       }
       el.dataset.float = '';
+      floats.set(body, el);
       const next = `${el.offsetHeight}px`;
       if (body.style.getPropertyValue('--sp-top-h') !== next) body.style.setProperty('--sp-top-h', next);
     };
@@ -209,9 +217,19 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean) {
     ro.observe(el);
     const rows = new MutationObserver(apply);
     rows.observe(body, { childList: true });
-    return () => { ro.disconnect(); later.cancel(); rows.disconnect(); delete el.dataset.float; body.style.removeProperty('--sp-top-h'); };
-  }, [ref, on]);
+    return () => {
+      ro.disconnect(); later.cancel(); rows.disconnect();
+      // Its card's close (threads_close_motion) puts the top back as it fades: it floats as it did, and
+      // the timeline keeps its room under it until it leaves the flow (leave-handover.ts).
+      if (leaves && motionMode() !== 'off') { whenRoomGoes(el, drop, () => delete el.dataset.float); return; }
+      delete el.dataset.float;
+      drop();
+    };
+  }, [ref, on, leaves]);
 }
+
+/** The top that owns each body's --sp-top-h: a top that goes never drops the variable a new one set. */
+const floats = new WeakMap<HTMLElement, HTMLElement>();
 
 /** The top of a chat whose task keeps Threads: the items that are not threads (when the strip is on), then the first thread. */
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
@@ -230,7 +248,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const topShown = (list.length > 0 || working.length > 0) && !threadsOpen;
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
-  const room = useTopRoom(shown, float);
+  const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   return (

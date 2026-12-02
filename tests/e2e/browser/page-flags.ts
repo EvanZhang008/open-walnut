@@ -20,9 +20,9 @@ export interface PageFlags {
   set(flags: Record<string, boolean>): Promise<void>
 }
 
-/** Pins `flags` (names pinned on, or each flag's value) on the page. Register BEFORE the first load. */
-export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>): Promise<PageFlags> {
-  const pinned: Record<string, boolean> = Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : { ...flags }
+/** Pins `flags` (names pinned on, or each flag's value) and `off` off on the page, whatever the server's config says (every_experiment included). Register BEFORE the first load. */
+export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = []): Promise<PageFlags> {
+  const pinned: Record<string, boolean> = { ...(Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : flags), ...Object.fromEntries(off.map((f) => [f, false])) }
   // The page's own socket, for `set` (the app opens one at /ws).
   await page.addInitScript(() => {
     const Original = window.WebSocket

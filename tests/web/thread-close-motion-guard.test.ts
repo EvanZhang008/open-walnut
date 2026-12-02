@@ -11,6 +11,8 @@
  *    are drawn only through ThreadItem and the cards themselves, so no surface draws one outside it;
  *  - each kind's row carries what the motion reads to find a card (CARD_ROWS: its test id and its
  *    thread's id on the same element);
+ *  - a root that goes whole with its card (the chat's top, a task row's asks) hands its close to the
+ *    box that stays (leave-handover.ts), and a surface's own keeper of its room waits for its copy;
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
  *    (useLeaveCard: words, a patch that takes the card away, an answer) tell it the close is his.
  */
@@ -61,6 +63,18 @@ describe('every surface that draws thread cards runs the shared close motion', (
     for (const file of ['OrgThreads.tsx', 'PoppedThreadCard.tsx', 'MergedThreadRow.tsx', 'thread-fold.tsx']) {
       expect(codeOf(`web/src/components/org/${file}`), file).toMatch(row)
     }
+  })
+
+  it('a root that goes whole with its card hands its close to the box that stays', () => {
+    const hook = codeOf('web/src/components/org/useLeaveMotion.ts')
+    // At its unmount, and when the same surface draws no root this time (a card with nothing left to ask).
+    expect(hook).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ if \(engine\.current\) handOver\(engine\.current\)/)
+    expect(hook).toMatch(/if \(on && !root && shown\.current === key\) handOver\(was, place\.current\)/)
+    // A surface's own keeper of its room lets the room go only when its copy leaves the flow: every
+    // file that writes a surface's room on the box under it (the chat top's float).
+    const keepers = FILES.filter((f) => /setProperty\('--sp-top-h'/.test(codeOf(f)))
+    expect(keepers).toEqual(['web/src/components/actions/SessionActionStrip.tsx'])
+    for (const f of keepers) expect(codeOf(f), f).toMatch(/\bwhenRoomGoes\(/)
   })
 
   it('the Threads lists run it before their scroll keeper', () => {

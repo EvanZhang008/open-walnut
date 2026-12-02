@@ -15,16 +15,15 @@
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
+import { OUT, STAMP, call, goneAt, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
-const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const OUT = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/closemotion`
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
 const ON = [...FLAGS, 'threads_close_motion']
 const ids = { task: '', sid: '' }
@@ -35,28 +34,7 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
-async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url: string, data: unknown, sid?: string): Promise<T> {
-  const res = await request[method](url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
-  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
-  return (await res.json()) as T
-}
-const threadsUrl = () => `/api/v1/tasks/${ids.task}/threads`
-
-/** A thread from his message, answered with a short summary: a card with Acknowledge. */
-async function answered(request: APIRequestContext, name: string): Promise<string> {
-  const { thread } = await call<{ thread: { id: string } }>(request, 'post', threadsUrl(), { text: `How is the ${name} doing ${STAMP}?` })
-  await call(request, 'patch', `${threadsUrl()}/${thread.id}`, { title: `The ${name} ${STAMP}`, reply: `The ${name} is checked: all fine, nothing else needed. It was looked at twice this week.`, state: 'answered' }, ids.sid)
-  return thread.id
-}
-/** Every open thread of the task closed, so each check starts from its own cards only. */
-async function closeAll(request: APIRequestContext): Promise<void> {
-  const file = await (await request.get(threadsUrl())).json() as { threads: Array<{ id: string; closed?: unknown }> }
-  for (const t of file.threads) if (!t.closed) await call(request, 'patch', `${threadsUrl()}/${t.id}`, { close: 'acked' })
-}
-async function fresh(request: APIRequestContext, label: string, n: number): Promise<void> {
-  await closeAll(request)
-  for (let i = 0; i < n; i++) await answered(request, `${label} ${['fence', 'lamp', 'roof', 'gate', 'shed', 'well', 'barn', 'path'][i]}`)
-}
+const { url: threadsUrl, fresh } = threadsOf(ids)
 
 const PANE = '.session-threads-pane'
 const CARD = (id: string) => `${PANE} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
@@ -80,10 +58,6 @@ async function cardIds(page: Page, n: number): Promise<string[]> {
   await expect(list).toHaveCount(n, { timeout: 30_000 })
   return list.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!))
 }
-
-interface Ghost { id: string | null; top: number; opacity: number; fill: number | null; color: number[] | null }
-interface Frame { at: number; cards: Record<string, number | null>; ghosts: Ghost[]; scrollTop: number; active: { inPane: boolean; visible: boolean; testid: string | null; tag: string } | null }
-interface Rec { t0: number; frames: Frame[] }
 
 /** Page side: every frame, where each card is, the card on its way out, the scroll and the focus. */
 async function startFrames(page: Page, cards: string[]): Promise<void> {
@@ -135,13 +109,6 @@ async function startFrames(page: Page, cards: string[]): Promise<void> {
     requestAnimationFrame(tick)
   }, cards)
 }
-async function stopFrames(page: Page): Promise<Rec> {
-  return page.evaluate(() => {
-    const r = (window as unknown as { __cm: Rec & { stop: boolean } }).__cm
-    r.stop = true
-    return { t0: r.t0, frames: r.frames }
-  })
-}
 async function scrollBox(page: Page, to: 'end' | number): Promise<number> {
   return page.evaluate((where) => {
     const root = document.querySelector('.session-threads-pane [data-testid="org-threads"]') as HTMLElement
@@ -150,34 +117,6 @@ async function scrollBox(page: Page, to: 'end' | number): Promise<number> {
     box!.scrollTop = where === 'end' ? box!.scrollHeight : where
     return box!.scrollTop
   }, to)
-}
-
-const since = (r: Rec, f: Frame) => f.at - r.t0
-const maxMove = (r: Rec, id: string) => {
-  const tops = r.frames.map((f) => f.cards[id]).filter((x): x is number => typeof x === 'number')
-  return tops.length ? Math.max(...tops.map((t) => Math.abs(t - tops[0]!))) : 0
-}
-/** The longest wait between two frames from the action on (the page's own work), in ms. */
-const longestFrame = (r: Rec) => Math.max(0, ...r.frames.slice(1).map((f, i) => (f.at >= r.t0 ? f.at - r.frames[i]!.at : 0)))
-const scrollJump = (r: Rec) => Math.max(...r.frames.map((f) => Math.abs(f.scrollTop - r.frames[0]!.scrollTop)))
-/** The most a card moved in one frame, at 60 frames a second (a slow frame counts by its length). */
-function peakStep(r: Rec, id: string): number {
-  let peak = 0
-  for (let i = 1; i < r.frames.length; i++) {
-    const a = r.frames[i - 1]!, b = r.frames[i]!
-    const ta = a.cards[id], tb = b.cards[id]
-    if (typeof ta !== 'number' || typeof tb !== 'number' || b.at <= a.at) continue
-    peak = Math.max(peak, Math.abs(tb - ta) / Math.max(1, (b.at - a.at) / (1000 / 60)))
-  }
-  return peak
-}
-/** When the close was over: no copy left and the card below at rest. */
-function goneAt(r: Rec, below?: string): number {
-  const end = r.frames.at(-1)!
-  const rest = below ? end.cards[below] : null
-  const i = r.frames.findIndex((f, k) => k > 0 && f.ghosts.length === 0 && (rest == null || Math.abs((f.cards[below!] ?? NaN) - rest) < 0.5)
-    && r.frames.slice(k).every((g) => g.ghosts.length === 0))
-  return i < 0 ? Infinity : since(r, r.frames[i]!)
 }
 
 test.beforeAll(async ({ request }) => {

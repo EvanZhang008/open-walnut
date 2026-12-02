@@ -9,6 +9,12 @@ import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
+/** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */
+export const LEFT_FLOW_EVENT = 'walnut:leave-left-flow';
+/** More cards than this gone in one batch is a redraw, not a close. */
+export const MAX_AT_ONCE = 3;
+/** A removal this soon after a click outside every card is his own change of the view. */
+export const VIEW_CHANGE_MS = 400;
 /** How long his own action on a card counts as his (a write the server answers late, flag leave-at-once off). */
 const OWN_LEAVE_MS = 30_000;
 
@@ -19,7 +25,29 @@ const ownLeaves = new Map<string, number>();
 
 /** He took this thread's card away himself (useLeaveCard): its close is his, never held for the pointer. */
 export function noteOwnLeave(threadId: string): void {
-  ownLeaves.set(threadId, performance.now());
+  const now = performance.now();
+  // Timed from the press itself when this runs in its handler (the event reached the page a moment before).
+  ownLeaves.set(threadId, input && now - input.at < INPUT_MS ? input.at : now);
+}
+
+/** His last press (a click, a key): when, and whether it was a click outside every card (his own change of the view). */
+let input: { at: number; outside: boolean } | null = null;
+/** A press this recent is the one a handler running now answers. */
+const INPUT_MS = 100;
+let watching = false;
+
+/** Listens for his presses on the page (once, with the first surface's run). */
+export function watchInput(): void {
+  if (watching) return;
+  watching = true;
+  // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
+  document.addEventListener('click', (e) => { input = { at: e.timeStamp, outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
+  document.addEventListener('keydown', (e) => { input = { at: e.timeStamp, outside: false }; }, true);
+}
+
+/** When he last clicked outside every card (performance.now() time), or -Infinity. */
+export function viewChangedAt(): number {
+  return input?.outside ? input.at : -Infinity;
 }
 
 /** When he took one of these threads' cards away himself, or null: none of them is his (lately). */
@@ -92,6 +120,26 @@ export function stopSlide(el: Element): void {
 
 // ---------- pure-ish helpers on the DOM ----------
 
+/** A node React removed, and where it stood. */
+export interface Removed { node: HTMLElement; parent: Node; prev: Node | null; next: Node | null }
+
+/**
+ * Put a removed node back where it stood, inside `root`: after the node before it, or first; else
+ * before the node after it, or last (none of them where they were: no place, false).
+ */
+export function reinsert(r: Removed, root: HTMLElement): boolean {
+  const { node, parent } = r;
+  if (!(parent instanceof HTMLElement) || !parent.isConnected || !(parent === root || root.contains(parent))) return false;
+  let at: Node | null;
+  if (!r.prev) at = parent.firstChild;
+  else if (r.prev.parentNode === parent) at = r.prev.nextSibling;
+  else if (!r.next) at = null;
+  else if (r.next.parentNode === parent) at = r.next;
+  else return false;
+  parent.insertBefore(node, at);
+  return true;
+}
+
 export function cardsIn(node: HTMLElement): HTMLElement[] {
   return node.matches(CARD_ROWS) ? [node] : Array.from(node.querySelectorAll<HTMLElement>(CARD_ROWS));
 }
@@ -103,16 +151,31 @@ export function gapOf(el: Element | null): number {
   return /flex|grid/.test(cs.display) ? parseFloat(cs.rowGap) || 0 : 0;
 }
 
+/** `n` is drawn right beside `el`, in the same box. */
+export function besideOf(el: Element, n: Element): boolean {
+  return el.parentNode === n.parentNode && (el.previousElementSibling === n || el.nextElementSibling === n);
+}
+/** What was held unseen beside a card on its way out shows again, as it was. */
+export function showAgain(hid: Array<{ el: HTMLElement; display: string }>): void {
+  for (const h of hid.splice(0)) h.el.style.display = h.display;
+}
+
 /** Everything a card's leaving the flow moves: what follows it, at each level up to `scope`. */
 export function followersOf(el: HTMLElement, scope: Element): HTMLElement[] {
   const out: HTMLElement[] = [];
+  const add = (s: Element) => {
+    if (!(s instanceof HTMLElement)) return;
+    const cs = getComputedStyle(s);
+    // A box drawn as its children (the chat's stack around its timeline): they are what moves.
+    if (cs.display === 'contents') { for (const c of Array.from(s.children)) add(c); return; }
+    if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'sticky') return;
+    // Placed apart from the flow, it stays where it is, unless it is a box that scrolls by itself: its
+    // content moves when the room it pads its top by goes (the chat's timeline under a floating top).
+    if (cs.position === 'absolute' && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return;
+    out.push(s);
+  };
   for (let node: HTMLElement | null = el; node && node !== scope && node !== document.body; node = node.parentElement) {
-    for (let s = node.nextElementSibling; s; s = s.nextElementSibling) {
-      if (!(s instanceof HTMLElement)) continue;
-      const cs = getComputedStyle(s);
-      if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky') continue;
-      out.push(s);
-    }
+    for (let s = node.nextElementSibling; s; s = s.nextElementSibling) add(s);
   }
   return out;
 }
@@ -147,4 +210,65 @@ export function hideAround(el: HTMLElement): void {
   el.setAttribute('aria-hidden', 'true');
   el.inert = true;
   el.style.pointerEvents = 'none';
+}
+
+/** A focus that went to nothing this long before its card left still counts as the card's. */
+const FOCUS_LOST_MS = 1_000;
+
+/**
+ * The control of a root that holds the focus, or held it a moment ago: the focus went to nothing
+ * (Chromium blurs a focused button right before React removes its card), it counts for a moment
+ * still; gone elsewhere, it is no longer the root's. Off (`listen` false): nothing is followed.
+ */
+export function focusKeeper(root: HTMLElement, listen: boolean): { lost(): Element | null; stop(): void } {
+  let last: Element | null = null;
+  let blurredAt: number | null = null;
+  const onIn = (e: FocusEvent) => { last = e.target instanceof Element ? e.target : null; blurredAt = null; };
+  const onOut = (e: FocusEvent) => {
+    if (e.relatedTarget instanceof Node) { if (!root.contains(e.relatedTarget)) last = null; return; }
+    blurredAt = performance.now();
+  };
+  if (listen) { root.addEventListener('focusin', onIn); root.addEventListener('focusout', onOut); }
+  return {
+    lost: () => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return root.contains(active) ? active : null;
+      const recent = blurredAt === null || performance.now() - blurredAt < FOCUS_LOST_MS;
+      return recent && last && root.contains(last) ? last : null;
+    },
+    stop: () => { root.removeEventListener('focusin', onIn); root.removeEventListener('focusout', onOut); },
+  };
+}
+
+const FOCUS_TARGETS = 'button:not([disabled]), a[href]';
+/** A card's head: what opens it, the first control a focus that moves on to it takes. */
+const CARD_HEAD = '.org-thread-head';
+/** A card's x (it folds the card): the last control a moving focus takes. */
+const CARD_FOLD = '.org-thread-close';
+
+/**
+ * The focus a card held as it left goes to the nearest control of another card that is in view now
+ * and once the cards below moved up by `shift`, else to a group's head in view.
+ */
+export function focusNearest(root: HTMLElement, el: HTMLElement, live: readonly HTMLElement[], br: DOMRect | null, shift: number): void {
+  const top = Math.max(br?.top ?? 0, 0);
+  const bottom = Math.min(br?.bottom ?? window.innerHeight, window.innerHeight);
+  const inView = (r: DOMRect, dy: number) => r.height > 0 && r.top >= top && r.bottom <= bottom && r.top - dy >= top && r.bottom - dy <= bottom;
+  const cards = live.filter((c) => c.getClientRects().length > 0);
+  const below = cards.filter((c) => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const above = cards.filter((c) => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING).reverse();
+  for (let k = 0; k < Math.max(below.length, above.length); k++) {
+    for (const [card, dy] of [[below[k], shift], [above[k], 0]] as const) {
+      if (!card) continue;
+      const ctrls = Array.from(card.querySelectorAll<HTMLElement>(FOCUS_TARGETS)).filter((c) => c.getClientRects().length > 0);
+      // A card below from its top: its head first, never its x, which a second Enter would press to fold it.
+      const rank = (c: Element) => (c.matches(CARD_HEAD) ? 0 : c.matches(CARD_FOLD) ? 2 : 1);
+      if (dy) ctrls.sort((a, b) => rank(a) - rank(b));
+      else ctrls.reverse().sort((a, b) => Number(a.matches(CARD_FOLD)) - Number(b.matches(CARD_FOLD)));
+      const hit = ctrls.find((c) => inView(c.getBoundingClientRect(), dy));
+      if (hit) { hit.focus({ preventScroll: true }); return; }
+    }
+  }
+  const head = Array.from(root.querySelectorAll<HTMLElement>('[data-testid="org-thread-group-head"]')).find((h) => inView(h.getBoundingClientRect(), 0));
+  head?.focus({ preventScroll: true });
 }
