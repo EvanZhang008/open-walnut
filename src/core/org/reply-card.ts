@@ -168,7 +168,7 @@ function saysWhatStands(t: OrgThread, c: CardTag, progress: string): boolean {
  * state or summary there is not written either, and is refused (`yielded`), so the session hears
  * that its thread_update stands (review 2026-11-30: a result given only in the line sat on no card). Pure.
  */
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: { sid: string; since?: string }): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; unwritten: LineUnwritten[] } {
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: { sid: string; since?: string }, max?: number): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; unwritten: LineUnwritten[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
@@ -196,7 +196,9 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     }
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
-    const progress = c.summary ? cut(c.summary, PROGRESS_MAX) : '';
+    const progress = c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : '';
+    // threads_card_full: a summary over the store's cap is told what it lost (off: today's silent cut).
+    if (max && c.summary && progress.length < c.summary.length) refused.push(refusal.cut(t.id, c.summary.length, max, t.id));
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
     if (opWroteThisTurn(t, op)) {
       if (saysWhatStands(t, c, progress)) opWon.push(t.id);
@@ -435,7 +437,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       applied.push(c.thread);
     } catch (err) { refuse(refusal.close(c, err)); }
   }
-  const lines = cardLines(await store.readThreads(task.id), cards, x.saw, { sid: sessionId, ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}) });
+  const lines = cardLines(await store.readThreads(task.id), cards, x.saw, { sid: sessionId, ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}) }, await (await import('./card-full.js')).lineSummaryMax());
   refuse(...lines.refused);
   x.unwritten.push(...lines.unwritten);
   if (lines.opWon.length) log.task.info('reply card lines: lines that say what the turn\'s own thread_update wrote', { taskId: task.id, sessionId, threads: lines.opWon });

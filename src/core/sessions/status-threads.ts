@@ -221,8 +221,9 @@ const TITLE_RE = markerRe('FOR_USER_THREAD_TITLE', 'gm');
 const SEEN_RE = markerRe('FOR_USER_THREAD_SEEN', 'm');
 const refOf = (raw: string): string => raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
+const flat = (s: string): string => s.replace(/\s+/g, ' ').replace(/[*`]+$/, '').trim();
 function oneLine(s: string, max: number): string {
-  const t = s.replace(/\s+/g, ' ').replace(/[*`]+$/, '').trim();
+  const t = flat(s);
   return t.slice(0, cutEnd(t, max));
 }
 
@@ -232,8 +233,20 @@ function stateWord(raw: string): ThreadLineState | null {
     : w.startsWith('answered') ? 'answered' : w.startsWith('done') ? 'done' : null;
 }
 
-/** The thread lines of an answer, by the refs the question listed. Unknown refs and state words are dropped. Pure. */
-export function readThreadLines(answer: string, refs: ThreadRefs): Pick<StatusReport, ThreadReportKey> {
+/** A line's summary that lost its end to `max` (card-full.ts lineSummaryMax): its thread or new title, and its length. */
+export interface LineCut { name: string; thread?: string; length: number }
+
+/**
+ * The thread lines of an answer, by the refs the question listed. Unknown refs and state words are
+ * dropped. `max`: a summary's length (today 240); `cuts` collects each that lost its end to it. Pure.
+ */
+export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: number; cuts?: LineCut[] } = {}): Pick<StatusReport, ThreadReportKey> {
+  const max = opts.max ?? PROGRESS_MAX;
+  const progressOf = (raw: string, name: string, thread?: string): string => {
+    const p = oneLine(raw, max);
+    if (opts.cuts && p.length < flat(raw).length) opts.cuts.push({ name, ...(thread ? { thread } : {}), length: flat(raw).length });
+    return p;
+  };
   const named = refs.get(/^[*_`"'\s]*(t\d+)\b/i.exec(ASK_THREAD_RE.exec(answer)?.[1] ?? '')?.[1].toLowerCase() ?? '');
   const threads = new Map<string, StatusThreadLine>();
   const opened: StatusThreadNew[] = [];
@@ -245,14 +258,14 @@ export function readThreadLines(answer: string, refs: ThreadRefs): Pick<StatusRe
       const title = oneLine(parts[1] ?? '', THREAD_TITLE_MAX);
       if ((state !== 'working' && state !== 'waiting') || !title || known.has(title.toLowerCase()) || opened.length >= THREAD_NEW_MAX) continue;
       known.add(title.toLowerCase());
-      const progress = oneLine(parts.slice(2).join('|'), PROGRESS_MAX);
+      const progress = progressOf(parts.slice(2).join('|'), `the new thread "${title}"`);
       opened.push({ title, state, ...(progress ? { progress } : {}) });
       continue;
     }
     const target = refs.get(refOf(parts[0] ?? ''));
     const state = stateWord(parts[1] ?? '');
     if (!target || !state || threads.has(target.id)) continue;
-    const progress = oneLine(parts.slice(2).join('|'), PROGRESS_MAX);
+    const progress = progressOf(parts.slice(2).join('|'), target.id, target.id);
     threads.set(target.id, { id: target.id, title: target.title, state, ...(progress ? { progress } : {}), ...(target.upTo !== undefined ? { upTo: target.upTo } : {}), ...(target.hisAt !== undefined ? { hisAt: target.hisAt } : {}) });
   }
   // A title only for a thread the question named untitled, a reaction only where he wrote since an answer.
@@ -271,7 +284,7 @@ export function readThreadLines(answer: string, refs: ThreadRefs): Pick<StatusRe
   return {
     ...(threads.size ? { threads: [...threads.values()] } : {}), ...(opened.length ? { threads_new: opened } : {}), ...(named ? { ask_thread: named.id } : {}),
     ...(titles.size ? { thread_titles: [...titles.values()] } : {}), ...(seen.size ? { threads_seen: [...seen.values()] } : {}),
-    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: oneLine, titleMax: THREAD_TITLE_MAX, progressMax: PROGRESS_MAX }),
+    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: (raw, m) => (m === max ? progressOf(raw, 'a split thread') : oneLine(raw, m)), titleMax: THREAD_TITLE_MAX, progressMax: max }),
     ...readMergeLines(answer, refs, refOf, threads.size > 0),
   };
 }

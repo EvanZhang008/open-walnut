@@ -63,6 +63,25 @@ describe('every door a session\'s summary reaches his sight through is read', ()
     expect(callers).toEqual(['core/org/reply-card.ts', 'core/sessions/status-question.ts'])
   })
 
+  it('a line\'s summary is cut at 240 only through the switch\'s own length (lineSummaryMax), never by a bare cap', () => {
+    // Each use of the 240 cap, by file: a new one cuts a summary without a word (2026-12-02).
+    const uses = all.flatMap(({ f, s }) => [...s.matchAll(/^.*\bPROGRESS_MAX\b.*$/gm)].map((m) => ({ f, line: m[0].trim() })))
+      .filter((u) => /[(=]/.test(u.line) && !u.line.startsWith('export const PROGRESS_MAX'))
+      .map((u) => `${u.f}: ${u.line}`)
+    expect(uses.sort()).toEqual([
+      'core/org/reply-card.ts: const progress = c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
+      'core/sessions/status-threads.ts: const max = opts.max ?? PROGRESS_MAX;',
+      // Not a summary: what a waiting thread waits on, on its status row.
+      'core/sessions/status-threads.ts: return { ...asState(report, \'waiting\'), waiting_kind: \'outside\', waiting_on: on.slice(0, cutEnd(on, PROGRESS_MAX)) };',
+    ])
+    // Both doors pass it, and tell what goes over it.
+    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)\)/)
+    expect(src('core/org/reply-card.ts')).toMatch(/if \(max && c\.summary && progress\.length < c\.summary\.length\) refused\.push\(refusal\.cut\(/)
+    const q = src('core/sessions/status-question.ts')
+    expect(q).toMatch(/readThreadLines\(answer, threads\.refs, \{ \.\.\.\(max \? \{ max, cuts \} : \{\}\) \}\)/)
+    expect(q).toMatch(/if \(max && cuts\.length\) await full\.tellLineCuts\(/)
+  })
+
   it('the read is the stricter rule of card-full.ts on what his card shows, under the switch', () => {
     const full = src('core/org/card-full.ts')
     expect(full).toMatch(/if \(!\(await cardFullOn\(\)\)\) return \{ note: null, verdict: 'off' \}/)

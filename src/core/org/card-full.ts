@@ -24,7 +24,7 @@ import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, type CardFace, type WholeJudgement } from './card-whole.js';
 import { cardView } from './thread-view.js';
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 /** The experiment threads_card_full (experimental.ts). */
 const flag = experimentCache('threads_card_full');
@@ -101,6 +101,23 @@ export const FULL_MAX_TOKENS = 2_048;
 /** How a card that asks him is read: the stricter rules while threads_card_full is on, else null (today's). */
 export async function askReadNow(): Promise<{ rules: string; maxTokens: number } | null> {
   return (await cardFullOn()) ? { rules: FULL_ASK_RULES, maxTokens: FULL_MAX_TOKENS } : null;
+}
+
+/**
+ * How long a card line's or a status line's summary may be: while the switch is on, the store's own
+ * cap (a line is hidden text, its length costs him nothing; 2026-12-02 a rewritten card was cut at
+ * 240 characters mid-sentence, without a word), and what goes over it is told (reply-card-told.ts
+ * refusal.cut). Off: undefined, today's cut at 240 characters.
+ */
+export async function lineSummaryMax(): Promise<number | undefined> {
+  return (await cardFullOn()) ? THREAD_REPLY_MAX : undefined;
+}
+
+/** What status lines lost to that cap, told to the session that wrote them (its next message, its next question's row). */
+export async function tellLineCuts(input: { taskId: string; sessionId: string; cuts: ReadonlyArray<{ name: string; thread?: string; length: number }>; max: number }): Promise<void> {
+  const { refusal, tellRefusals } = await import('./reply-card-told.js');
+  log.task.info('card full: status line summaries cut', { taskId: input.taskId, sessionId: input.sessionId, cuts: input.cuts.map((c) => ({ thread: c.thread, length: c.length })) });
+  await tellRefusals({ taskId: input.taskId, sessionId: input.sessionId, refusals: input.cuts.map((c) => refusal.cut(c.name, c.length, input.max, c.thread)), turnEnd: new Date().toISOString() });
 }
 
 /**

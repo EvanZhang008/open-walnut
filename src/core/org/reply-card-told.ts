@@ -39,7 +39,7 @@ import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-d
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -96,6 +96,12 @@ export const refusal = {
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
   thin: (thread: string, note: string): LineRefusal => ({ kind: 'thin', thread, key: `thin:${thread}:${note}`, reason: note }),
+  /** Written, but a line's summary was over what a card holds and lost its end (card-full.ts lineSummaryMax). `name`: its thread, or a new thread's title. */
+  cut: (name: string, length: number, max: number, thread?: string): LineRefusal => ({
+    kind: 'cut', key: `cut:${thread ?? name}:${length}`, ...(thread ? { thread } : {}),
+    reason: `${name}: its summary is ${length.toLocaleString('en-US')} characters and his card keeps the first ${max.toLocaleString('en-US')}; `
+      + 'the rest was dropped. Write it within that with thread_update {"id":"...","reply":"..."}, longer detail in a file by its path.',
+  }),
 };
 
 
@@ -157,7 +163,8 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'yielded': return yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
-    case 'thin': return r.reason;
+    case 'thin':
+    case 'cut': return r.reason;
   }
 }
 
