@@ -14,13 +14,19 @@
  * classifies its errors (`authKind`, see PluginAuthFailure) now gets:
  *   - 'sign-in-required' → tell the human ONCE, immediately, with a Sign in
  *     button; retrying cannot fix a dead credential.
- *   - 'unreachable' / unclassified → stay quiet until the failure has repeated
- *     (REPEATING_THRESHOLD ticks in a row), then say the provider is not
- *     answering and that sync keeps retrying. No sign-in advice.
+ *   - unclassified → stay quiet until the failure has repeated
+ *     (REPEATING_THRESHOLD ticks in a row), then say sync keeps failing.
+ *   - 'unreachable' → stay quiet until the provider has not answered for
+ *     UNREACHABLE_CARD_AFTER_MS of awake time, then say so and that sync keeps
+ *     retrying. No sign-in advice. A network that drops for minutes (a VPN that
+ *     reconnects, a laptop off its network) is nothing anyone can fix, so a
+ *     five-tick streak of it is no Walnut Health error (2026-12-02: socket hang-ups
+ *     and ENOTFOUND for six minutes raised the background-errors alarm).
  *   - 'not-configured' → point at Settings, once.
  * Success clears the streak and the card lifecycle (publishRecovery) does the rest.
  */
 import { pluginAuthFailureOf, type PluginAuthFailureKind, type PluginConnectionStatus } from './integration-types.js';
+import { sleptBetween } from '../lib/sleep-ledger.js';
 
 export interface PluginSyncHealth {
   /** ISO time of the last tick that completed. */
@@ -32,10 +38,15 @@ export interface PluginSyncHealth {
   /** The auth class of the last failure, when the plugin said. */
   lastFailureKind?: PluginAuthFailureKind;
   consecutiveFailures: number;
+  /** ISO time of the first failure of the current streak. */
+  failingSince?: string;
 }
 
 /** How many failed ticks in a row before an UNCLASSIFIED failure becomes a card. */
 export const REPEATING_THRESHOLD = 5;
+
+/** How long (awake time) a provider may not answer before an UNREACHABLE streak becomes a card. */
+export const UNREACHABLE_CARD_AFTER_MS = 2 * 60 * 60_000;
 
 const health = new Map<string, PluginSyncHealth>();
 
@@ -53,6 +64,7 @@ export function recordSyncSuccess(pluginId: string, at: Date = new Date()): Plug
   h.lastOkAt = at.toISOString();
   h.consecutiveFailures = 0;
   delete h.lastFailureKind;
+  delete h.failingSince;
   return h;
 }
 
@@ -62,6 +74,7 @@ export function recordSyncFailure(pluginId: string, err: unknown, at: Date = new
   const message = err instanceof Error ? err.message : String(err);
   h.lastFailureAt = at.toISOString();
   h.lastError = message.split('\n')[0].slice(0, 300);
+  if (h.consecutiveFailures === 0 || !h.failingSince) h.failingSince = at.toISOString();
   h.consecutiveFailures += 1;
   if (auth) h.lastFailureKind = auth.authKind;
   else delete h.lastFailureKind;
@@ -99,6 +112,21 @@ export function pluginSettingsPath(pluginId: string): string {
   return `/apps?plugin=${encodeURIComponent(pluginId)}`;
 }
 
+/** Wall time minus the time this machine slept: a Mac asleep off its network saw no outage. */
+function awakeBetween(from: number, to: number): number {
+  return Math.max(0, to - from) - sleptBetween(from, to);
+}
+
+/** Whether an unreachable streak has gone on long enough to be a card (UNREACHABLE_CARD_AFTER_MS). */
+function unreachableLongEnough(
+  health: Pick<PluginSyncHealth, 'failingSince'>,
+  now: number,
+  awakeMs: (from: number, to: number) => number,
+): boolean {
+  const since = health.failingSince ? Date.parse(health.failingSince) : NaN;
+  return Number.isFinite(since) && awakeMs(since, now) >= UNREACHABLE_CARD_AFTER_MS;
+}
+
 /**
  * What this failure should become for the human, given the streak so far.
  * Pure: the caller records the failure first (recordSyncFailure) and passes the
@@ -108,7 +136,9 @@ export function decideSyncFailureNotice(
   pluginName: string,
   pluginId: string,
   err: unknown,
-  health: Pick<PluginSyncHealth, 'consecutiveFailures'>,
+  health: Pick<PluginSyncHealth, 'consecutiveFailures' | 'failingSince'>,
+  now: number = Date.now(),
+  awakeMs: (from: number, to: number) => number = awakeBetween,
 ): SyncFailureNotice {
   const auth = pluginAuthFailureOf(err);
   const raw = err instanceof Error ? err.message : String(err);
@@ -138,8 +168,9 @@ export function decideSyncFailureNotice(
     };
   }
 
+  const unreachable = auth?.authKind === 'unreachable';
+  if (unreachable && !unreachableLongEnough(health, now, awakeMs)) return { level: 'none', title: '', body: '' };
   if (health.consecutiveFailures >= REPEATING_THRESHOLD) {
-    const unreachable = auth?.authKind === 'unreachable';
     return {
       level: 'repeating',
       title: `${pluginName} sync keeps failing`,

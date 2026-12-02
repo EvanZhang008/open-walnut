@@ -6,6 +6,7 @@ import {
   decideSyncFailureNotice,
   decideConnectionNotice,
   REPEATING_THRESHOLD,
+  UNREACHABLE_CARD_AFTER_MS,
   reconcileCardWanted,
   _resetSyncHealthForTesting,
 } from '../../src/core/plugin-sync-health.js';
@@ -87,18 +88,38 @@ describe('decideSyncFailureNotice', () => {
       .toBe('Acme could not renew its credential. Sync is paused until you sign in; retrying will not fix this.');
   });
 
-  it('unreachable: quiet below the threshold, then an outage card that says the sign-in is fine', () => {
+  it('unreachable: quiet until the provider has not answered for UNREACHABLE_CARD_AFTER_MS awake, then an outage card', () => {
     const err = new AuthErr('unreachable', 'token endpoint 503', 'service_unavailable');
-    for (let i = 1; i < REPEATING_THRESHOLD; i++) {
-      expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: i }).level).toBe('none');
+    const t0 = Date.parse('2026-12-02T01:54:00Z');
+    const awake = (from: number, to: number) => to - from;
+    const since = new Date(t0).toISOString();
+    // A streak of minutes (2026-12-02: socket hang-ups for six minutes) is no card, however many ticks.
+    for (const n of [1, REPEATING_THRESHOLD, 12, 200]) {
+      expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: n, failingSince: since }, t0 + 6 * 60_000, awake).level, `tick ${n}`).toBe('none');
     }
-    const n = decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: REPEATING_THRESHOLD });
+    // Without a known start the length is unknown: no card.
+    expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 50 }, t0, awake).level).toBe('none');
+    // Time asleep does not count: eight hours asleep plus ten minutes awake is still quiet.
+    const slept = (from: number, to: number) => Math.max(0, to - from - 8 * 60 * 60_000);
+    expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 30, failingSince: since }, t0 + 8 * 60 * 60_000 + 10 * 60_000, slept).level).toBe('none');
+    // Long enough, awake: the card says the sign-in is fine.
+    const n = decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 240, failingSince: since }, t0 + UNREACHABLE_CARD_AFTER_MS, awake);
     expect(n.level).toBe('repeating');
     expect(n.title).toBe('Microsoft To-Do sync keeps failing');
     expect(n.body).toContain('Your sign-in is fine');
-    expect(n.body).toContain(`${REPEATING_THRESHOLD} attempts`);
+    expect(n.body).toContain('240 attempts');
     expect(n.body).not.toMatch(/sign in again|auth/i);
     expect(n.action).toBeUndefined();
+  });
+
+  it('the streak start is the first failure, kept through the streak and cleared by a success', () => {
+    recordSyncFailure('p', new Error('a'), new Date('2026-12-02T01:00:00Z'));
+    recordSyncFailure('p', new Error('b'), new Date('2026-12-02T01:30:00Z'));
+    expect(getSyncHealth('p')!.failingSince).toBe('2026-12-02T01:00:00.000Z');
+    recordSyncSuccess('p', new Date('2026-12-02T02:00:00Z'));
+    expect(getSyncHealth('p')!.failingSince).toBeUndefined();
+    recordSyncFailure('p', new Error('c'), new Date('2026-12-02T03:00:00Z'));
+    expect(getSyncHealth('p')!.failingSince).toBe('2026-12-02T03:00:00.000Z');
   });
 
   it('unclassified: same threshold, the error line as the body, no sign-in advice', () => {
