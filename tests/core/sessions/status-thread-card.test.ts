@@ -271,7 +271,7 @@ describe('an answer that says its cards again', () => {
       return [...text.matchAll(new RegExp(`(?<!function )\\b${name}\\(([^\\n]*)`, 'g'))].map((m) => ({ file: path.relative(root, f), args: m[1] }))
     })
     // The plan is made in one place, and it passes on which kind the lines are.
-    expect(calls('planThreadWrites')).toEqual([{ file: 'src/core/sessions/status-threads.ts', args: expect.stringMatching(/^cur, a\.lines, opened, a\.marks, !from\)/) }])
+    expect(calls('planThreadWrites')).toEqual([{ file: 'src/core/sessions/status-threads.ts', args: expect.stringMatching(/^cur, a\.lines, opened, a\.marks, !from, from \? undefined : op\)/) }])
     // And the write itself has that one way in.
     expect(calls('writeOwnThreads').map((c) => c.file)).toEqual(['src/core/sessions/status-threads.ts'])
     const appliers = calls('applyThreadLines')

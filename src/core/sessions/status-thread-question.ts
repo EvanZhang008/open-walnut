@@ -18,6 +18,7 @@ import { cardWords } from './status-thread-card.js';
 import { decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor } from './status-thread-asked.js';
 import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
+import { opWroteThisTurn, type TurnBound } from '../org/reply-card-op.js';
 import { lastReminder, noteQuestion, overdueTimes, pickForReminder, reminderDue, reminderOn, type Reminded, type RemindWhy } from './status-thread-remind.js';
 import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, staleAskTitle, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
 
@@ -70,6 +71,8 @@ export interface QuestionMemory {
   remind?: { rec: Reminded | undefined; sid?: string; compactedAt?: string };
   /** The threads with a line of his still in the session's queue, unread by the turn that ended (org/reply-card.ts queuedThreads). */
   queued?: ReadonlySet<string>;
+  /** The threads the session's own op wrote in the turn asked about (org/reply-card-op.ts): left out, like a card line's, but named in no list. */
+  opWrote?: ReadonlySet<string>;
 }
 
 /**
@@ -91,8 +94,10 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
   // A thread its reply's card line spoke for this turn is not asked again (org/reply-card.ts); with
   // every one spoken for, the question holds no thread block at all.
   const carded = sorted.filter((t) => asked(t) && mem.carded.has(t.id));
-  const open = sorted.filter((t) => asked(t) && !mem.carded.has(t.id)).map(asOwnQuestion);
-  if (carded.length && !open.length) return { block: '', refs: new Map() };
+  // Its own op spoke for a thread in that turn: no row asks it again (its line would only yield).
+  const byOp = sorted.filter((t) => asked(t) && !mem.carded.has(t.id) && !!mem.opWrote?.has(t.id));
+  const open = sorted.filter((t) => asked(t) && !mem.carded.has(t.id) && !mem.opWrote?.has(t.id)).map(asOwnQuestion);
+  if ((carded.length || byOp.length) && !open.length) return { block: '', refs: new Map() };
   // An untitled thread's possible subjects come with it, a decision waiting on him too (no line is
   // asked for it), listed only right after it (review 2026-11-24: never for a rank of its own).
   const near = linesAreCards() ? nearAll(file, open, now) : new Map<string, string[]>();
@@ -120,7 +125,7 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
  * What the status question adds for `task`: '' and no refs for a task it does not ask. `at`: the
  * session asked and its last compaction, which bring the reminder (threads_reminder). Never throws.
  */
-export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>, langName?: string, at: { sessionId?: string; compactedAt?: string } = {}): Promise<{ block: string; refs: ThreadRefs; toldRows: string[] }> {
+export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>, langName?: string, at: { sessionId?: string; compactedAt?: string; bound?: TurnBound } = {}): Promise<{ block: string; refs: ThreadRefs; toldRows: string[] }> {
   if (!asksThreads(task)) return { block: '', refs: new Map(), toldRows: [] };
   try {
     const { readThreads } = await import('../org/threads-store.js');
@@ -137,11 +142,14 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
     const queued = at.sessionId ? await (await import('../org/reply-card.js')).queuedThreads(at.sessionId) : new Set<string>();
-    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}), ...(queued.size ? { queued } : {}) }, langName, readAt);
+    // The threads its own op wrote in the turn asked about, unless something is told on their row (a refusal, a card-full telling).
+    const opWrote = new Set(file.threads.filter((t) => !refused.has(t.id) && opWroteThisTurn(t, at.bound)).map((t) => t.id));
+    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}), ...(queued.size ? { queued } : {}), ...(opWrote.size ? { opWrote } : {}) }, langName, readAt);
     // The rows that say a refusal: told only once the question reached the session (status-question.ts askStatus).
     const toldRows = refused.size ? [...out.refs.values()].map((r) => r.id).filter((id) => refused.has(id)) : [];
     // Which threads the reply's own lines spoke for, so the log shows what this question did not ask.
     if (carded.size) log.session.info('status question: threads their card line spoke for are left out', { taskId: task.id, sessionId: at.sessionId, leftOut: [...carded], listed: [...out.refs.values()].map((r) => r.id) });
+    if (opWrote.size) log.session.info('status question: threads the session\'s own op wrote that turn are left out', { taskId: task.id, sessionId: at.sessionId, leftOut: [...opWrote], ...(at.bound?.since ? {} : { bound: 'none known' }) });
     noteListed(task.id, [...out.refs.values()].map((r) => r.id), readAt);
     if (remind && out.reminded !== undefined) {
       noteQuestion(task.id, at.sessionId, !!out.reminded, readAt);

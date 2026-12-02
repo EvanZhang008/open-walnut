@@ -29,7 +29,7 @@ import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-hel
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyCloseCard, applyNeedsCard, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
@@ -46,7 +46,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { opWroteThisTurn, resetLineWrote, turnBound, type TurnBound } from './reply-card-op.js';
+import { opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
@@ -142,12 +142,6 @@ export function endsDecision(state: string | undefined): boolean {
   return state === 'answered' || state === 'done';
 }
 
-/** A line that says what the turn's own thread_update left standing: its state, and its summary if it gives one. Pure. */
-function saysWhatStands(t: OrgThread, c: CardTag, progress: string): boolean {
-  const state = c.state === 'waiting' ? 'pending' : c.state;
-  return state === t.state && (!progress || progress === t.reply);
-}
-
 /**
  * The state lines as the status question's own fields, each with what the reply saw of its thread.
  * A title goes on only where a line of the question may give one (an untitled thread, or a title
@@ -191,7 +185,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (max && c.summary && progress.length < c.summary.length) refused.push(refusal.cut(t.id, c.summary.length, max, t.id));
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
     if (opWroteThisTurn(t, op)) {
-      if (saysWhatStands(t, c, progress)) opWon.push(t.id);
+      if (saysWhatStands(t, c.state!, progress)) opWon.push(t.id);
       else refused.push(refusal.yielded(c, !op?.since));
     } else threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}) });
     if (c.title && (!t.titled || staleAskTitle(t))) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX), ...(t.titled ? { retitle: true } : {}) });
@@ -286,6 +280,18 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   return { ...wrote, refused: answered };
 }
 
+/** What a decision line repeated with other words is told (reply-card-told.ts unwrittenText, store_refused). */
+const ASK_UP = { code: 'ask_up', text: 'this decision is up already with the same question and choices, so a line does not rewrite its summary' };
+
+/** The thread whose decision a repeated line asks again with words its summary does not hold, or undefined. Pure. */
+export function sameAskNewWords(threads: readonly OrgThread[], c: CardTag): string | undefined {
+  const words = c.summary?.trim();
+  if (!words) return undefined;
+  const up = threads.find((t) => t.id === c.thread && askedAlready(t, c)) ?? threads.find((t) => askedAlready(t, c));
+  const flat = (x: string) => x.replace(/\s+/g, ' ').trim();
+  return up && !flat(up.reply ?? '').includes(flat(words)) ? up.id : undefined;
+}
+
 /** What a turn end's writes did: the threads they changed, and the decisions that opened a thread of their own. */
 interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread: string }> }
 
@@ -328,6 +334,8 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
       // Up already (the check before the turn's end wrote it): no mark of a refusal stays.
       noteLineAsks(task.id, [], [c.thread]);
+      // The same decision again with another summary: that summary is not written, and is told (threads_line_words_current).
+      if (!mine.asked.has(needsKey(c)) && lineWordsCurrentNow()) { const up = sameAskNewWords(current, c); if (up) refuse(refusal.unwritten(up, 'store_refused', ASK_UP)); }
       applied.push(c.thread);
       continue;
     }

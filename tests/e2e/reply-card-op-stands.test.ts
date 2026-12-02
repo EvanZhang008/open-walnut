@@ -1,6 +1,6 @@
 /**
  * A card line never replaces the fuller summary the session's own op wrote (src/core/org/reply-card-op.ts,
- * src/core/sessions/status-thread-line.ts answeredSummary). The two production cases of 2026-12-02,
+ * src/core/sessions/status-thread-line.ts lineSummary). The two production cases of 2026-12-02,
  * replayed with invented data on a real server, through the real card-line path
  * (tests/helpers/reply-card-flow.ts):
  *

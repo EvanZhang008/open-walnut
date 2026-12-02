@@ -29,6 +29,7 @@ import { doneReadKind } from '../org/done-has-result.js';
 import { earlierInline, earlierWholeRoom, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
 import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-over.js';
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
+import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
 export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
@@ -65,8 +66,10 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   restated       the status answer said its cards again: none of those words is written (status-thread-card.ts)
  *   store_refused  planned, and the store did not make it (threads-store.ts writeOwnThreads: a refusal of
  *                  its thread, or a reopen a line does not make); its reason rides on the outcome (withStoreRefusals)
+ *   yielded        a status answer's line for a thread the session's own op wrote in the turn the answer is
+ *                  about (org/reply-card-op.ts): the op stands, and the session is told (status-threads.ts)
  */
-export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused'] as const;
+export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded'] as const;
 export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
@@ -147,7 +150,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
   if (settledByWalnut(t)) {
     if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
     const { closed: _c, ...open } = t;
-    // Its result was settled by his own word: the line's news replaces it (answeredSummary keeps none).
+    // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
     const p = lineOutcome(open, line, taskId, true);
     if (!p.patch) return p;
     const onCard = p.patch.reply !== undefined && p.patch.reply !== t.reply;
@@ -195,8 +198,8 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   if (line.state === 'done') {
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return wrote({ close: 'dropped', ...(reply ? { reply } : {}) });
-    // Its words above the node's own result, kept whole (answeredSummary); none fit: nothing is written.
-    const own = answeredSummary(t, reply, settled);
+    // Its words above the node's own result, kept whole (lineSummary); none fit: nothing is written.
+    const own = lineSummary(t, reply, settled);
     if ('room' in own) return { patch: null, why: 'kept_result', room: own.room };
     const card = own.same ? t.reply : own.patch.reply;
     // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts),
@@ -223,8 +226,8 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   // threads_line_words_current on they go ABOVE it, the result kept whole under them.
   const keeps = keepsCardWords(t, state, TARGET[line.state]);
   if (keeps && reply && lineWordsCurrentNow()) return aboveResult(t, reply);
-  // An answered line's words go above the node's own result (answeredSummary).
-  const own = !keeps && line.state === 'answered' ? answeredSummary(t, reply, settled) : undefined;
+  // A line's words go above the node's own picture (lineSummary).
+  const own = !keeps ? lineSummary(t, reply, settled) : undefined;
   if (own && 'room' in own) return { patch: null, why: 'kept_result', room: own.room };
   const words = keeps ? undefined : own ? own.patch.reply : reply;
   if (same(t, state, words)) return none(keeps && newWords(t, reply) ? 'kept_result' : 'same');
@@ -233,20 +236,24 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
 }
 
 /**
- * The summary an answered or done line writes, with threads_line_words_current on (2026-12-02,
- * production: an answered line's 240 characters replaced the node's own summary of a turn before,
- * its usage, what was left and the path of its proof video). Over an answered card that still holds
- * (cardHolds) whose result he has not read yet (hasThreadNews) and is the node's own (ownResult: its thread_update or thread_create, or the
- * result a line's words already went above), the words go ABOVE that result, kept whole as its
- * earlier note with the mark (`words_over`) that lets the next line replace only the words; words
- * the card says already are `same`, and no room for both is `room`. Anywhere else (the switch off,
- * a line's own summary, a message of his newer than the summary, a card Walnut closed on his own
- * word: `settled`) the words are the summary, as before. Pure but for the switch.
+ * The summary a line writes, with threads_line_words_current on (2026-12-02, production: an
+ * answered line's 240 characters replaced the node's own summary of a turn before, its usage, what
+ * was left and the path of its proof video; and a working line's words replaced a 2,219-byte picture
+ * the op had written on a working card). Over a card that still holds (cardHolds) whose summary is
+ * the node's own (ownResult: its thread_update or thread_create, or the result a line's words
+ * already went above), the words go ABOVE it, kept whole as its earlier note with the mark
+ * (`words_over`) that lets the next line replace only the words: on an answered card while he has
+ * not read it (hasThreadNews), and on a working or waiting card always (out of his sight, it is the
+ * picture a reader opens). Words the card says already are `same`, and no room for both is `room`.
+ * Anywhere else (the switch off, a line's own summary, a message of his newer than the summary, a
+ * result he has read, a card Walnut closed on his own word: `settled`) the words are the summary,
+ * as before. Pure but for the switch.
  */
-export function answeredSummary(t: OrgThread, words: string | undefined, settled = false): { patch: Pick<ThreadPatch, 'reply' | 'words_over'>; same?: true } | { room: number } {
+export function lineSummary(t: OrgThread, words: string | undefined, settled = false): { patch: Pick<ThreadPatch, 'reply' | 'words_over'>; same?: true } | { room: number } {
   if (!words) return { patch: {} };
-  // Once he has read the result (no news on the card) the result he knows may go, as before (review 2026-12-02: a long read result left every later line kept_result for good).
-  if (settled || !lineWordsCurrentNow() || t.state !== 'answered' || !cardHolds(t) || !hasThreadNews(t) || !ownResult(t)) return { patch: { reply: words } };
+  // Once he has read the result the result he knows may go, as before (review 2026-12-02: a long read result left every later line kept_result for good).
+  const keepsPicture = t.state === 'answered' ? hasThreadNews(t) : t.state !== 'needs';
+  if (settled || !lineWordsCurrentNow() || !keepsPicture || !cardHolds(t) || !ownResult(t)) return { patch: { reply: words } };
   if (flat(t.reply ?? '').includes(flat(withoutEarlier(words)))) return { patch: {}, same: true };
   const above = composeAbove(t, words);
   return 'room' in above ? above : { patch: above };
@@ -267,7 +274,7 @@ function aboveResult(t: OrgThread, words: string): LinePlan {
   return lineMay(t, patch) ? wrote(patch) : none('acked');
 }
 
-/** The words above the card's result kept whole (aboveResult, answeredSummary): the summary and its mark, or the room the words have. Pure. */
+/** The words above the card's result kept whole (aboveResult, lineSummary): the summary and its mark, or the room the words have. Pure. */
 function composeAbove(t: OrgThread, words: string): { reply: string; words_over?: string } | { room: number } {
   const result = heldResult(t) ?? earlierInline(t.reply ?? '');
   const reply = withEarlierWhole(words, result, THREAD_REPLY_MAX);
@@ -319,9 +326,12 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
  * Nothing is written to a thread that waits on him, is closed, or has words of his newer than the
  * question. `side`: the lines are the status question's (not his reply's card lines), so an answer
  * that says its list of cards again writes none of those words (`restated`, status-thread-card.ts).
- * Every line given comes back in `outcomes`, in order. Pure.
+ * Every line given comes back in `outcomes`, in order. `op`: the status answer's turn bound
+ * (org/reply-card-op.ts answerBound): a thread the session's own op wrote in that turn takes no line,
+ * a line that says what stands is `same` and any other `yielded` (a reply's card lines were held to it
+ * by reply-card.ts cardLines already). Pure.
  */
-export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false): ThreadWritesPlan {
+export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false, op?: TurnBound): ThreadWritesPlan {
   const writes: OwnThreadWrite[] = [];
   // Lines that wrote nothing on a thread whose result he acknowledged (logged by applyThreadLines).
   const held: string[] = [];
@@ -345,6 +355,8 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
     const t = found;
+    // One turn writes a thread through one path: the op of the turn this answer is about stands.
+    if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = lineWords(t, line.progress);
@@ -358,9 +370,11 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // A close its thread refuses (he pinned it, he wrote in it and has not reacted): answered, with
     // words that say something (a fallback with none keeps the card's summary). One whose result he
     // acknowledged keeps what he has (lineMay).
-    const onCard = answeredSummary(t, words);
+    const onCard = lineSummary(t, words);
     const back: ThreadPatch = { state: 'answered', ...('patch' in onCard ? onCard.patch : {}) };
-    const fallback = patch.close && !same(t, 'answered', back.reply) && lineMay(t, back) ? back : undefined;
+    // Words that do not fit above the node's picture get no fallback: a refused close is then
+    // store_refused, told, never answered with its words silently left off (review 2026-12-02).
+    const fallback = patch.close && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
     note('written');

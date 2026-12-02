@@ -23,6 +23,7 @@ import { STATUS_RULE_VERSION, type StatusReport } from '../user-status.js';
 import { setReportPending } from './report-pending.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { ReplyTurn } from '../org/thread-question.js';
+import type { TurnBound } from '../org/reply-card-op.js';
 
 /** The turn whose end armed a question, as that end saw it (org/reply-card.ts turnEndedWith): passed by value to the answered check. */
 type EndedTurn = Promise<ReplyTurn | undefined>;
@@ -94,7 +95,7 @@ export function storedIsNewer(stored: Pick<StatusReport, 'at' | 'turn_ended_at'>
 
 /** The task's own words on where it stands: stored, and moving its phase as its report. */
 export async function applyStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn } = {},
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound } = {},
 ): Promise<boolean> {
   // A pointer binds under the decision-owner lock (report-set.ts), also one the session's own ask
   // brings back over this answer (own-ask-write.ts).
@@ -108,7 +109,7 @@ export async function applyStatusAnswer(
 }
 
 async function saveStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn },
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
@@ -197,7 +198,10 @@ async function saveStatusAnswer(
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
-  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at));
+  // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound),
+  // bounded by the report before this one (`prev`) once a restart forgot that turn's start.
+  const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, prev, turnEndedMs, !!opts.midTurn);
+  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).
@@ -293,7 +297,10 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // on, the ones that need a line now and all of them every few questions (status-thread-remind.ts).
     const { threadQuestionFor } = await import('./status-thread-question.js');
     const { readThreadLines } = await import('./status-threads.js');
-    const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
+    // The turn it asks about began then (org/reply-card-op.ts answerBound): read once, for the question and its answer.
+    const askedMidTurn = why === 'watch' && sessionRunner.isTurnRunning(sessionId);
+    const bound = (await import('../org/reply-card-op.js')).answerBound(sessionId, task.status_report, turnEndedMs, askedMidTurn);
+    const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, bound, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
     // What it handed the nodes above it to put before the user: its ask may be one (handed-asks.ts).
     const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');
     const handed = handedAskQuestion(await handedAsksOf(taskId));
@@ -326,7 +333,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       log.session.warn('status question: no status in the answer', { sessionId, taskId, why, head: answer.slice(0, 200) });
       return false;
     }
-    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, ...(turn ? { turn } : {}) });
+    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}) });
     if (max && cuts.length) await full.tellLineCuts({ taskId, sessionId, cuts, max });
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;

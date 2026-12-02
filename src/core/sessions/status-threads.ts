@@ -43,6 +43,7 @@ import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refu
 import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
 import type { OwnWriteRefused } from '../org/threads-store.js';
+import type { TurnBound } from '../org/reply-card-op.js';
 import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
@@ -351,9 +352,10 @@ export { lineWords, patchForLine, planThreadWrites } from './status-thread-line.
  * which the log then says, so a write is never read as the status question's. `sid`: the session
  * that answered, told what the new subjects' check read (org/thread-one-matter-check.ts tellSameOpened).
  * `out`: gets every line's outcome (status-thread-line.ts LineOutcome), for the reply's card lines
- * to tell their session what wrote nothing.
+ * to tell their session what wrote nothing. `op`: the status answer's turn bound (org/reply-card-op.ts
+ * answerBound): its lines yield to the session's own op of that turn, and are told so.
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[] }): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[] }, op?: TurnBound): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
   // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
@@ -407,7 +409,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
       const a = { lines: now(said.lines), marks: { ...(said.marks.titles ? { titles: now(said.marks.titles) } : {}), ...(said.marks.seen ? { seen: now(said.marks.seen) } : {}) } };
-      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from);
+      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
       held = p.held;
       asked = p.asked;
       restated = p.restated;
@@ -434,10 +436,13 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     if (asked.length) log.session.info('status question: lines that asked the user to decide, not written', { taskId, asked });
     // The status answer's lines that wrote nothing are told to the session that answered, as a
     // reply's are (review r1: they were only logged), once per thread and reason while it stands.
-    if (!from && sid && lineWordsCurrentNow()) {
+    // A line that yielded to the op of its turn is told whatever the switch says, as a reply's is (org/reply-card-op.ts).
+    const yielded = from ? [] : outcomes.filter((o) => o.why === 'yielded').map((o) => o.id);
+    if (yielded.length) log.session.info('status question: lines for threads the session\'s own op wrote that turn, not written', { taskId, sessionId: sid, threads: yielded, ...(op?.since ? {} : { bound: 'none known: the op stands' }) });
+    if (!from && sid && (yielded.length || lineWordsCurrentNow())) {
       const told = await import('../org/reply-card-told.js');
-      const refusals = told.unwrittenRefusals(outcomes);
-      if (refusals.length || written.length) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), written: changed, via: 'status answer' });
+      const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...(lineWordsCurrentNow() ? told.unwrittenRefusals(outcomes) : [])];
+      if (refusals.length || (lineWordsCurrentNow() && written.length)) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), ...(lineWordsCurrentNow() ? { written: changed } : {}), via: 'status answer' });
     }
     if (sorted?.same.length) await (await import('../org/thread-one-matter-check.js')).tellSameOpened(taskId, sid, sorted.same, (await readThreads(taskId)).threads.filter((t) => changed.includes(t.id)));
     return changed;

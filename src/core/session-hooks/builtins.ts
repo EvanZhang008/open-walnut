@@ -1320,7 +1320,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // Skip triage for embedded subagent sessions (provider='embedded').
     if (p.session?.provider === 'embedded') return;
     // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card-op.ts).
-    const prevEnded = noteTurnEnd(p.sessionId, Date.now());
+    const endedAt = Date.now();
+    const prevEnded = noteTurnEnd(p.sessionId, endedAt);
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
@@ -1330,7 +1331,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // The turn's own end time (`timestamp`), so a message he sends while this runs belongs to the next turn.
     void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.timestamp)).catch(() => {});
     // Its status words now, not after the quiet window (sessions/status-question.ts).
-    if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId, undefined, ended?.turn).catch(() => false);
+    if (p.task.phase !== 'COMPLETE') await armStatusQuestion(p.taskId, p.sessionId, endedAt, ended?.turn).catch(() => false);
 
     // This turn is the session's last: its task completed, and it stops now
     // (sessions/self-complete-stop.ts), so the summary cannot wait. A session its host runs is

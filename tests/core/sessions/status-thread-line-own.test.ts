@@ -2,7 +2,7 @@
  * Member 3 of the class "a card line replaces the node's fuller word" (2026-12-02, production: a
  * later turn's answered line, 240 characters, replaced the summary the node's thread_update had
  * written: how to use the feature, what was left, the path of its proof video).
- * src/core/sessions/status-thread-line.ts answeredSummary, with threads_line_words_current on:
+ * src/core/sessions/status-thread-line.ts lineSummary, with threads_line_words_current on:
  *
  *   an answered or done line over an answered card that holds the node's own result puts its words
  *   ABOVE that result, kept whole (the `words_over` mark), and the next line replaces only the words;

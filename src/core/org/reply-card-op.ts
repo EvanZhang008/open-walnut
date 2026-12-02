@@ -14,6 +14,7 @@
  */
 import type { StatusReport } from '../user-status.js';
 import type { OrgThread } from './threads-model.js';
+import { endBefore, lastTurnEnd } from '../sessions/turn-ends.js';
 
 /** The session whose lines are read, and when its turn before this one ended (none known: undefined). */
 export interface TurnBound { sid: string; since?: string }
@@ -26,6 +27,30 @@ export interface TurnBound { sid: string; since?: string }
 export function turnBound(sid: string, report?: Pick<StatusReport, 'session_id' | 'turn_ended_at'> | null, prevEndedAt?: string): TurnBound {
   const since = prevEndedAt ?? (report?.session_id === sid ? report.turn_ended_at : undefined);
   return { sid, ...(since ? { since } : {}) };
+}
+
+const iso = (ms: number | undefined): string | undefined => (ms === undefined ? undefined : new Date(ms).toISOString());
+
+/**
+ * The bound of the turn a status answer is about (2026-12-02, production: the status answer of the
+ * op's own turn replaced the op's 2,219-byte summary with a line's words). The answer is a turn of
+ * its own after that turn, so "the turn before this one" is not its bound: the bound is when the
+ * turn it is about began, the end noted before `endedMs` (turn-ends.ts endBefore). A question asked
+ * mid-turn (`midTurn`) is about the running turn, which began at the latest end. After a restart, or
+ * for an end this server did not note: the stored report, while it is this session's and older than
+ * `endedMs` (the report before this answer, about the turn before); else none, and the op stands. Pure
+ * but for the memory.
+ */
+export function answerBound(sid: string, report: Pick<StatusReport, 'session_id' | 'turn_ended_at'> | null | undefined, endedMs: number, midTurn = false): TurnBound {
+  const mem = midTurn ? lastTurnEnd(sid) : endBefore(sid, endedMs);
+  const stored = report?.session_id === sid && report.turn_ended_at && (midTurn || Date.parse(report.turn_ended_at) < endedMs) ? report.turn_ended_at : undefined;
+  const since = iso(mem) ?? stored;
+  return { sid, ...(since ? { since } : {}) };
+}
+
+/** A line that says what the op left standing: its state, and its words if it gives any (`waiting` is pending). Pure. */
+export function saysWhatStands(t: Pick<OrgThread, 'state' | 'reply'>, state: string, words: string | undefined): boolean {
+  return (state === 'waiting' ? 'pending' : state) === t.state && (!words || words === t.reply);
 }
 
 /**
