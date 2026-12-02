@@ -45,7 +45,8 @@ describe('a result in a turn he did not start, then another for the same thread,
     expect(descriptionOf(t)).toBe(SECOND)
     expect(t.replyEarlier).toBe(FIRST)
     const card = cardView(t, undefined, { reply: true }).summary
-    expect(card).toMatchObject({ text: `${SECOND}\n\n${EARLIER_LABEL.en} ${FIRST}`, earlier: FIRST, whole: true })
+    // The description alone in `text`; the note apart, for the client to draw under the box (review round 1, S2).
+    expect(card).toMatchObject({ text: SECOND, earlier: FIRST, whole: true })
     // `reply` carries the note the way a kept result reads today.
     expect(t.reply).toBe(`${SECOND}\n\n${EARLIER_LABEL.en} ${FIRST}`)
     // One level only: a third part keeps the second, never the first under it.

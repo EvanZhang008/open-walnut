@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, earlierHeadFor, earlierNoteOf, replyDescription } from './thread-reply-view.js';
+import { answerIsDescription, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -331,7 +331,11 @@ export interface SummaryLine<M extends ViewMessage = ViewMessage> {
   /** threads_reply_is_card (cardView's `reply` option): the text is the node's reply whole, its description (thread-reply-view.ts), written at `at`. */
   whole?: true;
   at?: string;
-  /** threads_reply_is_card: the result the reply replaced while he had not seen it, as the earlier note `text` ends with. */
+  /**
+   * threads_reply_is_card: the result the reply replaced while he had not seen it (reply-earlier.ts),
+   * apart from `text`, which is the description alone: the client draws it as its own note under
+   * the reply's box (EARLIER_LABEL, earlierHeadFor), never inside it (review round 1, S2).
+   */
   earlier?: string;
 }
 
@@ -362,8 +366,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     // The result this part replaced, while he has not seen it: one earlier note under the reply (reply-earlier.ts).
     const note = earlierNoteOf(t);
     const earlier = note && summaryUnread(t) ? note : undefined;
-    const text = earlier ? `${described.text}\n\n${earlierHeadFor(described.text, earlier)} ${earlier}` : described.text;
-    summary = { text, by: 'node', whole: true, ...at, ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
+    summary = { text: described.text, by: 'node', whole: true, ...at, ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
   }
   else if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {
