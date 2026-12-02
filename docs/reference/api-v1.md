@@ -1854,8 +1854,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   Additive, 2026-12-02 (experiment `threads_reply_is_card`): a thread may carry `latest`, one line
   under its title saying what is newest on it (at most 60 width units: a CJK character counts 2),
   with `latest_at`, when it was written, and `replyIs: "reply"` when `reply` is the node's chat
-  reply itself, whole (up to 16,000 characters), rather than a summary written apart. An older
-  client ignores both and shows `reply` as the summary it always was.
+  reply itself rather than a summary written apart. `reply` stays at most 2,000 characters: a
+  reply longer than that is its head there (cut at a line or sentence end, with an ellipsis), and
+  `replyWhole` carries it whole (up to 16,000). A new description with no `latest` of its own
+  removes the old one. A read with `answer_max` (the phone's) leaves `replyWhole` out. An older
+  client ignores all of them and shows `reply` as the summary it always was.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
   Additive, 2026-11-27: a thread carries `was`, the ids of the threads merged into it (newest
