@@ -14,7 +14,8 @@
  *     pressed, and blue while it adds (aria-busy: it is busy, not off).
  *   - A task: Save, Unschedule and Open task, Open task at the row's end.
  *   - On a phone (390 wide): both dialogs are on the phone layer, so every key takes a finger (44 px),
- *     and the armed footer still fits its dialog.
+ *     the new event's date, times and calendar pick too, and the armed footer still fits its dialog.
+ *   - The new event's title shows the focus edge on its card (rule 19).
  *   - The live "set up dictation" mic reads at its rest colour, never fainter than the off one.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
@@ -220,6 +221,24 @@ test('a new event: Cancel is the plain key; Add event is off until it has a titl
   expect((await look(cancel)).cls).not.toMatch(/btn-ghost/)
   expect((await look(cancel)).bg).toBe(fam.plainBg)
 
+  // The title has no box of its own: its card shows the focus edge (rule 19), grey, never a ring.
+  const card = popover.locator('.cal-form-card:has(.cal-event-form-title)')
+  const edge = () => card.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--input-focus-edge, var(--border-strong))'
+    el.append(probe)
+    const want = getComputedStyle(probe).color
+    probe.remove()
+    const cs = getComputedStyle(el)
+    return { border: cs.borderTopColor, shadow: cs.boxShadow, want }
+  })
+  await popover.locator('.cal-event-form-title').focus()
+  const focused = await edge()
+  expect(focused.border).toBe(focused.want)
+  expect(focused.shadow).toBe('none')
+  await cancel.focus()
+  expect((await edge()).border).toBe('rgba(0, 0, 0, 0)')
+
   await popover.locator('.cal-event-form-title').fill('')
   await expect(add).toBeDisabled()
   const off = await look(add)
@@ -347,7 +366,12 @@ test.describe('on a phone', () => {
       await expect(create).toBeVisible()
       await expect(create).toHaveClass(/(^|\s)is-phone-layer(\s|$)/)
       await create.locator('.cal-create-tabs [role="radio"]:has-text("Event")').click()
-      for (const t of await targets(create.locator('.cal-event-form-footer .btn'))) expect(t.h, `${t.text}: 44 px to tap`).toBeGreaterThanOrEqual(44)
+      // Every key of the form, not only its footer (2026-11-29 review: the date key took a 28 px tap):
+      // the Event / Task switch, the date and times, the calendar pick, the mic, Cancel and Add event.
+      const formKeys = create.locator('button:visible, [role="radio"]:visible, select:visible, .cal-when-time-wrap:visible')
+      const all = await targets(formKeys)
+      expect(all.length).toBeGreaterThan(5)
+      for (const t of all) expect(t.h, `${t.text || 'a key'}: 44 px to tap`).toBeGreaterThanOrEqual(44)
       await page.keyboard.press('Escape')
     } finally {
       await fetch(`${API}/api/calendar/events/${id}`, { method: 'DELETE' })
