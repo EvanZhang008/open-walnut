@@ -71,11 +71,22 @@ describe('a card on a node whose own task is complete', () => {
     expect(endedWhy(card({ movedTo: { taskId: 't-x', threadId: 'th-x', at: ago(DAY) } } as never), NODE, store(), NOW)).toBeNull()
   })
 
-  it('closes once his word was answered, and never on a bare thanks it did not need to answer', () => {
-    const answered = { ...asked, answer: { text: 'Overnight.', at: ago(6 * DAY - 60_000) } }
+  it('closes once his word was answered and he read the answer, and never on a bare thanks it did not need to answer', () => {
+    const answered = { ...asked, answer: { text: 'Overnight.', at: ago(6 * DAY - 60_000) }, readAt: ago(5 * DAY) }
     expect(endedWhy(card({ messages: [answered] as never }), NODE, store(), NOW)).toBe('node_done')
     const thanks = { id: 'tm-bread0102', at: ago(5 * DAY), text: 'ok, thanks', via: 'chat' }
     expect(endedWhy(card({ messages: [answered, thanks] as never }), NODE, store(), NOW)).toBe('node_done')
+  })
+
+  it('keeps a card whose answer he has not read: that result is still his to read, in every state out of his sight', () => {
+    // Review 2026-12-02: a working card with an answer he never read is shown to him long before ENDED_MS.
+    const unread = { ...asked, answer: { text: 'Overnight.', at: ago(6 * DAY - 60_000) } }
+    for (const state of ['new', 'working', 'pending'] as const) {
+      expect(endedWhy(card({ state, messages: [unread] as never }), NODE, store(), NOW), state).toBeNull()
+    }
+    // Read before the answer was given is not read.
+    const stale = { ...unread, readAt: ago(7 * DAY) }
+    expect(endedWhy(card({ messages: [stale] as never }), NODE, store(), NOW)).toBeNull()
   })
 
   it('also needs every other task it names to be complete for ENDED_MS and showing him nothing', () => {

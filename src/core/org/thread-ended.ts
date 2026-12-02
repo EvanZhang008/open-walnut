@@ -27,7 +27,7 @@
  */
 import type { Task } from '../types.js';
 import { isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { changedForHimAt, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
+import { changedForHimAt, hasUnseenAnswer, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { wordsOverOrigin } from './thread-words-over.js';
@@ -117,18 +117,28 @@ function namedEnded(ids: readonly string[], tasks: ReadonlyMap<string, EndedTask
   return ids.every((id) => endedFor(tasks.get(id), now) && !threadsOf?.(id)?.some((x) => !x.movedTo && shownToHim(x, undefined, now)));
 }
 
+/**
+ * `node_done`: the node's own task ended, every other task `t` names ended too, and no answer on `t`
+ * is still his to read, by its read mark or by what his view counts as seen (review 2026-12-02: a
+ * working card whose answer he has not read is shown to him an hour on, long before ENDED_MS). A
+ * card his view shows only for a bare thanks nobody answered holds nothing, so it closes.
+ */
+function nodeDoneCloses(t: OrgThread, node: string, ids: readonly string[], tasks: ReadonlyMap<string, EndedTask>, now: number, threadsOf?: ThreadsOf): boolean {
+  return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) && !answerUnread(t) && !hasUnseenAnswer(t);
+}
+
 /** Why `t` on node `node` closes now, or null. Pure. */
 export function endedWhy(t: OrgThread, node: string, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
   if (t.closed || t.movedTo || !OUT_OF_SIGHT.has(t.state)) return null;
   if (holdsHim(t, now)) return null;
   const ids = (t.tasks ?? []).filter((id) => id !== node);
   // A new or working thread is the node's move, unless its own task completed: nobody is left to move it.
-  if (t.state !== 'pending') return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
+  if (t.state !== 'pending') return nodeDoneCloses(t, node, ids, tasks, now, threadsOf) ? 'node_done' : null;
   if (ids.length) {
     if (namedEnded(ids, tasks, now, threadsOf)) return 'work';
     return null;
   }
-  if (t.opener) return nodeDone(node, tasks, now) ? 'node_done' : null;
+  if (t.opener) return nodeDoneCloses(t, node, ids, tasks, now, threadsOf) ? 'node_done' : null;
   const last = Date.parse([t.updatedAt, changedForHimAt(t)].sort().pop()!);
   return Number.isFinite(last) && now - last >= QUIET_MS ? 'quiet' : null;
 }
