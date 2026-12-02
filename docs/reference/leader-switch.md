@@ -2364,6 +2364,13 @@ placed on another machine, `runs-on-view.ts`), and the replica's service restart
 again for about 60 s beside the leader (its lease counts from its own start, `replica/plugin-backends.ts`). The one-direction
 drop of the answers did not overlap in this world.
 
+How its checks avoid passing on nothing: a heartbeat read that fails (an ssh blip) is counted and fails the window it fell in,
+and a window needs enough good reads on both machines; the cuts are mended and the leader restored on every path (a throw
+too), and the whole scenario ends by itself after 60 minutes; the lease constants are checked to be the real 60 s and 45 s;
+the restart check requires the signal to have been sent, the old process gone and another one named by the leader's view.
+One known gap of the (b) fake transport: `daemon-routes.ts` answers the follower's port probe on the driver's own computer,
+not on the other machine, so a probe that would fail there only fails in the real run.
+
 **The relay socket's path limit.** The leader relay's socket is `<daemon dir>/leader-relay/<16 hex>.sock`, 35 bytes
 after the daemon dir, and a host service takes no socket path over 103 bytes (a unix socket's `sun_path` on macOS, the
 one limit on every platform: `src/replica/leader-relay-entry.ts`), so a daemon dir longer than 68 bytes cannot carry

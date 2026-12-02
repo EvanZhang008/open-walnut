@@ -27,7 +27,7 @@ import { ioAt } from './machine-io.js'
 import type { RemoteWorld } from './remote-world.js'
 import type { Machine } from './world.js'
 import { RELAY_ID, recordVia, reportVia, sleep, startStandIns, until } from './plugin-backend-world.js'
-import { BeatWatch, beatFile, heldOnOther, hostingOn, hostView, installRelayCode, json, leaderApi, ms, placementNow, replicaDataDir, runsOnOneClock, sampleRunners, text, watchRow, type Hosting, type Scene } from './plugin-backend-remote-kit.js'
+import { BeatWatch, beatFile, assertLive, heldOnOther, hostingOn, hostView, installRelayCode, json, leaderApi, ms, placementNow, replicaDataDir, runsOnOneClock, sampleRunners, text, watchRow, type Scene } from './plugin-backend-remote-kit.js'
 import { gapMs, latestRun, overlaps } from './plugin-backend-remote-timing.js'
 import { cutOff } from './plugin-backend-remote-cut.js'
 
@@ -42,6 +42,9 @@ export interface Kit {
   times: Record<string, string>
 }
 
+/** The whole scenario ends by itself after this: a stuck wait must not carry a run past olddev's next production update (a run takes about 20 minutes). */
+export const SCENARIO_DEADLINE_MS = 60 * 60_000
+
 export async function pluginBackendRemote(x: Kit): Promise<void> {
   const { c, w } = x
   const L = x.roles.leader
@@ -50,35 +53,49 @@ export async function pluginBackendRemote(x: Kit): Promise<void> {
   const former = await ioAt(L.home).op('formerLeaderHosts', L.home)
   if (former.includes(O.id)) { c.add(`${LABEL}: not run here: ${O.id} led before, so a plugin placed there reads its handed-over home (the one-box console rehearsal, plugin-backend-rehearsal.ts, covers that); this one places it on a machine that never led`, true, `former leaders of ${L.id}'s home: ${former.join(', ')}`); return }
   const stand = await startStandIns({ loopback: true })
-  let hosting: Hosting | null = null
+  const hold: { restore?: () => Promise<void> } = {}
+  const mends: Array<() => void> = []
+  let scene = null as Scene | null
+  let deadline: NodeJS.Timeout | undefined
   try {
-    // A process on the other computer reaches the stand-in at the same port through a tunnel.
-    if (w.kind === 'two-machines') await w.reverse(Number(new URL(stand.relayUrl).port))
-    hosting = await hostingOn(w, L, O, { service_url: stand.relayUrl })
-    const api = leaderApi(w, L)
-    const s: Scene = {
-      c, w, L, O, api, stand, times: x.times, log: x.log,
-      here: new BeatWatch(beatFile(L.home)), there: new BeatWatch(''),
-      relay: (method, p, body) => w.api(L, method, `/api/plugins/${RELAY_ID}${p}`, body),
-      runOn: (plugin, host) => w.api(L, 'PUT', `/api/plugin-runtime/${plugin}/jobs/run-on`, { runOn: host }),
-      leaderPid: () => w.side(L).runningPid(),
-    }
-    if (await prepare(s)) {
-      if (await place(s)) {
-        await sends(s)
-        await movedBack(s)
-        await cutOffPhase(s)
+    const body = (async () => {
+      // A process on the other computer reaches the stand-in at the same port through a tunnel.
+      if (w.kind === 'two-machines') await w.reverse(Number(new URL(stand.relayUrl).port))
+      await hostingOn(w, L, O, { service_url: stand.relayUrl }, hold)
+      const api = leaderApi(w, L)
+      const s: Scene = {
+        c, w, L, O, api, stand, times: x.times, log: x.log, mends, dead: false,
+        here: new BeatWatch(beatFile(L.home)), there: new BeatWatch(''),
+        relay: (method, p, body) => w.api(L, method, `/api/plugins/${RELAY_ID}${p}`, body),
+        runOn: (plugin, host) => w.api(L, 'PUT', `/api/plugin-runtime/${plugin}/jobs/run-on`, { runOn: host }),
+        leaderPid: () => w.side(L).runningPid(),
       }
-    }
+      scene = s
+      if (await prepare(s)) {
+        if (await place(s)) {
+          await sends(s)
+          await movedBack(s)
+          await cutOffPhase(s)
+        }
+      }
+    })()
+    // The scenario's own deadline: it jumps to the end below, which puts the world back whatever the body was waiting for.
+    const over = new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error(`the scenario passed its deadline of ${SCENARIO_DEADLINE_MS / 60_000} minutes`)), SCENARIO_DEADLINE_MS) })
+    body.catch(() => {})
+    await Promise.race([body, over])
   } catch (err) {
     c.add(`${LABEL}: ran to its end`, false, err instanceof Error ? err.stack ?? err.message : String(err))
   } finally {
+    clearTimeout(deadline)
+    if (scene) scene.dead = true
+    // Every link mended and the leader as the world had it, on every path (a throw, the deadline).
+    for (const mend of mends) { try { mend() } catch { /* a proxy already closed */ } }
     try {
       await w.api(L, 'PUT', `/api/plugin-runtime/${RELAY_ID}/jobs/run-on`, { runOn: '' }).catch(() => null)
       await w.api(L, 'PUT', `/api/host-servers/${O.id}`, { enabled: false }).catch(() => null)
       await sleep(5_000)
-      await hosting?.restore()
-      c.add(`${LABEL}: the world is as it was (the leader started again with its own environment, its config, files and ${O.id}'s row put back)`, true)
+      if (hold.restore) await hold.restore()
+      c.add(`${LABEL}: the world is as it was (the leader started again with its own environment, its config, files and ${O.id}'s row put back)`, true, hold.restore ? 'restored' : 'nothing had been changed yet')
     } catch (err) {
       c.add(`${LABEL}: the world is as it was`, false, err instanceof Error ? err.stack ?? err.message : String(err))
     }
@@ -89,6 +106,7 @@ export async function pluginBackendRemote(x: Kit): Promise<void> {
 /** The follower on the other machine up, the flag off: a pick moves nothing. False: the rest cannot run. */
 async function prepare(s: Scene): Promise<boolean> {
   const { c, O, api } = s
+  assertLive(s)
   const put = await api('PUT', `/api/host-servers/${O.id}`, { enabled: true })
   const dataDir = await until(async () => {
     const v = await hostView(s)
@@ -115,6 +133,7 @@ async function prepare(s: Scene): Promise<boolean> {
 /** Check 1: the code gap, Automatic, the built-in's refusal, then the pick: placed there, held here, never two runners. */
 async function place(s: Scene): Promise<boolean> {
   const { c, O, api } = s
+  assertLive(s)
   const on = await api('PUT', '/api/config', { experimental: { plugin_backend_on_host: true } })
   const greyed = await until(async () => {
     const r = await api('GET', `/api/plugin-runtime/${RELAY_ID}/runs-on`)
@@ -142,7 +161,7 @@ async function place(s: Scene): Promise<boolean> {
     jira.status === 400 && /sign[- ]in/i.test(JSON.stringify(jira.json)), `put ${jira.status}; ${json(jira.json, 400)}`)
   await s.runOn('jira', '')
 
-  const samples = sampleRunners(s.here, s.there)
+  const samples = sampleRunners(s.here, s.there, 1_000, { filesExist: false })
   const row = watchRow(api, RELAY_ID)
   const t0 = Date.now()
   const pick = await s.runOn(RELAY_ID, O.id)
@@ -160,14 +179,15 @@ async function place(s: Scene): Promise<boolean> {
   const who2 = await s.relay('GET', '/whoami')
   s.times['plugin placed: pick to live on the other machine'] = ms(placedMs)
   c.add(`${LABEL}: placed: the relay is accepted on ${O.id}, its replica reports it live there with its own sign-in, ${s.L.id} holds it and stops running it first, never both (sampled every second, each machine read on that machine)`,
-    pick.status === 200 && !!live && live.report?.[RELAY_ID]?.own === true && sampled.both === 0 && together.length === 0 && !!there && who2.json?.pid === there.pid,
-    `put ${pick.status}; report ${json(live?.report)}; leader's record ${json(live?.rec)}; both beating in ${sampled.both} of ${sampled.samples} samples (${sampled.states.join(' ')}); overlapping runs ${together.length}; relay answers from pid ${who2.json?.pid}, its beat there pid ${there?.pid}; row words ${json(words, 600)}; in ${ms(placedMs)}; clocks ${one.said.join('; ')}`)
+    pick.status === 200 && !!live && live.report?.[RELAY_ID]?.own === true && sampled.both === 0 && sampled.ok && together.length === 0 && !!there && who2.json?.pid === there.pid,
+    `put ${pick.status}; report ${json(live?.report)}; leader's record ${json(live?.rec)}; both beating in ${sampled.both} of ${sampled.samples} samples (${sampled.states.join(' ')}); reads: ${sampled.said}; overlapping runs ${together.length}; relay answers from pid ${who2.json?.pid}, its beat there pid ${there?.pid}; row words ${json(words, 600)}; in ${ms(placedMs)}; clocks ${one.said.join('; ')}`)
   return !!live
 }
 
 /** Check 2: one send counted once, asked again not sent again, the leader's ledger says sent. */
 async function sends(s: Scene): Promise<void> {
   const { c, L } = s
+  assertLive(s)
   const first = await s.relay('POST', '/send', { id: 'rr-send-1' })
   const again = await s.relay('POST', '/send', { id: 'rr-send-1' })
   const auth = s.stand.sends().find((x) => x.id === 'rr-send-1')?.auth ?? ''
@@ -184,6 +204,7 @@ async function sends(s: Scene): Promise<void> {
 /** Check 3: back to the leader (Automatic lands there): stopped there, confirmed, then started here, with the stage words. */
 async function movedBack(s: Scene): Promise<void> {
   const { c, O, api } = s
+  assertLive(s)
   const samples = sampleRunners(s.here, s.there)
   const row = watchRow(api, RELAY_ID, 250)
   const t0 = Date.now()
@@ -203,8 +224,8 @@ async function movedBack(s: Scene): Promise<void> {
   const gap = stoppedThere && startedHere ? gapMs(stoppedThere, startedHere) : NaN
   s.times['plugin moved back: pick to running on the leader'] = ms(movedMs)
   c.add(`${LABEL}: moved back: Automatic puts the relay on ${s.L.id}: it stops on ${O.id} and is confirmed stopped, then starts here, never both; `,
-    back.status === 200 && !!home && sampled.both === 0 && together.length === 0 && gap > one.boundMs,
-    `put ${back.status}; both beating in ${sampled.both} of ${sampled.samples} samples (${sampled.states.join(' ')}); stopped there at ${new Date(stoppedThere?.lastAt ?? NaN).toISOString()}, started here ${ms(gap)} later (clock bound ${one.boundMs.toFixed(1)} ms); in ${ms(movedMs)}`)
+    back.status === 200 && !!home && sampled.both === 0 && sampled.ok && together.length === 0 && gap > one.boundMs,
+    `put ${back.status}; both beating in ${sampled.both} of ${sampled.samples} samples (${sampled.states.join(' ')}); reads: ${sampled.said}; stopped there at ${new Date(stoppedThere?.lastAt ?? NaN).toISOString()}, started here ${ms(gap)} later (clock bound ${one.boundMs.toFixed(1)} ms); in ${ms(movedMs)}`)
   // While the plugin is handed back (stopped there, not yet running here) the row says where it stands: the words are shown as seen.
   c.add(`${LABEL}: moved back: while the plugin is between the two machines the row shows a stage sentence (waiting for ${O.id} to confirm it stopped), not only the settled words`,
     words.some((x) => /Waiting for|Stopping here|confirm/i.test(x)), `stage words seen, each change once: ${json(words, 1200)}`)
@@ -213,6 +234,7 @@ async function movedBack(s: Scene): Promise<void> {
 /** Check 4 (and 5): see plugin-backend-remote-cut.ts. */
 async function cutOffPhase(s: Scene): Promise<void> {
   const { c, O } = s
+  assertLive(s)
   const again = await s.runOn(RELAY_ID, O.id)
   const live = await until(async () => { const n = await placementNow(s); return n.report?.[RELAY_ID]?.state === 'live' && heldOnOther(s, n.rec) ? n : null }, 300_000, 500)
   if (!c.add(`${LABEL}: placed again to be cut off`, again.status === 200 && !!live, `put ${again.status}; report ${json(live?.report)}`)) return

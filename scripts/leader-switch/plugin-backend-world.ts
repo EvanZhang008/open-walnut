@@ -132,6 +132,7 @@ const RELAY_SERVER = `
 export async function activate(walnut) {
   const pending = new Map()
   const outcomes = {}
+  const attempts = {}
   async function send(id, note) {
     const settings = await walnut.config.get()
     const token = await walnut.secrets.get('token')
@@ -192,6 +193,9 @@ export async function activate(walnut) {
         pending.delete(id)
       } catch (err) {
         p.errors.push(String(err && err.message || err).slice(0, 400))
+        // Where the machine that runs the plugin keeps what its queued sends tried (a check reads it there, however the link is).
+        attempts[id] = { n: p.errors.length, last: p.errors[p.errors.length - 1], at: Date.now() }
+        walnut.storage.writeJson('attempts.json', attempts).catch(() => {})
       } finally {
         p.busy = false
       }

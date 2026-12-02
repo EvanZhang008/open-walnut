@@ -30,14 +30,23 @@ export class BeatWatch {
   readonly runs = new Map<string, Run>()
   /** This computer's clock at the last read that saw the plugin beat (0: never). */
   movedAt = 0
+  /** Reads that failed (the machine did not answer: an ssh blip), and reads of a file that was not readable JSON. A "no beat" counted on either says nothing. */
+  failures = 0
+  garbled = 0
+  /** Reads that found the file, and reads that found none (the plugin never ran there, or not yet). */
+  found = 0
+  missing = 0
   private last: { gen: string; n: number } | null = null
   constructor(readonly file: string) {}
 
   /** Reads the file now; whether the plugin beat since the last read (the first read says no: it may be an old file). */
   async poll(): Promise<boolean> {
-    const raw = await text(this.file).catch(() => null)
+    let raw: string | null
+    try { raw = await text(this.file) } catch { this.failures++; return false }
     let beat: { gen?: string; n?: number; pid?: number; firstAt?: number; at?: number } | null = null
-    try { beat = raw ? JSON.parse(raw) : null } catch { beat = null }
+    if (raw) {
+      try { beat = JSON.parse(raw); this.found++ } catch { this.garbled++ }
+    } else this.missing++
     foldBeat(this.runs, beat)
     if (!beat || typeof beat.gen !== 'string' || typeof beat.n !== 'number') return false
     const moved = !!this.last && (this.last.gen !== beat.gen || this.last.n !== beat.n)
@@ -47,25 +56,48 @@ export class BeatWatch {
   }
 }
 
+/** What a sampling window read: enough good reads on both machines, none failed, or the "never two runners" it reports rests on missing data. */
+export interface Sampled { samples: number; both: number; states: string[]; readFailures: number; garbled: number; expected: number; ok: boolean; said: string }
+
+/** At most this many unreadable (half-written) files in a window; a read that failed outright is never allowed. */
+const GARBLED_ALLOWED = 3
+
 /** Both machines' runners, read on each machine every `everyMs`: how many samples saw the plugin beat on both (it must be none). */
-export function sampleRunners(here: BeatWatch, there: BeatWatch, everyMs = 1_000) {
+export function sampleRunners(here: BeatWatch, there: BeatWatch, everyMs = 1_000, o: { filesExist?: boolean } = {}) {
   let on = true
   let samples = 0
   let both = 0
   const states: string[] = []
+  const startedAt = Date.now()
+  const base = { fail: here.failures + there.failures, garbled: here.garbled + there.garbled, found: [here.found, there.found] }
   const loop = (async () => {
     // The first read only sets the baseline: "beat since the last read" is meant over one sampling second, never over the gap since an earlier sampler.
-    await Promise.all([here.poll().catch(() => false), there.poll().catch(() => false)])
+    await Promise.all([here.poll(), there.poll()])
     await sleep(everyMs)
     while (on) {
-      const [h, t] = await Promise.all([here.poll().catch(() => false), there.poll().catch(() => false)])
+      const [h, t] = await Promise.all([here.poll(), there.poll()])
       samples++
       if (h && t) both++
       pushChange(states, `${h ? 'leader' : '-'}/${t ? 'other' : '-'}`)
       await sleep(everyMs)
     }
   })()
-  return { async stop() { on = false; await loop; return { samples, both, states } } }
+  return {
+    async stop(): Promise<Sampled> {
+      on = false
+      await loop
+      const readFailures = here.failures + there.failures - base.fail
+      const garbled = here.garbled + there.garbled - base.garbled
+      // A window must hold a good share of the samples its length allows (each machine read every `everyMs`, plus the time a read takes).
+      const expected = Math.floor((Date.now() - startedAt) / everyMs)
+      const enough = samples >= Math.max(3, Math.floor(expected * 0.5))
+      // Each machine's file was found by at least half of its reads (a run that has not started there yet is the one window that may find none).
+      const finds = [here.found - base.found[0], there.found - base.found[1]]
+      const found = o.filesExist === false || finds.every((n) => n >= Math.max(1, Math.floor((samples + 1) * 0.5)))
+      const ok = readFailures === 0 && garbled <= GARBLED_ALLOWED && enough && found
+      return { samples, both, states, readFailures, garbled, expected, ok, said: `${samples} of ${expected} possible samples, ${readFailures} failed read(s), ${garbled} unreadable file(s), file found by ${finds.join(' and ')} read(s) (leader, other)${ok ? '' : ': NOT ENOUGH GOOD READS, so "never two runners" proves nothing'}` }
+    },
+  }
 }
 
 /** What the "Runs on" row says (its button and the line under it), for the stage words of a handover. */
@@ -118,7 +150,7 @@ export interface Hosting {
   restore(): Promise<void>
 }
 
-export async function hostingOn(w: RemoteWorld, leader: Machine, other: Machine, settings: { service_url: string }): Promise<Hosting> {
+export async function hostingOn(w: RemoteWorld, leader: Machine, other: Machine, settings: { service_url: string }, hold: { restore?: () => Promise<void> } = {}): Promise<Hosting> {
   const io = ioAt(other.dir)
   const runtime = await io.op('runtime')
   const appDir = path.join(other.dir, 'follower-app')
@@ -136,6 +168,22 @@ export async function hostingOn(w: RemoteWorld, leader: Machine, other: Machine,
     if (!r.ok) throw new Error(`the leader did not start again: ${r.why ?? 'no reason'}`)
     await waitFor(`${leader.id} to lead`, async () => (await status(w, leader))?.mayAct, 300_000, 1_000)
   }
+  // Registered before the leader is stopped: a throw anywhere after it still puts the world back (`hold.restore`).
+  const restore = async () => {
+    await side.stopServer()
+    const now = YAML.parseDocument((await text(cfgFile)) ?? '')
+    now.deleteIn(['plugins', RELAY_ID])
+    now.deleteIn(['experimental', 'plugin_backend_on_host'])
+    if (row === undefined) now.deleteIn(['hosts', other.id, 'server'])
+    else now.setIn(['hosts', other.id], now.createNode(row))
+    await write(cfgFile, String(now))
+    for (const rel of [`plugins/${RELAY_ID}`, `plugin-data/${RELAY_ID}`, `secrets/plugins/${RELAY_ID}.json`]) await ioAt(leader.home).op('rm', path.join(leader.home, rel))
+    const next = { ...leader.env }
+    for (const k of KNOBS) { if (savedEnv[k] === undefined) delete next[k]; else next[k] = savedEnv[k]! }
+    leader.env = next
+    await start()
+  }
+  hold.restore = restore
   await side.stopServer()
   const doc = YAML.parseDocument(before)
   doc.setIn(['plugins', RELAY_ID], doc.createNode({ enabled: true, service_url: settings.service_url, beat: true }))
@@ -145,23 +193,12 @@ export async function hostingOn(w: RemoteWorld, leader: Machine, other: Machine,
   await ioAt(secret).op('chmod', secret, 0o600)
   leader.env = { ...leader.env, ...env }
   await start()
-  return {
-    appDir, appCommand: runtime.bun,
-    async restore() {
-      await side.stopServer()
-      const now = YAML.parseDocument((await text(cfgFile)) ?? '')
-      now.deleteIn(['plugins', RELAY_ID])
-      now.deleteIn(['experimental', 'plugin_backend_on_host'])
-      if (row === undefined) now.deleteIn(['hosts', other.id, 'server'])
-      else now.setIn(['hosts', other.id], now.createNode(row))
-      await write(cfgFile, String(now))
-      for (const rel of [`plugins/${RELAY_ID}`, `plugin-data/${RELAY_ID}`, `secrets/plugins/${RELAY_ID}.json`]) await ioAt(leader.home).op('rm', path.join(leader.home, rel))
-      const next = { ...leader.env }
-      for (const k of KNOBS) { if (savedEnv[k] === undefined) delete next[k]; else next[k] = savedEnv[k]! }
-      leader.env = next
-      await start()
-    },
-  }
+  return { appDir, appCommand: runtime.bun, restore }
+}
+
+/** A phase of a scenario that is over (its deadline passed) does nothing more: it ends where it stands. */
+export function assertLive(s: Pick<Scene, 'dead'>): void {
+  if (s.dead) throw new Error('the scenario is over (its deadline passed)')
 }
 
 /** What every phase reads: the two machines, the leader's API, the stand-in service, each machine's heartbeat. */
@@ -176,6 +213,10 @@ export interface Scene {
   there: BeatWatch
   times: Record<string, string>
   log: (s: string) => void
+  /** Every cut applied so far, so the scenario's end mends every link whatever path it took. */
+  mends: Array<() => void>
+  /** Set when the scenario's deadline passed: a phase that finds it set does nothing more. */
+  dead: boolean
   relay(method: string, p: string, body?: unknown): ReturnType<RemoteWorld['api']>
   runOn(plugin: string, host: string): ReturnType<RemoteWorld['api']>
   leaderPid(): Promise<number | null>
