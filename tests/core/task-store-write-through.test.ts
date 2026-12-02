@@ -192,6 +192,20 @@ describe('task store write-through', () => {
     expect(got.title).toBe('kept b');
   });
 
+  it('a whole-store write after a rescan keeps no cached object: only a committed shadow proves a row unchanged', async () => {
+    const { task: a } = await addTask({ title: 'rescan a', project: 'Kept', source: 'local' });
+    const { task: b } = await addTask({ title: 'rescan b', project: 'Kept', source: 'local' });
+    _dropTaskStoreCacheForTesting(); // as after a foreign commit: the shadow comes from the snapshot
+    await listTasks();
+    const beforeB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    await addNote(a.id, 'after the rescan');
+    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).not.toBe(beforeB);
+    // The next write has a committed shadow again: b keeps its object from then on.
+    const keptB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    await addNote(a.id, 'and again');
+    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).toBe(keptB);
+  });
+
   it('a row changed in place under the snapshot is written and gets a new object', async () => {
     const { task: a } = await addTask({ title: 'in place a', project: 'Kept', source: 'local' });
     const { task: b } = await addTask({ title: 'in place b', project: 'Kept', source: 'local', tags: ['label:one'] });

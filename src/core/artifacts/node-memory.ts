@@ -174,7 +174,7 @@ export async function readNodeMemory(taskId: string): Promise<AgentMemory | unde
  * primary's own rows never hold it. A row's object is kept while neither it nor its file changed,
  * so an unchanged round hashes nothing new.
  */
-const projected = new WeakMap<object, { mtimeMs: number; row: object }>();
+const projected = new WeakMap<object, { mtimeMs: number; size: number; row: object }>();
 export async function replicaRows<T extends { id: string }>(tasks: readonly T[]): Promise<readonly T[]> {
   const nodes = path.join(artifactsDir(), 'nodes');
   const ids = new Set((await fsp.readdir(nodes).catch(() => [] as string[])).filter((n) => TASK_ID_RE.test(n)));
@@ -182,14 +182,16 @@ export async function replicaRows<T extends { id: string }>(tasks: readonly T[])
   const out: T[] = [];
   for (const t of tasks) {
     if (!ids.has(t.id)) { out.push(t); continue; }
-    const mtimeMs = await fsp.stat(memoryCopyOf(t.id)).then((st) => st.mtimeMs, () => 0);
+    // mtime and size: a copy that keeps the mtime (cp -p, rsync) still changes the size most times,
+    // and a kept row object now lives across whole-store writes (task-manager.ts keptRowsOf).
+    const { mtimeMs, size } = await fsp.stat(memoryCopyOf(t.id)).then((st) => ({ mtimeMs: st.mtimeMs, size: st.size }), () => ({ mtimeMs: 0, size: 0 }));
     if (!mtimeMs) { out.push(t); continue; }
     const hit = projected.get(t);
-    if (hit && hit.mtimeMs === mtimeMs) { out.push(hit.row as T); continue; }
+    if (hit && hit.mtimeMs === mtimeMs && hit.size === size) { out.push(hit.row as T); continue; }
     const read = await readMemoryFileAt(memoryCopyOf(t.id)).catch(() => ({ format: 'none' as const }));
     const memory = read.format === 'none' ? undefined : publicOf(read.memory);
     const row = memory ? { ...t, agent_memory: memory } : t;
-    projected.set(t, { mtimeMs, row });
+    projected.set(t, { mtimeMs, size, row });
     out.push(row);
   }
   return out;

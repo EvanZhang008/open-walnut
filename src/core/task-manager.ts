@@ -972,7 +972,8 @@ function cloneTaskStore(store: TaskStore, keep?: ReadonlyMap<string, Task>): Tas
   return {
     ...store,
     tasks: store.tasks.map((t) => {
-      const kept = keep?.get(t.id);
+      // writeStore filters malformed entries, so this must not throw on one after the commit.
+      const kept = t && typeof t.id === 'string' ? keep?.get(t.id) : undefined;
       return kept !== undefined && sameShallow(kept, t) ? kept : { ...t };
     }),
     // Registry rows carry a nested metadata object; clone it too so a caller
