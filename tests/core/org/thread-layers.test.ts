@@ -124,7 +124,9 @@ describe('rule 5: a branch that waits on him is alone in Needs you and one row o
     expect(g.needs).toEqual([{ kind: 'card', key: paths.id, thread: paths, under: { id: beds.id, title: 'Raised beds', card: true } }])
     const card = parentIn(g.read)!
     expect(card.rows[0]).toEqual({ thread: paths, kind: 'needs', group: 'needs' })
-    expect(card.counts).toMatchObject({ needs: 1, results: 1, progress: 1, rows: 3 })
+    // The parent's own thread is no row (2026-12-02 review): its branches are.
+    expect(card.counts).toMatchObject({ needs: 1, results: 1, progress: 0, rows: 2 })
+    expect(card.self?.thread.id).toBe(beds.id)
   })
 
   it('with no other branch open there is no parent card: the mark does not jump', () => {
@@ -147,11 +149,13 @@ describe('rule 6: the parent card sits in the group of its most urgent other bra
     expect(g.waiting).toEqual([])
     const result = thread('Soil', 'answered', 50, { branchOf: under(beds) })
     g = layered([beds, working, waiting, other, result])
-    expect(parentIn(g.read)?.rows).toHaveLength(4)
+    expect(parentIn(g.read)?.rows).toHaveLength(3)
+    expect(parentIn(g.read)?.self?.thread.id).toBe(beds.id)
     expect(g.working.map((e) => e.key)).toEqual([other.id])
     // Waiting only.
     g = layered([beds, waiting])
-    expect(parentIn(g.waiting)?.rows.map((r) => r.kind)).toEqual(['progress', 'progress'])
+    expect(parentIn(g.waiting)?.rows.map((r) => r.kind)).toEqual(['progress'])
+    expect(parentIn(g.waiting)?.self?.inCard).toBe(true)
   })
 })
 
@@ -199,7 +203,7 @@ describe('rule 10: what the collapsed card shows (the view\'s half)', () => {
     const beds = thread('Raised beds', 'working', 300)
     const many = Array.from({ length: 20 }, (_, i) => thread(`Bed ${i + 1}`, i < 2 ? 'answered' : 'working', i + 1, { branchOf: under(beds) }))
     const card = parentIn(layered([beds, ...many]).read)!
-    expect(card.counts).toMatchObject({ results: 2, progress: 19, rows: 21 })
+    expect(card.counts).toMatchObject({ results: 2, progress: 18, rows: 20 })
     expect(card.rows.slice(0, 2).map((r) => r.kind)).toEqual(['result', 'result'])
     expect(card.rows.slice(2).every((r) => r.kind === 'progress')).toBe(true)
   })

@@ -64,11 +64,21 @@ export function rootOf(t: Linked, byId: ReadonlyMap<string, Linked>): ThreadBran
   return seen.has(at.id) ? null : at;
 }
 
+/** Every named parent's name now, in one pass: the newest one its branches carry. Pure. */
+export function parentNames(threads: readonly Linked[]): Map<string, string> {
+  const best = new Map<string, ThreadBranchOf>();
+  for (const t of threads) {
+    const b = t.branchOf;
+    if (!b?.name) continue;
+    const was = best.get(b.id);
+    if (!was || b.at > was.at) best.set(b.id, b);
+  }
+  return new Map([...best].map(([id, b]) => [id, b.name!] as const));
+}
+
 /** A named parent's name now: the newest one its branches carry; null when none here carries it. */
 export function parentName(threads: readonly Linked[], parentId: string): string | null {
-  let best: ThreadBranchOf | null = null;
-  for (const t of threads) if (t.branchOf?.id === parentId && t.branchOf.name && (!best || t.branchOf.at > best.at)) best = t.branchOf;
-  return best?.name ?? null;
+  return parentNames(threads).get(parentId) ?? null;
 }
 
 /** What the layers read of a thread. */
@@ -101,6 +111,12 @@ export interface UnderMark { id: string; title: string; card: boolean; self?: bo
 
 export interface ParentEntry<T> {
   kind: 'parent'; key: string; parent: LayerParent; rows: LayerRow<T>[]; counts: LayerCounts;
+  /**
+   * The parent's own thread (a thread parent drawn in this list), never one of its rows, counts or
+   * Acknowledge all: the card's head reaches it. `inCard`: it has no card of its own in the lists
+   * (a result or in progress), so the head opens it in place; else the head jumps to its card.
+   */
+  self?: { thread: T; group: string; inCard: boolean };
   /** Rule 8: what Acknowledge all acknowledges, the rows with a result. */
   ackable: T[];
   /** The newest change of its live rows (the header's time). */
@@ -117,13 +133,15 @@ const KIND_ORDER: Record<RowKind, number> = { needs: 0, result: 1, progress: 2, 
 /** Each thread's parent as the node reads it now (rules 1 and 2): its root's id, title and kind. Pure. */
 export function threadParents<T extends LayerThread>(all: readonly T[]): Map<string, LayerParent> {
   const byId = new Map(all.map((t) => [t.id, t] as const));
+  // Linear in the threads (a chain is at most CHAIN_MAX long): the names read once, not once per thread.
+  const names = parentNames(all);
   const out = new Map<string, LayerParent>();
   for (const t of all) {
     if (t.owner) continue;
     const root = rootOf(t, byId);
     if (!root) continue;
     const named = PARENT_ID_RE.test(root.id);
-    const title = named ? parentName(all, root.id) ?? root.name : byId.get(root.id)?.title ?? root.name;
+    const title = named ? names.get(root.id) ?? root.name : byId.get(root.id)?.title ?? root.name;
     if (title) out.set(t.id, { id: root.id, title, named });
   }
   return out;
@@ -151,25 +169,32 @@ export function layerLists<G extends string, T extends LayerThread>(lists: Reado
       members.set(key, list);
     }
   }
-  // The parent cards: two rows or more, one of them with a result or in progress (rules 5 to 7).
+  // The parent cards (rules 5 to 7): its branches are the rows, never the parent's own thread. Two
+  // rows or more, or one beside the parent's own thread, and one of them (or that thread) with a
+  // result or in progress.
+  const isLive = (k: RowKind | 'alone') => k === 'result' || k === 'progress';
   const cards = new Map<string, { entry: ParentEntry<T>; at: G; first: string }>();
   for (const [key, ms] of members) {
     const parent = parentOf(key);
     if (!parent) continue;
-    const rows = ms.filter((m) => m.kind !== 'alone') as Array<{ t: T; g: G; kind: RowKind }>;
-    const live = rows.filter((m) => m.kind === 'result' || m.kind === 'progress');
-    if (rows.length < 2 || !live.length) continue;
-    const at = opts.order.find((g) => live.some((m) => m.g === g))!;
-    const first = live.find((m) => m.g === at)!.t.id;
+    const self = ms.find((m) => m.t.id === key);
+    const rows = ms.filter((m) => m !== self && m.kind !== 'alone') as Array<{ t: T; g: G; kind: RowKind }>;
+    const live = rows.filter((m) => isLive(m.kind));
+    const selfLive = !!self && isLive(self.kind);
+    if (rows.length < (self ? 1 : 2) || (!live.length && !selfLive)) continue;
+    // Rule 6: the group of its most urgent branch; with none live, the parent thread's own.
+    const at = opts.order.find((g) => live.some((m) => m.g === g)) ?? self!.g;
+    const first = live.find((m) => m.g === at)?.t.id ?? self!.t.id;
     const sorted = [...rows].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.t.updatedAt.localeCompare(a.t.updatedAt));
     const count = (k: RowKind) => rows.filter((m) => m.kind === k).length;
-    const newest = rows.filter((m) => m.kind !== 'moved').reduce((a, m) => (m.t.updatedAt > a ? m.t.updatedAt : a), '');
+    const newest = [...rows.filter((m) => m.kind !== 'moved'), ...(selfLive ? [self!] : [])].reduce((a, m) => (m.t.updatedAt > a ? m.t.updatedAt : a), '');
     cards.set(key, {
       at, first,
       entry: {
         kind: 'parent', key: `parent-${key}`, parent, rows: sorted.map((m) => ({ thread: m.t, kind: m.kind, group: m.g })),
         counts: { needs: count('needs'), results: count('result'), progress: count('progress'), moved: count('moved'), rows: rows.length },
         ackable: sorted.filter((m) => m.kind === 'result').map((m) => m.t), newest,
+        ...(self ? { self: { thread: self.t, group: self.g, inCard: selfLive } } : {}),
       },
     });
   }
