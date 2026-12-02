@@ -28,9 +28,8 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
-import { pinPageFlags } from './page-flags'
-import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
+import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -497,7 +496,8 @@ test('with the close motion on, Move under, Take out and a drop play no leave', 
   const lead = await seedLead(request, project)
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
-  await pinPageFlags(page, ['threads_close_motion'])
+  // What the page draws by is pinned on it (page-flags.ts): his switches, grouped Threads, and the close motion.
+  await pinPageFlags(page, { ...VIEW, threads_close_motion: true })
   // A server that answers a move late: its redraw lands well after the click that asked for it.
   await page.route('**/threads/*', async (route) => {
     if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 700))
