@@ -4,13 +4,16 @@
  *
  *   POST /check      { host, witnesses: [3 place keys] }: the setup's check; changes nothing
  *   POST /           { host, witnesses }: check again, then write `standby` and `leader_switch` and start the first copy
- *   POST /restart    restart this server so it loads the permission (only while a saved setup waits for it)
+ *   POST /restart    restart this server so it loads the permission (while a saved setup waits for it), or drops it
+ *                    (after an undo)
  *   POST /witnesses  set the witnesses up again now (once the permission is loaded)
  *   POST /copy       take a standby batch now (the first copy's Retry)
+ *   POST /undo       remove both sections and the record while no witness was set up (core/leader/switch/setup-follow.ts)
  *
- * Who may act: the save changes the machines a switch starts commands on and the witnesses that decide who may write,
- * so only the person at this computer saves (as PUT /api/config's leader_switch rule). The rest changes no setting: a
- * caller on this machine, the person or a session it runs. A paired device reads only. All 404 with the experiment off.
+ * Who may act: the save and the undo change the machines a switch starts commands on and the witnesses that decide who
+ * may write, so only the person at this computer does them (as PUT /api/config's leader_switch rule). The rest changes
+ * no setting: a caller on this machine, the person or a session it runs. A paired device reads only. All 404 with the
+ * experiment off.
  */
 import { Router, type Request, type Response } from 'express'
 import { isOnThisMachine, isPersonAtThisMachine } from './expose.js'
@@ -35,6 +38,12 @@ function picks(req: Request): { host: string; witnesses: string[] } | null {
   return { host: b.host, witnesses: b.witnesses as string[] }
 }
 
+function personAtThisMachine(req: Request, res: Response): boolean {
+  if (isPersonAtThisMachine(req)) return true
+  res.status(403).json({ error: 'Only you, at this computer, can choose the leader switch\'s machines and witnesses (Settings, Remote Hosts).', code: 'person_at_this_machine' })
+  return false
+}
+
 async function answerRefusal(res: Response, err: unknown): Promise<boolean> {
   const { SetupRefused } = await import('../../core/leader/switch/setup-run.js')
   if (!(err instanceof SetupRefused)) return false
@@ -56,10 +65,7 @@ leaderHostsSetupRouter.post('/', async (req, res, next) => {
   try {
     if (!await gate(req, res)) return
     // The witnesses decide who may write, and the machines name where a switch starts a server: the person's.
-    if (!isPersonAtThisMachine(req)) {
-      res.status(403).json({ error: 'Only you, at this computer, can choose the leader switch\'s machines and witnesses (Settings, Remote Hosts).', code: 'person_at_this_machine' })
-      return
-    }
+    if (!personAtThisMachine(req, res)) return
     const p = picks(req)
     if (!p) { res.status(400).json({ error: 'host and witnesses (place keys) are needed' }); return }
     const [{ saveSetup }, { productionSetupDeps }, { log }] = await Promise.all([
@@ -74,30 +80,44 @@ leaderHostsSetupRouter.post('/', async (req, res, next) => {
 leaderHostsSetupRouter.post('/restart', async (req, res, next) => {
   try {
     if (!await gate(req, res)) return
-    const [{ readSetupRecord }, { currentLeaderPermit }, { hasRestartHandler, restartSoon }, { ambientTestRun }, { WALNUT_HOME }, { log }] = await Promise.all([
-      import('../../core/leader/switch/setup-record.js'), import('../../core/leader/switch/boot.js'), import('../../core/self-update/live-update.js'),
-      import('../../core/test-run.js'), import('../../constants.js'), import('../../logging/index.js'),
+    const [{ readSetupRecord }, { currentLeaderPermit }, { readHomeConfigRaw }, { WALNUT_HOME }] = await Promise.all([
+      import('../../core/leader/switch/setup-record.js'), import('../../core/leader/switch/boot.js'), import('../../core/leader/switch/settings.js'), import('../../constants.js'),
     ])
-    if (!readSetupRecord(WALNUT_HOME)) { res.status(409).json({ error: 'No setup waits for a restart.', code: 'no_setup' }); return }
-    if (currentLeaderPermit()) { res.status(409).json({ error: 'Walnut already loaded the permission: no restart is needed.', code: 'not_needed' }); return }
-    if (ambientTestRun()) { res.status(409).json({ error: 'A test run does not restart this Walnut.', code: 'test_run' }); return }
-    if (!hasRestartHandler()) { res.status(409).json({ error: 'This Walnut cannot restart itself: quit it and open it again.', code: 'no_restart' }); return }
-    log.web.info('leader setup: restart asked', { caller: req.get('x-walnut-caller-sid') ?? null })
-    restartSoon()
+    const loaded = !!currentLeaderPermit()
+    // A saved setup waits for the permission, or an undo left it loaded with nothing to run on.
+    const waits = !loaded && !!readSetupRecord(WALNUT_HOME)
+    const undone = loaded && readHomeConfigRaw(WALNUT_HOME).leader_switch == null
+    if (!waits && !undone) { res.status(409).json({ error: loaded ? 'Walnut already loaded the permission: no restart is needed.' : 'No setup waits for a restart.', code: loaded ? 'not_needed' : 'no_setup' }); return }
+    const r = await restartNow(req, waits ? 'to load the permission' : 'to drop the permission after an undo')
+    if (r) { res.status(409).json(r); return }
     res.status(202).json({ restarting: true })
   } catch (err) { next(err) }
 })
 
+/** Restart this server now, or why not (refused in a test run, and where nothing would start it again). */
+async function restartNow(req: Request, why: string): Promise<{ error: string; code: string } | null> {
+  const [{ hasRestartHandler, restartSoon }, { ambientTestRun }, { log }] = await Promise.all([
+    import('../../core/self-update/live-update.js'), import('../../core/test-run.js'), import('../../logging/index.js'),
+  ])
+  if (ambientTestRun()) return { error: 'A test run does not restart this Walnut.', code: 'test_run' }
+  if (!hasRestartHandler()) return { error: 'This Walnut cannot restart itself: quit it and open it again.', code: 'no_restart' }
+  log.web.info(`leader setup: restart asked ${why}`, { caller: req.get('x-walnut-caller-sid') ?? null })
+  restartSoon()
+  return null
+}
+
 leaderHostsSetupRouter.post('/witnesses', async (req, res, next) => {
   try {
     if (!await gate(req, res)) return
-    const [{ runSetupInit }, { productionInitDeps }, { log }] = await Promise.all([
-      import('../../core/leader/switch/setup-run.js'), import('../../core/leader/switch/setup-facts.js'), import('../../logging/index.js'),
+    const [{ runSetupInit, resumeSetupFollow }, { productionInitDeps }, { log }] = await Promise.all([
+      import('../../core/leader/switch/setup-follow.js'), import('../../core/leader/switch/setup-facts.js'), import('../../logging/index.js'),
     ])
     const deps = await productionInitDeps((level, msg, data) => log.web[level](msg, data))
     if (!deps.permitState()) { res.status(409).json({ error: 'Walnut has not loaded the permission yet: restart it first.', code: 'restart_first' }); return }
     const record = await runSetupInit(deps)
     if (!record) { res.status(409).json({ error: 'No setup from Settings is recorded here.', code: 'no_setup' }); return }
+    // A follow that stopped trying starts again from this Retry.
+    if (!record.init?.ok) resumeSetupFollow(deps)
     res.json({ record })
   } catch (err) { next(err) }
 })
@@ -110,5 +130,25 @@ leaderHostsSetupRouter.post('/copy', async (req, res, next) => {
     // The batch runs beside the answer: the page follows it in the copy's facts.
     void runner.runOnce().catch(() => null)
     res.status(202).json({ started: true })
+  } catch (err) { next(err) }
+})
+
+leaderHostsSetupRouter.post('/undo', async (req, res, next) => {
+  try {
+    if (!await gate(req, res)) return
+    if (!personAtThisMachine(req, res)) return
+    const [{ undoSetup, UndoRefused }, { productionUndoDeps }, { currentLeaderPermit }, { log }] = await Promise.all([
+      import('../../core/leader/switch/setup-follow.js'), import('../../core/leader/switch/setup-facts.js'), import('../../core/leader/switch/boot.js'), import('../../logging/index.js'),
+    ])
+    try {
+      const record = await undoSetup(await productionUndoDeps())
+      log.web.info('leader setup: undone from Settings', { host: record.host })
+      // A permission loaded at the restart runs until the next one: restart now where Walnut can.
+      const refused = currentLeaderPermit() ? await restartNow(req, 'to drop the permission after an undo') : null
+      res.json({ undone: true, restart: !currentLeaderPermit() ? 'none' : refused ? 'needed' : 'now', ...(refused ? { why: refused.error } : {}) })
+    } catch (err) {
+      if (!(err instanceof UndoRefused)) throw err
+      res.status(409).json({ error: err.message, code: err.code })
+    }
   } catch (err) { next(err) }
 })

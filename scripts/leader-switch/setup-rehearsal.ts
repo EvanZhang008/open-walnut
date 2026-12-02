@@ -28,6 +28,7 @@ import { makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld } from '
 import { doorFacts, hostView } from './door-host-rehearsal.js'
 import { REPO, type Machine } from './world.js'
 import { ioAt } from './machine-io.js'
+import { hexMachineId } from './rehearsal-machine-id.js'
 
 /** A caller off this machine, as a phone through the tunnel reaches the leader (request-origin.ts). */
 const ELSEWHERE = { 'x-walnut-origin': 'remote-http' }
@@ -160,7 +161,9 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       const r = await call(A, 'POST', '/api/leader-hosts/setup/check', { host: B.id, witnesses: picks })
       return r.json?.check?.ready === true ? r.json.check : null
     }, 240_000, 5_000).catch(async () => (await call(A, 'POST', '/api/leader-hosts/setup/check', { host: B.id, witnesses: picks })).json?.check)
-    if (!c.add(`${label}: with B and H dialed in, the setup check of B says ready on each row (Walnut there, room, copy link, B's own majority, every witness reached before A's first lead)`, ready?.ready === true,
+    const rowsReady = rowsOf(ready)
+    if (!c.add(`${label}: with B and H dialed in, the setup check of B says ready on each row (Walnut there, room, copy link, B's own majority, every witness reached before A's first lead and holding nothing, the way back through A's own host row)`,
+      ready?.ready === true && rowsReady['first-lead'] === 'ready' && rowsReady['way-back'] === 'ready' && Object.keys(rowsReady).length === 6,
       JSON.stringify(ready?.rows ?? ready).slice(0, 1500))) return
     const far = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks }, ELSEWHERE)
     c.add(`${label}: a caller off A (a phone) may not save a setup (403)`, far.status === 403, `${far.status} ${JSON.stringify(far.json).slice(0, 200)}`)
@@ -178,6 +181,10 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       const videos = await setupBrowser({ c, url: `http://127.0.0.1:${A.port}/`, out: browserOut, label, host: B.id, log, restarted })
       log(`${label}: browser recordings ${videos.join(' ')}`)
     } else {
+      const first = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks })
+      const undone = first.status === 200 ? await call(A, 'POST', '/api/leader-hosts/setup/undo') : first
+      c.add(`${label}: Undo setup before the restart takes both sections and the record out again`, undone.status === 200 && undone.json?.restart === 'none' && cfgOf().standby == null && cfgOf().leader_switch == null,
+        `save ${first.status}; undo ${undone.status} ${JSON.stringify(undone.json).slice(0, 300)}`)
       const saved = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks })
       const asked = saved.status === 200 ? await call(A, 'POST', '/api/leader-hosts/setup/restart') : saved
       c.add(`${label}: the save is taken and Restart Walnut restarts A (202)`, saved.status === 200 && asked.status === 202 && await restarted(), `save ${saved.status} ${JSON.stringify(saved.json).slice(0, 300)}; restart ${asked.status}`)
@@ -187,12 +194,13 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
     const ls = cfg.leader_switch ?? {}
     const sb = cfg.standby ?? {}
     const witnesses = (ls.witnesses ?? []) as Array<{ id: string; machine?: string; host?: string; url?: string }>
-    // A's host_key: none here. The rehearsal names its machines machine-a while their daemons report a 32-hex id
-    // (machine-id-core.ts), so A's own host row is never found by its machine id; hereHostKey is the unit test's.
-    c.add(`${label}: the save wrote standby (B, B's own standby folder, B's newest install by the launcher) and leader_switch (w1..w3 on B, the companion and H; A and B as machines)`,
+    // A's own host row is found by its machine id (the world lines the ids up: rehearsal-machine-id.ts): it is A's
+    // host_key, the way a switch's new leader sends the copy back.
+    c.add(`${label}: the save wrote standby (B, B's own standby folder, B's newest install by the launcher) and leader_switch (w1..w3 on B, the companion and H; A, with its own host row as its host_key, and B as machines)`,
       sb.host === B.id && sb.dir === path.join(B.dir, '.open-walnut-standby') && Array.isArray(sb.walnut) && sb.walnut[0] === 'sh' && /host-root/.test(String(sb.walnut[2]))
         && witnesses.map((x) => x.id).join() === 'w1,w2,w3' && witnesses[0]?.host === B.id && !!witnesses[1]?.url && witnesses[2]?.host === H.id
-        && (ls.machines ?? []).length === 2 && ls.machines?.[1]?.home === path.join(B.dir, '.open-walnut-main'),
+        && (ls.machines ?? []).length === 2 && ls.machines?.[0]?.id === hexMachineId(A) && ls.machines?.[0]?.host_key === A.id
+        && ls.machines?.[1]?.id === hexMachineId(B) && ls.machines?.[1]?.home === path.join(B.dir, '.open-walnut-main'),
       JSON.stringify({ standby: sb, leader_switch: ls }).slice(0, 1500))
     const leads = await waitFor('A to lead on its new witnesses', async () => (await call(A, 'GET', '/api/leader/status')).json?.permit?.mayAct === true, 300_000, 2_000).then(() => true).catch(() => false)
     const all = await waitFor('the setup to set all three witnesses up and the page to read them back', async () => {
@@ -205,13 +213,38 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       JSON.stringify({ init: all?.setup?.record?.init, witnesses: all?.witnesses, here: all?.here }).slice(0, 1500))
     const held = { b: recordsUnder(B.dir), h: recordsUnder(H.dir) }
     c.add(`${label}: B's and H's Walnut services keep their witness records, each holding A`,
-      held.b.some((r) => r.holder === A.id) && held.h.some((r) => r.holder === A.id), JSON.stringify(held).slice(0, 900))
+      held.b.some((r) => r.holder === hexMachineId(A)) && held.h.some((r) => r.holder === hexMachineId(A)), JSON.stringify(held).slice(0, 900))
     const batch = await waitForBatch(path.join(B.dir, '.open-walnut-standby'), t0, 300_000).catch(() => 0)
     const ran = fs.existsSync(path.join(B.dir, 'stand-in-walnut.log')) ? fs.readFileSync(path.join(B.dir, 'stand-in-walnut.log'), 'utf8') : ''
     times(label, 'from Save to the first standby batch on B', t0)
     c.add(`${label}: the first copy lands in B's standby folder, received by B's install the launcher found (${launcherB})`, batch > 0 && /standby receive/.test(ran),
       `batch ${batch}; the stand-in ran: ${ran.split('\n').filter(Boolean).slice(-3).join(' | ') || 'never'}`)
+    // The readiness check of B (the walk's own, or one asked here): every row a setup reaches passes, and only the way
+    // back to A is not yet (one-way: A's majority needs the relay a way back takes only with relay_commit).
+    if (!(await call(A, 'GET', '/api/leader-hosts')).json?.check?.finishedAt) await call(A, 'POST', '/api/leader-hosts/check', { host: B.id })
+    const checked = await waitFor('the readiness check of B to finish', async () => { const g = (await call(A, 'GET', '/api/leader-hosts')).json; return g?.check?.finishedAt ? g : null }, 600_000, 2_000).catch(async () => (await call(A, 'GET', '/api/leader-hosts')).json)
+    const rr = rowsOf(checked?.check)
+    c.add(`${label}: Check readiness after Standby ready: every row passes but the way back (one-way), B reaching a majority on its own with the keys its copy carries`,
+      checked?.check?.verdict === 'one-way' && rr['witnesses-there'] === 'ready' && rr.copy === 'ready' && rr['way-back'] === 'not-yet',
+      JSON.stringify(checked?.check?.rows?.map((r: { key: string; state: string; why?: string }) => `${r.key}=${r.state}${r.why ? `: ${r.why}` : ''}`) ?? checked).slice(0, 1500))
     const after = (await call(A, 'GET', '/api/leader-hosts')).json
+    log(`${label}: readiness after the setup: ${JSON.stringify(after?.check ?? null).slice(0, 6000)}`)
+    // Which config.yaml files B's standby folder holds, and whether each one's witnesses carry their keys (never the keys).
+    const keyedIn = (file: string) => {
+      try {
+        const c = YAML.parse(fs.readFileSync(file, 'utf8')) as { leader_switch?: { witnesses?: Array<{ id: string; key?: string }> } }
+        return { file: path.relative(B.dir, file), mtime: new Date(fs.statSync(file).mtimeMs).toISOString(), keyed: (c?.leader_switch?.witnesses ?? []).map((x) => `${x.id}:${x.key ? 'key' : 'none'}`).join(' ') }
+      } catch (err) { return { file, error: err instanceof Error ? err.message : String(err) } }
+    }
+    const configs: string[] = []
+    const walkFor = (d: string, depth: number) => {
+      if (depth > 6) return
+      let es: fs.Dirent[] = []
+      try { es = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
+      for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory()) walkFor(p, depth + 1); else if (e.name === 'config.yaml') configs.push(p) }
+    }
+    walkFor(path.join(B.dir, '.open-walnut-standby'), 0)
+    log(`${label}: A's config.yaml ${JSON.stringify(keyedIn(path.join(A.home, 'config.yaml')))}; B's standby copies: ${JSON.stringify(configs.map(keyedIn))}`)
     const phone = (await call(A, 'GET', '/api/leader-hosts', undefined, ELSEWHERE)).json
     c.add(`${label}: the page then says the standby copy is on B and held; a phone reads it with no setup offered`,
       after?.standby?.host === B.id && !!after?.standby?.held && phone?.canAct === false && phone?.setup?.places == null,

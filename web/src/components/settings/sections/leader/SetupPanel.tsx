@@ -1,8 +1,8 @@
 /**
  * "Keep a standby copy on <host>": the setup under a host's row (Settings > Remote Hosts), opened by the row menu's
  * "Keep a standby copy here..." or by Set up... in the host's Details (This host). Before a save it is the form
- * (SetupForm.tsx); after, the setup's steps and the first copy (SetupProgress.tsx). Close only closes the panel: a save
- * is not undone here.
+ * (SetupForm.tsx); after, the setup's steps and the first copy (SetupProgress.tsx), with Undo setup while no witness is
+ * set up. Close only closes the panel.
  */
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { focusLanded } from '@/utils/focus-landed';
@@ -33,7 +33,9 @@ export function SetupPanel({ host, name, onClosed }: { host: string; name: strin
       </div>
       {mine ? <SetupProgress host={host} name={name} />
         : v.places ? <SetupForm host={host} name={name} places={v.places} names={names} onSaved={() => void refresh()} />
-        : <p className="rh-leader-note" data-testid="rh-setup-none" role="status">A standby copy or the leader switch is set up already, so a setup does not start here.</p>}
+        : <p className="rh-leader-note" data-testid="rh-setup-none" role="status">{v.permitLoaded && !facts.standby && !facts.section?.ok
+          ? 'Restart Walnut first: it still runs the permission of the setup that was undone.'
+          : 'A standby copy or the leader switch is set up already, so a setup does not start here.'}</p>}
     </div>
   );
 }

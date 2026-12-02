@@ -3,7 +3,8 @@
  * reads only; a session on this machine may check, but only the person at this computer saves (the witnesses decide
  * who may write, as PUT /api/config's leader_switch rule); a save writes both sections into config.yaml once, and the
  * page's facts then carry its record; the restart, the witnesses' setup and the copy's Retry each refuse with a code
- * when they have nothing to do. The host facts are stand-ins (setup-facts.ts productionSetupDeps); the writes are real.
+ * when they have nothing to do; the undo, only the person's, only while no witness was set up. The host facts are
+ * stand-ins (setup-facts.ts productionSetupDeps); the writes are real (writeSetupSections, removeSetupSections).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -15,7 +16,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-ho
 vi.mock('../../../src/core/leader/switch/setup-facts.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/leader/switch/setup-facts.js')>()
   const { WALNUT_HOME } = await import('../../../src/constants.js')
-  const { updateConfig } = await import('../../../src/core/config-manager.js')
   const { readHomeConfigRaw } = await import('../../../src/core/leader/switch/settings.js')
   return {
     ...real,
@@ -31,8 +31,9 @@ vi.mock('../../../src/core/leader/switch/setup-facts.js', async (orig) => {
       }),
       hostHome: async () => '/home/me', hostFree: () => ({ freeBytes: 100e9, at: 1 }), homeBytes: async () => 1e9,
       hostWalnut: async () => ({ version: '0.0.0' }), ourVersion: () => '0.0.0', launcher: () => ['walnut'], linkUp: () => true,
+      readWitnesses: async (ws: Array<{ id: string }>) => ws.map((w) => ({ id: w.id, seen: 'absent' as const })),
       configState: () => { const raw = readHomeConfigRaw(WALNUT_HOME); return { flag: true, hasSwitch: raw.leader_switch != null, hasStandby: raw.standby != null } },
-      writeSections: async (s: { standby: unknown; leader_switch: unknown }) => { await updateConfig({ standby: s.standby, leader_switch: s.leader_switch } as never) },
+      writeSections: real.writeSetupSections,
       startCopy: async () => {},
       leads: () => true,
     }),
@@ -46,7 +47,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { leaderHostsRouter } from '../../../src/web/routes/leader-hosts.js'
 import { setRestartHandler } from '../../../src/core/self-update/live-update.js'
-import { stopSetupFollow } from '../../../src/core/leader/switch/setup-run.js'
+import { stopSetupFollow } from '../../../src/core/leader/switch/setup-follow.js'
+import { readSetupRecord, writeSetupRecord } from '../../../src/core/leader/switch/setup-record.js'
 
 function app() {
   const a = express()
@@ -57,7 +59,7 @@ function app() {
 const PHONE = { 'x-walnut-origin': 'remote-http' }
 const SESSION = { 'x-walnut-caller-sid': 'sess-1' }
 const BODY = { host: 'cloud-box', witnesses: ['host:cloud-box', 'companion', 'host:spare-box'] }
-const POSTS = ['/check', '', '/restart', '/witnesses', '/copy']
+const POSTS = ['/check', '', '/restart', '/witnesses', '/copy', '/undo']
 
 beforeEach(async () => {
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
@@ -146,5 +148,50 @@ describe('/api/leader-hosts/setup', () => {
     const c = await request(app()).post('/api/leader-hosts/setup/copy')
     expect(c.status).toBe(409)
     expect(c.body.code).toBe('no_copy')
+  })
+
+  it('the undo: only the person; nothing to undo; both sections and the record gone, the setup offered again', async () => {
+    expect((await request(app()).post('/api/leader-hosts/setup/undo')).body.code).toBe('no_setup')
+    await request(app()).post('/api/leader-hosts/setup').send(BODY)
+    const s = await request(app()).post('/api/leader-hosts/setup/undo').set(SESSION)
+    expect(s.status).toBe(403)
+    expect(s.body.code).toBe('person_at_this_machine')
+    const u = await request(app()).post('/api/leader-hosts/setup/undo')
+    expect(u.status).toBe(200)
+    expect(u.body).toEqual({ undone: true, restart: 'none' })
+    const cfg = YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8'))
+    expect(cfg.standby).toBeUndefined()
+    expect(cfg.leader_switch).toBeUndefined()
+    expect(cfg.hosts['cloud-box']).toBeTruthy()
+    expect(readSetupRecord(WALNUT_HOME)).toBeNull()
+    const page = (await request(app()).get('/api/leader-hosts')).body
+    expect(page.setup.record).toBeNull()
+    expect(page.setup.places.length).toBeGreaterThan(0)
+    expect((await request(app()).post('/api/leader-hosts/setup').send(BODY)).status).toBe(200)
+  })
+
+  it('the undo is refused once a witness was set up, and changes nothing', async () => {
+    await request(app()).post('/api/leader-hosts/setup').send(BODY)
+    writeSetupRecord(WALNUT_HOME, { ...readSetupRecord(WALNUT_HOME)!, init: { at: 1, ok: false, results: [{ witness: 'w2', ok: true, made: true }] } })
+    const u = await request(app()).post('/api/leader-hosts/setup/undo')
+    expect(u.status).toBe(409)
+    expect(u.body.code).toBe('witnesses_set_up')
+    expect(YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).leader_switch).toBeTruthy()
+  })
+
+  it('a record with no sections beside it (a save cut short) is not shown, and the setup is offered', async () => {
+    writeSetupRecord(WALNUT_HOME, { v: 1, host: 'cloud-box', machine: 'm-cloud', savedAt: 1, witnesses: [] })
+    const page = (await request(app()).get('/api/leader-hosts')).body
+    expect(page.setup.record).toBeNull()
+    expect(page.setup.places.length).toBeGreaterThan(0)
+    expect((await request(app()).post('/api/leader-hosts/setup').send(BODY)).status).toBe(200)
+    expect(readSetupRecord(WALNUT_HOME)?.witnesses).toHaveLength(3)
+  })
+
+  it('sections typed in meanwhile are never merged into: the save is refused under the config\'s lock', async () => {
+    const real = await vi.importActual<typeof import('../../../src/core/leader/switch/setup-facts.js')>('../../../src/core/leader/switch/setup-facts.js')
+    await updateConfig({ standby: { host: 'spare-box', dir: '/elsewhere' } } as never)
+    expect(await real.writeSetupSections({ standby: { host: 'cloud-box' }, leader_switch: { witnesses: [] } } as never)).toBe(false)
+    expect(YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).standby).toEqual({ host: 'spare-box', dir: '/elsewhere' })
   })
 })

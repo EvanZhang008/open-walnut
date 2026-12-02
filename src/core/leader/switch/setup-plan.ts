@@ -150,13 +150,20 @@ export interface SetupSections {
   }
 }
 
-/** The two sections a setup writes. No witness key: `witnesses init` mints them (witness-keys.ts). */
-export function buildSections(i: SectionsInput): SetupSections {
-  const targetStandby = path.posix.join(i.target.home, TARGET_STANDBY_REL)
-  const witnesses = i.picked.map((p, n) => {
+export type SetupWitness = SetupSections['leader_switch']['witnesses'][number]
+
+/** The witnesses of a pick, in slot order: `w1`..`w3`, a host's by machine and alias, the companion's by its door. */
+export function witnessEntries(picked: readonly SetupPlace[]): SetupWitness[] {
+  return picked.map((p, n) => {
     const id = `w${n + 1}`
     return p.kind === 'companion' ? { id, url: p.url! } : { id, machine: p.machine!, host: p.host! }
   })
+}
+
+/** The two sections a setup writes. No witness key: `witnesses init` mints them (witness-keys.ts). */
+export function buildSections(i: SectionsInput): SetupSections {
+  const targetStandby = path.posix.join(i.target.home, TARGET_STANDBY_REL)
+  const witnesses = witnessEntries(i.picked)
   return {
     standby: { host: i.target.alias, dir: targetStandby, walnut: i.walnut },
     leader_switch: {

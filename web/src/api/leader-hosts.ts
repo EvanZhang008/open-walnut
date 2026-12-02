@@ -94,7 +94,12 @@ export interface SetupRecord {
   witnesses: Array<{ id: string; at: string }>;
   init?: { at: number; ok: boolean; results: SetupInitResult[]; why?: string };
   initRunning?: boolean;
+  /** How the witnesses' setup goes on after the restart (core/leader/switch/setup-follow.ts). */
+  follow?: SetupFollow;
 }
+
+/** `waiting`: the next try at `nextAt`; `stopped`: it tried its last (once this Walnut led), at `stoppedAt`. */
+export interface SetupFollow { state: 'off' | 'running' | 'waiting' | 'stopped'; tries: number; nextAt: number | null; stoppedAt: number | null }
 
 export interface SetupView {
   record: SetupRecord | null;
@@ -105,12 +110,13 @@ export interface SetupView {
   homeBytes?: number | null;
 }
 
-export type SetupRowKey = 'walnut' | 'room' | 'copy-link' | 'witnesses-there' | 'first-lead';
+export type SetupRowKey = 'walnut' | 'room' | 'copy-link' | 'witnesses-there' | 'first-lead' | 'way-back';
 
 export interface SetupRow {
   key: SetupRowKey;
-  state: 'ready' | 'refused' | 'checking';
-  facts?: { version?: string; ourVersion?: string; homeBytes?: number; needBytes?: number; freeBytes?: number; readAt?: number; count?: number; of?: number; need?: number };
+  /** `note`: said, and the save goes ahead anyway. */
+  state: 'ready' | 'refused' | 'checking' | 'note';
+  facts?: { version?: string; ourVersion?: string; homeBytes?: number; needBytes?: number; freeBytes?: number; readAt?: number; count?: number; of?: number; need?: number; empty?: number; kept?: string[]; hostKey?: string };
   why?: string;
 }
 
@@ -162,4 +168,9 @@ export function retrySetupWitnesses(): Promise<{ record: SetupRecord }> {
 
 export function retrySetupCopy(): Promise<{ started: boolean }> {
   return apiPost<{ started: boolean }>('/api/leader-hosts/setup/copy', {});
+}
+
+/** Undo a setup saved here while no witness was set up. `restart`: `now` (Walnut restarts), `needed` (quit and open it again), `none`. */
+export function undoSetup(): Promise<{ undone: boolean; restart: 'now' | 'needed' | 'none'; why?: string }> {
+  return apiPost<{ undone: boolean; restart: 'now' | 'needed' | 'none'; why?: string }>('/api/leader-hosts/setup/undo', {});
 }

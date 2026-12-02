@@ -36,6 +36,11 @@ export function readSetupRecord(home: string): SetupRecord | null {
   } catch { return null }
 }
 
+/** The record gone (an undo, or a save whose sections were not written). */
+export function removeSetupRecord(home: string): void {
+  fs.rmSync(setupRecordFile(home), { force: true })
+}
+
 export function writeSetupRecord(home: string, r: SetupRecord): void {
   fs.mkdirSync(switchDir(home), { recursive: true, mode: 0o700 })
   writeDurableJson(setupRecordFile(home), r)

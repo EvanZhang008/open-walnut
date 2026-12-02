@@ -73,6 +73,10 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
   const s = f.standby;
   const standbyName = s?.host ? n.host(s.host) : null;
   const where = standbyName ?? `a folder on ${n.localWords}`;
+  // An undo took the settings out while the permission it loaded still runs (until Walnut restarts).
+  if (!s && f.here?.permit && !f.section?.ok) {
+    return { word: 'Restart needed', tone: 'warn', text: `The setup was undone. Restart Walnut on ${n.localWords}: it still runs the permission it loaded, and sends and routines wait until then.`, help: null };
+  }
   if (!s) return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}, with no standby copy yet.`, help: calm };
   if (f.section && !f.section.ok) {
     return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}; its standby copy is on ${where}. The leader switch is not set up: ${f.section.problem ?? 'its settings are missing'}.`, help: calm };
@@ -84,6 +88,9 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
   if (rec && rec.host === s.host && f.here?.leads && !(rec.init?.ok && f.witnesses && f.witnesses.naming === f.witnesses.of)) {
     const done = rec.init?.results.filter((r) => r.ok).length ?? 0;
     const copy = s.held ? 'The first copy is whole.' : s.underWay ? `The first copy is sending${s.underWay.sentBytes ? `: ${sizeText(s.underWay.sentBytes)} so far` : ''}.` : '';
+    if (rec.follow?.state === 'stopped') {
+      return { word: 'Needs a look', tone: 'warn', text: `Walnut stopped trying to set up the witnesses at ${clock(rec.follow.stoppedAt ?? Date.now())}: ${done} of ${rec.witnesses.length} set up. Retry is in the setup under ${n.host(rec.host)}.`, help: null };
+    }
     return { word: 'Setting up', tone: 'live', text: `Setting up the witnesses: ${done} of ${rec.witnesses.length} set up.${copy ? ` ${copy}` : ''}`, help: null };
   }
   if (!s.held) {

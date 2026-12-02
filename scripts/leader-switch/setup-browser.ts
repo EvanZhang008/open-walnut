@@ -2,7 +2,8 @@
  * The setup from nothing (setup-rehearsal.ts) by clicks, in a person's browser on A, at the Mac app's window size
  * (1512 x 920): Remote Hosts says "Not set up"; B's Details offer "Standby copy of your Walnut" with Set up...; the
  * panel opens with three witnesses picked, a picker lists every place with why one is unavailable; the check's rows
- * turn Ready; Save setup; Restart Walnut (A ends and starts again, as under its supervisor); the witnesses step turns
+ * turn Ready; Save setup; Undo setup (the form back, Not set up) and Save setup again; Restart Walnut (A ends and starts
+ * again, as under its supervisor); the witnesses step turns
  * Done; the first copy turns Done; "Standby ready". Then a phone (390 x 844, a caller off this machine) reads the page
  * with no setup offered. Each engine LEADER_HOSTS_BROWSER_ENGINES names walks it; recordings go to
  * `<out>/<label>/<engine>/` (hosts-view-browser.ts serves the built app from disk).
@@ -73,27 +74,45 @@ async function desktop(w: SetupWalkKit, dir: string, engine: BrowserType): Promi
       await menu.waitFor({ state: 'detached', timeout: 5_000 })
       return items.map((t) => t.replace(/\n/g, ' ')).join(' | ')
     })
-    await k.step('the check\'s rows turn Ready and Save setup is offered', async () => {
+    // Every row Ready: the witnesses read and each holding nothing, and the way back through A's own host row.
+    const allReady = async (shot: string) => {
       await p.waitForFunction(() => {
         const rows = [...document.querySelectorAll('[data-testid^="rh-setup-row-"]')]
-        return rows.length === 5 && rows.every((r) => r.getAttribute('data-check-state') === 'ready')
+        return rows.length === 6 && rows.every((r) => r.getAttribute('data-check-state') === 'ready')
       }, null, { timeout: 300_000 })
       await p.getByTestId('rh-setup-save').waitFor({ state: 'visible' })
       if (await p.getByTestId('rh-setup-save').isDisabled()) throw new Error('Save setup is disabled')
       await p.getByTestId('rh-setup-check').scrollIntoViewIfNeeded()
-      await k.shot('05-ready')
-      return (await p.getByTestId('rh-setup-check').innerText()).replace(/\n/g, ' | ').slice(0, 600)
-    })
-    await k.step('Save setup: settings saved, Restart Walnut offered, the witnesses next', async () => {
+      await k.shot(shot)
+      return (await p.getByTestId('rh-setup-check').innerText()).replace(/\n/g, ' | ').slice(0, 700)
+    }
+    const saveNow = async (shot: string) => {
       await p.getByTestId('rh-setup-save').click()
       await p.locator(stepWord(1)).waitFor({ state: 'visible', timeout: 60_000 })
       await p.getByTestId('rh-setup-action-restart').waitFor({ state: 'visible', timeout: 30_000 })
       const words = await p.locator('[data-testid^="rh-setup-step-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-step-word')))
       if (words[0] !== 'Done') throw new Error(`steps: ${words.join(' ')}`)
       await p.getByTestId('rh-setup-steps').scrollIntoViewIfNeeded()
-      await k.shot('06-saved')
+      await k.shot(shot)
       return `${words.join(' ')}; ${(await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')}`
+    }
+    await k.step('the check\'s rows turn Ready (each witness holding nothing, a way back) and Save setup is offered', () => allReady('05-ready'))
+    await k.step('Save setup: settings saved, Restart Walnut and Undo setup offered, the witnesses next', async () => {
+      const said = await saveNow('06-saved')
+      await p.getByTestId('rh-setup-action-undo').waitFor({ state: 'visible', timeout: 10_000 })
+      return said
     })
+    await k.step('Undo setup: the settings go, the form comes back and the page says Not set up', async () => {
+      await p.getByTestId('rh-setup-undo').scrollIntoViewIfNeeded()
+      await p.getByTestId('rh-setup-action-undo').click()
+      await p.getByTestId('rh-setup-save').waitFor({ state: 'visible', timeout: 60_000 })
+      await p.waitForFunction(() => /Not set up/.test(document.querySelector('[data-testid="rh-leader-hosts"]')?.textContent ?? ''), null, { timeout: 30_000 })
+      await k.shot('06a-undone')
+      // What the page knows of each place just after the undo (a host's service may restart on the config change).
+      const places = await p.evaluate(async () => ((await (await fetch('/api/leader-hosts')).json())?.setup?.places ?? []).map((x: { key: string; why: string | null; beforeLead: boolean }) => `${x.key}:${x.beforeLead ? 'before-lead' : 'after-lead'}:${x.why ?? 'ok'}`).join(', '))
+      return `${(await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')}; places: ${places}`
+    })
+    await k.step('the check turns Ready again, and Save setup saves again', async () => `${await allReady('06b-ready-again')} => ${await saveNow('06c-saved-again')}`)
     await k.step('Restart Walnut: A ends and starts again, and the restart step turns Done', async () => {
       await p.getByTestId('rh-setup-action-restart').click()
       await p.getByText('Restarting...').first().waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {})
@@ -116,7 +135,7 @@ async function desktop(w: SetupWalkKit, dir: string, engine: BrowserType): Promi
       await p.waitForFunction(() => /^Checked /.test(document.querySelector('[data-testid="rh-leader-head"]')?.textContent ?? ''), null, { timeout: 600_000 })
       await k.shot('10-readiness')
       const head = (await p.getByTestId('rh-leader-head').innerText()).trim()
-      const rows = await p.locator('[data-testid^="rh-leader-row-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')!.slice('rh-leader-row-'.length)}=${e.getAttribute('data-check-state')}: ${(e.textContent ?? '').replace(/\s+/g, ' ').slice(0, 160)}`))
+      const rows = await p.locator('[data-testid^="rh-leader-row-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')!.slice('rh-leader-row-'.length)}=${e.getAttribute('data-check-state')}: ${(e.textContent ?? '').replace(/\s+/g, ' ').slice(0, 700)}`))
       await p.getByTestId('rh-leader-close').click()
       return `${head} [${rows.join(' | ')}]`
     })

@@ -24,7 +24,7 @@ import type { PermitRecord } from '../permit/types.js'
 import { resolveWitnessHost, setUpRemoteWitness, type RemoteCall } from './witness-transport.js'
 import { setUpMachineWitness } from './witness-route.js'
 import type { RemoteWitnessPlace } from './settings.js'
-import type { WitnessEvidence } from './witness-wire.js'
+import type { WitnessEvidence, WitnessSeen } from './witness-wire.js'
 
 /**
  * What one witness answered to a read: what the setup needs to know about it. `absent`: it was reached and
@@ -72,17 +72,19 @@ export interface SetUpWitnessesInput {
   resolveHost?: (host: string) => Promise<string>
 }
 
+/** What one witness's sighting says it holds (undefined: it did not answer). */
+export function seenOf(s: WitnessSighting | undefined): WitnessSeen {
+  if (!s) return 'unreached'
+  if (s.absent) return 'absent'
+  if (s.held || (s.epoch ?? 0) > 0) return 'record'
+  // No list: a joining witness is part of a running Walnut; one that hides everything may hold anything.
+  if (s.listed === false) return s.epoch === null ? 'unreached' : 'record'
+  return 'blank'
+}
+
 /** What the caller saw at every witness of `list` except `target`. */
 export function evidenceFor(list: string[], target: string, sightings: readonly WitnessSighting[]): WitnessEvidence[] {
-  return list.filter((w) => w !== target).map((witness) => {
-    const s = sightings.find((x) => x.witness === witness)
-    if (!s) return { witness, seen: 'unreached' }
-    if (s.absent) return { witness, seen: 'absent' }
-    if (s.held || (s.epoch ?? 0) > 0) return { witness, seen: 'record' }
-    // No list: a joining witness is part of a running Walnut; one that hides everything may hold anything.
-    if (s.listed === false) return { witness, seen: s.epoch === null ? 'unreached' : 'record' }
-    return { witness, seen: 'blank' }
-  })
+  return list.filter((w) => w !== target).map((witness) => ({ witness, seen: seenOf(sightings.find((x) => x.witness === witness)) }))
 }
 
 type SetupResult = { ok: true; made: boolean } | { ok: false; error: string }

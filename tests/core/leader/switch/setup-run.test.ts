@@ -1,8 +1,8 @@
 /**
  * A setup of the leader switch from Settings (core/leader/switch/setup-run.ts), with stand-in facts: the check's rows
- * (the host's Walnut, the room for the first copy, the copy link, what the standby and this server's first lead reach),
- * the save's refusals and what it writes, and the witnesses' setup after the restart, again each minute while one is
- * missing.
+ * (the host's Walnut, the room for the first copy, the copy link, what the standby and this server's first lead reach,
+ * what each picked witness holds, the way back), the save's refusals and what it writes, in what order. The witnesses
+ * after the restart: setup-follow.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -12,28 +12,29 @@ import { createMockConstants } from '../../../helpers/mock-constants.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-setup-run'))
 
-import { INIT_RETRY_MS, INIT_TRIES, SetupRefused, followSetupAtBoot, runSetupInit, saveSetup, setupCheck, stopSetupFollow, type InitDeps, type SetupDeps } from '../../../../src/core/leader/switch/setup-run.js'
-import { readSetupRecord, writeSetupRecord } from '../../../../src/core/leader/switch/setup-record.js'
+import { SetupRefused, saveSetup, setupCheck, type SetupDeps } from '../../../../src/core/leader/switch/setup-run.js'
+import { readSetupRecord } from '../../../../src/core/leader/switch/setup-record.js'
 import { parseSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 import type { PlaceFacts, SetupSections } from '../../../../src/core/leader/switch/setup-plan.js'
 
 const GB = 1e9
 let home = ''
 beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-run-')) })
-afterEach(() => { stopSetupFollow(); vi.useRealTimers(); fs.rmSync(home, { recursive: true, force: true }) })
+afterEach(() => { fs.rmSync(home, { recursive: true, force: true }) })
 
 const PICK = ['host:cloud-box', 'companion', 'host:spare-box']
 
 function deps(over: Partial<SetupDeps> = {}, place: Partial<PlaceFacts> = {}) {
   const written: SetupSections[] = []
-  const d: SetupDeps & { written: SetupSections[]; copies: number } = {
-    written, copies: 0,
+  const d: SetupDeps & { written: SetupSections[]; copies: number; reads: number } = {
+    written, copies: 0, reads: 0,
     home, now: () => 1_000, me: () => 'mac-1', port: () => 3456, hereStandbyDir: () => '/Users/me/.open-walnut-standby',
     placeFacts: async () => ({
       me: 'mac-1',
       hosts: [
         { alias: 'cloud-box', label: 'cloud-box', machine: 'm-cloud', service: 'running', dialed: true },
         { alias: 'spare-box', label: 'spare-box', machine: 'm-spare', service: 'running', dialed: true },
+        { alias: 'my-mac', label: 'my-mac', machine: 'mac-1', service: 'off', dialed: false },
       ],
       companion: { url: 'https://box.example.test/leader-witness' },
       ...place,
@@ -45,8 +46,9 @@ function deps(over: Partial<SetupDeps> = {}, place: Partial<PlaceFacts> = {}) {
     ourVersion: () => '0.6.40',
     launcher: () => ['sh', '-c', 'exec walnut "$@"', 'walnut'],
     linkUp: () => true,
+    readWitnesses: async (ws) => { d.reads++; return ws.map((w) => ({ id: w.id, seen: 'absent' as const })) },
     configState: () => ({ flag: true, hasSwitch: false, hasStandby: false }),
-    writeSections: async (s) => { written.push(s) },
+    writeSections: async (s) => { written.push(s); return true },
     startCopy: async () => { d.copies++ },
     leads: () => true,
     ...over,
@@ -60,7 +62,8 @@ describe('the setup\'s check', () => {
   it('the design\'s pick on a host with room, the same Walnut and a link: every row ready', async () => {
     const c = await setupCheck('cloud-box', PICK, deps())
     expect(c.ready).toBe(true)
-    expect(c.rows.map((r) => `${r.key}:${r.state}`)).toEqual(['walnut:ready', 'room:ready', 'copy-link:ready', 'witnesses-there:ready', 'first-lead:ready'])
+    expect(c.rows.map((r) => `${r.key}:${r.state}`)).toEqual(['walnut:ready', 'room:ready', 'copy-link:ready', 'witnesses-there:ready', 'first-lead:ready', 'way-back:ready'])
+    expect(row(c, 'way-back').facts).toEqual({ hostKey: 'my-mac' })
     expect(row(c, 'room').facts).toMatchObject({ homeBytes: 20.5 * GB, needBytes: 41 * GB, freeBytes: 52 * GB })
   })
 
@@ -89,6 +92,34 @@ describe('the setup\'s check', () => {
     expect(row(c, 'first-lead').why).toContain('door for hosts')
   })
 
+  it('each picked witness is read once all are reached, and only one that holds nothing passes', async () => {
+    const read = (seen: Record<string, string>) => async (ws: readonly { id: string }[]) => ws.map((w) => ({ id: w.id, seen: (seen[w.id] ?? 'absent') as 'absent' }))
+    const blank = await setupCheck('cloud-box', PICK, deps({ readWitnesses: read({ w3: 'blank' }) }))
+    expect(row(blank, 'first-lead')).toMatchObject({ state: 'refused', facts: { count: 3, empty: 2, kept: ['host:spare-box'] } })
+    expect(row(blank, 'first-lead').why).toBe('spare-box keeps a witness of this Walnut from an earlier setup, and a setup starts only where none is kept')
+    expect(blank.ready).toBe(false)
+    const record = await setupCheck('cloud-box', PICK, deps({ readWitnesses: read({ w2: 'record' }) }))
+    expect(row(record, 'first-lead').why).toContain('Cloud companion keeps a witness of this Walnut')
+    const silent = await setupCheck('cloud-box', PICK, deps({ readWitnesses: read({ w1: 'unreached' }) }))
+    expect(row(silent, 'first-lead').why).toBe('cloud-box did not answer the read, or keeps a witness of this Walnut from an earlier setup')
+    const broke = await setupCheck('cloud-box', PICK, deps({ readWitnesses: async () => { throw new Error('link gone') } }))
+    expect(row(broke, 'first-lead')).toMatchObject({ state: 'refused', why: 'the witnesses could not be read: link gone' })
+    // A pick not all reached before the first lead is refused on that alone: nothing is read.
+    const notAll = deps({}, { hosts: [{ alias: 'cloud-box', label: 'cloud-box', machine: 'm-cloud', service: 'running', dialed: true }, { alias: 'spare-box', label: 'spare-box', machine: 'm-spare', service: 'running', dialed: false }] })
+    await setupCheck('cloud-box', PICK, notAll)
+    expect(notAll.reads).toBe(0)
+  })
+
+  it('no host row that is this computer: the way back is said, and does not stop the setup', async () => {
+    const c = await setupCheck('cloud-box', PICK, deps({}, { hosts: [
+      { alias: 'cloud-box', label: 'cloud-box', machine: 'm-cloud', service: 'running', dialed: true },
+      { alias: 'spare-box', label: 'spare-box', machine: 'm-spare', service: 'running', dialed: true },
+    ] }))
+    expect(row(c, 'way-back')).toMatchObject({ state: 'note' })
+    expect(row(c, 'way-back').why).toContain('no row that is this computer')
+    expect(c.ready).toBe(true)
+  })
+
   it('the copy link down, the standby\'s machine left out of the witnesses: refused', async () => {
     expect(row(await setupCheck('cloud-box', PICK, deps({ linkUp: () => false })), 'copy-link').state).toBe('refused')
     const c = await setupCheck('spare-box', ['host:cloud-box', 'companion', 'host:cloud-box'], deps())
@@ -115,6 +146,35 @@ describe('saving the setup', () => {
     expect(rec).toEqual({ v: 1, host: 'cloud-box', machine: 'm-cloud', savedAt: 1_000, witnesses: [{ id: 'w1', at: 'cloud-box' }, { id: 'w2', at: 'companion' }, { id: 'w3', at: 'spare-box' }] })
     expect(readSetupRecord(home)).toEqual(rec)
     expect(d.copies).toBe(1)
+    expect(d.written[0]!.leader_switch.machines[0]).toMatchObject({ id: 'mac-1', host_key: 'my-mac' })
+  })
+
+  it('builds the sections from the facts it judged: a host that stops dialing after the check reads is never written', async () => {
+    let reads = 0
+    const facts = deps().placeFacts
+    const d = deps({
+      placeFacts: async () => {
+        const f = await facts()
+        // The second read (none should happen) sees spare-box gone from the door.
+        return ++reads === 1 ? f : { ...f, hosts: f.hosts.map((h) => (h.alias === 'spare-box' ? { ...h, dialed: false, machine: null } : h)) }
+      },
+    })
+    await saveSetup('cloud-box', PICK, d)
+    expect(reads).toBe(1)
+    expect(d.written[0]!.leader_switch.witnesses[2]).toEqual({ id: 'w3', machine: 'm-spare', host: 'spare-box' })
+  })
+
+  it('the record goes first, and is taken away when the sections are not written', async () => {
+    let recAtWrite: unknown = 'unread'
+    const d = deps({ writeSections: async () => { recAtWrite = readSetupRecord(home); return true } })
+    await saveSetup('cloud-box', PICK, d)
+    expect(recAtWrite).toMatchObject({ host: 'cloud-box' })
+    // Sections that came in meanwhile (judged under the config's lock): refused, no record left.
+    await expect(saveSetup('cloud-box', PICK, deps({ writeSections: async () => false }))).rejects.toMatchObject({ code: 'already_set_up' })
+    expect(readSetupRecord(home)).toBeNull()
+    // A write that throws: no record left either.
+    await expect(saveSetup('cloud-box', PICK, deps({ writeSections: async () => { throw new Error('disk full') } }))).rejects.toThrow('disk full')
+    expect(readSetupRecord(home)).toBeNull()
   })
 
   it('refuses with the experiment off, on a follower, beside sections already there, and when a check row is not ready', async () => {
@@ -134,69 +194,12 @@ describe('saving the setup', () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     let entered = false
-    const d = deps({ writeSections: async (s) => { entered = true; await gate; d.written.push(s) } })
+    const d = deps({ writeSections: async (s) => { entered = true; await gate; d.written.push(s); return true } })
     const first = saveSetup('cloud-box', PICK, d)
     await vi.waitFor(() => expect(entered).toBe(true))
     await expect(saveSetup('cloud-box', PICK, d)).rejects.toMatchObject({ code: 'setup_running' })
     release()
     await first
     expect(d.written).toHaveLength(1)
-  })
-})
-
-describe('the witnesses\' setup after the restart', () => {
-  const saved = () => writeSetupRecord(home, { v: 1, host: 'cloud-box', machine: 'm-cloud', savedAt: 1, witnesses: [{ id: 'w1', at: 'cloud-box' }] })
-  const initDeps = (init: InitDeps['init'], permit: string | null = 'waiting'): InitDeps => ({ home, now: () => 5_000, permitState: () => permit, init })
-
-  it('writes what it did into the record; with no permission loaded it asks nothing', async () => {
-    saved()
-    const none = vi.fn(async () => ({ ok: true, results: [] }))
-    expect((await runSetupInit(initDeps(none, null)))?.init).toBeUndefined()
-    expect(none).not.toHaveBeenCalled()
-    const r = await runSetupInit(initDeps(async () => ({ ok: false, results: [{ witness: 'w1', ok: true, made: true }, { witness: 'w3', ok: false, error: 'no answer from spare-box' }] })))
-    expect(r?.init).toEqual({ at: 5_000, ok: false, results: [{ witness: 'w1', ok: true, made: true }, { witness: 'w3', ok: false, error: 'no answer from spare-box' }] })
-    expect(readSetupRecord(home)?.init?.ok).toBe(false)
-  })
-
-  it('a setup that throws is recorded with its reason; two asks at once share one run', async () => {
-    saved()
-    expect((await runSetupInit(initDeps(async () => { throw new Error('link gone') })))?.init).toMatchObject({ ok: false, why: 'link gone' })
-    const init = vi.fn(async () => ({ ok: true, results: [] }))
-    const [a, b] = await Promise.all([runSetupInit(initDeps(init)), runSetupInit(initDeps(init))])
-    expect(init).toHaveBeenCalledTimes(1)
-    expect(a).toEqual(b)
-  })
-
-  it('at boot: again each minute while a witness is missing, stopped once all are set up', async () => {
-    vi.useFakeTimers()
-    saved()
-    let n = 0
-    const init = vi.fn(async () => ({ ok: ++n >= 3, results: [] }))
-    followSetupAtBoot(initDeps(init), 3_000)
-    await vi.advanceTimersByTimeAsync(3_000)
-    expect(init).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS)
-    expect(init).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS * 3)
-    expect(init).toHaveBeenCalledTimes(3)
-    expect(readSetupRecord(home)?.init?.ok).toBe(true)
-  })
-
-  it('at boot: nothing with no record or with every witness set up; at most INIT_TRIES tries', async () => {
-    vi.useFakeTimers()
-    const init = vi.fn(async () => ({ ok: false, results: [] }))
-    followSetupAtBoot(initDeps(init), 0)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS)
-    expect(init).not.toHaveBeenCalled()
-    saved()
-    followSetupAtBoot(initDeps(init), 0)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS * (INIT_TRIES + 5))
-    expect(init).toHaveBeenCalledTimes(INIT_TRIES)
-    writeSetupRecord(home, { ...readSetupRecord(home)!, init: { at: 1, ok: true, results: [] } })
-    init.mockClear()
-    followSetupAtBoot(initDeps(init), 0)
-    await vi.advanceTimersByTimeAsync(INIT_RETRY_MS)
-    expect(init).not.toHaveBeenCalled()
   })
 })

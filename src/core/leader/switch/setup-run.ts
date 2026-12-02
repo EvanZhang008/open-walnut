@@ -1,17 +1,18 @@
 /**
  * A setup of the leader switch from Settings > Remote Hosts (docs/reference/leader-switch-hosts.md, "Setup"), in the
  * order the product needs: check, save the two sections, restart (the permission loads only when Walnut starts,
- * server.ts), then set the witnesses up and read them back (`witnesses init` needs the permission loaded). The first copy
- * runs beside it from the save on (the standby runner picks `standby` up at once). The facts come through SetupDeps
- * (setup-facts.ts in production), so every rule here is tested with stand-ins.
+ * server.ts), then set the witnesses up and read them back (setup-follow.ts: `witnesses init` needs the permission
+ * loaded). The first copy runs beside it from the save on (the standby runner picks `standby` up at once). The facts
+ * come through SetupDeps (setup-facts.ts in production), so every rule here is tested with stand-ins.
  */
-import { placesFor, judgePicks, buildSections, hereHostKey, hostPlaceKey, COMPANION_KEY, type PlaceFacts, type SetupPlace, type SetupSections, type PickJudgement } from './setup-plan.js'
-import { readSetupRecord, writeSetupRecord, type SetupRecord } from './setup-record.js'
+import { placesFor, judgePicks, buildSections, hereHostKey, hostPlaceKey, witnessEntries, COMPANION_KEY, type PlaceFacts, type SetupPlace, type SetupSections, type SetupWitness, type PickJudgement } from './setup-plan.js'
+import { removeSetupRecord, writeSetupRecord, type SetupRecord } from './setup-record.js'
 import { parseSwitchSettings } from './settings.js'
-import { homeWritesStopped } from '../../../lib/leader-clocks.js'
+import type { WitnessSeen } from './witness-wire.js'
 
-export type SetupRowKey = 'walnut' | 'room' | 'copy-link' | 'witnesses-there' | 'first-lead'
-export interface SetupRow { key: SetupRowKey; state: 'ready' | 'refused' | 'checking'; facts?: Record<string, unknown>; why?: string }
+export type SetupRowKey = 'walnut' | 'room' | 'copy-link' | 'witnesses-there' | 'first-lead' | 'way-back'
+/** `note`: said, and the save goes ahead anyway (what a later switch still needs). */
+export interface SetupRow { key: SetupRowKey; state: 'ready' | 'refused' | 'checking' | 'note'; facts?: Record<string, unknown>; why?: string }
 export interface SetupCheck { host: string; at: number; rows: SetupRow[]; ready: boolean; problems: string[] }
 
 export interface SetupDeps {
@@ -37,10 +38,15 @@ export interface SetupDeps {
   launcher(): string[]
   /** This server's daemon link to the host is up. */
   linkUp(alias: string): boolean
-  /** What config.yaml holds now. */
-  configState(): { flag: boolean; hasSwitch: boolean; hasStandby: boolean }
-  /** Write both sections at once (config.yaml), and tell the windows. */
-  writeSections(s: SetupSections): Promise<void>
+  /**
+   * What each picked witness holds, read the ways this server's first lead will take (the companion's door, a door the
+   * host dialed), with no key kept: `absent` or `blank` is a witness a first setup may make.
+   */
+  readWitnesses(witnesses: readonly SetupWitness[]): Promise<Array<{ id: string; seen: WitnessSeen }>>
+  /** What config.yaml holds now, and whether this server runs a permission (one loaded before an undo, until a restart). */
+  configState(): { flag: boolean; hasSwitch: boolean; hasStandby: boolean; permitLoaded?: boolean }
+  /** Write both sections at once (config.yaml, under its lock), and tell the windows. False: either is there already. */
+  writeSections(s: SetupSections): Promise<boolean>
   /** Start the first copy now (the standby runner's reconcile). */
   startCopy(): Promise<void>
   /** This server leads (not a follower). */
@@ -63,10 +69,20 @@ function targetPlace(places: readonly SetupPlace[], host: string): SetupPlace {
 
 /** The setup's check of host `host` with witnesses `keys` (place keys, in slot order). Changes nothing. */
 export async function setupCheck(host: string, keys: readonly string[], d: SetupDeps): Promise<SetupCheck> {
-  const places = placesFor(await d.placeFacts())
+  return (await checkWith(host, keys, d, await d.placeFacts())).check
+}
+
+/** The check on one read of the facts; the save builds its sections from the same read. */
+async function checkWith(host: string, keys: readonly string[], d: SetupDeps, facts: PlaceFacts): Promise<{ check: SetupCheck; j: PickJudgement; target: SetupPlace }> {
+  const places = placesFor(facts)
   const target = targetPlace(places, host)
   const j: PickJudgement = judgePicks(places, keys, host)
-  const [walnut, room] = await Promise.all([walnutRow(host, target.label, d), roomRow(host, target.label, d)])
+  // Read only once every pick is reached before the first lead: an unreached one refuses on its own.
+  const readable = !j.problems.length && j.firstLead.count >= j.firstLead.need
+  const [walnut, room, seen] = await Promise.all([
+    walnutRow(host, target.label, d), roomRow(host, target.label, d),
+    readable ? d.readWitnesses(witnessEntries(j.picked)).catch((err: unknown) => (err instanceof Error ? err.message : String(err))) : Promise.resolve(null),
+  ])
   const rows: SetupRow[] = [
     walnut,
     room,
@@ -75,10 +91,40 @@ export async function setupCheck(host: string, keys: readonly string[], d: Setup
       : { key: 'copy-link', state: 'refused', why: `this computer does not reach ${target.label}'s daemon now` },
     { key: 'witnesses-there', state: j.targetReach.count >= j.targetReach.need ? 'ready' : 'refused', facts: { count: j.targetReach.count, of: keys.length, need: j.targetReach.need },
       ...(j.targetReach.count >= j.targetReach.need ? {} : { why: `${target.label} reaches a witness without this computer only on its own machine or at the Cloud companion: pick ${target.label} and the Cloud companion` }) },
-    { key: 'first-lead', state: j.firstLead.count >= j.firstLead.need ? 'ready' : 'refused', facts: { count: j.firstLead.count, of: keys.length, need: j.firstLead.need },
-      ...(j.firstLead.count >= j.firstLead.need ? {} : { why: j.firstLead.missing.map((m) => m.why).join('; ') }) },
+    firstLeadRow(j, keys.length, seen),
+    wayBackRow(facts),
   ]
-  return { host, at: d.now(), rows, ready: !j.problems.length && rows.every((r) => r.state === 'ready'), problems: j.problems }
+  const check = { host, at: d.now(), rows, ready: !j.problems.length && rows.every((r) => r.state === 'ready' || r.state === 'note'), problems: j.problems }
+  return { check, j, target }
+}
+
+/**
+ * Every witness reached before the first lead, and each holding nothing at all: a first setup makes a witness only when
+ * every other one of the list was read and holds nothing (witness-wire.ts setupAllowed), and a witness that keeps a key
+ * refuses another one (key_differs). So one left by an earlier setup (a record, even a blank one, or a key alone) or one
+ * that does not answer would leave this server waiting for its first lead after the restart: only `absent` passes.
+ */
+function firstLeadRow(j: PickJudgement, of: number, seen: Array<{ id: string; seen: WitnessSeen }> | string | null): SetupRow {
+  const facts = { count: j.firstLead.count, of, need: j.firstLead.need }
+  if (j.firstLead.count < j.firstLead.need) return { key: 'first-lead', state: 'refused', facts, why: j.firstLead.missing.map((m) => m.why).join('; ') }
+  // Not read: the picks have a problem of their own (said above the rows).
+  if (seen === null) return { key: 'first-lead', state: 'refused', facts, why: 'the witnesses are read once the picks are put right' }
+  if (typeof seen === 'string') return { key: 'first-lead', state: 'refused', facts, why: `the witnesses could not be read: ${seen}` }
+  const held = j.picked.map((pick, n) => ({ pick, s: seen.find((x) => x.id === `w${n + 1}`)?.seen ?? 'unreached' })).filter((x) => x.s !== 'absent')
+  if (!held.length) return { key: 'first-lead', state: 'ready', facts: { ...facts, empty: of } }
+  return {
+    key: 'first-lead', state: 'refused', facts: { ...facts, empty: of - held.length, kept: held.map(({ pick }) => pick.key) },
+    why: held.map(({ pick, s }) => (s === 'unreached'
+      ? `${pick.label} did not answer the read, or keeps a witness of this Walnut from an earlier setup`
+      : `${pick.label} keeps a witness of this Walnut from an earlier setup, and a setup starts only where none is kept`)).join('; '),
+  }
+}
+
+/** The copy back to this computer after a switch goes through this computer's own host row (final-stop.ts). Said, never refused. */
+function wayBackRow(facts: PlaceFacts): SetupRow {
+  const key = hereHostKey(facts)
+  return key ? { key: 'way-back', state: 'ready', facts: { hostKey: key } }
+    : { key: 'way-back', state: 'note', why: 'Remote Hosts has no row that is this computer, so a switch could not send the copy back here yet' }
 }
 
 async function walnutRow(host: string, label: string, d: SetupDeps): Promise<SetupRow> {
@@ -102,7 +148,11 @@ async function roomRow(host: string, label: string, d: SetupDeps): Promise<Setup
 
 let saving = false
 
-/** Save the setup: check again, then write `standby` and `leader_switch` and the setup's record, and start the first copy. */
+/**
+ * Save the setup: check again, then write the setup's record and `standby` and `leader_switch`, and start the first
+ * copy. The sections are built from the very facts the check judged. The record goes first: a crash after it leaves a
+ * record with no sections, which the page ignores and the next save replaces; a crash after both is a saved setup.
+ */
 export async function saveSetup(host: string, keys: readonly string[], d: SetupDeps): Promise<SetupRecord> {
   if (saving) throw new SetupRefused('setup_running', 'a setup is being saved now')
   saving = true
@@ -110,30 +160,35 @@ export async function saveSetup(host: string, keys: readonly string[], d: SetupD
     const st = d.configState()
     if (!st.flag) throw new SetupRefused('flag_off', 'the experiment Switchable leader is off', 404)
     if (!d.leads()) throw new SetupRefused('not_the_leader', 'only the main Walnut sets the leader switch up')
-    if (st.hasSwitch || st.hasStandby) throw new SetupRefused('already_set_up', 'a standby copy or the leader switch is set up already: a setup from here starts only from nothing')
-    const check = await setupCheck(host, keys, d)
+    if (st.hasSwitch || st.hasStandby) throw new SetupRefused('already_set_up', ALREADY)
+    if (st.permitLoaded) throw new SetupRefused('restart_first', 'Walnut still runs the permission of the setup that was undone: restart it first')
+    const facts = await d.placeFacts()
+    const { check, j, target } = await checkWith(host, keys, d, facts)
     if (!check.ready) {
-      const why = [...check.problems, ...check.rows.filter((r) => r.state !== 'ready').map((r) => r.why ?? `${r.key} is still being checked`)]
+      const why = [...check.problems, ...check.rows.filter((r) => r.state !== 'ready' && r.state !== 'note').map((r) => r.why ?? `${r.key} is still being checked`)]
       throw new SetupRefused('not_ready', `not saved: ${why.join('; ')}`, 409, check)
     }
     const me = d.me()
     if (!me) throw new SetupRefused('no_machine_id', 'this computer has no machine id to name it by')
     const home = await d.hostHome(host)
     if (!home || !home.startsWith('/')) throw new SetupRefused('host_home_unknown', `${host}'s home folder is not known yet: Walnut reads it when the host connects`)
-    const facts = await d.placeFacts()
-    const places = placesFor(facts)
-    const target = targetPlace(places, host)
-    const j = judgePicks(places, keys, host)
     const sections = buildSections({ target: { alias: host, machine: target.machine!, home }, here: { machine: me, home: d.home, standbyDir: d.hereStandbyDir(), hostKey: hereHostKey(facts) }, port: d.port(), picked: j.picked, walnut: d.launcher() })
     // The section exactly as the server will read it at its next start: a setup never writes one that would not boot.
     const parsed = parseSwitchSettings(sections.leader_switch)
     if (!parsed.settings) throw new SetupRefused('bad_settings', `the settings would not be read back: ${parsed.problem}`, 500)
-    await d.writeSections(sections)
     const record: SetupRecord = {
       v: 1, host, machine: target.machine!, savedAt: d.now(),
       witnesses: j.picked.map((p, n) => ({ id: `w${n + 1}`, at: p.kind === 'companion' ? COMPANION_KEY : p.host! })),
     }
     writeSetupRecord(d.home, record)
+    let wrote = false
+    try {
+      // "Only from nothing" again, under the config's own lock (a PUT /api/config meanwhile is never merged into).
+      wrote = await d.writeSections(sections)
+    } finally {
+      if (!wrote) removeSetupRecord(d.home)
+    }
+    if (!wrote) throw new SetupRefused('already_set_up', ALREADY)
     await d.startCopy().catch(() => {})
     return record
   } finally {
@@ -141,77 +196,4 @@ export async function saveSetup(host: string, keys: readonly string[], d: SetupD
   }
 }
 
-// ---- the witnesses' setup after the restart -------------------------------------------------------------------
-
-export interface InitDeps {
-  home: string
-  now(): number
-  /** The permission runs here (not a trial): its state. */
-  permitState(): string | null
-  init(): Promise<{ ok: boolean; results?: Array<{ witness: string; ok: boolean; made?: boolean; joined?: boolean; error?: string }>; why?: string }>
-  log?(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
-}
-
-/** Between tries while a witness is not set up yet (one joins once this server first leads). */
-export const INIT_RETRY_MS = 60_000
-export const INIT_TRIES = 30
-
-let initRun: Promise<SetupRecord | null> | null = null
-let follow: { timer: ReturnType<typeof setTimeout> | null; tries: number; stopped: boolean } | null = null
-
-/** The witnesses' setup runs now. */
-export function setupInitRunning(): boolean { return initRun !== null }
-
-/** Set the witnesses up once and write the outcome to the setup's record (a run under way is shared). */
-export function runSetupInit(d: InitDeps): Promise<SetupRecord | null> {
-  if (initRun) return initRun
-  const run = (async () => {
-    const rec = readSetupRecord(d.home)
-    if (!rec || !d.permitState()) return rec
-    type InitAnswer = Awaited<ReturnType<InitDeps['init']>>
-    const r: InitAnswer = await d.init().catch((err: unknown): InitAnswer => ({ ok: false, why: err instanceof Error ? err.message : String(err) }))
-    const next: SetupRecord = { ...rec, init: { at: d.now(), ok: r.ok, results: r.results ?? [], ...(r.why ? { why: r.why } : {}) } }
-    writeSetupRecord(d.home, next)
-    d.log?.(r.ok ? 'info' : 'warn', 'leader setup: witnesses set up', { ok: r.ok, results: (r.results ?? []).map((x) => `${x.witness}:${x.ok ? 'ok' : x.error ?? 'no'}`), ...(r.why ? { why: r.why } : {}) })
-    return next
-  })()
-  // Cleared once it settles, after it was kept here (a run that ends at once must not stay the shared one).
-  initRun = run
-  const clear = () => { if (initRun === run) initRun = null }
-  run.then(clear, clear)
-  return run
-}
-
-/**
- * At boot with the permission loaded: a setup saved from Settings whose witnesses are not all set up yet gets them set
- * up now, then again every minute while one is missing (a host's witness joins only after this server first leads),
- * at most INIT_TRIES times. Nothing happens with no record, or with a record whose witnesses are all set up.
- */
-export function followSetupAtBoot(d: InitDeps, firstDelayMs = 3_000): void {
-  stopSetupFollow()
-  const rec = readSetupRecord(d.home)
-  if (!rec || rec.init?.ok) return
-  const f = { timer: null as ReturnType<typeof setTimeout> | null, tries: 0, stopped: false }
-  follow = f
-  const tick = async () => {
-    f.timer = null
-    // A switch stop began: the setup's record is leader data, written no more here.
-    if (f.stopped || homeWritesStopped()) return
-    f.tries++
-    const r = await runSetupInit(d)
-    if (f.stopped || !r || r.init?.ok || f.tries >= INIT_TRIES) return
-    f.timer = setTimeout(() => void tick(), INIT_RETRY_MS)
-    f.timer.unref?.()
-  }
-  f.timer = setTimeout(() => void tick(), firstDelayMs)
-  f.timer.unref?.()
-}
-
-export function stopSetupFollow(): void {
-  if (!follow) return
-  follow.stopped = true
-  if (follow.timer) clearTimeout(follow.timer)
-  follow = null
-}
-
-export { readSetupRecord }
+const ALREADY = 'a standby copy or the leader switch is set up already: a setup from here starts only from nothing'

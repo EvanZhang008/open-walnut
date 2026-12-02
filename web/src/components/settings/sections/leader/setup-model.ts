@@ -4,7 +4,7 @@
  * first copy beside them and "Standby ready". Pure: the facts are the server's (api/leader-hosts.ts), every name comes
  * in `Names`.
  */
-import type { LeaderHostsFacts, SetupCheck, SetupPlace, SetupRow, SetupView } from '@/api/leader-hosts';
+import type { LeaderHostsFacts, SetupCheck, SetupFollow, SetupPlace, SetupRow, SetupView } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import { cap, clock, sizeText, sentence, type Names, type RowWords } from './leader-hosts-model';
 
@@ -36,6 +36,7 @@ const WORD: Record<SetupRow['state'], { word: string; tone: NoticeTone }> = {
   checking: { word: 'Checking...', tone: 'live' },
   ready: { word: 'Ready', tone: 'ok' },
   refused: { word: 'Not ready', tone: 'error' },
+  note: { word: 'Not yet', tone: 'muted' },
 };
 
 const count = (f: SetupRow['facts']) => (f && typeof f.count === 'number' && typeof f.of === 'number' && typeof f.need === 'number' ? `${f.count} of ${f.of}` : null);
@@ -65,8 +66,14 @@ export function setupRowWords(r: SetupRow, target: string, n: Names): RowWords {
     }
     case 'first-lead': {
       const c = count(f);
-      return { title: `Witnesses ${n.localWords} reaches before it leads`, line: r.state === 'ready' && c ? `${c} (${f.need} needed): it can take the permission after the restart.` : [c ? `${c} (${f.need} needed).` : '', why].filter(Boolean).join(' '), word, tone };
+      return { title: `Witnesses ${n.localWords} reaches before it leads`, line: r.state === 'ready' && c ? `${c} (${f.need} needed), each holding nothing yet: it can take the permission after the restart.` : [c ? `${c} (${f.need} needed).` : '', why].filter(Boolean).join(' '), word, tone };
     }
+    case 'way-back':
+      return {
+        title: `A way back to ${n.localWords}`,
+        line: r.state === 'ready' && f.hostKey ? `After a switch, the copy comes back through ${n.host(f.hostKey)}'s row.` : `${why} The setup goes ahead without it.`.trim(),
+        word, tone,
+      };
   }
 }
 
@@ -80,10 +87,24 @@ export function checkSummary(c: SetupCheck | null, picked: number): string {
     : 'Not ready: the rows above say what to change.';
 }
 
-export interface StepWords extends RowWords { action?: 'restart' | 'retry-witnesses' | 'retry-copy' | 'check-readiness' }
+export interface StepWords extends RowWords { action?: 'restart' | 'retry-witnesses' | 'retry-copy' | 'check-readiness' | 'undo' }
+
+/** What the witnesses' follow does next, in a sentence. */
+export function followWords(fo: SetupFollow | undefined): string {
+  if (fo?.state === 'running') return 'Walnut is trying again now.';
+  if (fo?.state === 'waiting' && fo.nextAt) return `Walnut tries again at ${clock(fo.nextAt)}; Retry tries now.`;
+  if (fo?.state === 'stopped' && fo.stoppedAt) return `Walnut stopped trying at ${clock(fo.stoppedAt)}: Retry tries again.`;
+  return 'Retry tries again.';
+}
+
+/**
+ * How long after every witness was set up the page's own read may still lag (it reads the witnesses every 15 s, as
+ * the permission's runtime last reached them) before a witness that does not name this computer is a problem.
+ */
+export const READ_BACK_GRACE_MS = 90_000;
 
 /** After the save: the steps, the first copy beside them, and whether the standby is ready. */
-export function setupSteps(f: LeaderHostsFacts, v: SetupView, target: string, n: Names): { steps: StepWords[]; copy: StepWords; ready: boolean } {
+export function setupSteps(f: LeaderHostsFacts, v: SetupView, target: string, n: Names, now = Date.now()): { steps: StepWords[]; copy: StepWords; ready: boolean; undo: StepWords | null } {
   const rec = v.record!;
   const of = rec.witnesses.length;
   const saved: StepWords = { title: '1. Settings saved', line: `${clock(rec.savedAt)}: the standby host and the ${of} witnesses are written to the settings.`, word: 'Done', tone: 'ok' };
@@ -100,20 +121,41 @@ export function setupSteps(f: LeaderHostsFacts, v: SetupView, target: string, n:
   if (!v.permitLoaded) witnesses = { title: '3. Set up the witnesses', line: 'After the restart: Walnut sets up the witnesses and reads them back. Sends and routines wait until then.', word: 'Next', tone: 'muted' };
   else if (readBack) witnesses = { title: '3. Set up the witnesses', line: `Read back ${clock(w!.at)}: ${setUp} of ${of} set up, and ${n.localWords} holds its write permission at all ${of}.`, word: 'Done', tone: 'ok' };
   else if (rec.initRunning || !rec.init) witnesses = { title: '3. Set up the witnesses', line: `Setting up and reading back${rec.init ? `: ${setUp} of ${of} so far` : ''}. Sends and routines wait until then.`, word: rec.init ? `${setUp} of ${of}` : 'Setting up', tone: 'live' };
+  // Every one set up: the page's read may lag a little, and the setup tries no more (its follow ends once all are set up).
+  else if (rec.init.ok && now - rec.init.at < READ_BACK_GRACE_MS) witnesses = { title: '3. Set up the witnesses', line: `${setUp} of ${of} set up, ${clock(rec.init.at)}; reading them back.`, word: 'Reading back', tone: 'live' };
+  else if (rec.init.ok) witnesses = { title: '3. Set up the witnesses', line: `${setUp} of ${of} set up, ${clock(rec.init.at)}, but ${w ? `${w.naming} of ${w.of} name ${n.localWords}` : 'none read back yet'}. Retry sets them up and reads them again.`, word: `${w?.naming ?? 0} of ${of}`, tone: 'warn', action: 'retry-witnesses' };
   else {
     const missing = results.filter((r) => !r.ok).map((r) => `${r.witness}: ${r.error ?? 'not set up'}`);
-    const why = rec.init.why ?? (missing.join('; ') || (rec.init.ok && w ? `${w.naming} of ${w.of} name ${n.localWords} so far` : 'not set up'));
-    witnesses = { title: '3. Set up the witnesses', line: `${setUp} of ${of} set up, ${clock(rec.init.at)}. ${sentence(why)} Walnut tries again each minute.`, word: `${setUp} of ${of}`, tone: 'warn', action: 'retry-witnesses' };
+    const why = rec.init.why ?? (missing.join('; ') || 'not set up');
+    witnesses = { title: '3. Set up the witnesses', line: `${setUp} of ${of} set up, ${clock(rec.init.at)}. ${sentence(why)} ${followWords(rec.follow)}`, word: `${setUp} of ${of}`, tone: 'warn', action: 'retry-witnesses' };
   }
   const s = f.standby;
   const total = typeof v.homeBytes === 'number' && v.homeBytes > 0 ? v.homeBytes : null;
   const sent = s?.underWay?.sentBytes ?? s?.underWay?.stagedBytes;
+  // The witnesses' keys are minted at their setup, in config.yaml: a copy that landed before it does not carry them, and
+  // the standby could not reach the companion's door with it (the next batch brings them).
+  const keysIn = !rec.init?.ok || !s?.landedAt || s.landedAt > rec.init.at;
   let copy: StepWords;
-  if (s?.held) copy = { title: 'First copy', line: s.landedAt ? `Whole and verified at ${clock(s.landedAt)}.` : 'Whole and verified.', word: 'Done', tone: 'ok' };
+  if (s?.held && !keysIn) copy = { title: 'First copy', line: `Whole and verified at ${clock(s.landedAt!)}; the next batch brings the witnesses' keys.`, word: 'Sending', tone: 'live' };
+  else if (s?.held) copy = { title: 'First copy', line: s.landedAt ? `Whole and verified at ${clock(s.landedAt)}.` : 'Whole and verified.', word: 'Done', tone: 'ok' };
   else if (s?.underWay) copy = { title: 'First copy', line: s.underWay.applying ? `Sent; ${target} applies it now. Verified once whole.` : `${typeof sent === 'number' ? sizeText(sent) : 'Nothing yet'}${total ? ` of ${sizeText(total)}` : ''} sent. Verified once whole.`, word: 'Sending', tone: 'live' };
   else if (s?.lastFailure) copy = { title: 'First copy', line: `Stopped ${clock(s.lastFailure.at)}: ${s.lastFailure.reason.replace(/\.$/, '')}. Retry starts the copy again.`, word: 'Stopped', tone: 'error', action: 'retry-copy' };
   else copy = { title: 'First copy', line: 'Starts with the next batch.', word: 'Waiting', tone: 'muted' };
-  return { steps: [saved, restart, witnesses], copy, ready: readBack && !!s?.held };
+  return { steps: [saved, restart, witnesses], copy, ready: readBack && !!s?.held && keysIn, undo: undoStep(f, v, target) };
+}
+
+/**
+ * Undo setup, while no witness was set up (a witness set up keeps a record of this Walnut, which an undo would leave
+ * behind) and this Walnut does not lead on them. Not in the reviewed design (docs/reference/leader-switch-hosts.md, Setup).
+ */
+export function undoStep(f: LeaderHostsFacts, v: SetupView, target: string): StepWords | null {
+  const rec = v.record;
+  if (!f.canAct || !rec || rec.initRunning || (rec.init?.results ?? []).some((r) => r.ok) || f.here?.permit?.state === 'leading') return null;
+  return {
+    title: 'Undo setup',
+    line: `Takes the standby and witness settings out again, as before the save${v.permitLoaded ? ', and restarts Walnut' : ''}. What the first copy sent stays on ${target}. Offered until a witness is set up.`,
+    word: '', tone: 'muted', action: 'undo',
+  };
 }
 
 /** The setup row in a host's Details (This host): what it says, and whether its button opens a setup. */

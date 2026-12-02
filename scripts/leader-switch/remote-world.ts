@@ -68,6 +68,7 @@ import { WITNESS_DOOR_PATH } from '../../src/core/leader/switch/witness-wire.js'
 import { installGitWatch, watchEmptyTree } from './git-watch.js'
 import type { StartResult } from '../../src/core/leader/switch/side.js'
 import { LOCAL, type MachineIO } from './machine-io.js'
+import { lineUpMachineId } from './rehearsal-machine-id.js'
 import { freePort } from '../lib/free-port.mjs'
 import type { SideCall } from './machine-ops.js'
 import type { ServeResult } from './launcher-ops.js'
@@ -142,7 +143,7 @@ export interface RemoteWorld {
   daemons: Record<'a' | 'b' | 'h', MachineDaemon>
   companion: CloudBoxReplica
   /** The links, each a proxy here: `copy` is A to B's daemon (the copy link). */
-  links: { copy: SilentLinkProxy; aToH: SilentLinkProxy; bToA: SilentLinkProxy; bToH: SilentLinkProxy; doorA: SilentLinkProxy; doorB: SilentLinkProxy; doorK: SilentLinkProxy; aToBService: SilentLinkProxy | null; doorH: SilentLinkProxy | null; aToHService: SilentLinkProxy | null }
+  links: { copy: SilentLinkProxy; aToH: SilentLinkProxy; bToA: SilentLinkProxy; bToH: SilentLinkProxy; doorA: SilentLinkProxy; doorB: SilentLinkProxy; doorK: SilentLinkProxy; aToBService: SilentLinkProxy | null; doorH: SilentLinkProxy | null; aToHService: SilentLinkProxy | null; aToA: SilentLinkProxy | null }
   /** The door world's H (WorldOptions.doorHost), else null. */
   doorHost: DoorHost | null
   /** B as a door host too, in the world before any setup (WorldOptions.fromNothing), else null. */
@@ -349,6 +350,9 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     const companion = await startCloudBoxReplica(path.join(root, 'companion'), undefined, { env: { WALNUT_CAPABILITIES: 'bridge-door,witness-door' } })
     undo.push(() => companion.stop())
     const machines = { a, b, h }
+    // Before any setup: one machine id per machine for its server and its daemon alike (rehearsal-machine-id.ts), so A
+    // finds its own host row by its id, as the setup writes it for the way back (setup-plan.ts hereHostKey).
+    if (fromNothing) for (const m of [a, b, h]) lineUpMachineId(m)
     const daemons = {} as RemoteWorld['daemons']
     // Before any daemon starts: the shim sits in each local machine's stub bin, first on the PATH of everything it runs.
     let stopWatch = () => {}
@@ -406,6 +410,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       bToA: await proxy(portOf('a')), bToH: await proxy(portOf('h')),
       doorA: await proxy(() => a.port), doorB: await proxy(() => replicaPortB), doorK: await proxy(() => companion.port),
       aToBService: wmB ? await proxy(() => wmB.port) : setupB ? await proxy(() => setupTarget) : null,
+      // Before any setup: A's own host row reaches A's own daemon, as a computer listed in its own Remote Hosts.
+      aToA: fromNothing ? await proxy(portOf('a')) : null,
       doorH: mac ? await proxy(() => doorPortH) : null, aToHService: wmH ? await proxy(() => wmH.port) : null,
     }
     undo.push(() => Promise.all(Object.values(links).map((p) => p?.close())))
@@ -453,7 +459,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       doorA = { WALNUT_HOST_SERVER_APP_DIR: path.join(h.dir, 'app'), WALNUT_HOST_SERVER_ROOT: '$HOME/host-root', WALNUT_SERVICE_LAUNCHER: '1', WALNUT_HOST_SERVICE_OFFER: '1', ...(fromNothing ? { WALNUT_REHEARSAL_RESTART: '1' } : {}) }
     }
     const witnessLinks = { ...(links.aToBService ? { [b.id]: links.aToBService.port } : {}), ...(links.aToHService ? { [h.id]: links.aToHService.port } : {}) }
-    a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices, ...doorA })
+    a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH), ...(links.aToA ? { [a.id]: routeFromA(a, links.aToA) } : {}) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices, ...doorA })
     b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...hostServices, ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
     // Its door for hosts (the leader's /host-door, ws:// to loopback): the handover's host steps run only when the new leader names one.
     const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, doors: [`ws://127.0.0.1:${x.port}/host-door`] })

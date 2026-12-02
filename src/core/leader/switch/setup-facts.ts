@@ -1,5 +1,5 @@
 /**
- * The production facts of a setup from Settings (setup-run.ts SetupDeps, InitDeps): what this server knows of each host
+ * The production facts of a setup from Settings (setup-run.ts SetupDeps, setup-follow.ts InitDeps and UndoDeps): what this server knows of each host
  * (its machine id, its Walnut service, its HOME, the free space there, whether it dialed this server's door), the
  * companion's witness door, the size of the home, and the writes (config.yaml, the standby runner). Every read that
  * reaches another machine has its own deadline.
@@ -9,7 +9,8 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../../constants.js'
 import { withDeadline } from '../../../lib/with-deadline.js'
 import { hostWalnutLauncher, type PlaceFacts, type SetupHostFacts, type SetupSections } from './setup-plan.js'
-import type { InitDeps, SetupDeps } from './setup-run.js'
+import type { SetupDeps } from './setup-run.js'
+import type { InitDeps, SetupFollowState, UndoDeps } from './setup-follow.js'
 
 /** A host's `--version` through its daemon. */
 const WALNUT_PROBE_MS = 20_000
@@ -118,9 +119,10 @@ let selfApiRoot: (() => string | null) | null = null
 
 /** The setup's facts and writes on this server. */
 export async function productionSetupDeps(): Promise<SetupDeps> {
-  const [{ permitHolderId }, { getVersion }, { getSelfApiRoot }, fc, { hostServerRootSpec }, { HOST_ROOT }, { getConnectedDaemonConnection }, { readHomeConfigRaw, readHomeSwitchConfig }, { isFollower }] = await Promise.all([
+  const [{ permitHolderId }, { getVersion }, { getSelfApiRoot }, fc, { hostServerRootSpec }, { HOST_ROOT }, { getConnectedDaemonConnection }, { readHomeConfigRaw, readHomeSwitchConfig }, { isFollower }, { currentLeaderPermit }] = await Promise.all([
     import('../../machine-id.js'), import('../../version.js'), import('../../../lib/self-api-root.js'), import('../../hosts/fleet-cache.js'),
     import('../../host-server/index.js'), import('../../host-server/install.js'), import('../../../providers/daemon-connection.js'), import('./settings.js'), import('../../server-role.js'),
+    import('./boot.js'),
   ])
   selfApiRoot = getSelfApiRoot
   if (!fleetCache) { fleetCache = fc; await fc.loadFleetCache().catch(() => {}) }
@@ -139,19 +141,59 @@ export async function productionSetupDeps(): Promise<SetupDeps> {
     ourVersion: () => ours,
     launcher: () => hostWalnutLauncher(hostServerRootSpec() ?? HOST_ROOT),
     linkUp: (alias) => !!getConnectedDaemonConnection(alias),
+    readWitnesses: async (entries) => (await import('./setup-read.js')).readPickedWitnesses(entries),
     configState: () => {
       const raw = readHomeConfigRaw(WALNUT_HOME)
       const cfg = readHomeSwitchConfig(WALNUT_HOME)
-      return { flag: cfg.flag, hasSwitch: raw.leader_switch !== undefined && raw.leader_switch !== null, hasStandby: raw.standby !== undefined && raw.standby !== null }
+      const p = currentLeaderPermit()
+      return { flag: cfg.flag, hasSwitch: raw.leader_switch !== undefined && raw.leader_switch !== null, hasStandby: raw.standby !== undefined && raw.standby !== null, permitLoaded: !!p && !p.trial }
     },
-    writeSections: async (s: SetupSections) => {
-      const { updateConfig, getConfig } = await import('../../config-manager.js')
-      await updateConfig({ standby: s.standby, leader_switch: s.leader_switch } as never)
-      const { emitSettingsConfigChanged } = await import('../../config-broadcast.js')
-      emitSettingsConfigChanged(await getConfig())
-    },
+    writeSections: writeSetupSections,
     startCopy: async () => { await (await import('../../standby/runner.js')).standbyRunner()?.reconcile() },
     leads: () => !isFollower(),
+  }
+}
+
+async function toldWindows(): Promise<void> {
+  const [{ getConfig }, { emitSettingsConfigChanged }] = await Promise.all([import('../../config-manager.js'), import('../../config-broadcast.js')])
+  emitSettingsConfigChanged(await getConfig())
+}
+
+/**
+ * Both sections at once, only from nothing: judged on config.yaml as it is under its write lock, so a PUT /api/config
+ * meanwhile is never merged into. False: either section is there.
+ */
+export async function writeSetupSections(s: SetupSections): Promise<boolean> {
+  const { modifyConfigDoc } = await import('../../config-store.js')
+  const wrote = await modifyConfigDoc((doc) => {
+    if (doc.standby != null || doc.leader_switch != null) return { write: false, result: false }
+    doc.standby = JSON.parse(JSON.stringify(s.standby))
+    doc.leader_switch = JSON.parse(JSON.stringify(s.leader_switch))
+    return { write: true, result: true }
+  })
+  if (wrote) await toldWindows()
+  return wrote
+}
+
+/** An undo's write: both sections gone (under the lock), the windows told, and the standby runner stops the copy. */
+export async function removeSetupSections(): Promise<void> {
+  const { modifyConfigDoc } = await import('../../config-store.js')
+  const wrote = await modifyConfigDoc((doc) => {
+    if (doc.standby == null && doc.leader_switch == null) return { write: false, result: false }
+    delete doc.standby
+    delete doc.leader_switch
+    return { write: true, result: true }
+  })
+  if (wrote) await toldWindows()
+  await (await import('../../standby/runner.js')).standbyRunner()?.reconcile().catch(() => {})
+}
+
+export async function productionUndoDeps(): Promise<UndoDeps> {
+  const { currentLeaderPermit } = await import('./boot.js')
+  return {
+    home: WALNUT_HOME,
+    leads: () => { const p = currentLeaderPermit(); return !!p && !p.trial && p.runtime.status().state === 'leading' },
+    removeSections: removeSetupSections,
   }
 }
 
@@ -167,8 +209,8 @@ export async function productionInitDeps(log?: InitDeps['log']): Promise<InitDep
 }
 
 export interface SetupView {
-  /** The setup saved from Settings, with whether its witnesses' setup runs now. */
-  record: (import('./setup-record.js').SetupRecord & { initRunning: boolean }) | null
+  /** The setup saved from Settings, with how its witnesses' setup goes now. Only while its sections are there. */
+  record: (import('./setup-record.js').SetupRecord & { initRunning: boolean; follow: SetupFollowState }) | null
   /** The permission runs here (a restart after the save loaded it). */
   permitLoaded: boolean
   /** This server can restart itself (a supervised start: live-update.ts). */
@@ -182,16 +224,18 @@ export interface SetupView {
 
 /** The setup's part of GET /api/leader-hosts. */
 export async function setupView(o: { canAct: boolean; hasSections: boolean }): Promise<SetupView> {
-  const [{ readSetupRecord }, { setupInitRunning }, { currentLeaderPermit }, { hasRestartHandler }, { placesFor }] = await Promise.all([
-    import('./setup-record.js'), import('./setup-run.js'), import('./boot.js'), import('../../self-update/live-update.js'), import('./setup-plan.js'),
+  const [{ readSetupRecord }, { setupInitRunning, setupFollowState }, { currentLeaderPermit }, { hasRestartHandler }, { placesFor }] = await Promise.all([
+    import('./setup-record.js'), import('./setup-follow.js'), import('./boot.js'), import('../../self-update/live-update.js'), import('./setup-plan.js'),
   ])
-  const rec = readSetupRecord(WALNUT_HOME)
+  // A record with no sections is a save that never wrote them (or an undo cut short): the next save replaces it.
+  const rec = o.hasSections ? readSetupRecord(WALNUT_HOME) : null
   const p = currentLeaderPermit()
   const view: SetupView = {
-    record: rec ? { ...rec, initRunning: setupInitRunning() } : null, permitLoaded: !!p && !p.trial, canRestart: hasRestartHandler(),
+    record: rec ? { ...rec, initRunning: setupInitRunning(), follow: setupFollowState() } : null, permitLoaded: !!p && !p.trial, canRestart: hasRestartHandler(),
     startedAt: Math.round(Date.now() - process.uptime() * 1000),
   }
-  if (o.canAct && !o.hasSections && !rec) {
+  // Not while a permission loaded before an undo still runs: a new setup waits for the restart that drops it.
+  if (o.canAct && !o.hasSections && !view.permitLoaded) {
     const { permitHolderId } = await import('../../machine-id.js')
     view.places = placesFor({ me: permitHolderId(), hosts: await hostFacts(), companion: await companionFacts() })
   }
