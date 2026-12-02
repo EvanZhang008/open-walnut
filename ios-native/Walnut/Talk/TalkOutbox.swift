@@ -152,8 +152,9 @@ enum TalkReason {
         reason == macAway
     }
 
-    /// A sent take the server holds for a Mac that is away (`TalkDelivery.held`).
-    static let heldLine = "Your Mac is away: Walnut has it, and your CEO gets it when your Mac is back."
+    /// A sent take the server holds for a Mac that is away (`TalkDelivery.held`): the Live
+    /// Activity's words, so the panel and the Lock Screen say the same.
+    static let heldLine = TalkActivityAttributes.ContentState.heldLine
 
     /// What a kept take that goes out by itself says it waits for.
     static func laterLine(_ reason: String) -> String {

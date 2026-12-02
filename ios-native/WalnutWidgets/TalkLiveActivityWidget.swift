@@ -151,7 +151,9 @@ enum TalkStyle {
         switch state.phase {
         case .listening: return ""
         case .transcribing, .sending: return state.copy == true ? "Getting" : "Sending"
-        case .sent: return state.copy == true ? "Ready" : "Sent"
+        case .sent:
+            if state.copy == true { return "Ready" }
+            return state.held == true ? "Saved" : "Sent"
         case .failed:
             if state.later == true { return "Waiting" }
             if state.quiet == true { return "No words" }

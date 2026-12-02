@@ -381,9 +381,22 @@ final class TalkSessionTests: XCTestCase {
         XCTAssertEqual(talk.phase, .sent("hello"))
         XCTAssertTrue(talk.sentHeld)
         XCTAssertTrue(outbox.entries.isEmpty, "the server has it: nothing is kept on the phone")
+        // Walnut closed (the Action Button), the Lock Screen card is all the person reads
+        // (2026-12-02: it said "Sent to your CEO", and nothing of the Mac).
+        let card = try XCTUnwrap(activity.ended.last)
+        XCTAssertEqual(card.state.held, true)
+        XCTAssertEqual(card.state.title, "Saved for your CEO")
+        XCTAssertTrue(card.state.subtitle.hasPrefix(TalkActivityAttributes.ContentState.heldLine), card.state.subtitle)
+        XCTAssertTrue(card.state.subtitle.contains("hello"), "its words are still shown")
+        XCTAssertEqual(card.linger, talk.heldLinger, "it stays long enough to read")
+        XCTAssertEqual(TalkReason.heldLine, TalkActivityAttributes.ContentState.heldLine, "the panel says the same")
         sender.holds = false
         try await pressTwice(talk)
         XCTAssertFalse(talk.sentHeld, "a take that reached the CEO is not said to wait")
+        let delivered = try XCTUnwrap(activity.ended.last)
+        XCTAssertNil(delivered.state.held)
+        XCTAssertEqual(delivered.state.title, "Sent to your CEO")
+        XCTAssertEqual(delivered.state.subtitle, "hello")
     }
 
     func testATakeTriedTooOftenWaitsForThePerson() async throws {
@@ -1733,6 +1746,7 @@ final class TalkBundleTests: XCTestCase {
         let old = #"{"phase":"sent","startedAt":0,"words":"hi"}"#
         let state = try JSONDecoder().decode(TalkActivityAttributes.ContentState.self, from: Data(old.utf8))
         XCTAssertNil(state.copy)
+        XCTAssertNil(state.held, "a state from before the field reads as delivered")
         XCTAssertEqual(state.title, "Sent to your CEO")
         var copy = state
         copy.copy = true

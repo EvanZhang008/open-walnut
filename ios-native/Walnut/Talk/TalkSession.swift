@@ -135,6 +135,8 @@ final class TalkSession {
     /// Readings in a row with no level before the take counts as cut off.
     @ObservationIgnored var silentReadsToCutOff = 5
     @ObservationIgnored var sentLinger: TimeInterval = 4
+    /// A send held for the away Mac stays long enough to read its line.
+    @ObservationIgnored var heldLinger: TimeInterval = 12
     @ObservationIgnored var notSentLinger: TimeInterval = 60 * 60
     @ObservationIgnored var detectorTemplate = TalkPauseDetector()
     /// The tap the person feels (a seam for the unit tests).
@@ -708,7 +710,10 @@ final class TalkSession {
                 sentHeld = delivery == .held
                 phase = .sent(text)
                 cue(.sent)
-                activity.end(state(.sent, words: text), linger: sentLinger)
+                // Walnut closed (the Action Button), the Lock Screen is all the person reads.
+                var ending = state(.sent, words: text)
+                if delivery == .held { ending.held = true }
+                activity.end(ending, linger: delivery == .held ? heldLinger : sentLinger)
                 // The server answers again: what it missed before goes now.
                 Task { await resendKept(source: "after-send") }
             }

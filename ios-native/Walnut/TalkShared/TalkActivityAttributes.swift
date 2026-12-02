@@ -43,6 +43,9 @@ struct TalkActivityAttributes: ActivityAttributes {
         /// A dictation (Dictate): its words go to the page that offers Send and Copy, not
         /// straight to the CEO chat. Nil, in a state written before this field, is the CEO.
         var copy: Bool?
+        /// Sent, and the server keeps it for a Mac that is away (the companion's bank): the CEO
+        /// gets it when the Mac is back. Nil, in a state written before this field, is delivered.
+        var held: Bool?
     }
 }
 
@@ -52,13 +55,18 @@ extension TalkActivityAttributes.ContentState {
         case .listening: return "Listening"
         case .transcribing: return "Getting your words"
         case .sending: return "Sending to your CEO"
-        case .sent: return copy == true ? "Your words are ready" : "Sent to your CEO"
+        case .sent:
+            if copy == true { return "Your words are ready" }
+            return held == true ? "Saved for your CEO" : "Sent to your CEO"
         case .failed:
             if later == true { return "Waiting to send" }
             if quiet == true { return "Nothing heard" }
             return copy == true ? "Couldn't get your words" : "Not sent"
         }
     }
+
+    /// What a take the server keeps for an away Mac says, here and on Talk's own panel.
+    static let heldLine = "Your Mac is away: Walnut has it, and your CEO gets it when your Mac is back."
 
     /// Only a take that did not go out and will not go by itself needs the
     /// person's attention: it alone sounds.
@@ -70,7 +78,11 @@ extension TalkActivityAttributes.ContentState {
             return copy == true ? "Tap Done, or press the Action Button again" : "Tap Send, or press the Action Button again"
         case .transcribing, .sending: return words ?? "One moment"
         // A dictation's words wait on their page in Walnut.
-        case .sent: return copy == true ? "Open Walnut to send or copy them." : (words ?? "")
+        case .sent:
+            if copy == true { return "Open Walnut to send or copy them." }
+            // Said first: it is what the person needs, and the words may run past the lines.
+            if held == true { return Self.heldLine + (words.map { " \u{201C}\($0)\u{201D}" } ?? "") }
+            return words ?? ""
         case .failed:
             let why = reason ?? "Something went wrong."
             if later == true { return why + " It sends the next time you open Walnut." }

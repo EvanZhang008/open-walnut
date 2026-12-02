@@ -162,7 +162,13 @@ enum ActionNeededModel {
         var said: String?
         var index: Int
         var peers: [String]
+        /// The server keeps the answer for a Mac that is away (the companion's bank): its session
+        /// gets it when the Mac is back.
+        var held = false
     }
+
+    /// What an answer the server keeps for an away Mac says under it.
+    static let heldLine = "Your Mac is away: Walnut has it, and its session gets it when your Mac is back."
 
     /// The pages (the web's ask-pages.ts pagesOf): the task's asks in their order, one shown at a
     /// time, with the ones answered here kept at their place while an ask shown with them is open.
@@ -240,6 +246,8 @@ struct ActionNeededView: View {
     @State private var notes: [String: String] = [:]
     /// One id per letter reply until it is taken, so a retry after a lost answer is the same reply.
     @State private var replyIDs: [String: String] = [:]
+    /// One message id per answer's words to a session until it is taken (`sendToSession`).
+    @State private var sendIDs: [String: String] = [:]
     /// The asks whose why is opened whole (Expand).
     @State private var wholeDetail: Set<String> = []
     /// What the open asks were when the X folded the card (`foldSignature`): it stays one line while
@@ -334,6 +342,25 @@ struct ActionNeededView: View {
         at = (item.id, i)
     }
 
+    /// One answer's words to its session, under one message id until the server took them: a retry
+    /// after a lost answer is the same send (the server runs an id once), never a second one. The id
+    /// is the words' own, so other words on the same ask go as a send of their own.
+    private func sendToSession(_ sid: String, _ item: WalnutActionItem, _ text: String,
+                               images: [ImagePayload]) async throws -> SessionSendReceipt {
+        let key = item.id + "\n" + text
+        let messageId = sendIDs[key] ?? SendRetryPolicy.newMessageId()
+        sendIDs[key] = messageId
+        let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId)
+        sendIDs[key] = nil
+        return receipt
+    }
+
+    /// The server keeps the answer for an away Mac: its page says so under what was said.
+    private func markHeld(_ item: WalnutActionItem, _ held: Bool) {
+        guard held else { return }
+        answered[item.id]?.held = true
+    }
+
     /// Its send failed: open again, and shown.
     private func reopen(_ item: WalnutActionItem) {
         let i = pages.firstIndex { $0.id == item.id } ?? 0
@@ -410,6 +437,10 @@ struct ActionNeededView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("action.answered.\(item.id)")
+                if done.held {
+                    Text(ActionNeededModel.heldLine).font(.caption2).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("action.held.\(item.id)")
+                }
             } else if let later {
                 HStack(spacing: 8) {
                     Text("Snoozed until \(later.formatted(date: .abbreviated, time: .shortened))\(item.blocking == true ? " · its session waits on it" : "")")
@@ -564,13 +595,16 @@ struct ActionNeededView: View {
             case .letterReply:
                 let clientId = replyIDs[item.id] ?? UUID().uuidString
                 replyIDs[item.id] = clientId
-                _ = try await api.replyToLetter(id: item.id, text: text, clientId: clientId, images: payloads)
+                let result = try await api.replyToLetter(id: item.id, text: text, clientId: clientId, images: payloads)
                 replyIDs[item.id] = nil
                 markAnswered(item, said: text)
+                markHeld(item, result.delivery?.isHeldForMac == true)
             case .approvalNote:
                 guard let sid else { return false }
-                _ = try await api.sendSessionMessage(id: sid, text: ActionNeededModel.sessionMessage(words, summary: item.summary, text: text), images: payloads)
-                notes[item.id] = "Sent to its session. The approval still waits for Approve or Deny."
+                let receipt = try await sendToSession(sid, item, ActionNeededModel.sessionMessage(words, summary: item.summary, text: text), images: payloads)
+                notes[item.id] = receipt.queued
+                    ? ActionNeededModel.heldLine + " The approval still waits for Approve or Deny."
+                    : "Sent to its session. The approval still waits for Approve or Deny."
             case .declineStep:
                 guard let sid else { return false }
                 _ = try await api.respondSessionPermission(id: sid, requestId: item.id, allow: false, message: text, images: payloads)
@@ -581,8 +615,9 @@ struct ActionNeededView: View {
                 markAnswered(item, said: text)
             case .sessionAnswer:
                 guard let sid else { return false }
-                _ = try await api.sendSessionMessage(id: sid, text: ActionNeededModel.sessionMessage(words, summary: item.summary, text: text), images: payloads)
+                let receipt = try await sendToSession(sid, item, ActionNeededModel.sessionMessage(words, summary: item.summary, text: text), images: payloads)
                 markAnswered(item, said: text)
+                markHeld(item, receipt.queued)
             }
             AppLog.info("action-needed", "answered in words", [
                 "taskId": task.id, "itemId": item.id, "kind": item.kind, "images": String(images.count),
@@ -598,7 +633,8 @@ struct ActionNeededView: View {
     private func answerLetter(_ item: WalnutActionItem, _ o: WalnutAskOption) async {
         markAnswered(item, said: o.label)
         do {
-            _ = try await WalnutAPI().answerLetter(id: item.id, actionId: o.id, freeText: nil)
+            let result = try await WalnutAPI().answerLetter(id: item.id, actionId: o.id, freeText: nil)
+            markHeld(item, result.delivery?.isHeldForMac == true)
             AppLog.info("action-needed", "letter answered", ["taskId": task.id, "letterId": item.id, "actionId": o.id])
         } catch {
             reopen(item)
@@ -611,7 +647,8 @@ struct ActionNeededView: View {
         guard let sid = sessionID(item) else { onOpenSession(); return }
         markAnswered(item, said: o.label)
         do {
-            _ = try await WalnutAPI().sendSessionMessage(id: sid, text: ActionNeededModel.answerMessage(summary: item.summary, words: o.label), images: [])
+            let receipt = try await sendToSession(sid, item, ActionNeededModel.answerMessage(summary: item.summary, words: o.label), images: [])
+            markHeld(item, receipt.queued)
             AppLog.info("action-needed", "ask answered", ["taskId": task.id, "itemId": item.id, "option": o.id])
         } catch {
             reopen(item)
