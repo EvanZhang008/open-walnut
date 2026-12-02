@@ -92,22 +92,16 @@ export function createHandoverGate(d: HandoverGateDeps) {
    * link is up; once the link is down, the moment it went down.
    */
   const floor = new Map<string, number>()
-  /** The connection of each host's link this gate last looked at, and the connection each daemon answer was first seen on. */
-  const seenEpoch = new Map<string, number>()
-  const answerEpoch = new WeakMap<object, number>()
   /**
-   * Whether the daemon answer `view` holds came on the link's connection now. The view keeps the last answer across a drop
-   * and a reconnect, so an answer is taken as this connection's only when it first appears at a look after this gate had
-   * already seen the connection up: one there at the first look of a connection may be the one before's.
+   * Whether the daemon answer `view` holds was asked on the link's connection now. The view keeps the last answer across a
+   * drop and a reconnect, so the manager stamps each with the connection it was asked on (host-server/manager.ts
+   * daemonEpoch); one with no stamp, while the link names its connection, is not taken as this connection's.
    */
-  function onThisLink(host: string, view: BackendHostView | undefined, link: SessionLink | null): boolean {
+  function onThisLink(view: BackendHostView | undefined, link: SessionLink | null): boolean {
     if (!link || link.epoch === undefined) return true
-    const known = seenEpoch.get(host) === link.epoch
-    seenEpoch.set(host, link.epoch)
     const answer = view?.daemon
     if (!answer || typeof answer !== 'object') return true
-    if (!answerEpoch.has(answer)) answerEpoch.set(answer, known ? link.epoch : -1)
-    return answerEpoch.get(answer) === link.epoch
+    return view?.daemonEpoch === link.epoch
   }
   /** The machines whose silence does not count now although no report of theirs stands (their link is up), and why. */
   const held = new Map<string, SilenceHeld>()
@@ -116,7 +110,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
     const view = d.view(host)
     const now = d.now()
     const link = d.linkOf?.(host) ?? null
-    const current = onThisLink(host, view, link)
+    const current = onThisLink(view, link)
     if (reported(view, now)) { silentSince.delete(host); floor.delete(host); held.delete(host); return }
     if (!silentSince.has(host)) silentSince.set(host, now)
     const up = !!link && link.open && !answeredNotRunning(view, current)

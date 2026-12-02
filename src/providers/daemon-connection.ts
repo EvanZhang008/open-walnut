@@ -4806,6 +4806,7 @@ export class DaemonConnection {
       hostKey: this.hostKey,
       get connected() { return conn.connected },
       get daemonInstanceId() { return conn.daemonInstanceId },
+      get connectionEpoch() { return conn.connectionEpoch },
       // The machine its hello named: the same id as this server's own makes the row this computer (manager.ts onThisMachine).
       get helloMachineId() { return conn.helloMachineId },
       hasCapability: (cap: string) => conn.hasCapability(cap),

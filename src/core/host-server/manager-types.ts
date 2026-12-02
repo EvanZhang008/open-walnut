@@ -55,6 +55,8 @@ export interface HostServerHost {
   daemonNames?(): Promise<{ keeper: string; aliases: string[] }>
   /** The daemon process this link reached (its hello instanceId): what it was sent before, it still holds. */
   readonly daemonInstanceId?: string | null
+  /** Which connection of this link is up now (DaemonConnection.connectionEpoch): a reconnect makes another. */
+  readonly connectionEpoch?: number
   /**
    * The machine the daemon runs on, as its hello said it (machine-id-core.ts); null: not said (an older daemon). The
    * same id as this server's own makes the row this computer, whatever its server switch says (manager.ts onThisMachine).
@@ -149,6 +151,8 @@ export interface HostServerView {
   install?: InstallState
   /** The daemon's supervision of it. */
   daemon?: HostServerStatus
+  /** The connection of the link `daemon` was asked on (HostServerHost.connectionEpoch then): one before a reconnect is old. */
+  daemonEpoch?: number
   /** What the server last reported through its daemon (its route, its daemon link, its tunnel). */
   server?: {
     route?: { kind: string; why?: string }

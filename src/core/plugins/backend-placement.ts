@@ -320,6 +320,8 @@ export interface BackendHostView {
   lastReportAt?: number
   /** Its daemon's answer to the last status poll (host-server/manager.ts refreshStatus); absent when that poll got none. */
   daemon?: unknown
+  /** The connection of the link that answer was asked on (host-server/manager.ts daemonEpoch). */
+  daemonEpoch?: number
 }
 
 /**

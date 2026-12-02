@@ -186,8 +186,8 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
   /**
    * When the leader starts the plugin after its machine's report went (ms), looking every second for `ms`; -1: never. A second
    * before, the machine reported on connection 1 of the link. The daemon's answer comes as polls bring it: a new one every
-   * 30 s (the view keeps the same one between), or with `stale` the one the view kept, never asked again. `epochAt`: which
-   * connection of the link is up at each moment (a reconnect makes another).
+   * 30 s, stamped with the connection it was asked on (host-server/manager.ts daemonEpoch), or with `stale` the one the view
+   * kept, never asked again. `epochAt`: which connection of the link is up at each moment (a reconnect makes another).
    */
   async function takesOverAt(view: BackendHostView, o: { downAt?: number; ms?: number; epochAt?: (ms: number) => number; stale?: boolean } = {}): Promise<number> {
     _forgetBackendRecordForTesting()
@@ -197,18 +197,17 @@ describe('the leader\'s silence clock while its link to the machine is up, by it
     const start = t.now
     let ms = -SECOND
     const runs = new Set<string>()
-    const answers = new Map<number, unknown>()
+    const answers = new Map<number, { daemon: unknown; daemonEpoch: number }>()
     const answerAt = (at: number) => {
-      if (!view.daemon || o.stale) return view.daemon
-      const k = Math.floor(at / 30_000)
-      if (!answers.has(k)) answers.set(k, { ...view.daemon })
-      return answers.get(k)
+      const k = o.stale ? 0 : Math.floor(at / 30_000)
+      if (!answers.has(k)) answers.set(k, { daemon: view.daemon && { ...view.daemon }, daemonEpoch: o.epochAt?.(k * 30_000) ?? 1 })
+      return answers.get(k)!
     }
     const runner = createLeaderBackendRunner({
       home, placed: async () => new Map([['p', 'h']]), now: () => t.now, strict: () => true, log: () => {},
       view: () => (ms < 0
         ? { phase: 'running', program: 'replica', lastReportAt: t.now, server: { pluginBackends: {}, pluginBackendsApplied: [] } } as BackendHostView
-        : { ...view, daemon: answerAt(ms) as BackendHostView['daemon'], lastReportAt: start - 100_000 }),
+        : { ...view, ...answerAt(ms), lastReportAt: start - 100_000 }),
       settle: async (id) => { runs[runner.elsewhere(id) ? 'delete' : 'add'](id) },
       linkOf: () => {
         const epoch = o.epochAt?.(ms) ?? 1

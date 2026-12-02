@@ -421,6 +421,7 @@ export function createHostServerManager(deps: ManagerDeps) {
   /** The daemon's supervision of the server and the server's last report. */
   async function refreshStatus(host: HostServerHost): Promise<HostServerStatus | undefined> {
     const asked = deps.now()
+    const daemonEpoch = host.connectionEpoch
     const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch(() => null)
     const status = (daemon?.status ?? undefined) as HostServerStatus | undefined
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
@@ -437,7 +438,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     const exposeSince = e && typeof e.since === 'number' && typeof status?.reportedAt === 'number' && typeof status.reportAgeMs === 'number'
       ? asked - status.reportAgeMs - Math.max(0, status.reportedAt - e.since)
       : undefined
-    set(host.hostKey, { phase, message, daemon: status, server, exposeSince, program: programOf(host.hostKey, status), notice: server ? notices.get(host.hostKey) : undefined, ...keptReport(host.hostKey, status, server, asked) })
+    set(host.hostKey, { phase, message, daemon: status, daemonEpoch, server, exposeSince, program: programOf(host.hostKey, status), notice: server ? notices.get(host.hostKey) : undefined, ...keptReport(host.hostKey, status, server, asked) })
     return status
   }
 
@@ -456,11 +457,12 @@ export function createHostServerManager(deps: ManagerDeps) {
     const hostKey = host.hostKey
     // Stopping since the settings were read (the steps before take a while): the host stays as it was.
     if (await deps.frozen?.()) throw new StoppingHere()
+    const daemonEpoch = host.connectionEpoch
     const reply = await host.send('server.configure', { home: deps.home, spec }, 15_000)
     if (reply.ok !== true) throw new Error(`the host's daemon refused the server: ${String(reply.error ?? '')}`)
     asked.set(hostKey, replica ? 'replica' : 'host-server')
     configured.set(hostKey, { command: spec.command, args: [...spec.args] })
-    set(hostKey, { daemon: reply.status as HostServerStatus, program: programOf(hostKey, reply.status as HostServerStatus) })
+    set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus) })
     const link = links.get(hostKey) ?? {}
     link.spec = spec
     links.set(hostKey, link)
@@ -565,7 +567,7 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   function setOff(hostKey: string): void {
-    set(hostKey, { enabled: false, phase: 'off', server: null, daemon: undefined, lastReport: undefined, lastReportAt: undefined, copyless: undefined })
+    set(hostKey, { enabled: false, phase: 'off', server: null, daemon: undefined, daemonEpoch: undefined, lastReport: undefined, lastReportAt: undefined, copyless: undefined })
   }
 
   let ownMachine: Promise<string | null> | null = null
