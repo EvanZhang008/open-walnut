@@ -104,8 +104,9 @@ describe('Walnut puts threads of one matter under one parent', () => {
     expect(placed?.branchOf).toMatchObject({ id: beds.id, by: 'agent', via: 'walnut' })
     expect((placed as OrgThread & { parent?: unknown }).parent).toEqual({ id: beds.id, title: beds.title, named: false })
     expect((await byTitle(shed.title))?.branchOf).toBeUndefined()
-    // Each new thread was read once (the model asked twice at once), against the ones open before it; the first had none.
-    expect(calls.filter((c) => c.read === 'file').map((c) => newTitle(c.input))).toEqual([shed.title, shed.title, soil.title, soil.title])
+    // Each new thread was read once against the ones open before it (the first had none): the model asked
+    // twice at once, and a third time only for soil, the candidate both answers agreed on.
+    expect(calls.filter((c) => c.read === 'file').map((c) => newTitle(c.input))).toEqual([shed.title, shed.title, soil.title, soil.title, soil.title])
   })
 
   it('the read of the threads he already has groups three of five, and marks what it judged', async () => {

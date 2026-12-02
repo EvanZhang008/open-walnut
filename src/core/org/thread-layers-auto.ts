@@ -13,9 +13,11 @@
  *          GROUP_DEADLINE_MS); what it judged is marked (`layersRead`), so the same set is never
  *          read twice. A read with no answer marks nothing and is read again at the next sweep.
  *
- * Each read asks the model twice, at once, and keeps only what both answers agree on (agreedGroups,
- * agreedUnder): measured on the user's data, one answer alone moved about a third of its borderline
- * threads between runs, and unsure means apart. Both go through the thread check's one way to the
+ * Each read is unanimous (unanimous below): the model asked twice at once, and a third time only
+ * when those two agree on a placement; only what all three agree on stands (agreedGroups,
+ * agreedUnder). Measured on the user's data: one answer alone moved about a third of its borderline
+ * threads between runs, and two agreeing answers still put a new thread under an unrelated one in
+ * single runs; unsure means apart. Both go through the thread check's one way to the
  * small model (thread-audit-call.ts auditRead:
  * its test seam, its refusals under a test run or with background AI off, its usage source), and
  * every write is planned again on the file as it is under the lock (applyAutoPlans), so a move of
@@ -58,13 +60,29 @@ const envMs = (name: string, fallback: number): number => {
 
 export type ReadOutcome = 'placed' | 'apart' | 'unread' | 'skipped';
 
-/** The model asked twice at once, each with its own marker: both answers, or null when either gave none (failed, late, unreadable). */
-async function twice<A>(read: 'file' | 'group', input: (marker: string) => string, parse: (text: string | null) => A | null | undefined, c: { taskId: string; maxTokens: number; capMs: number }): Promise<{ answers: [A, A] | null; ms: number; called: boolean }> {
-  const reads = await Promise.all([0, 1].map(() => auditRead(read, { system: LAYERS_AUTO_SYSTEM, input: input(newMarker()), ...c })));
-  const answers = reads.map((r) => parse(r.text));
-  const ms = Math.max(...reads.map((r) => r.ms));
-  const called = reads.some((r) => r.called);
-  return { answers: answers.every((a) => a !== null && a !== undefined) ? answers as [A, A] : null, ms, called };
+/** No third read starts with less than this left of the deadline: no answer could come back in time. */
+const THIRD_MIN_MS = 1_000;
+
+/**
+ * A unanimous read (2026-12-02, the coordinator after the measurement: a wrong placement must not
+ * happen in any run): the model asked twice at once, and only when those two agree on a placement a
+ * third time, inside what is left of the same deadline; only what all three agree on stands. The
+ * third call is paid only for a candidate. `agreed` is null when any answer needed was missing
+ * (failed, late, unreadable): nothing is placed and nothing is marked.
+ */
+async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => string, parse: (text: string | null) => A | null | undefined, agree: (x: A, y: A) => A, none: (a: A) => boolean, c: { taskId: string; maxTokens: number; capMs: number }): Promise<{ agreed: A | null; ms: number; called: boolean; calls: number }> {
+  const started = Date.now();
+  const ask = (capMs: number) => auditRead(read, { system: LAYERS_AUTO_SYSTEM, input: input(newMarker()), taskId: c.taskId, maxTokens: c.maxTokens, capMs });
+  const two = await Promise.all([ask(c.capMs), ask(c.capMs)]);
+  const called = two.some((r) => r.called);
+  const [a, b] = two.map((r) => parse(r.text));
+  if (a == null || b == null) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
+  const ab = agree(a, b);
+  if (none(ab)) return { agreed: ab, ms: Date.now() - started, called, calls: 2 };
+  const left = c.capMs - (Date.now() - started);
+  if (left < THIRD_MIN_MS) return { agreed: null, ms: Date.now() - started, called, calls: 2 };
+  const third = parse((await ask(left)).text);
+  return { agreed: third == null ? null : agree(ab, third), ms: Date.now() - started, called, calls: 3 };
 }
 
 async function leader(): Promise<boolean> {
@@ -89,20 +107,19 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     const open = fileCandidates(file, made);
     if (!open.length) return 'skipped';
     const capMs = opts.deadlineMs ?? envMs('WALNUT_LAYERS_AUTO_DEADLINE_MS', FILE_DEADLINE_MS);
-    const read = await twice('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length), { taskId, maxTokens: 1024, capMs });
-    const base = { taskId, read: 'file', threadId, threads: open.map((t) => t.id), ms: read.ms };
-    if (!read.answers) {
+    const byId = new Map(file.threads.map((t) => [t.id, t] as const));
+    const rootIdOf = (n: number) => { const t = open[n - 1]!; return byId.get(t.id)?.branchOf?.id ?? t.id; };
+    const read = await unanimous('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length),
+      (x, y) => ({ under: agreedUnder(x.under, y.under, rootIdOf), why: x.why || y.why }), (x) => x.under === null, { taskId, maxTokens: 1024, capMs });
+    const base = { taskId, read: 'file', threadId, threads: open.map((t) => t.id), ms: read.ms, calls: read.calls };
+    if (!read.agreed) {
       log.task.info('thread layers auto: no answer (failed, late or unreadable), nothing placed', { ...base, called: read.called });
       return 'unread';
     }
-    const [a, b] = read.answers;
-    const byId = new Map(file.threads.map((t) => [t.id, t] as const));
-    const rootIdOf = (n: number) => { const t = open[n - 1]!; return byId.get(t.id)?.branchOf?.id ?? t.id; };
-    const agreed = agreedUnder(a.under, b.under, rootIdOf);
-    const answer = { why: a.why || b.why, answers: [a.under ? open[a.under - 1]!.id : null, b.under ? open[b.under - 1]!.id : null] };
-    const under = agreed ? open[agreed - 1]!.id : null;
+    const answer = read.agreed;
+    const under = answer.under ? open[answer.under - 1]!.id : null;
     if (!under) {
-      log.task.info('thread layers auto: a new thread read as its own matter', { ...base, verdict: 'apart', answers: answer.answers, why: answer.why });
+      log.task.info('thread layers auto: a new thread read as its own matter', { ...base, verdict: 'apart', why: answer.why });
       return 'apart';
     }
     const at = new Date().toISOString();
@@ -132,9 +149,9 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
     if (!set.fresh) return 'skipped';
     const ids = set.threads.map((t) => t.id);
     const capMs = opts.deadlineMs ?? envMs('WALNUT_LAYERS_AUTO_GROUP_DEADLINE_MS', GROUP_DEADLINE_MS);
-    const read = await twice('group', (m) => groupInput(set.threads, m), (text) => readGroupAnswer(text, ids.length), { taskId, maxTokens: 3072, capMs });
-    const base = { taskId, read: 'group', threads: ids, ms: read.ms };
-    const groups = read.answers ? agreedGroups(read.answers[0], read.answers[1]) : null;
+    const read = await unanimous('group', (m) => groupInput(set.threads, m), (text) => readGroupAnswer(text, ids.length), agreedGroups, (g) => !g.length, { taskId, maxTokens: 3072, capMs });
+    const base = { taskId, read: 'group', threads: ids, ms: read.ms, calls: read.calls };
+    const groups = read.agreed;
     if (!groups) {
       log.task.info('thread layers auto: no answer (failed, late or unreadable), nothing placed or marked', { ...base, called: read.called });
       return 'unread';
@@ -144,7 +161,7 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
       const r = applyAutoPlans(cur, planGroups(cur, groups, ids), at);
       return { file: markRead(r.file, ids, at), out: r.placed, ...(r.placed.length ? { changed: { kind: 'updated' as const, threadId: r.placed[0]!.threads[0]! } } : {}) };
     });
-    log.task.info('thread layers auto: a node\'s open threads read for groups', { ...base, verdict: placed.length ? 'placed' : 'apart', reads: read.answers!.map((g) => g.length), agreed: groups.map((g) => ({ threads: g.threads.map((n) => ids[n - 1]), root: g.root ? ids[g.root - 1] : null, name: g.name, why: g.why })), placed });
+    log.task.info('thread layers auto: a node\'s open threads read for groups', { ...base, verdict: placed.length ? 'placed' : 'apart', agreed: groups.map((g) => ({ threads: g.threads.map((n) => ids[n - 1]), root: g.root ? ids[g.root - 1] : null, name: g.name, why: g.why })), placed });
     return placed.length ? 'placed' : 'apart';
   } catch (err) {
     log.task.warn('thread layers auto: the group read failed, nothing placed', { taskId, error: err instanceof Error ? err.message : String(err) });

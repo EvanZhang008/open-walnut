@@ -218,6 +218,31 @@ describe('the two reads on a real store', () => {
     expect((await readThreads(NODE)).threads.find((t) => t.id === soil.id)?.branchOf).toMatchObject({ id: beds.id, by: 'agent', via: 'walnut' })
   })
 
+  it('unanimous: two agreeing answers ask a third, and a third that disagrees places nothing', async () => {
+    const beds = thread('Plan the raised beds', {}, 1)
+    const tomato = thread('Tomato varieties', {}, 2)
+    const soil = thread('Soil for the raised beds', {}, 3)
+    await seed([beds, tomato, soil])
+    const before = await stored()
+    let k = 0
+    stub('file', (input) => (++k === 3 ? '{"under":null,"why":"its own matter"}' : `{"under":${noOf(input, 'Plan the raised beds')}}`))
+    expect(await fileUnderOpen(NODE, soil.id)).toBe('apart')
+    expect(calls.length).toBe(3)
+    expect(await stored()).toBe(before)
+    // Two answers that disagree: no third call, nothing placed.
+    calls = []
+    let j = 0
+    stub('file', (input) => `{"under":${noOf(input, ++j === 1 ? 'Plan the raised beds' : 'Tomato varieties')}}`)
+    expect(await fileUnderOpen(NODE, soil.id)).toBe('apart')
+    expect(calls.length).toBe(2)
+    // A third answer that does not come before the deadline: nothing placed.
+    calls = []
+    let i = 0
+    stub('file', (input) => (++i === 3 ? new Promise<string>((r) => setTimeout(() => r('{"under":1}'), 1_600)) : `{"under":${noOf(input, 'Plan the raised beds')}}`))
+    expect(await fileUnderOpen(NODE, soil.id, { deadlineMs: 1_200 })).toBe('unread')
+    expect(await stored()).toBe(before)
+  })
+
   it('a failed or late read places nothing, and writes nothing', async () => {
     const beds = thread('Plan the raised beds', {}, 1)
     const soil = thread('Soil for the raised beds', {}, 3)
@@ -258,8 +283,8 @@ describe('the two reads on a real store', () => {
     expect([tomato, gate, beds].map((t) => f.threads.find((x) => x.id === t.id)?.branchOf)).toEqual([undefined, undefined, undefined])
     expect(f.threads.every((t) => t.layersRead)).toBe(true)
     expect(await groupNode(NODE)).toBe('skipped')
-    // One read is the model asked twice at once (agreedGroups).
-    expect(calls.length).toBe(2)
+    // One read: the model asked twice at once, and a third time for the candidate both agreed on.
+    expect(calls.length).toBe(3)
   })
 
   it('a read with no answer marks nothing: it is read again', async () => {
