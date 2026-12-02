@@ -495,8 +495,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
-  const branchOf = str(b, 'branch_of')
-  if (branchOf) await checkBranchTarget(task.id, branchOf, by)
+  const branchTo = str(b, 'branch_of')
+  if (branchTo) await checkBranchTarget(task.id, branchTo, by)
   const opened = await openNodeThread(task.id, {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
@@ -512,10 +512,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(str(b, 'same_ask_reason') ? { same_ask_reason: str(b, 'same_ask_reason') } : {}),
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
-  }, by, source, { sameSubject: true, author: true })
-  let thread = opened
-  if (branchOf) thread = await patchThread(task.id, opened.id, { branch_of: threadIdNow(await readThreads(task.id), branchOf) }, by, source, { author: true })
-  log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, branchOf: thread.branchOf?.id })
+  }, by, source, { sameSubject: true, author: true, ...(branchTo ? { branchUnder: threadIdNow(await readThreads(task.id), branchTo) } : {}) })
+  const thread = opened
+  log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
@@ -546,9 +545,19 @@ async function openAskOnly(req: Request, res: Response, task: Task, b: Record<st
   }
 }
 
-/** A branch_of a new thread may take: refused (as a write of it would be) before the thread is opened. */
+/** `branch_was` as written: whole ({ by, at, via? }) or nothing. */
+function branchWasOf(v: unknown): ThreadPatch['branch_was'] {
+  if (!v || typeof v !== 'object') return undefined
+  const x = v as Record<string, unknown>
+  if (typeof x.by !== 'string' || !x.by || typeof x.at !== 'string' || Number.isNaN(Date.parse(x.at))) return undefined
+  const via = x.via === 'said' || x.via === 'moved' || x.via === 'split' ? x.via : undefined
+  return { by: x.by as ThreadWriter, at: x.at, ...(via ? { via } : {}) }
+}
+
+/** A branch_of a new thread may take: refused (as a write of it would be) before the thread is opened, and while threads_layers is off. */
 async function checkBranchTarget(taskId: string, target: string, by: ThreadWriter): Promise<void> {
-  const { branchFor, withLayerErrors } = await import('../../core/org/thread-layers.js')
+  const { branchFor, withLayerErrors, threadsLayersOn, THREADS_LAYERS_OFF } = await import('../../core/org/thread-layers.js')
+  if (!await threadsLayersOn()) throw new RouteError(409, 'bad_input', THREADS_LAYERS_OFF)
   const file = await readThreads(taskId)
   const id = THREAD_ID_RE.test(target) ? threadIdNow(file, target) : target
   // Checked as for a thread not on the node yet: any id of its own cannot be named.
@@ -573,6 +582,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   // A merged id names the thread it is under now (threadIdNow), as every other id here does.
   if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = threadIdNow(await readThreads(task.id), patch.branch_of)
+  // An Undo of a move puts back who hung it there and how (web useThreadLayerMove.ts), never his move.
+  const branchWas = branchWasOf(b.branch_was)
+  if (branchWas && patch.branch_of !== undefined) patch.branch_was = branchWas
   const tasks = ids(b, 'tasks')
   const addTasks = ids(b, 'add_tasks')
   const supersedes = ids(b, 'supersedes')

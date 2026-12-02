@@ -42,7 +42,7 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { branchFor, splitBranch, withLayerErrors } from './thread-layers.js';
+import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, withBranch, withLayerErrors } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -419,7 +419,11 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * the reads an earlier run of the checks made for the same card (openNodeThreadChecks): `matter`, and
  * `whole`, the signature of the card its whole-card read let through.
  */
-export type OpenChecksOpts = { sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null; whole?: string } & ThreadDoor;
+export type OpenChecksOpts = {
+  sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null; whole?: string;
+  /** threads_layers: the thread or named parent it opens under, in the open's own write (refused there with nothing written). */
+  branchUnder?: string;
+} & ThreadDoor;
 
 /**
  * `sameSubject`: thread_create's own door (and a card line opening a new decision) reads its first
@@ -442,7 +446,9 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     // after every refusal, in the open's own write, so a refused decision folds nothing.
     const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
     fold.done = f.folded;
-    return { file: f.file, out: f.folded ? f.file.threads.find((t) => t.id === r.thread.id)! : r.thread };
+    // Its parent, in this same write: a refusal here writes nothing, so a retry never makes a second card.
+    const file = opts.branchUnder ? withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at))) : f.file;
+    return { file, out: f.folded || opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
   if (fold.done) {
@@ -512,7 +518,9 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
  */
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
-  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, ...rest } = patch;
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ...rest } = patch;
+  // threads_layers off: no parent is written (stored ones stay as they are).
+  if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && rest.close) ? await import('./thread-ack.js') : null;
@@ -598,14 +606,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const { askOwner: _gone, ...kept } = next;
       next = kept;
     }
-    // threads_layers: the thread it branched from, checked against the file as it is now (thread-layers.ts).
-    if (branchTo !== undefined) {
-      const branch = withLayerErrors(() => branchFor(r.file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: by === 'human' ? 'moved' : 'said' }, by, at));
-      const { branchOf: _was, ...plain } = next;
-      next = branch ? { ...plain, branchOf: branch } : plain;
-    }
-    if (next === r.thread) return { file: r.file, out: next };
-    return { file: { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) }, out: next };
+    const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
+    // threads_layers: the thread it branched from, checked against the file as it is now, its own
+    // branches hung on the new root in the same write (thread-layers.ts withBranch, one level).
+    if (branchTo === undefined) return { file, out: next };
+    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: branchWas?.via ?? (by === 'human' ? 'moved' : 'said') }, branchWas?.by ?? by, branchWas?.at ?? at)));
+    return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
   });
   emit({ taskId, kind: 'updated', threadId: id });
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);

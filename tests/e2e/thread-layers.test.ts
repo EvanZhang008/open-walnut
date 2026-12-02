@@ -3,7 +3,8 @@
  * routes src/web/routes/org-threads-v1.ts and thread-parents-v1.ts, ops thread_update, thread_create
  * and thread_parent):
  *
- *   1. off, a stored parent is kept and nothing reads it: the list carries no `parent`;
+ *   1. off, no parent is written (a move, a named parent, a new thread under one: 409, nothing
+ *      written), and a parent stored while on is kept and nothing reads it: the list carries no `parent`;
  *   2. on, the user moves a thread under another (PATCH branch_of): recorded `by: human`, `via: moved`,
  *      and the list carries `parent` { id, title, named } on each branch; a branch of a branch hangs
  *      under the same parent; a cycle is refused 409; take out ("") and an exact Undo;
@@ -79,13 +80,25 @@ describe('Threads under a parent', () => {
   let soil: OrgThread
   let edging: OrgThread
 
-  it('off: a stored parent is kept and not read', async () => {
+  it('off: no parent is written, and a stored parent is kept and not read', async () => {
     await setLayers(false)
     beds = await ask('Plan the raised beds for spring')
     soil = await ask('Which soil for the raised beds')
+    // Off, every write of a parent is refused with nothing written (2026-12-02 review).
+    const refused = await patch(soil.id, { branch_of: beds.id })
+    expect(refused.status).toBe(409)
+    expect(JSON.stringify(refused.json)).toMatch(/threads_layers/)
+    expect((await byId(soil.id)).branchOf).toBeUndefined()
+    expect((await api('POST', `/api/v1/tasks/${leadId}/thread-parents`, { name: 'Beds', threads: [soil.id] }, LEAD_SID)).status).toBe(409)
+    const count = (await list()).threads.length
+    expect((await api('POST', `${threadsPath()}/open`, { title: 'Bed trellis', text: 'The trellis for the beds is up.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)).status).toBe(409)
+    expect((await list()).threads.length).toBe(count)
+    // Written while on, then off: kept, never read.
+    await setLayers(true)
     const r = await patch(soil.id, { branch_of: beds.id })
     expect(r.status).toBe(200)
     expect(r.json.thread.branchOf).toMatchObject({ id: beds.id, by: 'human', via: 'moved' })
+    await setLayers(false)
     const shown = await byId(soil.id)
     expect(shown.parent).toBeUndefined()
     expect(shown.branchOf?.id).toBe(beds.id)
@@ -116,6 +129,23 @@ describe('Threads under a parent', () => {
     const opened = await api('POST', `${threadsPath()}/open`, { title: 'Bed watering timer', text: 'The timer for the raised beds is in: it waters at six.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)
     expect(opened.status).toBe(201)
     expect(opened.json.thread.branchOf).toMatchObject({ id: beds.id, by: `task:${leadId}`, via: 'said' })
+    // His Undo of a move puts back who hung it there (branch_was), never a move of his.
+    const said = opened.json.thread.branchOf
+    expect((await patch(opened.json.thread.id, { branch_of: '' })).status).toBe(200)
+    const undone = await patch(opened.json.thread.id, { branch_of: beds.id, branch_was: { by: said.by, at: said.at, via: said.via } })
+    expect(undone.json.thread.branchOf).toMatchObject({ id: beds.id, by: `task:${leadId}`, at: said.at, via: 'said' })
+    // Under a closed thread, named or through one of its branches: refused in the open's own write, no card left behind.
+    const shed = await ask('Paint the shed')
+    const shedDoor = await ask('Shed door colour')
+    expect((await patch(shedDoor.id, { branch_of: shed.id })).status).toBe(200)
+    expect((await patch(shed.id, { close: 'acked' })).status).toBe(200)
+    const before = (await list()).threads.length
+    for (const target of [shed.id, shedDoor.id]) {
+      const r = await api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
+      expect(r.status, target).toBe(409)
+      expect(JSON.stringify(r.json)).toMatch(/closed/)
+    }
+    expect((await list()).threads.length).toBe(before)
     // A parent named over two siblings of one matter.
     const seeds = await ask('Order the tomato seeds')
     const bulbs = await ask('Order the tulip bulbs')

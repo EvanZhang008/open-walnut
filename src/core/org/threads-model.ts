@@ -80,7 +80,7 @@ import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedStat
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
-import { branchesAfterMerge, normalizeBranchOf, type ThreadBranchOf } from './thread-layers.js';
+import { branchesAfterMerge, normalizeBranchOf, type BranchVia, type ThreadBranchOf } from './thread-layers.js';
 
 export { isPlainReaction };
 
@@ -1215,6 +1215,8 @@ export interface ThreadPatch {
   branch_of?: string;
   /** With branch_of a named parent no thread carries any more (an Undo of the last one taken out): its name. */
   branch_name?: string;
+  /** With branch_of, an Undo of a move: who hung it there and how, so the record goes back as it was, never as his move. */
+  branch_was?: { by: ThreadWriter; at: string; via?: BranchVia };
 }
 
 /**

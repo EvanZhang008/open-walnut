@@ -10,10 +10,12 @@
  * record of its own, goes with its last branch (rule 7), and reads the same in the JSON file, the
  * Threads database (a thread's body keeps every field) and every replica that copies them.
  *
- * One level only (rule 1): a write stores the root of the thread it names, and a read resolves any
- * chain to its root (rootOf), so a branch of a branch hangs under the same parent. A parent never
- * hangs under its own branch: the write refuses it (no cycle, ever), and a read that meets one from
- * older or hand-edited data stops at the first repeat.
+ * One level only (rule 1), kept physically: every write that sets a parent goes through oneLevel,
+ * which hangs each branch on its root in the same write (a thread put under a new parent takes its
+ * own branches with it), and a branch whose parent would be itself (a cycle, as a merge could make
+ * one) loses its parent. A write naming one of its own branches is refused (no cycle, ever); a read
+ * of older or hand-edited data still resolves a chain (rootOf) and stops at the first repeat.
+ * tests/core/org/thread-layers-one-level.test.ts drives every writer into the cycle and chain cases.
  *
  * Who did it is recorded on every write (`by`, and `via`: `said` a session named it, `moved` the user
  * moved it, `split` it was split out of that thread).
@@ -32,6 +34,9 @@ import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-l
 export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 
 export const PARENT_NAME_MAX = 120;
+
+/** The refusal of a parent's write while the experiment is off: the stored parents stay as they are. */
+export const THREADS_LAYERS_OFF = 'Threads under a parent are off (experiment threads_layers): leave branch_of out; nothing was written.';
 
 export function newParentId(): string { return `tp-${crypto.randomBytes(6).toString('hex')}`; }
 
@@ -97,21 +102,56 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   const root = rootOf(parent, byId);
   const id = root?.id ?? want;
   if (id === threadId) throw new LayerRefusal('bad_input', 409, `${want} hangs under ${threadId} already: a thread never hangs under its own branch. Take ${want} out first (branch_of "").`);
-  // A split's source may close with it (nothing left open there): the new thread still came out of it.
-  if (!root && parent.closed && target.via !== 'split') throw new LayerRefusal('thread_closed', 409, `Thread ${want} is closed: put ${threadId} under an open thread or a named parent.`);
-  const title = root ? root.name : parent.title;
+  // The thread it would hang under, named or reached through one of its branches, must be open. A
+  // split's source may close with it (nothing left open there): the new thread still came out of it.
+  const rootThread = byId.get(id);
+  if (rootThread?.closed && target.via !== 'split') throw new LayerRefusal('thread_closed', 409, `Thread ${id}${id === want ? '' : ` (the parent of ${want})`} is closed: put ${threadId} under an open thread or a named parent.`);
+  const title = rootThread ? rootThread.title : root?.name ?? parent.title;
   return { id, ...(title ? { name: title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via };
 }
 
-/** The file with one thread's parent set (or taken off: null). No clock moves: a move is no news. Pure. */
+/**
+ * The threads one level deep (rule 1, kept on disk): each branch hangs on the root of its chain, its
+ * own `by`, `at` and `via` kept and a thread root's title as its name; a branch whose chain comes back
+ * to itself loses its parent. Every writer of `branchOf` ends with it. Pure; the same array when
+ * nothing changes.
+ */
+export function oneLevel<T extends OrgThread>(threads: T[]): T[] {
+  const byId = new Map<string, T>(threads.map((t) => [t.id, t] as const));
+  let changed = false;
+  const out = threads.map((t) => {
+    if (!t.branchOf) return t;
+    const seen = new Set<string>([t.id]);
+    let link: ThreadBranchOf = t.branchOf;
+    for (let up = byId.get(link.id)?.branchOf; up && !seen.has(link.id); up = byId.get(link.id)?.branchOf) {
+      seen.add(link.id);
+      link = up;
+    }
+    if (link.id === t.id) {
+      // Its chain comes back to itself: it hangs under nothing.
+      changed = true;
+      const { branchOf: _cycle, ...rest } = t;
+      return rest as T;
+    }
+    if (link.id === t.branchOf.id) return t;
+    changed = true;
+    const rootThread = byId.get(link.id);
+    const name = rootThread ? rootThread.title : link.name;
+    return { ...t, branchOf: { ...t.branchOf, id: link.id, ...(name ? { name: name.slice(0, PARENT_NAME_MAX) } : {}) } };
+  });
+  // A root a cycle reached is in the cycle: once its own parent is gone, a second pass hangs the rest on it.
+  return changed ? oneLevel(out) : threads;
+}
+
+/** The file with one thread's parent set (or taken off: null), one level deep after it (oneLevel). No clock moves: a move is no news. Pure. */
 export function withBranch(file: ThreadsFile, threadId: string, branch: ThreadBranchOf | null): ThreadsFile {
   return {
     ...file,
-    threads: file.threads.map((t) => {
+    threads: oneLevel(oneLevel(file.threads).map((t) => {
       if (t.id !== threadId) return t;
       const { branchOf: _was, ...rest } = t;
       return branch ? { ...rest, branchOf: branch } : rest;
-    }),
+    })),
   };
 }
 
@@ -142,12 +182,14 @@ export function renameParent(file: ThreadsFile, parentId: string, name: string, 
  * thread it merged into (rule 11's other half), and the kept thread never hangs under itself. Pure.
  */
 export function branchesAfterMerge(threads: OrgThread[], fromId: string, intoId: string): OrgThread[] {
-  if (!threads.some((t) => t.branchOf?.id === fromId)) return threads;
-  return threads.map((t) => {
+  // An older chain on disk (C->A->B) first hangs on its root, so the merged thread's branches are all of them.
+  const flatBefore = oneLevel(threads);
+  if (!flatBefore.some((t) => t.branchOf?.id === fromId)) return flatBefore;
+  return oneLevel(flatBefore.map((t) => {
     if (t.branchOf?.id !== fromId) return t;
     if (t.id === intoId) { const { branchOf: _self, ...rest } = t; return rest; }
     return { ...t, branchOf: { ...t.branchOf, id: intoId } };
-  });
+  }));
 }
 
 /** A thread split out of `from` hangs under `from`'s parent, or under `from` (only with threads_layers on). Pure but for the switch. */
