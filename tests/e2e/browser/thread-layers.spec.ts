@@ -422,13 +422,19 @@ test('two moves in a row leave one Undo toast, and its Undo puts the latest move
   await openLead(page, PROJECTS.moves)
   // The newest cards first: batch 30 under batch 29, then batch 28 under batch 27.
   await menuPick(page, MANY[29], manyTitle(28))
-  await expect(page.getByText(/^Moved under /)).toHaveCount(1)
+  await expect(page.getByText(`Moved under “${manyTitle(28)}”`)).toBeVisible()
+  const firstSeen = Date.now()
   await menuPick(page, MANY[27], manyTitle(26))
-  await expect.poll(async () => (await stored(request, leads.moves)).find((t) => t.id === MANY[27])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[26])
-  // One toast, naming the latest move, with one Undo.
-  await expect(page.getByText(/^Moved under /)).toHaveCount(1)
   await expect(page.getByText(`Moved under “${manyTitle(26)}”`)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(1)
+  // One toast, naming the latest move: the first was taken down by the second, not left to expire
+  // (a toast lives 8 s; on a box too slow to make both moves in that time the test cannot tell).
+  const between = Date.now() - firstSeen
+  test.skip(between > 6500, `the second move took ${between} ms: too slow to tell a replaced toast from an expired one`)
+  // Counted now, not awaited: a waiting count would pass once the first toast expired by itself.
+  expect(await page.getByText(/^Moved under /).count()).toBe(1)
+  await expect.poll(async () => (await stored(request, leads.moves)).find((t) => t.id === MANY[27])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[26])
+  expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(1)
+  await viewShot(page, 'one-toast')
   await page.getByRole('button', { name: 'Undo' }).click()
   // The latest move is back; the earlier one stays (it has its Take out).
   await expect.poll(async () => (await stored(request, leads.moves)).find((t) => t.id === MANY[27])?.branchOf, { timeout: 15_000 }).toBeUndefined()
