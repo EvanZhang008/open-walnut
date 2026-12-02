@@ -3808,6 +3808,12 @@ apiV1Router.get('/me', async (req: Request, res: Response, next: NextFunction) =
   }
 })
 
+/** Each Stop-hook check's deadline: the hook allows five seconds for all of them. */
+const STOP_CHECKS_MS = 4_000
+/** What is open, by its deadline: under the CLI's 10 s timeout for open_items. */
+const OPEN_ITEMS_MS = 8_000
+const openItemsLateText = (full: boolean) => `Walnut could not read what is still open for your task in time (the server is busy). ${full ? 'Try open_items again in a minute.' : 'Call open_items with full=true to read it.'}`
+
 // GET /api/v1/me/open — what is still open for the calling session's task:
 // unfinished subtasks and pending reply requests both ways, plus the `text`
 // block a session reads after its context is compacted (core/sessions/open-items.ts).
@@ -3848,15 +3854,18 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       }
       // Every check here is classified in tests/core/org/stop-checks-guard.test.ts: with the tag on,
       // none sends a turn back for something a card line can say.
-      const [requests, asks, owed, summaries, cards, language] = await Promise.all([
-        unansweredAtStop(sid),
-        askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
-        owedAtStop(sid),
+      // Each within its deadline: a check still running then holds nothing this stop, so the hook gets
+      // an answer before its own timeout loses all of them (core/sessions/hook-checks-within.ts).
+      const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
+      const { values: { requests, asks, owed, summaries, cards, language } } = await checksWithin('open items at stop', {
+        requests: () => unansweredAtStop(sid),
+        asks: () => askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
+        owed: () => owedAtStop(sid),
         // Never asked of a session that writes card lines: its lines are its summaries.
-        staleSummariesAtStop(sid),
-        cardLinesAtStop(sid, req.query.last_lines),
-        replyLanguageAtStop(sid, req.query.reply_lang),
-      ])
+        summaries: () => staleSummariesAtStop(sid),
+        cards: () => cardLinesAtStop(sid, req.query.last_lines),
+        language: () => replyLanguageAtStop(sid, req.query.reply_lang),
+      }, STOP_CHECKS_MS)
       if (language && sid) await sendReplyBackLive(sid, candidate)
       // The hidden note goes first: its mark keeps the whole line out of every chat.
       const reason = [language?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
@@ -3871,11 +3880,16 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
     // `parts`: the session has compaction hooks of the instructions' own; `part`/`of`: one of them asks.
     const count = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= INSTRUCTION_HOOK_PARTS_MAX ? n : undefined }
     const afterCompaction = req.query.hook === 'compact'
-    res.json(await collectOpenItems(Array.isArray(rawSid) ? rawSid[0] : rawSid, Date.now(), {
-      afterCompaction: afterCompaction || req.query.full === 'true',
-      full: req.query.full === 'true',
-      ...(afterCompaction ? { parts: count(req.query.parts), part: count(req.query.part), of: count(req.query.of) } : {}),
-    }))
+    const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
+    const { values: { open } } = await checksWithin('open items', {
+      open: () => collectOpenItems(Array.isArray(rawSid) ? rawSid[0] : rawSid, Date.now(), {
+        afterCompaction: afterCompaction || req.query.full === 'true',
+        full: req.query.full === 'true',
+        ...(afterCompaction ? { parts: count(req.query.parts), part: count(req.query.part), of: count(req.query.of) } : {}),
+      }),
+    }, OPEN_ITEMS_MS)
+    // Late: an answer the caller can use before its own 10 s timeout, saying where the whole one is.
+    res.json(open ?? { subtasks: [], moreSubtasks: 0, waitingOn: [], askedOfYou: [], late: true, text: openItemsLateText(req.query.full === 'true') })
   } catch (err) {
     next(err)
   }

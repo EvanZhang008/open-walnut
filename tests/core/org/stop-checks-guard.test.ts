@@ -53,23 +53,18 @@ function stopBranch(): string {
   return src.slice(start, src.indexOf('const { collectOpenItems }', start))
 }
 
-/** The checks the route runs: the calls of its Promise.all, in order. */
+/**
+ * The checks the route runs, in order: each entry of its checksWithin, which answers every one within
+ * its deadline (core/sessions/hook-checks-within.ts). A check run outside it (a bare Promise.all, an
+ * await of its own) fails here: one slow check would hold the whole answer past the hook's timeout.
+ */
 function routeChecks(): string[] {
   const branch = stopBranch()
-  const open = branch.indexOf('await Promise.all([')
-  expect(open, 'the checks run together').toBeGreaterThan(0)
-  const body = branch.slice(open + 'await Promise.all(['.length, branch.indexOf('\n      ])', open)).replace(/^\s*\/\/.*$/gm, '')
-  // Split on the commas between the calls, never inside one.
-  const calls: string[] = []
-  let depth = 0
-  let cur = ''
-  for (const ch of body) {
-    if ('([{'.includes(ch)) depth += 1
-    if (')]}'.includes(ch)) depth -= 1
-    if (ch === ',' && depth === 0) { calls.push(cur); cur = '' } else cur += ch
-  }
-  calls.push(cur)
-  return calls.map((c) => c.trim()).filter(Boolean).map((c) => /^([A-Za-z_$][\w$]*)\(/.exec(c)?.[1] ?? `not a call: ${c}`)
+  expect(branch.includes('Promise.all('), 'no check runs outside checksWithin').toBe(false)
+  const open = branch.indexOf("await checksWithin('open items at stop', {")
+  expect(open, 'the checks run together, each within its deadline').toBeGreaterThan(0)
+  const body = branch.slice(open, branch.indexOf('}, STOP_CHECKS_MS)', open)).replace(/^\s*\/\/.*$/gm, '')
+  return [...body.matchAll(/^\s*\w+: \(\) => ([A-Za-z_$][\w$]*)\(/gm)].map((m) => m[1])
 }
 
 const thread = (id: string, title: string): OrgThread => ({ id, title, titled: true, state: 'answered', reply: 'Two metres.', messages: [{ id: 'm1', text: 'How tall?', via: 'chat', at: '2026-11-25T10:00:00.000Z' }], createdAt: '2026-11-25T10:00:00.000Z', updatedAt: '2026-11-25T10:01:00.000Z' } as OrgThread)
