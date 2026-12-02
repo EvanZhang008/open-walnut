@@ -263,8 +263,7 @@ let childCwd: string | undefined
 const CHILD_UMASK = options.childUmask === undefined ? 0o077 : options.childUmask
 // Inside another program, a start's block of the thread (tens of ms each, spawn-pool.ts) is that
 // program's: execFile's helpers and the sessions' CLIs start on the pool's thread instead.
-const spawnPool = LISTEN ? null : createSpawnPool({
-  umask: CHILD_UMASK,
+const spawnPool = LISTEN ? null : createSpawnPool({ umask: CHILD_UMASK,
   onError: (err) => { try { logMsg('error', 'spawn pool: a handler threw', { error: String(err) }) } catch { /* the log itself */ } },
   onLag: (info) => { try { logMsg('warn', 'spawn pool: its thread came late', info) } catch { /* the log itself */ } },
 })

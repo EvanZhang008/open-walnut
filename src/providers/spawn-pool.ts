@@ -138,12 +138,12 @@ let turn = null
 // (2026-12-02: a 60 ms ps still timed out at 5 s now and then). Told with what ran last.
 let lastWork = null
 const LAG_TICK_MS = 250
-let tickAt = Date.now()
+let tickAt = performance.now()
 setInterval(() => {
-  const now = Date.now()
+  const now = performance.now()
   const late = now - tickAt - LAG_TICK_MS
   tickAt = now
-  if (late >= 1000) postMessage({ op: 'lag', lateMs: late, children: children.size, queued: queued.size, last: lastWork })
+  if (late >= 1000) postMessage({ op: 'lag', lateMs: Math.round(late), children: children.size, queued: queued.size, last: lastWork })
 }, LAG_TICK_MS)
 const keyOf = (file) => String(file || '').split('/').pop() || '?'
 const enqueue = (m) => {
