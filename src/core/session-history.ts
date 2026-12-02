@@ -40,7 +40,7 @@ import { setParsedWindowsShedding } from './history-window-parsed.js';
 import { _resetTailWindowsForTesting, dropTailWindows, readTailWindowRead, setTailWindowShedding } from './history-tail-window.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { clearDeadSets, deadSetKey, dropDeadSets, getDeadSet, setDeadSet, type DisplayDeadSet } from './history-dead-set-memo.js';
-import { registerMemoryHolder } from './observability/memory-ledger.js';
+import { copyCallerCounter, registerMemoryHolder } from './observability/memory-ledger.js';
 import { noteTranscriptLinesParsed } from '../providers/line-parse-count.js';
 import { HISTORY_OPEN_PREVIEW_BYTES } from './history-open-preview.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
@@ -1553,10 +1553,19 @@ export function readSessionHistoryRange(
   start: number,
   end: number,
 ): Promise<HistoryRange | null> {
+  // Before any await: the frames above are the readers that asked (a probe of 0 bytes is not counted).
+  if (end > start) noteRangeRead();
   return viaJudgingHost(sessionId, host, 'readSessionHistoryRange', [start, end], () => readSessionHistoryRangeHere(sessionId, cwd, host, start, end));
 }
 
 type HistoryRange = { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string };
+
+/**
+ * Who reads older windows (memory-ledger.ts copyCallerCounter, the `rangeReadsBy` note): a window
+ * missing the parsed-window cache parses up to 4 MB of transcript, and on 2026-12-01 a server
+ * dropped 41 parsed windows a minute for its budget with nothing saying which reader asked.
+ */
+const noteRangeRead = copyCallerCounter('rangeReads', 4);
 
 async function readSessionHistoryRangeHere(
   sessionId: string,
