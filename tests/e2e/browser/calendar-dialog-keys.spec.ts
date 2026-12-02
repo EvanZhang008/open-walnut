@@ -368,10 +368,17 @@ test.describe('on a phone', () => {
       await create.locator('.cal-create-tabs [role="radio"]:has-text("Event")').click()
       // Every key of the form, not only its footer (2026-11-29 review: the date key took a 28 px tap):
       // the Event / Task switch, the date and times, the calendar pick, the mic, Cancel and Add event.
-      const formKeys = create.locator('button:visible, [role="radio"]:visible, select:visible, .cal-when-time-wrap:visible')
+      // The element that takes the tap, not its wrapper: the time field is the input inside .cal-when-time-wrap.
+      const formKeys = create.locator('button:visible, [role="radio"]:visible, select:visible, input.cal-when-time:visible')
       const all = await targets(formKeys)
       expect(all.length).toBeGreaterThan(5)
-      for (const t of all) expect(t.h, `${t.text || 'a key'}: 44 px to tap`).toBeGreaterThanOrEqual(44)
+      for (const t of all) {
+        expect(t.h, `${t.text || 'a key'}: 44 px to tap`).toBeGreaterThanOrEqual(44)
+        expect(t.w, `${t.text || 'a key'}: 44 px wide`).toBeGreaterThanOrEqual(44)
+      }
+      // The date, both times and the calendar pick are among them.
+      expect(await create.locator('input.cal-when-time:visible').count()).toBe(2)
+      expect(await create.locator('.cal-when-part:visible').count()).toBeGreaterThan(0)
       await page.keyboard.press('Escape')
     } finally {
       await fetch(`${API}/api/calendar/events/${id}`, { method: 'DELETE' })

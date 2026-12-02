@@ -25013,8 +25013,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* The dialogs' edge (the event dialog's too), on the spacing scale. */
-  padding: 12px;
+  padding: 10px;
   /* useMenuPlacement caps height — scroll internally so the footer buttons
      never land outside the viewport */
   overflow-y: auto;
@@ -25022,6 +25021,10 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
      2px x-overflow spawns an H-bar, which eats 8px of height and then forces
      the V-bar too — "every panel has scrollbars". */
   overflow-x: hidden;
+}
+/* The event form takes the dialogs' edge (the event dialog's too), on the spacing scale; the task form keeps its own. */
+.cal-create-popover[data-kind='event'] {
+  padding: 12px;
 }
 
 .cal-create-popover .quick-task-composer {
