@@ -10,6 +10,7 @@
  * and the workers' chips sat in rows with no gap: the first chip's target covered the "13 workers
  * are working…" toggle, so a tap meant to fold the list opened that worker instead (2026-11-25).
  */
+import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL } from './draft-helpers'
@@ -24,6 +25,9 @@ let lead = ''
 let leadSid = ''
 let fewLead = ''
 let fewLeadSid = ''
+/** The lead's workers: id to title, id to its session. */
+const workerTitles: Record<string, string> = {}
+const workerSids: Record<string, string> = {}
 const PLAN = 'Planned the work in thirteen parts. Each part has its own worker and its own tests, '
   + 'and each reports back here when it is done. The service parts go first, then the hosts, then the phone app and the docs. '
   + 'Nothing ships until its part passes its own checks on the cloud box, and the phone part waits for the hosts.'
@@ -51,7 +55,8 @@ test.beforeAll(async () => {
   for (const title of TITLES) {
     const id = (await task({ title, parent_task_id: lead })).task.id
     litter.push(id)
-    await startSession(api, id, 'slow:900000 snapshot-clean-turn:Worker finished.')
+    workerTitles[id] = title
+    workerSids[id] = await startSession(api, id, 'slow:900000 snapshot-clean-turn:Worker finished.')
   }
   // A lead with two workers: a short list folds too (2026-11-25, the user: "defualt collapes bro.").
   fewLead = (await task({ title: FEW_TITLE })).task.id
@@ -257,3 +262,132 @@ test('on a phone a reload with the list open lands at the chat\'s end, the last 
   expect(m.hitsLast, JSON.stringify(m)).toBe(true)
 })
 
+// 2026-12-02: each worker of the open line ends in the team's unlink key (TeamUnlinkButton.tsx); a
+// press releases that worker from the lead, it keeps running, and its item leaves the line.
+const UNLINK_SHOTS = process.env.PW_UNLINK_SHOTS ?? 'test-results/team-unlink'
+const parentOf = async (id: string) => (await call<{ task: { parent_task_id?: string } }>(api, 'GET', `/api/tasks/${id}`)).task.parent_task_id ?? ''
+const releaseWords = (title: string) => `Release "${title}" from this team. It keeps running on its own.`
+
+async function openLine(panel: Locator): Promise<Locator> {
+  const line = panel.getByTestId('session-workers-working')
+  await expect(line).toBeVisible({ timeout: 60_000 })
+  if ((await line.getAttribute('data-open')) !== 'true') await panel.getByTestId('session-workers-toggle').click()
+  await expect(line).toHaveAttribute('data-open', 'true')
+  await expect(line.getByTestId('session-worker-item')).toHaveCount(TITLES.length, { timeout: 30_000 })
+  return line
+}
+
+test('open, every worker ends in an unlink key drawn at rest; a press releases that worker alone and opens nothing', async ({ page }) => {
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await fs.mkdir(UNLINK_SHOTS, { recursive: true })
+  const panel = await openLead(page)
+  const line = await openLine(panel)
+  await page.mouse.move(1, 1)
+  const keys = await line.evaluate((el) => {
+    const column = el.closest('.main-page-session-column')!.getBoundingClientRect()
+    return [...el.querySelectorAll<HTMLElement>('[data-testid="session-worker-item"]')].map((item) => {
+      const key = item.querySelector<HTMLElement>('[data-testid="session-worker-unlink"]')
+      const r = key?.getBoundingClientRect()
+      const cs = key ? getComputedStyle(key) : null
+      return {
+        id: item.dataset.taskId ?? '', keyId: key?.dataset.taskId ?? null, title: key?.title ?? '',
+        opacity: cs?.opacity ?? '', visibility: cs?.visibility ?? '', width: r?.width ?? 0, height: r?.height ?? 0,
+        right: r?.right ?? 0, columnRight: column.right, last: !!key && item.lastElementChild === key,
+      }
+    })
+  })
+  expect(keys).toHaveLength(TITLES.length)
+  for (const k of keys) {
+    const what = `worker ${k.id}`
+    expect(k.keyId, `${what}: its key`).toBe(k.id)
+    expect(k.last, `${what}: the key ends the item`).toBe(true)
+    expect(k.title, what).toBe(releaseWords(workerTitles[k.id]!))
+    expect({ opacity: k.opacity, visibility: k.visibility }, `${what}: drawn at rest`).toEqual({ opacity: '1', visibility: 'visible' })
+    expect(Math.abs(k.width - 24), `${what}: width ${k.width}`).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(k.height - 24), `${what}: height ${k.height}`).toBeLessThanOrEqual(0.5)
+    expect(k.right, `${what}: the key ends inside the column`).toBeLessThanOrEqual(k.columnRight + 0.5)
+  }
+  await expectInside(panel, 'with its unlink keys')
+  await line.screenshot({ path: `${UNLINK_SHOTS}/workers-line-desktop.png`, animations: 'disabled' })
+
+  // One press: that worker alone leaves the lead, keeps running, and nothing opens.
+  const target = keys[1]!.id
+  const others = keys.map((k) => k.id).filter((id) => id !== target)
+  await line.locator(`[data-testid="session-worker-unlink"][data-task-id="${target}"]`).click()
+  try {
+    await expect.poll(() => parentOf(target), { timeout: 15_000 }).toBe('')
+    await expect(line.locator(`[data-testid="session-worker-item"][data-task-id="${target}"]`)).toHaveCount(0)
+    await expect(line.getByTestId('session-worker-item')).toHaveCount(TITLES.length - 1)
+    await expect(panel.getByTestId('session-workers-toggle')).toHaveText(`${TITLES.length - 1} subtasks are working…`)
+    for (const id of others) expect(await parentOf(id), `worker ${id} keeps its lead`).toBe(lead)
+    const released = (await call<{ tasks: Array<{ id: string; user_status?: { state?: string } }> }>(api, 'GET', '/api/tasks')).tasks.find((t) => t.id === target)
+    expect(released?.user_status?.state, 'the released worker keeps running').toBe('working')
+    await page.waitForTimeout(1_000)
+    await expect(page.locator(`${REAL_PANEL}[data-session-id="${leadSid}"]`)).toBeVisible()
+    await expect(page.locator(`${REAL_PANEL}[data-session-id="${workerSids[target]}"]`)).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally {
+    // Back in the team for the cases after this one.
+    await call(api, 'PATCH', `/api/tasks/${target}`, { parent_task_id: lead })
+    await pollUntil('the worker back with its lead', () => parentOf(target), (p) => p === lead, 30_000)
+  }
+})
+
+test('on a phone an unlink key never takes a tap meant for a chip: a tap at a chip\'s end is that worker\'s open, and it stays in the team', async ({ page }) => {
+  test.setTimeout(240_000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await fs.mkdir(UNLINK_SHOTS, { recursive: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const panel = await openLead(page, true)
+  const line = await openLine(panel)
+  await expect(line.getByTestId('session-worker-unlink')).toHaveCount(TITLES.length)
+  // 3 px inside each end of a chip is that chip; the centre of each key is that key.
+  const misses = await line.evaluate((el) => {
+    const out: string[] = []
+    const name = (n: Element | null) => n ? `${n.tagName.toLowerCase()}.${String(n.getAttribute('class') ?? '')}[${n.getAttribute('data-testid') ?? ''}]` : 'nothing'
+    const span = (a: number, b: number) => `${a.toFixed(1)}..${b.toFixed(1)}`
+    for (const item of el.querySelectorAll<HTMLElement>('[data-testid="session-worker-item"]')) {
+      const chip = item.querySelector<HTMLElement>('.wn-chip')!
+      const key = item.querySelector<HTMLElement>('[data-testid="session-worker-unlink"]')!
+      chip.scrollIntoView({ block: 'center' }) // a point off screen hits nothing
+      const c = chip.getBoundingClientRect()
+      const k = key.getBoundingClientRect()
+      const y = c.top + c.height / 2
+      for (const [where, x] of [['right end', c.right - 3], ['left end', c.left + 3]] as const) {
+        const hit = document.elementFromPoint(x, y)
+        if (!hit || !chip.contains(hit) || hit.closest('.team-unlink')) {
+          out.push(`chip ${item.dataset.taskId} ${where} at (${x.toFixed(1)}, ${y.toFixed(1)}), chip x ${span(c.left, c.right)}, its key x ${span(k.left, k.right)}: hits ${name(hit)}`)
+        }
+      }
+      const kh = document.elementFromPoint(k.left + k.width / 2, k.top + k.height / 2)
+      if (!kh || !key.contains(kh)) out.push(`key ${item.dataset.taskId} centre: hits ${name(kh)}`)
+    }
+    return out
+  })
+  expect(misses).toEqual([])
+  await line.screenshot({ path: `${UNLINK_SHOTS}/workers-line-phone.png`, animations: 'disabled' })
+
+  // A tap near a chip's right end opens that worker; it stays in the team.
+  const first = line.getByTestId('session-worker-item').first()
+  const id = (await first.getAttribute('data-task-id'))!
+  const chip = first.locator('.wn-chip')
+  await chip.scrollIntoViewIfNeeded()
+  const box = (await chip.boundingBox())!
+  const at = { x: box.x + box.width - 3, y: box.y + box.height / 2 }
+  const hit = await page.evaluate(({ x, y }) => {
+    const n = document.elementFromPoint(x, y)
+    return n ? `${n.tagName.toLowerCase()}.${n.getAttribute('class')}${n.closest('.team-unlink') ? ' (inside an unlink key)' : ''}` : 'nothing'
+  }, at)
+  expect(hit, 'the tap point is the chip').toMatch(/^button\.wn-chip/)
+  await page.mouse.click(at.x, at.y)
+  // The chip took the tap: the address names that worker and its session, and nothing was released.
+  // (Which chat a phone then shows is the open's own matter, not this line's.)
+  await expect(page).toHaveURL(new RegExp(`[?&]task=${id}(&|$)`), { timeout: 15_000 })
+  expect(page.url()).toContain(workerSids[id]!)
+  expect(await parentOf(id), 'the tapped worker keeps its lead').toBe(lead)
+  await expect(line.getByTestId('session-worker-unlink')).toHaveCount(TITLES.length)
+  expect(errors).toEqual([])
+})

@@ -91,6 +91,8 @@
   gap: 2px;
   min-width: 0;
   max-width: 100%;
+  /* An icon reads with the worker before it, not the one after: 2 px to its own chip, 12 to the next. */
+  margin-right: 6px;
 }
 .session-worker-item > .wn-chip { flex: 0 1 auto; min-width: 0; }
 /* On a phone the icon's finger target is 44 px wide over its drawn 24 (buttons.css): the item keeps

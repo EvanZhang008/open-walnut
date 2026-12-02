@@ -138,10 +138,13 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
     () => (allTasks && task.parent_task_id ? matchParentRef(allTasks, task) ?? null : null),
     [allTasks, task],
   );
-  // The unlink icon on the Parent row and on each Subtasks row (TeamUnlinkButton.tsx): the worker
-  // leaves the team and keeps running on its own, the same store write as the team lists. Drawn
-  // only for a row the store holds, so the details follow the write in the same frame.
+  // The unlink icon on the Parent row and on each open Subtasks row (TeamUnlinkButton.tsx): the
+  // worker leaves the team and keeps running on its own, the same store write as the team lists.
+  // Drawn only for a row the store holds, so the details follow the write in the same frame. A
+  // finished subtask is history, not the team (the Leader pill lists the open ones only): its row
+  // has none, and a leader with hundreds of finished subtasks does not read as hundreds of keys.
   const canRelease = (workerId: string) => !!store?.tasks.some((t) => t.id === workerId);
+  const isOpen = (t: CoreTask) => t.status !== 'done' && t.phase !== 'COMPLETE';
   const release = (workerId: string, leaderId: string) => {
     if (!store) return;
     log.info('tasks', 'worker released', { leaderTaskId: leaderId, workerTaskId: workerId, from: 'task-details' });
@@ -298,7 +301,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
               {childTasks.map((child) => (
                 <div key={child.id} className="tdp-team-item" data-testid="tdp-subtask-item">
                   <TaskRow title={orgDisplayTitle(child)} phase={child.phase} done={child.status === 'done'} status={taskStatusLabel(child)} onOpen={() => leaveTo(child.id)} />
-                  {canRelease(child.id) && (
+                  {isOpen(child) && canRelease(child.id) && (
                     <TeamUnlinkButton testId="tdp-subtask-unlink" taskId={child.id} title={releaseTitle(orgDisplayTitle(child))} label={`Release ${orgDisplayTitle(child)} from this task's team`} onRelease={() => release(child.id, task.id)} />
                   )}
                 </div>

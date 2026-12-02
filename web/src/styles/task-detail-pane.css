@@ -138,8 +138,12 @@
   display: flex;
   align-items: flex-start;
   gap: 2px;
+  /* The item takes the row's 8 px reach past the column on both sides (its hover and, in the rail,
+     its line run as far as a plain row's); the icon ends where the column's text does. */
+  margin: 0 -8px;
+  padding-right: 8px;
 }
-.tdp .tdp-team-item > .tdp-row { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+.tdp .tdp-team-item > .tdp-row { flex: 1 1 auto; min-width: 0; margin: 0; }
 .tdp-team-item > .team-unlink { margin-top: 6px; }
 .tdp-task-row.is-done .tdp-row-title {
   color: var(--fg-muted);

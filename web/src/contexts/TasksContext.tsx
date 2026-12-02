@@ -122,6 +122,8 @@ export interface TaskStoreActions {
   setPhase: TasksContextValue['setPhase'];
   complete: TasksContextValue['complete'];
   predictStatus: TasksContextValue['predictStatus'];
+  /** A worker leaves its leader (null) or joins one; nothing happens when there is no store. */
+  reparentTask: TasksContextValue['reparentTask'];
 }
 
 /** Module level on purpose: its closures hold the rows, never a render (useLeanCallback.ts). */
@@ -137,6 +139,7 @@ function makeTaskRows(tasks: readonly Task[], loading: boolean, error: string | 
       setPhase: (id, phase, opts) => (rows.store ? rows.store.setPhase(id, phase, opts) : Promise.resolve(false)),
       complete: (id, opts) => (rows.store ? rows.store.complete(id, opts) : Promise.resolve(false)),
       predictStatus: (id, make, opts) => (rows.store ? rows.store.predictStatus(id, make, opts) : () => {}),
+      reparentTask: (id, parent, opts) => { rows.store?.reparentTask(id, parent, opts); },
     },
   };
   return rows;

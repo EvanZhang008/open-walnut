@@ -5,7 +5,7 @@ import { useForegroundActive } from '@/stores/background-agents-store';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
 import { backgroundAgentsOnly, backgroundRunningLabel } from './background-ledger';
 import { useMemo } from 'react';
-import { useTaskListSelect, useTasksContextSafe } from '@/contexts/TasksContext';
+import { useTaskListSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { Chip, ChipGroup, DisclosureButton } from '@/components/controls';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
@@ -110,13 +110,15 @@ function useWorkersWorking(sessionId: string): WorkingWorker[] {
 
 function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers: WorkingWorker[] }) {
   const openTask = useOpenTask();
-  const store = useTasksContextSafe();
+  // The store's writes only: this line is drawn under a running turn, and reading the whole list
+  // would draw it again on every task write (tests/web/tasks-context-readers-ratchet.test.ts).
+  const actions = useTaskStoreActions();
   // The unlink icon beside a worker: it leaves this task's team and keeps running on its own (the
   // same store write as the Leader pill's list), and with the link gone it leaves this line.
   const release = (w: WorkingWorker) => {
-    if (!store) return;
+    if (!actions) return;
     log.info('tasks', 'worker released', { workerTaskId: w.id, sessionId, from: 'workers-line' });
-    store.reparentTask(w.id, null);
+    actions.reparentTask(w.id, null);
   };
   // Folded until he opens it, at every count; his open or close is kept for this session (usePageViewOf).
   const [picked, setPicked] = usePageViewOf<boolean | null>('session', WORKERS_VIEW_ID, sessionId, null, (v): v is boolean | null => v === null || isBoolean(v));
@@ -136,7 +138,7 @@ function WorkersWorkingRow({ sessionId, workers }: { sessionId: string; workers:
           <Chip pressed={undefined} title={`Open ${w.title}`} trailing={<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>} onClick={() => openTask(w.id)}>
             {w.title}
           </Chip>
-          {store && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
+          {actions && <TeamUnlinkButton testId="session-worker-unlink" taskId={w.id} title={releaseTitle(w.title)} label={`Release ${w.title} from this task's team`} onRelease={() => release(w)} />}
         </span>
       ))}
     </ChipGroup>

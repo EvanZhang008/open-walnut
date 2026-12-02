@@ -13,7 +13,8 @@
  *  - a source under web/src reads a team (a task's leader or its workers) and is in none of the
  *    tables below, so a new team display cannot ship with no way out: end its rows in the one
  *    unlink key (TeamUnlinkButton) and add it to ROW_KEY, or say in a table why it needs none;
- *  - a ROW_KEY source loses the key or draws its own, or a ROW_MENU source loses its way out;
+ *  - a ROW_KEY source loses one of its keys, any source draws a key of its own, or a ROW_MENU
+ *    source loses its way out;
  *  - the Worker pill's list loses the icon on the leader's row, the task's own row or the other
  *    workers' rows;
  *  - the key leaves the button family, or a rule hides or fades it at rest (shown only under the
@@ -32,16 +33,18 @@ const KEY = 'team-unlink'
 const KEY_FILE = 'web/src/components/tasks/TeamUnlinkButton.tsx'
 
 /** The names a source reads a team by: the link itself, and the helpers that follow it. */
-const READS_TEAM = /\b(?:parent_task_id|openSubtasksOf|workersWorkingOf|matchParentRef|resolveParentRef|releaseCandidates)\b/
+const READS_TEAM = /\b(?:parent_task_id|openSubtasksOf|subtasksOf|workersWorkingOf|matchParentRef|resolveParentRef|releaseCandidates|teamChildren)\b/
+/** The modules that hold a team for a view: a source that imports one draws from it. */
+const TEAM_MODULE = /from\s+['"][^'"]*\/(?:worker-fold|WorkerFoldTree|useTeamOverview|board-overview-model|board-items-model|task-tree-index|subtask-index|team-menu-model|workers-working)['"]/
 
-/** Each row of the team ends in the unlink key. */
-const ROW_KEY = [
-  'web/src/components/tasks/LeaderPill.tsx',
-  'web/src/components/tasks/SubtaskPill.tsx',
-  'web/src/components/sessions/SessionWorkingIndicator.tsx',
-  'web/src/components/tasks/TaskDetailPane.tsx',
-  'web/src/components/board/kanban/KanbanDetailTask.tsx',
-]
+/** Each row of the team ends in the unlink key: the source, and the keys it draws by test id. */
+const ROW_KEY: Record<string, string[]> = {
+  'web/src/components/tasks/LeaderPill.tsx': ['leader-sub-unlink'],
+  'web/src/components/tasks/SubtaskPill.tsx': ['worker-team-unlink', 'worker-team-unlink', 'worker-team-release'],
+  'web/src/components/sessions/SessionWorkingIndicator.tsx': ['session-worker-unlink'],
+  'web/src/components/tasks/TaskDetailPane.tsx': ['tdp-parent-unlink', 'tdp-subtask-unlink'],
+  'web/src/components/board/kanban/KanbanDetailTask.tsx': ['kanban-detail-subtask-unlink'],
+}
 /** A task row with its own menu: the way out is in that menu (and in the row's Leader or Worker pill). */
 const ROW_MENU: Record<string, string> = {
   'web/src/components/tasks/TeamMenuItems.tsx': "the kebab's Team rows: Leave leader, Release a worker",
@@ -56,6 +59,13 @@ const NOT_A_TEAM: Record<string, string> = {
   'web/src/components/tasks/AdoptWorkerFlyout.tsx': 'the picker of a task to adopt: it names a candidate\'s current leader, it lists no team',
   'web/src/components/tasks/TaskList.tsx': "counts a leader's done subtasks for its row's n/m",
   'web/src/components/board/kanban/KanbanCardEditor.tsx': "looks up a card's owner while its title is edited",
+  'web/src/components/tasks/DisplaySections.tsx': "the Display menu's switch for folding workers under their leader",
+}
+/** Draws a team with no key on its rows yet: a surface whose rows the user designed himself, so a
+ *  key there is his pick (put to the lead, 2026-12-02). Each row opens its task, where the pills are. */
+const NO_KEY_YET: Record<string, string> = {
+  'web/src/components/tasks/WorkerFoldTree.tsx': "the folded team under a leader's row: each line keeps the one control the user picked (2026-11-11); the row above it carries the Leader pill and the menu",
+  'web/src/components/board/TaskBoardPane.tsx': "a leader's Board (Status, Cards, Page): a row or a card opens its task; a card's details end each open subtask in the key",
 }
 /** The Org page: its list of a team stays minimal (the user, 2026-11-22 to 11-25: avatar, name, a
  *  red dot; nothing else on a row), so the lead's ruling of 2026-12-02 leaves it without the key. */
@@ -77,26 +87,30 @@ const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*
 /** True when a source names the team list's class anywhere in its code (a literal, a template, a helper call). */
 const drawsTeamList = (body: string) => new RegExp(`(?<![\\w-])${LIST}(?![\\w-])`).test(body.replace(/data-testid="[^"]*"/g, ''))
 /** True when a source reads a team: the link, a helper that follows it, or the team list's class. */
-export const readsTeam = (src: string) => { const body = code(src); return READS_TEAM.test(body) || drawsTeamList(body) }
+export const readsTeam = (src: string) => { const body = code(src); return READS_TEAM.test(body) || TEAM_MODULE.test(body) || drawsTeamList(body) }
 
 /** Which table a source that reads a team is in; undefined when it is in none. */
-export function tableOf(file: string): 'row-key' | 'row-menu' | 'not-a-team' | 'org-page' | undefined {
-  if (ROW_KEY.includes(file)) return 'row-key'
+export function tableOf(file: string): 'row-key' | 'row-menu' | 'not-a-team' | 'no-key-yet' | 'org-page' | undefined {
+  if (file in ROW_KEY) return 'row-key'
   if (file in ROW_MENU) return 'row-menu'
   if (file in NOT_A_TEAM) return 'not-a-team'
+  if (file in NO_KEY_YET) return 'no-key-yet'
   if (file.startsWith(ORG_PAGE)) return 'org-page'
   return undefined
 }
 
-/** What is wrong with one source that ends its team rows in the key; empty when nothing is. */
-export function rowKeyProblems(file: string, src: string): string[] {
+/** What is wrong with one source that ends its team rows in the key; empty when nothing is. `want`:
+ *  the test ids of the keys it must draw, one per key. */
+export function rowKeyProblems(file: string, src: string, want: readonly string[]): string[] {
   const body = code(src)
+  const drawn = [...body.matchAll(/<TeamUnlinkButton\b[\s\S]*?\/>/g)].map((m) => m[0].match(/testId="([^"]+)"/)?.[1] ?? '(no test id)')
   const problems: string[] = []
-  if (!/<TeamUnlinkButton\b/.test(body)) problems.push(`${file}: a team with no unlink key (TeamUnlinkButton)`)
-  // The unlink is the one shared key: a second, hand-made one drifts from it.
-  if (new RegExp(`className=(?:"|\\{\`)[^"\`]*\\b${KEY}(?![\\w-])`).test(body)) problems.push(`${file}: draws its own .${KEY} instead of TeamUnlinkButton`)
+  if (!drawn.length) problems.push(`${file}: a team with no unlink key (TeamUnlinkButton)`)
+  else if ([...drawn].sort().join(' ') !== [...want].sort().join(' ')) problems.push(`${file}: draws the keys [${drawn.join(', ')}], its rows need [${want.join(', ')}]`)
   return problems
 }
+/** The unlink is the one shared key: its class written anywhere else is a hand-made second one. */
+export const handMadeKey = (src: string) => new RegExp(`(?<![\\w-])${KEY}(?![\\w-])`).test(code(src).replace(/querySelector(?:All)?(?:<[^>]*>)?\([^)]*\)/g, ''))
 /** True when a task row's menu source still holds a way out of the team. */
 export const menuHoldsWayOut = (src: string) => /\breparentTask\([^()]*,\s*null\s*\)|\bonUnparent\b|<TaskKebabMenu\b|<TeamMenuItems\b/.test(code(src))
 
@@ -126,15 +140,16 @@ describe('every team drawn in a page carries the way out, shown at rest', () => 
   })
 
   it('no table names a source that no longer reads a team', () => {
-    const named = [...ROW_KEY, ...Object.keys(ROW_MENU), ...Object.keys(NOT_A_TEAM)]
+    const named = [...Object.keys(ROW_KEY), ...Object.keys(ROW_MENU), ...Object.keys(NOT_A_TEAM), ...Object.keys(NO_KEY_YET)]
     expect(named.filter((f) => !readers.includes(f))).toEqual([])
     expect(new Set(named).size).toBe(named.length)
     // The Org page still has one, so its rule is not a dead line either.
     expect(readers.some((f) => f.startsWith(ORG_PAGE))).toBe(true)
   })
 
-  it('each ROW_KEY source draws the one unlink key, and both lists of a team are among them', () => {
-    expect(ROW_KEY.flatMap((f) => rowKeyProblems(f, read(f)))).toEqual([])
+  it('each ROW_KEY source draws exactly its keys, no source draws one of its own, and both lists of a team are among them', () => {
+    expect(Object.entries(ROW_KEY).flatMap(([f, want]) => rowKeyProblems(f, read(f), want))).toEqual([])
+    expect(files.filter((f) => handMadeKey(read(f)))).toEqual([])
     const lists = files.filter((f) => drawsTeamList(code(read(f))))
     expect(lists.sort()).toEqual(['web/src/components/tasks/LeaderPill.tsx', 'web/src/components/tasks/SubtaskPill.tsx'])
   })
@@ -175,12 +190,22 @@ describe('every team drawn in a page carries the way out, shown at rest', () => 
     // A new file is in no table; the Org page's files are in its own.
     expect(tableOf('web/src/components/tasks/NewTeamStrip.tsx')).toBeUndefined()
     expect(tableOf('web/src/components/org/OrgNewList.tsx')).toBe('org-page')
-    expect(tableOf(ROW_KEY[0]!)).toBe('row-key')
-    // The key itself.
-    expect(rowKeyProblems('x.tsx', `<div className="${LIST} wn-menu"><ul /></div>`)).toHaveLength(1)
-    expect(rowKeyProblems('x.tsx', `<div><button className="btn ${KEY}" /><TeamUnlinkButton /></div>`)).toHaveLength(1)
-    expect(rowKeyProblems('x.tsx', `<div><button className={\`btn ${KEY} \${x}\`} /><TeamUnlinkButton /></div>`)).toHaveLength(1)
-    expect(rowKeyProblems('x.tsx', `<div><TeamUnlinkButton testId="t" /><span className="${KEY}-gap" /></div>`)).toEqual([])
+    expect(tableOf(Object.keys(ROW_KEY)[0]!)).toBe('row-key')
+    expect(tableOf(Object.keys(NO_KEY_YET)[0]!)).toBe('no-key-yet')
+    // A team read through a module that holds it for a view.
+    expect(readsTeam("import { useWorkerFold } from './worker-fold'")).toBe(true)
+    expect(readsTeam("import { useTeamOverview } from './useTeamOverview';")).toBe(true)
+    expect(readsTeam("import { x } from './worker-folder-colors'")).toBe(false)
+    // The keys a source must draw: none, one missing, and all of them.
+    expect(rowKeyProblems('x.tsx', `<div className="${LIST} wn-menu"><ul /></div>`, ['a'])).toHaveLength(1)
+    expect(rowKeyProblems('x.tsx', '<div><TeamUnlinkButton testId="a" onRelease={go} /></div>', ['a', 'b'])).toHaveLength(1)
+    expect(rowKeyProblems('x.tsx', '<div><TeamUnlinkButton testId="a" /><TeamUnlinkButton\n testId="b" /></div>', ['b', 'a'])).toEqual([])
+    // A hand-made key, however its class is written; a longer name and a test's selector are not one.
+    expect(handMadeKey(`<button className="btn ${KEY}" />`)).toBe(true)
+    expect(handMadeKey(`<button className={\`btn ${KEY} \${x}\`} />`)).toBe(true)
+    expect(handMadeKey(`<button className={cx('btn', '${KEY}')} />`)).toBe(true)
+    expect(handMadeKey(`<span className="${KEY}-gap" />`)).toBe(false)
+    expect(handMadeKey(`list.querySelectorAll<HTMLElement>('.${KEY}')`)).toBe(false)
     // A menu's way out.
     expect(menuHoldsWayOut('store.reparentTask(task.id, null)')).toBe(true)
     expect(menuHoldsWayOut('store.reparentTask(task.id, leader.id)')).toBe(false)

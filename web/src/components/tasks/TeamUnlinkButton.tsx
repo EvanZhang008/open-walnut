@@ -10,6 +10,18 @@ export function keepKeysInList(e: KeyboardEvent): void {
   if (e.key !== 'Escape') e.stopPropagation();
 }
 
+/**
+ * The key that takes over the focus when this one is pressed by the keyboard: the next unlink key
+ * of the same list, else the one before. The pressed row goes with the release, and without this
+ * the focus would fall to the page (in a details popup, the next Tab started from its top).
+ */
+function nextKeyOf(key: HTMLElement): HTMLElement | null {
+  const list = key.closest('[role="dialog"], [role="list"], ul, .wn-chips, .tdp-section') ?? key.parentElement?.parentElement;
+  const keys = list ? [...list.querySelectorAll<HTMLElement>('.team-unlink')] : [];
+  const at = keys.indexOf(key);
+  return at < 0 ? null : keys[at + 1] ?? keys[at - 1] ?? null;
+}
+
 /** A broken chain link: a team row's "release from this team" control. */
 const ICON_UNLINK = (
   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -55,7 +67,12 @@ export function TeamUnlinkButton({ testId, taskId, title, label, onRelease }: {
       data-task-id={taskId}
       title={title}
       aria-label={label}
-      onClick={onRelease}
+      onClick={(e) => {
+        // Only a key that holds the focus hands it on (a pointer press in WebKit never took it).
+        const next = document.activeElement === e.currentTarget ? nextKeyOf(e.currentTarget) : null;
+        onRelease();
+        next?.focus({ preventScroll: true });
+      }}
     >
       {ICON_UNLINK}
     </button>
