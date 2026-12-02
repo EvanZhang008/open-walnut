@@ -7,7 +7,8 @@
  *
  * Screenshots and the recording go to `<out>/` (1280 x 800).
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -296,7 +297,8 @@ export class ConsoleBrowser {
     if (!webm || !fs.existsSync(webm)) return null
     const mp4 = path.join(this.out, 'console-walk.mp4')
     try {
-      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4])
+      // Never synchronous: a blocked rehearsal process forwards nothing for the links it carries (hosts-view-browser.ts Walk.close).
+      await promisify(execFile)('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4])
       return mp4
     } catch {
       return webm
