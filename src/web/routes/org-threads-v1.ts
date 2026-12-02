@@ -504,7 +504,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
-  const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, before: undefined, after: thread, door: 'thread_create' })
+  const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card })
 }))
 
@@ -574,7 +574,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
-  const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, before: was, after, door: 'thread_update' })
+  const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
   if (there) {
     thread = await patchThread(there.node, id, patch, by, source, { author: true })
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })

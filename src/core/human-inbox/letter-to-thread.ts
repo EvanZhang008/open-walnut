@@ -166,7 +166,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
     const done = async (thread: OrgThread, reply: string): Promise<FiledUpdate> => {
       log.notif.info('human-inbox: a routine update filed to its thread, not a letter', { taskId, threadId: thread.id, created: !hit, type: input.type, senderSessionId: sender.sessionId });
       // threads_card_full: the session's words are now an answered card's summary, read as such.
-      const read = await (await import('../org/card-full.js')).opCardRead({ taskId, by, before: hit ?? undefined, after: thread, door: 'letter' });
+      const read = await (await import('../org/card-full.js')).opCardRead({ taskId, by, ...(sender.sessionId ? { sessionId: sender.sessionId } : {}), before: hit ?? undefined, after: thread, door: 'letter' });
       return {
         taskId, threadId: thread.id, title: thread.title, created: !hit, state: thread.state, ...ignored,
         ...(reply.length > THREAD_REPLY_MAX ? { clipped: true as const } : {}),

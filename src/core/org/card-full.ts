@@ -256,14 +256,39 @@ async function deliverySession(taskId: string): Promise<string | undefined> {
 }
 
 /**
- * thread_update and thread_create (web/routes/org-threads-v1.ts): the read of the card the call
- * wrote, as its answer's fields: `card_note` (what it leaves unsaid, for the session) or `card_whole`
- * (read whole: the op does not ask to cut it short). Only a session's write; never a person's. Never throws.
+ * How long a call's answer waits for the read of the card it wrote. A session on another host has
+ * about 12 s before its call reads as lost, and the read may take card-whole.ts WHOLE_CAP_MS (8 s):
+ * past this, the call answers at once and what the read finds rides the session's next message.
  */
-export async function opCardRead(input: { taskId: string; by: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string; card_whole?: true }> {
+export const ANSWER_READ_MS = 2_500;
+
+/**
+ * thread_update, thread_create (web/routes/org-threads-v1.ts) and a routine letter filed as a card
+ * (human-inbox/letter-to-thread.ts): the read of the card the call wrote, as its answer's fields:
+ * `card_note` (what it leaves unsaid, for the session) or `card_whole` (read whole: the op does not
+ * ask to cut it short). A read past ANSWER_READ_MS is told on `sessionId`'s next message instead
+ * (none: the task's delivery session). Only a session's write; never a person's. Never throws.
+ */
+export async function opCardRead(input: { taskId: string; by: string; sessionId?: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string; card_whole?: true }> {
   if (input.by === 'human' || !input.after) return {};
-  const r = await readAnswered({ taskId: input.taskId, before: input.before, after: input.after, door: input.door });
+  const after = input.after;
+  const read = readAnswered({ taskId: input.taskId, before: input.before, after, door: input.door });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quick = await Promise.race([read, new Promise<null>((r) => { timer = setTimeout(() => r(null), ANSWER_READ_MS); timer.unref?.(); })])
+    .finally(() => { if (timer) clearTimeout(timer); });
+  if (!quick) {
+    log.task.info('card full: read past the answer\'s deadline, told on the next message', { taskId: input.taskId, threadId: after.id, door: input.door });
+    const late = read.then(async (r) => {
+      if (!r.note) return;
+      const sid = input.sessionId ?? await deliverySession(input.taskId);
+      if (sid) await tellNotes(input.taskId, sid, [{ thread: after.id, note: r.note, sig: r.sig ?? '' }]);
+      else log.task.info('card full: no session to tell', { taskId: input.taskId, threads: [after.id] });
+    }).catch((err: unknown) => { log.task.warn('card full: a late read not told', { taskId: input.taskId, door: input.door, error: err instanceof Error ? err.message : String(err) }); });
+    pending.add(late);
+    void late.finally(() => pending.delete(late));
+    return {};
+  }
   // The call's own answer carries it: told.
-  if (r.note) noteTold(input.taskId, input.after.id, r.sig ?? '');
-  return r.note ? { card_note: r.note } : r.verdict === 'whole' ? { card_whole: true } : {};
+  if (quick.note) noteTold(input.taskId, after.id, quick.sig ?? '');
+  return quick.note ? { card_note: quick.note } : quick.verdict === 'whole' ? { card_whole: true } : {};
 }
