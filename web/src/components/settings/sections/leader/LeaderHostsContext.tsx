@@ -14,6 +14,8 @@ import type { Names } from './leader-hosts-model';
 
 const READ_MS = 15_000;
 const CHECK_READ_MS = 1_000;
+/** While a setup panel is open: its steps and the first copy move. */
+const SETUP_READ_MS = 2_000;
 /** The check shown while its start is asked for (never the last check's verdict in its place). */
 const STARTING = 'starting';
 
@@ -26,6 +28,12 @@ export interface LeaderHostsValue {
   /** Start a readiness check of a host row (the running one of it is shown as it is). */
   check: (host: string) => Promise<void>;
   checkError: string | null;
+  /** The host row whose setup panel is open under it (one at a time; it closes the readiness check). */
+  setupOpen: string | null;
+  /** Open a host's setup; from its Details, the Details close (the panel takes their place under the row). */
+  openSetup: (host: string | null, o?: { fromDetails?: boolean }) => void;
+  /** Read the page's facts again now. */
+  refresh: () => Promise<void>;
 }
 
 const Ctx = createContext<LeaderHostsValue | null>(null);
@@ -46,9 +54,10 @@ function polled(f: LeaderHostsFacts | null, read: ReadinessCheck | null): Leader
   return stale ? f : { ...f, check: read };
 }
 
-export function LeaderHostsProvider({ labels, children }: { labels: Record<string, string>; children: ReactNode }) {
+export function LeaderHostsProvider({ labels, closeDetails, children }: { labels: Record<string, string>; /** Close the host Details open on the page. */ closeDetails?: () => void; children: ReactNode }) {
   const [facts, setFacts] = useState<LeaderHostsFacts | null>(null);
   const [open, setOpenState] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState<string | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   // Set in the effect itself, so a second mount (StrictMode's in a dev build) reads again.
   const alive = useRef(false);
@@ -83,9 +92,9 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
       if (checking) {
         void fetchLeaderCheck().then((r) => { if (alive.current) setFacts((f) => polled(f, r.check)); }, () => {});
       } else void read();
-    }, checking ? CHECK_READ_MS : READ_MS);
+    }, checking ? CHECK_READ_MS : setupOpen ? SETUP_READ_MS : READ_MS);
     return () => clearInterval(t);
-  }, [read, checking, facts?.on, gone]);
+  }, [read, checking, facts?.on, gone, setupOpen]);
   // A check that just finished: the whole page again (its verdict changes the line under Hosts).
   const wasChecking = useRef(false);
   useEffect(() => {
@@ -114,12 +123,27 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
   const setOpen = useLeanCallback((host: string | null) => {
     setOpenState(host);
     setCheckError(null);
+    if (host) setSetupOpen(null);
+  }, []);
+
+  // Read at the call: the page's Details state changes under a callback made once.
+  const closeDetailsRef = useRef(closeDetails);
+  closeDetailsRef.current = closeDetails;
+  const openSetup = useLeanCallback((host: string | null, o?: { fromDetails?: boolean }) => {
+    setSetupOpen(host);
+    if (!host) return;
+    setOpenState(null);
+    if (o?.fromDetails) closeDetailsRef.current?.();
+    void read();
   }, []);
 
   const elsewhere = facts?.canAct === false && facts.here?.name ? facts.here.name : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
-  const value = useMemo<LeaderHostsValue>(() => ({ facts, names, open, setOpen, check, checkError }), [facts, names, open, setOpen, check, checkError]);
+  const value = useMemo<LeaderHostsValue>(
+    () => ({ facts, names, open, setOpen, check, checkError, setupOpen, openSetup, refresh: read }),
+    [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

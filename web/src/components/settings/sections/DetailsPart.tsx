@@ -7,7 +7,7 @@ import { keepPress } from '../../controls/press-keeps-target';
 import { DisclosureChevron } from '@/components/controls';
 import { readDisclosureOpen, sessionStore, writeDisclosureOpen } from '../SettingsSection';
 
-export type DetailsPartId = 'status' | 'this-host' | 'knows' | 'readiness';
+export type DetailsPartId = 'status' | 'this-host' | 'knows' | 'readiness' | 'setup-witnesses' | 'setup-check' | 'setup-steps' | 'setup-copy' | 'setup-next';
 
 /** One part of the Details: a heading line that folds it, and its contents only while open. */
 export function DetailsPart({ id, title, summary, defaultOpen, titleTestId, children }: { id: DetailsPartId; title: string; summary?: ReactNode; defaultOpen: boolean; titleTestId?: string; children: () => ReactNode }) {

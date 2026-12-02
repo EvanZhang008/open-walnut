@@ -1,0 +1,202 @@
+/**
+ * The production facts of a setup from Settings (setup-run.ts SetupDeps, InitDeps): what this server knows of each host
+ * (its machine id, its Walnut service, its HOME, the free space there, whether it dialed this server's door), the
+ * companion's witness door, the size of the home, and the writes (config.yaml, the standby runner). Every read that
+ * reaches another machine has its own deadline.
+ */
+import os from 'node:os'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../../constants.js'
+import { withDeadline } from '../../../lib/with-deadline.js'
+import { hostWalnutLauncher, type PlaceFacts, type SetupHostFacts, type SetupSections } from './setup-plan.js'
+import type { InitDeps, SetupDeps } from './setup-run.js'
+
+/** A host's `--version` through its daemon. */
+const WALNUT_PROBE_MS = 20_000
+/** A live read of a host's HOME when its profile has none. */
+const HOME_PROBE_MS = 10_000
+/** The home's size is measured again after this long. */
+const HOME_SIZE_MS = 10 * 60_000
+
+/** The witness door's path on the companion (witness-wire.ts WITNESS_DOOR_PATH). */
+const DOOR_PATH = '/leader-witness'
+
+async function hostFacts(): Promise<SetupHostFacts[]> {
+  const [{ getConfig }, { pickableHosts }, { pooledMachineIdOf }, { getHostServerManager }, { readHostProfile }, { dialedHostCall }] = await Promise.all([
+    import('../../config-manager.js'), import('../../hosts/joined-twins.js'), import('../../../providers/daemon-connection.js'),
+    import('../../host-server/index.js'), import('../../hosts/host-profile.js'), import('../../session-channel/host-door.js'),
+  ])
+  const config = await getConfig()
+  const rows = pickableHosts(config.hosts ?? {}, config.net).filter(([, h]) => !(h as { cloud_box?: unknown }).cloud_box)
+  const manager = getHostServerManager()
+  return Promise.all(rows.map(async ([alias, h]): Promise<SetupHostFacts> => {
+    const profile = await readHostProfile(alias).catch(() => null)
+    const machine = pooledMachineIdOf(alias) ?? profile?.probed?.machineId ?? profile?.machine?.id ?? null
+    const view = manager?.view(alias) ?? null
+    const service = !view?.enabled ? 'off' : view.phase === 'running' ? 'running' : 'not-running'
+    const label = (h as { label?: string }).label?.trim() || alias
+    return { alias, label, machine, service, dialed: !!dialedHostCall(alias) || (!!machine && !!dialedHostCall(machine)) }
+  }))
+}
+
+/** The page asks every few seconds while a setup is open: the pairing is read again after this long. */
+const COMPANION_READ_MS = 30_000
+let companionSeen: { at: number; facts: PlaceFacts['companion'] } | null = null
+
+async function companionFacts(): Promise<PlaceFacts['companion']> {
+  if (companionSeen && Date.now() - companionSeen.at < COMPANION_READ_MS) return companionSeen.facts
+  const { cloudSessionEndpoint } = await import('../../cloud-ingest.js')
+  const ep = await cloudSessionEndpoint().catch(() => null)
+  const facts: PlaceFacts['companion'] = ep ? { url: `${new URL(ep.url).origin}${DOOR_PATH}` } : { why: 'this computer is not paired with a Cloud companion (Phones & Cloud)' }
+  companionSeen = { at: Date.now(), facts }
+  return facts
+}
+
+let homeSize: { bytes: number; at: number } | null = null
+let measuring: Promise<void> | null = null
+
+/** What a batch takes from the home (the standby scan's own list of files), measured beside the page's answers. */
+async function measuredHomeBytes(now: number, waitMs = 5_000): Promise<number | null> {
+  if (!homeSize || now - homeSize.at > HOME_SIZE_MS) {
+    measuring ??= (async () => {
+      try {
+        const { scanHome } = await import('../../standby/scan.js')
+        const r = await scanHome(WALNUT_HOME)
+        let bytes = 0
+        for (const e of r.files.values()) bytes += e.st.s
+        homeSize = { bytes, at: Date.now() }
+      } catch { /* measured again at the next ask */ } finally { measuring = null }
+    })()
+    // A first answer waits a little for the walk; a long one goes on beside the page.
+    if (!homeSize && waitMs > 0) await withDeadline(measuring, waitMs, () => undefined)
+  }
+  return homeSize?.bytes ?? null
+}
+
+async function hostHome(alias: string): Promise<string | null> {
+  const { readHostProfile } = await import('../../hosts/host-profile.js')
+  const p = await readHostProfile(alias).catch(() => null)
+  const home = (p?.probed as { home?: unknown } | undefined)?.home
+  if (typeof home === 'string' && home.startsWith('/')) return home
+  const { probeHostFacts } = await import('../../transfer/daemon-transfer-client.js')
+  const live = await withDeadline(probeHostFacts(alias, { network: false }).catch(() => null), HOME_PROBE_MS, () => null)
+  const h = (live as { home?: unknown } | null)?.home
+  return typeof h === 'string' && h.startsWith('/') ? h : null
+}
+
+function hostFree(alias: string): { freeBytes: number; at: number } | null {
+  // fleet-cache.ts is loaded by the fleet's own reads; its entry is what the host last reported.
+  const cache = fleetCache
+  const e = cache?.fleetCacheEntry(alias)
+  const disk = e?.vitals?.value.stats.disk
+  return disk && Number.isFinite(disk.freeBytes) ? { freeBytes: disk.freeBytes, at: e!.vitals!.at } : null
+}
+
+let fleetCache: typeof import('../../hosts/fleet-cache.js') | null = null
+
+async function hostWalnut(alias: string, argv: string[]): Promise<{ version: string } | { why: string }> {
+  const { runScriptOnHost } = await import('../../hosts/host-script.js')
+  const r = await withDeadline(
+    runScriptOnHost(alias, { script: 'exec "$@"\n', args: argv, timeoutMs: WALNUT_PROBE_MS, maxOutputBytes: 4096 }).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) })),
+    WALNUT_PROBE_MS + 5_000, () => ({ why: `no answer within ${WALNUT_PROBE_MS / 1000} s` }),
+  )
+  if ('why' in r) return r
+  if (r.timedOut) return { why: `no answer within ${WALNUT_PROBE_MS / 1000} s` }
+  const first = r.stdout.split('\n')[0]?.trim().split(/\s+/)[0] ?? ''
+  if (r.code !== 0 || !first) return { why: (r.stderr.trim().split('\n').pop() || `it ended with code ${r.code}`).slice(0, 300) }
+  return { version: first }
+}
+
+function selfPort(): number {
+  // getSelfApiRoot is set once the server listens: http://127.0.0.1:<port>.
+  const root = selfApiRoot?.()
+  const port = root ? Number(new URL(root).port) : NaN
+  return Number.isInteger(port) && port > 0 ? port : 3456
+}
+
+let selfApiRoot: (() => string | null) | null = null
+
+/** The setup's facts and writes on this server. */
+export async function productionSetupDeps(): Promise<SetupDeps> {
+  const [{ permitHolderId }, { getVersion }, { getSelfApiRoot }, fc, { hostServerRootSpec }, { HOST_ROOT }, { getConnectedDaemonConnection }, { readHomeConfigRaw, readHomeSwitchConfig }, { isFollower }] = await Promise.all([
+    import('../../machine-id.js'), import('../../version.js'), import('../../../lib/self-api-root.js'), import('../../hosts/fleet-cache.js'),
+    import('../../host-server/index.js'), import('../../host-server/install.js'), import('../../../providers/daemon-connection.js'), import('./settings.js'), import('../../server-role.js'),
+  ])
+  selfApiRoot = getSelfApiRoot
+  if (!fleetCache) { fleetCache = fc; await fc.loadFleetCache().catch(() => {}) }
+  const ours = getVersion().split(/\s+/)[0] ?? ''
+  return {
+    home: WALNUT_HOME,
+    now: () => Date.now(),
+    me: () => permitHolderId(),
+    port: selfPort,
+    hereStandbyDir: () => path.join(os.homedir(), '.open-walnut-standby'),
+    placeFacts: async () => ({ me: permitHolderId(), hosts: await hostFacts(), companion: await companionFacts() }),
+    hostHome,
+    hostFree,
+    homeBytes: () => measuredHomeBytes(Date.now()),
+    hostWalnut,
+    ourVersion: () => ours,
+    launcher: () => hostWalnutLauncher(hostServerRootSpec() ?? HOST_ROOT),
+    linkUp: (alias) => !!getConnectedDaemonConnection(alias),
+    configState: () => {
+      const raw = readHomeConfigRaw(WALNUT_HOME)
+      const cfg = readHomeSwitchConfig(WALNUT_HOME)
+      return { flag: cfg.flag, hasSwitch: raw.leader_switch !== undefined && raw.leader_switch !== null, hasStandby: raw.standby !== undefined && raw.standby !== null }
+    },
+    writeSections: async (s: SetupSections) => {
+      const { updateConfig, getConfig } = await import('../../config-manager.js')
+      await updateConfig({ standby: s.standby, leader_switch: s.leader_switch } as never)
+      const { emitSettingsConfigChanged } = await import('../../config-broadcast.js')
+      emitSettingsConfigChanged(await getConfig())
+    },
+    startCopy: async () => { await (await import('../../standby/runner.js')).standbyRunner()?.reconcile() },
+    leads: () => !isFollower(),
+  }
+}
+
+export async function productionInitDeps(log?: InitDeps['log']): Promise<InitDeps> {
+  const [{ currentLeaderPermit }, { initAllWitnesses }] = await Promise.all([import('./boot.js'), import('./witness-init.js')])
+  return {
+    home: WALNUT_HOME,
+    now: () => Date.now(),
+    permitState: () => { const p = currentLeaderPermit(); return p && !p.trial ? p.runtime.status().state : null },
+    init: () => initAllWitnesses(WALNUT_HOME),
+    ...(log ? { log } : {}),
+  }
+}
+
+export interface SetupView {
+  /** The setup saved from Settings, with whether its witnesses' setup runs now. */
+  record: (import('./setup-record.js').SetupRecord & { initRunning: boolean }) | null
+  /** The permission runs here (a restart after the save loaded it). */
+  permitLoaded: boolean
+  /** This server can restart itself (a supervised start: live-update.ts). */
+  canRestart: boolean
+  /** When this server started (its clock): the restart that loaded the permission. */
+  startedAt: number
+  /** Before any setup, for a window that may act: where a witness may be kept, and the home's size. */
+  places?: import('./setup-plan.js').SetupPlace[]
+  homeBytes?: number | null
+}
+
+/** The setup's part of GET /api/leader-hosts. */
+export async function setupView(o: { canAct: boolean; hasSections: boolean }): Promise<SetupView> {
+  const [{ readSetupRecord }, { setupInitRunning }, { currentLeaderPermit }, { hasRestartHandler }, { placesFor }] = await Promise.all([
+    import('./setup-record.js'), import('./setup-run.js'), import('./boot.js'), import('../../self-update/live-update.js'), import('./setup-plan.js'),
+  ])
+  const rec = readSetupRecord(WALNUT_HOME)
+  const p = currentLeaderPermit()
+  const view: SetupView = {
+    record: rec ? { ...rec, initRunning: setupInitRunning() } : null, permitLoaded: !!p && !p.trial, canRestart: hasRestartHandler(),
+    startedAt: Math.round(Date.now() - process.uptime() * 1000),
+  }
+  if (o.canAct && !o.hasSections && !rec) {
+    const { permitHolderId } = await import('../../machine-id.js')
+    view.places = placesFor({ me: permitHolderId(), hosts: await hostFacts(), companion: await companionFacts() })
+  }
+  // Never waited for here: the page's read answers at once, and the setup's check waits for the walk. The first copy's
+  // progress is counted against it too.
+  if (o.canAct && (view.places || rec)) view.homeBytes = await measuredHomeBytes(Date.now(), 0)
+  return view
+}

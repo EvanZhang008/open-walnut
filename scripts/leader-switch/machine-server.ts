@@ -89,8 +89,14 @@ await (await import('./host-services.js')).keepRehearsalHostServices()
 }
 
 const { startServer, armGracefulSignalExit, standbyEnded } = await import('../../src/web/server.js')
-const { stop } = await (await import('./server-stops.js')).wireServerStops({ bailMs: 15_000 })
+const { stop, restart } = await (await import('./server-stops.js')).wireServerStops({ bailMs: 15_000 })
 armGracefulSignalExit()
+// WALNUT_REHEARSAL_RESTART=1: this server restarts itself as a supervised `walnut web` does (exit 75), and the rehearsal
+// starts it again, as the supervisor would. Nothing in production sets it.
+if (process.env.WALNUT_REHEARSAL_RESTART === '1') {
+  const { setRestartHandler } = await import('../../src/core/self-update/live-update.js')
+  setRestartHandler(() => { console.log('REHEARSAL_SERVER_RESTART'); void restart() })
+}
 try {
   await startServer({ port, dev: process.argv.includes('--dev') })
   console.log(`REHEARSAL_SERVER_READY ${JSON.stringify({ pid: process.pid, port, home: process.env.OPEN_WALNUT_HOME })}`)

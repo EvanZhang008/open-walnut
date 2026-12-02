@@ -69,6 +69,53 @@ export interface WitnessPlace { id: string; host?: string; here?: boolean; doorH
 
 export interface HostRole { machine?: string; role: 'standby' | null; switchTarget: boolean }
 
+/** A place a witness may be kept (core/leader/switch/setup-plan.ts). */
+export interface SetupPlace {
+  key: string;
+  kind: 'host' | 'companion';
+  label: string;
+  host?: string;
+  machine?: string | null;
+  url?: string;
+  /** This server reaches it before its first lead. */
+  beforeLead: boolean;
+  /** Why it cannot be picked; null: it can. */
+  why: string | null;
+}
+
+export interface SetupInitResult { witness: string; ok: boolean; made?: boolean; joined?: boolean; error?: string }
+
+/** A setup saved from this page (core/leader/switch/setup-record.ts). */
+export interface SetupRecord {
+  v: 1;
+  host: string;
+  machine: string;
+  savedAt: number;
+  witnesses: Array<{ id: string; at: string }>;
+  init?: { at: number; ok: boolean; results: SetupInitResult[]; why?: string };
+  initRunning?: boolean;
+}
+
+export interface SetupView {
+  record: SetupRecord | null;
+  permitLoaded: boolean;
+  canRestart: boolean;
+  startedAt: number;
+  places?: SetupPlace[];
+  homeBytes?: number | null;
+}
+
+export type SetupRowKey = 'walnut' | 'room' | 'copy-link' | 'witnesses-there' | 'first-lead';
+
+export interface SetupRow {
+  key: SetupRowKey;
+  state: 'ready' | 'refused' | 'checking';
+  facts?: { version?: string; ourVersion?: string; homeBytes?: number; needBytes?: number; freeBytes?: number; readAt?: number; count?: number; of?: number; need?: number };
+  why?: string;
+}
+
+export interface SetupCheck { host: string; at: number; rows: SetupRow[]; ready: boolean; problems: string[] }
+
 export interface LeaderHostsFacts {
   on: boolean;
   canAct?: boolean;
@@ -80,6 +127,7 @@ export interface LeaderHostsFacts {
   witnessPlaces?: WitnessPlace[];
   hosts?: Record<string, HostRole>;
   check?: ReadinessCheck | null;
+  setup?: SetupView;
 }
 
 export function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
@@ -93,4 +141,25 @@ export function startLeaderCheck(host: string): Promise<{ check: ReadinessCheck 
 
 export function fetchLeaderCheck(): Promise<{ check: ReadinessCheck | null }> {
   return apiGet<{ check: ReadinessCheck | null }>('/api/leader-hosts/check', undefined, { timeoutMs: 10_000, priority: 'low' });
+}
+
+/** The setup's check (it asks the host for its Walnut's version, so it may take a few seconds). Changes nothing. */
+export function checkSetup(host: string, witnesses: string[]): Promise<{ check: SetupCheck }> {
+  return apiPost<{ check: SetupCheck }>('/api/leader-hosts/setup/check', { host, witnesses }, { timeoutMs: 60_000 });
+}
+
+export function saveSetup(host: string, witnesses: string[]): Promise<{ record: SetupRecord }> {
+  return apiPost<{ record: SetupRecord }>('/api/leader-hosts/setup', { host, witnesses }, { timeoutMs: 60_000 });
+}
+
+export function restartForSetup(): Promise<{ restarting: boolean }> {
+  return apiPost<{ restarting: boolean }>('/api/leader-hosts/setup/restart', {});
+}
+
+export function retrySetupWitnesses(): Promise<{ record: SetupRecord }> {
+  return apiPost<{ record: SetupRecord }>('/api/leader-hosts/setup/witnesses', {}, { timeoutMs: 240_000 });
+}
+
+export function retrySetupCopy(): Promise<{ started: boolean }> {
+  return apiPost<{ started: boolean }>('/api/leader-hosts/setup/copy', {});
 }

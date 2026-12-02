@@ -810,6 +810,8 @@ let standbyHandle: { stop: () => void } | null = null
 let compactionChild: import('node:child_process').ChildProcess | null = null
 /** The write permission of a switchable leader (core/leader/switch/boot.ts); null with the experiment off. */
 let leaderPermitHandle: { stop: () => Promise<void>; decision: { kind: string } } | null = null
+/** The witnesses' setup after a setup saved from Settings (core/leader/switch/setup-run.ts), while it runs. */
+let setupFollowStop: (() => void) | null = null
 /** A home that handed the leader over runs this instead of the server (core/leader/switch/handed-over.ts). */
 let handedOverServer: import('../core/leader/switch/handed-over.js').StandbyListener | null = null
 
@@ -4554,6 +4556,15 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       onRecovered: () => { void publishRecovery(['standby']) },
       ...(batchRefusal ? { mayBatch: batchRefusal } : {}),
     })
+  }
+
+  // A leader switch set up from Settings (core/leader/switch/setup-run.ts): once this start loaded the permission, its
+  // witnesses are set up and read back, again each minute while one is missing (one kept by a host joins after the first
+  // lead). Nothing runs without the setup's record; without the permit no switch code is loaded here.
+  if (leaderPermitHandle && leaderPermitHandle.decision.kind !== 'trial' && fs.existsSync(path.join(WALNUT_HOME, 'local', 'leader-switch', 'setup.json'))) {
+    const [{ followSetupAtBoot, stopSetupFollow }, { productionInitDeps }] = await Promise.all([import('../core/leader/switch/setup-run.js'), import('../core/leader/switch/setup-facts.js')])
+    followSetupAtBoot(await productionInitDeps((level, msg, data) => log.web[level](msg, data)))
+    setupFollowStop = stopSetupFollow
   }
 
   if (!IS_EPHEMERAL) {
@@ -8781,6 +8792,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     standbyHandle.stop()
     standbyHandle = null
   }
+  setupFollowStop?.()
+  setupFollowStop = null
   if (sessionProjectionHandle) {
     sessionProjectionHandle.stop()
     sessionProjectionHandle = null

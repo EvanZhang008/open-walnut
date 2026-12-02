@@ -247,6 +247,11 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
       await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log, { ...MAC_STAND_DOWN_WORLD, then: macStandDownAfterSwitch })
     }
     if (want('door-host') && !opts.world) await rehearseDoorHost(root, c, { ...opts, inProcessDaemon: setting }, log, (w) => doorKit(c, w, { log, times, notes }))
+    // The switch set up from Settings > Remote Hosts on a Walnut with none (setup-rehearsal.ts): the door world before any setup.
+    if (want('setup-from-nothing') && !opts.world) {
+      const { rehearseSetup } = await import('./setup-rehearsal.js')
+      await rehearseSetup(root, c, { ...opts, inProcessDaemon: setting }, log, (w) => shortEnough(c, w))
+    }
     for (const [i, [name, fault]] of Object.entries(TAKEOVER_SCENARIOS).entries()) {
       if (!want(name) || (opts.world && !only?.includes(name))) continue
       const { rehearseRemoteTakeover } = await import('./remote-takeover.js')
@@ -322,7 +327,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
 }
 
 /** The scenarios that build a world of their own (rehearsal (a) only): rehearseMacShaped (twice: mac-stand-down), rehearseDoorHost. */
-const OWN_WORLDS = ['mac-shaped', 'mac-stand-down', 'door-host']
+const OWN_WORLDS = ['mac-shaped', 'mac-stand-down', 'door-host', 'setup-from-nothing']
 
 /** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
 const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const

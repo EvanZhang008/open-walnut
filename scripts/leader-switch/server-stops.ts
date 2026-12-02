@@ -4,9 +4,11 @@
  * and may run its final batch past the usual bail; a signal during it aborts the batch (no final mark)
  * and the process ends within SWITCH_ABORT_BAIL_MS. Another machine took the lead over while this one was away (the
  * automatic takeover, server.ts onSupersededRestart): the planned stop, then exit 75, as `walnut web` ends for its
- * launcher to start it again (as the marker's standby). Shared by rehearsal-server.ts and machine-server.ts.
+ * launcher to start it again (as the marker's standby). A restart a person asked for (`restart`, the restart handler a
+ * supervised `walnut web` registers, src/commands/web-restart.ts): the planned stop, then exit 75 for the rehearsal to
+ * start it again. Shared by rehearsal-server.ts and machine-server.ts.
  */
-export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: () => Promise<void> }> {
+export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: () => Promise<void>; restart: () => Promise<void> }> {
   const [{ stopServer, onSwitchStopRequest, onSupersededRestart }, { SWITCH_ABORT_BAIL_MS }] = await Promise.all([import('../../src/web/server.js'), import('../../src/commands/web.js')])
   let stopping = false
   let switchStop: import('../../src/web/server.js').SwitchStop | null = null
@@ -29,5 +31,5 @@ export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: ()
   onSupersededRestart((why) => { console.log(`REHEARSAL_SERVER_SUPERSEDED ${why}`); exitCode = 75; void stop() })
   process.on('SIGTERM', () => { void stop() })
   process.on('SIGINT', () => { void stop() })
-  return { stop: () => stop() }
+  return { stop: () => stop(), restart: () => { exitCode = 75; return stop() } }
 }

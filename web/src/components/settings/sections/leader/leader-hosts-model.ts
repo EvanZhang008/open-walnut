@@ -27,8 +27,11 @@ export function clock(ms: number): string {
   return clockTime(ms);
 }
 
-export function gbText(bytes: number): string {
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+export function sizeText(bytes: number): string {
+  // A home of a few hundred KB (a fresh Walnut) is never "0.0 GB".
+  if (bytes >= 1024 ** 3 * 0.95) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 /** "12 s", "9 min", "3 h". */
@@ -38,8 +41,8 @@ export function ago(s: number): string {
   return `${Math.round(s / 3600)} h`;
 }
 
-const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
-const sentence = (s: string) => { const t = cap(s.trim()); return /[.!?]$/.test(t) ? t : `${t}.`; };
+export const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+export const sentence = (s: string) => { const t = cap(s.trim()); return /[.!?]$/.test(t) ? t : `${t}.`; };
 
 /** A witness by where it is kept: its host row, this machine, the companion (the door others are relayed through), or its door's host. */
 export function witnessName(id: string, f: LeaderHostsFacts, n: Names): string {
@@ -74,12 +77,18 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
   if (f.section && !f.section.ok) {
     return { word: 'Not set up', tone: 'muted', text: `Your main Walnut runs on ${n.localWords}; its standby copy is on ${where}. The leader switch is not set up: ${f.section.problem ?? 'its settings are missing'}.`, help: calm };
   }
+  const rec = f.setup?.record;
   if (f.here?.leads && !f.here.permit) {
-    return { word: 'Restart needed', tone: 'warn', text: `Restart Walnut on ${n.localWords} to load the permission: it is loaded only when Walnut starts.`, help: null };
+    return { word: 'Restart needed', tone: 'warn', text: `${rec ? 'Setup saved. ' : ''}Restart Walnut on ${n.localWords} to load the permission: it is loaded only when Walnut starts.`, help: null };
+  }
+  if (rec && rec.host === s.host && f.here?.leads && !(rec.init?.ok && f.witnesses && f.witnesses.naming === f.witnesses.of)) {
+    const done = rec.init?.results.filter((r) => r.ok).length ?? 0;
+    const copy = s.held ? 'The first copy is whole.' : s.underWay ? `The first copy is sending${s.underWay.sentBytes ? `: ${sizeText(s.underWay.sentBytes)} so far` : ''}.` : '';
+    return { word: 'Setting up', tone: 'live', text: `Setting up the witnesses: ${done} of ${rec.witnesses.length} set up.${copy ? ` ${copy}` : ''}`, help: null };
   }
   if (!s.held) {
     if (s.underWay) {
-      const sent = s.underWay.applying ? 'it is being applied there' : s.underWay.sentBytes ? `${gbText(s.underWay.sentBytes)} sent so far` : 'starting';
+      const sent = s.underWay.applying ? 'it is being applied there' : s.underWay.sentBytes ? `${sizeText(s.underWay.sentBytes)} sent so far` : 'starting';
       return { word: 'Sending', tone: 'live', text: `Sending the first copy to ${where}: ${sent}.`, help: calm };
     }
     if (s.lastFailure) return { word: 'Copy stopped', tone: 'error', text: `The first copy to ${where} stopped. ${cap(n.localWords)} runs as usual.`, help: sentence(s.lastFailure.reason) };
@@ -143,6 +152,10 @@ export function rowBits(f: LeaderHostsFacts, row: { alias: string; local: boolea
     } else if (s) {
       const where = s.host ? n.host(s.host) : `a folder on ${n.localWords}`;
       item = { key: 'leader-standby-here', label: 'Move the standby copy here...', disabled: true, why: `Walnut keeps one standby copy, on ${where}; moving it is not offered here.` };
+    } else {
+      // Before any setup: the setup from this page, on a host that can keep a copy (setup-plan.ts placesFor).
+      const place = f.setup?.places?.find((p) => p.kind === 'host' && p.host === row.alias);
+      if (place) item = { key: 'leader-setup', label: 'Keep a standby copy here...', disabled: !!place.why, ...(place.why ? { why: sentence(place.why) } : {}) };
     }
   }
   return { tag: isStandby ? 'standby' : null, state, item };
@@ -186,7 +199,7 @@ export function readinessRowWords(r: ReadinessRow, target: string, n: Names): Ro
       return base(`Witnesses ${target} reaches without ${n.localWords}`, counts ?? 'A majority on its own.', counts);
     }
     case 'run': {
-      const disk = f.freeBytes !== undefined && f.freeBytes !== null && f.needBytes ? `${gbText(f.freeBytes)} free where the new home goes, ${gbText(f.needBytes)} needed. ` : '';
+      const disk = f.freeBytes !== undefined && f.freeBytes !== null && f.needBytes ? `${sizeText(f.freeBytes)} free where the new home goes, ${sizeText(f.needBytes)} needed. ` : '';
       const ver = f.version ? (f.version === f.ourVersion ? `Walnut ${f.version}, the same as ${n.localWords}.` : `Walnut ${f.version}; ${n.localWords} runs ${f.ourVersion}.`) : '';
       return base(`${target} can run it`, `${disk}${ver}`.trim());
     }

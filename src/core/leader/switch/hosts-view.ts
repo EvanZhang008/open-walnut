@@ -64,6 +64,8 @@ export interface LeaderHostsFacts {
   witnessPlaces?: WitnessPlaceFacts[]
   hosts?: Record<string, HostRoleFacts>
   check?: ReadinessCheckState | null
+  /** A setup from Settings (setup-facts.ts): its record, the restart, and before one, the places a witness may be kept. */
+  setup?: import('./setup-facts.js').SetupView
 }
 
 /** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */

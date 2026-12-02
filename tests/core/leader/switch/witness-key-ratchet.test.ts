@@ -156,7 +156,6 @@ describe('a witness key goes nowhere but where it belongs', () => {
       'src/commands/leader.ts': 'init mints the keys',
       'src/core/config-redact.ts': 'masks it in every client view',
       'src/web/routes/witness-door.ts': 'refuses a companion setup that carries none',
-      'src/web/routes/leader-switch.ts': 'the init route sets each witness up, its key inside the setup',
     }
     const found: string[] = []
     const walk = (rel: string) => {

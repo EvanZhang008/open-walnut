@@ -16,7 +16,8 @@ share), `src/core/standby/copy-state.ts` (the copy's progress); the window's wor
 
 - **Under the Hosts heading**, one state word and one sentence, then a help line. The states, first match wins: Not set
   up (no standby copy, or a `leader_switch` section that does not parse, with its problem), Restart needed (the section
-  is set but this server started without the write permission, which loads only at start), Sending (the first copy is
+  is set but this server started without the write permission, which loads only at start), Setting up (a setup saved
+  here whose witnesses are not all set up and read back yet, with the first copy's progress), Sending (the first copy is
   on its way, with what was sent), Copy stopped (with the reason), Not ready (the last check of the standby refused),
   Copy behind (more than five minutes, the switch's window), Needs a look (a witness that has not confirmed this
   machine, named by where it is kept), Ready.
@@ -25,7 +26,8 @@ share), `src/core/standby/copy-state.ts` (the copy's progress); the window's wor
 - **In a row's menu** (the ··· key), on the standby's row: "Move main Walnut here...", disabled with its reason when
   the section is not set up, the host is not one of `leader_switch.machines` (by its id or `host_key`), or this server
   holds no permission or does not lead. On another row, while a standby copy is kept elsewhere: "Move the standby copy
-  here...", disabled ("Walnut keeps one standby copy, on <host>; moving it is not offered here").
+  here...", disabled ("Walnut keeps one standby copy, on <host>; moving it is not offered here"). Before any setup:
+  "Keep a standby copy here..." ([Setup](#setup)), disabled with why on a host that cannot keep one.
 
 The page reads `GET /api/leader-hosts` every 15 s while it is in view, and every second while a check runs.
 
@@ -70,24 +72,92 @@ preflight does (one per check). One check at a time per server, kept in memory u
 (409 `check_running` only for another host). Other refusals: 409 `not_set_up`, `not_standby` (the row keeps no
 standby copy), `not_a_machine` (the standby is not in `leader_switch.machines`).
 
+## Setup
+
+A standby copy and the leader switch set up from the page, with no config.yaml typed by hand: Set up... on the row
+"Standby copy of your Walnut" in a host's Details (This host), or "Keep a standby copy here..." in its row menu. Both
+open "Keep a standby copy on <host>" under the row (the Details close). Code: `src/core/leader/switch/setup-plan.ts`
+(the rules and the two sections), `setup-run.ts` (check, save, the witnesses after the restart), `setup-facts.ts`
+(what this server knows of each host), `setup-record.ts`, `witness-init.ts` (`witnesses init` in the server's process),
+`src/web/routes/leader-hosts-setup.ts`; the window's words `setup-model.ts`, drawn by `SetupPanel.tsx`.
+
+It starts only from nothing: with either section in config.yaml (typed by hand or saved here) the page offers no setup.
+
+1. **Witnesses.** Three places, picked from the hosts of Remote Hosts and the Cloud companion, each machine once by its
+   machine id (two places on one machine fail together). This computer is not offered: the witnesses go on always-on
+   places (the lead's layout, [Where the witnesses are](./leader-switch.md#where-the-witnesses-are)). A host whose
+   machine id is not known yet or whose Walnut is off or not running cannot be picked, with why. The first pick is the
+   standby host, the companion and one more host.
+2. **Check**, once three are picked and on each change; it changes nothing. Its rows:
+   - Walnut on the host: `walnut --version` there, run by the program the setup will write (below), the same version as
+     this server;
+   - Room on the host: the free space on the disk holding its HOME (its last vitals) against twice the size of what a
+     standby batch takes from this home (the scan's own list, measured beside the page);
+   - Copy link: this server's daemon link to the host is up;
+   - Witnesses the host reaches without this computer: its own witness and the companion's door, 2 of 3 needed;
+   - Witnesses this computer reaches before it leads: all 3 needed. A first setup makes a witness from nothing only
+     when every other witness of the list was read and holds nothing (`witness-wire.ts setupAllowed`; "Setup only
+     from nothing" in [leader-switch.md](./leader-switch.md)), so every witness must answer before this server first
+     leads. Then only the companion's door and the hosts that dialed this server's door for hosts (a registered reach)
+     answer: a host's witness is otherwise reached over a link that opens only once this server leads, the setup
+     writes no direct door for a host, and the companion's relay never counts (`permitWays` drops it while
+     `relay_commit` is off). With fewer than 3, Save setup is refused: after the restart this server would wait for
+     the permission with outward sends and routines held. **Not in the reviewed design** (the lead's decision of
+     2026-12-02; first written as 2 of 3, corrected to 3 by the setup rehearsal, where 2 left every witness unmade).
+3. **Save setup** (only the person at this computer: 403 `person_at_this_machine` otherwise, as `PUT /api/config`'s
+   `leader_switch` rule) checks again, then writes both sections at once:
+   - `standby`: `host`, `dir` = `<host HOME>/.open-walnut-standby`, `walnut` = a launcher of the host's newest
+     installed Walnut build (`<install root>/app/<build>/walnut` with `.ready`; a path to one build would go stale on
+     the next update);
+   - `leader_switch.witnesses`: `w1`..`w3` in slot order, `{ machine, host }` for a host and `{ url }` for the companion
+     (`<companion origin>/leader-witness`), no keys;
+   - `leader_switch.machines`: this computer (`WALNUT_HOME`, `~/.open-walnut-standby`, this server's port, and as
+     `host_key` the host row that is this computer by its machine id when Remote Hosts has one: a switch's new leader
+     sends the copy back through it, and without one the readiness check says so) and the host
+     (`<host HOME>/.open-walnut-main`, the standby dir above, the same port, `host_key` its alias).
+   The section is read back by the switch's own parser before it is written. A record of the setup is kept in
+   `local/leader-switch/setup.json`. The first copy starts at once (the standby runner picks `standby` up live).
+4. **Restart Walnut to load the permission** (it loads only when Walnut starts, server.ts): the key restarts a server
+   that can restart itself (a supervised start, `live-update.ts restartSoon`); otherwise the step says to quit Walnut and
+   open it again. Refused in a test run.
+5. **Set up the witnesses**: once the permission is loaded the server mints the keys and sets the witnesses up as
+   `walnut leader witnesses init` does, then again each minute while one is missing (a host re-dials this server's door
+   after the restart; one that left it joins after the first lead, over the leader's link), at most 30 times; Retry
+   asks again now. Done once every witness is set
+   up and the page's read shows all of them naming this machine.
+6. **First copy, beside it**: its progress against the home's size, a stop with its reason and Retry (a standby batch
+   now). Standby ready once both are done; its next step is Check readiness (a copy that is ready is not a switch that
+   can go). Close only closes the panel: a save is not undone here.
+
 ## Tests
 
 - `tests/core/leader/switch/readiness.test.ts`, `hosts-view.test.ts`, `tests/core/standby/copy-state.test.ts`: the
   rows, the verdict, the witness cache, the copy's progress.
 - `tests/web/routes/leader-hosts.test.ts`: off, roles, who may act, each refusal, one at a time.
 - `tests/web/leader-hosts-model.test.ts`: every word the page says.
+- `tests/core/leader/switch/setup-plan.test.ts`, `setup-run.test.ts`, `tests/web/routes/leader-hosts-setup.test.ts`,
+  `tests/web/leader-setup-model.test.ts`: the setup's rules, sections, refusals, who may save, the witnesses after the
+  restart, and its words.
 - The rehearsal (`scripts/leader-switch/hosts-view-rehearsal.ts`, real servers and daemons): `--remote` runs
   `hosts-view` first (a dev world: ready) and in `mac-shaped` the refused check before the switch (B reaches a majority
   only through the relay) and the one-way check once B leads with `relay_commit` off. With
   `LEADER_HOSTS_BROWSER=<dir>` each is walked in a browser (`hosts-view-browser.ts`; `LEADER_HOSTS_BROWSER_ENGINES=chromium,webkit`) at the Mac app's window size and
   as a phone, recorded.
+- The setup from nothing (`scripts/leader-switch/setup-rehearsal.ts`, `--remote --only setup-from-nothing`): a world
+  with no `standby` and no `leader_switch` (the door world, `WorldOptions.fromNothing`: B a door host too), the manager
+  running both hosts' followers. The red control first, twice (no host dialed in: 1 of 3; H alone: 2 of 3; each time the
+  first-lead row and the save refuse, the config untouched), then B dials in, the check, the save, the restart
+  (machine-server.ts `WALNUT_REHEARSAL_RESTART`), the three witnesses, and the first copy received by the install the
+  launcher finds (a stand-in under each host's `host-root/app/`). Its Check readiness then refuses on the copy back
+  (no `host_key` for A): the rehearsal names its machines `machine-a` while their daemons report a 32-hex id, so A's own
+  host row is never found by its machine id there (`hereHostKey` is covered by `setup-plan.test.ts`). With `LEADER_HOSTS_BROWSER=<dir>` it is
+  done by clicks (`setup-browser.ts`), from B's Details, recorded; the first engine named walks the setup, each one the
+  phone's read after it.
 
 ## Not built yet
 
 - Moving from the window: start, resume and cancel, the running view, the result. The window offers the
   check only; the command line does the switch.
-- Setting up from a host's Details: the standby copy, the witness picker, Save setup, Restart Walnut, the first copy's
-  progress against its total and Retry; "Keep a standby copy here...".
 - More settings > Main Walnut: witnesses, standby, automatic takeover. Taking over automatically stays
   refused while the way back is one-way.
 - The standby's own page after a takeover, the phone with no leader; the guards for a cut link during a

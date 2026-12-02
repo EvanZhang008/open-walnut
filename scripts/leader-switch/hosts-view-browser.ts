@@ -29,9 +29,9 @@ export interface HostsBrowserWalk {
   log(s: string): void
 }
 
-const STATIC = path.resolve(import.meta.dirname, '../../dist/web/static')
-const DESKTOP = { width: 1512, height: 920 }
-const PHONE = { width: 390, height: 844 }
+export const STATIC = path.resolve(import.meta.dirname, '../../dist/web/static')
+export const DESKTOP = { width: 1512, height: 920 }
+export const PHONE = { width: 390, height: 844 }
 
 async function dismissFirstRun(p: Page): Promise<void> {
   for (let i = 0; i < 3; i++) {
@@ -43,14 +43,14 @@ async function dismissFirstRun(p: Page): Promise<void> {
   }
 }
 
-class Walk {
+export class Walk {
   browser!: Browser
   context!: BrowserContext
   page!: Page
   errors: string[] = []
   failedRequests: string[] = []
   failed: string[] = []
-  constructor(readonly w: HostsBrowserWalk, readonly dir: string, readonly phone: boolean, readonly engine: BrowserType = chromium) {}
+  constructor(readonly w: Pick<HostsBrowserWalk, 'c' | 'url' | 'label'>, readonly dir: string, readonly phone: boolean, readonly engine: BrowserType = chromium) {}
 
   async open(): Promise<void> {
     fs.mkdirSync(this.dir, { recursive: true })

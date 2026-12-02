@@ -1,7 +1,8 @@
 /**
  * One host row's part of the main Walnut (Settings > Remote Hosts; HostRow.tsx asks for it): its tag ("Your main
  * Walnut", "Standby copy"), the words after its state ("standby copy 12 s behind"), its menu's first item ("Move
- * main Walnut here...", disabled with its reason where it cannot), and the readiness check open under it. Nothing
+ * main Walnut here...", disabled with its reason where it cannot; "Keep a standby copy here..." before any setup), and the
+ * readiness check or the setup open under it. Nothing
  * outside Remote Hosts, before the page's first read, or with the experiment off: the row stays as it is.
  */
 import type { ReactNode } from 'react';
@@ -10,6 +11,7 @@ import type { RowMenuItem } from '../HostRow';
 import { rowBits } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { ReadinessPanel } from './ReadinessPanel';
+import { SetupPanel } from './SetupPanel';
 
 export interface LeaderRowParts {
   tag: ReactNode;
@@ -38,11 +40,16 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
     disabled: item.disabled,
     ...(item.why ? { title: item.why } : {}),
     onSelect: () => {
-      if (item.disabled || item.key !== 'leader-move') return;
+      if (item.disabled) return;
+      if (item.key === 'leader-setup') { ctx.openSetup(alias); return; }
+      if (item.key !== 'leader-move') return;
       ctx.setOpen(alias);
       void ctx.check(alias);
     },
   }] : [];
-  const panel = ctx.open === alias && !row.local ? <ReadinessPanel host={alias} name={row.name} onClosed={backToMore} /> : null;
+  const panel = row.local ? null
+    : ctx.open === alias ? <ReadinessPanel host={alias} name={row.name} onClosed={backToMore} />
+    : ctx.setupOpen === alias ? <SetupPanel host={alias} name={row.name} onClosed={backToMore} />
+    : null;
   return { tag, state: bits.state, menu, panel };
 }

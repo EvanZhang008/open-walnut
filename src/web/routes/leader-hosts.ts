@@ -7,6 +7,7 @@
  *   POST /check  { host }: start the readiness check of that host row (core/leader/switch/readiness.ts); changes
  *                nothing about who leads. The running one is answered as it is; another host's while one runs: 409
  *   GET  /check  the readiness check running or last run (null: none)
+ *   /setup/*     a setup from this page (routes/leader-hosts-setup.ts)
  *
  * Who may act (`canAct`, POST): a caller on this machine, the person at its window or a session it runs; a paired
  * device (a phone, a browser elsewhere) reads only. Mounted on every server: a follower's route table sends it to
@@ -16,6 +17,7 @@ import os from 'node:os'
 import { Router, type Request } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
 import { isOnThisMachine } from './expose.js'
+import { leaderHostsSetupRouter } from './leader-hosts-setup.js'
 
 export const leaderHostsRouter = Router()
 
@@ -26,7 +28,7 @@ async function experimentOn(): Promise<boolean> {
 
 async function gather(req: Request): Promise<import('../../core/leader/switch/hosts-view.js').LeaderHostsFacts> {
   if (!await experimentOn()) return { on: false }
-  const [view, { readHomeSwitchConfig }, { currentLeaderPermit }, { standbyRunner }, { readinessCheck }, { getConfig }, { isFollower }, { permitHolderId }] = await Promise.all([
+  const [view, { readHomeSwitchConfig, readHomeConfigRaw }, { currentLeaderPermit }, { standbyRunner }, { readinessCheck }, { getConfig }, { isFollower }, { permitHolderId }] = await Promise.all([
     import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/boot.js'),
     import('../../core/standby/runner.js'), import('../../core/leader/switch/readiness.js'), import('../../core/config-manager.js'),
     import('../../core/server-role.js'), import('../../core/machine-id.js'),
@@ -45,9 +47,13 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     ? await view.witnessFacts(() => p.runtime.readWitnesses(), settings.witnesses.map((w) => w.id), now)
     : null
   const machine = permitHolderId()
+  const canAct = isOnThisMachine(req)
+  // A setup from this page starts only from nothing: either section there (typed by hand, or a setup saved) is one.
+  const raw = readHomeConfigRaw(WALNUT_HOME)
+  const setup = await (await import('../../core/leader/switch/setup-facts.js')).setupView({ canAct, hasSections: raw.leader_switch != null || raw.standby != null })
   return {
     on: true,
-    canAct: isOnThisMachine(req),
+    canAct,
     at: now,
     section: {
       ok: !!settings, ...(cfg.problem ? { problem: cfg.problem } : {}), relayCommit: !!settings?.relayCommit,
@@ -59,12 +65,15 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine) : [],
     hosts: view.hostRoles({ aliases: Object.keys(config.hosts ?? {}), standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, settings }),
     check: readinessCheck(),
+    setup,
   }
 }
 
 leaderHostsRouter.get('/', async (req, res, next) => {
   try { res.json(await gather(req)) } catch (err) { next(err) }
 })
+
+leaderHostsRouter.use('/setup', leaderHostsSetupRouter)
 
 leaderHostsRouter.get('/check', async (_req, res, next) => {
   try {

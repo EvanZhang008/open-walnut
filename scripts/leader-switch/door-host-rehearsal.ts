@@ -109,7 +109,7 @@ async function copySaysDoorCalls(dataDir: string): Promise<{ file: string | null
 }
 
 /** The leader's host-server manager's view of `host`'s service (GET /api/replicas/status: its phase, its daemon's state), or null. */
-async function hostView(w: RemoteWorld, L: Machine, host: string): Promise<{ phase: string; daemonState: string | null } | null> {
+export async function hostView(w: RemoteWorld, L: Machine, host: string): Promise<{ phase: string; daemonState: string | null } | null> {
   const r = await w.api(L, 'GET', '/api/replicas/status').catch(() => null)
   const v = ((r?.json?.hosts ?? []) as Array<{ hostKey?: string; phase?: string; daemonState?: string | null }>).find((x) => x.hostKey === host)
   return v ? { phase: String(v.phase), daemonState: v.daemonState ?? null } : null
@@ -121,7 +121,7 @@ async function hostView(w: RemoteWorld, L: Machine, host: string): Promise<{ pha
  * service runs and names the door, leader-boot.ts lookIssue), the leader's door lines, and what O's service says of its
  * door and its session side (the only part of it that dials, host-boot.ts) in its log.
  */
-async function doorFacts(w: RemoteWorld, L: Machine, O: Machine, service: { dataDir: string; runDir: string }): Promise<{ dials: number; detail: string }> {
+export async function doorFacts(w: RemoteWorld, L: Machine, O: Machine, service: { dataDir: string; runDir: string }): Promise<{ dials: number; detail: string }> {
   const lines = await serverLog(L, /host door: a host dialed in/)
   const hostOf = (l: Record<string, unknown>) => l.host ?? (l.data as { host?: unknown } | undefined)?.host
   const dials = lines.filter((l) => hostOf(l) === O.id).length

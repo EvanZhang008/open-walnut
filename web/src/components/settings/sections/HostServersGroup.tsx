@@ -23,6 +23,7 @@ import { copiesSummary, COPYLESS_OFF_TEXT, describeHostServer, HOST_SERVER_BY_DE
 import { ReplicaCopyRows } from './ReplicaCopyRows';
 import { useHostSettings } from './host-settings-data';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { StandbyCopyEntry } from './leader/StandbyCopyEntry';
 import '@/styles/browser-access.css';
 
 const PATH = '/api/host-servers';
@@ -255,6 +256,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
         </>
       ))}
       {on && <p className="rh-this-host-note">A browser opening it signs in with a code (Phones &amp; Cloud, Open from a browser).</p>}
+      {/* The main Walnut's standby copy (experiment switchable_leader; nothing with it off). */}
+      <StandbyCopyEntry alias={host.hostKey} />
     </div>
   );
 }
