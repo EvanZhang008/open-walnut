@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { WebSocket } from 'ws'
 import { markLinkFailure } from '../../../src/providers/link-failure.js'
-import { guardedPath } from '../../setup/exec-guard.js'
+import { guardedPath } from '../../setup/exec-guard-core.js'
 import type { DaemonLink } from '../../../src/core/standby/remote-transport.js'
 import { socketLink, type FrameCounts, type LinkView } from './twin-socket-link.js'
 
