@@ -455,6 +455,43 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
   }
 })
 
+test('a paused trigger asked to delete has one main key: the red confirm, never Resume beside it', async ({ page }) => {
+  const { isolateUiPrefs, presetPanelView, showEverything } = await import('./todo-panel-helpers')
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  const task = await createTask('PW trigger one main key task')
+  const created = await createTriggerFor(task.id, `PW one main ${Date.now()}`, `echo '{"fire": false}'`)
+  try {
+    await page.goto('/')
+    await page.waitForLoadState('networkidle')
+    await showEverything(page)
+    const pill = taskRow(page, task.title).getByTestId('task-trigger-pill')
+    await expect(pill).toBeVisible({ timeout: 10_000 })
+    await pill.click()
+    const flyout = page.getByTestId('trigger-jobs-flyout')
+    await flyout.getByRole('button', { name: 'Pause' }).click()
+    const resume = flyout.getByRole('button', { name: 'Resume' })
+    await expect(resume).toBeVisible({ timeout: 15_000 })
+    // Paused alone, Resume is the main action.
+    await expect(resume).toHaveClass(/(^|\s)btn-primary(\s|$)/)
+    await flyout.getByRole('button', { name: 'Delete', exact: true }).click()
+    const confirm = flyout.getByRole('button', { name: 'Confirm delete' })
+    await expect(confirm).toHaveClass(/(^|\s)btn-primary(\s|$)/)
+    // Asked to delete, the red confirm is the one main key: Resume is the plain key.
+    await expect(resume).not.toHaveClass(/btn-primary/)
+    await page.mouse.move(2, 2)
+    await resume.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    const looks = await flyout.evaluate((root) => {
+      const bg = (t: string) => getComputedStyle(Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === t)!).backgroundColor
+      return { resume: bg('Resume'), confirm: bg('Confirm delete') }
+    })
+    expect(looks.confirm).not.toBe(looks.resume)
+  } finally {
+    await deleteRoutine(created.id)
+    await fetch(`${API}/api/tasks/${task.id}`, { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 // A host back from an outage replays every fire it held (2026-09-21: seven, and
 // seven sessions started). Driven through the fixture's REAL daemon: a trigger's
 // state file is given a backlog while it is disarmed, and re-arming it makes the

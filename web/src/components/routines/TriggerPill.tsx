@@ -171,7 +171,8 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
         {off ? (
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            // One main action at a time: while Confirm delete is asked, that red confirm is it.
+            className={`btn btn-sm${confirmDelete ? '' : ' btn-primary'}`}
             disabled={busy !== null}
             aria-busy={busy === 'resume' || undefined}
             onClick={() => void act('resume', () => setRoutineEnabled(routine.id, true))}
