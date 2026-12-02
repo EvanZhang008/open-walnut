@@ -377,17 +377,20 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // is under way (the runner names its stage) or it stopped here: a plugin this server still runs and no handover holds
   // is said as it is above, never as "Starting" elsewhere (a solo leader's built-in with no runner holding it).
   const handingOver = !!input.handover || !input.runsHereNow
-  if (input.strict && handingOver && placedElsewhere && !input.liveThere && !fellBack && (state === 'chosen' || state === 'automatic')) {
-    const there = labelOf(placedElsewhere)
+  // Coming back here: stopped on the machine that ran it and not started here until that is confirmed (nothing runs it meanwhile).
+  const comingHere = placesBackend && !placedElsewhere && input.handover?.stage === 'confirming'
+  if (input.strict && ((handingOver && placedElsewhere && !input.liveThere && !fellBack) || comingHere) && (state === 'chosen' || state === 'automatic')) {
+    const there = placedElsewhere ? labelOf(placedElsewhere) : `here on ${localLabel}`
+    const startsNext = placedElsewhere ? `It starts on ${there} next` : `It starts ${there} next`
     const names = input.handover?.waitingOn.join(', ') ?? ''
     if (input.tooOld) {
       // It never starts there, and nothing runs it here meanwhile: said as what is, never as "Starting".
       help = `Stopped: Walnut on ${there} is too old to run it. Update Walnut there, or choose another machine.`
       tone = 'warning'
     } else
-    help = input.handover?.stage === 'stopping-here' ? `Stopping here first. It starts on ${there} next: nothing to do.`
+    help = input.handover?.stage === 'stopping-here' ? `Stopping here first. ${startsNext}: nothing to do.`
       : input.handover?.stage === 'confirming'
-        ? `Waiting for ${names} to confirm it stopped. It starts on ${there} next: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
+        ? `Waiting for ${names} to confirm it stopped. ${startsNext}: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
         : input.reportStands ? `Starting on ${there}.` : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
     if (!input.tooOld) tone = null
   }

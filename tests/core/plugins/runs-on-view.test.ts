@@ -486,6 +486,19 @@ describe('the Runs on row', () => {
         // A handover the runner names is said as its stage, whether or not it still runs here.
         expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }, { runsHereNow: true }).text).toBe('Stopping here first. It starts on home-pc next: nothing to do.')
       })
+      // The two-machine rehearsal (check 3b): moved back here, it ran nowhere for about 18 s while the row said it runs here.
+      it('coming back here: the stage while the machine that ran it confirms its stop, never "runs where Walnut runs" while nothing runs it', () => {
+        const back = (handover: RunsOnInput['handover'], over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: acme, strict: true, chosen: null, formerLeader: null, placedOn: null, automaticOn: null, liveThere: false, reportStands: false, runsHereNow: false, handover, ...over })).help
+        expect(back({ stage: 'confirming', waitingOn: ['home-pc'], silent: false })).toEqual({ text: 'Waiting for home-pc to confirm it stopped. It starts here on cloud-box next: nothing to do.', tone: null })
+        expect(back({ stage: 'confirming', waitingOn: ['home-pc'], silent: true }).text)
+          .toBe('Waiting for home-pc to confirm it stopped. It starts here on cloud-box next: nothing to do. If home-pc stays silent for about 3 minutes, it counts as stopped.')
+        // Confirmed (no handover holds it): the settled words, as before.
+        expect(back(undefined).text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
+        expect(back(undefined, { runsHereNow: true }).text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
+        // A plugin whose sends are counted has no such handover: unchanged.
+        expect(runsOnView(input({ plugin: acme, strict: false, chosen: null, formerLeader: null, placedOn: null, automaticOn: null, liveThere: false, handover: { stage: 'confirming', waitingOn: ['home-pc'], silent: false } })).help.text)
+          .toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
+      })
       it('"about 3 minutes" appears only where the other side really does not answer', () => {
         expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }).text).not.toContain('3 minutes')
         expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).not.toContain('3 minutes')
