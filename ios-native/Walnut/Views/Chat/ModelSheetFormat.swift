@@ -162,16 +162,28 @@ enum ModelSheetFormat {
     static let minRateWindowMs: Double = 500
     /// An interim rate from fewer tokens rounds to noise (`MIN_ESTIMATE_TOKENS`).
     static let minEstimateTokens = 20
+    /// Faster than any streamed decode (`MAX_STREAMED_TPS`): a rate over it describes a
+    /// measuring window, not the model, and is never shown.
+    static let maxStreamedTps: Double = 1000
+
+    /// Tokens per second when the window is worth dividing and the rate is possible (`plausibleRate`).
+    static func plausibleRate(_ tokens: Double, _ ms: Double) -> Double? {
+        guard tokens > 0, ms >= minRateWindowMs else { return nil }
+        let tps = tokens / (ms / 1000)
+        return tps <= maxStreamedTps ? tps : nil
+    }
 
     /// "239 tok/s", "~41 tok/s" (only while the first message is still open), nil when
     /// there is nothing honest to divide.
     static func tokensPerSecond(_ s: SessionTurnSpeed) -> String? {
         if s.outputTokens > 0 && s.generationMs >= minRateWindowMs {
-            return "\(Int((Double(s.outputTokens) / (s.generationMs / 1000)).rounded())) tok/s"
+            guard let tps = plausibleRate(Double(s.outputTokens), s.generationMs) else { return nil }
+            return "\(Int(tps.rounded())) tok/s"
         }
         let open = openEstimate(s)
-        if !s.isFinal && s.inFlight && open >= minEstimateTokens && s.inFlightVisibleMs >= 1000 {
-            return "~\(Int((Double(open) / (s.inFlightVisibleMs / 1000)).rounded())) tok/s"
+        if !s.isFinal && s.inFlight && open >= minEstimateTokens && s.inFlightVisibleMs >= 1000,
+           let tps = plausibleRate(Double(open), s.inFlightVisibleMs) {
+            return "~\(Int(tps.rounded())) tok/s"
         }
         return nil
     }
@@ -226,8 +238,8 @@ enum ModelSheetFormat {
                 ms += t.generationMs
                 turns += max(0, t.turns)
             }
-            guard tokens > 0, ms >= Self.minRateWindowMs else { return nil }
-            return SpeedAverage(tps: "\(Int((tokens / (ms / 1000)).rounded())) tok/s", turns: turns)
+            guard let tps = Self.plausibleRate(tokens, ms) else { return nil }
+            return SpeedAverage(tps: "\(Int(tps.rounded())) tok/s", turns: turns)
         }
         if let own = sum({ $0 == model }) { return own }
         let want = speedModelName(model)
@@ -317,8 +329,8 @@ enum ModelSheetFormat {
             var first = ""
             if let soonest = firsts.min() { first = seconds(soonest) } else if running { first = seconds(now - earliest) + "…" }
             let generation = group.reduce(0) { $0 + $1.generationMs }
-            let speed = total >= minEstimateTokens && generation >= minRateWindowMs
-                ? "~\(Int((Double(total) / (generation / 1000)).rounded())) tok/s" : ""
+            let laneRate = total >= minEstimateTokens ? plausibleRate(Double(total), generation) : nil
+            let speed = laneRate.map { "~\(Int($0.rounded())) tok/s" } ?? ""
             let end = running ? now : (group.map { $0.endedAt ?? $0.startedAt }.max() ?? earliest)
             let status = running ? "running"
                 : group.contains { $0.status == "failed" } ? "failed"

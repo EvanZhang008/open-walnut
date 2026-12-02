@@ -35,3 +35,10 @@ describe('average speed', () => {
     expect(tps({ m: { outputTokens: 10, generationMs: 100, turns: 1 } }, 'm')).toBeNull();
   });
 });
+
+describe('average speed is never an impossible rate', () => {
+  it('shows no average when the sums divide past any streamed decode', () => {
+    expect(speedAverage({ 'gpt-6.2-sol': { outputTokens: 12_716, generationMs: 9_000, turns: 1 } }, 'gpt-6.2-sol')).toBeNull();
+    expect(speedAverage({ 'gpt-6.2-sol': { outputTokens: 12_040, generationMs: 149_367, turns: 1 } }, 'gpt-6.2-sol')?.tps).toBe('81 tok/s');
+  });
+});

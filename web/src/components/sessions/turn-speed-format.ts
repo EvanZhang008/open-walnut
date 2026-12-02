@@ -17,7 +17,7 @@
  *     time since the turn's start on this browser's clock.
  */
 import type { SessionTurnSpeed, SessionTurnSpeedLane } from '@open-walnut/core';
-import { averageOf, MIN_RATE_WINDOW_MS, type SpeedTotals } from '@open-walnut/speed-totals';
+import { averageOf, MIN_RATE_WINDOW_MS, plausibleRate, type SpeedTotals } from '@open-walnut/speed-totals';
 
 /** Same heuristic the streaming block's progress number uses. */
 const CHARS_PER_TOKEN = 4;
@@ -97,10 +97,14 @@ export function computeReadout(speed: SessionTurnSpeed, now: number): SpeedReado
   // would understate the model, and there is no real count to divide.
   let tps: string | null = null;
   let tpsEstimated = false;
-  if (speed.outputTokens > 0 && speed.generationMs >= MIN_RATE_WINDOW_MS) {
-    tps = `${Math.round(speed.outputTokens / (speed.generationMs / 1000))} tok/s`;
-  } else if (live && speed.inFlight && openEstimate >= MIN_ESTIMATE_TOKENS && speed.inFlightVisibleMs >= 1000) {
-    tps = `~${Math.round(openEstimate / (speed.inFlightVisibleMs / 1000))} tok/s`;
+  // Never a rate no model decodes at (plausibleRate): that is a measuring window, not the model.
+  const counted = plausibleRate(speed.outputTokens, speed.generationMs);
+  const interim = live && speed.inFlight && openEstimate >= MIN_ESTIMATE_TOKENS && speed.inFlightVisibleMs >= 1000
+    ? plausibleRate(openEstimate, speed.inFlightVisibleMs) : null;
+  if (counted !== null) {
+    tps = `${Math.round(counted)} tok/s`;
+  } else if (!(speed.outputTokens > 0 && speed.generationMs >= MIN_RATE_WINDOW_MS) && interim !== null) {
+    tps = `~${Math.round(interim)} tok/s`;
     tpsEstimated = true;
   }
 
@@ -262,8 +266,9 @@ export function computeLaneRows(lanes: SessionTurnSpeedLane[] | undefined, now: 
     const generationMs = group.reduce((n, l) => n + l.generationMs, 0);
     let tps: string | null = null;
     let tpsEstimated = false;
-    if (total >= MIN_ESTIMATE_TOKENS && generationMs >= MIN_RATE_WINDOW_MS) {
-      tps = `${tokensEstimated ? '~' : ''}${Math.round(total / (generationMs / 1000))} tok/s`;
+    const laneRate = total >= MIN_ESTIMATE_TOKENS ? plausibleRate(total, generationMs) : null;
+    if (laneRate !== null) {
+      tps = `${tokensEstimated ? '~' : ''}${Math.round(laneRate)} tok/s`;
       tpsEstimated = tokensEstimated;
     }
 

@@ -326,3 +326,24 @@ describe('turnModelSlot (a model switched mid-turn)', () => {
     expect(turnModelSlot(live({ model: undefined }), 'claude-opus-5-5', name)).toEqual({ label: '' });
   });
 });
+
+describe('computeReadout never shows a rate no model decodes at', () => {
+  // Evan's screenshot (2026-12-01): GPT-6.2 Sol, 5,990 tokens, "1165 tok/s" mid-turn.
+  it('leaves the rate empty for an impossible window, live or final, and keeps a real one', () => {
+    expect(computeReadout(live({ outputTokens: 5_990, generationMs: 5_141, messages: 33 }), T0 + 60_000).tps).toBeNull();
+    expect(computeReadout(final({ outputTokens: 5_990, turnOutputTokens: 5_990, generationMs: 5_141, messages: 33 }), T0).tps).toBeNull();
+    expect(computeReadout(live({ outputTokens: 12_040, generationMs: 149_367, messages: 33 }), T0 + 160_000).tps).toBe('81 tok/s');
+    // The interim estimate is held to the same bound.
+    expect(computeReadout(live({ inFlight: true, inFlightChars: 40_000, inFlightVisibleMs: 1_000 }), T0 + 2_000).tps).toBeNull();
+  });
+
+  it('the lane rows too', () => {
+    const lane: SessionTurnSpeedLane = {
+      id: 'a1', label: 'Explore', model: 'global.openai.gpt-6-2-sol', startedAt: T0, firstReplyMs: 900,
+      generationMs: 600, messages: 4, estimatedTokens: 3_000, status: 'done', endedAt: T0 + 8_000,
+    };
+    const rows = computeLaneRows([lane], T0 + 9_000);
+    expect(rows).toHaveLength(1);
+    expect(rows.every((r) => r.tps === null)).toBe(true);
+  });
+});

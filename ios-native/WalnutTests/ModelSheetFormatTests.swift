@@ -107,6 +107,13 @@ final class ModelSheetFormatTests: XCTestCase {
         XCTAssertEqual(F.speedValue(sol), "239 tok/s")
     }
 
+    func testARateNoModelDecodesAtIsNeverShown() {
+        // Evan's sheet (2026-12-01): 5,990 tokens of GPT-6.2 Sol read "1165 tok/s".
+        let whole = SessionTurnSpeed(outputTokens: 5_990, generationMs: 5_141)
+        XCTAssertNil(F.tokensPerSecond(whole))
+        XCTAssertEqual(F.tokensPerSecond(SessionTurnSpeed(outputTokens: 12_040, generationMs: 149_367)), "81 tok/s")
+    }
+
     func testAWindowUnderHalfASecondHasNoRate() {
         let short = SessionTurnSpeed(outputTokens: 4, generationMs: 499)
         XCTAssertNil(F.tokensPerSecond(short))

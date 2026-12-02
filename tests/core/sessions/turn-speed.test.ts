@@ -819,13 +819,14 @@ describe('TurnSpeedMeter: answers that arrive whole', () => {
     expect(tps).toBeLessThan(110);
   });
 
-  it('never reads a whole answer as a stream: no turn of these calls passes the fastest streamed rate', () => {
+  it('shows no rate at all when even the request-to-answer window is faster than any stream', () => {
     const m = new TurnSpeedMeter();
     m.startTurn(0);
     m.messageStart(4_200, SOL, {});
     m.messageUsage({ output_tokens: 5_990 });
     m.messageStop(4_210);
-    expect(tokensPerSecond(m.snapshot(4_300))!).toBeLessThan(1_500);
+    expect(m.snapshot(4_300).generationMs).toBe(4_210);
+    expect(tokensPerSecond(m.snapshot(4_300))).toBeNull();
   });
 
   it('marks partial a whole answer whose request it never saw (attached mid-turn)', () => {

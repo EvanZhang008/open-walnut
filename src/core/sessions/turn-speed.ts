@@ -39,24 +39,25 @@
 
 import type { SessionTurnSpeed, SessionTurnSpeedLane } from '../types.js';
 import { computeCost } from '../usage/pricing.js';
+import { MAX_STREAMED_TPS } from './speed-totals.js';
+
+export { MAX_STREAMED_TPS };
 
 /** Same heuristic as the client's interim estimate and the streaming block's count. */
 const CHARS_PER_TOKEN = 4;
 
+/** Below this many tokens a burst is ordinary (a short tool call), not a whole answer. */
+const WHOLE_ANSWER_MIN_TOKENS = 50;
+
 /**
- * Faster than any streamed decode: a call whose tokens came quicker than this arrived whole.
+ * Did `tokens` over `windowMs` arrive faster than any stream? Then the call arrived whole.
  * Some backends answer only once the model finished (GPT-6.2 Sol through a Bedrock Converse
  * proxy, 2026-12-01: the first byte came 7.8 s after the request and the last 7 ms later), so
  * message_start and message_stop land together and their window says nothing about decoding
  * (5,990 tokens read as 1,165 tok/s). Such a call is timed from its request instead, the same
  * window the proxy itself can measure for it. The fastest streamed rate the proxy saw on a day
- * of real traffic was under 400 tok/s at p95.
+ * of real traffic was under 400 tok/s at p95 (MAX_STREAMED_TPS, speed-totals.ts).
  */
-export const MAX_STREAMED_TPS = 1_000;
-/** Below this many tokens a burst is ordinary (a short tool call), not a whole answer. */
-const WHOLE_ANSWER_MIN_TOKENS = 50;
-
-/** Did `tokens` over `windowMs` arrive faster than any stream? */
 export function arrivedWhole(tokens: number | undefined, windowMs: number): boolean {
   return typeof tokens === 'number' && tokens >= WHOLE_ANSWER_MIN_TOKENS && tokens * 1000 > windowMs * MAX_STREAMED_TPS;
 }
@@ -496,5 +497,6 @@ export class TurnSpeedMeter {
  *  the readout so both quote the same number. */
 export function tokensPerSecond(speed: Pick<SessionTurnSpeed, 'outputTokens' | 'generationMs'>): number | null {
   if (speed.generationMs <= 0 || speed.outputTokens <= 0) return null;
-  return speed.outputTokens / (speed.generationMs / 1000);
+  const tps = speed.outputTokens / (speed.generationMs / 1000);
+  return tps <= MAX_STREAMED_TPS ? tps : null;
 }

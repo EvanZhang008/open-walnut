@@ -17,6 +17,20 @@ export type SpeedTotals = Record<string, SessionSpeedTotal>;
 
 /** A rate over a shorter window than this is noise (computeReadout leaves its slot empty). */
 export const MIN_RATE_WINDOW_MS = 500;
+/**
+ * Faster than any streamed decode (the fastest the model proxy saw on a day of real traffic was
+ * under 400 tok/s at p95). A call that came faster arrived whole (sessions/turn-speed.ts), and a
+ * rate over it is never shown: it describes a measuring window, not the model.
+ */
+export const MAX_STREAMED_TPS = 1_000;
+
+/** Tokens per second when `ms` is a window worth dividing and the result is a possible decode rate; else null. */
+export function plausibleRate(tokens: number, ms: number): number | null {
+  if (!(tokens > 0) || !(ms >= MIN_RATE_WINDOW_MS)) return null;
+  const tps = tokens / (ms / 1000);
+  return tps <= MAX_STREAMED_TPS ? tps : null;
+}
+
 /** Models kept per session; past it the one used longest ago is dropped. */
 export const MAX_SPEED_TOTAL_MODELS = 8;
 
@@ -112,6 +126,6 @@ export function averageOf(
     generationMs += t.generationMs;
     turns += t.turns > 0 ? t.turns : 0;
   }
-  if (outputTokens <= 0 || generationMs < MIN_RATE_WINDOW_MS) return null;
-  return { tps: outputTokens / (generationMs / 1000), turns, outputTokens, generationMs };
+  const tps = plausibleRate(outputTokens, generationMs);
+  return tps === null ? null : { tps, turns, outputTokens, generationMs };
 }
