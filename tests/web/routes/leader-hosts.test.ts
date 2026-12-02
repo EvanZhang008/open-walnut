@@ -26,6 +26,8 @@ vi.mock('../../../src/core/leader/switch/readiness-deps.js', () => ({
     version: () => '0.0.0',
     newSwitchId: () => `sw-${Math.random().toString(36).slice(2)}`,
     olderVersion: () => false,
+    switchUnderWay: () => null,
+    deadlineMs: () => 60_000,
     now: () => Date.now(),
   }),
 }));

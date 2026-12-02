@@ -1511,7 +1511,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   offCfg.leader_switch.relay_commit = false
   await write(bCfgFile, YAML.stringify(offCfg))
   await writeAndBatch(x, 'mac-view')
-  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way', 2)
+  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way')
   await write(bCfgFile, bCfg)
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).

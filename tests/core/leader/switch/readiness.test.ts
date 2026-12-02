@@ -26,6 +26,8 @@ function deps(over: Partial<ReadinessDeps> = {}): ReadinessDeps {
     version: () => '0.6.40',
     newSwitchId: () => `20261201T214100Z-test${n++}`,
     olderVersion: (a, b) => !!a && !!b && a < b,
+    switchUnderWay: () => null,
+    deadlineMs: () => 60_000,
     now: () => Date.now(),
     ...over,
   }
@@ -136,6 +138,88 @@ describe('readiness check', () => {
     // Finished: a new one starts with a new id.
     const next = startReadinessCheck('cloud-box', 'm-b', deps())
     expect(next.ok && next.check.id).not.toBe(first.ok && first.check.id)
+  })
+
+  it('a candidate report that is not ok never reads as ready: a part it never reached waits, its error refuses the check', async () => {
+    // An error the candidate's catch put in `problems` with no part (a build before it named the part): after disk.
+    startReadinessCheck('cloud-box', 'm-b', deps({ candidate: async () => ({ ok: true, report: report({ ok: false, problems: ['reachWitnesses: socket closed'], checks: { setup: null, server: null, copy: null, disk: null }, read: { copy: report().read!.copy, disk: report().read!.disk } }), verify: {} }) }))
+    const a = await done()
+    expect(a.verdict).toBe('refused')
+    expect(row(a, 'witnesses-there')).toMatchObject({ state: 'waits', why: expect.stringContaining('stopped before') })
+    expect(row(a, 'other')).toMatchObject({ state: 'refused', why: 'reachWitnesses: socket closed' })
+    expect(row(a, 'witnesses-there').facts?.alone).toBeUndefined()
+    resetReadinessForTests()
+    // Thrown at the config read: no part at all.
+    startReadinessCheck('cloud-box', 'm-b', deps({ candidate: async () => ({ ok: true, report: report({ ok: false, problems: ['EACCES config.yaml'], checks: {} }), verify: {} }) }))
+    const b = await done()
+    expect(b.verdict).toBe('refused')
+    for (const key of ['copy', 'witnesses-there', 'run']) expect(row(b, key).state).toBe('waits')
+    expect(row(b, 'other').state).toBe('refused')
+  })
+
+  it('a candidate stopped at setup: the copy refused, the parts after it wait (never "ready")', async () => {
+    const why = 'this machine (m-b) is not one of leader_switch.machines'
+    startReadinessCheck('cloud-box', 'm-b', deps({ candidate: async () => ({ ok: true, report: report({ ok: false, problems: [why], checks: { setup: why }, read: {} }), verify: {} }) }))
+    const c = await done()
+    expect(row(c, 'copy')).toMatchObject({ state: 'refused', why })
+    expect(row(c, 'witnesses-there').state).toBe('waits')
+    expect(row(c, 'run').state).toBe('waits')
+    expect(c.rows.find((r) => r.key === 'other')).toBeUndefined()
+  })
+
+  it('while this server is not leading, or a switch runs from this home, nothing reaches the standby', async () => {
+    for (const over of [
+      { permit: () => ({ machine: 'm-a', state: 'handing-over', mayAct: false }) },
+      { switchUnderWay: () => 'a leader switch runs from this home now (process 4242); check again once it ends' },
+    ] as Array<Partial<ReadinessDeps>>) {
+      let reached = 0
+      startReadinessCheck('cloud-box', 'm-b', deps({
+        ...over,
+        begin: async () => { reached++; return deps().begin('m-b', 'x') },
+        candidate: async () => { reached++; return { ok: true, report: report(), verify: {} } },
+        catchUp: async () => { reached++; return { ok: true, batches: [], ms: 1, budgetMs: 1 } },
+      }))
+      const c = await done()
+      expect(reached).toBe(0)
+      expect(c.verdict).toBe('refused')
+      for (const key of ['copy', 'witnesses-there', 'run', 'caught-up', 'sessions']) expect(row(c, key).state).toBe('waits')
+      if (over.switchUnderWay) expect(row(c, 'other')).toMatchObject({ state: 'refused', why: expect.stringContaining('process 4242') })
+      else expect(row(c, 'permit').state).toBe('refused')
+      resetReadinessForTests()
+    }
+  })
+
+  it('a part that hangs: refused at the check\'s deadline, the next check may start, and its late answer changes nothing', async () => {
+    let release!: () => void
+    const hung = new Promise<void>((r) => { release = r })
+    startReadinessCheck('cloud-box', 'm-b', deps({ deadlineMs: () => 50, candidate: async () => { await hung; return { ok: true, report: report(), verify: {} } } }))
+    const c = await done()
+    expect(c.verdict).toBe('refused')
+    expect(row(c, 'witnesses-there')).toMatchObject({ state: 'refused', why: 'not finished within 0 s' })
+    release()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(readinessCheck()!.rows.find((r) => r.key === 'witnesses-there')!.state).toBe('refused')
+    expect(startReadinessCheck('cloud-box', 'm-b', deps()).ok).toBe(true)
+  })
+
+  it('the way back keeps its reason when the begin adds how the new leader reaches this machine', async () => {
+    startReadinessCheck('cloud-box', 'm-b', deps({
+      wayBack: async () => { throw new Error('config.yaml has no leader_switch section') },
+      begin: async () => ({ ...(await deps().begin('m-b', 'x')), oldMachine: 'over its host link' } as never),
+    }))
+    const c = await done()
+    expect(row(c, 'way-back')).toMatchObject({ state: 'not-yet', why: 'config.yaml has no leader_switch section', facts: { oldMachine: 'over its host link' } })
+  })
+
+  it('a part that throws: the way back lands before the check finishes, and nothing rewrites it after', async () => {
+    startReadinessCheck('cloud-box', 'm-b', deps({
+      wayBack: async () => { await new Promise((r) => setTimeout(r, 30)); return { answered: 3, alone: 3, need: 2, of: 3, relayNeeded: false, relayCommit: false } },
+      begin: async () => { throw new Error('listSessions failed') },
+    }))
+    const c = await done()
+    expect(row(c, 'way-back').state).toBe('ready')
+    expect(row(c, 'sessions')).toMatchObject({ state: 'refused', why: 'listSessions failed' })
+    expect(c.verdict).toBe('refused')
   })
 
   it('a part that throws ends the check with its error on every row still checking', async () => {

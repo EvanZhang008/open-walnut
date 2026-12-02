@@ -173,15 +173,17 @@ export function readinessRowWords(r: ReadinessRow, target: string, n: Names): Ro
     case 'permit':
       return base(`${n.local} holds the write permission`, 'Only your running main Walnut can hand it over.');
     case 'witnesses-here': {
-      const counts = f.answered !== undefined ? `${f.answered} of ${f.of} answer and name ${n.localWords}` : '';
-      return base(`Witnesses, as ${n.localWords} reads them`, `${counts}.`, f.answered !== undefined ? `${f.answered} of ${f.of} answer; ${f.naming} name ${n.localWords} (${f.need} needed).` : undefined);
+      const counted = f.answered !== undefined && f.of !== undefined;
+      return base(`Witnesses, as ${n.localWords} reads them`, counted ? `${f.answered} of ${f.of} answer and name ${n.localWords}.` : `A majority answer and name ${n.localWords}.`, counted && f.naming !== undefined && f.need !== undefined ? `${f.answered} of ${f.of} answer; ${f.naming} name ${n.localWords} (${f.need} needed).` : undefined);
     }
     case 'copy': {
       const last = f.landedAgoS !== undefined && f.landedAgoS !== null ? `Last copy ${ago(f.landedAgoS)} ago. ` : '';
       return base(`${target}'s copy`, `${last}It verifies; nothing in it was changed by hand.`);
     }
-    case 'witnesses-there':
-      return base(`Witnesses ${target} reaches without ${n.localWords}`, `${f.alone} of ${f.of} on its own (${f.need} needed).`, f.alone !== undefined ? `${f.alone} of ${f.of} on its own (${f.need} needed).` : undefined);
+    case 'witnesses-there': {
+      const counts = f.alone !== undefined && f.of !== undefined && f.need !== undefined ? `${f.alone} of ${f.of} on its own (${f.need} needed).` : undefined;
+      return base(`Witnesses ${target} reaches without ${n.localWords}`, counts ?? 'A majority on its own.', counts);
+    }
     case 'run': {
       const disk = f.freeBytes !== undefined && f.freeBytes !== null && f.needBytes ? `${gbText(f.freeBytes)} free where the new home goes, ${gbText(f.needBytes)} needed. ` : '';
       const ver = f.version ? (f.version === f.ourVersion ? `Walnut ${f.version}, the same as ${n.localWords}.` : `Walnut ${f.version}; ${n.localWords} runs ${f.ourVersion}.`) : '';
@@ -203,7 +205,8 @@ export function readinessRowWords(r: ReadinessRow, target: string, n: Names): Ro
       const notYet = f.relayNeeded && !f.relayCommit
         ? `${reach}: the relay a way back needs stays off until it was run on real machines.`
         : f.alone !== undefined ? `${reach} on its own (${f.need} needed).` : `${reach}.`;
-      const w = base(`A way back to ${n.localWords}`, `${n.local} reaches ${f.alone} of ${f.of} witnesses on its own (${f.need} needed).`, notYet);
+      const ready = f.alone !== undefined && f.of !== undefined && f.need !== undefined ? `${n.local} reaches ${f.alone} of ${f.of} witnesses on its own (${f.need} needed).` : `${n.local} reaches a majority of the witnesses on its own.`;
+      const w = base(`A way back to ${n.localWords}`, ready, notYet);
       return f.oldMachine ? { ...w, detail: sentence(f.oldMachine) } : w;
     }
     default:
@@ -218,19 +221,20 @@ export function checkHead(c: ReadinessCheck | null, target: string, n: Names): C
   if (!c) return { tone: 'plain', text: 'Checks every part of the switch; nothing changes.' };
   if (!c.finishedAt) return { tone: 'live', text: 'Checking. Nothing changes while it checks.' };
   const at = `Checked ${clock(c.finishedAt)}.`;
-  if (c.verdict === 'refused') {
-    const count = c.rows.filter((r) => r.state === 'refused').length;
-    return { tone: 'warn', text: `${at} Not ready: ${count === 1 ? 'one check' : `${count || 'some'} checks`} refused. Nothing changed; ${n.localWords} runs as usual.` };
-  }
+  if (c.verdict === 'ready') return { tone: 'ok', text: `${at} Ready: ${target} can take over, and ${n.localWords} could lead again after it.` };
   if (c.verdict === 'one-way') {
     const back = c.rows.find((r) => r.key === 'way-back');
     const relay = back?.facts?.relayNeeded && !back.facts.relayCommit;
+    const head = `${at} Moving is not offered here yet: your main Walnut could not move back to ${n.localWords}`;
     return {
       tone: 'warn',
-      text: relay
-        ? `${at} Moving is not offered here yet: your main Walnut could not move back to ${n.localWords}. This stays so until the way back was run on real machines.`
-        : `${at} Moving is not offered here yet: your main Walnut could not move back to ${n.localWords}, which would not reach enough witnesses on its own.`,
+      text: relay ? `${head}. This stays so until the way back was run on real machines.`
+        : back?.why ? `${head}: ${back.why}.`
+          : `${head}, which would not reach enough witnesses on its own.`,
     };
   }
-  return { tone: 'ok', text: `${at} Ready: ${target} can take over, and ${n.localWords} could lead again after it.` };
+  // Refused, or a verdict this window does not know: never ready.
+  const count = c.rows.filter((r) => r.state === 'refused').length;
+  const what = count === 1 ? 'one check refused' : count ? `${count} checks refused` : 'some checks could not run';
+  return { tone: 'warn', text: `${at} Not ready: ${what}. Nothing changed; ${n.localWords} runs as usual.` };
 }

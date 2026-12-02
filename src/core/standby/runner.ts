@@ -344,7 +344,7 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
         return out
       } finally {
         clearInterval(tick)
-        copy.ended({ landed: !!out?.ok, ...(out && !out.ok ? { reason: out.reason } : {}), held: known, unreachable: site.unreachable?.() === true })
+        copy.ended({ landed: !!out?.ok, ...(out && !out.ok ? { reason: out.reason } : {}), ...(known ? { held: known } : {}), unreachable: site.unreachable?.() === true })
       }
     }
     const batchOnce = async (): Promise<BatchOutcome | null> => {

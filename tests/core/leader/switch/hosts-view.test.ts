@@ -61,6 +61,32 @@ describe('copy behind', () => {
 
 describe('witness read for the page', () => {
   const list = ['w-b', 'w-k', 'w-s']
+  it('one read at a time until the permission\'s own read settles, a late answer lands, and a failed read waits its interval too', async () => {
+    let reads = 0
+    let release!: (v: { answered: number; of: number; sightings: Array<{ witness: string }>; behind: string[]; leading: boolean }) => void
+    const all = { answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), behind: [] as string[], leading: true }
+    const t0 = Date.now()
+    await witnessFacts(async () => { reads++; return all }, list, t0)
+    const slow = () => { reads++; return new Promise<typeof all>((r) => { release = r }) }
+    await witnessFacts(slow, list, t0 + WITNESS_READ_MS + 1)
+    // Past the next interval, the first slow read still runs: no second one queues behind it.
+    const meanwhile = await witnessFacts(slow, list, t0 + 2 * WITNESS_READ_MS + 2)
+    expect(reads).toBe(2)
+    expect(meanwhile).toMatchObject({ naming: 3 })
+    release({ ...all, behind: ['w-k'] })
+    await new Promise((r) => setTimeout(r, 0))
+    // The late answer is what the page reads now (a new read starts beside it: the last began an interval ago).
+    expect(await witnessFacts(async () => { reads++; return all }, list, t0 + 2 * WITNESS_READ_MS + 3)).toMatchObject({ naming: 2, unconfirmed: [{ id: 'w-k' }] })
+    expect(reads).toBe(3)
+    await new Promise((r) => setTimeout(r, 0))
+    const broken = async () => { reads++; throw new Error('closed') }
+    await witnessFacts(broken, list, t0 + 3 * WITNESS_READ_MS + 4)
+    await new Promise((r) => setTimeout(r, 0))
+    // Failed: the next read waits its interval like any other.
+    expect(await witnessFacts(broken, list, t0 + 3 * WITNESS_READ_MS + 5)).toMatchObject({ error: 'closed' })
+    expect(reads).toBe(4)
+  })
+
   it('counts the ones that hold this record, lists the others with when they last did, and reads again only after its interval', async () => {
     let reads = 0
     let answer = { answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), behind: [] as string[], leading: true }

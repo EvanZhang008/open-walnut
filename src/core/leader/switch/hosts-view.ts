@@ -98,45 +98,46 @@ export function behindSeconds(copy: CopyState | null, now: number): number | nul
 }
 
 /** The witnesses' last read for the page, and when each last confirmed this machine (in memory). */
-interface WitnessCache { facts: WitnessFacts | null; reading: Promise<void> | null; confirmedAt: Map<string, number> }
-const cache: WitnessCache = { facts: null, reading: null, confirmedAt: new Map() }
+interface WitnessCache { facts: WitnessFacts | null; triedAt: number; reading: Promise<void> | null; confirmedAt: Map<string, number> }
+const cache: WitnessCache = { facts: null, triedAt: 0, reading: null, confirmedAt: new Map() }
 
 /** Tests: forget the cached read. */
 export function resetWitnessCacheForTests(): void {
   cache.facts = null
+  cache.triedAt = 0
   cache.reading = null
   cache.confirmedAt.clear()
 }
 
+type WitnessRead = { answered: number; of: number; sightings: ReadonlyArray<{ witness: string; absent?: true }>; behind?: string[]; leading: boolean }
+
 /**
- * The witnesses as this server reads them, read anew when the last read is older than WITNESS_READ_MS (one read at a
- * time; a caller meanwhile gets the last one). `read` is the permission runtime's (runtime.ts readWitnesses).
+ * The witnesses as this server reads them, read anew at most every WITNESS_READ_MS, a failed read too (one read at a
+ * time, held until the permission's own read settles, since it waits in the permission's queue beside its renewals: a
+ * caller meanwhile gets the last one). `read` is the permission runtime's (runtime.ts readWitnesses). The first read
+ * is waited for up to WITNESS_DEADLINE_MS; one that answers later still lands.
  */
-export async function witnessFacts(read: () => Promise<{ answered: number; of: number; sightings: ReadonlyArray<{ witness: string; absent?: true }>; behind?: string[]; leading: boolean }>, list: readonly string[], now = Date.now()): Promise<WitnessFacts | null> {
-  const fresh = cache.facts && now - cache.facts.at < WITNESS_READ_MS && !cache.facts.error
-  if (!fresh && !cache.reading) {
-    cache.reading = (async () => {
-      const need = Math.floor(list.length / 2) + 1
-      try {
-        const r = await withDeadline(read(), WITNESS_DEADLINE_MS, () => { throw new Error(`the witnesses did not answer within ${WITNESS_DEADLINE_MS / 1000} s`) })
-        const at = now
-        const answeredIds = new Set(r.sightings.filter((s) => !s.absent).map((s) => s.witness))
-        const behind = new Set(r.leading ? r.behind ?? [] : list)
-        const confirmed = list.filter((id) => answeredIds.has(id) && !behind.has(id))
-        for (const id of confirmed) cache.confirmedAt.set(id, at)
-        cache.facts = {
-          answered: r.answered, of: r.of, need, naming: confirmed.length, at,
-          unconfirmed: list.filter((id) => !confirmed.includes(id)).map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })),
-        }
-      } catch (err) {
-        const error = err instanceof Error ? err.message : String(err)
-        cache.facts = cache.facts ? { ...cache.facts, error } : { answered: 0, of: list.length, need, naming: 0, unconfirmed: list.map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })), at: now, error }
-      } finally {
-        cache.reading = null
+export async function witnessFacts(read: () => Promise<WitnessRead>, list: readonly string[], now = Date.now()): Promise<WitnessFacts | null> {
+  const need = Math.floor(list.length / 2) + 1
+  const failed = (error: string) => {
+    cache.facts = cache.facts ? { ...cache.facts, error } : { answered: 0, of: list.length, need, naming: 0, unconfirmed: list.map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })), at: now, error }
+  }
+  if (now - cache.triedAt >= WITNESS_READ_MS && !cache.reading) {
+    cache.triedAt = now
+    cache.reading = read().then((r) => {
+      const answeredIds = new Set(r.sightings.filter((x) => !x.absent).map((x) => x.witness))
+      const behind = new Set(r.leading ? r.behind ?? [] : list)
+      const confirmed = list.filter((id) => answeredIds.has(id) && !behind.has(id))
+      for (const id of confirmed) cache.confirmedAt.set(id, now)
+      cache.facts = {
+        answered: r.answered, of: r.of, need, naming: confirmed.length, at: now,
+        unconfirmed: list.filter((id) => !confirmed.includes(id)).map((id) => ({ id, since: cache.confirmedAt.get(id) ?? null })),
       }
-    })()
+    }, (err: unknown) => failed(err instanceof Error ? err.message : String(err))).finally(() => { cache.reading = null })
   }
   // The first read is waited for; later ones run beside the page's answer.
-  if (!cache.facts && cache.reading) await cache.reading
+  if (!cache.facts && cache.reading) {
+    await withDeadline(cache.reading, WITNESS_DEADLINE_MS, () => { if (!cache.facts) failed(`the witnesses did not answer within ${WITNESS_DEADLINE_MS / 1000} s`) })
+  }
   return cache.facts ? { ...cache.facts, unconfirmed: cache.facts.unconfirmed.map((u) => ({ ...u })) } : null
 }

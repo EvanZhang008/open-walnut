@@ -173,6 +173,8 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
   report.checks = checks
   report.read = read
   const fail = (part: keyof CheckParts, why: string) => { problems.push(why); checks[part] ??= why }
+  // The part being checked: an error thrown in it refuses that part, so no part it never reached reads as passed.
+  let at: keyof CheckParts = 'setup'
   try {
     const cfg = await readCopySwitchConfig(copy)
     if (!cfg.flag || !cfg.settings) { checks.setup = 'the standby copy\'s config.yaml does not have the experiment and leader_switch set: the new leader would not hold the permission'; throw new Error(checks.setup) }
@@ -180,9 +182,11 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
     if (!self) { checks.setup = `this machine (${me ?? 'no id'}) is not one of leader_switch.machines`; throw new Error(checks.setup) }
     checks.setup = null
     const side = o.side ?? new LocalSide(self)
+    at = 'server'
     checks.server = null
     if (side.runningServer()) fail('server', `a server already runs on the new leader's home ${self.home}`)
     // The copy: complete and recent (its batches still come). The old leader's server verified it just before.
+    at = 'copy'
     const status = await standbyStatus(o.standbyDir)
     checks.copy = null
     read.copy = { batch: status.batch, takenAt: status.takenAt, landedAgoS: status.batch === null ? null : sinceLanded(status), bytes: status.bytes }
@@ -191,11 +195,13 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
       const stale = staleCopyProblem(status, sinceLanded(status) <= RECENT_BATCH_S ? null : status.committedAt ? await batchUnderWay(o.standbyDir, status.committedAt) : 'unknown')
       if (stale) fail('copy', stale)
     }
+    at = 'disk'
     const free = freeBytes(self.home)
     const need = Math.max(1024 ** 3, status.bytes * 0.2)
     checks.disk = null
     read.disk = { freeBytes: free, needBytes: need }
     if (free !== null && free < need) fail('disk', `only ${(free / 1024 ** 3).toFixed(1)} GB free where the new home goes; ${(need / 1024 ** 3).toFixed(1)} GB needed`)
+    at = 'reach'
     const reach = await side.reachWitnesses(copy)
     const need2 = majorityOf(cfg.settings.witnesses.map((w) => w.id))
     checks.reach = null
@@ -221,7 +227,10 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
     }
     report.reach = reach.witnesses.map((w) => ({ id: w.id, answered: w.answered, way: w.way, ...(w.via ? { via: w.via } : {}), held: summarize(w.held ?? null), why: w.why }))
   } catch (err) {
-    problems.push((err as Error).message)
+    // Over a part marked passed before the throw too (the copy's batchUnderWay after checks.copy = null).
+    const why = (err as Error).message
+    problems.push(why)
+    if (!checks[at]) checks[at] = why
   }
   report.ok = problems.length === 0
   report.at = new Date().toISOString()

@@ -144,6 +144,26 @@ describe('the readiness check', () => {
   });
 });
 
+describe('no row says a number it does not have', () => {
+  it('every row, in every state, with no facts: no "undefined" or "NaN"', () => {
+    const keys: ReadinessCheck['rows'][number]['key'][] = ['permit', 'witnesses-here', 'copy', 'witnesses-there', 'run', 'caught-up', 'sessions', 'way-back', 'other'];
+    const states: ReadinessCheck['rows'][number]['state'][] = ['checking', 'ready', 'refused', 'not-yet', 'waits'];
+    for (const key of keys) for (const state of states) {
+      const w = readinessRowWords({ key, state, why: 'a reason' }, 'cloud-box', names);
+      expect(`${w.title} ${w.line} ${w.detail ?? ''}`, `${key} ${state}`).not.toMatch(/undefined|NaN/);
+    }
+  });
+
+  it('a check refused with no row refused (parts that could not run) says so; a one-way with a reason says the reason', () => {
+    const at = { id: 'x', host: 'cloud-box', machine: 'm-b', startedAt: AT, finishedAt: AT };
+    expect(checkHead({ ...at, verdict: 'refused', rows: [{ key: 'copy', state: 'waits' }] }, 'cloud-box', names).text).toBe('Checked 9:41 PM. Not ready: some checks could not run. Nothing changed; this Mac runs as usual.');
+    expect(checkHead({ ...at, verdict: 'one-way', rows: [{ key: 'way-back', state: 'not-yet', why: 'config.yaml has no leader_switch section' }] }, 'cloud-box', names).text)
+      .toBe('Checked 9:41 PM. Moving is not offered here yet: your main Walnut could not move back to this Mac: config.yaml has no leader_switch section.');
+    // A verdict this window does not know is never read as ready.
+    expect(checkHead({ ...at, verdict: 'later' as never, rows: [] }, 'cloud-box', names).text).toMatch(/Not ready/);
+  });
+});
+
 describe('small words', () => {
   it('how long ago, and a witness named by where it is', () => {
     expect([ago(12), ago(540), ago(7200)]).toEqual(['12 s', '9 min', '2 h']);

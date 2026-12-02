@@ -30,16 +30,20 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
   const [facts, setFacts] = useState<LeaderHostsFacts | null>(null);
   const [open, setOpenState] = useState<string | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  // Set in the effect itself, so a second mount (StrictMode's in a dev build) reads again.
+  const alive = useRef(false);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // An older server has no such route (404): the page stays as it was and is not asked again.
+  const [gone, setGone] = useState(false);
 
   const read = useCallback(async () => {
     try {
       const f = await fetchLeaderHosts();
       if (alive.current) setFacts(f);
     } catch (err) {
-      // An older server has no such route (404): the page stays as it was.
-      log.debug('leader-hosts', 'read failed', { error: err instanceof Error ? err.message : String(err) });
+      const status = (err as { status?: number })?.status;
+      if (status === 404 && alive.current) setGone(true);
+      log.debug('leader-hosts', 'read failed', { error: err instanceof Error ? err.message : String(err), status: status ?? null });
     }
   }, []);
 
@@ -48,15 +52,24 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
     void read();
   }, [read]);
   useEffect(() => {
-    if (facts && !facts.on) return undefined;
+    if (gone || (facts && !facts.on)) return undefined;
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       if (checking) {
-        void fetchLeaderCheck().then((r) => { if (alive.current) setFacts((f) => (f ? { ...f, check: r.check } : f)); }, () => {});
+        // While a start is asked for, the last finished check read back is not shown in its place.
+        void fetchLeaderCheck().then((r) => {
+          if (!alive.current) return;
+          setFacts((f) => {
+            if (!f) return f;
+            const starting = f.check?.id === 'starting' ? f.check : null;
+            const stale = !!starting && (!r.check || (!!r.check.finishedAt && r.check.startedAt < starting.startedAt));
+            return stale ? f : { ...f, check: r.check };
+          });
+        }, () => {});
       } else void read();
     }, checking ? CHECK_READ_MS : READ_MS);
     return () => clearInterval(t);
-  }, [read, checking, facts?.on]);
+  }, [read, checking, facts?.on, gone]);
   // A check that just finished: the whole page again (its verdict changes the line under Hosts).
   const wasChecking = useRef(false);
   useEffect(() => {
@@ -66,11 +79,21 @@ export function LeaderHostsProvider({ labels, children }: { labels: Record<strin
 
   const check = useCallback(async (host: string) => {
     setCheckError(null);
+    // The panel says Checking at once, never the last check's verdict while the new one is asked for.
+    let before: LeaderHostsFacts['check'] = null;
+    setFacts((f) => {
+      if (!f) return f;
+      before = f.check ?? null;
+      const machine = f.hosts?.[host]?.machine ?? '';
+      return f.check && !f.check.finishedAt ? f : { ...f, check: { id: 'starting', host, machine, startedAt: Date.now(), rows: [] } };
+    });
     try {
       const r = await startLeaderCheck(host);
       if (alive.current) setFacts((f) => (f ? { ...f, check: r.check } : f));
     } catch (err) {
-      if (alive.current) setCheckError(err instanceof Error ? err.message : String(err));
+      if (!alive.current) return;
+      setCheckError(err instanceof Error ? err.message : String(err));
+      setFacts((f) => (f && f.check?.id === 'starting' ? { ...f, check: before } : f));
     }
   }, []);
 

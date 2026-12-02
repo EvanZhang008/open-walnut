@@ -55,12 +55,17 @@ record, no marker, no handover. The standby may take a batch while it catches up
 | A way back to this machine | `probeWitnessReach` from here without the host link | a majority on its own, the relay counted only with `leader_switch.relay_commit` on |
 
 The verdict: refused when any row but the way back refused or could not be checked; one-way when every row passed but
-the way back; ready when all passed. One-way is the state today on a Mac whose majority needs the companion's relay:
+the way back; ready when all passed. A part counts as passed only when the candidate's report says so: a part its check
+never reached waits, and a problem in its report that no part names refuses the check on a row of its own, so the
+window never says ready where the command would refuse. While this server is not leading, or a switch runs from this
+home (its job's lock, or its record mid-way), nothing reaches the standby: those rows wait. The whole check has one
+deadline (300 s): a part still checking then is refused, and its late answer changes nothing. One-way is the state today on a Mac whose majority needs the companion's relay:
 the panel says "Moving is not offered here yet: your main Walnut could not move back to this Mac. This stays so until
 the way back was run on real machines." A ready verdict names the command that moves it now
 (`walnut leader switch --to <machine>`).
 
-One check at a time per server, kept in memory until the next: asking again while it runs returns the running one
+Each check leaves the candidate's check report and its job log in the standby's switch folder, as the command's
+preflight does (one per check). One check at a time per server, kept in memory until the next: asking again while it runs returns the running one
 (409 `check_running` only for another host). Other refusals: 409 `not_set_up`, `not_standby` (the row keeps no
 standby copy), `not_a_machine` (the standby is not in `leader_switch.machines`).
 

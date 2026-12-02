@@ -83,7 +83,8 @@ export interface LeaderHostsFacts {
 }
 
 export function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
-  return apiGet<LeaderHostsFacts>('/api/leader-hosts');
+  // An older server has no such route: 404 is expected there, not an error to log.
+  return apiGet<LeaderHostsFacts>('/api/leader-hosts', undefined, { timeoutMs: 15_000, quietStatuses: [404], priority: 'low' });
 }
 
 export function startLeaderCheck(host: string): Promise<{ check: ReadinessCheck }> {
@@ -91,5 +92,5 @@ export function startLeaderCheck(host: string): Promise<{ check: ReadinessCheck 
 }
 
 export function fetchLeaderCheck(): Promise<{ check: ReadinessCheck | null }> {
-  return apiGet<{ check: ReadinessCheck | null }>('/api/leader-hosts/check');
+  return apiGet<{ check: ReadinessCheck | null }>('/api/leader-hosts/check', undefined, { timeoutMs: 10_000, priority: 'low' });
 }

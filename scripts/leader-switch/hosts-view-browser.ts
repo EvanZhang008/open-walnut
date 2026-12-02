@@ -110,8 +110,11 @@ class Walk {
     } else {
       await p.getByTestId('sidebar-core-app-settings').click()
     }
-    await this.press(p.locator('.settings-nav-item', { hasText: 'Remote Hosts' }).first())
-    await p.getByTestId('remote-hosts-list').waitFor({ state: 'visible', timeout: 60_000 })
+    // Settings opens on the pane last seen (the page's view memory, kept by the server): Remote Hosts may be open already.
+    const list = p.getByTestId('remote-hosts-list')
+    await p.waitForTimeout(1_500)
+    if (!(await list.isVisible().catch(() => false))) await this.press(p.locator('.settings-nav-item', { hasText: 'Remote Hosts' }).first())
+    await list.waitFor({ state: 'visible', timeout: 60_000 })
     // The Overview folded by its own toggle on a window (the person's choice, kept), so the Hosts list is in view; a
     // phone scrolls to the list instead.
     const fold = p.getByTestId('host-fleet-toggle')
@@ -161,7 +164,6 @@ async function desktop(w: HostsBrowserWalk, dir: string): Promise<string | null>
       await k.closeNotices()
       const line = p.getByTestId('rh-leader-hosts-state')
       await line.waitFor({ state: 'visible', timeout: 30_000 })
-      await p.getByTestId('rh-leader-hosts-help').waitFor({ state: 'visible', timeout: 10_000 })
       await k.shot('01-hosts')
       return (await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')
     })
@@ -241,14 +243,16 @@ async function phone(w: HostsBrowserWalk, dir: string): Promise<string | null> {
       await k.toRemoteHosts()
       await k.closeNotices()
       await p.getByTestId('remote-hosts-list').scrollIntoViewIfNeeded()
+      // The Hosts line; its help line, where the state has one, says where to move it from (never the window's "Move it
+      // from a host's ··· menu").
+      await p.getByTestId('rh-leader-hosts-state').waitFor({ state: 'visible', timeout: 30_000 })
       const help = p.getByTestId('rh-leader-hosts-help')
-      await help.waitFor({ state: 'visible', timeout: 30_000 })
-      const text = await help.innerText()
-      if (!/To move it, open Remote Hosts in Walnut on /.test(text)) throw new Error(`help: ${text}`)
+      const text = (await help.isVisible().catch(() => false)) ? await help.innerText() : ''
+      if (text && !/To move it, open Remote Hosts in Walnut on /.test(text)) throw new Error(`help: ${text}`)
       await k.row(w.otherHost).getByText('Standby copy', { exact: true }).waitFor({ state: 'visible', timeout: 15_000 })
       await k.row(w.otherHost).scrollIntoViewIfNeeded()
       await k.shot('06-phone')
-      return text
+      return `${(await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')}`
     })
     await k.step('the phone\'s row menu offers no move', async () => {
       const more = k.row(w.otherHost).getByTestId('rh-row-more')

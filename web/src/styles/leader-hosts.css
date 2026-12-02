@@ -22,3 +22,5 @@
 /* The first line says why no move is offered (or that it is ready) in its tone. */
 .rh-leader-head[data-tone='warn'] { color: var(--priority-important-text); }
 .rh-leader-head[data-tone='ok'] { color: var(--fg-secondary); }
+/* The panel's title takes the focus as it opens (ringed, focus-landed.ts): the ring hugs the words, Close stays right. */
+.rh-leader-panel .rh-details-name { flex: 0 1 auto; margin-right: auto; }
