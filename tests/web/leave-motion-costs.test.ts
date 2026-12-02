@@ -324,6 +324,30 @@ describe('a card held for the pointer', () => {
     run.stop()
   })
 
+  // 2026-12-02, a review: the pointer resting on a card, he worked the list by keyboard, and the hold
+  // renewed every second for as long as the mouse stayed still.
+  it('closes up at his first key after the hold began, wherever the focus is', async () => {
+    const { run } = await heldClose()
+    document.dispatchEvent(new window.Event('keydown'))
+    await flush()
+    await runTimers((ms) => ms > 0 && ms < 400)
+    expect(glides().length).toBeGreaterThan(0)
+    run.stop()
+  })
+
+  it('counts its frames only from its closing up: a hold draws nothing that moves', async () => {
+    const { run } = await heldClose()
+    heldFrames = []
+    await flush()
+    expect(heldFrames, 'no frame counted while it is held').toHaveLength(0)
+    document.dispatchEvent(new window.Event('keydown'))
+    await flush()
+    await runTimers((ms) => ms > 0 && ms < 400)
+    expect(heldFrames.length, 'counted from its closing up').toBeGreaterThan(0)
+    heldFrames = null
+    run.stop()
+  })
+
   it('closes up once the keyboard focus leaves the list', async () => {
     const { ul, run } = await heldClose()
     const outside = document.createElement('button')

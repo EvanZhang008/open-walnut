@@ -201,6 +201,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The person at the box since when (a hold), and the scroll this hook wrote last (its own, not theirs).
   const session = useRef<ReadSession | null>(null);
   const own = useRef<number | null>(null);
+  // The scroll the box stood at as this hook last read it, and when: what a put-back pulled is put
+  // back from here while another keeper holds the box (no row is held then).
+  const seen = useRef<{ scrollTop: number; at: number } | null>(null);
   const input = useRef<ScrollInput>({ at: 0, down: false });
   // The box's scroll as this render began, read only while a row is held at the end of the range:
   // what moved it between here and the commit's keep is the commit's own DOM changes (enginePull).
@@ -254,6 +257,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // a box with `reading` puts back the engine's own pull (enginePull), or a row put back in its place,
   // where any box does (putBackPull, `his`: his own press closed it); never a scroll.
   const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
+    if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
     const held = standsDown(box) ? null : anchor.current;
     if (held) followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
     // The held row; for a row that left its place in a box with `reading`, a neighbour: the row being
@@ -299,7 +303,22 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const stand = !!held && !!place && (held.stand || place.el !== held.el);
     const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
+    seen.current = { scrollTop: box.scrollTop, at: performance.now() };
   }).current;
+  // A row put back while another keeper holds the box (a close moving the rows below another card):
+  // no row is held, so the pull is measured from the scroll read last, and put back with room below
+  // when the end moved up (2026-12-02, Linux WebKit: a card answered while a close near the end held
+  // the box moved 74px).
+  function putBackHeld(box: HTMLElement, his: boolean): void {
+    const was = seen.current;
+    const pull = was ? putBackPull(was, box.scrollTop, input.current, his) : 0;
+    if (pull > 0) {
+      const to = box.scrollTop + pull;
+      if (readingRef.current) room.bottom.set(box, Math.max(room.bottom.px, roomBelow(to, endOf(box))));
+      write(box, to);
+    }
+    seen.current = { scrollTop: box.scrollTop, at: performance.now() };
+  }
 
   useLayoutEffect(() => {
     const box = ref.current;

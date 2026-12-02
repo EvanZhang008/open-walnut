@@ -146,7 +146,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
    * keeper puts that back before the frame is drawn (useScrollAnchor, putBackEvent).
    */
   function putBackTold(gs: readonly Ghost[]): void {
-    if (gs.length) boxNow()?.dispatchEvent(putBackEvent(gs.some((g) => g.acted)));
+    if (gs.length) boxNow()?.dispatchEvent(putBackEvent(gs.some((g) => leftByHimAt(g.ids) !== null)));
   }
 
   /** A node put back on its way out: hidden from every query, its close timed from his action when it was his. */
@@ -161,7 +161,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
       at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'hold', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, box: null, left: false, hid: [],
-      kind: null, count: null, cut: false, why: null,
+      kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
     return g;
@@ -280,7 +280,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.plan = closePlan(1, mode, false);
     if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
     g.kind = g.acted ? 'his' : g.swap ? 'swap' : held ? 'held' : 'agent';
-    g.count = countFrames(g.at);
+    // A held card counts its frames from its closing up: a hold draws nothing that moves.
+    if (held) g.why = 'held, let go before it closed up';
+    else { g.countAt = g.at; g.count = countFrames(g.at); }
     if (g.focus && !g.typing) focusNear(g);
     if (g.swap) { place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
@@ -298,6 +300,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (!(g.wrap ?? g.el).isConnected) { finish(g); return; }
     const wasHeld = g.state === 'held';
     g.state = 'out';
+    if (!g.count) { g.countAt = performance.now(); g.count = countFrames(g.countAt); }
     closeUp(g, root, room, boxNow(), surface, wasHeld);
     settle(g);
   }
@@ -348,7 +351,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.state = 'done';
     g.timer?.cancel();
     // What the motion did, said once (leave-motion-report.ts).
-    if (g.count) reportLeave(g.ids, { played: true, kind: g.kind!, ms: Math.round(performance.now() - g.at), ...g.count(), mode: motionMode(), surface, ended: g.cut ? 'cut short' : 'done' });
+    if (g.count) reportLeave(g.ids, { played: true, kind: g.kind!, ms: Math.round(performance.now() - g.countAt), ...g.count(), mode: motionMode(), surface, ended: g.cut ? 'cut short' : 'done' });
     else reportLeave(g.ids, { played: false, why: g.why ?? 'ended before it began' });
     showAgain(g.hid);
     leftFlow(g);
@@ -390,12 +393,15 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   // The pointer is followed for the whole page once (watchInput); a list listens for it leaving only
   // while a card of it is held.
   const onLeave = () => release();
+  // A key works the list (or anything) by the keyboard: the pointer resting on a card reads nothing then.
+  const onKey = () => release();
   const onFocusAway = () => release();
   let leaveWatched = false;
   function watchLeave(): void {
     if (leaveWatched) return;
     leaveWatched = true;
     root.addEventListener('pointerleave', onLeave, { passive: true });
+    document.addEventListener('keydown', onKey, true);
   }
   const listen = !surface;
   const keeper = focusKeeper(root, listen, onFocusAway);
@@ -411,7 +417,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     stopped = true;
     mo.disconnect();
     unwatchVisibility();
-    if (leaveWatched) root.removeEventListener('pointerleave', onLeave);
+    if (leaveWatched) { root.removeEventListener('pointerleave', onLeave); document.removeEventListener('keydown', onKey, true); }
     keeper.stop();
     box?.removeEventListener('scroll', onScroll);
     for (const g of [...ghosts]) {

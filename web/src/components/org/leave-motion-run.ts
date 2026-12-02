@@ -42,9 +42,11 @@ export interface Ghost {
   left: boolean;
   /** What React drew beside it while it held its room, unseen until it leaves the flow (holdBeside). */
   hid: Array<{ el: HTMLElement; display: string }>;
-  /** Its motion as it plays (leave-motion-report.ts): what kind of leave, the frames counted from `at`, cut short. */
+  /** Its motion as it plays (leave-motion-report.ts): what kind of leave, the frames counted from `countAt`, cut short. */
   kind: LeaveKind | null;
   count: (() => { frames: number; longestGapMs: number }) | null;
+  /** When its frames are counted from: his action, or a held card's closing up. */
+  countAt: number;
   cut: boolean;
   /** Why it played nothing, when it ends without its motion. */
   why: string | null;

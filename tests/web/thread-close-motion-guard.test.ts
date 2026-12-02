@@ -221,12 +221,18 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // Told after all of the commit is in place (what React drew beside it hidden), on every way out.
     expect(code.match(/holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
     expect(code).toMatch(/reinsert\(r, root\)\) \{[\s\S]{0,700}hide\(g, n\);\s*putBackTold\(\[g\]\);/)
-    expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => g\.acted\)\)\)/)
+    // His own press only (leftByHimAt): a focus inside a card an agent closed is no press of his.
+    expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => leftByHimAt\(g\.ids\) !== null\)\)\)/)
     const hook = codeOf('web/src/hooks/useScrollAnchor.ts')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_PUTBACK_EVENT, onPutBack\);/)
     expect(hook).toMatch(/const onPutBack = \(e: Event\) => keep\(box, 'putback', putBackByHim\(e\)\);/)
     expect(hook).toMatch(/from === 'putback' \? putBackPull\(held, box\.scrollTop, input\.current, his\)/)
     expect(hook).toMatch(/from === 'commit' \|\| from === 'mark' \|\| from === 'putback'/)
+    // While another keeper holds the box (a close moving rows) no row is held: the pull is still put
+    // back, from the scroll read last (2026-12-02, Linux WebKit: 74px with a close near the end).
+    expect(hook).toMatch(/if \(from === 'putback' && standsDown\(box\)\) \{ putBackHeld\(box, his\); return; \}/)
+    expect(hook).toMatch(/function putBackHeld\(box: HTMLElement, his: boolean\): void \{[\s\S]{0,200}putBackPull\(was, box\.scrollTop, input\.current, his\)[\s\S]{0,300}write\(box, to\);/)
+    expect(hook.match(/seen\.current = \{ scrollTop: box\.scrollTop, at: performance\.now\(\) \};/g)).toHaveLength(2)
   })
 
   it('his own actions on a card tell it the close is his', () => {
