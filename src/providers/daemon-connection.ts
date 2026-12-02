@@ -756,6 +756,20 @@ function requestBytesEstimate(params: Record<string, unknown>): number {
   return n
 }
 
+/**
+ * How an fs.writePart part given as bytes (core/standby/remote-transport.ts) goes ('fs-write-part-raw-v1',
+ * write-part-frame.ts): as one binary frame when `binaryOk` (the daemon's hello reads them; the frame is
+ * built for that daemon instance and checked again just before it goes), else as the base64 text it always
+ * was: an older daemon, a private write (a binary frame carries none), and the daemon in this process,
+ * whose frames are plain JSON values (daemon-in-process-client.ts). Any other command: as it is.
+ */
+function partEncoding(cmd: string, params: Record<string, unknown>, binaryOk: boolean): { raw: Uint8Array | null; text?: { data: string } } {
+  const data = cmd === 'fs.writePart' ? params.data : undefined
+  if (!(data instanceof Uint8Array)) return { raw: null }
+  if (binaryOk && params.private !== true) return { raw: data }
+  return { raw: null, text: { data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') } }
+}
+
 /** A write-part frame's header: the command without its bytes (write-part-frame.ts). */
 function withoutData(payload: Record<string, unknown>): Record<string, unknown> {
   const { data: _data, ...head } = payload
@@ -3620,25 +3634,16 @@ export class DaemonConnection {
       : crypto.randomBytes(4).toString('hex')
     // A daemon in this process takes the object itself (in-process-daemon-socket.ts): no text, no cap.
     const inProcess = isInProcessDaemonSocket(this.ws)
-    // An fs.writePart part handed over as bytes (core/standby/remote-transport.ts) rides one binary
-    // frame to a daemon whose hello reads it ('fs-write-part-raw-v1', write-part-frame.ts), built for
-    // that daemon instance (checked again just before it goes). Anywhere else it goes as the base64
-    // text it always was: an older daemon, a private write (a binary frame carries none), and the
-    // daemon in this process, whose frames are plain JSON values (daemon-in-process-client.ts).
-    const rawPart = cmd === 'fs.writePart' && params.data instanceof Uint8Array ? params.data : null
-    const rawFor = rawPart && !inProcess && params.private !== true && this.hasCapability(WRITE_PART_RAW_CAPABILITY) ? { instance: this._daemonInstanceId } : null
-    const payload = rawPart && !rawFor
-      ? { id, cmd, ...params, data: Buffer.from(rawPart.buffer, rawPart.byteOffset, rawPart.byteLength).toString('base64'), traceId }
-      : { id, cmd, ...params, traceId }
-    const message: string | Buffer = inProcess ? ''
-      : rawFor ? encodeWritePartFrame(withoutData(payload), rawPart!) : JSON.stringify(payload)
+    // An fs.writePart part given as bytes: one binary frame to this daemon instance if it reads them, else base64 (partEncoding).
+    const part = partEncoding(cmd, params, !inProcess && this.hasCapability(WRITE_PART_RAW_CAPABILITY))
+    const rawFor = part.raw ? { instance: this._daemonInstanceId } : null
+    const payload = { id, cmd, ...params, ...part.text, traceId }
+    const message: string | Buffer = inProcess ? '' : part.raw ? encodeWritePartFrame(withoutData(payload), part.raw) : JSON.stringify(payload)
     // Its bytes, counted only where a pacer needs them (below): a Chinese note is three bytes a character.
     const messageBytes = () => (typeof message === 'string' ? Buffer.byteLength(message) : message.length)
     // A frame over the daemon's cap closes the socket for every session on the host.
-    if (!inProcess) {
-      if (typeof message === 'string') assertFrameFits(message, `the ${cmd} command`, this.hostKey)
-      else if (message.length > DAEMON_FRAME_MAX_BYTES) throw new DaemonFrameTooLargeError(`the ${cmd} command`, message.length, this.hostKey)
-    }
+    if (typeof message === 'string') { if (!inProcess) assertFrameFits(message, `the ${cmd} command`, this.hostKey) }
+    else if (message.length > DAEMON_FRAME_MAX_BYTES) throw new DaemonFrameTooLargeError(`the ${cmd} command`, message.length, this.hostKey)
 
     // A test server never resumes or writes into a session it did not start.
     const gateScope = { host: this.hostKey, url: this._lastWsUrl, instance: this._daemonInstanceId }

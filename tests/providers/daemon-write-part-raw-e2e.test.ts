@@ -9,7 +9,7 @@
  * MACHINE SAFETY: HOME, the daemon dir and the streams dir are temp paths, nothing here makes a
  * network call, and the daemon is SIGKILLed after each case.
  */
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -239,7 +239,8 @@ describe.skipIf(!BUN)('fs.writePart as a binary frame on the real daemon', () =>
       for (const m of marks) expect(a.text.includes(m), `reply carries ${m}`).toBe(false)
     }
     // The daemon's own files: its log has the receive lines and the errors, and none of the bytes.
-    await new Promise((r) => setTimeout(r, 300))
+    // The last failure's error line is written by now or soon: wait on it, not on a clock.
+    await vi.waitFor(() => expect(daemonText(b)).toMatch(/checksum_mismatch|sha256 of the staged file/), { timeout: 10_000, interval: 100 })
     const logs = daemonText(b)
     expect(logs).toMatch(/cmd_recv/)
     expect(logs).toMatch(/fs\.writePart/)
