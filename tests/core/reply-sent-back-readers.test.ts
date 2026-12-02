@@ -122,6 +122,8 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(read('src/web/routes/api-v1.ts')).toContain('for (const row of withoutOffLanguageStepRows(rows, liveHoldScript()))')
     expect(read('src/web/routes/api-v1.ts')).toContain("stepMissesScript(textParts.join(''), liveHoldScript())")
     expect(read('web/src/voice/voice-answer.ts')).toContain('this.releaseHeld(this.turn, true)')
+    // An agent's history read (task_history) keeps them: a review of the night's progress lines reads them there.
+    expect(read('src/web/routes/api-v1.ts')).toContain("Array.isArray(rows) && !req.get('x-walnut-caller-sid')")
     expect(read('web/src/hooks/useVoiceConversation.ts')).toContain("useEvent('session:reply-sent-back', (data) => answer().onSentBack(data))")
     // The live chat draws no held tail either, nor its history row (stream/sent-back.ts heldTail).
     expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held)')

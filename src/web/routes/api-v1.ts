@@ -4206,8 +4206,9 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     const answer = (body: object, rich: boolean, pageable = false): void => {
       // Progress lines in another language than the user's Reply language are no row of the phone's
       // (lib/reply-language-live.ts stepMissesScript): his setting names the progress lines too.
+      // A session's own read (task_history, which names its caller) keeps them: an agent reads the whole record.
       const rows = (body as { messages?: unknown }).messages
-      if (Array.isArray(rows)) {
+      if (Array.isArray(rows) && !req.get('x-walnut-caller-sid')) {
         const kept = withoutOffLanguageStepRows(rows as Array<{ role: string; text: string; kind?: string }>, liveHoldScript())
         if (kept !== rows) body = { ...body, messages: kept }
       }
