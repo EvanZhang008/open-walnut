@@ -43,11 +43,16 @@ export async function routeDaemonLinks(routes: Record<string, DaemonRoute>): Pro
   const runtimeQ = `'${process.execPath}' `
   // manager.ts ensureInstalled asks it only for a root under $HOME (WALNUT_HOST_SERVER_ROOT=$HOME/...); every other world names an absolute root.
   const homeProbe = 'printf %s "$HOME"'
+  // A host that is another computer runs its own program (WALNUT_HOST_SERVER_APP_COMMAND, an absolute path there): its port probe
+  // names that program, which does not exist here, so the same probe runs with this runtime (the test transport is this computer).
+  const appCommand = process.env.WALNUT_HOST_SERVER_APP_COMMAND?.trim()
+  const appQ = appCommand ? `'${appCommand}' ` : null
   proto.runRemoteScript = function (this: Conn, script: unknown, timeoutMs: unknown = 30_000) {
     const r = route(this)
     if (!r) return runRemoteScript.call(this, script, timeoutMs)
-    if (typeof script !== 'string' || !(script.startsWith(runtimeQ) || script === homeProbe)) return Promise.reject(new Error('the test transport runs only the host server probes'))
-    return new Promise((resolve, reject) => execFile('/bin/sh', ['-c', script], { timeout: Number(timeoutMs), env: { PATH: r.path ?? process.env.PATH ?? '', HOME: r.home } },
+    const here = typeof script === 'string' && appQ && script.startsWith(appQ) ? `${runtimeQ}${script.slice(appQ.length)}` : script
+    if (typeof here !== 'string' || !(here.startsWith(runtimeQ) || here === homeProbe)) return Promise.reject(new Error('the test transport runs only the host server probes'))
+    return new Promise((resolve, reject) => execFile('/bin/sh', ['-c', here], { timeout: Number(timeoutMs), env: { PATH: r.path ?? process.env.PATH ?? '', HOME: r.home } },
       (err, stdout) => (err ? reject(err) : resolve(String(stdout).trim()))))
   }
   // Only once this server may lead (a trial start reaches no host).

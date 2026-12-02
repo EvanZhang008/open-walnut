@@ -1910,6 +1910,7 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['org-nodes-resume', (x) => orgNodes(orgKit(x), { resume: true })],
   ['org-nodes-faults', (x) => orgNodesFaults(orgKit(x))],
   ['standby-behind', standbyBehind],
+  ['plugin-backend-remote', async (x) => (await import('./plugin-backend-remote.js')).pluginBackendRemote(x)],
   ['measure', measure],
   // Last: it turns the host-runs-sessions switch on for the leader's own row while it runs.
   ['old-machine-service', (x) => oldMachineService(serviceKit(x))],

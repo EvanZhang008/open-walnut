@@ -159,6 +159,8 @@ export interface RemoteWorld {
   times: Record<string, string>
   /** Why this world takes no large filler (rehearsal (b): the other machine's disk), or null. */
   noFiller?: string | null
+  /** B's 127.0.0.1:`port` reaches this computer's (a service of this computer that a process on B dials: rehearsal (b)'s tunnel; nothing to do on one computer). */
+  reverse(port: number): Promise<void>
   /** Every daemon link one machine's server dials (to the other machines' daemons, and A's to B's host service), cut or back. A door is one proxy for every machine: witnessDown. */
   cutMachine(m: 'a' | 'b', mode: 'drop-hold' | 'severed' | 'pass'): void
   /** One witness out of reach (its door, and in (a) its way c link), and back. */
@@ -577,6 +579,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         await stop()
         return { ok: false, log: r.log, logText, stop }
       },
+      reverse: (port) => place.reverse(port),
       cutMachine(k, mode) { for (const p of ofMachine[k]()) p.setMode(mode) },
       wayCExperiment(on) {
         if (!wmB) return false

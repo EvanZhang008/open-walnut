@@ -2341,6 +2341,29 @@ same loopback), and `--real-confined` then lists every file (not folder) written
 during the run, and apart from them the ones on places other sessions write too (the repo's git dir, the task's
 evidence folder).
 
+**A plugin backend on the other machine, in (a) and (b)** (`--only plugin-backend-remote`,
+`scripts/leader-switch/plugin-backend-remote.ts`, the experiment `plugin_backend_on_host`): the installed relay stand-in is
+placed on the machine that does not lead, which never led, so it signs in on its own (the one-box console rehearsal,
+`--plugin-backend`, covers a machine that led before). The scenario stops the leader and starts it again with the test knobs
+that let its host-server manager run a follower there (`WALNUT_HOST_SERVER_APP_DIR`, `WALNUT_HOST_SERVER_APP_COMMAND` for the
+program that runs it on another computer, `WALNUT_HOST_SERVER_ROOT`), and once more at the end with everything as it was. The relay
+writes a heartbeat into its data dir on the machine that runs it (settings `beat`), and every check reads each machine's
+heartbeat on that machine (`ioAt`): never two runners at a sample, and no two runs overlapping on one clock (the run's
+measured clock offset). Checks: flag off moves nothing; placed there and held here; the tracker refused there (its sign-in
+is in its settings); one send counted once and the leader's ledger says sent; moved back with the row's words; every link
+between the machines dropped silently at the lease's real length (60 s, slack 45 s: when the replica stops, when the leader
+starts, the gap, a held send, where the plugin runs after the link is back); a one-direction drop of the session link
+(`dropOneWay` of the silent-link proxy; `REHEARSAL_PLUGIN_ONE_WAY=<link>:<up|down>` names another); and the replica's service
+ended while the leader is silent. Tunnels for the stand-in service are opened like the others (`RemoteWorld.reverse`).
+
+What it measured on today's trunk (one box and the fake transport, about 20 minutes each): the replica stops the plugin 60 to
+63 s after a full cut and the leader starts it 170 s after, a gap of 107 to 110 s and never two runners; a send tried there
+meanwhile is held; after the link is back the plugin stays on the leader. Two checks fail and are product findings, not
+weaker checks: moving a plugin back to the leader shows no stage sentence in the row (the stage words exist only for a plugin
+placed on another machine, `runs-on-view.ts`), and the replica's service restarted while the leader is silent runs the plugin
+again for about 60 s beside the leader (its lease counts from its own start, `replica/plugin-backends.ts`). The one-direction
+drop of the answers did not overlap in this world.
+
 **The relay socket's path limit.** The leader relay's socket is `<daemon dir>/leader-relay/<16 hex>.sock`, 35 bytes
 after the daemon dir, and a host service takes no socket path over 103 bytes (a unix socket's `sun_path` on macOS, the
 one limit on every platform: `src/replica/leader-relay-entry.ts`), so a daemon dir longer than 68 bytes cannot carry

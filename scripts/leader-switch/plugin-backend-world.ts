@@ -68,8 +68,12 @@ const json = (res: http.ServerResponse, status: number, value: unknown) => {
   res.end(JSON.stringify(value))
 }
 
-export async function startStandIns(): Promise<StandIns> {
-  const { host, loopback } = standInAddress()
+/**
+ * `loopback`: listen on 127.0.0.1 only (a stand-in that another computer reaches through a tunnel of the same port,
+ * rehearsal (b): nothing of a run listens on a non-loopback address); else on this computer's own address when it has one.
+ */
+export async function startStandIns(o: { loopback?: boolean } = {}): Promise<StandIns> {
+  const { host, loopback } = o.loopback ? { host: '127.0.0.1', loopback: true } : standInAddress()
   const log: Array<{ id: string; auth: string; at: number }> = []
   const relay = http.createServer(async (req, res) => {
     const text = await body(req)
@@ -140,6 +144,16 @@ export async function activate(walnut) {
   }
   let changes = 0
   walnut.config.onChange(() => { changes++ })
+  // A run that asks for it (settings.beat): the plugin writes a heartbeat into its data dir on the machine that runs it,
+  // so a check reads, on each machine, whether and when the plugin ran there (never two machines at once).
+  const first = await walnut.config.get()
+  const gen = Math.random().toString(36).slice(2, 10)
+  const startedAt = Date.now()
+  let beats = 0
+  const beat = first && first.beat ? setInterval(() => {
+    beats++
+    walnut.storage.writeJson('beat.json', { pid: process.pid, gen, firstAt: startedAt, at: Date.now(), n: beats }).catch(() => {})
+  }, 250) : null
   walnut.http.route('GET', '/whoami', async () => ({ json: { pid: process.pid } }))
   walnut.http.route('GET', '/settings', async () => ({ json: { settings: await walnut.config.get(), changes, pid: process.pid } }))
   walnut.http.route('POST', '/note', async (req) => {
@@ -183,16 +197,25 @@ export async function activate(walnut) {
       }
     }
   }, 1000)
-  return { dispose() { clearInterval(timer) } }
+  return { dispose() { clearInterval(timer); if (beat) clearInterval(beat) } }
 }
 `
 
-/** The relay plugin's code in `<home>/plugins/acme-relay`: what a person installs on a machine by hand. */
+/** The relay plugin's files, by path under its folder (`<home>/plugins/acme-relay`): what a person installs on a machine by hand. */
+export function relayCodeFiles(): Array<{ rel: string; content: string }> {
+  return [
+    { rel: 'manifest.json', content: JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', configSchema: { type: 'object', properties: { service_url: { type: 'string', title: 'Service URL' }, greeting: { type: 'string', title: 'Greeting' }, beat: { type: 'boolean', title: 'Heartbeat' } } } }, null, 2) },
+    { rel: 'dist/server.mjs', content: RELAY_SERVER },
+  ]
+}
+
+/** The relay plugin's code in `<home>/plugins/acme-relay`. */
 export function writeRelayCode(home: string): void {
   const code = path.join(home, 'plugins', RELAY_ID)
-  fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
-  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', configSchema: { type: 'object', properties: { service_url: { type: 'string', title: 'Service URL' }, greeting: { type: 'string', title: 'Greeting' } } } }, null, 2))
-  fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), RELAY_SERVER)
+  for (const f of relayCodeFiles()) {
+    fs.mkdirSync(path.dirname(path.join(code, f.rel)), { recursive: true })
+    fs.writeFileSync(path.join(code, f.rel), f.content)
+  }
 }
 
 /** Machine A's home before it boots: both plugins' settings in its config, their credentials, the relay's code and state. */
@@ -264,16 +287,25 @@ export async function until<T>(fn: () => Promise<T | null | undefined | false>, 
 
 export type BackendReport = Record<string, { state?: string; wroteSecret?: boolean; why?: string; own?: boolean }>
 
-/** What B's host-server view of `hostKey` says its replica runs (its last report), or null for none. */
-export async function reportOn(cw: ConsoleWorld, hostKey: string): Promise<BackendReport | null> {
-  const r = await cw.api(cw.b, 'GET', '/api/host-servers')
+/** One request to the leader's server (a console world's B, a remote world's leader). */
+export type LeaderApi = (method: string, path: string, body?: unknown) => Promise<{ status: number; json: any }>
+
+/** What the leader's host-server view of `hostKey` says its replica runs (its last report), or null for none. */
+export async function reportVia(api: LeaderApi, hostKey: string): Promise<BackendReport | null> {
+  const r = await api('GET', '/api/host-servers')
   const host = ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((h) => deepFind(h, 'hostKey') === hostKey || h.key === hostKey)
   const found = deepFind(host ?? r.json, 'pluginBackends')
   return found && typeof found === 'object' && !Array.isArray(found) && Object.keys(found).length ? found as BackendReport : null
 }
 
-/** B's lifecycle record of `id`: its state and why. */
-export async function recordOnB(cw: ConsoleWorld, id: string): Promise<{ state?: string; reason?: string } | null> {
-  const r = await cw.api(cw.b, 'GET', '/api/plugin-runtime')
+/** The leader's lifecycle record of `id`: its state and why. */
+export async function recordVia(api: LeaderApi, id: string): Promise<{ state?: string; reason?: string } | null> {
+  const r = await api('GET', '/api/plugin-runtime')
   return ((r.json?.plugins ?? []) as Array<{ id: string; state?: string; reason?: string }>).find((p) => p.id === id) ?? null
 }
+
+/** What B's host-server view of `hostKey` says its replica runs (the console world's B leads). */
+export const reportOn = (cw: ConsoleWorld, hostKey: string): Promise<BackendReport | null> => reportVia((m, p, b) => cw.api(cw.b, m, p, b), hostKey)
+
+/** B's lifecycle record of `id`: its state and why. */
+export const recordOnB = (cw: ConsoleWorld, id: string): Promise<{ state?: string; reason?: string } | null> => recordVia((m, p, b) => cw.api(cw.b, m, p, b), id)

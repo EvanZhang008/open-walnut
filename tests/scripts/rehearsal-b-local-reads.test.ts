@@ -19,6 +19,7 @@ const DIR = path.join(__dirname, '..', '..', 'scripts', 'leader-switch')
 const DRIVER_FILES = [
   'remote-rehearsal.ts', 'remote-takeover.ts', 'mac-stand-down.ts', 'old-machine-service-rehearsal.ts', 'door-host-rehearsal.ts',
   'org-follow-rehearsal.ts', 'forwarded-prep.ts', 'own-commit.ts', 'one-leader.ts', 'clocks.ts', 'remote-world.ts', 'real-world.ts',
+  'plugin-backend-remote.ts', 'plugin-backend-remote-kit.ts', 'plugin-backend-remote-cut.ts', 'plugin-backend-remote-timing.ts',
 ]
 
 /** Product modules whose values the driver uses, none of which reads a machine's file by a path it is given. */
@@ -38,6 +39,7 @@ const NO_MACHINE_READS = new Set([
   'src/providers/daemon-version-check.js', // this repo's daemon source hash
   'src/core/standby/target-files.js', // carryTargetDir: a path builder
   'src/providers/standby-watch-files.js', // path builders and a parser
+  'src/lib/plugin-backend-names.js', // constants (the lease, its slack, its tick)
 ])
 
 /** The product modules a file imports for values (a type-only import reads nothing). */
