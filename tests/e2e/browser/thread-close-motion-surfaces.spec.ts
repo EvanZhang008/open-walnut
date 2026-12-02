@@ -11,7 +11,9 @@
  *     of a group leaving, its head fading with it in the same box and the group below gliding up.
  *  5. Threads only under the see-through header (chat_glass_edges): the card nearest the top leaves;
  *     its copy is drawn under the header at every frame, never over it.
- * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame.
+ * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame,
+ * judged only on frames dense enough to show it (denseSample: a sparse sample is taken again on a
+ * fresh card; no dense try fails as "could not measure"), on the production bundle (serveProductionBundle).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -21,8 +23,9 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
+import { serveProductionBundle } from './production-bundle'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, call, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -60,6 +63,8 @@ async function statusNames(request: APIRequestContext, thread: string): Promise<
 }
 
 async function open(page: Page, flags: readonly string[], off: readonly string[] = [], sid = ids.sid): Promise<Locator> {
+  // The frames are judged: on the bundle he runs (the development build's renders are several times slower).
+  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, flags, off)
@@ -73,6 +78,7 @@ async function open(page: Page, flags: readonly string[], off: readonly string[]
 /** Marks what the frames follow (`data-cm`): the panel's first and last message and its threads chip. */
 async function markChat(panel: Locator): Promise<void> {
   await panel.evaluate((p) => {
+    p.querySelectorAll('[data-cm]').forEach((e) => e.removeAttribute('data-cm'))
     const msgs = p.querySelectorAll('.session-panel-body .session-msg')
     msgs[msgs.length - 1]?.setAttribute('data-cm', 'last')
     if (msgs.length > 1) msgs[0]!.setAttribute('data-cm', 'first')
@@ -98,13 +104,12 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
   }
   for (const id of still) expect(maxMove(r, id), `${id} never moves`).toBeLessThanOrEqual(1)
   const gone = goneAt(r)
-  // About 0.6 s for a card of the usual height. A taller one glides further, and its glide keeps to
-  // about 20 px a frame (close-motion.ts glideMs: 1.35 ms a px from 220 ms), so it ends that much later.
-  // A frame the page itself held back (its own render work, as long with the motion off) shows the
-  // end only when it is drawn: that wait counts on top.
+  // About 0.6 s for a card of the usual height, later for a taller glide (closeEnd). A frame the page
+  // itself held back (its own render work, as long with the motion off) shows the end only when it is
+  // drawn: that wait (at most DENSE_FRAME_MS in a sample judged at all) counts on top.
   const far = Math.max(0, ...below.map((id) => maxMove(r, id)))
   const held = Math.max(0, longestFrame(r) - 50)
-  const bound = Math.max(700, 275.5 + 1.35 * far + 120) + held
+  const bound = closeEnd(r, below) + held
   expect(gone, `gone by about 0.6 s, or ${Math.round(bound)} ms for a glide of ${Math.round(far)} px and a frame held ${Math.round(held)} ms`).toBeLessThan(bound)
   return {
     // The longest the page went without a frame from his action on (its own render work: the motion
@@ -155,25 +160,30 @@ for (const glass of [false, true]) {
   test(`the only card above the chat${glass ? ', on glass' : ''}: the chat keeps its room until the grey box faded, then takes it back by the glide`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    await api.fresh(request, glass ? 'Glass' : 'Top', 1)
+    const label = glass ? 'Glass' : 'Top'
+    await api.fresh(request, label, 1)
     const video = await startProofVideo(page)
     const panel = await open(page, [...ON, 'top_thread', ...(glass ? ['chat_glass_edges'] : [])], glass ? [] : ['chat_glass_edges'])
     const chip = panel.getByTestId('session-threads-chip')
     await expect(chip).toBeVisible({ timeout: 30_000 })
     if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
     const top = panel.getByTestId('session-top')
-    await expect(top).toBeVisible({ timeout: 15_000 })
-    await expect(top.getByTestId('org-thread')).toHaveCount(1)
-    if (glass) await expect(top).toHaveAttribute('data-float', '')
-    else await expect(top).not.toHaveAttribute('data-float', '')
-    await markChat(panel)
     await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades as a grey box, then the chat takes its room back`)
-    const ack = top.getByTestId('org-thread-ack')
-    await ack.hover()
-    await watchFrames(page, chat())
-    await ack.click()
-    await page.waitForTimeout(1_000)
-    const r = await stopFrames(page)
+    const r = await denseSample(`the only card above the chat${glass ? ' on glass' : ''}`, async (n) => {
+      if (n) await api.fresh(request, `${label}${n}`, 1)
+      await expect(top).toBeVisible({ timeout: 15_000 })
+      await expect(top.getByTestId('org-thread')).toHaveCount(1)
+      await expect(page.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+      if (glass) await expect(top).toHaveAttribute('data-float', '')
+      else await expect(top).not.toHaveAttribute('data-float', '')
+      await markChat(panel)
+      const ack = top.getByTestId('org-thread-ack')
+      await ack.hover()
+      await watchFrames(page, chat())
+      await ack.click()
+      await page.waitForTimeout(1_000)
+      return stopFrames(page)
+    }, (x) => [[x, closeEnd(x, ['first', 'last'])]])
     await video.hold(800)
     await expect(top).toHaveCount(0)
     expect(r.frames.at(-1)!.ghosts.length).toBe(0)
@@ -191,8 +201,7 @@ test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its s
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await api.closeAll(request)
-  const thread = await asks(request, 'shed door')
-  await statusNames(request, thread)
+  await statusNames(request, await asks(request, 'shed door'))
   const video = await startProofVideo(page)
   await open(page, ON)
   await page.getByTestId('sidebar-org').click()
@@ -203,24 +212,29 @@ test('a task row\'s card in the lead\'s Tasks: it fades as a grey box with its s
   await showTasks(page)
   const rail = page.getByTestId('org-rail')
   const card = rail.locator(`[data-testid="thread-ask-card"][data-task-id="${ids.task}"]`)
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  // What the frames follow: the section head over it and the first section under it.
-  const marked = await card.evaluate((c) => {
-    const section = c.closest('[data-testid="org-task-section"]')
-    section?.querySelector('[data-testid="org-task-section-head"]')?.setAttribute('data-cm', 'head')
-    let next = section?.nextElementSibling ?? null
-    while (next && !(next as HTMLElement).offsetHeight) next = next.nextElementSibling
-    next?.setAttribute('data-cm', 'next')
-    return { section: section?.getAttribute('data-tab') ?? null, cards: section?.querySelectorAll('[data-testid="org-thread"]').length ?? 0, next: next?.getAttribute('data-tab') ?? next?.className ?? null }
-  })
-  console.log('the card\'s section', JSON.stringify(marked))
   await video.caption('The lead\'s Tasks: a choice answers the card, it fades as a grey box with its section, then the list closes up')
-  const pick = card.getByTestId('org-answer-option').first()
-  await pick.hover()
-  await watchFrames(page, { next: '[data-cm="next"]', '~head': '[data-cm="head"]', rail: '[data-testid="org-rail"]' })
-  await pick.click()
-  await page.waitForTimeout(1_000)
-  const r = await stopFrames(page)
+  const { r, marked } = await denseSample('a task row\'s card', async (n) => {
+    if (n) await statusNames(request, await asks(request, `shed door ${n}`))
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    // What the frames follow: the section head over it and the first section under it.
+    const marked = await card.evaluate((c) => {
+      document.querySelectorAll('[data-cm]').forEach((e) => e.removeAttribute('data-cm'))
+      const section = c.closest('[data-testid="org-task-section"]')
+      section?.querySelector('[data-testid="org-task-section-head"]')?.setAttribute('data-cm', 'head')
+      let next = section?.nextElementSibling ?? null
+      while (next && !(next as HTMLElement).offsetHeight) next = next.nextElementSibling
+      next?.setAttribute('data-cm', 'next')
+      return { section: section?.getAttribute('data-tab') ?? null, cards: section?.querySelectorAll('[data-testid="org-thread"]').length ?? 0, next: next?.getAttribute('data-tab') ?? next?.className ?? null }
+    })
+    console.log('the card\'s section', JSON.stringify(marked))
+    const pick = card.getByTestId('org-answer-option').first()
+    await pick.hover()
+    await watchFrames(page, { next: '[data-cm="next"]', '~head': '[data-cm="head"]', rail: '[data-testid="org-rail"]' })
+    await pick.click()
+    await page.waitForTimeout(1_000)
+    return { r: await stopFrames(page), marked }
+  }, (x) => [[x.r, closeEnd(x.r, ['next'])]])
   await video.hold(800)
   await expect(card).toHaveCount(0)
   const m = expectClose(r, marked.next ? ['next'] : [], ['rail'], 'task-row')
@@ -245,40 +259,56 @@ const GROUP = (g: string) => `[data-testid="threads-only-view"] [data-testid="or
 test('Threads only, by state: a card leaves its group, then the last card of a group leaves and its head goes with it, calmly', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  const opened = await leadApi.fresh(request, 'Ten', 3)
-  const needs = await asks(request, 'shed roof', lead)
+  /** Three answered cards in one group and one that asks him (Needs you, alone in its group). */
+  const cards = async (n: number) => {
+    const opened = await leadApi.fresh(request, `Ten${n || ''}`, 3)
+    return { opened, needs: await asks(request, `shed roof${n ? ` ${n}` : ''}`, lead) }
+  }
+  let made3 = await cards(0)
   const video = await startProofVideo(page)
   const view = await threadsOnly(page, request, false)
   const card = (id: string) => view.locator(CARD(id))
-  await expect(card(needs)).toBeVisible({ timeout: 30_000 })
-  for (const id of opened) await expect(card(id)).toBeVisible()
-  // The answered cards' group, and its cards top to bottom.
-  const groups = await view.locator('[data-testid="org-thread-group"]').evaluateAll((els) => els.map((g) => ({
-    group: (g as HTMLElement).dataset.group!, cards: Array.from(g.querySelectorAll<HTMLElement>('[data-testid="org-thread"]')).map((c) => c.dataset.threadId!),
-  })))
-  console.log('Threads only groups', JSON.stringify(groups))
-  const home = groups.find((g) => opened.every((id) => g.cards.includes(id)))!
-  expect(home, 'the three answered cards in one group').toBeTruthy()
-  const read = home.cards.filter((id) => opened.includes(id))
+  const cardSel = (id: string) => `${IN_VIEW} ${CARD(id)}`
+  /** The answered cards' group, and its cards top to bottom, once all are drawn and none is on its way out. */
+  const home = async () => {
+    await expect(card(made3.needs)).toBeVisible({ timeout: 30_000 })
+    for (const id of made3.opened) await expect(card(id)).toBeVisible()
+    await expect(view.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    const groups = await view.locator('[data-testid="org-thread-group"]').evaluateAll((els) => els.map((g) => ({
+      group: (g as HTMLElement).dataset.group!, cards: Array.from(g.querySelectorAll<HTMLElement>('[data-testid="org-thread"]')).map((c) => c.dataset.threadId!),
+    })))
+    console.log('Threads only groups', JSON.stringify(groups))
+    const at = groups.find((g) => made3.opened.every((id) => g.cards.includes(id)))!
+    expect(at, 'the three answered cards in one group').toBeTruthy()
+    return { group: at.group, read: at.cards.filter((id) => made3.opened.includes(id)) }
+  }
   // a. A card leaves a group that keeps others: the cards below it in the group glide up.
   await video.caption('Threads only: Acknowledge on a card of Done, the others stay in their group')
-  const ack = card(read[1]!).getByTestId('org-thread-ack')
-  await ack.hover()
-  const cardSel = (id: string) => `${IN_VIEW} ${CARD(id)}`
-  await watchFrames(page, { needs: cardSel(needs), above: cardSel(read[0]!), below: cardSel(read[2]!), readHead: `${GROUP(home.group)} [data-testid="org-thread-group-head"]` })
-  await ack.click()
-  await page.waitForTimeout(1_000)
-  const ra = await stopFrames(page)
-  measured.groupedCard = expectClose(ra, ['below'], ['needs', 'above', 'readHead'], 'grouped-card')
+  const a = await denseSample('Threads only, a card of a group', async (n) => {
+    if (n) made3 = await cards(n)
+    const { group, read } = await home()
+    const ack = card(read[1]!).getByTestId('org-thread-ack')
+    await ack.hover()
+    await watchFrames(page, { needs: cardSel(made3.needs), above: cardSel(read[0]!), below: cardSel(read[2]!), readHead: `${GROUP(group)} [data-testid="org-thread-group-head"]` })
+    await ack.click()
+    await page.waitForTimeout(1_000)
+    return { r: await stopFrames(page), group, read }
+  }, (x) => [[x.r, closeEnd(x.r, ['below'])]])
+  measured.groupedCard = expectClose(a.r, ['below'], ['needs', 'above', 'readHead'], 'grouped-card')
   console.log('close motion, Threads only, a card of a group', JSON.stringify(measured.groupedCard))
   // b. The last card of a group: its head fades with it in one box, then the group below glides up.
   await video.caption('The last card of Needs you leaves: its head fades with it, then Done glides up')
-  const pick = card(needs).getByTestId('org-answer-option').first()
-  await pick.hover()
-  await watchFrames(page, { first: cardSel(read[0]!), readHead: `${GROUP(home.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
-  await pick.click()
-  await page.waitForTimeout(1_000)
-  const rb = await stopFrames(page)
+  const rb = await denseSample('Threads only, the last card of a group', async (n) => {
+    if (n) made3 = { ...made3, needs: await asks(request, `shed roof again ${n}`, lead) }
+    await expect(card(made3.needs)).toBeVisible({ timeout: 30_000 })
+    await expect(view.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    const pick = card(made3.needs).getByTestId('org-answer-option').first()
+    await pick.hover()
+    await watchFrames(page, { first: cardSel(a.read[0]!), readHead: `${GROUP(a.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
+    await pick.click()
+    await page.waitForTimeout(1_000)
+    return stopFrames(page)
+  }, (x) => [[x, closeEnd(x, ['first', 'readHead'])]])
   await video.hold(800)
   await expect(view.locator(GROUP('needs'))).toHaveCount(0)
   measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last')
@@ -300,32 +330,36 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
 test('Threads only under the see-through header: the card nearest the top leaves under the glass, never over it', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  const opened = await leadApi.fresh(request, 'Eleven', 8)
+  let opened = await leadApi.fresh(request, 'Eleven', 8)
   const video = await startProofVideo(page)
   const view = await threadsOnly(page, request, true)
   const glass = `.session-panel[data-session-id="${lead.sid}"] .session-panel-header`
   const cardSel = (id: string) => `${IN_VIEW} ${CARD(id)}`
-  for (const id of opened) await expect(view.locator(CARD(id))).toHaveCount(1, { timeout: 30_000 })
-  // The cards top to bottom; the list scrolled so the first one's top is behind the glass, its Acknowledge below it.
-  const read = await view.locator(`[data-testid="org-thread"]:not([data-copy])`).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!).filter(Boolean))
-  const first = read[0]!
-  const at = await page.evaluate(({ sel, glass }) => {
+  await video.caption('Under the see-through header: Acknowledge on the card at the top, its copy stays under the glass')
+  const { r, at } = await denseSample('under the see-through header', async (n) => {
+    if (n) opened = await leadApi.fresh(request, `Eleven${n}`, 8)
+    for (const id of opened) await expect(view.locator(CARD(id))).toHaveCount(1, { timeout: 30_000 })
+    await expect(view.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    // The cards top to bottom; the list scrolled so the first one's top is behind the glass, its Acknowledge below it.
+    const read = await view.locator(`[data-testid="org-thread"]:not([data-copy])`).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!).filter(Boolean))
+    const first = read[0]!
+    const at = await page.evaluate(({ sel, glass }) => {
     const c = document.querySelector(sel)!
     let v: HTMLElement | null = c.parentElement
     while (v && !/auto|scroll/.test(getComputedStyle(v).overflowY)) v = v.parentElement
     const g = document.querySelector(glass)!.getBoundingClientRect()
     v!.scrollTop += c.getBoundingClientRect().top - (g.bottom - 40)
-    return { cardTop: c.getBoundingClientRect().top, glassBottom: g.bottom, scrollTop: v!.scrollTop, box: v!.className }
-  }, { sel: cardSel(first), glass })
-  expect(at.cardTop, 'the first card\'s top behind the glass').toBeLessThan(at.glassBottom - 20)
-  console.log('under the glass', JSON.stringify(at))
-  await video.caption('Under the see-through header: Acknowledge on the card at the top, its copy stays under the glass')
-  const ack = view.locator(CARD(first)).getByTestId('org-thread-ack')
-  await ack.hover()
-  await watchFrames(page, { second: cardSel(read[1]!), header: glass }, { box: '[data-testid="threads-only-view"]', glass })
-  await ack.click()
-  await page.waitForTimeout(1_000)
-  const r = await stopFrames(page)
+      return { cardTop: c.getBoundingClientRect().top, glassBottom: g.bottom, scrollTop: v!.scrollTop, box: v!.className }
+    }, { sel: cardSel(first), glass })
+    expect(at.cardTop, 'the first card\'s top behind the glass').toBeLessThan(at.glassBottom - 20)
+    console.log('under the glass', JSON.stringify(at))
+    const ack = view.locator(CARD(first)).getByTestId('org-thread-ack')
+    await ack.hover()
+    await watchFrames(page, { second: cardSel(read[1]!), header: glass }, { box: '[data-testid="threads-only-view"]', glass })
+    await ack.click()
+    await page.waitForTimeout(1_000)
+    return { r: await stopFrames(page), at }
+  }, (x) => [[x.r, closeEnd(x.r, ['second'])]])
   await video.hold(800)
   const m = expectClose(r, ['second'], ['header'], 'under-glass')
   const checked = r.frames.flatMap((f) => f.ghosts).filter((g) => g.under !== null && g.under !== undefined)

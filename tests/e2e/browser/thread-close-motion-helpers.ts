@@ -3,6 +3,7 @@
  * the task's threads written through the API, a frame-by-frame record of where things are drawn, and
  * the numbers read from it.
  */
+import os from 'node:os'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
 
@@ -54,15 +55,25 @@ export interface Rec { t0: number; frames: Frame[] }
 
 /**
  * Page side, for any surface: every frame (read at its rAF stamp), the top of the first element each
- * selector of `tracks` finds (live ones only, unless its name starts with ~), every card on its way out in the page, and the scroll of `box`. With
- * `glass`, each copy is checked to be drawn under that element where the two overlap (the hit test
- * follows the paint order: the copy is made hit-testable for the moment it is read).
+ * selector of `tracks` finds (live ones only, unless its name starts with ~), every card on its way
+ * out in the page, and the scroll of `box` (or of the box `scrollOf` scrolls in). With `glass`, each
+ * copy is checked to be drawn under that element where the two overlap (the hit test follows the
+ * paint order: the copy is made hit-testable for the moment it is read). With `focusIn`, where the
+ * focus is: in that element, and in view in the scroll box. The press (a click, or Enter) starts the clock.
  */
-export async function watchFrames(page: Page, tracks: Record<string, string>, opts: { box?: string; glass?: string } = {}): Promise<void> {
-  await page.evaluate(({ tracks, box, glass }) => {
+export async function watchFrames(page: Page, tracks: Record<string, string>, opts: { box?: string; scrollOf?: string; glass?: string; focusIn?: string } = {}): Promise<void> {
+  await page.evaluate(({ tracks, box, scrollOf, glass, focusIn }) => {
     const rec = { t0: 0, frames: [] as unknown[], stop: false }
     ;(window as unknown as { __cm: typeof rec }).__cm = rec
-    document.addEventListener('click', (e) => { if (!rec.t0) rec.t0 = e.timeStamp }, true)
+    const start = (e: Event) => { if (!rec.t0 && (e.type === 'click' || (e as KeyboardEvent).key === 'Enter')) rec.t0 = e.timeStamp }
+    document.addEventListener('click', start, true)
+    document.addEventListener('keydown', start, true)
+    let b: HTMLElement | null = box ? document.querySelector<HTMLElement>(box) : null
+    if (!b && scrollOf) {
+      b = document.querySelector<HTMLElement>(scrollOf)?.parentElement ?? null
+      while (b && !/auto|scroll/.test(getComputedStyle(b).overflowY)) b = b.parentElement
+    }
+    const pane = focusIn ? document.querySelector(focusIn) : null
     const visible = (el: Element | null) => !!el && el.getClientRects().length > 0
     const tick = (ts: number) => {
       if (rec.stop) return
@@ -105,12 +116,18 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
           fill: fill ? Number(getComputedStyle(fill).opacity) : null, paint, color: null, under,
         }
       })
-      const b = box ? document.querySelector(box) : null
-      rec.frames.push({ at: ts, cards, opacity, ghosts, scrollTop: b ? b.scrollTop : 0 })
+      let active: unknown
+      if (pane) {
+        const a = document.activeElement as HTMLElement | null
+        const ar = a && a !== document.body ? a.getBoundingClientRect() : null
+        const br = b?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
+        active = a && ar ? { tag: a.tagName, testid: a.dataset.testid ?? null, inPane: pane.contains(a), visible: ar.height > 0 && ar.top >= Math.max(br.top, 0) && ar.bottom <= Math.min(br.bottom, window.innerHeight) } : null
+      }
+      rec.frames.push({ at: ts, cards, opacity, ghosts, scrollTop: b ? b.scrollTop : 0, ...(pane ? { active } : {}) })
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  }, { tracks, box: opts.box ?? null, glass: opts.glass ?? null })
+  }, { tracks, box: opts.box ?? null, scrollOf: opts.scrollOf ?? null, glass: opts.glass ?? null, focusIn: opts.focusIn ?? null })
 }
 export async function stopFrames(page: Page): Promise<Rec> {
   const rec = await page.evaluate(() => {
@@ -162,3 +179,56 @@ export function greyAt80(r: Rec): { frame: Frame; ghost: Ghost; painted: number[
   const box = since(r, frame) <= 100 ? ghost.opacity : 1
   return { frame, ghost, painted: ghost.color.map((c) => 255 - box * ghost.fill! * (255 - c)) }
 }
+
+/**
+ * When a close is over at the latest: about 0.6 s for a card of the usual height; a taller one glides
+ * further, at about 20 px a frame (close-motion.ts glideMs: 1.35 ms a px from 220 ms), so that much later.
+ */
+export const closeEnd = (r: Rec, below: readonly string[]) => Math.max(700, 275.5 + 1.35 * Math.max(0, ...below.map((id) => maxMove(r, id))) + 120)
+
+/**
+ * The rule a sample must meet to be judged: from the press until its close is over, no two frames drawn
+ * more than this far apart. 100 ms is six frames at 60 a second: every step of a close (the grey by
+ * 80 ms, its fade to 310 ms, the glide after) is then seen in at least one frame, and a step a frame
+ * moved is read over at most that long.
+ */
+export const DENSE_FRAME_MS = 100
+/** How many times a sample too sparse to judge is taken again (the action on a fresh card). */
+export const MEASURE_TRIES = 3
+
+interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
+/** The longest the page went without a frame from the press (`t0`) until `until` ms after it, the press itself counting as the start. */
+export function frameGap(r: Timed, until: number): number {
+  let prev = 0
+  let worst = 0
+  for (const f of r.frames) {
+    const t = f.at - r.t0
+    if (t <= 0) continue
+    worst = Math.max(worst, t - prev)
+    prev = t
+    if (t >= until) return worst
+  }
+  return Math.max(worst, until - prev)
+}
+
+/**
+ * A sample judged only on what it could see: `take` runs the action and records it (try 0, 1, ...: a
+ * fresh card each time); `windows` names each record and how long after its press its frames must be
+ * dense (DENSE_FRAME_MS). A sample too sparse is taken again, up to MEASURE_TRIES; when none is dense
+ * the test fails with what it saw, never passing blind. The sample returned is then judged as before.
+ */
+export async function denseSample<S>(what: string, take: (n: number) => Promise<S>, windows: (s: S) => Array<[Timed, number]>): Promise<S> {
+  const tries: string[] = []
+  for (let n = 0; n < MEASURE_TRIES; n++) {
+    const s = await take(n)
+    const gap = Math.max(...windows(s).map(([r, until]) => frameGap(r, until)))
+    const load = os.loadavg()[0]!.toFixed(1)
+    if (gap <= DENSE_FRAME_MS) {
+      if (n) console.log(`${what}: measured on try ${n + 1} (${tries.join('; ')})`)
+      return s
+    }
+    tries.push(`frames ${Math.round(gap)} ms apart at load ${load}`)
+  }
+  throw new Error(`could not measure ${what}: ${tries.join('; ')} (each try needs frames at most ${DENSE_FRAME_MS} ms apart)`)
+}
+
