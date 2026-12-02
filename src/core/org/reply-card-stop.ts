@@ -168,6 +168,10 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
 }
 
 async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: boolean }): Promise<CardStop | null> {
+  // When the turn before this one ended, read before any await: a check that outlives the hook's
+  // wait runs on after this turn's end is noted (session-hooks/builtins.ts noteTurnEnd), and read
+  // then the bound would be this turn's own end, older than none of its ops (review 2026-12-02).
+  const prevEnd = endOf(lastTurnEnd(sid));
   const { isFollower } = await import('../server-role.js');
   if (isFollower() || !(await replyTagOn())) return null;
   const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -238,7 +242,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       noteStopWrite(sid, turn, needsKey(c), true);
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
-        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, task.status_report, endOf(lastTurnEnd(sid))))).yielded) asked.push(needsKey(c));
+        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, task.status_report, prevEnd))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);

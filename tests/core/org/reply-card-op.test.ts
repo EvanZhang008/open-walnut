@@ -20,6 +20,8 @@ import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { noteLineWrote, opWroteThisTurn, resetLineWrote, turnBound } from '../../../src/core/org/reply-card-op.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
+import { refusalText, yieldedText, yieldedUnboundedText } from '../../../src/core/org/reply-card-told.js'
+import { lastTurnEnd, noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -66,16 +68,36 @@ describe('member 1: the turn\'s bound survives a restart', () => {
     expect(cardLines(before.f, answeredLine(before.id), ALL, bound).fields.threads?.map((l) => l.id)).toEqual([before.id])
   })
 
-  it('nothing known (a first turn, or a restart with no report of its own): the op stands', () => {
+  it('nothing known (a first turn, or a restart with no report of its own): the op stands', async () => {
     setThreadsKept(true)
     const { f, id } = byUpdate(10)
     expect(opWroteThisTurn(f.threads[0], { sid: SID })).toBe(true)
     const out = cardLines(f, answeredLine(id), ALL, turnBound(SID, undefined))
     expect(out.fields.threads).toBeUndefined()
     expect(out.refused.map((r) => r.kind)).toEqual(['yielded'])
+    // Told in words of its own: that op may be from any turn, never "of this turn" (review 2026-12-02).
+    expect(await refusalText(out.refused[0])).toBe(yieldedUnboundedText(id))
+    expect(yieldedUnboundedText(id)).not.toMatch(/this turn/)
+    const bounded = cardLines(f, answeredLine(id), ALL, { sid: SID, since: at(8) }).refused[0]
+    expect(await refusalText(bounded)).toBe(yieldedText(id))
+    expect(bounded.key).toBe(out.refused[0].key)
     // Another session's line, or a caller that reads no turn at all, is not held to it.
     expect(opWroteThisTurn(f.threads[0], { sid: 'another-session' })).toBe(false)
     expect(opWroteThisTurn(f.threads[0], undefined)).toBe(false)
+  })
+})
+
+describe('the turn ends kept in memory', () => {
+  it('a full map forgets only the session silent the longest, never every session at once', () => {
+    resetTurnEnds()
+    for (let i = 0; i < 500; i++) noteTurnEnd(`garden-${i}`, i)
+    noteTurnEnd('garden-0', 1000)
+    noteTurnEnd('garden-new', 1001)
+    expect(lastTurnEnd('garden-1')).toBeUndefined()
+    expect(lastTurnEnd('garden-0')).toBe(1000)
+    expect(lastTurnEnd('garden-2')).toBe(2)
+    expect(lastTurnEnd('garden-new')).toBe(1001)
+    resetTurnEnds()
   })
 })
 
@@ -143,9 +165,9 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
 
   it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
-    expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, task\.status_report, endOf\(lastTurnEnd\(sid\)\)\)\)\)\.yielded/)
+    expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, task\.status_report, prevEnd\)\)\)\.yielded/)
     const end = src('reply-card.ts')
     expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
-    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c\)\)/)
+    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since\)\)/)
   })
 })
