@@ -217,6 +217,18 @@ export function sharedHostFileSource(): HostFileSource {
   }))
 }
 
+/**
+ * Tests only: a local tree run on the host in place of an installed build (WALNUT_HOST_SERVER_APP_DIR), and with it the
+ * program that runs it there (WALNUT_HOST_SERVER_APP_COMMAND: this process's own bun when the host is this computer; a
+ * host that is another computer names its own bun, an absolute path there).
+ */
+export function hostServerAppFromEnv(env: NodeJS.ProcessEnv): { appDir?: string; appCommand?: string } {
+  const appDir = env.WALNUT_HOST_SERVER_APP_DIR?.trim()
+  if (!appDir) return {}
+  const appCommand = env.WALNUT_HOST_SERVER_APP_COMMAND?.trim()
+  return { appDir, ...(appCommand ? { appCommand } : {}) }
+}
+
 /** The root of a host's Walnut server install on the host (install.ts HOST_ROOT, or the WALNUT_HOST_SERVER_ROOT knob). */
 export function hostServerRootSpec(): string | undefined {
   return process.env.WALNUT_HOST_SERVER_ROOT?.trim() || undefined
@@ -318,7 +330,7 @@ export function getHostServerManager(): HostServerManager | null {
     // Test and safety knobs (docs/plan/walnut-replica-servers-impl.md, WP2): another root
     // on the host, and (tests only) a local tree run in place of an installed build.
     ...(hostServerRootSpec() ? { hostRoot: hostServerRootSpec() } : {}),
-    ...(process.env.WALNUT_HOST_SERVER_APP_DIR?.trim() ? { appDir: process.env.WALNUT_HOST_SERVER_APP_DIR.trim() } : {}),
+    ...hostServerAppFromEnv(process.env),
     registerTarget: (hostKey, post, copies) => {
       // One id for the target and its ready: a ready under another name reaches no target.
       const id = `host:${hostKey}`
