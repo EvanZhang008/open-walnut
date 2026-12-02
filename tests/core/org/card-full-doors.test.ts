@@ -2,7 +2,7 @@
  * Class guard (src/core/org/card-full.ts): every write through which a session's words, or Walnut's
  * filing of them, can put a summary in his sight runs the read of the card it wrote. Found from the
  * source by what a write does, not by a marker: each call of the store's thread writes
- * (patchThread, openNodeThread, openNodeThreadChecks, writeThreadsFor, writeOwnThreads) whose patch,
+ * (patchThread, openNodeThread, openNodeThreadChecks, writeThreadsFor, writeOwnThreads, setThreadAnswers) whose patch,
  * input or mutation can set a summary (`reply`) or the answered state, or is a variable that can.
  * Each is named below: read (a read site of its own in the same top-level declaration, a helper's
  * definition never counting as one), or why it puts no session summary in his sight.
@@ -46,9 +46,9 @@ const calls = (s: string, re: RegExp) => [...s.matchAll(re)].filter((m) => !/imp
 /** What a key shows of the argument: a mutation as `(cur) => ...`, anything else its first 60 characters. */
 const short = (t: string) => (/^\(\w*\)\s*=>/.test(t) ? `${/^\(\w*\)/.exec(t)![0]} => ...` : t.replace(/\s+/g, ' ').slice(0, 60))
 
-const WRITES = /(?<![\w.]function |function )\b(patchThread|openNodeThread|openNodeThreadChecks|writeThreadsFor|writeOwnThreads)\(/g
+const WRITES = /(?<![\w.]function |function )\b(patchThread|openNodeThread|openNodeThreadChecks|writeThreadsFor|writeOwnThreads|setThreadAnswers)\(/g
 /** Which argument carries what the write sets: the patch, the input, or the mutation. */
-const CARRIES: Record<string, number> = { patchThread: 2, openNodeThread: 1, openNodeThreadChecks: 1, writeThreadsFor: 1, writeOwnThreads: 1 }
+const CARRIES: Record<string, number> = { patchThread: 2, openNodeThread: 1, openNodeThreadChecks: 1, writeThreadsFor: 1, writeOwnThreads: 1, setThreadAnswers: 1 }
 const READ = /\b(?:opCardRead|readLinesLater|readThreadLater|readFiledLater)\(/
 /** It can set a summary or the answered state: it says so, or it is a variable that may. */
 const canShow = (write: string, arg: string) => write === 'writeOwnThreads' || /\breply\b|answered/i.test(arg) || /^[\w.]+$/.test(arg)
@@ -142,6 +142,8 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['core/org/reply-card-decision.ts: patchThread({ close: \'acked\', user_words: card.words, ...(card.summary?.)', 'closes the card on his own words: out of his sight'],
       ['core/org/reply-card-decision.ts: patchThread({ state: \'answered\', reply: card.since ?? \'\' })', READ_HERE],
       ['core/org/thread-answered-check.ts: writeThreadsFor((cur) => ...)', 'Walnut files the chat reply he read in the chat under his message (by agent): no summary of the session\'s'],
+      // 2026-12-02 review round 2: the session's chat reply kept as the answer under his message, the same class as thread-answered-check.
+      ['core/org/thread-answers.ts: setThreadAnswers(found)', 'Walnut keeps the chat reply he read in the chat as the answer under his message: no summary of the session\'s'],
       ['core/org/thread-supersede.ts: patchThread({ state: \'pending\', reply: line })', 'a held card set pending with Walnut\'s own line: not answered, out of his sight'],
       ['core/sessions/status-threads.ts: writeOwnThreads((cur) => ...)', READ_HERE],
       ['web/routes/org-threads-v1.ts: openNodeThread({ title: str(b, \'title\') ?? \'\', text: str(b, \'text\') ?? \'\', )', READ_HERE],
