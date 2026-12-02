@@ -31,7 +31,7 @@ import { isQuestionThread } from './thread-question.js';
 import { cardView, shownToHim, snoozedNow } from './thread-view.js';
 import { mergeThreads, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
 import { mergeLosslessOn, withoutEarlier } from './thread-one-matter.js';
-import { MAX_PAIRS, cardText, isOpen, notItsWords, readNumbered, type AuditFinding, type RepeatCandidate } from './thread-audit-rules.js';
+import { MAX_PAIRS, isOpen, notItsWords, pairRows, readNumbered, type AuditFinding, type RepeatCandidate } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import type { JudgedPair } from './thread-audit-store.js';
 import type { DupReason } from './thread-dup-words.js';
@@ -120,8 +120,7 @@ const MERGE_RULES = [
 
 /** The second read's prompt input. Pure. */
 export function mergeReadInput(pairs: readonly RepeatCandidate[], marker: string): string {
-  const rows = pairs.map((c, i) => `${i + 1}. A: ${cardText(c.a.thread, marker)}\n   B: ${cardText(c.b.thread, marker)}`);
-  return `${MERGE_RULES}\n\n${marker} pairs\n${rows.join('\n')}\n${marker} end`;
+  return `${MERGE_RULES}\n\n${marker} pairs\n${pairRows(pairs, marker)}\n${marker} end`;
 }
 
 /** MERGE or KEEP with its reason for each of `n` pairs, null where the answer gave none. Pure. */

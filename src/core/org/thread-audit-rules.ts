@@ -329,9 +329,33 @@ export function pairSigEither(c: Pick<RepeatCandidate, 'a' | 'b'>): string {
   return [c.a.thread, c.b.thread].map((t) => cardText(t, '\u0000')).sort().join('\n');
 }
 
+/**
+ * The two cards of each pair as the model reads them: a card that comes back in a later pair keeps
+ * the side it had first (A or B). The card check pairs one new card with every open card; it sat in
+ * B beside the node's own cards and in A beside a task's below, and at the first pair where it
+ * changed sides the small model read it against its own copy and answered SAME ("identical title
+ * and summary"): 8 of 15 replays of one real check, always that pair (2026-12-02). Only what the
+ * model reads changes: each verdict still belongs to its pair (a and b as built), and the judgement
+ * is symmetric. Pure.
+ */
+export function shownPairs(pairs: readonly Pick<RepeatCandidate, 'a' | 'b'>[]): Array<[OrgThread, OrgThread]> {
+  const side = new Map<string, 'A' | 'B'>();
+  return pairs.map((c) => {
+    const [x, y] = [c.a.thread, c.b.thread];
+    const [a, b] = side.get(x.id) === 'B' || side.get(y.id) === 'A' ? [y, x] : [x, y];
+    if (!side.has(a.id)) side.set(a.id, 'A');
+    if (!side.has(b.id)) side.set(b.id, 'B');
+    return [a, b];
+  });
+}
+
+/** The numbered pairs of a prompt (the judge's and the merge read's), each card on its side (shownPairs). Pure. */
+export function pairRows(pairs: readonly Pick<RepeatCandidate, 'a' | 'b'>[], marker: string): string {
+  return shownPairs(pairs).map(([a, b], i) => `${i + 1}. A: ${cardText(a, marker)}\n   B: ${cardText(b, marker)}`).join('\n');
+}
+
 export function judgeInput(pairs: readonly RepeatCandidate[], marker: string): string {
-  const rows = pairs.map((c, i) => `${i + 1}. A: ${cardText(c.a.thread, marker)}\n   B: ${cardText(c.b.thread, marker)}`);
-  return `${JUDGE_RULES}\n\n${marker} pairs\n${rows.join('\n')}\n${marker} end`;
+  return `${JUDGE_RULES}\n\n${marker} pairs\n${pairRows(pairs, marker)}\n${marker} end`;
 }
 
 /**
