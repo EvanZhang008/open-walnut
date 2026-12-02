@@ -160,12 +160,15 @@ describe('the rehearsal waits until the standby caught up before a switch', () =
 })
 
 describe('--slow-copy-back: the whole home back at 20 Mbit/s', () => {
-  it('the bound follows the filler size: the whole home on the wire (1.65 x the filler) at 2.5 MB/s, a quarter more', () => {
+  it('the bound follows the filler size: the whole home as payload (1.65 x the filler), 4/3 of it on the wire (base64), at 2.5 MB/s, a quarter more', () => {
     expect(catchUpBoundSlowCopyBackMs()).toBe(600_000)
-    // 20 GB tracked: 33 GB at 2.5 MB/s is 13 200 s (3.7 h); the bound is 16 500 s, above the 3.1 to 3.7 h measured.
-    expect(catchUpBoundSlowCopyBackMs(20)).toBe(16_500_000)
-    expect(catchUpBoundSlowCopyBackMs(20)).toBeGreaterThan(3.7 * 3_600_000)
-    expect(catchUpBoundSlowCopyBackMs(2)).toBe(1_800_000)
+    // 20 GB tracked: 33.7 GB payload measured = 45 GB wire at 2.5 MB/s is 18 000 s (5 h); the bound is 22 000 s.
+    expect(catchUpBoundSlowCopyBackMs(20)).toBe(22_000_000)
+    expect(catchUpBoundSlowCopyBackMs(20)).toBeGreaterThan(33.7e9 * 4 / 3 / 2_500_000 * 1000)
+    // The two-machine --gb 4 run (2026-12-02): its batch needed 3520 s, the first bound was 3300 s.
+    expect(catchUpBoundSlowCopyBackMs(4)).toBe(4_400_000)
+    expect(catchUpBoundSlowCopyBackMs(4)).toBeGreaterThan(3_520_000)
+    expect(catchUpBoundSlowCopyBackMs(2)).toBe(2_200_000)
     expect(catchUpBoundSlowCopyBackMs(1)).toBeGreaterThanOrEqual(catchUpBoundMs(1))
   })
 

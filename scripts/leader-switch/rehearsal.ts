@@ -68,14 +68,19 @@ export function catchUpBoundMs(gb = 0): number {
 /** The copy link slowed to 20 Mbit/s (bytes a second), as every rehearsal slows it (`slow {bytesPerSec}`). */
 export const SLOW_COPY_BYTES_PER_SEC = 2_500_000
 
+/** The standby copy sends file parts base64 (remote-transport.ts fs.writePart): the wire carries this much per payload byte. */
+export const WIRE_PER_PAYLOAD_BYTE = 4 / 3
+
 /**
  * How long the whole home may take to come back at 20 Mbit/s after a switch (`--slow-copy-back`): a tracked home of
- * `gb` GB is 1.65 times that on the wire with its git objects (28 to 33 GB for 20 GB, measured), at 2.5 MB/s, with a
- * quarter on top for load; a home with no filler, 10 minutes. Follows the filler size; never below the unslowed bound.
+ * `gb` GB is 1.65 times that as payload with its git objects (33.7 GB for 20 GB, measured 2026-12-02), and the wire
+ * carries 4/3 of the payload (base64), so 44 GB at 2.5 MB/s (4.9 h for 20 GB), with a quarter on top for load. A home
+ * with no filler: 10 minutes. Follows the filler size; never below the unslowed bound. (The first version forgot the
+ * base64 factor: 3300 s for 4 GB, and the two-machine run's batch needed 3520 s.)
  */
 export function catchUpBoundSlowCopyBackMs(gb = 0): number {
   if (gb <= 0) return Math.max(catchUpBoundMs(0), 600_000)
-  return Math.max(catchUpBoundMs(gb), Math.ceil(gb * 1.65e9 / SLOW_COPY_BYTES_PER_SEC * 1.25) * 1000)
+  return Math.max(catchUpBoundMs(gb), Math.ceil(gb * 1.65e9 * WIRE_PER_PAYLOAD_BYTE / SLOW_COPY_BYTES_PER_SEC * 1.25) * 1000)
 }
 
 /** The standby was not caught up when a switch was to start: the switch was not tried, so this is no failed switch. */

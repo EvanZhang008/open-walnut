@@ -19,7 +19,7 @@ import type { MayActLine } from '../../src/core/leader/switch/records.js'
 import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow.js'
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, catchUpBoundSlowCopyBackMs, SLOW_COPY_BYTES_PER_SEC, untilFirstBatchLanded, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, catchUpBoundSlowCopyBackMs, SLOW_COPY_BYTES_PER_SEC, WIRE_PER_PAYLOAD_BYTE, untilFirstBatchLanded, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, actsByItsLog, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -1265,7 +1265,7 @@ async function firstBatchBack(x: Ctx, from: Machine, to: Machine, since: number)
     throw new StandbyNotCaughtUp(`the whole home back at 20 Mbit/s: ${fb.why}`)
   }
   const mb = fb.sentBytes / 1_000_000
-  x.times[key] = `${(fb.batchMs / 1000).toFixed(1)} s for the batch (${(fb.batchMs / 3_600_000).toFixed(2)} h), ${mb.toFixed(0)} MB sent, ${(mb / (fb.batchMs / 1000)).toFixed(2)} MB/s (the link allows ${(SLOW_COPY_BYTES_PER_SEC / 1e6).toFixed(1)} MB/s); landed ${((Date.now() - since) / 1000).toFixed(0)} s after the switch began; bound ${(bound / 1000).toFixed(0)} s (${(bound / 3_600_000).toFixed(2)} h)`
+  x.times[key] = `${(fb.batchMs / 1000).toFixed(1)} s for the batch (${(fb.batchMs / 3_600_000).toFixed(2)} h), ${mb.toFixed(0)} MB sent, ${(mb / (fb.batchMs / 1000)).toFixed(2)} MB/s payload, ${(mb * WIRE_PER_PAYLOAD_BYTE / (fb.batchMs / 1000)).toFixed(2)} MB/s on the wire (base64; the link allows ${(SLOW_COPY_BYTES_PER_SEC / 1e6).toFixed(1)} MB/s); landed ${((Date.now() - since) / 1000).toFixed(0)} s after the switch began; bound ${(bound / 1000).toFixed(0)} s (${(bound / 3_600_000).toFixed(2)} h)`
 }
 
 /**

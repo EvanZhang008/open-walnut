@@ -2278,9 +2278,11 @@ batch carries the git objects of the whole filler).
 first switch of `measure`, so the whole home the new leader copies back, the first batch after a switch, runs at
 20 Mbit/s too (without it that batch is waited for unslowed and only the final catch-up is slowed). The first batch
 is waited for apart from the switch's own budget (`untilFirstBatchLanded`), within `catchUpBoundSlowCopyBackMs`: the
-whole home on the wire (1.65 times the filler, 28 to 33 GB for 20 GB tracked) at 2.5 MB/s with a quarter on top,
-16 500 s (4.6 h) for `--gb 20`, 10 minutes with no filler. Its TIME line gives the batch's duration, bytes, MB/s
-and the bound. A run of `--gb 20 --slow-copy-back` takes about 4 hours.
+whole home as payload (1.65 times the filler, 33.7 GB for 20 GB tracked, measured), 4/3 of it on the wire (file parts
+go base64 over the link: `remote-transport.ts`), at 2.5 MB/s with a quarter on top: 22 000 s (6.1 h) for `--gb 20`,
+4400 s for `--gb 4`, 10 minutes with no filler. The link carries 1.875 MB/s of payload, so the whole 20 GB home takes
+about 5 hours to come back at 20 Mbit/s. Its TIME line gives the batch's duration, payload bytes, MB/s (payload and
+wire) and the bound. A run of `--gb 20 --slow-copy-back` takes about 5.5 hours.
 The main scenario and `measure` end with TIME lines `witness renew round trip ...`: per machine and witness, the last,
 median, 95th percentile and maximum of the time from the permit client's renew to that witness's first answer, over
 the last 64 renews, and the way the answer came by (here, direct = the door, link, relay). They come from the leader
