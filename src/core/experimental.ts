@@ -384,9 +384,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_line_words_current',
-    name: 'A card you have not read yet shows where its work stands now',
-    description: 'When a card holds a result you have not read and its agent says, in a status line, that it is still working or waiting on it with new words, those words go on the card above that result, which stays there whole under "Earlier on this card". The card stays in your view as before, and nothing buzzes your phone. When the words and the whole result do not fit on the card, nothing is written and the agent is told to write the card itself. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: those words are left out, as before, and the card keeps its older summary. "Every experiment on" does not turn this on: it changes what your cards say, so it keeps its own switch.',
-    summary: 'A card you have not read yet shows the newest word on its work, its result kept whole under it.',
+    name: 'A card shows where its work stands now, its fuller summary kept',
+    description: 'When a card holds something its agent wrote in full (a result you have not read yet, or the whole picture of work still running or waiting) and a later status line of that agent says where the work stands in other words, those words go on the card above it, which stays there whole under "Earlier on this card". The line\'s state still moves the card (working, waiting, answered, done, or a close); when its words and the whole summary do not fit, only the words are left out, the summary stays, and the agent is told to write the card itself. The card stays in your view as before, and nothing buzzes your phone. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: as before, a line\'s words replace the summary of a running card and are left out over a result you have not read. "Every experiment on" does not turn this on: it changes what your cards say, so it keeps its own switch.',
+    summary: 'A card shows the newest word on its work, its fuller summary kept whole under it; the line\'s state still moves.',
     default: false,
     ownSwitchOnly: true,
   },
