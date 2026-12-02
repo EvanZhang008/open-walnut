@@ -19,6 +19,8 @@ import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { isReplyRow, type AnswerRow } from './thread-answer-rows.js';
 import { replyPartText } from './reply-part.js';
+import { cardsNow } from './reply-card-decision.js';
+import type { ThreadsFile } from './threads-model.js';
 
 /** The longest the read of the transcript may take at a turn's end. */
 export const READ_MS = 2000;
@@ -33,11 +35,13 @@ export function linesOnly(reply: string | undefined): boolean {
 /**
  * The cards with their parts taken from `earlier`, the turn's last message with words: a card with
  * a part of its own stays; one for a thread `earlier` has a line for gets that line's part; any
- * other gets `earlier`'s whole text, its lines out. Pure.
+ * other gets `earlier`'s whole text, its lines out. `file`: the threads now, so a line of `earlier`
+ * that names an id a merge put under another thread speaks for that thread (cardsNow), as the
+ * cards do. Pure.
  */
-export function earlierParts(cards: readonly CardTag[], earlier: string): CardTag[] {
+export function earlierParts(cards: readonly CardTag[], earlier: string, file?: ThreadsFile): CardTag[] {
   const read = readCardTags(earlier, { reply: true });
-  const own = new Map(read.cards.map((c) => [c.thread, c.part ?? '']));
+  const own = new Map((file ? cardsNow(file, read.cards) : read.cards).map((c) => [c.thread, c.part ?? '']));
   // Its lines out: each leaves a blank line, folded as the chat shows paragraphs.
   const whole = replyPartText(withoutWalnutControl(earlier).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n'));
   return cards.map((c) => {
@@ -80,8 +84,8 @@ export async function earlierWords(sid: string, endedAt: string, since?: string)
 }
 
 /** The cards of a lines-only final reply with the parts of the turn's last message with words (see the header). Never throws. */
-export async function withEarlierParts(cards: CardTag[], x: { sessionId: string; reply: string | undefined; endedAt: string; since?: string }): Promise<CardTag[]> {
+export async function withEarlierParts(cards: CardTag[], x: { sessionId: string; reply: string | undefined; endedAt: string; since?: string; file?: ThreadsFile }): Promise<CardTag[]> {
   if (!cards.length || !linesOnly(x.reply)) return cards;
   const earlier = await earlierWords(x.sessionId, x.endedAt, x.since);
-  return earlier ? earlierParts(cards, earlier) : cards;
+  return earlier ? earlierParts(cards, earlier, x.file) : cards;
 }

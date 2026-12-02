@@ -43,6 +43,13 @@ describe('the parts taken from the turn\'s last message with words', () => {
     expect(out.map((c) => [c.thread, c.part?.trim()])).toEqual([[FENCE, fencePart], [SEEDS, seedsPart], [WIRE, `${fencePart}\n\n${seedsPart}`]])
   })
 
+  it('a line of that message naming an id a merge put under another thread speaks for that thread', () => {
+    const OLD = 'th-dddddddddddd'
+    const file = { version: 1, taskId: 'lead-1', threads: [{ id: FENCE, title: 'Orchard fence', state: 'working', was: [OLD], messages: [], createdAt: at(0), updatedAt: at(0), by: 'task:lead-1' }] } as never
+    const out = earlierParts(cards(`<walnut-card thread="${FENCE}" state="answered"/>`), `${fencePart}\n<walnut-card thread="${OLD}" state="answered"/>\n\n${seedsPart}`, file)
+    expect(out[0].part?.trim()).toBe(fencePart)
+  })
+
   it('a card with a part of its own keeps it', () => {
     const own = { thread: FENCE, state: 'answered', part: 'Posts in.' } as CardTag
     expect(earlierParts([own], EARLIER)).toEqual([own])

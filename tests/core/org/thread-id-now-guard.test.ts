@@ -56,6 +56,9 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     // The turn end's settling of a thread filed for now: the reason a line gives to keep it apart is
     // read from the thread the line names now.
     'src/core/org/thread-for-now.ts': 'writes threads',
+    // threads_reply_is_card: a lines-only final reply takes its parts from the turn's earlier words,
+    // whose lines are read as they name threads now, as the cards they speak for are.
+    'src/core/org/reply-card-earlier.ts': 'writes threads',
     // The developer fold under a reply draws its card lines: it writes nothing, and finds the thread
     // a merged id is under now from the chat's own threads (threadNow, their `was`).
     'web/src/components/sessions/hidden-card-lines-model.ts': 'shows them',
