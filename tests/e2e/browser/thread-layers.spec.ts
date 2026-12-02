@@ -194,6 +194,8 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await big.getByTestId('org-thread-parent-self-open').click()
   await expect(big.locator(`[data-testid="org-thread-branch-card"][data-thread-id="${P}"]`)).toHaveCount(0)
   await expect(big.locator(`[data-thread-id="${RESULTS[0]}"] [data-testid="org-thread-branch-line"]`)).toHaveText('Check the print costs: where it stands now.')
+  // The picture starts at the card's head, its one summary line in view (at 800 wide the pane is short).
+  await big.getByTestId('org-thread-parent-head').scrollIntoViewIfNeeded()
   await shot(page, 'folded')
 
   // Rule 5: the branch waiting on him is its own card in Needs you, marked; Show jumps to the parent card.
