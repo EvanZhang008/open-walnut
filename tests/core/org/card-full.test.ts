@@ -97,6 +97,24 @@ describe('the rules', () => {
     expect(notWholeRefusal('thread', 'the 3 questions', 1)).toMatch(/A file or page named by its absolute path or link is on the card\. If everything it names is on it, hand it in again as it is\./)
   })
 
+  it('the count gap is one definition on both kinds of card: counts he tracks are gaps, parts of others\' work and quoted counts are not', () => {
+    // 2026-12-02: a count of a build's missing parts, on a card that said what follows from it, and a count
+    // quoted from another card's defect were read as this card's gap.
+    for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) {
+      expect(rules).toMatch(/a count or a bare identifier of things he tracks, acts on, decides about or waits for \(reviews, tickets, tasks, approvals, options, comments he must answer/)
+      expect(rules).toMatch(/nor is a count of parts inside someone else's work whose names change nothing he does or knows \(dependencies, files, lines, tests, hosts, retries\) when the card says what follows from it/)
+      expect(rules).toMatch(/nor a count inside a quotation or a description of another card, message or person's words .*: that gap is theirs, not this card's\./)
+    }
+    // Each clause stands once in each rule set: shared, never a second wording beside it.
+    for (const clause of ['things he tracks, acts on', 'parts inside someone else\'s work', 'a count inside a quotation']) {
+      expect(FULL_ASK_RULES.split(clause).length - 1, clause).toBe(1)
+      expect(FULL_ANSWERED_RULES.split(clause).length - 1, clause).toBe(1)
+    }
+    // Sent on every read: 4,478 and 3,079 bytes on 2026-12-02.
+    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(4_500)
+    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_100)
+  })
+
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {
     for (const gap of ['i', 'ii', 'iii', 'iv'] as const) expect(FULL_CASES.some((c) => c.gap === gap && c.expect === 'MISSING'), gap).toBe(true)
     for (const kind of ['ask', 'answered'] as const) expect(FULL_CASES.filter((c) => c.kind === kind && c.expect === 'WHOLE').length, kind).toBeGreaterThanOrEqual(3)

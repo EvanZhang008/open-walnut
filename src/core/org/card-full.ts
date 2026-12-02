@@ -39,13 +39,22 @@ export const cardFullOn = flag.on;
  *     (under 1 in 10); a sample of 20 read WHOLE, all right.
  * Tuned on the real cards: a person by name alone, a count of finished detail, a word that leans on the
  * work's context and the assistant's own parts read wrong too often as gaps, so they are named as none.
+ * 2026-12-02, the count gap narrowed to things he tracks: two answered cards read MISSING 5 of 5 (a count
+ * of a build's missing parts, said with what follows from it; a count quoted from another card's defect)
+ * read WHOLE 5 of 5, with the user's own count cases still MISSING 5 of 5.
  */
 const COUNT_GAP = [
-  'Also a gap: a count or a bare identifier of things that still wait, or that he must act on or decide about ("2 still wait',
-  'for approval", "3 more to review", a review, ticket, cluster or task id), when the card says neither which ones they are nor',
-  'what each one is in a few words ("CR-58123 waits" says nothing of what it changes). A count of finished detail ("8 changes',
-  'merged", "fixed the 3 points the review found"), a count of things the card lists, or a total beside its plain meaning',
-  '("all 12 tests pass") is not a gap.',
+  'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
+  'approvals, options, comments he must answer: "2 still wait for approval", "3 more to review", a review, ticket, cluster or task',
+  'id), when the card says neither which ones they are nor what each one is in a few words ("CR-58123 waits" says nothing of what it',
+  'changes). A count of finished detail ("8 changes merged", "fixed the 3 points the review found"), a count of things the card',
+  'lists, or a total beside its plain meaning ("all 12 tests pass") is not a gap;',
+  // 2026-12-02: "the version set lacks N dependencies" read as a gap on a card that said what follows from it.
+  'nor is a count of parts inside someone else\'s work whose names change nothing he does or knows (dependencies, files, lines,',
+  'tests, hosts, retries) when the card says what follows from it ("the build lacks 4 libraries, so its first run fails");',
+  // 2026-12-02: a card reporting that another card left its count unnamed was told to name them itself.
+  'nor a count inside a quotation or a description of another card, message or person\'s words ("that card said \\"3 left\\"',
+  'without naming them"): that gap is theirs, not this card\'s.',
 ];
 const REFERENT_GAP = [
   'Also a gap: "he", "him", "she" or "they" (or the same in another language) that could be the reader himself, another named',
