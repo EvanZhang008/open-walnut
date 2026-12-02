@@ -35,11 +35,13 @@
   /* The dark off words, also for a control on a surface that is dark in every theme (.wn-on-dark). */
   --btn-off-text-dark: #AEAEB2;
   --btn-off-text: #5E5E62;
+  /* How much of the error red a danger label keeps (the rest is the text colour): 4.5:1 or more on the key's own fill in both themes. */
+  --btn-danger-mix: 70%;
   --btn-off-fill: color-mix(in srgb, var(--fg) var(--btn-off-strength), transparent);
 }
-:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
+:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-danger-mix: 45%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
+  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-danger-mix: 45%; }
 }
 .btn {
   /* Declared on the key itself, so a surface that sets its own --fg (a dark sheet) tints it right. */
@@ -56,7 +58,7 @@
   --btn-primary-fill-hover: color-mix(in srgb, var(--accent) 74%, var(--btn-shade));
   --btn-danger-fill: color-mix(in srgb, var(--error) 84%, var(--btn-shade));
   --btn-danger-fill-hover: color-mix(in srgb, var(--error) 72%, var(--btn-shade));
-  --btn-danger-text: color-mix(in srgb, var(--error) 70%, var(--fg));
+  --btn-danger-text: color-mix(in srgb, var(--error) var(--btn-danger-mix), var(--fg));
   box-sizing: border-box;
   /* WebKit keeps its native push-button look under a custom background (Mac app). */
   -webkit-appearance: none;
