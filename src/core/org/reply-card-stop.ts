@@ -267,8 +267,9 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
-    // threads_reply_is_card: a decision whose description is the reply's words above it is written at the turn's end, which reads them.
-    if (replyIsCard && c.state === 'needs' && !c.summary?.trim() && c.part) { good.push(c); continue; }
+    // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
+    // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
+    if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
     if (c.state === 'needs' && !upAlready(file.threads, c)) {
       // The turn's end stopped waiting for this check: it writes nothing more, the turn's end writes it.

@@ -437,6 +437,8 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
+    ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'reply', 'the whole final reply (are there lines?)'],
+    ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'earlier', 'the whole earlier message of the turn'],
     ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],
     ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],

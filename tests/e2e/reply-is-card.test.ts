@@ -8,7 +8,10 @@
  *   3. the reply (a table and prose, over 2,000 characters) ends with the thread's card line: when
  *      the turn ends, `GET /api/v1/tasks/:id/threads` shows that reply as the thread's description,
  *      whole, marked as the reply, with the latest line cut to its cap and its time;
- *   4. the answer kept under his message is that same reply, and the card lists it once.
+ *   4. the answer kept under his message is that same reply, and the card lists it once;
+ *   5. a later turn he did not start reports a result, is held by the Stop check and ends on a
+ *      message of lines only: the result's words, read from the turn's last message with words, are
+ *      the description (fix pass 1, F2).
  * No CLI runs: the test takes his message out of the queue as a CLI does and writes the chat the
  * way a CLI writes its transcript. Invented garden data.
  */
@@ -76,11 +79,11 @@ async function typeIntoChat(text: string): Promise<string> {
 }
 
 let seq = 0
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>, base = Date.now()): Promise<void> {
   const lines = rows.map((r) => {
     seq += 1
     return {
-      type: r.type, uuid: `${LEAD_SID.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
+      type: r.type, uuid: `${LEAD_SID.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(base + seq).toISOString(),
       message: r.type === 'user'
         ? { role: 'user', content: [{ type: 'text', text: r.text }] }
         : { id: `msg-${seq}`, role: 'assistant', content: [{ type: 'text', text: r.text }] },
@@ -163,5 +166,18 @@ describe('the reply is the card', () => {
     const card = cardView((await threads()).find((x) => x.id === fence)!, undefined, { reply: true })
     expect(card.summary).toMatchObject({ text: REPLY, whole: true })
     expect(card.unread).toEqual([])
+  }, 60_000)
+
+  it('a turn he did not start, ended on a message of lines only: the result above them in that turn is the description', async () => {
+    const fence = (await threads()).find((x) => x.title === 'Orchard fence')!.id
+    await new Promise((r) => setTimeout(r, 300))
+    const RESULT = 'The posts are in along the whole north side, and the wire goes up tomorrow from the yard by the station.'
+    const line = `<walnut-card thread="${fence}" state="answered"/>`
+    // The reply with words, its line held by the Stop check; the turn then ends on the line again, alone.
+    await writeChat([{ type: 'user', text: 'A trigger fired: the post delivery arrived.' }, { type: 'assistant', text: `${RESULT}\n\n${line}` }, { type: 'assistant', text: line }], Date.now() - 100)
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: line, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+    await vi.waitFor(async () => {
+      expect((await threads()).find((x) => x.id === fence)).toMatchObject({ state: 'answered', reply: RESULT, replyIs: 'reply' })
+    }, { timeout: 20_000, interval: 300 })
   }, 60_000)
 })

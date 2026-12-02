@@ -264,6 +264,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // The turn's last message wins for a thread both name.
     const last = new Set(said.map((c) => c.thread));
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !last.has(c.thread)), ...said];
+    // threads_reply_is_card: a final message of lines only takes its parts from the turn's last message with words (reply-card-earlier.ts).
+    if (replyIsCardNow() && !input.wordless) cards = await (await import('./reply-card-earlier.js')).withEarlierParts(cards, { sessionId, reply: input.reply, endedAt: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), ...(input.prevEndedAt ? { since: input.prevEndedAt } : {}) });
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
     // What this turn's end saw of his messages: its lines are written from it, and the next
