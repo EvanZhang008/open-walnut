@@ -20,7 +20,7 @@
  * happens when something above really moved.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, releaseScrollTop, roomBelow, slackStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 
@@ -251,8 +251,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
 
   // A ref, not a dependency: it is called from the observers attached once per box. `from`: the
   // owner's commit, a child's resize (`mark`: a commit of the list alone) or the owner's repick, where
-  // a box with `reading` puts back the engine's own pull (enginePull); never a scroll.
-  const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | null = null) => {
+  // a box with `reading` puts back the engine's own pull (enginePull), or a row put back in its place,
+  // where any box does (putBackPull, `his`: his own press closed it); never a scroll.
+  const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
     const held = standsDown(box) ? null : anchor.current;
     if (held) followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
     // The held row; for a row that left its place in a box with `reading`, a neighbour: the row being
@@ -271,7 +272,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // render of the owner: the ResizeObserver sees it first), as the row was marked (2026-11-25:
       // WebKit pulled 376px in such a commit, read as his own scroll, and the place moved 193px).
       const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;
-      const pull = since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;
+      const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
+        : since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;
       const mark = { top: place.top, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
@@ -295,7 +297,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // repick right after his own row left (2026-11-25: he typed in a card that changed group, the focus
     // followed it into its new group, and holding it there let its move line scroll the list 38px).
     const stand = !!held && !!place && (held.stand || place.el !== held.el);
-    const still = !!held && !!place && (from === 'commit' || from === 'mark' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);
+    const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
   }).current;
 
@@ -350,6 +352,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       if (anchor.current) anchor.current.stand = false;
       keep(box, 'repick');
     };
+    const onPutBack = (e: Event) => keep(box, 'putback', putBackByHim(e));
     const onInput = (e: Event) => {
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
@@ -363,6 +366,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_RELEASED_EVENT, pickAgain);
     // The row being read changed with nothing scrolled or drawn (its owner says so).
     box.addEventListener(SCROLL_REPICK_EVENT, pickRead);
+    // A row taken out and put back in its place (the close motion): what that pulled goes back.
+    box.addEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => keep(box, 'mark'));
@@ -391,6 +396,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener('scroll', onScroll);
         box.removeEventListener(SCROLL_RELEASED_EVENT, pickAgain);
         box.removeEventListener(SCROLL_REPICK_EVENT, pickRead);
+        box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         ro?.disconnect();
         room.top.set(box, 0);

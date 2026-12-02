@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { inHeldOrder, readCard, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -160,9 +160,29 @@ describe('a pull at the end of the range that no input made', () => {
     expect(hook).toContain("const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;")
     expect(hook).toMatch(/const pickRead = \(\) => \{[\s\S]{0,80}keep\(box, 'repick'\);/)
     expect(hook).toContain('box.addEventListener(SCROLL_REPICK_EVENT, pickRead);')
-    expect(hook).toContain('const pull = since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;')
+    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;')
     expect(hook.match(/keep\(box, 'commit'\)/g)).toHaveLength(1)
     expect(hook).toContain("new ResizeObserver(() => keep(box, 'mark'))")
+  })
+})
+
+// 2026-12-02, macOS WebKit: a card answered 97px from the end of the list, put back in its place by
+// the close motion as React removed it: WebKit pulled the box 21px, not at its end, and the hook read
+// that as his scroll (a pull was looked for only at the end), so every card on screen moved 21px.
+describe('a pull as a row is put back in its place, wherever the box stood', () => {
+  const mark = { scrollTop: 29, at: 1000 }
+  it('is the engine\'s when the box is higher than at the mark, and his own press that closed it is no scroll', () => {
+    expect(putBackPull(mark, 8, { at: 900, down: false }, false)).toBe(21)
+    expect(putBackPull(mark, 8, { at: 1200, down: false }, true)).toBe(21)
+    // Taken out of the mark's scroll, the card goes back where it stood on screen; read as his scroll, it stayed moved.
+    expect(anchoredScrollTop({ top: 94, scrollTop: 29 - 21 }, 115, 8, 126)).toBe(29)
+    expect(anchoredScrollTop({ top: 94, scrollTop: 29 }, 115, 8, 126)).toBe(8)
+  })
+  it('is his after any other input since the mark, or with a pointer held down; none when the box is not higher', () => {
+    expect(putBackPull(mark, 8, { at: 1200, down: false }, false)).toBe(0)
+    expect(putBackPull(mark, 8, { at: 900, down: true }, true)).toBe(0)
+    expect(putBackPull(mark, 29, { at: 900, down: false }, false)).toBe(0)
+    expect(putBackPull(mark, 40, { at: 900, down: false }, false)).toBe(0)
   })
 })
 
@@ -237,7 +257,7 @@ describe('the place of the card he reads, once that card leaves it', () => {
     expect(hook).toContain('const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : [next!, prev!];')
     expect(hook).toContain('if (!mine && anchor.current) anchor.current.stand = false;')
     // 2026-11-25: a commit read a still pointer again, picked the card above his, and the next line pushed his 38px.
-    expect(hook).toContain("const still = !!held && !!place && (from === 'commit' || from === 'mark' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);")
+    expect(hook).toContain("const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);")
     expect(hook).toContain('anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);')
   })
 })

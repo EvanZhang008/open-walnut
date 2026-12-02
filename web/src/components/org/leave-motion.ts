@@ -39,7 +39,7 @@
  */
 import { closeFrames, closePlan, coverMs } from './close-motion';
 import { motionMode } from '@/utils/motion';
-import { roomBelow } from '@/hooks/scroll-anchor';
+import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, LAYER_LOOK, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
@@ -130,14 +130,23 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     return !!card && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && (!still || hovered(card));
   };
 
-  function putBack(r: Removed, card: HTMLElement, arrivals: ReadonlySet<Node>): void {
+  function putBack(r: Removed, card: HTMLElement, arrivals: ReadonlySet<Node>): Ghost | null {
     const { node } = r;
     // Only a focus gone with it (to nothing): one still on the page stays where it is.
     const active = document.activeElement;
     const was = !active || active === document.body ? keeper.lost() : null;
     const focus = was && node.contains(was) ? was : null;
-    if (!reinsert(r, root)) return;
-    track(node, card, focus, !!node.nextSibling && arrivals.has(node.nextSibling));
+    if (!reinsert(r, root)) return null;
+    return track(node, card, focus, !!node.nextSibling && arrivals.has(node.nextSibling));
+  }
+
+  /**
+   * Put back in its place, a row can still have moved the box: WebKit pulls it up as a row goes out
+   * and in again (2026-12-02, macOS: 21px at a card answered near the end of the list). Its scroll
+   * keeper puts that back before the frame is drawn (useScrollAnchor, putBackEvent).
+   */
+  function putBackTold(gs: readonly Ghost[]): void {
+    if (gs.length) boxNow()?.dispatchEvent(putBackEvent(gs.some((g) => g.acted)));
   }
 
   /** A node put back on its way out: hidden from every query, its close timed from his action when it was his. */
@@ -163,8 +172,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
    * head and list; the list of a view with no card left): that goes back too, out of every query,
    * fades with the card and leaves the flow with it, so the card is never cut off in the middle.
    */
-  function adopt(r: Removed, inside: Ghost[]): void {
-    if (!reinsert(r, root)) return;
+  function adopt(r: Removed, inside: Ghost[]): boolean {
+    if (!reinsert(r, root)) return false;
     hideAround(r.node);
     const plan = closePlan(1, motionMode());
     for (const g of inside) {
@@ -177,6 +186,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         g.fades.push(a);
       }
     }
+    return true;
   }
 
   function process(records: MutationRecord[], late: boolean): void {
@@ -205,19 +215,23 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       holdBeside(others);
       return;
     }
+    // Every row put back, told to the box's keeper once all of this commit is in place.
+    const back: Ghost[] = [];
     for (const r of removed) {
       if (r.node.isConnected) continue;
       const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
-      if (inside.length) adopt(r, inside);
+      if (inside.length && adopt(r, inside)) back.push(...inside);
     }
     const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1);
     if (!closes.length || closes.length > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS) {
       skipped(removed, closes.length > MAX_AT_ONCE ? 'several cards at once' : closes.length ? 'his click changed the view' : 'no one card in what went');
       holdBeside(others);
+      putBackTold(back);
       return;
     }
-    for (const x of closes) putBack(x.r, x.cards[0]!, arrivals);
+    for (const x of closes) { const g = putBack(x.r, x.cards[0]!, arrivals); if (g) back.push(g); }
     holdBeside(others);
+    putBackTold(back);
     if (late) decide(); else queueMicrotask(decide);
   }
 
@@ -437,6 +451,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
           const g = track(r.node, h.card, h.focus, false, h);
           // Drawn in the same commit between it and what followed it (the row in its new section): it waits too.
           if (r.next?.parentNode === r.node.parentNode) for (let n = r.node.nextElementSibling; n && n !== r.next; n = n.nextElementSibling) if (n instanceof HTMLElement) hide(g, n);
+          putBackTold([g]);
         } else r.node.remove();
       }
       if (!ghosts.size) { stop(); opts.onIdle?.(); return; }

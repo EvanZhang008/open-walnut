@@ -20,6 +20,8 @@
  *    under, Take out, a drop) is no leave; a new look fails until it is listed and wired;
  *  - a root that goes whole with its card (the chat's top, a task row's asks) hands its close to the
  *    box that stays (leave-handover.ts), and a surface's own keeper of its room waits for its copy;
+ *  - every row it puts back in its place is told to the box's scroll keeper (SCROLL_PUTBACK_EVENT),
+ *    which puts back what WebKit pulled as the row went out and in again;
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
  *    (useLeaveCard: words, a patch that takes the card away, an answer) tell it the close is his.
  */
@@ -203,6 +205,28 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const hold = code.indexOf('useThreadsHold(rootRef')
     expect(motion).toBeGreaterThan(0)
     expect(motion).toBeLessThan(hold)
+  })
+
+  // 2026-12-02, macOS WebKit: a card answered 97px from the end of Threads only, put back as React
+  // removed it, pulled the box 21px; the keeper read that as his scroll and every card moved.
+  it('every row it puts back in its place is told to the box\'s scroll keeper, which puts back what that pulled', () => {
+    const files = walk('web/src').filter((f) => /\breinsert\(/.test(codeOf(f)))
+    expect(files).toEqual(['web/src/components/org/leave-motion-parts.ts', 'web/src/components/org/leave-motion.ts'])
+    const code = codeOf('web/src/components/org/leave-motion.ts')
+    // The three ways a row goes back: a card (putBack), what held it (adopt), a surface's handed close (take).
+    expect(code.match(/\breinsert\(/g)).toHaveLength(3)
+    expect(code).toMatch(/if \(!reinsert\(r, root\)\) return null;\s*return track\(/)
+    expect(code).toMatch(/if \(inside\.length && adopt\(r, inside\)\) back\.push\(\.\.\.inside\);/)
+    expect(code).toMatch(/const g = putBack\(x\.r, x\.cards\[0\]!, arrivals\); if \(g\) back\.push\(g\);/)
+    // Told after all of the commit is in place (what React drew beside it hidden), on every way out.
+    expect(code.match(/holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
+    expect(code).toMatch(/reinsert\(r, root\)\) \{[\s\S]{0,700}hide\(g, n\);\s*putBackTold\(\[g\]\);/)
+    expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => g\.acted\)\)\)/)
+    const hook = codeOf('web/src/hooks/useScrollAnchor.ts')
+    expect(hook).toMatch(/box\.addEventListener\(SCROLL_PUTBACK_EVENT, onPutBack\);/)
+    expect(hook).toMatch(/const onPutBack = \(e: Event\) => keep\(box, 'putback', putBackByHim\(e\)\);/)
+    expect(hook).toMatch(/from === 'putback' \? putBackPull\(held, box\.scrollTop, input\.current, his\)/)
+    expect(hook).toMatch(/from === 'commit' \|\| from === 'mark' \|\| from === 'putback'/)
   })
 
   it('his own actions on a card tell it the close is his', () => {

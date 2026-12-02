@@ -129,6 +129,21 @@ export function enginePull(mark: { atEnd?: boolean; at?: number }, before: numbe
 }
 
 /**
+ * How far the engine pulled the box up as a row was taken out and put in again in one task (a close
+ * motion putting back the card React just removed: SCROLL_PUTBACK_EVENT), from the scroll the row was
+ * marked at (px, 0 for none). WebKit pulls a box up then by as much as the row is taller than what the
+ * box had left below its view, at the end of its range or not, and never gives it back (2026-12-02,
+ * macOS WebKit: a card answered 97px from the end of the list moved every card on screen 21px). His
+ * own press that closed the card (`his`) scrolls nothing; any other input since the mark, or a pointer
+ * held down, makes the move his. Pure.
+ */
+export function putBackPull(mark: { scrollTop: number; at?: number }, scrollTop: number, input: ScrollInput, his: boolean): number {
+  if (input.down || (!his && input.at > (mark.at ?? 0))) return 0;
+  const pull = mark.scrollTop - scrollTop;
+  return pull > ANCHOR_SLOP_PX ? pull : 0;
+}
+
+/**
  * Whether a scroll the hook did not write is the engine's clamp at the end and no scroll of the
  * person's: the mark sat at the end with no input since (enginePull, measured from the mark's own
  * scroll), and the box now sits at its new, lower end. WebKit sends that scroll before the
@@ -182,3 +197,18 @@ export const SCROLL_RELEASED_EVENT = 'walnut-scroll-released';
  * next change above is measured against the row being read.
  */
 export const SCROLL_REPICK_EVENT = 'walnut-scroll-repick';
+
+/**
+ * Dispatched on the box right after a row React removed was put back in its place (the close motion,
+ * components/org/leave-motion.ts), saying when his own press closed it (putBackEvent): `useScrollAnchor`
+ * puts back what the engine pulled meanwhile (putBackPull), before the frame is drawn.
+ */
+export const SCROLL_PUTBACK_EVENT = 'walnut-scroll-putback';
+type PutBack = Event & { his?: boolean };
+/** That event, saying whether his own press closed the row (a plain Event: every DOM dispatches it). */
+export function putBackEvent(his: boolean): Event {
+  const e: PutBack = new Event(SCROLL_PUTBACK_EVENT);
+  e.his = his;
+  return e;
+}
+export const putBackByHim = (e: Event): boolean => !!(e as PutBack).his;
