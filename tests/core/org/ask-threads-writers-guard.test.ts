@@ -27,7 +27,7 @@ describe('every report ask reaches the placement that opens', () => {
     const writers = srcFiles().filter((f) => /[{,]\s*status_report\s*:/.test(code(f))).sort()
     const PLACED: Record<string, { why: string; file: string; re: RegExp }> = {
       // The turn-end answer places its ask in the same call that writes its thread lines.
-      'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\.at\)\)/ },
+      'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\.at\)(\)|, undefined, bound\))/ },
       // task_report_set and PUT /tasks/:id/report: the status sync places it when the status it derives changes (or stops asking).
       'src/core/sessions/report-set.ts': { why: 'the status write runs keepAskOnThread', file: 'src/core/user-status-sync.ts', re: /askThreadsNow\(\) && prior\?\.state === 'needs'[^\n]*\n[^\n]*keepAskOnThread\(\{ \.\.\.task, user_status: next \}\)/ },
       // It only takes an ask off (a thread in needs already asks it): its places go, with the scope, so an ask thread closes.
