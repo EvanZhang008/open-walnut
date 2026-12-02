@@ -13,6 +13,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useResyncState, runPhoneResync } from '@/hooks/usePhoneResync';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
+import { frameLater } from '@/utils/frame-later';
 import '@/styles/away-line.css';
 
 /**
@@ -28,9 +29,11 @@ function usePublishRowHeight(shown: boolean) {
     if (!shown || !el) { root.style.removeProperty('--phone-status-h'); return; }
     const write = () => root.style.setProperty('--phone-status-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
     write();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(write) : null;
+    // A later resize is written on the next frame: the variable moves every page below the bar.
+    const later = frameLater(write);
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
     ro?.observe(el);
-    return () => { ro?.disconnect(); root.style.removeProperty('--phone-status-h'); };
+    return () => { ro?.disconnect(); later.cancel(); root.style.removeProperty('--phone-status-h'); };
   }, [shown]);
   return ref;
 }

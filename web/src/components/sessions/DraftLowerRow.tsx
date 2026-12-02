@@ -29,6 +29,7 @@ import type { DraftWhere } from './useDraftWhere';
 import { useDraftMoreMenu } from './useDraftMoreMenu';
 import { projectMenuOrder, recentPlaces } from './draft-work-in';
 import { DraftRecentList } from './DraftRecentList';
+import { frameLater } from '@/utils/frame-later';
 
 export interface TryChip { label: string; icon: ReactNode; onClick: () => void }
 
@@ -190,8 +191,10 @@ function useFitWhole(ref: RefObject<HTMLElement | null>, key: string): void {
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(fit);
+    // A width change refits on the next frame: hiding a part can change the row's own size.
+    const later = frameLater(fit);
+    const ro = new ResizeObserver(later);
     ro.observe(box);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); later.cancel(); };
   }, [ref, key]);
 }

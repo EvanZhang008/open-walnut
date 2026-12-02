@@ -16,6 +16,7 @@ import {
 import { usePageView } from '@/utils/view-memory';
 import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
+import { frameLater } from '@/utils/frame-later';
 
 export interface ReviewSidebarArgs {
   containerRef: RefObject<HTMLElement | null>;
@@ -160,10 +161,14 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
       fitRef.current();
     };
     read();
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+    // A later resize is drawn on the next frame: the width goes on the full screen sheet, an
+    // ancestor of the observed box.
+    const later = frameLater(read);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
     ro?.observe(el);
     return () => {
       ro?.disconnect();
+      later.cancel();
       hostRef.current?.style.removeProperty(REVIEW_WIDTH_VAR);
       hostRef.current = null;
     };

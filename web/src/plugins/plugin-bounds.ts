@@ -87,6 +87,8 @@ const PROPS = ['max-width', 'max-height', 'translate', 'clip-path'] as const
 export function keepInBox(box: HTMLElement): () => void {
   const placed = new Map<HTMLElement, Placed>()
   const frames = new Set<number>()
+  // Elements whose resize waits for the next frame's placement, once each.
+  const resized = new Set<HTMLElement>()
   let stopped = false
 
   const frame = (fn: () => void) => {
@@ -146,7 +148,14 @@ export function keepInBox(box: HTMLElement): () => void {
         baseTranslate: 'none',
         caps: '',
         clip: '',
-        resize: new ResizeObserver(() => now(el)),
+        // A resize is placed again on the next frame, never inside the observer's callback: the
+        // caps written on the element are its own size (frame-later.ts says why). The frame tick
+        // places it every frame anyway while it is open.
+        resize: new ResizeObserver(() => {
+          if (resized.has(el)) return
+          resized.add(el)
+          frame(() => { resized.delete(el); now(el) })
+        }),
       }
       placed.set(el, entry)
       entry.resize.observe(el)
@@ -280,7 +289,13 @@ export function keepInBox(box: HTMLElement): () => void {
   dialogs.observe(box, { subtree: true, attributes: true, attributeFilter: ['open'] })
   document.addEventListener('fullscreenchange', onFullscreen)
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
-  const boxResize = new ResizeObserver(placeAll)
+  // The box resized: its place and what it holds are written on the next frame, once.
+  let boxQueued = false
+  const boxResize = new ResizeObserver(() => {
+    if (boxQueued) return
+    boxQueued = true
+    frame(() => { boxQueued = false; placeAll() })
+  })
   boxResize.observe(box)
   window.addEventListener('resize', placeAll)
   tellPlace(area())

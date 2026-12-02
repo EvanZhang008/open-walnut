@@ -10,6 +10,7 @@
  */
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { fitToolRow, type ToolItemKind, type ToolRowItem } from './session-header-fit';
+import { frameLater } from '@/utils/frame-later';
 
 /** Mirrors `.session-meta-row-2-chips { gap }`, `.session-panel-window-controls { gap }`, `.session-meta-row-2 { gap }`. */
 const CHIP_GAP = 6;
@@ -213,7 +214,16 @@ function useObserved<T>(
       paint(next);
       apply(next);
     };
-    const ro = new ResizeObserver(fit);
+    // Painted at once only when the row itself resized: its items sit deeper, so their change is
+    // delivered in this same pass. An item that resized is as deep as the items the paint hides or
+    // shortens, so that change would wait for the next frame, which WebKit reports as 'ResizeObserver
+    // loop completed with undelivered notifications' (2026-12-01: session-meta-row-2 was in each of
+    // the three loops' frames): then the fit waits a frame (frame-later.ts).
+    const later = frameLater(fit);
+    const ro = new ResizeObserver((entries) => {
+      if (entries.every((e) => e.target === el)) fit();
+      else later();
+    });
     const watched = alsoWatch?.(el) ?? [];
     const observeItems = () => {
       for (const item of el.querySelectorAll<HTMLElement>(itemSelector)) ro.observe(item);
@@ -226,6 +236,6 @@ function useObserved<T>(
     const root = watched.find((w) => w.contains(el)) ?? el;
     const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => { observeItems(); fit(); });
     mo?.observe(root, { childList: true, subtree: true, characterData: true });
-    return () => { ro.disconnect(); mo?.disconnect(); };
+    return () => { ro.disconnect(); later.cancel(); mo?.disconnect(); };
   }, [ref, measure, apply, paint, itemSelector, alsoWatch]);
 }

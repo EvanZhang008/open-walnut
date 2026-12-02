@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { frameLater } from '@/utils/frame-later';
 
 /**
  * Keep the most detail that fits: sets `data-shed` on `el` to the lowest level
@@ -11,9 +12,11 @@ export function useShedToFit(el: HTMLElement | null, max: number): void {
   useLayoutEffect(() => { if (el) fit(el, max); });
   useLayoutEffect(() => {
     if (!el) return;
-    const observer = new ResizeObserver(() => fit(el, max));
+    // A resize refits on the next frame: shedding a part can change the box's own size.
+    const later = frameLater(() => fit(el, max));
+    const observer = new ResizeObserver(later);
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); later.cancel(); };
   }, [el, max]);
 }
 

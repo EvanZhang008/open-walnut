@@ -8,6 +8,7 @@ import { DRAWING_WIDTH, DRAWING_HEIGHT, DRAWING_TEXT_SIZE, drawingPoint, drawing
 import './drawing-pad.css';
 import { ICON_CLOSE } from '../common/Icons';
 import '@/styles/header-fit.css';
+import { frameLater } from '@/utils/frame-later';
 
 /** What a press asked of the open label, run once its dictated words are in. */
 type LabelAction = { kind: 'close' } | { kind: 'tool'; tool: DrawingTool } | { kind: 'undo' } | { kind: 'clear' } | { kind: 'canvas'; at: DrawingPoint };
@@ -101,9 +102,11 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
     const paper = canvas.current!.parentElement!;
     const resize = () => paper.style.setProperty('--drawing-scale', String(canvas.current!.clientWidth / DRAWING_WIDTH));
     resize();
-    const observer = new ResizeObserver(resize);
+    // A later resize scales the paper's contents on the next frame (frame-later.ts).
+    const later = frameLater(resize);
+    const observer = new ResizeObserver(later);
     observer.observe(paper);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); later.cancel(); };
   }, []);
 
   const chooseTool = (next: DrawingTool) => {

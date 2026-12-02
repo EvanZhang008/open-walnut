@@ -3,6 +3,7 @@
  * scroller. One observer for the whole list (never one per row): in a tight column
  * every row's pills read as one letter (row-pill-fit.css), so the titles keep room.
  */
+import { frameLater } from './frame-later';
 export const ROW_FIT_TIGHT_BELOW_PX = 420;
 
 export type RowFit = 'tight' | 'roomy';
@@ -28,7 +29,9 @@ export function observeRowFit(el: HTMLElement): () => void {
   };
   apply();
   if (typeof ResizeObserver === 'undefined') return () => {};
-  const observer = new ResizeObserver(apply);
+  // A later resize is written on the next frame: the rows' pills reflow under the new mark.
+  const later = frameLater(apply);
+  const observer = new ResizeObserver(later);
   observer.observe(el);
-  return () => observer.disconnect();
+  return () => { observer.disconnect(); later.cancel(); };
 }

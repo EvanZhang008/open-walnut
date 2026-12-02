@@ -55,6 +55,7 @@ import { InboxPane } from '@/components/inbox/InboxPane';
 import { LetterReader } from '@/components/inbox/LetterReader';
 import { ApprovalRows, usePendingApprovals } from '@/components/approvals/ApprovalRow';
 import { EmptyState } from './EmptyState';
+import { frameLater } from '@/utils/frame-later';
 
 interface NotificationPanelProps {
   open: boolean;
@@ -233,10 +234,12 @@ export function NotificationPanel({ open, onClose: ownerClose, sidebarCollapsed 
     // Layout box, not the client rect: the slide-in transform must not move the scrim's edge.
     const place = () => backdropEl.style.setProperty('--nfc-scrim-left', `${panelEl.offsetLeft + panelEl.offsetWidth}px`);
     place();
-    const ro = new ResizeObserver(place);
+    // A resize of the panel moves the scrim, outside it, on the next frame (frame-later.ts).
+    const later = frameLater(place);
+    const ro = new ResizeObserver(later);
     ro.observe(panelEl);
     window.addEventListener('resize', place);
-    return () => { ro.disconnect(); window.removeEventListener('resize', place); };
+    return () => { ro.disconnect(); later.cancel(); window.removeEventListener('resize', place); };
   }, [panelEl, backdropEl]);
 
   // Escape closes, same idiom as Lightbox/FileViewer: the panel is a portalled

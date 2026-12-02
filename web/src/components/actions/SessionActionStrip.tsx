@@ -23,6 +23,7 @@ import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
+import { frameLater } from '@/utils/frame-later';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -181,8 +182,9 @@ function useTopRoom(shown: boolean, float: boolean) {
  * Alone above the timeline (the body's first child) the top floats on glass over the timeline's
  * first rows, which scroll on under it (2026-11-23, the user: the text should pass behind the glass,
  * never a blank band around the threads line): the body learns its height as --sp-top-h, which the
- * timeline pads its top by (session-scroll-glass.css). Written in the ResizeObserver phase, before
- * paint, so a top that grows never covers the first line for a frame. Under another row it sits in
+ * timeline pads its top by (session-scroll-glass.css). Measured before the first paint; a later
+ * resize is written on the next frame (frame-later.ts): the variable pads the timeline beside the
+ * top, a box outside what the observer watches. Under another row it sits in
  * flow as before and the variable is gone. Only with the chat_glass_edges experiment on (`on`):
  * `data-float` is what session-scroll-glass.css and the glass header's offset rules key on.
  */
@@ -202,11 +204,12 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean) {
       if (body.style.getPropertyValue('--sp-top-h') !== next) body.style.setProperty('--sp-top-h', next);
     };
     apply();
-    const ro = new ResizeObserver(apply);
+    const later = frameLater(apply);
+    const ro = new ResizeObserver(later);
     ro.observe(el);
     const rows = new MutationObserver(apply);
     rows.observe(body, { childList: true });
-    return () => { ro.disconnect(); rows.disconnect(); delete el.dataset.float; body.style.removeProperty('--sp-top-h'); };
+    return () => { ro.disconnect(); later.cancel(); rows.disconnect(); delete el.dataset.float; body.style.removeProperty('--sp-top-h'); };
   }, [ref, on]);
 }
 

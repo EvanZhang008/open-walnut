@@ -121,8 +121,30 @@ test('sending from Home\'s columns and opening Org\'s nodes resizes no box outsi
     }
   }
 
-  // Home's findings are read before Org's load starts the probe again.
   await collect('Home')
+  // 2026-12-01: three loops came 0.35 s after leaving Home (its columns open) for an app page
+  // with tabs. Home stays mounted, folded to no height, so every observer on it runs as it
+  // folds and again as it opens. Out to each app on the sidebar and back, by its own link.
+  const apps = page.locator('.sidebar-nav > a[data-testid^="sidebar-core-app-"]:not([data-testid="sidebar-core-app-home"]), .sidebar-nav > a[data-testid^="sidebar-app-"]')
+  const appIds = (await apps.evaluateAll((links) => links.map((l) => l.getAttribute('data-testid') ?? ''))).filter(Boolean)
+  expect(appIds.length, 'the sidebar lists apps to leave Home for').toBeGreaterThan(2)
+  console.log('[resize-loop] apps left Home for:', appIds.join(', '))
+  // The user's window (1568 x 850) with a column locked to the right, as on 2026-12-01.
+  await page.setViewportSize({ width: 1568, height: 850 })
+  const lock = page.locator('.main-page-session-column .session-panel-lock').last()
+  if (await lock.isVisible()) await lock.click()
+  await page.waitForTimeout(800)
+  for (let round = 0; round < 2; round++) {
+    for (const id of appIds) {
+      await page.getByTestId(id).first().click()
+      await page.waitForTimeout(1200)
+      await page.getByTestId('sidebar-core-app-home').first().click()
+      await expect(columns.first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1200)
+    }
+  }
+  await collect('Home to each app and back')
+  // Home's findings are read before Org's load starts the probe again.
   await page.goto('/org')
   await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
   const nodes = page.locator('[data-testid="org-channel"], [data-testid="org-channel-main"]')

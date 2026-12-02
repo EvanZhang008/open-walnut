@@ -46,24 +46,31 @@ export async function installResizeLoopProbe(page: Page): Promise<void> {
       constructor(cb: ResizeObserverCallback) {
         super((entries, ro) => {
           const before = sizes()
-          try { cb(entries, ro) } finally {
-            const after = sizes()
-            const targets = entries.map((e) => e.target)
+          const targets = entries.map((e) => e.target)
+          const judge = (from: Map<Element, string>, after: Map<Element, string>, when: string) => {
             const changed: string[] = []
-            for (const [el, s] of before) {
+            for (const [el, s] of from) {
               const now = after.get(el)
               // A box inside one it was told about is delivered again in this frame; the told
               // box itself is not (2026-11-30: a code block's first measure resized its own frame).
               if (now === undefined || now === s || targets.some((t) => t !== el && t.contains(el))) continue
               changed.push(name(el))
             }
-            if (changed.length) {
-              const told = [...new Set(targets.map(name))].sort()
-              const key = `${told.join(',')} -> ${[...new Set(changed)].sort().join(',')}`
-              const c = culprits.get(key) ?? { told, changed: [...new Set(changed)].sort(), count: 0 }
-              c.count++
-              culprits.set(key, c)
-            }
+            if (!changed.length) return
+            const told = [...new Set(targets.map(name))].sort()
+            const what = [...new Set(changed)].sort().map((n) => `${n}${when}`)
+            const key = `${told.join(',')} -> ${what.join(',')}`
+            const c = culprits.get(key) ?? { told, changed: what, count: 0 }
+            c.count++
+            culprits.set(key, c)
+          }
+          try { cb(entries, ro) } finally {
+            const sync = sizes()
+            judge(before, sync, '')
+            // The page's microtasks run between two callbacks: a store the callback updated
+            // renders there when React treats it as urgent (useSyncExternalStore), still inside
+            // the observers' delivery. Queued after the callback's own, this one runs after them.
+            queueMicrotask(() => judge(sync, sizes(), ' (in a microtask after it)'))
           }
         })
       }
@@ -74,11 +81,15 @@ export async function installResizeLoopProbe(page: Page): Promise<void> {
   })
 }
 
-/** The culprits seen since the page loaded, most frequent first, and how many loop errors it reported. */
+/** The culprits seen since the page loaded or the last report, most frequent first, and how many loop errors it reported. */
 export async function resizeLoopReport(page: Page): Promise<{ loops: number; culprits: ResizeLoopCulprit[] }> {
   return page.evaluate(() => {
     const p = (window as unknown as { __roProbe?: { culprits: Map<string, ResizeLoopCulprit>; loops: number[] } }).__roProbe
     if (!p) return { loops: 0, culprits: [] }
-    return { loops: p.loops.length, culprits: [...p.culprits.values()].sort((a, b) => b.count - a.count) }
+    const out = { loops: p.loops.length, culprits: [...p.culprits.values()].sort((a, b) => b.count - a.count) }
+    // Each report covers what came since the last one, so a spec's phases are named apart.
+    p.culprits.clear()
+    p.loops.length = 0
+    return out
   })
 }

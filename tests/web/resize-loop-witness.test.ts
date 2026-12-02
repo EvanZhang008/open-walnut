@@ -12,13 +12,28 @@ class NativeRO {
   cb: Cb
   constructor(cb: Cb) { this.cb = cb }
   fire(target: unknown) { this.cb([{ target }], this) }
+  observe(_target: unknown) {}
 }
-const el = (tag: string, cls: string, testid?: string) => ({ tagName: tag.toUpperCase(), className: cls, getAttribute: (k: string) => (k === 'data-testid' ? testid ?? null : null) })
+const el = (tag: string, cls: string, testid?: string, parentElement: unknown = null) => ({ parentElement, tagName: tag.toUpperCase(), className: cls, getAttribute: (k: string) => (k === 'data-testid' ? testid ?? null : null) })
 Object.assign(globalThis, { window: { ResizeObserver: NativeRO }, requestAnimationFrame: (f: () => void) => { frames.push(f); return frames.length } })
 
 const { afterNextFrame, installResizeLoopWitness, resizeLoopWitness } = await import('../../web/src/utils/resize-loop-witness')
 
 describe('resize loop witness', () => {
+  it('names a box first observed inside the delivery, once, and not one observed outside it', () => {
+    // First in the file: no delivery has begun yet.
+    installResizeLoopWitness()
+    const RO = (globalThis as unknown as { window: { ResizeObserver: new (cb: Cb) => NativeRO } }).window.ResizeObserver
+    const strip = new RO(() => {})
+    strip.observe(el('div', 'wn-tabs'))
+    // Two boxes deep: the depth the browser compares with the boxes it delivered.
+    const tab = el('button', 'wn-tab is-selected', 'tab-all', el('div', 'wn-tabs', undefined, el('main', '')))
+    const other = new RO(() => { strip.observe(tab); strip.observe(tab) })
+    other.fire(el('div', 'main-page-sessions-area'))
+    expect(resizeLoopWitness()).toBe('div.main-page-sessions-area@0, button.wn-tab.is-selected[tab-all]@2 (observed in the delivery)')
+    for (const f of frames.splice(0)) f()
+  })
+
   it('names the observers whose callbacks ran this frame, by tag, classes and test id only, and forgets them next frame', () => {
     installResizeLoopWitness()
     installResizeLoopWitness() // a second install wraps nothing twice
@@ -35,7 +50,7 @@ describe('resize loop witness', () => {
     const plain = new RO(function (this: unknown) { self = this })
     plain.fire(el('p', ''))
     expect(self).toBe(plain)
-    expect(resizeLoopWitness()).toBe('div.session-panel-input.glass[composer], span, p')
+    expect(resizeLoopWitness()).toBe('div.session-panel-input.glass[composer]@0, span@0, p@0')
     for (const f of frames.splice(0)) f()
     expect(resizeLoopWitness()).toBe('')
   })
@@ -50,6 +65,7 @@ describe('resize loop witness', () => {
     for (const f of frames.splice(0)) f()
     ro.fire(el('div', 'session-history'))
     expect(next).toBeNull()
-    await vi.waitFor(() => expect(next).toBe('div.session-history'))
+    await vi.waitFor(() => expect(next).toBe('div.session-history@0'))
   })
+
 })

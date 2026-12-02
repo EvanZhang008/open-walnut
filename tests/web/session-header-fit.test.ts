@@ -45,9 +45,9 @@ const ROW_WIDTH = 428;
 describe('tool row observer delivery', () => {
   // useObserved: nothing renders inside observer delivery (a flushSync there also commits every
   // other update waiting, Home's column count after a divider drag included: WebKit's
-  // 'ResizeObserver loop' error, 2026-11-07 and 2026-11-10). A changed decision is painted onto
-  // the row's own items inside the delivery, before paint, never a frame later, and React gets it
-  // as an ordinary update.
+  // 'ResizeObserver loop' error, 2026-11-07 and 2026-11-10). When the row itself resized, a changed
+  // decision is painted onto its items inside the delivery, before paint, and React gets it as an
+  // ordinary update; when one of its items resized, the fit waits a frame (2026-12-01).
   it('commits nothing inside delivery; a changed fit is painted on the items at once and rendered after', async () => {
     const { window } = parseHTML('<!doctype html><html><body></body></html>');
     const frames = new Map<number, FrameRequestCallback>();
@@ -62,9 +62,17 @@ describe('tool row observer delivery', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++nextFrame, cb); return nextFrame; });
     vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    // The row is observed first; `itemResized` delivers an entry for one of its items instead.
+    let itemResized = false;
+    const roCallbacks: Array<() => void> = [];
     vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { callbacks.push(cb); }
-      observe() {}
+      targets: Element[] = [];
+      constructor(cb: (entries: Array<{ target: Element }>) => void) {
+        const run = () => cb([{ target: itemResized ? this.targets[1] : this.targets[0] }]);
+        callbacks.push(run);
+        roCallbacks.push(run);
+      }
+      observe(t: Element) { this.targets.push(t); }
       disconnect() {}
     });
     vi.stubGlobal('MutationObserver', class {
@@ -121,6 +129,19 @@ describe('tool row observer delivery', () => {
       const settled = renders;
       await deliver();
       expect(renders).toBe(settled);
+      // An item that resized is as deep as the items a fit hides: that fit waits for the next
+      // frame, or WebKit leaves it undelivered (2026-12-01).
+      itemResized = true;
+      width = 500;
+      await act(async () => {
+        for (const cb of roCallbacks) cb();
+        hiddenInDelivery = [...host.querySelectorAll<HTMLElement>('[data-header-id][data-hidden="true"]')].map((e) => e.dataset.headerId!);
+      });
+      expect(hiddenInDelivery).toContain('changed');
+      expect(frames.size).toBe(1);
+      await act(async () => { for (const [id, f] of [...frames]) { frames.delete(id); f(0); } });
+      expect(host.querySelectorAll('[data-header-id][data-hidden="true"]').length).toBe(0);
+      itemResized = false;
     } finally {
       await act(async () => { root.unmount(); });
       expect(frames.size).toBe(0);

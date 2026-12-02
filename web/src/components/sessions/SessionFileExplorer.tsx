@@ -67,6 +67,7 @@ import { folderNameIn, homeFolderWords, HOME_FOLDER_LABEL, knownHomeOf, pathCrum
 import '@/styles/header-fit.css';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useKeyedLineClose, useLineClose } from '@/utils/notice-dismiss';
+import { frameLater } from '@/utils/frame-later';
 
 interface SessionFileExplorerProps {
   cwd?: string;
@@ -1552,10 +1553,12 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
       }
     };
     fit();
-    const ro = new ResizeObserver(fit);
+    // A resize drops crumbs on the next frame: dropping one changes the crumbs box's own width.
+    const later = frameLater(fit);
+    const ro = new ResizeObserver(later);
     ro.observe(el);
     if (el.parentElement) ro.observe(el.parentElement);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); later.cancel(); };
   }, [shownPath, editingPath, selectedFile]);
   const pathEditor = (
     <>

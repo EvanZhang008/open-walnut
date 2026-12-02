@@ -41,6 +41,7 @@ import {
 import { otherWords } from '@/utils/find-near-words';
 import { log } from '@/utils/log';
 import '@/styles/page-find.css';
+import { frameLater } from '@/utils/frame-later';
 
 const EMPTY: FindStatus = { count: 0, index: 0, capped: false };
 const NO_ROWS: HiddenRow[] = [];
@@ -943,7 +944,9 @@ export function PageFind() {
       if (Date.now() - goneAt > 5_000) close();
     };
     const place = () => { if (gone()) onGone(); else setPos(barPosition(scope)); };
-    const ro = new ResizeObserver(place);
+    // A resize places the bar on the next frame: closing it there (its scope gone) changes the page.
+    const later = frameLater(place);
+    const ro = new ResizeObserver(later);
     if (scope.kind !== 'page') ro.observe(frameOf(scope));
     window.addEventListener('resize', place);
     const watch = window.setInterval(() => {
@@ -955,6 +958,7 @@ export function PageFind() {
     return () => {
       obs.disconnect();
       ro.disconnect();
+      later.cancel();
       document.removeEventListener('scroll', onScroll, { capture: true });
       window.clearTimeout(scrollTimer);
       window.clearInterval(watch);

@@ -30,18 +30,24 @@ describe('observeRowFit', () => {
       observe() {}
       disconnect() { disconnected = true; }
     });
+    // A resize is written on the next frame, never inside the observer's callback.
+    const frames: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => { frames.push(f); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
     let width = 306;
     const el = { dataset: {} as Record<string, string>, get clientWidth() { return width; } } as unknown as HTMLElement;
     const stop = observeRowFit(el);
     expect(el.dataset.rowFit).toBe('tight');
     width = 640; fire();
+    expect(el.dataset.rowFit, 'not inside the callback').toBe('tight');
+    for (const f of frames.splice(0)) f();
     expect(el.dataset.rowFit).toBe('roomy');
-    width = 300; fire();
+    width = 300; fire(); for (const f of frames.splice(0)) f();
     expect(el.dataset.rowFit).toBe('tight');
     expect(el.dataset.rowNarrow).toBeUndefined();
-    width = ROW_FIT_NARROW_BELOW_PX - 1; fire();
+    width = ROW_FIT_NARROW_BELOW_PX - 1; fire(); for (const f of frames.splice(0)) f();
     expect(el.dataset.rowNarrow).toBe('true');
-    width = 300; fire();
+    width = 300; fire(); for (const f of frames.splice(0)) f();
     expect(el.dataset.rowNarrow).toBeUndefined();
     stop();
     expect(disconnected).toBe(true);

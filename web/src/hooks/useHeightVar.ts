@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { frameLater } from '@/utils/frame-later';
 
 /**
  * Track an overlay element's height into a CSS custom property on a host
@@ -59,11 +60,8 @@ export function useHeightVar(
     // watches changing inside its callback is what WebKit reports as 'ResizeObserver loop
     // completed with undelivered notifications' (2026-11-23: 43 in a day in the Mac app, each as
     // a message was sent and the glass composer shrank; as useTitleRowTight.ts).
-    let frame = 0;
-    const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { frame = 0; apply(); });
-    });
+    const later = frameLater(apply);
+    const ro = new ResizeObserver(later);
     ro.observe(el);
     // The HOST as well, not only the measured overlay: a panel revealed by its
     // container (mobile → desktop, a tab switch) is a resize of the host, and
@@ -72,7 +70,7 @@ export function useHeightVar(
     if (host !== el) ro.observe(host);
     return () => {
       ro.disconnect();
-      cancelAnimationFrame(frame);
+      later.cancel();
       host.style.removeProperty(varName);
     };
     // hostRef and targetRef are stable ref objects; varName is constant per call site.
