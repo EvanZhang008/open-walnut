@@ -172,6 +172,8 @@ export interface OnTurnCompletePayload extends SessionHookContext {
   duration?: number;
   turnIndex: number;
   isPlanSession: boolean;
+  /** The turn ended on the engine's own error reply or a safeguards refusal (derive/session.ts): its result is no words of the node. */
+  endedOnError?: true;
 }
 
 /** onTurnError payload */

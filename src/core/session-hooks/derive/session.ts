@@ -35,6 +35,8 @@ export interface SessionState {
   lastActivityAt: number;
   /** The main lane's visible messages of the turn so far, by message id (onTurnComplete `replies`). */
   replies?: Map<string, string>;
+  /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
+  endedOnError?: boolean;
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
@@ -133,6 +135,8 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
       state.lastActivityAt = Date.now();
       if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
+      // The turn went on after an error line: it no longer ends on it.
+      if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
 
       // Derived: onTurnStart fires on first response after send
       if (state.awaitingFirstResponse && isQuietTurn(sessionId)) state.awaitingFirstResponse = false;
@@ -206,6 +210,12 @@ export function deriveSessionHookPoints(
       break;
     }
 
+    case EventNames.SESSION_SYSTEM_EVENT: {
+      // Claude Code's own error reply, as the runner marks it (claude-code-session.ts cliError).
+      if (data.cliError === true) getOrCreateSessionState(states, sessionId).endedOnError = true;
+      break;
+    }
+
     case EventNames.SESSION_TURN_SETTLED: {
       // A quiet turn (sessions/quiet-turn.ts) runs no turn-end hook.
       if (isQuietTurn(sessionId)) break;
@@ -232,6 +242,7 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_RESULT: {
       if (isQuietTurn(sessionId, data.turnGen)) {
         takeReplies(getOrCreateSessionState(states, sessionId));
+        getOrCreateSessionState(states, sessionId).endedOnError = undefined;
         log.session.info('SESSION_RESULT skipped — quiet turn', { sessionId });
         break;
       }
@@ -249,6 +260,11 @@ export function deriveSessionHookPoints(
       }
       // The user stopped the turn: nothing finished and nothing failed, so neither
       // onTurnComplete (triage/summary) nor onTurnError has anything to react to.
+      // The turn's own error mark, read once at its end: its last line was the engine's error reply,
+      // or the engine stamped a refusal by the model's safeguards (sessions/safeguard-stop.ts).
+      const turnState = getOrCreateSessionState(states, sessionId);
+      const endedOnError = turnState.endedOnError === true || !!data.safeguardStop;
+      turnState.endedOnError = undefined;
       if (data.interrupted) {
         takeReplies(getOrCreateSessionState(states, sessionId));
         log.session.info('SESSION_RESULT skipped — turn interrupted by user', { sessionId });
@@ -277,6 +293,7 @@ export function deriveSessionHookPoints(
             duration: data.duration as number | undefined,
             turnIndex: state.turnIndex,
             isPlanSession: state.lastMode === 'plan',
+            ...(endedOnError ? { endedOnError: true as const } : {}),
           } satisfies Partial<OnTurnCompletePayload>,
         });
       }

@@ -5,9 +5,11 @@
  * read answered for 7.5 hours and his card showed the error text as his answer).
  *
  * ONE predicate for every reader that turns a session's row or text into something on a thread or
- * a topic (an answer filed under his message, the answered check, a reply's thread line, a turn's
- * card lines, a topic post) and for every answer already stored (threads-model.ts and threads-db.ts
- * read one that is an error line as no answer). A row is such a line when:
+ * a topic (an answer filed under his message, the answered check, a reply's thread line, a topic
+ * post, a letter note's answer) and for every answer already stored (threads-model.ts and
+ * threads-db.ts read one that is an error line as no answer). A turn's end is judged by its own
+ * error mark instead (session-hooks/derive/session.ts `endedOnError`), never by its result's text.
+ * A row is such a line when:
  *   - its parse marked it (`cliError`: Claude Code's own error reply, history-parse.ts), or
  *   - its text alone says so (an answer stored before this rule): the label Walnut puts on such a
  *     row (CLI_ERROR_PREFIX) followed by Claude Code's own phrasing (cli-error-reply.ts
@@ -31,15 +33,10 @@ import { readExecutorError } from '../../providers/acp-worker/executor-error.js'
  */
 const PHRASE_HEAD = 120
 
-/**
- * Text that is wholly an engine's error line (see the header). `result`: the text is a turn's result
- * as the engine handed it, which Claude Code gives unlabelled ("API Error: ..."): its own short
- * phrasing counts there too (the reader of text-only results, cli-error-reply.ts). Pure.
- */
-export function isEngineErrorText(text: string | null | undefined, opts: { result?: boolean } = {}): boolean {
+/** Text that is wholly an engine's error line (see the header). Pure. */
+export function isEngineErrorText(text: string | null | undefined): boolean {
   const t = (text ?? '').trim()
   if (!t) return false
-  if (opts.result && isCliErrorText(t)) return true
   // Labelled by Walnut as Claude Code's line: no model writes that label, the parse does (history-parse.ts).
   if (t.startsWith(CLI_ERROR_PREFIX)) return isCliErrorText(t.slice(CLI_ERROR_PREFIX.length, CLI_ERROR_PREFIX.length + PHRASE_HEAD))
   // An adapter's executor-error line as the turn's only words (a model quoting one writes more lines).

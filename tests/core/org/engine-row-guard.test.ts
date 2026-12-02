@@ -4,9 +4,24 @@
  * stored answer. 2026-12-01: the CLI's error line was filed as the node's answer to his question;
  * the reader that filed it asked nothing.
  *
- * The places are enumerated from the source: a file under the thread and topic code that reads a
- * session's rows or a turn's words (READS) must ask the predicate or go through a reader vetted
- * below (ASKS). A new such place that asks neither fails here.
+ * What it proves:
+ *   - each VETTED reader's own body asks the predicate (or, for a turn's end, the turn's error mark,
+ *     never its text): taking the check out of any of them fails here;
+ *   - every file under src/core/org and src/core/topics that reads a session's rows or a turn's
+ *     words (READS) names the predicate or a vetted reader (ASKS), so a new reader there that asks
+ *     neither fails here.
+ * What it does not prove:
+ *   - that a file passing the per-file check uses the vetted reader for every row it reads: a file
+ *     that calls a vetted reader once and reads other rows by hand passes;
+ *   - anything about readers outside those two folders. Checked by hand 2026-12-02:
+ *       - the status question's owed answer (sessions/user-asks.ts applyOwedAnswer) records only a
+ *         `FOR_USER_OWED:` line of the side question's answer; an engine error has none, so it
+ *         records nothing, and it writes no thread answer;
+ *       - the card's fallback line from the latest answer (org/thread-view.ts cardView) reads only
+ *         stored answers, which both stores read through withoutErrorAnswer (VETTED below);
+ *       - a request's notice quoting the replier's last words (sessions/session-request-notify.ts
+ *         lastTurnOf) goes to the asking task, not to a thread: quoting the error there tells it
+ *         the turn failed. Not changed.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -26,11 +41,14 @@ const EXEMPT: Record<string, string> = {
 /** The vetted readers: each one's own body asks the predicate. */
 const VETTED: Array<{ file: string; fn: string; asks: RegExp }> = [
   { file: 'src/core/org/thread-answers.ts', fn: 'isReplyRow', asks: /\bisEngineRow\(/ },
-  { file: 'src/core/org/thread-answers.ts', fn: 'answersFromRows', asks: /\bisEngineRow\(/ },
+  { file: 'src/core/org/thread-answers.ts', fn: 'answerAfter', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/thread-answers.ts', fn: 'letterAnswerOf', asks: /\bisEngineErrorText\(/ },
   { file: 'src/core/org/thread-answered-check.ts', fn: 'turnReply', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/reply-thread.ts', fn: 'answerThreads', asks: /\bisEngineRow\(/ },
-  { file: 'src/core/org/reply-card.ts', fn: 'turnEndedWith', asks: /\bisEngineErrorText\(/ },
+  // A turn's end is judged by its own error mark, never its text (a refusal runs past any text cap,
+  // and a real reply may begin "API Error: 529 was transient"): derive/session.ts sets `endedOnError`.
+  { file: 'src/core/org/reply-card.ts', fn: 'turnEndedWith', asks: /\bturnEndWords\(/ },
+  { file: 'src/core/org/reply-card.ts', fn: 'turnEndWords', asks: /\bendedOnError\b/ },
   { file: 'src/core/topics/topic-replies.ts', fn: 'replyFromRows', asks: /\bisEngineRow\(/ },
   // Stored answers: both stores read one that is an error line as none.
   { file: 'src/core/org/threads-model.ts', fn: 'normalizeMessage', asks: /\bwithoutErrorAnswer\(/ },
@@ -69,6 +87,14 @@ describe('every reader of a session\'s rows into a thread or topic asks the engi
     const b = code(body(read(file), fn))
     expect(b, `${fn} not found in ${file}`).not.toBe('')
     expect(asks.test(b)).toBe(true)
+  })
+
+  it('every turn end handed to the card reader carries the turn\'s error mark, which the hook derive sets from the runner\'s cliError line', () => {
+    const calls = [...code(read('src/core/session-hooks/builtins.ts')).matchAll(/turnEndedWith\(\{[^\n]*/g)].map((m) => m[0])
+    expect(calls.length).toBeGreaterThan(0)
+    for (const c of calls) expect(c).toMatch(/endedOnError/)
+    const derive = code(read('src/core/session-hooks/derive/session.ts'))
+    expect(derive).toMatch(/data\.cliError === true[^\n]*endedOnError = true/)
   })
 
   it('every exemption still names a file that exists', () => {

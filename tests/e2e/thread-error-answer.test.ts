@@ -20,7 +20,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { resendNoteText } from '../../src/core/sessions/safeguard-stop.js'
-import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000e4404'
 const QUESTION = 'Which ferry leaves the harbour first on Sunday morning?'
@@ -67,5 +67,40 @@ describe('an error turn answers nothing on his thread', () => {
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(REAL) }, { timeout: 10_000, interval: 100 })
     expect((await threadNow(thread)).messages[0].answer?.text).not.toContain('API Error')
+  }, 60_000)
+
+  it('the turn an error cut after a tool call ends there: a later turn\'s words are no answer, the resent turn\'s are (the error result not marked an error)', async () => {
+    const question = 'Is the north pier open for the evening boats this week?'
+    const real = 'The north pier is open every evening this week; only Thursday closes early, at six.'
+    await say(question)
+    const rows = await cliTakes()
+    const thread = filedUnder(rows[0])
+    // A refusal past any text cap, its result not flagged as an error: the turn-complete hooks and the card reader see it.
+    const long = `${REFUSAL}\n\n${'Claude Code cannot continue this request with Lumen 3. '.repeat(8)}`
+    expect(long.length).toBeGreaterThan(600)
+    await questionAfter(await errorTurnEnds(rows, long, { isError: false, before: [{ text: 'Let me check the pier timetable.' }, { text: 'cat timetable.txt', tool: true }] }))
+    // A teammate's notice wakes the node; its words are about that.
+    await questionAfter(await noticeTurnEnds('<walnut-message kind="notification" from="Walnut" outcome="stopped" note="automated Walnut status notice">\nYour subtask stopped.\n</walnut-message>', 'Noted: the disk task finished and freed 40 GB.'))
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    expect((await threadNow(thread)).messages[0].answer).toBeUndefined()
+    expect((await threadNow(thread)).state).not.toBe('answered')
+    // Walnut resends his message after the switch: that turn answers it, as its own turn.
+    const note = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: question, at: new Date().toISOString(), sentBy: 'person' }])
+    await questionAfter(await noticeTurnEnds(note, `${real}\n\n<walnut-card thread="${thread}" state="answered"/>`))
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(real) }, { timeout: 10_000, interval: 100 })
+    expect((await threadNow(thread)).messages[0].answer?.text).not.toContain('disk task')
+  }, 90_000)
+
+  it('a short real reply that begins "API Error: 529" is the node\'s words: its card line is written', async () => {
+    const question = 'Did the booking go through after the outage this morning?'
+    await say(question)
+    const rows = await cliTakes()
+    const thread = filedUnder(rows[0])
+    const reply = 'API Error: 529 was transient; the retry went through and both seats are booked.'
+    await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${thread}" state="answered"/>`))
+    await vi.waitFor(async () => { expect((await threadNow(thread)).state).toBe('answered') }, { timeout: 10_000, interval: 100 })
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000, interval: 100 })
   }, 60_000)
 })

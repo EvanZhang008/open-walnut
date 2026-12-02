@@ -38,7 +38,21 @@ export function cliErrorRowText(raw: CliLine & { message?: { content?: unknown }
  * text only, anchored at its start, so a real answer that DISCUSSES a login error is not one.
  */
 // Only the CLI's own phrasings: a title like "Rate limit backoff" or "Error 500 on login" is a title.
-const CLI_ERROR_TEXT_RE = /^(?:claude code:\s*)?(?:not logged in\b|please run \/login|invalid api key|failed to authenticate|authentication_error|oauth (?:access )?token (?:has )?expired|api error:|credit balance is too low|prompt is too long|claude ai usage limit|usage limit reached|execution error|no conversation found with session)/i
+// Each as Claude Code words it (read in its 2.1.x builds, 2026-12-02): its message constants
+// ("Request timed out", "Repeated 529 Overloaded errors", "Opus is experiencing high load, ...",
+// "Server is temporarily limiting requests ...", "OAuth token revoked", "Login expired", "Your
+// account does not have access to Claude Code"), the limit lines it composes ("You've hit your
+// monthly spend limit.", "You've reached your Fable limit.", "You're out of usage credits") and
+// the output cap line ("Claude's response exceeded the 32000 output token maximum").
+const CLI_ERROR_TEXT_RE = new RegExp('^(?:claude code:\\s*)?(?:' + [
+  'not logged in\\b', 'please run \\/login', 'invalid api key', 'failed to authenticate', 'authentication_error',
+  'oauth (?:access )?token (?:has )?expired', 'oauth token revoked', 'login expired', 'login reached its time limit',
+  'your account does not have access to claude code', 'api error:', 'credit balance is too low', 'prompt is too long',
+  'claude ai usage limit', 'usage limit reached', 'execution error', 'no conversation found with session',
+  'request timed out\\.?$', 'repeated 529 overloaded errors', '\\w+ is experiencing high load[,.]',
+  'server is temporarily limiting requests', "you(?:'|\u2019)ve (?:hit|reached) your\\b[^\\n]{0,60}?\\b(?:limit|budget)",
+  "you(?:'|\u2019)re out of (?:extra )?usage", "claude(?:'|\u2019)s response exceeded the \\d+ output token maximum",
+].join('|') + ')', 'i')
 
 export function isCliErrorText(text: string): boolean {
   const t = text.trim()

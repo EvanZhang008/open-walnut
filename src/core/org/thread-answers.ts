@@ -109,7 +109,7 @@ export function rowMatches(row: AnswerRow, m: Pick<ThreadMessage, 'text' | 'imag
  */
 export function answersFromRows(
   messages: readonly ThreadMessage[],
-  read: readonly AnswerRow[],
+  rows: readonly AnswerRow[],
   opts: {
     wholeUntil: string | null;
     /** The session these rows are the transcript of: every answer read here is its words. */
@@ -117,9 +117,6 @@ export function answersFromRows(
   },
 ): Map<string, ThreadAnswer> {
   const source = verifiedSource(opts.source);
-  // An engine's error line is no row of the chat here: the turn it ended said nothing, so his
-  // message stays unanswered until the node's next words (2026-12-01: an error line was his answer).
-  const rows = read.filter((r) => !isEngineRow(r));
   const out = new Map<string, ThreadAnswer>();
   const used = new Set<number>();
   const sorted = [...messages].sort((a, b) => a.at.localeCompare(b.at));
@@ -139,7 +136,7 @@ export function answersFromRows(
     // the node's next chat words may be about anything else (2026-11-03: both of his letter notes
     // in one thread wore a reply about a task menu).
     if (m.answer || m.via === 'letter') continue;
-    const answer = answerAfter(rows, i, opts.wholeUntil);
+    const answer = answerAfter(rows, i, opts.wholeUntil, m);
     // The reply the node took off this message stays off (thread-answer-off.ts).
     if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);
   }
@@ -151,16 +148,28 @@ export function answersFromRows(
  * spoke after it. A turn ends on its words: a message that arrives after a tool call came in
  * while the turn was still working (Walnut delivers it into the running turn), so the turn goes on.
  * (A turn cut off after a tool call reads on into the next one: rare, and the next is its sequel.)
+ *
+ * An engine's error line (engine-error-row.ts) is never an answer nor the start of one, and the
+ * turn that holds it ENDS there (2026-12-01: an error line was filed as his answer; read past, a
+ * later turn's unrelated words were). Its words before the error answer him when the turn ended on
+ * them; a turn the error cut after a tool call, or before it said anything, answered nothing, and
+ * only a turn Walnut resent his message to (resentAfter) answers it, as a turn of its own.
  */
-function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string | null): ThreadAnswer | null {
+function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string | null, m: AnswerFor): ThreadAnswer | null {
   let j = i + 1;
-  while (j < rows.length && !isReplyRow(rows[j])) j++;
+  for (; j < rows.length && !isReplyRow(rows[j]); j++) {
+    if (isEngineRow(rows[j])) return resentAfter(rows, j, wholeUntil, m);
+  }
   if (j >= rows.length) return null;
   let last = j;
   let k = j + 1;
   let closed = false;
   for (; k < rows.length; k++) {
     const row = rows[k];
+    if (isEngineRow(row)) {
+      if (isReplyRow(rows[k - 1])) { closed = true; break; }
+      return resentAfter(rows, k, wholeUntil, m);
+    }
     if (row.role !== 'assistant') {
       const before = rows[k - 1];
       if (before.role === 'assistant' && before.kind !== 'tool') { closed = true; break; }
@@ -176,6 +185,29 @@ function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string |
     if (!wholeUntil || rows[k - 1].timestamp > wholeUntil || rows[end].kind === 'tool') return null;
   }
   return answerOfRow(rows[last]);
+}
+
+/** The message an answer is looked for: his words as filed. */
+type AnswerFor = Pick<ThreadMessage, 'text' | 'images' | 'via'>;
+
+/**
+ * Each message a resend note hands the session again, after the error turn that left it with no
+ * answer: safeguard-stop.ts and context-full-recovery.ts resendNoteText write one item per message,
+ * under a "--- Message 1 of 2, from the user, at ... ---" line, its words as they reached the session.
+ */
+const RESENT_ITEM_RE = /^--- Message \d+ of \d+, from [^\n]*? ---\n/m;
+
+/** Walnut's note that hands the session `m` again: an input row whose items hold his words. Pure. */
+export function resendsMessage(row: AnswerRow, m: AnswerFor): boolean {
+  if (row.role !== 'user') return false;
+  const items = (row.textWithoutContext ?? row.text).split(RESENT_ITEM_RE).slice(1);
+  return items.some((text) => rowMatches({ role: 'user', text: text.trim(), timestamp: row.timestamp }, m));
+}
+
+/** The answer of the turn Walnut resent `m` to, after the error at `from`; null while none was resent. */
+function resentAfter(rows: readonly AnswerRow[], from: number, wholeUntil: string | null, m: AnswerFor): ThreadAnswer | null {
+  for (let r = from + 1; r < rows.length; r++) if (resendsMessage(rows[r], m)) return answerAfter(rows, r, wholeUntil, m);
+  return null;
 }
 
 /**

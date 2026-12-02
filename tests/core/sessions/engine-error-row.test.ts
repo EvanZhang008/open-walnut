@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { isEngineErrorText, isEngineRow } from '../../../src/core/sessions/engine-error-row.js'
 import { CLI_ERROR_PREFIX } from '../../../src/core/sessions/cli-error-reply.js'
-import { answersFromRows, isReplyRow, letterAnswerOf, type AnswerRow } from '../../../src/core/org/thread-answers.js'
+import { answersFromRows, isReplyRow, letterAnswerOf, resendsMessage, type AnswerRow } from '../../../src/core/org/thread-answers.js'
 import { turnReply } from '../../../src/core/org/thread-answered-check.js'
 import { answerThreads } from '../../../src/core/org/reply-thread.js'
 import { replyFromRows } from '../../../src/core/topics/topic-replies.js'
@@ -36,6 +36,16 @@ const KINDS: Record<string, string> = {
   'not logged in': `${CLI_ERROR_PREFIX}Not logged in \u00b7 Please run /login`,
   'usage limit': `${CLI_ERROR_PREFIX}Claude AI usage limit reached|1795000000`,
   'credit balance': `${CLI_ERROR_PREFIX}Credit balance is too low`,
+  'request timed out': `${CLI_ERROR_PREFIX}Request timed out`,
+  'spend limit': `${CLI_ERROR_PREFIX}You've hit your monthly spend limit.`,
+  'model limit': `${CLI_ERROR_PREFIX}You\u2019ve reached your Lumen limit.`,
+  'out of usage credits': `${CLI_ERROR_PREFIX}You're out of usage credits. Switch to another model to continue.`,
+  'output token maximum': `${CLI_ERROR_PREFIX}Claude's response exceeded the 32000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.`,
+  'repeated 529': `${CLI_ERROR_PREFIX}Repeated 529 Overloaded errors`,
+  'high load': `${CLI_ERROR_PREFIX}Lumen is experiencing high load, please use /model to switch to Sonnet`,
+  'server limiting': `${CLI_ERROR_PREFIX}Server is temporarily limiting requests (not your usage limit)`,
+  'token revoked': `${CLI_ERROR_PREFIX}OAuth token revoked \u00b7 Please run /login`,
+  'login expired': `${CLI_ERROR_PREFIX}Login expired \u00b7 Please run /login`,
   'ACP executor error': '\u26a0\ufe0f agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT',
 }
 
@@ -75,6 +85,9 @@ describe('the predicate: every kind of engine row', () => {
       'Error handling in the parser now keeps the line it failed on, so the log shows where it stopped.\n\nThe tests cover both cases.',
       `He saw "${CLI_ERROR_PREFIX}Prompt is too long" in the chat: Walnut compacted it and resent his message.`,
       'Prompt is too long was the cause, so I compacted the session.',
+      `${CLI_ERROR_PREFIX}Request timed out on the upload page twice; I raised the client timeout and it passes now.`,
+      `${CLI_ERROR_PREFIX}You've hit your goal for the week: all four ferries are booked.`,
+      'This model is overloaded, the dashboard says, so I moved the batch to the night window.',
       'The adapter wrote this as its last line:\n\u26a0 agent executor error: Error 400, Message: bad key, Status: INVALID_ARGUMENT\nI rotated the key and it runs again.',
     ]
     for (const text of replies) {
@@ -83,12 +96,6 @@ describe('the predicate: every kind of engine row', () => {
     }
   })
 
-  it('a turn\'s result as Claude Code hands it (unlabelled) is read with its own short phrasing', () => {
-    expect(isEngineErrorText('API Error: 500 Internal server error', { result: true })).toBe(true)
-    expect(isEngineErrorText('Prompt is too long', { result: true })).toBe(true)
-    expect(isEngineErrorText('API Error: 500 Internal server error')).toBe(false)
-    expect(isEngineErrorText(REAL, { result: true })).toBe(false)
-  })
 })
 
 describe('every place that turns a row into something on a thread skips it', () => {
@@ -101,6 +108,28 @@ describe('every place that turns a row into something on a thread skips it', () 
     expect(got.get('tm-1')?.text).toBe(REAL)
     // An older parse kept the row unmarked, with its label: the same.
     expect(answersFromRows(m, [his(1, QUESTION), says(20, KINDS['prompt too long'])], { wholeUntil: finished }).size).toBe(0)
+  })
+
+  it('the turn that holds the error ends there: a later turn\'s words never answer him through it (review 2026-12-02)', () => {
+    const m = [msg('tm-1', 1, QUESTION)]
+    const tool = (t: number): AnswerRow => ({ role: 'assistant', kind: 'tool', text: 'Bash', timestamp: at(t) })
+    const alert = note(40, '<walnut-message kind="notification" from="Walnut" outcome="stopped" note="automated Walnut status notice">\nYour subtask stopped.\n</walnut-message>')
+    const cut = [his(1, QUESTION), says(5, 'Let me check the timetable.'), tool(6), cliError(20), alert, says(50, 'Noted: the disk task finished and freed 40 GB.')]
+    expect(answersFromRows(m, cut, { wholeUntil: finished }).size).toBe(0)
+    // The same cut, then Walnut resends his message: the resent turn answers it, as its own turn.
+    const got = answersFromRows(m, [...cut, note(60, SWITCH), says(70, REAL)], { wholeUntil: finished })
+    expect(got.get('tm-1')?.text).toBe(REAL)
+    // Words the turn ended on before the error are its answer.
+    expect(answersFromRows(m, [his(1, QUESTION), says(5, REAL), cliError(20), alert, says(50, 'Noted.')], { wholeUntil: finished }).get('tm-1')?.text).toBe(REAL)
+    // The error is never the start of one: nothing follows it but an unrelated turn.
+    expect(answersFromRows(m, [his(1, QUESTION), cliError(20), alert, says(50, 'Noted: the disk task finished.')], { wholeUntil: finished }).size).toBe(0)
+  })
+
+  it('a resend hands his message again only when one of its items is his words', () => {
+    expect(resendsMessage(note(60, SWITCH), { text: QUESTION, via: 'chat' })).toBe(true)
+    expect(resendsMessage(note(60, SWITCH), { text: 'Which ferry?', via: 'chat' })).toBe(false)
+    expect(resendsMessage(his(60, QUESTION), { text: QUESTION, via: 'chat' })).toBe(false)
+    expect(resendsMessage(note(60, `Walnut compacted this conversation. ${QUESTION}`), { text: QUESTION, via: 'chat' })).toBe(false)
   })
 
   it('the answered check: a turn that ended on an error line answered nothing, never an older turn\'s words', () => {

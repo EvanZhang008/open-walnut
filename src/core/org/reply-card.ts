@@ -48,7 +48,6 @@ import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import type { ReplyTurn } from './thread-question.js';
-import { isEngineErrorText } from '../sessions/engine-error-row.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
 export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
@@ -380,6 +379,15 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
 }
 
 /**
+ * A turn that ended on the engine's own error (`endedOnError`: its error mark, derive/session.ts,
+ * never its text) said nothing: it ends as a wordless one, so no line is read off the error and no
+ * message of his reads seen by it (engine-error-row.ts). Pure.
+ */
+export function turnEndWords<T extends { reply: string | undefined; settledOnly?: boolean; endedOnError?: boolean }>(input: T): T {
+  return input.endedOnError && !input.settledOnly ? { ...input, reply: undefined, settledOnly: true } : input;
+}
+
+/**
  * A turn of `task`'s session ended with these words: start writing its card lines now. Called in
  * the step that arms the turn's status question (session-hooks/builtins.ts), which waits for this
  * write before it lists the threads (status-thread-carded.ts cardsWritten), so the order holds by
@@ -397,12 +405,10 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
  * so the answered check reads that very turn (review 2026-11-30: looked up by time, two short turns
  * under a minute apart gave the first one's check the second's bounds).
  */
-export function turnEndedWith(input: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedAt?: string; prevEndedAt?: string }): Promise<ReplyTurn | undefined> {
+export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedOnError?: boolean; endedAt?: string; prevEndedAt?: string }): Promise<ReplyTurn | undefined> {
+  const input = turnEndWords(given);
   const { task, sessionId } = input;
   if (!task || !sessionId) return Promise.resolve(undefined);
-  // A turn that ended on an engine's error line said nothing: it ends as a wordless one, so no line
-  // is read off the error and no message of his reads seen by it (engine-error-row.ts).
-  if (!input.settledOnly && isEngineErrorText(input.reply, { result: true })) input = { ...input, reply: undefined, settledOnly: true };
   // A turn end with words is read as its end saw it, for any task that keeps Threads (the answered check reads it).
   const notes = !input.settledOnly && keepsThreads(task);
   const asks = asksThreads(task);
