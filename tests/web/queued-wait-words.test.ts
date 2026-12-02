@@ -79,6 +79,11 @@ describe('queuedChangeResult', () => {
     expect(queuedChangeResult('edit', { ok: false, outcome: 'taken' })).toMatchObject({ revertText: true, delivered: true })
     expect(queuedChangeResult('edit', { ok: false, outcome: 'gone' })).toMatchObject({ revertText: true, delivered: false })
   })
+
+  it('kept: the person\'s own words stay queued when this page is not his (a browser under automation)', () => {
+    expect(queuedChangeResult('delete', { ok: false, outcome: 'kept' })).toMatchObject({ remove: false, delivered: false, notice: expect.stringMatching(/only he removes them/) })
+    expect(queuedChangeResult('edit', { ok: false, outcome: 'kept' })).toMatchObject({ revertText: true, notice: expect.stringMatching(/only he changes them/) })
+  })
 })
 
 describe('the notes as drawn (QueuedRowNotes)', () => {

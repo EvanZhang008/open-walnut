@@ -1166,6 +1166,15 @@ const TASK_OP_MAX_BYTES = 256 * 1024;
  * is checked here and the FIELD-level trust boundary stays where it already is
  * — applyTaskOp's UPDATE_WHITELIST.
  */
+/**
+ * Who asked a relayed queue change: the companion names its caller (`by`, as its changedBy reads it).
+ * An older companion names none; its forward carried no session's headers, so it was the person's
+ * (the phone), as before (person-row-guard.ts).
+ */
+function relayedRowCaller(p: Record<string, unknown>): import('./person-row-guard.js').RowCaller {
+  return { by: typeof p.by === 'string' && p.by.trim() ? p.by.trim().slice(0, 120) : 'human', door: 'companion' };
+}
+
 function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.js').TaskOp {
   const raw = (p.op ?? p) as Record<string, unknown>;
   let size: number;
@@ -1453,7 +1462,7 @@ export async function handleSessionControlRelay(
       }
       case 'queue.edit': {
         const { editSessionQueuedMessage } = await import('./session-extras.js');
-        result = await editSessionQueuedMessage(sessionId, String(p.messageId ?? ''), p.text) as unknown as Record<string, unknown>;
+        result = await editSessionQueuedMessage(sessionId, String(p.messageId ?? ''), p.text, relayedRowCaller(p)) as unknown as Record<string, unknown>;
         break;
       }
       case 'message.withdraw': {
@@ -1477,7 +1486,7 @@ export async function handleSessionControlRelay(
       }
       case 'queue.delete': {
         const { deleteSessionQueuedMessage } = await import('./session-extras.js');
-        result = await deleteSessionQueuedMessage(sessionId, String(p.messageId ?? '')) as unknown as Record<string, unknown>;
+        result = await deleteSessionQueuedMessage(sessionId, String(p.messageId ?? ''), relayedRowCaller(p)) as unknown as Record<string, unknown>;
         break;
       }
       // ── Box-level family (sessionId ignored — notifications live on the primary) ──

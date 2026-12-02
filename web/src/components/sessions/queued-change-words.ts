@@ -9,7 +9,7 @@
  */
 export type QueuedChangeKind = 'delete' | 'edit';
 
-export interface QueuedChangeAnswer { ok?: boolean; outcome?: 'taken' | 'held' | 'gone' | 'unavailable'; error?: string }
+export interface QueuedChangeAnswer { ok?: boolean; outcome?: 'taken' | 'held' | 'gone' | 'unavailable' | 'kept'; error?: string }
 
 export interface QueuedChangeResult {
   /** Take the bubble away (deleted, or the queue no longer has it). */
@@ -37,6 +37,8 @@ export function queuedChangeResult(kind: QueuedChangeKind, answer: QueuedChangeA
       case 'taken': return { remove: false, revertText: false, delivered: true, notice: 'Already sent to the session, so it can’t be deleted now.' };
       case 'held': return { remove: false, revertText: false, delivered: false, notice: 'It waits behind an earlier message that is still being confirmed, so it can’t be deleted yet. Try again in a moment.' };
       case 'refused': return { remove: false, revertText: false, delivered: false, notice: 'It could not be deleted: it is already on its way to the session, or no longer queued.' };
+      // A person's message, and this page is not the person's (a browser under automation): it stays and goes.
+      case 'kept': return { remove: false, revertText: false, delivered: false, notice: 'Not deleted: these are the user’s own words, and only he removes them. It stays queued.' };
       default: return { remove: false, revertText: false, delivered: false, notice: `Couldn’t delete it: Walnut’s queue did not answer${why}. It is still queued; try again in a moment.` };
     }
   }
@@ -46,6 +48,7 @@ export function queuedChangeResult(kind: QueuedChangeKind, answer: QueuedChangeA
     case 'gone': return { remove: false, revertText: true, delivered: false, notice: 'This message is no longer queued, so the edit did not apply.' };
     case 'held': return { remove: false, revertText: true, delivered: false, notice: 'It waits behind an earlier message that is still being confirmed, so the edit did not apply. Try again in a moment.' };
     case 'refused': return { remove: false, revertText: true, delivered: false, notice: 'The edit did not apply: the message is already on its way to the session, or no longer queued.' };
+    case 'kept': return { remove: false, revertText: true, delivered: false, notice: 'The edit did not apply: these are the user’s own words, and only he changes them.' };
     default: return { remove: false, revertText: true, delivered: false, notice: `Couldn’t save the edit: Walnut’s queue did not answer${why}. Try again in a moment.` };
   }
 }

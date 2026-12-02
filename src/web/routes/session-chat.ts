@@ -14,7 +14,7 @@ import type { SessionEffort, SessionEngine, SessionMode } from '../../core/types
 import { normalizeEngine } from '../../core/agents/engine-registry.js'
 import { getSessionByClaudeId, updateSessionRecord } from '../../core/session-tracker.js'
 import { getSessionPendingPermissions } from '../../core/sessions/session-lifecycle.js'
-import { sendMessageToSession, editMessage, getQueue, settledLineUuid } from '../../core/session-message-queue.js'
+import { sendMessageToSession, getQueue, settledLineUuid } from '../../core/session-message-queue.js'
 import { dictationEventFields, dictationOf } from '../../core/stt/dictation-ids.js'
 import { heldRows, PROMPT_HOLD_REASON } from '../../providers/line-consumption.js'
 import { sessionStreamBuffer } from '../session-stream-buffer.js'
@@ -22,7 +22,8 @@ import { prepareHintedSend } from '../../core/hints/hint-send.js'
 import { requestedHintsOf } from '../../core/hints/hint-request.js'
 import { parseSideLaneKey } from '../../core/sessions/side-thread-fork.js'
 import { launchPromptFor, startLaunchPromptRegistry } from '../../core/sessions/launch-prompts.js'
-import { queueOf, queuedChange } from '../../core/sessions/queued-change.js'
+import { editQueued, queueOf, queuedChange } from '../../core/sessions/queued-change.js'
+import type { RowCaller } from '../../core/sessions/person-row-guard.js'
 import { getSideQuestion } from '../../core/side-questions.js'
 import { buildReferenceCards, appendReferenceCards, stripReferenceCards } from '../../core/sessions/reference-cards.js'
 import { saveSessionPictures } from './images.js'
@@ -567,7 +568,8 @@ export function registerSessionChatRpc(): void {
     // A row already taken or gone is a state the bubble shows in place, never a thrown
     // error (which the console turns into a red toast): sessions/queued-change.ts.
     const sid = data.sessionId, mid = data.messageId, text = data.text
-    const res = await queuedChange(mid, { change: () => editMessage(sid, mid, text), readQueue: queueOf(sid), isHeld: (id) => heldRows(sid)?.has(id) ?? false })
+    const caller = await socketRowCaller()
+    const res = await queuedChange(mid, { change: () => editQueued(sid, mid, text, caller), readQueue: queueOf(sid), isHeld: (id) => heldRows(sid)?.has(id) ?? false })
     if (!res.ok) log.web[res.outcome === 'unavailable' ? 'warn' : 'info']('queued message not edited', { sessionId: sid, messageId: mid, outcome: res.outcome, ...(res.error ? { error: res.error } : {}) })
     return res
   })
@@ -585,7 +587,8 @@ export function registerSessionChatRpc(): void {
     const sid = data.sessionId, mid = data.messageId
     // A row the host that runs the session keeps is discarded there (core/sessions/host-queue-rows.ts).
     const { discardQueued } = await import('../../core/sessions/host-queue-rows.js')
-    const res = await queuedChange(mid, { change: () => discardQueued(sid, mid), readQueue: queueOf(sid), isHeld: (id) => heldRows(sid)?.has(id) ?? false })
+    const caller = await socketRowCaller()
+    const res = await queuedChange(mid, { change: () => discardQueued(sid, mid, caller), readQueue: queueOf(sid), isHeld: (id) => heldRows(sid)?.has(id) ?? false })
     if (!res.ok) log.web[res.outcome === 'unavailable' ? 'warn' : 'info']('queued message not deleted', { sessionId: sid, messageId: mid, outcome: res.outcome, ...(res.error ? { error: res.error } : {}) })
     return res
   })
@@ -1199,4 +1202,14 @@ async function fileSwitchedRequest(taskId: string, message: string): Promise<voi
   } catch (err) {
     log.web.warn('org threads: switched request not filed', { taskId, error: err instanceof Error ? err.message : String(err) })
   }
+}
+
+/**
+ * Who asks a queue change over the socket (core/sessions/person-row-guard.ts): the person's own socket
+ * is the person, a browser under automation or a socket with no proof of him is an agent.
+ */
+async function socketRowCaller(): Promise<RowCaller> {
+  const { ambientAutomatedClient } = await import('../../core/sessions/automated-client.js')
+  if (ambientAutomatedClient()) return { by: 'agent (a browser under automation)', door: 'console' }
+  return { by: rpcCallerIsPerson() ? 'human' : 'agent', door: 'console' }
 }

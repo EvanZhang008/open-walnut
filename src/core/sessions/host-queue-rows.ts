@@ -21,6 +21,7 @@
 import { log } from '../../logging/index.js'
 import type { QueuedMessage } from '../session-queue-store.js'
 import type { SendNowResult } from './send-now.js'
+import type { RowCaller } from './person-row-guard.js'
 
 /** How long a queue read waits for the host's rows. */
 export const HOST_ROWS_MS = 3_000
@@ -188,15 +189,32 @@ export async function discardOnHost(sessionId: string, messageId: string): Promi
 }
 
 /**
- * A person's Discard of a queued row: this server's own row, or else (the row is not here at all) the
- * one the host that runs the session keeps. False when neither removed it (taken, or gone); throws
- * when the host could not be asked (the panel says so, and the row stays).
+ * A Discard of a queued row on `caller`'s word: this server's own row, or else (the row is not here at
+ * all) the one the host that runs the session keeps. Every caller may discard, but a person's row only
+ * the person (person-row-guard.ts keptFor: PersonWordsKeptError, the row stays and goes as his), and a
+ * host row any other caller cannot read in the host's listing stays. False when neither removed it
+ * (taken, or gone); throws when the host could not be asked (the panel says so, and the row stays).
+ * The ledger records who discarded it and from where (removalExit).
  */
-export async function discardQueued(sessionId: string, messageId: string): Promise<boolean> {
+export async function discardQueued(sessionId: string, messageId: string, caller: RowCaller): Promise<boolean> {
   const { deleteMessage, getQueue } = await import('../session-message-queue.js')
-  if (await deleteMessage(sessionId, messageId, { discarded: true })) return true
-  if ((await getQueue(sessionId)).some((m) => m.id === messageId)) return false
-  return (await discardOnHost(sessionId, messageId)) === true
+  const { callerIsPerson, keptFor, PersonWordsKeptError, removalExit } = await import('./person-row-guard.js')
+  const judge = (row: QueuedMessage) => { const kept = keptFor(row, caller, 'remove'); if (kept) throw new PersonWordsKeptError(kept) }
+  const here = (await getQueue(sessionId)).find((m) => m.id === messageId)
+  if (here) {
+    judge(here)
+    return deleteMessage(sessionId, messageId, { discarded: true, exit: removalExit(caller) })
+  }
+  if (!callerIsPerson(caller)) {
+    const listed = (await hostParkedRows(sessionId)).rows.find((r) => r.id === messageId)
+    if (!listed) return false
+    judge(listed)
+  }
+  if ((await discardOnHost(sessionId, messageId)) !== true) return false
+  // The host's own ledger says `removed`; the leader's says who asked and from where.
+  const exit = removalExit(caller)
+  void import('./delivery-ledger.js').then((l) => l.recordDelivery({ step: 'removed', id: messageId, sessionId, ...(exit.why ? { why: exit.why } : {}), ...(exit.via ? { via: exit.via } : {}) })).catch(() => {})
+  return true
 }
 
 /** Test seam. */

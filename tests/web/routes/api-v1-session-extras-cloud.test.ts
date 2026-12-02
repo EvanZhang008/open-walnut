@@ -142,9 +142,12 @@ describe('session-extras relay payloads on a REPLICA', () => {
     await request(app).get(`/api/v1/sessions/${SID}/queue`)
     expectRelay('queue')
     await request(app).patch(`/api/v1/sessions/${SID}/queue/qm-1`).send({ text: 'edited' })
-    expectRelay('queue.edit', { messageId: 'qm-1', text: 'edited' })
+    // The replica names who asked (person-row-guard.ts): the Mac keeps a person's row from any other caller.
+    expectRelay('queue.edit', { messageId: 'qm-1', text: 'edited', by: 'human' })
     await request(app).delete(`/api/v1/sessions/${SID}/queue/qm-1`)
-    expectRelay('queue.delete', { messageId: 'qm-1' })
+    expectRelay('queue.delete', { messageId: 'qm-1', by: 'human' })
+    await request(app).delete(`/api/v1/sessions/${SID}/queue/qm-1`).set('x-walnut-caller-sid', 'sid-of-an-agent')
+    expect(bridgeRequestMock.mock.lastCall?.[2]).toMatchObject({ action: 'queue.delete', params: { messageId: 'qm-1', by: expect.stringMatching(/^agent|^task:/) } })
   })
 
   it('list-dirs rides the __server__ placeholder', async () => {

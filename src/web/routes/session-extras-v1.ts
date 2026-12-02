@@ -47,7 +47,8 @@ import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { callerSidOrOutside, changedBy, wordsCallerSid } from './changed-by.js'
+import { PERSON_WORDS_KEPT, type RowCaller } from '../../core/sessions/person-row-guard.js'
 
 export const sessionExtrasV1Router = Router()
 
@@ -80,7 +81,7 @@ async function runLocal(
     if (err instanceof SessionControlError) {
       // The host is not answering now: the documented v1 code (api-v1.md), not a
       // generic one, and the designed answer, never an endpoint incident card.
-      const named = err.extra?.code === 'host_reconnecting' ? 'host_reconnecting' : undefined
+      const named = err.extra?.code === 'host_reconnecting' || err.extra?.code === PERSON_WORDS_KEPT ? err.extra.code as string : undefined
       const code = named ?? (err.statusCode === 502 ? 'bad_gateway' : v1ErrorCode(err.statusCode))
       if (named) markHandledFailure(res)
       sendError(res, err.statusCode, code, err.message)
@@ -520,37 +521,49 @@ async function companionHeldRows(sessionId: string): Promise<Array<Record<string
   }, sessionId, NO_LINE_WORDS))
 }
 
+/**
+ * Who asks to change a queued row (core/sessions/person-row-guard.ts): the person when the request's
+ * words would be recorded as his (changed-by.ts wordsCallerSid: the phone, his own CLI), else the
+ * caller as changedBy names it. Every caller may ask; a person's row is his alone to change.
+ */
+async function rowCallerOf(req: Request): Promise<RowCaller> {
+  return { by: wordsCallerSid(req) === undefined ? 'human' : await changedBy(req), door: 'api' }
+}
+
 // PATCH /api/v1/sessions/:id/queue/:messageId { text } — edit a queued message.
-// 409 conflict when the message already started processing / is gone.
+// 409 conflict when the message already started processing / is gone; 409 person_words_kept when
+// it is words the user typed and the caller is not the user (it stays and goes as his message).
 sessionExtrasV1Router.patch('/sessions/:id/queue/:messageId', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const messageId = String(req.params.messageId ?? '')
     const text = (req.body ?? {}).text
+    const caller = await rowCallerOf(req)
     if (CLOUD_MODE) {
-      await relayControlAction(res, 'queue.edit', sessionId, { messageId, text }, 200)
+      await relayControlAction(res, 'queue.edit', sessionId, { messageId, text, by: caller.by }, 200)
       return
     }
     const { editSessionQueuedMessage } = await import('../../core/sessions/session-extras.js')
-    await runLocal(res, next, 200, () => editSessionQueuedMessage(sessionId, messageId, text))
+    await runLocal(res, next, 200, () => editSessionQueuedMessage(sessionId, messageId, text, caller))
   } catch (err) {
     next(err)
   }
 })
 
-// DELETE /api/v1/sessions/:id/queue/:messageId — delete a queued message.
+// DELETE /api/v1/sessions/:id/queue/:messageId — delete a queued message (409 as PATCH says).
 sessionExtrasV1Router.delete('/sessions/:id/queue/:messageId', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const messageId = String(req.params.messageId ?? '')
+    const caller = await rowCallerOf(req)
     if (CLOUD_MODE) {
-      await relayControlAction(res, 'queue.delete', sessionId, { messageId }, 200)
+      await relayControlAction(res, 'queue.delete', sessionId, { messageId, by: caller.by }, 200)
       return
     }
     const { deleteSessionQueuedMessage } = await import('../../core/sessions/session-extras.js')
-    await runLocal(res, next, 200, () => deleteSessionQueuedMessage(sessionId, messageId))
+    await runLocal(res, next, 200, () => deleteSessionQueuedMessage(sessionId, messageId, caller))
   } catch (err) {
     next(err)
   }

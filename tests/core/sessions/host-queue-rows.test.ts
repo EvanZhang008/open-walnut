@@ -36,6 +36,8 @@ import { bus, EventNames } from '../../../src/core/event-bus.js'
 
 const SID = '51000000-0000-4000-8000-0000000000a1'
 const HOST_ROW = { id: 'qm-host-parked-1', sessionId: SID, message: 'parked on the host', status: 'parked', enqueuedAt: '2026-11-24T05:01:23.850Z', parkedAt: '2026-11-24T05:01:23.928Z', parkedReason: 'Working directory no longer exists: /work/ws', parkedCode: 'cwd_missing' }
+/** The person's own Discard (the console's Delete). */
+const PERSON = { by: 'human', door: 'console' } as const
 let calls: Array<HostCallBody & { timeoutMs?: number }> = []
 let answer: (body: HostCallBody, timeoutMs?: number) => unknown = () => null
 
@@ -149,11 +151,11 @@ describe('a Retry and a Discard of a row the leader does not have go to its host
   it('Discard: removed on the host; a row the leader still has that is taken is never asked there', async () => {
     noteHostJudged(SID, 'devbox')
     answer = (b) => (b.member === 'discardQueuedRow' ? true : null)
-    await expect(deleteSessionQueuedMessage(SID, HOST_ROW.id)).resolves.toEqual({ ok: true })
+    await expect(deleteSessionQueuedMessage(SID, HOST_ROW.id, PERSON)).resolves.toEqual({ ok: true })
     expect(calls.map((c) => c.member)).toEqual(['discardQueuedRow'])
     const row = await enqueueMessage(SID, 'taken here')
     await markProcessing(SID)
-    await expect(deleteSessionQueuedMessage(SID, row.id)).rejects.toThrow(/not deletable/)
+    await expect(deleteSessionQueuedMessage(SID, row.id, PERSON)).rejects.toThrow(/not deletable/)
     expect(calls.map((c) => c.member)).toEqual(['discardQueuedRow'])
   })
 
@@ -161,8 +163,26 @@ describe('a Retry and a Discard of a row the leader does not have go to its host
     noteHostJudged(SID, 'devbox')
     const own = await enqueueMessage(SID, 'kept on the leader')
     answer = () => { throw new Error('the host devbox is not connected') }
-    await expect(deleteSessionQueuedMessage(SID, HOST_ROW.id)).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_reconnecting' } })
+    await expect(deleteSessionQueuedMessage(SID, HOST_ROW.id, PERSON)).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_reconnecting' } })
     expect((await getQueue(SID)).map((m) => m.id)).toEqual([own.id])
+  })
+
+  // 2026-12-02: a session's Discard of a row the host keeps is judged on the host's own listing.
+  it('an agent\'s Discard of a host row: his own words stay there; an agent\'s row goes; a row the host does not list stays', async () => {
+    noteHostJudged(SID, 'devbox')
+    const agent = { by: 'task:t-other', door: 'api' } as const
+    const his = { ...HOST_ROW, id: 'qm-host-his-1', sentBy: 'person' }
+    const peer = { ...HOST_ROW, id: 'qm-host-peer-1', sentBy: 'agent' }
+    answer = (b) => (b.member === 'readParkedRows' ? [his, peer] : b.member === 'discardQueuedRow' ? true : null)
+    await expect(deleteSessionQueuedMessage(SID, his.id, agent)).rejects.toMatchObject({ statusCode: 409, extra: { code: 'person_words_kept' } })
+    expect(calls.map((c) => c.member)).toEqual(['readParkedRows'])
+    await expect(deleteSessionQueuedMessage(SID, peer.id, agent)).resolves.toEqual({ ok: true })
+    expect(calls.map((c) => c.member)).toEqual(['readParkedRows', 'readParkedRows', 'discardQueuedRow'])
+    await expect(deleteSessionQueuedMessage(SID, 'qm-host-unlisted-1', agent)).rejects.toThrow(/not deletable/)
+    expect(calls.filter((c) => c.member === 'discardQueuedRow')).toHaveLength(1)
+    // The person's own Discard of his row goes straight to the host.
+    await expect(deleteSessionQueuedMessage(SID, his.id, PERSON)).resolves.toEqual({ ok: true })
+    expect(calls.filter((c) => c.member === 'discardQueuedRow')).toHaveLength(2)
   })
 })
 

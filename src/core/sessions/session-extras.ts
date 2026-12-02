@@ -22,6 +22,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { withDeadline } from '../../lib/with-deadline.js';
 import type { SessionEffort, SessionEngine, SessionMode, SessionRecord } from '../types.js';
+import type { RowCaller } from './person-row-guard.js';
 import { VALID_SESSION_EFFORT_IDS, SESSION_MODE_LABELS } from '../types.js';
 import { listLocalDirs, listRemoteDirs } from './dir-listing.js';
 import { classifyHostConnectError, describeConnectPhase, describeListingError } from './host-connect-hint.js';
@@ -597,32 +598,40 @@ export async function getSessionQueuePayload(sessionId: string): Promise<{ messa
   };
 }
 
-/** Edit a still-pending queued message's text. */
+/** Edit a still-pending queued message's text, on `caller`'s word (queued-change.ts editQueued). */
 export async function editSessionQueuedMessage(
   sessionId: string,
   messageId: string,
   text: unknown,
+  caller: RowCaller,
 ): Promise<{ ok: true }> {
   if (typeof text !== 'string' || !text.trim()) {
     throw new SessionControlError('text (non-empty string) is required', 400);
   }
-  const { editMessage } = await import('../session-message-queue.js');
-  const ok = await editMessage(sessionId, messageId, text);
+  const { editQueued } = await import('./queued-change.js');
+  const ok = await editQueued(sessionId, messageId, text, caller).catch(keptAnswer);
   if (!ok) throw new SessionControlError('Message not editable (already processing or not found)', 409);
   return { ok: true };
 }
 
-/** Delete a still-pending queued message. */
-export async function deleteSessionQueuedMessage(sessionId: string, messageId: string): Promise<{ ok: true }> {
+/** Delete a still-pending queued message, on `caller`'s word (host-queue-rows.ts discardQueued). */
+export async function deleteSessionQueuedMessage(sessionId: string, messageId: string, caller: RowCaller): Promise<{ ok: true }> {
   // A row the host that runs the session keeps is discarded there (host-queue-rows.ts).
   const { discardQueued, HostUnreachableError } = await import('./host-queue-rows.js');
-  const ok = await discardQueued(sessionId, messageId).catch((err: unknown) => {
+  const ok = await discardQueued(sessionId, messageId, caller).catch((err: unknown) => {
     // The row is the host's and the host could not be asked: it stays (api-v1.md host_reconnecting).
     if (err instanceof HostUnreachableError) throw new SessionControlError(err.message, 503, { code: 'host_reconnecting' });
-    throw err;
+    return keptAnswer(err);
   });
   if (!ok) throw new SessionControlError('Message not deletable (already processing or not found)', 409);
   return { ok: true };
+}
+
+/** A person's row any other caller asked to change stays as he wrote it: 409 person_words_kept, saying why (api-v1.md). */
+async function keptAnswer(err: unknown): Promise<never> {
+  const { PersonWordsKeptError, PERSON_WORDS_KEPT } = await import('./person-row-guard.js');
+  if (err instanceof PersonWordsKeptError) throw new SessionControlError(err.message, 409, { code: PERSON_WORDS_KEPT });
+  throw err;
 }
 
 // ── Host directory listing (path picker auto-complete) ──────────────────────

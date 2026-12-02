@@ -1,0 +1,71 @@
+/**
+ * Words a person typed leave a session's queue unsent only by that person's own removal of that
+ * message (2026-12-02 audit of the 11-30 loss, item 2: DELETE /sessions/:id/queue/:mid removed any
+ * row for any caller, so a session's `api` call could drop his queued words and the ledger said only
+ * `removed`).
+ *
+ * The one check every door that removes or rewrites a queued row on a caller's word asks (the console's
+ * Delete and Edit, the phone's DELETE and PATCH, an agent's `api` call, the companion's relay):
+ *
+ *   his row (sentBy: person), the caller is the person   removed or edited; the ledger says by whom and where
+ *   his row, any other caller                            kept as he wrote it, still goes as his message;
+ *                                                        the caller hears why (409 person_words_kept)
+ *   any other row (an agent's, Walnut's, an older row)   removed or edited by any caller, recorded with `by`
+ *
+ * The routes stay open to every caller (Every human action is an agent action too): an agent removes
+ * its own and Walnut's rows as before, and only his words wait for him. Walnut's own ways a row
+ * leaves unsent are listed with their reasons in tests/core/org/person-row-takeback-guard.test.ts.
+ */
+import type { ExitNote } from '../session-queue-exits.js';
+
+/** Who asks, as changedBy (web/routes/changed-by.ts) words it ('human', 'task:<id>', 'agent ...'), and the door it came by. */
+export interface RowCaller {
+  by: string;
+  /** `console` (the web composer), `api` (an HTTP call: the phone, the CLI, an agent's api op), `companion` (relayed). */
+  door: 'console' | 'api' | 'companion';
+}
+
+/** The code a kept row answers with (api-v1.md). */
+export const PERSON_WORDS_KEPT = 'person_words_kept';
+
+/** The answer of a door that kept his row: its words say why (keptFor); a coded refusal (lib/coded-refusal.ts). */
+export class PersonWordsKeptError extends Error {
+  readonly status = 409;
+  readonly code = PERSON_WORDS_KEPT;
+  constructor(message: string) {
+    super(message);
+    this.name = 'PersonWordsKeptError';
+  }
+}
+
+/** A row of words a person typed (queueSentBy). An older row with no `sentBy` reads as before: anyone's. */
+export function personsRow(row: { sentBy?: string } | null | undefined): boolean {
+  return row?.sentBy === 'person';
+}
+
+/** The caller is the person himself (changedBy's 'human'). */
+export function callerIsPerson(caller: RowCaller): boolean {
+  return caller.by === 'human';
+}
+
+/**
+ * The one check: null when `caller` may remove or rewrite `row`, else the answer naming why it stays.
+ * A row the door cannot read (on a host that did not list it) is never handed to this with a guess:
+ * the door leaves it for any caller but the person (host-queue-rows.ts discardQueued).
+ */
+export function keptFor(row: { sentBy?: string } | null | undefined, caller: RowCaller, change: 'remove' | 'edit'): string | null {
+  if (callerIsPerson(caller) || !personsRow(row)) return null;
+  return change === 'remove'
+    ? 'Not removed: this queued message is words the user typed, and only he removes his own message. It stays queued and goes to the session as his message.'
+    : 'Not edited: this queued message is words the user typed, and only he changes them. It stays queued as he wrote it and goes to the session as his message.';
+}
+
+/** What the delivery ledger records for a removal on a caller's word: who, and from where (the ledger's own step time is when). */
+export function removalExit(caller: RowCaller): ExitNote {
+  return { step: 'removed', why: `discarded by ${caller.by} from the ${caller.door}`, via: caller.door };
+}
+
+/** A ledger step's `why` that says the person himself discarded the row (removalExit). */
+export function discardedByPerson(why: string | undefined): boolean {
+  return typeof why === 'string' && why.startsWith('discarded by human ');
+}

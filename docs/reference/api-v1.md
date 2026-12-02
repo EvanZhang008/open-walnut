@@ -97,6 +97,7 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `bridge_offline` | 503 | Cloud companion has no live bridge to the needed host (or the primary's server is disconnected from its daemon) |
 | `not_supported_cloud` | 501 | The endpoint cannot run on a cloud REPLICA at all |
 | `cron_owner` | 409 | `POST /sessions/:id/terminate` refused: the session owns armed recurring crons — delete them first or pass `force: true` |
+| `person_words_kept` | 409 | `DELETE` or `PATCH /sessions/:id/queue/:messageId` of a row that holds words the user typed (`sentBy: person`), asked by any caller but the user himself (a session's `x-walnut-caller-sid`, an automation, the console under automation): the row stays as he wrote it and goes to the session as his message; `message` says so. The user's own Delete and Edit (the console, the phone, his CLI) and every caller's change of any other row are unchanged (additive, 2026-12-02) |
 | `own_session` | 409 | `POST /sessions/:id/terminate` or `/restart` refused: the caller's `x-walnut-caller-sid` is that session (additive, 2026-10-27; a session ends its own work by completing its task) |
 | `own_lead` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart its lead's session, as a person may |
 | `main_session` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart Main's session, as a person may |
@@ -4511,7 +4512,11 @@ needed; an old primary answers `400 session_control_needs_upgrade`).
     `{ "ok" }`; works for a pending or parked row (a parked row is one a Stop set
     aside, waiting for its owner to send it); already processing/gone → `409 conflict`.
   - `DELETE /api/v1/sessions/:id/queue/:messageId` → `{ "ok" }`; works for a
-    pending or parked row, `409 conflict` for one already in flight.
+    pending or parked row, `409 conflict` for one already in flight. A row of
+    words the user typed is removed (or, with `PATCH`, edited) only on his own
+    call: any other caller gets `409 person_words_kept` and the row still goes
+    as his message (additive, 2026-12-02). The delivery ledger records every
+    removal as `removed` with who asked and from where (`why`, `via`).
 
 ### File browsing (additive, Wave 2 2026-08) — list / resolve-path / file-content
 

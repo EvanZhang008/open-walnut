@@ -18,10 +18,14 @@
  *   gone         the queue no longer has the row (answered and cleared, or removed
  *                elsewhere).
  *   unavailable  the queue did not answer (its file lock timed out, a read failed).
+ *   kept         the row is words the person typed and the caller is not that person: it stays as
+ *                he wrote it and goes as his message (person-row-guard.ts); `error` says so.
  */
+import type { RowCaller } from './person-row-guard.js';
+
 export type QueuedChangeOutcome =
   | { ok: true }
-  | { ok: false; outcome: 'taken' | 'held' | 'gone' | 'unavailable'; error?: string };
+  | { ok: false; outcome: 'taken' | 'held' | 'gone' | 'unavailable' | 'kept'; error?: string };
 
 export interface QueuedChangeDeps {
   /** The queue's own change (deleteMessage / editMessage): false when it refused. */
@@ -40,6 +44,18 @@ export function queueOf(sessionId: string): () => Promise<ReadonlyArray<{ id: st
   };
 }
 
+/**
+ * An Edit of a queued row on `caller`'s word: any caller's, but a person's row only the person's
+ * (person-row-guard.ts keptFor: PersonWordsKeptError). False when the queue refused (taken, gone).
+ */
+export async function editQueued(sessionId: string, messageId: string, text: string, caller: RowCaller): Promise<boolean> {
+  const { editMessage, getQueue } = await import('../session-message-queue.js');
+  const { keptFor, PersonWordsKeptError } = await import('./person-row-guard.js');
+  const kept = keptFor((await getQueue(sessionId)).find((m) => m.id === messageId), caller, 'edit');
+  if (kept) throw new PersonWordsKeptError(kept);
+  return editMessage(sessionId, messageId, text);
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -50,7 +66,8 @@ export async function queuedChange(messageId: string, deps: QueuedChangeDeps): P
   try {
     changed = await deps.change();
   } catch (err) {
-    return { ok: false, outcome: 'unavailable', error: messageOf(err) };
+    const { PersonWordsKeptError } = await import('./person-row-guard.js');
+    return { ok: false, outcome: err instanceof PersonWordsKeptError ? 'kept' : 'unavailable', error: messageOf(err) };
   }
   if (changed) return { ok: true };
   try {
