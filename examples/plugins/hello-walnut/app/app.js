@@ -137,6 +137,7 @@ el('say-form').addEventListener('submit', async (event) => {
 
   button.disabled = true;
   button.setAttribute('aria-busy', 'true'); // waits for its answer: busy, not off
+  button.textContent = 'Sending…';
   hint.textContent = 'Sending…';
   try {
     const conversationId = await resolveConversationId();
@@ -149,6 +150,7 @@ el('say-form').addEventListener('submit', async (event) => {
   } finally {
     button.disabled = false;
     button.removeAttribute('aria-busy');
+    button.textContent = 'Send';
   }
 });
 

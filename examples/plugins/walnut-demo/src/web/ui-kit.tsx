@@ -106,6 +106,8 @@ export function ActionButton(props: ActionButtonProps) {
           className={`wd-button wd-button-${props.tone ?? 'default'}`}
           data-testid={`plugin-demo-action-${props.action}`}
           disabled={pending || props.disabled}
+          // The key that started the request waits for its answer: busy (its words say what it does), not off.
+          aria-busy={pending ? true : undefined}
           onClick={() => { void click() }}
         >
           {pending ? `${props.label}…` : props.label}

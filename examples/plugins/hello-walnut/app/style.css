@@ -15,6 +15,7 @@
   --ok: #3f8f5f;
   --bad: #b4442e;
   --radius: 10px;
+  --on-accent: #ffffff;
   --off-text: #5e5e62;
   --off-fill: rgba(28, 27, 25, 0.08);
 }
@@ -29,6 +30,7 @@
   --accent-soft: #2b2521;
   --ok: #6cc38b;
   --bad: #e0806c;
+  --on-accent: #17171a;
   --off-text: #aeaeb2;
   --off-fill: rgba(236, 235, 232, 0.08);
 }
@@ -227,7 +229,7 @@ button {
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font: inherit;
   font-weight: 560;
   cursor: pointer;
