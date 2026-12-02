@@ -1,0 +1,168 @@
+/**
+ * The reply is the card, on a real server with only the CLI faked (experiment threads_reply_is_card;
+ * src/core/org/reply-part.ts, reply-card.ts, reply-card-stop.ts, thread-latest-write.ts).
+ *
+ *   1. he types in a lead's chat: Walnut files his message under a thread;
+ *   2. the Stop check sends an over-long latest line back once, and lets the same one through the
+ *      second time;
+ *   3. the reply (a table and prose, over 2,000 characters) ends with the thread's card line: when
+ *      the turn ends, `GET /api/v1/tasks/:id/threads` shows that reply as the thread's description,
+ *      whole, marked as the reply, with the latest line cut to its cap and its time;
+ *   4. the answer kept under his message is that same reply, and the card lists it once.
+ * No CLI runs: the test takes his message out of the queue as a CLI does and writes the chat the
+ * way a CLI writes its transcript. Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-is-card'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+// This file plays the session's CLI itself (it takes the queued rows), so the server's runner takes
+// no row here (tests/core/hand-played-cli-guard.test.ts).
+vi.mock('../../src/core/session-message-queue.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/session-message-queue.js')>()
+  return { ...real, markProcessing: (async () => []) as typeof real.markProcessing }
+})
+
+import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
+import { encodeProjectPath } from '../../src/core/session-history.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
+import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
+import { cardView } from '../../src/core/org/thread-view.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { LATEST_MAX, widthUnits } from '../../src/lib/thread-latest.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import '../../src/ops/index.js'
+
+const LEAD_SID = '77777777-6666-4777-8888-aaaaaaaaaaaa'
+let base = ''
+let leadId = ''
+
+const TABLE = '| Case | Height | Wire |\n|---|---|---|\n| Deer | 2 m | welded mesh |\n| Rabbits | 1 m, 20 cm buried | chicken wire |\n| Both | 2 m, the lowest metre doubled | both |'
+const REPLY = `The height depends on what the fence keeps out:\n\n${TABLE}\n\n${'The posts go in on Monday and the wire on Tuesday, from the yard by the station. '.repeat(30).trim()}`
+const LATEST = 'Result: 2 m for deer, 1 m for rabbits, both at once with the lowest metre doubled, posts Monday'
+
+async function setSwitches(): Promise<void> {
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_reply_is_card: true } }) })
+  expect(put.status).toBe(200)
+  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+}
+
+/** The web send's own steps, then the line leaves the queue as when a CLI takes it. Answers the line the model read. */
+async function typeIntoChat(text: string): Promise<string> {
+  const record = await getSessionByClaudeId(LEAD_SID)
+  const prepared = await prepareHintedSend(LEAD_SID, record, text, { sentBy: 'person' })
+  await sendMessageToSession(LEAD_SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
+  await prepared.commit()
+  const rows = await markNextProcessing(LEAD_SID)
+  expect(rows).toHaveLength(1)
+  await removeProcessed(LEAD_SID, rows.map((r) => r.id))
+  expect(await getQueue(LEAD_SID)).toEqual([])
+  return rows[0].message
+}
+
+let seq = 0
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+  const lines = rows.map((r) => {
+    seq += 1
+    return {
+      type: r.type, uuid: `${LEAD_SID.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
+      message: r.type === 'user'
+        ? { role: 'user', content: [{ type: 'text', text: r.text }] }
+        : { id: `msg-${seq}`, role: 'assistant', content: [{ type: 'text', text: r.text }] },
+    }
+  })
+  const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
+  await fs.mkdir(dir, { recursive: true })
+  await fs.appendFile(path.join(dir, `${LEAD_SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+}
+
+/** The Stop hook's call, with the shape of the reply's last lines (words as "x", a card line whole). */
+async function stop(tail: string): Promise<{ decision?: string; reason?: string }> {
+  const r = await executeOp('open_items', { hook: 'stop', last_lines: tail }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+  return (r as { result: { decision?: string; reason?: string } }).result
+}
+
+async function threads(): Promise<OrgThread[]> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { threads: OrgThread[] }).threads
+}
+const filedUnder = (asRead: string): string => {
+  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
+  if (!m) throw new Error(`no thread named in:\n${asRead}`)
+  return m[0]
+}
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  leadId = (await ensureProjectLead('Orchard')).id
+  await createSessionRecord(LEAD_SID, leadId, 'Orchard', WALNUT_HOME)
+  await updateSessionRecord(LEAD_SID, { process_status: 'stopped' })
+}, 90_000)
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  await stopServer()
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('the reply is the card', () => {
+  it('his message, a reply with a table and its line: the thread list shows that reply as the description and the latest line', async () => {
+    await setSwitches()
+    const asRead = await typeIntoChat('How tall should the orchard fence be?')
+    const fence = filedUnder(asRead)
+    const line = `<walnut-card thread="${fence}" state="answered" title="Orchard fence" latest="${LATEST}"/>`
+
+    // The Stop check: the latest line is over its cap, sent back once; the same line again goes through.
+    const shape = `x\n\nx\n\nx\n${line}`
+    const first = await stop(shape)
+    expect(first.decision).toBe('block')
+    expect(first.reason).toContain(`the latest line for ${fence} is ${widthUnits(LATEST)} width units`)
+    const second = await stop(shape)
+    expect(second.reason ?? '').not.toContain('the latest line for')
+
+    const reply = `${REPLY}\n\n${line}`
+    await writeChat([{ type: 'user', text: asRead }, { type: 'assistant', text: reply }])
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: reply, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+
+    await vi.waitFor(async () => {
+      const t = (await threads()).find((x) => x.id === fence)!
+      expect(t).toMatchObject({ state: 'answered', title: 'Orchard fence', reply: REPLY, replyIs: 'reply' })
+      expect(t.latest).toBeTruthy()
+      expect(t.latest_at).toBeTruthy()
+    }, { timeout: 20_000, interval: 300 })
+    const t = (await threads()).find((x) => x.id === fence)!
+    expect(REPLY.length).toBeGreaterThan(2_000)
+    expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
+    expect(t.latest!.endsWith('\u2026')).toBe(true)
+    expect(JSON.stringify(t)).not.toContain('walnut-card')
+
+    // The answer kept under his message is that reply, and the card shows it once.
+    await vi.waitFor(async () => { expect((await threads()).find((x) => x.id === fence)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })
+    const card = cardView((await threads()).find((x) => x.id === fence)!, undefined, { reply: true })
+    expect(card.summary).toMatchObject({ text: REPLY, whole: true })
+    expect(card.unread).toEqual([])
+  }, 60_000)
+})

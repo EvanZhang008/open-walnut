@@ -104,6 +104,8 @@ just answered on shows as one card (below, under threads_join_later).
 `threads_line_words_current` (2026-12-01, its own switch too): a status line's newer words go on a
 card above the result he has not read, and every line with new words that wrote nothing is told to
 its session (below).
+`threads_reply_is_card` (2026-12-02, its own switch too): the chat reply is the thread's card,
+whole, under two titles, the subject and one line of what is newest (below).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").
@@ -1369,6 +1371,37 @@ takes the line's words for the result, and the result under them is lost from th
 the chat answer). Any summary it writes moves `replyAt`, so the mark reads stale here after. Turned
 off in this release, a line composes no card and the words are left out as before; the marks already
 written are still read.
+
+### threads_reply_is_card: the reply is the card
+
+2026-12-02, the user, paraphrased: a card showed a description a session had written apart with
+`thread_update`, and it differed from the reply he had just read in the chat, which held what he
+wanted (a table of cases). The reply to a thread is its description: one reply, used for the chat
+and the card, in Threads on and Threads only alike. On 12-01 he also picked two titles for a card:
+the subject in bold that never changes, one grey line under it that says what is newest.
+
+One switch, `threads_reply_is_card`, off by default and its own (`ownSwitchOnly`): it changes what
+every agent writes and what every card shows. Off, every part below reads as before, byte for byte.
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| The tag | The hidden card line (`<walnut-card thread="th-..." state="..."/>`) marks the reply as its thread's card; no new tag. With the switch on a line is read wherever it stands (no tail rule) and carries its part of the reply: the text between the line before it (or the reply's start) and it; lines with nothing between them share the part above the first of them, so a reply with several lines at its end gives each thread the whole reply | `src/lib/card-tag.ts` (`CardReadOptions.reply`, `partsOf`) | `tests/lib/card-tag-reply.test.ts` |
+| The description | A state line's part, Walnut's own lines out (`stripTurnMarker`), is the thread's `reply`, kept whole up to the answer cap (16,000) and marked `replyIs: "reply"`, when the turn answered a message of his in that thread (`hisInTurn`) or the line says answered or done. A working or waiting line in a turn with no message of his there moves only the state and the latest line. A line's `summary` with a part is the latest line when the line gives none; with no part (a reply of lines only) it is the description, as before | `src/core/org/reply-part.ts` (`partWords`), `reply-card.ts` `cardLines`, `threads-model.ts` `updateThread` (`reply_is`) | `tests/core/org/reply-part.test.ts`, `tests/e2e/reply-is-card.test.ts` |
+| The line pipeline | Unchanged: `planThreadWrites` with every protection (same, yielded to the session's own op of the turn, acked, he wrote since, told outcomes). A reply part is never judged as a short summary: `words_dropped` (points elsewhere, repeats him) and `asks_him` do not apply to the reply he already read, and it is never composed above a result he has not read (`keepsCardWords`, `lineSummary`): the reply he got is the newest word on the matter | `src/core/sessions/status-thread-line.ts` | the same |
+| A decision line | With no `summary`, its part is the decision's description (`needsPatch`); `ask`, `options`, `kind`, `why` as before. The Stop check leaves such a line to the turn's end, which has the reply's words | `reply-card-decision.ts`, `reply-card-stop.ts` | `tests/core/org/reply-part.test.ts` |
+| The status answer | Its words go to the latest line, never over the description; only an answered or done line for a card with no description and no answer since his last message writes them as the description, as before. The question asks for one short line of what is newest | `reply-part.ts` `statusLineWords`, `status-threads.ts` | `tests/core/org/reply-part.test.ts` |
+| Latest | `latest` (with `latest_at`) on the thread, an attribute of the line: his newest question while it is unanswered, else the result or what he must decide; at most 60 width units (`src/lib/thread-latest.ts`: a CJK character counts 2). Over it: the Stop check sends it back once (`latest`, `CARD_STOP_ONCE`), and the store writes it cut with an ellipsis. A write that only moves the latest line is no news (his list does not re-sort). No latest line: the card shows the first sentence of the description, cut the same way (`firstSentenceLatest`) | `thread-latest-write.ts`, `reply-card-stop.ts` | `tests/lib/thread-latest.test.ts`, `tests/e2e/reply-is-card.test.ts` |
+| The subject | A session's `title` (a line, the status answer, `thread_update`) is taken once per thread (`titleTaken`); a later one is not written, and the session is told to put what is new in `latest` (`titled` refusal, `title_kept` on `thread_update`). His own rename, a split and a merge change it as before | `thread-latest-write.ts`, `threads-model.ts`, `org-threads-v1.ts` | `tests/core/org/reply-part.test.ts` |
+| The card view | `cardView(t, shared, { reply: true })`: the description is the newer of `reply` and the newest answer under a message of his, whole (`whole`, `at`); the answer that is the description, or holds the part it is, is not listed again. A reply with no line is that answer | `src/core/org/thread-reply-view.ts`, `thread-view.ts` | `tests/core/org/thread-reply-view.test.ts` |
+| One reply, one card | Two cards whose descriptions are the one reply they share still join (`mergeOneReply`) | `thread-one-reply.ts` | `tests/core/org/thread-reply-view.test.ts` |
+| Checks that read the description | The Done check reads a line's part (its card), at most 600 characters a card (`done-has-result.ts` `TEXT_MAX`), at the turn's end (the Stop hook's shape holds no words); the card-full read reads the card he sees, at most 6,000 characters (`card-whole.ts` `FACE_MAX`), and tells a reply card to say it whole in the next reply; the thin count reads the reply card | `done-read.ts`, `card-full.ts`, `thread-audit-rules.ts` | `tests/core/org/thread-reply-view.test.ts` |
+| The always-loaded rule | The card-line rule says the reply is its thread's card, whole, read alone, a line under each part, and what latest is; the example line carries `latest`. Never more bytes than the rule it replaces (task 3,235 to 3,228 bytes, a lead 2,869 to 2,862) | `thread-rules.ts` `ONE_TAG_CARD_REPLY`, `session-context.ts` | `tests/core/org/thread-one-tag-size.test.ts` |
+| The class guard | Every place a line's words become a line's words is named and goes through the reply-part rule | | `tests/core/org/reply-part-guard.test.ts` |
+
+What is not done: the phone draws `reply` as it always did (whole text, no latest line yet); the
+Stop hook's shape holds the reply's last 16 lines only, so with the switch on a missing line is asked
+for only when the shape is the whole reply (the status question asks the rest); a turn the Stop check
+held ends on a message of lines only, so its card falls back on the answer kept under his message.
 
 ### threads_seen_check
 

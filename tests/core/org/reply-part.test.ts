@@ -16,7 +16,8 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
-import { planThreadWrites } from '../../../src/core/sessions/status-threads.js'
+import { listForQuestion, planThreadWrites, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { partWords, statusLineWords } from '../../../src/core/org/reply-part.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { widthUnits, LATEST_MAX } from '../../../src/lib/thread-latest.js'
@@ -117,6 +118,21 @@ describe('with the switch on, the reply is the card', () => {
   })
 })
 
+describe('the session\'s own thread_update in the same turn still stands', () => {
+  it('a line with its reply part yields to the op of its turn, as on main', () => {
+    setThreadsKept(true); setReplyIsCard(true)
+    let f = twoThreads()
+    const seeds = f.threads[1].id
+    const OP = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds at twice the cost.'
+    f = updateThread(f, seeds, { state: 'answered', reply: OP }, BY, at(5), { sid: 'lead-session' }).file
+    const read = readCardTags(`${LONG_REPLY}\n<walnut-card thread="${seeds}" state="answered"/>`, { reply: true })
+    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    expect(out.fields.threads).toBeUndefined()
+    expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: seeds })])
+    expect(writeLines(f, out).threads.find((x) => x.id === seeds)!.reply).toBe(OP)
+  })
+})
+
 describe('the status answer after the turn', () => {
   it('its words go to the latest line; the description stays', () => {
     setThreadsKept(true); setReplyIsCard(true)
@@ -127,6 +143,17 @@ describe('the status answer after the turn', () => {
     expect(t).toMatchObject({ reply: 'Two metres keeps the deer out.', latest: 'Result: posts go in Monday' })
     // The latest line alone is no news: his list does not re-sort for it.
     expect(t.updatedAt).toBe(f.threads[0].updatedAt)
+  })
+
+  it('the question asks for the latest line, never a summary', () => {
+    setThreadsKept(true); setReplyIsCard(true)
+    const f = twoThreads()
+    const { listed, his } = listForQuestion(f, f.threads.filter(openNotWaiting))
+    const { block } = threadQuestionBlock(listed, undefined, { org: true, his })
+    expect(block).toContain('the one line under its subject on his card (your reply is the card itself)')
+    expect(block).toContain('at most 60 width units')
+    setReplyIsCard(false)
+    expect(threadQuestionBlock(listed, undefined, { org: true, his }).block).toContain('which Walnut writes as its state and the summary on his card')
   })
 
   it('an answered line on a card with no description and no answer since his message writes its words as the description, as before', () => {
