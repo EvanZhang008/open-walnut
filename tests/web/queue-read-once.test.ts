@@ -138,7 +138,7 @@ describe('useQueueSync', () => {
     const before = t.state.sets
     server.queue = []
     act(() => { t.sync.current!.request('test') })
-    await wait(600)
+    await vi.waitFor(() => expect(t.state.msgs[0]?.status).toBe('delivered'), { timeout: 3000 })
     // The row is gone from the queue and was known when the read began: the message was delivered.
     expect(t.state.sets).toBe(before + 1)
     expect(t.state.msgs[0]?.status).toBe('delivered')
