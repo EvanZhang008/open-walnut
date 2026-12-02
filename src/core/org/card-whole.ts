@@ -97,7 +97,7 @@ export const WHOLE_SYSTEM = 'You check whether a card shown to a user carries ev
  * of them" case and asking for a first line that lists what he picks from caught it every time,
  * with no other card refused more than once in ten.
  */
-export const WHOLE_RULES = [
+export const WHOLE_RULE_LINES: readonly string[] = [
   'An AI assistant shows its user the card below, which asks him to decide or answer something. The card is everything he sees:',
   'nothing else the assistant wrote (its chat, the message that started the work, its other cards, its files) is shown with it.',
   'Decide one thing: does the card refer to things he needs that are NOT written out on the card itself?',
@@ -115,11 +115,12 @@ export const WHOLE_RULES = [
   'Reply with two lines. Line 1: "He picks from: " and the questions, items or options the card lets him answer or pick from,',
   'each quoted as the card writes it, or "not written: <what>" for any the card refers to without writing out.',
   'Line 2: exactly WHOLE, or MISSING: <what it refers to that is not on the card, at most 12 words>.',
-].join(' ');
+];
+export const WHOLE_RULES = WHOLE_RULE_LINES.join(' ');
 
-/** What the model reads: the rules, then the card between marker lines. Pure. */
-export function wholeInput(text: string, marker: string): string {
-  return `${WHOLE_RULES}\n\n${marker} card\n${text.split(marker).join('')}\n${marker} end`;
+/** What the model reads: the rules (card-full.ts gives stricter ones while threads_card_full is on), then the card between marker lines. Pure. */
+export function wholeInput(text: string, marker: string, rules: string = WHOLE_RULES): string {
+  return `${rules}\n\n${marker} card\n${text.split(marker).join('')}\n${marker} end`;
 }
 
 /** Lines an answer may have: what he picks from, then the verdict (the verdict alone is read too). */
@@ -136,9 +137,11 @@ export function readWholeAnswer(answer: string | null | undefined): { whole: tru
   return m ? { whole: false, missing: m[1]!.replace(/\s+/g, ' ').trim().slice(0, MISSING_MAX) } : null;
 }
 
-/** A card's signature: the text the model reads, hashed. Pure. */
-export function wholeSig(face: CardFace): string {
-  return createHash('sha256').update(cardFaceText(face)).digest('hex').slice(0, 32);
+/** A card's signature: the text the model reads, hashed (with rules other than WHOLE_RULES, those too: a verdict holds for its rules). Pure. */
+export function wholeSig(face: CardFace, rules?: string): string {
+  const h = createHash('sha256').update(cardFaceText(face));
+  if (rules !== undefined && rules !== WHOLE_RULES) h.update(`\0${rules}`);
+  return h.digest('hex').slice(0, 32);
 }
 
 /**
@@ -209,15 +212,15 @@ export interface WholeJudgement {
  * toward LET_THROUGH_AFTER (once per read, however many callers share it) and whose WHOLE ends the
  * card's row of refusals. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string } = {}): Promise<WholeJudgement> {
-  const sig = wholeSig(face);
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number } = {}): Promise<WholeJudgement> {
+  const sig = wholeSig(face, opts.rules);
   if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
   const pending = inflight.get(sig);
   if (pending) return { ...(await pending), called: false, ms: 0 };
   const text = cardFaceText(face);
   if (!text.trim()) return { verdict: 'unknown', sig, called: false, ms: 0 };
   const read = (async (): Promise<WholeJudgement> => {
-    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker()), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: WHOLE_MAX_TOKENS });
+    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
     const answer = readWholeAnswer(r.text);
     if (!answer) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
     if (answer.whole) { bounded(whole, sig, now); if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
@@ -247,13 +250,14 @@ const DOOR: Record<WholeDoor, { lead: string; into: string; shows: string }> = {
  * row this is and when the card goes as written, so a writer whose card is right is never left
  * guessing how often to send it. Pure.
  */
-export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1): string {
+export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1, full = false): string {
   const d = DOOR[door];
   const left = Math.max(0, LET_THROUGH_AFTER - refusals);
   const next = left
     ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
     : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
-  return `${d.lead}: the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it. He sees only this card (${d.shows}); `
+  const gap = full ? `read alone, the card leaves unsaid: ${missing.replace(/[.\s]+$/, '')}` : `the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it`;
+  return `${d.lead}: ${gap}. He sees only this card (${d.shows}); `
     + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again. `
     + `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`;
 }
@@ -274,11 +278,14 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
     log.task.info('card whole: let through after refusals', { taskId, ref, door, refusals: before.count, reasons: before.reasons });
     return null;
   }
-  const j = await judgeCardWhole(face, taskId, now, { handIn: key });
+  // threads_card_full: the stricter rules (card-full.ts); off, today's rules byte for byte.
+  const full = await (await import('./card-full.js')).askReadNow();
+  const rules = full?.rules;
+  const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}) });
   if (j.called || j.verdict === 'missing') {
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
-  return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count) : null;
+  return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) : null;
 }
 
 /**

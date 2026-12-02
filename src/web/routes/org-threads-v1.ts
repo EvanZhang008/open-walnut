@@ -503,7 +503,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}) })
+  // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
+  const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, before: undefined, after: thread, door: 'thread_create' })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card })
 }))
 
 /**
@@ -570,12 +572,15 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   let thread
   // A task's thread below: changed on its one record, where it lives.
   const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
+  // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
+  const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
+  const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, before: was, after, door: 'thread_update' })
   if (there) {
     thread = await patchThread(there.node, id, patch, by, source, { author: true })
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeView(task.id, (await readThreads(task.id)).threads)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
-    res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) } })
+    res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread) })
     return
   }
   if (Object.keys(patch).length) thread = await patchThread(task.id, id, patch, by, source, { author: true })
@@ -597,7 +602,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

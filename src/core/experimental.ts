@@ -336,6 +336,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_card_full',
+    name: 'Every card you read says what each thing it names is',
+    description: 'A card that comes into your sight is read the way you read it, alone, by a fast model: a card that asks you must carry in full what you are asked to approve or send (not only a path to it), name each person the decision turns on with who they are, say what each counted or bare id thing is, and leave no "he", "that one" or "1, 2, 3" you cannot place. A card that tells you a result is read the same way after its agent writes it: the card is written as given, and the agent is told what it leaves unsaid and asked to write the whole picture. The model can be wrong: an agent is told at most twice per card. "Every experiment on" does not turn this on: it changes what agents are asked to put before you, so it keeps its own switch. Off: cards are read as before.',
+    summary: 'A fast model reads each card you see alone; its agent is told what it leaves unsaid (who, which, what the count is).',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
     description: 'When an agent opens a card for you, the thread check\'s small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',

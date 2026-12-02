@@ -67,8 +67,8 @@ const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, t
   + 'thread, at most 6, after your words. ';
 const TAG_BODY = 'Your reply holds no other list of threads and no word of what you did to one (its '
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
-  + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters; without it his card shows '
-  + 'your reply), title="..." for an untitled thread, and seen="yes" only where he reacted to your earlier answer in his own '
+  + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (his card, read alone: say what each thing is; '
+  + 'longer with thread_update), title="..." for an untitled thread, and seen="yes" only where he reacted to your earlier answer in his own '
   + 'words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). thread="th-..." '
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
@@ -124,7 +124,8 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
   + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
   + 'state: working (you are on it), waiting (a team or something outside has it), answered (the result he asked for is in) or done (finished). '
   + 'Use only a thread id Walnut gave you, never a made-up one. '
-  + 'summary: where it stands for him, latest first, under 240 characters, with the proof\'s path or URL (optional: his card shows your reply). '
+  + 'summary: his card, read alone: where it stands, latest first, what each thing it names is, the proof\'s path or URL; one line, or the whole picture with thread_update. '
+  + 'Write to him as "you", name others with their role, and point at nothing ("that one", "1, 2, 3") the card does not write out. '
   + 'Put that proof in your reply too, never only in a letter; name a letter by its id (lt-...). '
   + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
   + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
@@ -132,8 +133,7 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
   + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
   + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
   + 'Write each line bare, never in backticks unless it is an example for him. '
-  + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
-  + 'Use thread_update only to split or move a thread, and for what a "threads to tidy" note names. '
+  + 'Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. '
   + 'Open a thread yourself (thread_create) only for something he must act on or asked to follow, never as a progress feed. ';
 /** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */
 export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thread (task_create, task_send or task_start with thread). '

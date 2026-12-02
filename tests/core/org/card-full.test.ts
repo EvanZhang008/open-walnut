@@ -1,0 +1,176 @@
+/**
+ * A card he reads carries its full context (src/core/org/card-full.ts, experiment threads_card_full;
+ * 2026-12-01: a draft he was asked to send only as a path, "2 still wait" with no word of which 2,
+ * "he" that could be him or a colleague). The model is stubbed through the thread check's read seam
+ * `whole`, answering from the measured set (tests/helpers/card-full-cases.ts) by its expected verdict.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-full'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+// Loaded first: it hands the experiment cache its own reader when it loads, which each test then replaces.
+import '../../../src/core/config-manager.js'
+import {
+  answeredFace, askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, putsInSight, readAnswered, readLinesLater, TELL_MAX,
+} from '../../../src/core/org/card-full.js'
+import { cardNotWholeRefusal, clearWholeVerdicts, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
+import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
+import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
+import { emptyThreads, openThread, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
+import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
+import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
+import { FULL_CASES } from '../../helpers/card-full-cases.js'
+
+const AT = '2026-12-01T10:00:00.000Z'
+const TASK = 'garden-task'
+const SID = 'garden-session'
+const cardOf = (input: string): string => /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
+
+/** The model's stand-in: MISSING for a card that says "2 still wait" without naming them, else WHOLE. Counts its calls and the rules it read. */
+let calls: string[] = []
+function stubJudge(answer?: (card: string) => string): void {
+  setAuditReadOverride('whole', async (input) => {
+    calls.push(input)
+    const card = cardOf(input)
+    if (answer) return answer(card)
+    return /2 still wait/.test(card) && !/garden-412/.test(card) ? 'Cannot place: which ones\nMISSING: which 2 still wait' : 'Cannot place: nothing\nWHOLE'
+  })
+}
+
+let fullOn = true
+beforeEach(async () => {
+  fullOn = true
+  setExperimentConfigReader(async () => ({ experimental: { threads_card_full: fullOn, threads_card_whole: true } }))
+  calls = []
+  stubJudge()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+})
+afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); clearCardFull(); clearRiding(); resetToldRefusals() })
+afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
+
+/** An answered thread with this summary, and the same thread as it stood before the write. */
+const answered = (reply: string, title = 'Are all the reviews out'): OrgThread =>
+  openThread(emptyThreads('vp'), { title, text: 'He asked what is left.', from: 'task', state: 'answered', reply }, `task:${TASK}`, AT).thread
+const THIN = '11 changes merged today, the sync fix just merged; 2 still wait for Priya\'s approval.'
+const FULL = FULL_CASES.find((c) => c.name === 'the count with what each one is')!.face.summary!
+
+describe('the rules', () => {
+  it('off, a card that asks him is read by today\'s rules, byte for byte', async () => {
+    fullOn = false
+    expect(await askReadNow()).toBeNull()
+    expect(WHOLE_RULES).toBe(WHOLE_RULE_LINES.join(' '))
+    // The rule text of 2026-11-30, as measured then.
+    expect(createHash('sha256').update(WHOLE_RULES).digest('hex').slice(0, 16)).toBe(WHOLE_RULES_SHA)
+  })
+
+  it('on, a card that asks him is read by the stricter rules: today\'s lines, with the four gaps', async () => {
+    const read = await askReadNow()
+    expect(read?.rules).toBe(FULL_ASK_RULES)
+    for (const line of WHOLE_RULE_LINES.filter((l) => !l.startsWith('each quoted'))) expect(FULL_ASK_RULES).toContain(line)
+    expect(FULL_ASK_RULES).toMatch(/path or link alone is not the text/)
+    expect(FULL_ASK_RULES).toMatch(/a raw id is a gap even beside a role/)
+    expect(FULL_ASK_RULES).toMatch(/2 still wait/)
+    expect(FULL_ASK_RULES).toMatch(/could be the reader himself/)
+    expect(FULL_ANSWERED_RULES).toMatch(/tells him a result/)
+    expect(FULL_ANSWERED_RULES).toMatch(/Line 2: exactly WHOLE, or MISSING/)
+    // The read of a card that asks him carries them, and its refusal says what is unsaid.
+    stubJudge(() => 'He picks from: not written: the draft\nMISSING: the draft reply\'s text, only a path')
+    const why = await cardNotWholeRefusal({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')
+    expect(calls[0]).toContain(FULL_ASK_RULES)
+    expect(why).toMatch(/^Not handed to the user: read alone, the card leaves unsaid: the draft reply's text, only a path\./)
+  })
+
+  it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {
+    for (const gap of ['i', 'ii', 'iii', 'iv'] as const) expect(FULL_CASES.some((c) => c.gap === gap && c.expect === 'MISSING'), gap).toBe(true)
+    for (const kind of ['ask', 'answered'] as const) expect(FULL_CASES.filter((c) => c.kind === kind && c.expect === 'WHOLE').length, kind).toBeGreaterThanOrEqual(3)
+    // (iv): "he" that could be the reader, numbers never written out, and a pronoun plainly settled.
+    expect(FULL_CASES.filter((c) => c.gap === 'iv').length).toBeGreaterThanOrEqual(4)
+    expect(FULL_CASES.some((c) => /pronoun plainly settled/.test(c.name) && c.expect === 'WHOLE')).toBe(true)
+  })
+})
+
+describe('an answered card a session\'s write put in his sight', () => {
+  it('is read on what his card shows: its title, its summary and the answers under it it shows', () => {
+    const t = answered(THIN)
+    expect(answeredFace(t)).toEqual({ title: 'Are all the reviews out', summary: THIN })
+    // No summary of its own: Walnut's line from the newest of the node's words, which is what he reads.
+    const bare = { ...t, reply: undefined }
+    expect(answeredFace(bare).summary).toMatch(/He asked what is left/)
+  })
+
+  it('only when it puts a summary in his sight: answered and open, newly or with new words; never a hidden state', () => {
+    const t = answered(THIN)
+    expect(putsInSight(undefined, t)).toBe(true)
+    expect(putsInSight(t, t)).toBe(false)
+    expect(putsInSight(t, { ...t, reply: FULL })).toBe(true)
+    expect(putsInSight({ ...t, state: 'working' }, t)).toBe(true)
+    for (const state of ['working', 'pending', 'new', 'needs'] as const) expect(putsInSight(undefined, { ...t, state }), state).toBe(false)
+    expect(putsInSight(undefined, { ...t, closed: { at: AT, by: 'human', how: 'acked' } } as OrgThread)).toBe(false)
+  })
+
+  it('a thin card is told once per wording, in the model\'s words; a full one is not; after two tellings it goes quiet', async () => {
+    const t = answered(THIN)
+    const first = await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
+    expect(first).toEqual({ note: fullNote(t.id, 'which 2 still wait'), verdict: 'missing' })
+    expect(first.note).toContain(`thread_update {"id":"${t.id}","reply":"..."}: up to 2,000 characters`)
+    expect(calls[0]).toContain(FULL_ANSWERED_RULES)
+    // The same words again: read again (a MISSING is never kept), not told twice.
+    expect((await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'card_line' })).note).toBeNull()
+    // Rewritten whole: nothing is told.
+    expect(await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ note: null, verdict: 'whole' })
+    // Other thin words: told once more, then the card goes quiet whatever its words.
+    stubJudge(() => 'MISSING: who the approver is')
+    expect((await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: `${THIN} Again.` }, door: 'status_line' })).note).toMatch(/who the approver is/)
+    expect(TELL_MAX).toBe(2)
+    const n = calls.length
+    expect(await readAnswered({ taskId: TASK, before: t, after: { ...t, reply: `${THIN} Third.` }, door: 'status_line' })).toEqual({ note: null, verdict: 'skipped' })
+    expect(calls.length).toBe(n)
+  })
+
+  it('switch off: no read and no telling', async () => {
+    fullOn = false
+    expect(await readAnswered({ taskId: TASK, before: undefined, after: answered(THIN), door: 'thread_create' })).toEqual({ note: null, verdict: 'off' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('no answer from the model lets the card stand, untold', async () => {
+    setAuditReadOverride('whole', async () => { throw new Error('no model') })
+    expect(await readAnswered({ taskId: TASK, before: undefined, after: answered(THIN), door: 'thread_update' })).toEqual({ note: null, verdict: 'unknown' })
+  })
+
+  it('a person\'s write is never read; a session\'s answer carries the note or says it was read whole', async () => {
+    const t = answered(THIN)
+    expect(await opCardRead({ taskId: TASK, by: 'human', before: undefined, after: t, door: 'thread_update' })).toEqual({})
+    expect(calls).toHaveLength(0)
+    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: t, door: 'thread_update' })).toEqual({ card_note: fullNote(t.id, 'which 2 still wait') })
+    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: t, after: { ...t, reply: FULL }, door: 'thread_update' })).toEqual({ card_whole: true })
+  })
+})
+
+describe('card lines and status lines, read after the turn\'s end (a late verdict)', () => {
+  it('what a line leaves unsaid rides to the session that wrote it, once; a line that changed nothing in his sight is not read', async () => {
+    const id = await writeThreadsFor(TASK, (cur) => {
+      const r = openThread(cur, { title: 'Are all the reviews out', text: 'He asked what is left.', from: 'task', state: 'answered', reply: 'Looking at the reviews now.' }, `task:${TASK}`, AT)
+      return { file: r.file, out: r.thread.id }
+    })
+    const before = await (await import('../../../src/core/org/threads-store.js')).readThreads(TASK)
+    await writeThreadsFor(TASK, (cur) => ({ file: updateThread(cur, id, { state: 'answered', reply: THIN }, `task:${TASK}`, AT).file, out: null }))
+    readLinesLater({ taskId: TASK, sessionId: SID, before, changed: [id], door: 'status_line' })
+    await cardFullSettled()
+    const riding = pendingRiding(SID)?.text ?? ''
+    expect(riding).toContain(fullNote(id, 'which 2 still wait'))
+    // Read again with nothing new in his sight: no model call, nothing more rides.
+    const n = calls.length
+    readLinesLater({ taskId: TASK, sessionId: SID, before: await (await import('../../../src/core/org/threads-store.js')).readThreads(TASK), changed: [id], door: 'status_line' })
+    await cardFullSettled()
+    expect(calls.length).toBe(n)
+  })
+})
+
+/** sha256 of WHOLE_RULES as it stood before threads_card_full (first 16 hex digits). */
+const WHOLE_RULES_SHA = 'e4c04767fa50b86f'

@@ -308,7 +308,12 @@ defineOp({
 })
 
 /** A type, not an interface: withOutcome takes it as a Record. */
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string } }
+/** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
+type CardRead = { card_note?: string; card_whole?: true }
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string } } & CardRead
+
+/** What the op says next: what the card leaves unsaid first; a card read whole is never asked to be cut short. */
+const cardNext = (body: CardRead, long: string | null): string | null => body.card_note ?? (body.card_whole ? null : long)
 
 /** Thread_update's one write (PATCH the thread, org-threads-v1.ts); thread_split titles the thread it made with it too. */
 async function patchThreadCall(call: OpCall, taskId: string, threadId: string, patch: Record<string, unknown>): Promise<PatchAnswer> {
@@ -379,7 +384,7 @@ defineOp({
     try {
       body = await patchThreadCall(call, id, String(threadId), patch)
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
-    const long = longTextHint(typeof patch.reply === 'string' ? patch.reply : undefined)
+    const long = cardNext(body, longTextHint(typeof patch.reply === 'string' ? patch.reply : undefined))
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -427,13 +432,13 @@ defineOp({
   handler: async (args, call) => {
     const id = await ownTask(args, call)
     const { task: _t, ...open } = args as Record<string, unknown>
-    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string }
+    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
-    const long = longTextHint(typeof open.reply === 'string' ? open.reply : undefined)
+    const long = cardNext(body, longTextHint(typeof open.reply === 'string' ? open.reply : undefined))
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
-    const { same_matter: sameMatter, ...opened } = body
+    const { same_matter: sameMatter, card_note: _note, card_whole: _whole, ...opened } = body
     const others = opened.open_threads?.length ? ` Your other open threads are listed in open_threads. ${sameMatter ?? ''}` : ''
     return withOutcome(opened, `Opened thread ${body.thread.id} "${body.thread.title}" (${body.thread.state}).`, `${long ? `${long} ` : ''}His reply to it is filed under it; keep it current with thread_update.${others}`)
   },
