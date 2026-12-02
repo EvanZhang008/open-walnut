@@ -1,9 +1,13 @@
 /**
- * Class guard (src/core/org/card-full.ts): every door through which a session's own summary reaches
- * his sight runs the read of the card it wrote. Enumerated from the source: the store's thread doors
- * a card's author calls (`author: true`), and the one write of status and card lines
- * (threads-store.ts writeOwnThreads). A new door fails here until it goes through the read or says
- * why it puts no summary in his sight. Walnut's own writes (no `author`) are never read.
+ * Class guard (src/core/org/card-full.ts): every write through which a session's words, or Walnut's
+ * filing of them, can put a summary in his sight runs the read of the card it wrote. Found from the
+ * source by what a write does, not by a marker: each call of the store's thread writes
+ * (patchThread, openNodeThread, openNodeThreadChecks, writeThreadsFor, writeOwnThreads) whose patch,
+ * input or mutation can set a summary (`reply`) or the answered state, or is a variable that can.
+ * Each is named below: read (a read call beside it), or why it puts no session summary in his sight.
+ * A new one fails here until it is read or says why (2026-12-02 review: a routine letter filed as an
+ * answered card, and a decision line's `since` words, were written unread and the old guard, which
+ * listed only `author: true` calls, could not see them).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -19,36 +23,71 @@ const src = (f: string) => all.find((a) => a.f === f)!.s
 /** A call's arguments, to its closing parenthesis. */
 const argsAt = (s: string, at: number): string => {
   let depth = 1, i = at
-  while (depth && i < s.length) { if (s[i] === '(') depth++; else if (s[i] === ')') depth--; i++ }
+  while (depth && i < s.length) { if ('([{'.includes(s[i]!)) depth++; else if (')]}'.includes(s[i]!)) depth--; i++ }
   return s.slice(at, i - 1)
 }
+/** Top-level arguments of a call, split at commas outside brackets and strings. */
+const splitArgs = (args: string): string[] => {
+  const out: string[] = []
+  let depth = 0, cur = '', q = ''
+  for (const ch of args) {
+    if (q) { cur += ch; if (ch === q) q = ''; continue }
+    if (ch === '\'' || ch === '"' || ch === '`') { q = ch; cur += ch; continue }
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue }
+    cur += ch
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
 const calls = (s: string, re: RegExp) => [...s.matchAll(re)].filter((m) => !/import\s*\{[^}]*$/.test(s.slice(Math.max(0, m.index! - 200), m.index!)))
+/** What a key shows of the argument: a mutation as `(cur) => ...`, anything else its first 60 characters. */
+const short = (t: string) => (/^\(\w*\)\s*=>/.test(t) ? `${/^\(\w*\)/.exec(t)![0]} => ...` : t.replace(/\s+/g, ' ').slice(0, 60))
 
-describe('every door a session\'s summary reaches his sight through is read', () => {
-  it('the store\'s doors called by a card\'s author: each answered write is read, or the door hands him only decisions', () => {
-    const AUTHOR: Record<string, string> = {
-      'web/routes/org-threads-v1.ts': 'thread_create and thread_update: opCardRead after each write, its answer carries what is unsaid',
-      'core/org/reply-card-decision.ts': 'a decision line (needs): read as a card that asks him (card-whole.ts with the stricter rules)',
+const WRITES = /(?<![\w.]function |function )\b(patchThread|openNodeThread|openNodeThreadChecks|writeThreadsFor|writeOwnThreads)\(/g
+/** Which argument carries what the write sets: the patch, the input, or the mutation. */
+const CARRIES: Record<string, number> = { patchThread: 2, openNodeThread: 1, openNodeThreadChecks: 1, writeThreadsFor: 1, writeOwnThreads: 1 }
+const READ = /\b(?:opCardRead|readLinesLater|readThreadLater|readFiledLater)\(/
+/** It can set a summary or the answered state: it says so, or it is a variable that may. */
+const canShow = (write: string, arg: string) => write === 'writeOwnThreads' || /\breply\b|answered/i.test(arg) || /^[\w.]+$/.test(arg)
+
+/** Every write that can put a summary in his sight, by file, the write and what it carries. */
+function showingWrites(): Array<{ key: string; near: string }> {
+  const out: Array<{ key: string; near: string }> = []
+  for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts' && a.f !== 'core/org/threads-model.ts')) {
+    for (const m of calls(s, WRITES)) {
+      const arg = splitArgs(argsAt(s, m.index! + m[0].length))[CARRIES[m[1]!]!] ?? ''
+      if (canShow(m[1]!, arg)) out.push({ key: `${f}: ${m[1]}(${short(arg)})`, near: s.slice(Math.max(0, m.index! - 2_000), m.index! + 2_000) })
     }
-    const found: Record<string, number> = {}
-    for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts')) {
-      for (const m of calls(s, /(?<!function )\b(?:patchThread|openNodeThread|openNodeThreadChecks)\(/g)) {
-        if (/\bauthor: true\b/.test(argsAt(s, m.index! + m[0].length))) found[f] = (found[f] ?? 0) + 1
-      }
-    }
-    expect(Object.keys(found).sort(), 'a new author door: read the card it writes with card-full.ts and name it here').toEqual(Object.keys(AUTHOR).sort())
-    // The ops route: one read per author write (a merge removes the thread, so its answer has none).
-    const route = src('web/routes/org-threads-v1.ts')
-    expect(calls(route, /\bopCardRead\(/g).length).toBe(2)
-    expect(calls(route, /\bcardRead\(/g).length, 'each thread_update write is read').toBeGreaterThanOrEqual(2)
-    expect(route).toMatch(/openNodeThread\(task\.id, \{[\s\S]*?\}, by, source, \{ sameSubject: true, author: true \}\)[\s\S]{0,800}opCardRead\(\{ taskId: task\.id, by, before: undefined, after: thread, door: 'thread_create' \}\)/)
-    expect(route).toMatch(/const was = [^\n]*readThreads\(there\?\.node \?\? task\.id\)/)
-    // A decision line writes needs only: its card is read at a door of card-whole.ts.
-    const decision = src('core/org/reply-card-decision.ts')
-    for (const m of calls(decision, /(?<!function )\b(?:patchThread|openNodeThread|openNodeThreadChecks)\(/g)) {
-      const args = argsAt(decision, m.index! + m[0].length)
-      if (/\bauthor: true\b/.test(args)) expect(decision.slice(Math.max(0, m.index! - 1_500), m.index!), 'an author write of a decision line').toMatch(/needs/)
-    }
+  }
+  return out
+}
+
+describe('every write that can put a session\'s summary in his sight is read', () => {
+  it('found from the source by what it writes: each is read beside it, or says why it shows him no session summary', () => {
+    const READ_HERE = 'read'
+    const NEEDS = 'a decision line (needs): read as a card that asks him, at the doors of card-whole.ts'
+    const DOORS: Array<[string, string]> = [
+      ['core/human-inbox/letter-to-thread.ts: openNodeThread({ title: subject, text: str(input.markdown) || str(input.tex)', READ_HERE],
+      ['core/human-inbox/letter-to-thread.ts: patchThread({ reply })', READ_HERE],
+      ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', READ_HERE],
+      ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
+      ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],
+      ['core/org/reply-card-decision.ts: patchThread(patch)', NEEDS],
+      ['core/org/reply-card-decision.ts: patchThread({ close: \'acked\', user_words: card.words, ...(card.summary?.)', 'closes the card on his own words: out of his sight'],
+      ['core/org/reply-card-decision.ts: patchThread({ state: \'answered\', reply: card.since ?? \'\' })', READ_HERE],
+      ['core/org/thread-answered-check.ts: writeThreadsFor((cur) => ...)', 'Walnut files the chat reply he read in the chat under his message (by agent): no summary of the session\'s'],
+      ['core/org/thread-supersede.ts: patchThread({ state: \'pending\', reply: line })', 'a held card set pending with Walnut\'s own line: not answered, out of his sight'],
+      ['core/sessions/status-threads.ts: writeOwnThreads((cur) => ...)', READ_HERE],
+      ['web/routes/org-threads-v1.ts: openNodeThread({ title: str(b, \'title\') ?? \'\', text: str(b, \'text\') ?? \'\', )', READ_HERE],
+      ['web/routes/org-threads-v1.ts: patchThread(patch)', READ_HERE],
+      ['web/routes/org-threads-v1.ts: patchThread(patch)', READ_HERE],
+    ]
+    const found = showingWrites()
+    expect(found.map((w) => w.key).sort(), 'a new write that can put a summary in his sight: read it (card-full.ts) or say why here').toEqual(DOORS.map(([k]) => k).sort())
+    const how = new Map(DOORS)
+    expect(found.filter((w) => how.get(w.key) === READ_HERE && !READ.test(w.near)).map((w) => w.key), 'no read beside these').toEqual([])
   })
 
   it('status lines and card lines: their one write hands the threads it changed to the read', () => {

@@ -161,7 +161,7 @@ export function fullNote(thread: string, missing: string): string {
 }
 
 /** Where a session's summary reached his sight. */
-export type FullDoor = 'thread_update' | 'thread_create' | 'card_line' | 'status_line';
+export type FullDoor = 'thread_update' | 'thread_create' | 'card_line' | 'status_line' | 'letter' | 'decision_since';
 
 /**
  * The read of one answered card a session's write put in his sight, and the telling, if any (null:
@@ -200,7 +200,7 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
  * wrote it (its next message, its next status question's row: reply-card-told.ts tellRefusals).
  * `sessionId`: the writer; none (a reply's card lines), the task's delivery session. Returns at once.
  */
-export function readLinesLater(input: { taskId: string; sessionId?: string; before: ThreadsFile | null; changed: readonly string[]; door: FullDoor }): void {
+export function readLinesLater(input: { taskId: string; sessionId?: string; before: Pick<ThreadsFile, 'threads'> | null; changed: readonly string[]; door: FullDoor }): void {
   if (!input.changed.length) return;
   const run = (async () => {
     if (!(await cardFullOn())) return;
@@ -221,6 +221,11 @@ export function readLinesLater(input: { taskId: string; sessionId?: string; befo
   })().catch((err: unknown) => { log.task.warn('card full: lines not read', { taskId: input.taskId, door: input.door, error: err instanceof Error ? err.message : String(err) }); });
   pending.add(run);
   void run.finally(() => pending.delete(run));
+}
+
+/** One thread a write changed, read the same way after it (a decision line's `since` words on the card it answers). Returns at once. */
+export function readThreadLater(input: { taskId: string; sessionId?: string; before: OrgThread; door: FullDoor }): void {
+  readLinesLater({ taskId: input.taskId, ...(input.sessionId ? { sessionId: input.sessionId } : {}), before: { threads: [input.before] }, changed: [input.before.id], door: input.door });
 }
 
 async function deliverySession(taskId: string): Promise<string | undefined> {

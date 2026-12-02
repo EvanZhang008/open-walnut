@@ -65,6 +65,8 @@ export interface FiledUpdate {
   clipped?: true;
   /** The thread the letter named was not one of the task's open threads: filed by its subject instead. */
   ignoredThread?: string;
+  /** threads_card_full: what the card it wrote leaves unsaid, read alone (org/card-full.ts). */
+  card_note?: string;
 }
 
 /** Why this letter stays a letter whoever sends it, or null when it may go to a thread. */
@@ -161,11 +163,14 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
     const { by, source } = await resolveThreadCaller(sender.sessionId);
     const hit = threadForUpdate((await threads.readThreads(taskId)).threads, subject, named, textSimilarity, SIMILAR_SUBJECT_MIN);
     const ignored = named && hit?.id !== named ? { ignoredThread: named } : {};
-    const done = (thread: OrgThread, reply: string): FiledUpdate => {
+    const done = async (thread: OrgThread, reply: string): Promise<FiledUpdate> => {
       log.notif.info('human-inbox: a routine update filed to its thread, not a letter', { taskId, threadId: thread.id, created: !hit, type: input.type, senderSessionId: sender.sessionId });
+      // threads_card_full: the session's words are now an answered card's summary, read as such.
+      const read = await (await import('../org/card-full.js')).opCardRead({ taskId, by, before: hit ?? undefined, after: thread, door: 'letter' });
       return {
         taskId, threadId: thread.id, title: thread.title, created: !hit, state: thread.state, ...ignored,
         ...(reply.length > THREAD_REPLY_MAX ? { clipped: true as const } : {}),
+        ...(read.card_note ? { card_note: read.card_note } : {}),
       };
     };
     let opened: OrgThread;
