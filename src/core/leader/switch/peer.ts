@@ -62,6 +62,12 @@ export interface SwitchPeer {
   hold(o?: { until?: number }): Promise<void>
   /** Let a held link go again (the switch stop did not start): the server's pool owns it as before. */
   unhold(): void
+  /**
+   * Why nothing more can go over this copy link in this switch stop, else null: its held link dropped (a stopping server
+   * dials nothing, so it never comes back), is past its `until`, or the link was closed. A batch that failed while this
+   * says so cannot heal in the stop: the final batch ends at once with it instead of trying again until the window ends.
+   */
+  lost(): string | null
   /** Stop sending there (the final stop closes every link). */
   close(): void
 }
@@ -127,6 +133,7 @@ export class LocalPeer implements SwitchPeer {
 
   async hold(): Promise<void> { /* a folder here: no link */ }
   unhold(): void { /* nothing held */ }
+  lost(): string | null { return null }
   close(): void { /* nothing held */ }
 }
 
@@ -163,7 +170,7 @@ export class DaemonPeer implements SwitchPeer {
   private readonly target: import('../../standby/remote-transport.js').RemoteStandbyTarget
   private link: DaemonLink | null = null
   /** The connection held through the switch stop (hold), its release, and the time no command over it may outlive. */
-  private held: { link: DaemonLink; release: () => void; until?: number } | null = null
+  private held: Held | null = null
   /** A hold asked for and not yet in place, and whether it was let go meanwhile (unhold before it came). */
   private holding: Promise<void> | null = null
   private letGo = false
@@ -195,12 +202,13 @@ export class DaemonPeer implements SwitchPeer {
    * The link every command of this copy link goes over: the held one in a switch stop, else the server's pooled link.
    * A held link answers within its `until`, and one that dropped (or is past it) fails at once with an error that is
    * no link failure, so no retry loop (here or in the batches' target) waits for a link a stopping server cannot dial.
+   * That check runs per command, never here: an error from this dial itself is "no route yet" to the batches' target
+   * (remote-transport.ts conn), which waits its linkWaitMs for one (30 s and more per batch for a link that is gone).
    */
   async via(): Promise<DaemonLink> {
     if (this.closed) throw new Error('the copy link was closed')
     const h = this.held
     if (!h) return this.o.connect()
-    heldUsable(h)
     return {
       send: async (cmd, params, timeoutMs) => {
         heldUsable(h)
@@ -210,8 +218,13 @@ export class DaemonPeer implements SwitchPeer {
           return await h.link.send(cmd, params, ms)
         } catch (err) {
           const { linkFailureKind } = await import('../../../providers/link-failure.js')
-          if (!linkFailureKind(err)) throw err
-          throw new Error(`the copy link held for the switch stop dropped (${err instanceof Error ? err.message : String(err)}): no new link is dialled in a stop`)
+          const kind = linkFailureKind(err)
+          if (!kind) throw err
+          const why = `the copy link held for the switch stop dropped (${err instanceof Error ? err.message : String(err)}): no new link is dialled in a stop`
+          // Gone, or never there: no dial brings it back in a stop, so it stays lost (a link that reads `connected` says so
+          // itself as well). No answer in time is no loss: the link may be up, and a command after it may still go.
+          if (kind !== 'no-answer') h.dropped ??= why
+          throw new Error(why)
         }
       },
       ...(typeof h.link.hasCapability === 'function' ? { hasCapability: (x: string) => h.link.hasCapability!(x) } : {}),
@@ -357,6 +370,12 @@ export class DaemonPeer implements SwitchPeer {
     }
   }
 
+  lost(): string | null {
+    if (this.closed) return 'the copy link was closed'
+    if (!this.held) return null
+    try { heldUsable(this.held); return null } catch (err) { return err instanceof Error ? err.message : String(err) }
+  }
+
   close(): void {
     this.closed = true
     this.letGo = true
@@ -367,10 +386,14 @@ export class DaemonPeer implements SwitchPeer {
   }
 }
 
-/** A held link that may carry a command now: not past its `until`, not dropped (a DaemonConnection says `connected`). */
-function heldUsable(h: { link: DaemonLink; until?: number }): void {
+/** The link held through a switch stop: its release, the time no command over it may outlive, and why it was lost under a command. */
+interface Held { link: DaemonLink; release: () => void; until?: number; dropped?: string }
+
+/** A held link that may carry a command now: not past its `until`, not dropped (a DaemonConnection says `connected`; any link, a loss under a command). */
+function heldUsable(h: Held): void {
   if (h.until !== undefined && Date.now() >= h.until) throw new Error('the switch stop is past its commit deadline: nothing more goes over the copy link')
   if ((h.link as { connected?: unknown }).connected === false) throw new Error('the copy link held for the switch stop dropped: no new link is dialled in a stop')
+  if (h.dropped) throw new Error(h.dropped)
 }
 
 /**

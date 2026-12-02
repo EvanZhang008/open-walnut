@@ -211,6 +211,7 @@ function peer(o: { carry: 'ok' | 'fails' | 'changes' }, files: Map<string, unkno
     startTargetJob: async () => ({ ok: true }),
     hold: async () => {},
     unhold: () => {},
+    lost: () => null,
     close: () => {},
   } as SwitchPeer
 }

@@ -171,13 +171,21 @@ export type FinalBatchOutcome = { ok: true; batch: number; batches: number } | {
  */
 export interface WritersSettled { late: string[]; ms: number }
 
-/** Between two tries after a void batch: the target busy with an apply (this server's last periodic batch) is waited out. */
+/**
+ * Between two tries after a void batch: 250 ms after the first, twice that after each void one in a row up to 2 s (every
+ * try walks the whole home: a home that stays void for a while is not walked four times a second on a starved machine).
+ * The target busy with an apply (this server's last periodic batch) is waited out each second.
+ */
 const VOID_RETRY_MS = 250
+const VOID_RETRY_MAX_MS = 2_000
 const BUSY_RETRY_MS = 1_000
 
 /**
- * Batches of `home` into the peer until one finds nothing changed, then a verify pass. A void batch (a
- * write at the wrong instant) is tried again. Ends with a refusal when `signal` aborts or the deadline passes.
+ * Batches of `home` into the peer until one finds nothing changed, then a verify pass. A void batch that can heal (a
+ * write at the wrong instant, the target busy) is tried again after a pause, until the deadline. One the copy link can
+ * never carry again in this stop (peer.lost(): its held link dropped, and a stopping server dials nothing) ends it at
+ * once with that reason: 2026-12-02 (load 120 to 195 on 48 cores) the held link dropped and the loop then ran 766 to
+ * 916 batches, each failing at once, until the commit window ended. Ends with a refusal when `signal` aborts too.
  */
 export async function runFinalBatch(o: { home: string; peer: SwitchPeer; deadlineAt: number; signal: AbortSignal; test?: FinalBatchTest; now?: () => number; writers?: WritersSettled; carry?: CarrySource }): Promise<FinalBatchOutcome> {
   const now = o.now ?? Date.now
@@ -191,6 +199,8 @@ export async function runFinalBatch(o: { home: string; peer: SwitchPeer; deadlin
   /** Batches that stood, and those after the first that still found the home changed (a writer at it since the stop). */
   let stood = 0
   let laterChanges = 0
+  /** Void batches in a row (the pause after one grows with them). */
+  let voids = 0
   const stopped = () => ({ ok: false as const, why: `the final batch was stopped (${String(o.signal.reason ?? 'a signal')}): no final mark`, batches })
   for (;;) {
     if (o.signal.aborted) return stopped()
@@ -202,13 +212,21 @@ export async function runFinalBatch(o: { home: string; peer: SwitchPeer; deadlin
     if (batches === 1 && o.test?.pauseAfterFirstBatchMs) await pause(o.test.pauseAfterFirstBatchMs, o.signal)
     if (!r.ok) {
       last = `void: ${r.reason}`
-      await pause(standbyBusy(r.reason) ? BUSY_RETRY_MS : VOID_RETRY_MS, o.signal)
+      const lost = o.peer.lost()
+      if (lost) return { ok: false, why: `the copy link to ${o.peer.machine.id} can carry nothing more in this stop: ${lost} (${batches} batch(es)${r.reason.includes(lost) ? '' : `; the last one void: ${r.reason}`})`, batches }
+      voids++
+      await pause(standbyBusy(r.reason) ? BUSY_RETRY_MS : Math.min(VOID_RETRY_MAX_MS, VOID_RETRY_MS * 2 ** (voids - 1)), o.signal)
       continue
     }
+    voids = 0
     stood++
     // The first carries what changed since the last periodic batch; a later one that finds changes found a writer.
     if (!r.commit.unchanged) { last = `${r.commit.written} written, ${r.commit.deleted} deleted`; if (stood > 1) laterChanges++; continue }
-    await send.verify()
+    try {
+      await send.verify()
+    } catch (err) {
+      return { ok: false, why: `the verify pass after batch ${r.commit.batch} failed: ${err instanceof Error ? err.message : String(err)}`, batches }
+    }
     return { ok: true, batch: r.commit.batch, batches }
   }
 }

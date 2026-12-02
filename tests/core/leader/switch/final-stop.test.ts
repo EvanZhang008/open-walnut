@@ -49,6 +49,7 @@ function fakePeer(changes: Array<boolean | 'void'>, files: Map<string, unknown> 
     async startTargetJob() { return { ok: true } },
     async hold() {},
     unhold() {},
+    lost(): string | null { return null },
     close() {},
   }
   return p
@@ -98,6 +99,57 @@ describe('the final batch', () => {
     const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 100, signal: live() })
     expect(!r.ok && r.why).toMatch(/did not finish within the commit window .*past its commit deadline/)
     expect(!r.ok && r.why).not.toMatch(/writer/)
+  })
+
+  it('a copy link that can carry nothing more in this stop (its held link dropped) ends the final batch at the first such failure, never spun to the deadline', async () => {
+    // 2026-12-02 (load 120 to 195 on 48 cores): the held link dropped and 766 to 916 batches then each failed at once
+    // until the commit window ended. A stopping server dials nothing, so that failure never heals in the stop.
+    const DROPPED = 'the copy link held for the switch stop dropped: no new link is dialled in a stop'
+    let gone: string | null = null
+    const peer = fakePeer([true])
+    Object.assign(peer, {
+      batch: async () => { peer.batches++; gone = DROPPED; return { ok: false, reason: DROPPED, stats: {} } },
+      lost: () => gone,
+    })
+    const t0 = Date.now()
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 3_000, signal: live() })
+    expect(Date.now() - t0).toBeLessThan(1_000)
+    expect(peer.batches).toBe(1)
+    expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 1 })
+    expect(!r.ok && r.why).not.toMatch(/within the commit window/)
+  })
+
+  it('the switch stop given up at once with that reason: its result says so within a second, no mark (the source job rolls back with it)', async () => {
+    const home = dir()
+    const DROPPED = 'the copy link held for the switch stop dropped: no new link is dialled in a stop'
+    let gone: string | null = null
+    const files = new Map<string, unknown>()
+    const peer = fakePeer([true], files)
+    Object.assign(peer, { batch: async () => { gone = DROPPED; return { ok: false, reason: `standby receive init on dev-b: ${DROPPED}`, stats: {} } }, lost: () => gone })
+    const t0 = Date.now()
+    const r = await finishSwitchStop({ home, sw: { switchId: 'S10', to: 'machine-b', peer, commitDeadline: Date.now() + PROMOTE_TRIAL_MS + 60_000, phase: 'stopping' }, stoppedAt: new Date().toISOString(), signal: live(), log: () => {} })
+    expect(Date.now() - t0).toBeLessThan(1_000)
+    expect(r.ok).toBe(false)
+    expect(readFinalStopResult(home, 'S10')).toMatchObject({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped.*\(1 batch\(es\)\)$/) })
+    expect(files.has(finalMarkName('S10'))).toBe(false)
+  })
+
+  it('a failure that can heal (a write at the wrong instant) is tried again with a growing pause, bounded by the deadline: no hot loop', async () => {
+    const peer = fakePeer(['void'])
+    const t0 = Date.now()
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 3_000, signal: live() })
+    expect(r.ok).toBe(false)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(3_000)
+    // 250, 500, 1000, 2000 ms between tries: a handful in 3 s, not one every 250 ms (12).
+    expect(peer.batches).toBeGreaterThanOrEqual(3)
+    expect(peer.batches).toBeLessThanOrEqual(5)
+  })
+
+  it('a verify pass that fails says so (not "the final mark could not be written")', async () => {
+    const peer = fakePeer([false])
+    Object.assign(peer, { verify: async () => { throw new Error('the copy link held for the switch stop dropped: no new link is dialled in a stop') } })
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 3_000, signal: live() })
+    expect(r).toEqual({ ok: false, why: expect.stringMatching(/the verify pass after batch 11 failed: the copy link held for the switch stop dropped/), batches: 1 })
   })
 
   it('the target applying this server\'s last periodic batch: tried again each second, never spun', async () => {
