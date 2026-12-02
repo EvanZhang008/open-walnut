@@ -98,6 +98,8 @@ beforeAll(async () => {
   setGlobal('window', window)
   setGlobal('document', document)
   for (const k of ['HTMLElement', 'Element', 'Node', 'Event', 'MutationObserver']) setGlobal(k, (window as unknown as Record<string, unknown>)[k])
+  // linkedom compares positions but has no names for the bits.
+  Object.assign(window.Node, { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 })
   setGlobal('CSS', { escape: (s: string) => s })
   setGlobal('getComputedStyle', styleOf)
   setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { void Promise.resolve().then(() => cb(performance.now())); return 1 })
@@ -187,6 +189,44 @@ describe('a hidden page', () => {
     await flush()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
     expect(ul.children.length).toBe(4)
+    run.stop()
+  })
+})
+
+describe('a card held for the pointer', () => {
+  async function heldClose() {
+    const ul = list(6)
+    const run = motion.attachLeaveMotion(ul)
+    // The pointer rests on the fourth card; the server closes the second.
+    pointAt = ul.children[3]!
+    document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200 }))
+    ul.children[1]!.remove()
+    await flush()
+    await runTimers((ms) => ms > 200 && ms < 400)
+    expect(ul.querySelector('[data-leaving]')).not.toBeNull()
+    expect(glides()).toEqual([])
+    return { ul, run }
+  }
+
+  it('closes up after a while, whatever the pointer does', async () => {
+    const { run } = await heldClose()
+    expect(glides()).toEqual([])
+    await runTimers((ms) => ms === parts.HELD_MS)
+    // Not faint yet in this layout (no clock runs here): it waits for the rest of its fade first.
+    await runTimers((ms) => ms > 0 && ms < 400)
+    expect(glides().length).toBeGreaterThan(0)
+    run.stop()
+  })
+
+  it('closes up once the keyboard focus leaves the list', async () => {
+    const { ul, run } = await heldClose()
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    ul.dispatchEvent(Object.assign(new window.Event('focusout'), { relatedTarget: outside }))
+    await flush()
+    await runTimers((ms) => ms > 0 && ms < 400)
+    expect(glides().length).toBeGreaterThan(0)
+    outside.remove()
     run.stop()
   })
 })

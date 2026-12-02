@@ -256,20 +256,26 @@ export function hideAround(el: HTMLElement): void {
   el.style.pointerEvents = 'none';
 }
 
+/** A card closed above the one under his pointer keeps its room at most this long (leave-motion.ts). */
+export const HELD_MS = 4_000;
+
 /** A focus that went to nothing this long before its card left still counts as the card's. */
 const FOCUS_LOST_MS = 1_000;
 
 /**
  * The control of a root that holds the focus, or held it a moment ago: the focus went to nothing
  * (Chromium blurs a focused button right before React removes its card), it counts for a moment
- * still; gone elsewhere, it is no longer the root's. Off (`listen` false): nothing is followed.
+ * still; gone elsewhere, it is no longer the root's (`away` hears it). Off (`listen` false): nothing is followed.
  */
-export function focusKeeper(root: HTMLElement, listen: boolean): { lost(): Element | null; stop(): void } {
+export function focusKeeper(root: HTMLElement, listen: boolean, away?: () => void): { lost(): Element | null; stop(): void } {
   let last: Element | null = null;
   let blurredAt: number | null = null;
   const onIn = (e: FocusEvent) => { last = e.target instanceof Element ? e.target : null; blurredAt = null; };
   const onOut = (e: FocusEvent) => {
-    if (e.relatedTarget instanceof Node) { if (!root.contains(e.relatedTarget)) last = null; return; }
+    if (e.relatedTarget instanceof Node) {
+      if (!root.contains(e.relatedTarget)) { last = null; away?.(); }
+      return;
+    }
     blurredAt = performance.now();
   };
   if (listen) { root.addEventListener('focusin', onIn); root.addEventListener('focusout', onOut); }

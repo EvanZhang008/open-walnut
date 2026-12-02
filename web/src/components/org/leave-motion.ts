@@ -20,8 +20,8 @@
  *  - a card another card takes the place of in the same batch (the one card above a chat stepping on
  *    to the next thread) fades over the new one, which nothing moves;
  *  - a card closed above the one under his pointer, not by him (the agent's close, a read): it
- *    fades in place and keeps its room until the pointer leaves the list or he scrolls, so the card
- *    he reads stays where it is;
+ *    fades in place and keeps its room until the pointer leaves the list, he scrolls, the focus
+ *    leaves the list or HELD_MS went by, so the card he reads stays where it is;
  *  - a focus that was in it goes, at the start, to the nearest button of another card that is in
  *    view both now and once the cards are at rest (never when he was typing: his next key would
  *    press it; the list's own keeper of the focus then runs as before);
@@ -31,15 +31,15 @@
  *
  * Not a close: a card removed with others (several at once: a filter, another node shown), a list
  * holding more than one card removed whole (a fold), or a removal right after a click outside every
- * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation):
- * nothing runs here.
+ * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
+ * or a hidden page: nothing plays here.
  */
 import { closeFrames, closePlan, coverMs } from './close-motion';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import {
   CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, dropParent, focusKeeper, focusNearest, gapOf, hideAround,
-  leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
+  HELD_MS, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -240,7 +240,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
     if (g.swap) { g.state = 'out'; settle(g); return; }
-    if (held) { g.state = 'held'; watchLeave(); return; }
+    if (held) { hold(g); return; }
     g.state = 'fade';
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
@@ -263,10 +263,22 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     void Promise.allSettled([...g.fades, ...g.slides].map((a) => a.finished)).then(() => finish(g));
   }
 
-  /** A held card closes up once he leaves the list or scrolls himself, never before it is faint. */
-  function release(): void {
-    for (const g of ghosts) {
-      if (g.state !== 'held') continue;
+  /**
+   * Closed above the card under his pointer: it keeps its room while he reads there, for HELD_MS at
+   * most (a resting mouse while he works by keyboard), and no longer once the focus leaves the list.
+   */
+  function hold(g: Ghost): void {
+    g.state = 'held';
+    watchLeave();
+    g.timer = g.el.animate([], { duration: HELD_MS });
+    g.timer.finished.then(() => release(g), () => {});
+  }
+
+  /** A held card (`only`, else every one) closes up once he leaves the list or scrolls himself, never before it is faint. */
+  function release(only?: Ghost): void {
+    for (const g of [...ghosts]) {
+      if (g.state !== 'held' || (only && g !== only)) continue;
+      g.timer?.cancel();
       const at = Number(g.fades[0]?.currentTime ?? Infinity);
       const wait = (g.plan?.grey ? coverMs() : g.plan?.fadeMs ?? 0) - at;
       if (wait > 0) {
@@ -320,6 +332,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   // The pointer is followed for the whole page once (watchInput); a list listens for it leaving only
   // while a card of it is held.
   const onLeave = () => release();
+  const onFocusAway = () => release();
   let leaveWatched = false;
   function watchLeave(): void {
     if (leaveWatched) return;
@@ -327,7 +340,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     root.addEventListener('pointerleave', onLeave, { passive: true });
   }
   const listen = !surface;
-  const keeper = focusKeeper(root, listen);
+  const keeper = focusKeeper(root, listen, onFocusAway);
   // Hidden, or shown again: what it still plays ends at once (its copies go, the rows are in place).
   const unwatchVisibility = whenVisibilityChanges(() => { for (const g of [...ghosts]) cancel(g); });
   const mo = new MutationObserver((records) => process(records, true));
