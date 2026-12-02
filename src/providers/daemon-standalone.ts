@@ -72,6 +72,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
@@ -7162,6 +7163,14 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   try { pluginJobs.boot() } catch (err) { logMsg('warn', 'plugin jobs: boot failed', { error: (err as Error).message }) }
   // The standby watch an earlier runtime here ran: adopted, or started while this machine still holds a standby copy.
   if (STANDBY_WATCH_HERE) standbyWatch.start()
+  // A service's own logs stay bounded, whoever appends to them (service-log-trim.ts): now and every hour.
+  if (SERVICE_MODE && DAEMON_STATE_DIR) {
+    const trimLogs = () => void trimServiceLogs(DAEMON_STATE_DIR).then((names) => {
+      if (names.length > 0) logMsg('info', 'service logs trimmed', { names })
+    }).catch((error) => logMsg('warn', 'service log trim failed', { error: String(error) }))
+    trimLogs()
+    globalThis.setInterval(trimLogs, 3_600_000).unref?.()
+  }
   hostVitals.start()
   if (LISTEN) options.onListening?.(port) // the process entry prints it for its parent
   logMsg('info', 'daemon started', {

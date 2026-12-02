@@ -607,6 +607,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/hosts/mac-places.ts',
   // A call that needs the leader waits out its restart (leader-stop-notice-v1).
   'src/providers/leader-restart-hold.ts',
+  'src/providers/service-log-trim.ts',
 ] as const
 
 /**

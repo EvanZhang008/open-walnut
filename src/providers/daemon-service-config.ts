@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { SERVICE_STDERR_LOG_NAME, SERVICE_STDOUT_LOG_NAME } from './service-log-trim.js'
 import {
   DAEMON_SERVICE_PLIST_NAME, DAEMON_SERVICE_UNIT_NAME,
   defaultInstallRootUnder, isServiceSetId, serviceSetEnv, serviceSetNames, type ServiceSet,
@@ -23,8 +24,9 @@ export interface DaemonServiceConfig {
 /** The cron boot backend's supervisor script, in the install root (daemon-service-boot-script.ts). */
 export const DAEMON_BOOT_SCRIPT_NAME = 'daemon-boot.sh'
 
-const STDOUT_LOG_NAME = 'daemon-service.out.log'
-const STDERR_LOG_NAME = 'daemon-service.err.log'
+// Bounded by the launcher (service-log-trim.ts), whichever writer appends to them.
+const STDOUT_LOG_NAME = SERVICE_STDOUT_LOG_NAME
+const STDERR_LOG_NAME = SERVICE_STDERR_LOG_NAME
 
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/
 const USER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/

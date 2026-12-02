@@ -438,6 +438,7 @@ SOURCES=(
   src/providers/trigger-unsent-checks.ts
   src/core/hosts/mac-places.ts
   src/providers/leader-restart-hold.ts
+  src/providers/service-log-trim.ts
 )
 
 # sha256 of daemon source files, per-file path + NUL + content + NUL, then
