@@ -59,7 +59,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, isNew = false, 
           {node && <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-branch-go" title="It waits on you: show its card in Needs you" onClick={() => askThreadFocus(node, t.id)}>Open in Needs you</button>}
         </span>
       )}
-      {moved && <span className="badge org-thread-branch-where" data-testid="org-thread-branch-moved">{`In ${t.movedTo?.title ?? 'another lead'}'s list`}</span>}
+      {moved && <span className="badge org-thread-branch-where" data-testid="org-thread-branch-moved"><span>{`In ${t.movedTo?.title ?? 'another lead'}'s list`}</span></span>}
       {line && <span className="org-thread-branch-line" data-testid="org-thread-branch-line">{line}</span>}
     </span>
   );

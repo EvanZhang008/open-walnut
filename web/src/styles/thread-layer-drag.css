@@ -9,4 +9,4 @@
 
 /* While a card is dragged: the card or parent card it would go under, and the title under the pointer. */
 [data-drop-target="true"] { box-shadow: 0 0 0 2px var(--accent); }
-.org-thread-layer-drag { position: fixed; top: 0; left: 0; z-index: var(--z-menu); display: inline-block; max-width: 280px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow-md); font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.org-thread-layer-drag { position: fixed; top: 0; left: 0; z-index: var(--z-menu); display: inline-block; max-width: 280px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--bg-elevated, var(--card-bg)); box-shadow: var(--shadow-md); font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
