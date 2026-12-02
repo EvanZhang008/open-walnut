@@ -137,7 +137,11 @@ async function saveStatusAnswer(
   // Main and the leads say their own state (their teams run the work) and open no subject from a
   // line: only a task that is no Org node is settled from its lines, or opens threads (review round 1).
   const taskLike = linesAreOwn(current);
-  const { lines: threadFields, rest: settled } = takeThreadFields(taskLike ? settleStateFromThreads(report) : report);
+  // A thread of its own waiting on him keeps a needs-you his (user-ask-park.ts; a line never moves
+  // a needs thread out of needs: status-thread-line.ts).
+  const { asksUserFresh } = await import('../user-ask-park.js');
+  const asksUser = taskLike && report.state === 'needs' && (await asksUserFresh(current, { ownReport: false }));
+  const { lines: threadFields, rest: settled } = takeThreadFields(taskLike ? settleStateFromThreads(report, { asksUser }) : report);
   if (!taskLike) delete threadFields.threads_new;
   // Whether its ask lives on a thread: with ask_threads on, a task with Threads off too (org/ask-threads.ts).
   const holdsAsk = placesAskOnThread(current);

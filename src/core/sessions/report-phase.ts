@@ -164,6 +164,14 @@ export async function applyReportPhase(
     log.session.info('a wait_until wake answered with only an ack: not parked again', { taskId, sessionId });
     next = task.org_role ? null : 'NEED_ACTION';
   }
+  // A task that asks the user stays Needs you, whatever its report waits on (user-ask-park.ts): read
+  // fresh, after this turn's thread lines landed, so a thread this turn answered no longer counts.
+  const { asksUserFresh } = await import('../user-ask-park.js');
+  const asksUser = next === 'WAITING' ? await asksUserFresh(task, { report }) : undefined;
+  if (asksUser) {
+    log.session.info('status report waits while the task asks the user: Needs you, not parked', { taskId, sessionId });
+    next = task.org_role ? null : 'NEED_ACTION';
+  }
   const { isRestoredPark } = await import('../task-wait-resume.js');
   const restored = isRestoredPark(task);
   if (!next || next === task.phase || !reportMayMovePhase(task, turnEndedAt, next, report, restored)) return null;
@@ -174,7 +182,7 @@ export async function applyReportPhase(
   // so the call read as moved while the ask stayed under Waiting (2026-11-16: a lead's review of
   // three draft CRs sat there for hours). The stored phase is what counts, not `changed`.
   const res = await updateTaskRaw(taskId, { phase: next, ...readMarkerForPhase(next) }, {
-    emitEvent: true, push: true, source: 'status-report', leaveHeld: true,
+    emitEvent: true, push: true, source: 'status-report', leaveHeld: true, ...(asksUser === false ? { asksUser } : {}),
     shouldUpdate: (cur) => reportMayMovePhase(cur, turnEndedAt, next, report, restored && isRestoredPark(cur)) && cur.phase === task.phase,
   });
   if (!res?.changed || res.task?.phase !== next) return null;

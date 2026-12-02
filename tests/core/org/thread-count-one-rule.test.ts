@@ -207,6 +207,7 @@ const SURFACES: Record<string, string> = {
   'src/core/org/thread-view.ts': 'defines ThreadCounts, threadCountLabel and threadLine (the words)',
   'src/core/org/thread-groups.ts': 'threadCounts, made from threadsForHim',
   'src/core/org/thread-task-ask.ts': 'names the thread a task asks on (user_status.threads id and title) in ask_owner\'s refusal; shows no count',
+  'src/core/user-ask-park.ts': 'whether a task asks him, to keep its park Needs you: user_status.threads.needs (threadCounts on the server); shows no count',
   'src/web/routes/org-threads-v1.ts': 'shown_count (threadCounts) and each thread\'s counted flag (threadsForHim)',
   'web/src/components/org/org-channels-model.ts': 'the Org row\'s dot and its hover line: user_status.threads (threadCounts on the server)',
   'web/src/components/org/OrgListRow.tsx': 'the list row\'s red dot and its label (threadsBadge, threadCountLabel)',

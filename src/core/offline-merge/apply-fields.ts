@@ -335,6 +335,8 @@ async function applyFieldsOnce(
       // Only this row is stamped at the record's time; what its events write stamps now.
       fieldTimes: { at: new Date(ctx.at).toISOString(), fields: fieldIso },
       ...(record.actor?.kind === 'session' ? { actorSid: record.actor.sid } : {}),
+      // A device's write is a person's on his phone: his park applies (user-ask-park.ts).
+      ...(record.actor?.kind === 'device' ? { byPerson: true } : {}),
     });
   } catch (err) {
     ctx.conflicts.retract(committed);

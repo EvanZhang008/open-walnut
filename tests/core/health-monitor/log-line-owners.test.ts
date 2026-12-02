@@ -40,6 +40,8 @@ const INDEPENDENT_LINES: Record<string, string> = {
   'task: status check: mismatches':
     'written for every mismatch a pass finds, first sightings fixed on the spot and parks on nothing too; '
     + 'the status.mismatch alarm counts only the ones that came back, so a flood of new ones is the log alarms\' to see',
+  'task: status check: could not hand back a park of a task asking the user':
+    'one failed write of the status check\'s own repair (user-ask-park.ts), not a mismatch the status.mismatch alarm counts',
   'obs: invariant violation':
     'a turn record that breaks an invariant (a bug in the recorder or its caller), not a slow delivery the send alarms judge',
 }

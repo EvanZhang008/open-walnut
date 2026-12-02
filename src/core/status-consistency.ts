@@ -10,11 +10,13 @@
  *   - `missing`        an open task with no stored status (every surface falls back to its phase);
  *   - `drift`          the stored state is not what the facts derive now (an event the sync missed);
  *   - `snoozed-needs`  a snoozed task (snooze.ts) stored as Needs you, a live prompt aside;
+ *   - `parked-asking-user` a WAITING task that asks the user (a thread of its own in needs:
+ *                      user-ask-park.ts), parked by its own report under a build older than that rule;
  *   - `parked-on-nothing` a WAITING task with nothing outside Walnut and the user armed or named
  *                      (sessions/outside-wait.ts): it may need the user while it is off their list.
  *
- * `runStatusCheck` (primary only, every CHECK_MS) re-derives the first three, which are Walnut's own
- * to fix, and sends a `parked-on-nothing` to the task's own session, once per park, to check it and
+ * `runStatusCheck` (primary only, every CHECK_MS) re-derives the first three and moves a
+ * `parked-asking-user` to NEED_ACTION, which are Walnut's own to fix, and sends a `parked-on-nothing` to the task's own session, once per park, to check it and
  * set NEED_ACTION when the next move is the user's: the task fixes itself and the user is never the
  * one who finds it. Only a park its own session's report made is told (`notify`): a park a person or
  * its lead set, or one that named its wait in `waiting_on`, is listed and left alone. Which parks
@@ -28,8 +30,9 @@ import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 import { reportIsCurrent, type UserStatus } from './user-status.js';
 import { snoozedUntil } from './snooze.js';
+import { asksUserNow } from './user-ask-park.js';
 
-export type StatusMismatchKind = 'missing' | 'drift' | 'snoozed-needs' | 'parked-on-nothing';
+export type StatusMismatchKind = 'missing' | 'drift' | 'snoozed-needs' | 'parked-asking-user' | 'parked-on-nothing';
 
 export interface StatusMismatch {
   kind: StatusMismatchKind;
@@ -81,6 +84,14 @@ export async function findStatusMismatches(
     try { now = deps.derive(t); } catch { continue; }
     if (!sameShape(stored, now)) {
       out.push({ kind: 'drift', taskId: t.id, title: t.title, detail: `stored ${stored.state}${stored.kind ? `/${stored.kind}` : ''}, the facts say ${now.state}${now.kind ? `/${now.kind}` : ''}` });
+      continue;
+    }
+    // Only a park its own report made at its turn end (the report is as new as the park): a park
+    // after the report may be his own pick, which is his.
+    const r = t.status_report;
+    const ownPark = r?.state === 'waiting' && reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at });
+    if (t.phase === 'WAITING' && ownPark && !snoozed && !quieted.has(t.id) && asksUserNow(t, { nowMs })) {
+      out.push({ kind: 'parked-asking-user', taskId: t.id, title: t.title, detail: `WAITING while it asks the user (${stored.ask ?? stored.threads?.title ?? 'its thread'})` });
       continue;
     }
     if (t.phase === 'WAITING' && t.org_role !== 'main' && t.org_role !== 'lead' && !snoozed && !quieted.has(t.id) && !(await deps.outside(t).catch(() => true))) {
@@ -140,6 +151,22 @@ async function readTold(): Promise<Record<string, string>> {
   } catch { return {}; }
 }
 
+/** Move a WAITING task that asks the user to NEED_ACTION, its clock ended (user-ask-park.ts). Never throws. */
+export async function handBackAskingPark(taskId: string): Promise<boolean> {
+  try {
+    const { updateTaskRaw } = await import('./task-manager.js');
+    const res = await updateTaskRaw(taskId, { phase: 'NEED_ACTION', wait_until: null as unknown as undefined }, {
+      emitEvent: true, push: true, source: 'status-check', leaveHeld: true,
+      shouldUpdate: (cur) => cur.phase === 'WAITING' && asksUserNow(cur, { ownReport: false }),
+    });
+    if (res?.changed) log.task.info('status check: a park of a task asking the user handed back', { taskId });
+    return !!res?.changed;
+  } catch (err) {
+    log.task.warn('status check: could not hand back a park of a task asking the user', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let startedAt = 0;
 
@@ -159,7 +186,9 @@ export async function runStatusCheck(nowMs = Date.now(), opts: { send?: boolean 
     lastResynced = resyncedNow;
     if (!found.length) return found;
     log.task.warn('status check: mismatches', { count: found.length, mismatches: found.map((m) => `${m.kind}:${m.taskId}`) });
-    const resync = new Set(found.filter((m) => m.kind !== 'parked-on-nothing').map((m) => m.taskId));
+    // A park of a task asking the user (an older build's): Needs you, as every write now makes it.
+    for (const m of found.filter((f) => f.kind === 'parked-asking-user')) await handBackAskingPark(m.taskId);
+    const resync = new Set(found.filter((m) => m.kind !== 'parked-on-nothing' && m.kind !== 'parked-asking-user').map((m) => m.taskId));
     if (resync.size) {
       const { syncUserStatuses } = await import('./user-status-sync.js');
       await syncUserStatuses(resync, nowMs);

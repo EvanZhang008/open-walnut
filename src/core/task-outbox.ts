@@ -610,14 +610,16 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
   const phasePatch = (patch.phase ?? (patch.status ? phaseFromStatus(patch.status) : undefined));
   const guarded = TERMINAL_PHASES.has(existing.phase) || HELD_PHASES.has(existing.phase);
   if (touched && phasePatch && !TERMINAL_PHASES.has(phasePatch) && phasePatch !== existing.phase && guarded) {
-    await tm.updateTask(existing.id, { phase: phasePatch }, { source: 'api', asyncPush: true });
+    await tm.updateTask(existing.id, { phase: phasePatch }, { source: 'api', asyncPush: true, byPerson: true });
     delete patch.phase;
     delete patch.status;
     delete (patch as Record<string, unknown>).completed_at;
   }
 
+  // byPerson: a companion op names no writer, so its park is taken as his (user-ask-park.ts); the
+  // companion judged its own writers' parks before it sent them.
   const { changed } = await tm.updateTaskRaw(existing.id, patch, {
-    emitEvent: true, push: true, source: 'cloud-outbox',
+    emitEvent: true, push: true, source: 'cloud-outbox', byPerson: true,
   });
   rememberOpId(op.opId);
   if (changed) log.task.info('task-op: update applied', { id: existing.id, opId: op.opId, scoped: !!touched });
@@ -889,7 +891,8 @@ export async function importProjectionOnCloud(): Promise<number> {
     if (!phase || phase === 'COMPLETE') continue;
     const row = local.get(id);
     if (!row || (row.phase !== 'COMPLETE' && row.phase !== 'WAITING') || row.phase === phase) continue;
-    await tm.updateTask(id, { phase }, { source: 'api' }).catch((err) => {
+    // A copy of the primary's phase, which the primary already judged (user-ask-park.ts).
+    await tm.updateTask(id, { phase }, { source: 'api', byPerson: true }).catch((err) => {
       log.task.warn('task-outbox: projection reopen failed', { id, err: String(err) });
     });
   }

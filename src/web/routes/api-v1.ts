@@ -63,7 +63,7 @@ import {
 } from './notes-v2.js'
 import { assertLockedNoteDelete } from '../../core/notes/locked-note-moves.js'
 import { LockedNoteError, assertFileNotLocked, assertNotLockedText, noteForReader } from '../../core/notes/locked-note.js'
-import { isPersonInOwnWindow } from './person-caller.js'
+import { isPersonInOwnWindow, noSessionIsPerson } from './person-caller.js'
 import { isNotesExtrasPath, noteRelOf, resolveNotePath } from '../../core/notes/note-paths.js'
 import { getNotesTree, invalidateNotesTree } from '../../core/notes-tree.js'
 import { emitSse as emitChannelSse, attachSse, closeAllSseChannels } from '../sse-channels.js'
@@ -3664,7 +3664,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         const actorSid = (Array.isArray(rawActor) ? rawActor[0] : rawActor)?.trim() || undefined
         // A settle of the user's items rides with the close and is put back if it fails (owed-to-user.ts).
         const { closeWithSettle } = await import('../../core/sessions/owed-to-user.js')
-        const result = await closeWithSettle(owedSettle, null, () => tm.updateTask(id, patch, { source: 'api', asyncPush: true, ...(actorSid ? { actorSid } : {}) }))
+        const result = await closeWithSettle(owedSettle, null, () => tm.updateTask(id, patch, { source: 'api', asyncPush: true, ...(actorSid ? { actorSid } : noSessionIsPerson(req, { automated: true }) ? { byPerson: true } : {}) }))
         updated = result.task
         if (patch.phase === 'NEED_ACTION') {
           // A person's NEED_ACTION is their own ask (core/sessions/person-needs.ts).
@@ -3724,8 +3724,11 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
       // `phase_ignored` (additive): a park the main agent's task does not take
       // (org/main-stays-active.ts). The rest of the patch was applied.
       const { isMainAgentTask, MAIN_STAYS_ACTIVE, MAIN_STAYS_ACTIVE_NOTE } = await import('../../core/org/main-stays-active.js')
-      const phaseIgnored = phase === 'WAITING' && updated.phase !== 'WAITING' && isMainAgentTask(updated)
-        ? { phase: 'WAITING', reason: MAIN_STAYS_ACTIVE, message: MAIN_STAYS_ACTIVE_NOTE }
+      // ...or one a task asking the user does not take (user-ask-park.ts).
+      const { ASKS_USER_PARK, ASKS_USER_PARK_NOTE, asksUserNow } = await import('../../core/user-ask-park.js')
+      const phaseIgnored = phase !== 'WAITING' || updated.phase === 'WAITING' ? undefined
+        : isMainAgentTask(updated) ? { phase: 'WAITING', reason: MAIN_STAYS_ACTIVE, message: MAIN_STAYS_ACTIVE_NOTE }
+        : updated.phase === 'NEED_ACTION' && asksUserNow(updated) ? { phase: 'WAITING', reason: ASKS_USER_PARK, message: ASKS_USER_PARK_NOTE }
         : undefined
       // `title_shortened_from` (additive): the long title the session sent.
       res.json({

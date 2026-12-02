@@ -362,7 +362,7 @@ export interface TriggerWaitResult {
   parked: boolean;
   task_id: string;
   /** Why it was not parked: the caller passed wait:false, the trigger is for another task, or the task is complete. */
-  reason?: 'wait_false' | 'other_task' | 'complete' | 'not_written' | 'main_stays_active' | 'watches_user' | 'own_work';
+  reason?: 'wait_false' | 'other_task' | 'complete' | 'not_written' | 'main_stays_active' | 'watches_user' | 'own_work' | 'asks_user';
   /** The clock the store now holds (null = no clock), when parked. */
   wait_until?: string | null;
   /** The task was already WAITING (its clock is kept unless wait_until was passed). */
@@ -396,7 +396,11 @@ async function parkForTrigger(taskId: string, opts: {
       phase: 'WAITING',
       ...(opts.waitUntil !== undefined ? { wait_until: opts.waitUntil } : {}),
     }, { source: 'api', asyncPush: true, ...(opts.callerSid ? { actorSid: opts.callerSid } : {}) });
-    if (task.phase !== 'WAITING') return { parked: false, task_id: taskId, reason: 'not_written' };
+    if (task.phase !== 'WAITING') {
+      // A task that asks the user stays Needs you; the trigger still wakes it (user-ask-park.ts).
+      const { asksUserNow } = await import('../user-ask-park.js');
+      return { parked: false, task_id: taskId, reason: task.phase === 'NEED_ACTION' && asksUserNow(task, { ownReport: false }) ? 'asks_user' : 'not_written' };
+    }
     return {
       parked: true, task_id: taskId, wait_until: task.wait_until ?? null,
       ...(before.phase === 'WAITING' ? { already_waiting: true } : {}),

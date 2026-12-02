@@ -20,6 +20,7 @@ import { bus, EventNames } from './event-bus.js';
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
 import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
+import { parkOnUserAsk } from './user-ask-park.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
 import { TaskSyncError, TASK_SYNC_PUSH_FAILED_LOG, taskSyncPushRecoveryKey } from './task-sync-error.js';
@@ -4907,6 +4908,11 @@ export async function updateTask(
      *  `actorSid`, which means the same): the link tags this write adds are an agent's, never the
      *  user's own, so they join Task.auto_links and a later LINKS list may drop them. */
     tagsByAgent?: boolean
+    /** INTERNAL: the write is a person's own pick (a route with no session caller, a phone's vetted
+     *  pick): his park of a task that asks him still applies (user-ask-park.ts). */
+    byPerson?: boolean
+    /** INTERNAL: whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh). */
+    asksUser?: boolean
     /** INTERNAL: this write may put on or take off PLUGIN_RUN_TAG (types.ts): only a program's
      *  takeover of its imported run and adoption pass it. Without it every tag write keeps the marker as it was. */
     pluginRunMarker?: boolean
@@ -5054,6 +5060,7 @@ export async function updateTask(
     task.group_id = gid;
   }
   const phaseBefore = task.phase;
+  let userAskPark: ReturnType<typeof parkOnUserAsk> = null;
   if (updates.phase !== undefined && VALID_PHASES.has(updates.phase)) {
     // CAS guard: if caller specified ifPhase, only apply phase change if current phase matches
     if (eventOptions?.ifPhase && task.phase !== eventOptions.ifPhase) {
@@ -5083,6 +5090,12 @@ export async function updateTask(
       log.task.info('main agent park not applied: the main agent stays active', {
         taskId: task.id, currentPhase: task.phase, source, actorSid: eventOptions?.actorSid,
       });
+    } else if ((userAskPark = parkOnUserAsk(task, updates.phase, {
+      person: eventOptions?.byPerson === true && !eventOptions.actorSid, asksUser: eventOptions?.asksUser,
+    }))) {
+      // A task asking the user stays Needs you (user-ask-park.ts).
+      log.task.info('park not applied: the task asks the user', { taskId: task.id, currentPhase: task.phase, source, actorSid: eventOptions?.actorSid });
+      if (userAskPark === 'NEED_ACTION') applyPhase(task, 'NEED_ACTION');
     } else {
       applyPhase(task, updates.phase);
     }
@@ -8956,7 +8969,7 @@ function isDayPrecisionEcho(existing: string | undefined, incoming: unknown): bo
 function prepareRawUpdate(
   task: Task,
   updates: TaskRawPatch,
-  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean },
+  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; park?: Parameters<typeof parkOnUserAsk>[2] },
 ): Partial<Task> | null {
   const { id: _ignoreId, ...safeUpdates } = updates as Record<string, unknown>;
   // A raw write never gives a task an outside service it was not on (2026-11-01: a move pushed
@@ -9063,6 +9076,22 @@ function prepareRawUpdate(
     delete safeUpdates.phase;
     delete safeUpdates.status;
   }
+  // A task asking the user stays Needs you: a raw park is Walnut's or a session's, never his pick
+  // (user-ask-park.ts; a phone's replayed pick names its source).
+  // Judged only for a write of this server's own (updateTaskRaw), never a copy of rows another
+  // server or service already wrote (updateTasksBulk: sync pulls, the follower's projection).
+  const userAskPark = opts?.park ? parkOnUserAsk(task, (safeUpdates.phase as TaskPhase | undefined)
+    ?? (safeUpdates.status ? phaseFromStatus(safeUpdates.status as TaskStatus) : undefined), opts.park) : null;
+  if (userAskPark) {
+    log.task.info('park not applied (raw): the task asks the user', { taskId: task.id, currentPhase: task.phase, source: opts?.source });
+    // Its clock goes, and its unread mark stays as it was: a routine's fire turn ending here every
+    // few minutes must not light it again each time (its thread is what he reads).
+    delete safeUpdates.status;
+    delete (safeUpdates as Record<string, unknown>).wait_until;
+    delete (safeUpdates as Record<string, unknown>).unread;
+    if (userAskPark === 'NEED_ACTION') safeUpdates.phase = 'NEED_ACTION';
+    else delete safeUpdates.phase;
+  }
   // wait_until belongs to WAITING alone (applyPhase does this on the other path),
   // and a task entering WAITING with no clock named gets the default one.
   if (task.phase === 'WAITING' && typeof safeUpdates.phase === 'string' && safeUpdates.phase !== 'WAITING'
@@ -9150,6 +9179,10 @@ export async function updateTaskRaw(
      *  other than COMPLETE. The session machine sets it (a new turn, a prompt
      *  that needs the human); sync pulls stay blocked by the held-phase guard. */
     leaveHeld?: boolean;
+    /** The write is a person's own (a phone's pick replayed): his park of a task that asks him applies (user-ask-park.ts). */
+    byPerson?: boolean;
+    /** Whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh), over the stored row's. */
+    asksUser?: boolean;
     /** The session whose call made this write, carried on the phase event so a notice
      *  it causes skips its own author (updateTask's actorSid). */
     actorSid?: string;
@@ -9178,7 +9211,11 @@ export async function updateTaskRaw(
 
     const patch = typeof updates === 'function' ? updates(task) : updates;
     if (!patch) return undefined;
-    const prepared = prepareRawUpdate(task, patch, { reopenTerminal: opts?.reopenTerminal, leaveHeld: opts?.leaveHeld, pulledTags: opts?.pulledTags, pluginRunMarker: opts?.pluginRunMarker });
+    const prepared = prepareRawUpdate(task, patch, {
+      reopenTerminal: opts?.reopenTerminal, leaveHeld: opts?.leaveHeld, pulledTags: opts?.pulledTags, pluginRunMarker: opts?.pluginRunMarker, source: opts?.source,
+      // A park of a task that asks the user (user-ask-park.ts): every raw write of this server's own is judged.
+      park: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
+    });
     if (!prepared) return undefined;
     // Per-field change times (task-field-times.ts), from the row as stored.
     const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes);

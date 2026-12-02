@@ -276,8 +276,12 @@ async function saveTaskReport(
       const { outsideWaitEvidence } = await import('./outside-wait.js');
       next = phaseForReport(report, task, rec?.process_status === 'idle', !!(await outsideWaitEvidence(task).catch(() => null)));
     }
+    // A task that asks the user stays Needs you, whatever a session's or lead's report waits on
+    // (user-ask-park.ts); a person's own report (no setter) parks it as he says.
+    const { asksUserFresh } = await import('../user-ask-park.js');
+    if (next === 'WAITING' && setter && await asksUserFresh(task, { report })) next = task.org_role ? null : 'NEED_ACTION';
     if (next && next !== task.phase) {
-      await updateTask(task.id, { phase: next }, { source: 'api' });
+      await updateTask(task.id, { phase: next }, { source: 'api', ...(setter ? {} : { byPerson: true }) });
       phase = next;
     }
   }

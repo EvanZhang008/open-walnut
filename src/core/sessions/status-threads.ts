@@ -310,7 +310,8 @@ export function seenRefs(raw: string): string[] {
  * FOR_USER_ASK read "something to read: It answered your question" while all that was left was a
  * rollout outside. In order:
  *  - a real ask of the user (FOR_USER_ASK, or a wait on the user) always wins, and so does an ask
- *    Walnut already turned into a report to its lead (kindless_ask): unchanged;
+ *    Walnut already turned into a report to its lead (kindless_ask), or a needs-you while one of its
+ *    threads waits on him (`asksUser`): unchanged;
  *  - the task's own work going on (working, or waiting on its own build): unchanged;
  *  - any thread working: working;
  *  - else the task's own named wait stands; else any thread waiting: waiting outside, on those threads;
@@ -318,10 +319,15 @@ export function seenRefs(raw: string): string[] {
  * Only a state it changes is marked `from_threads` (its answered threads carry what it answered).
  * Pure; the lines stay on the result for the caller to apply.
  */
-export function settleStateFromThreads(report: StatusReport): StatusReport {
+export function settleStateFromThreads(report: StatusReport, opts: { asksUser?: boolean } = {}): StatusReport {
   const lines = [...(report.threads ?? []), ...(report.threads_new ?? [])];
   if (!lines.length) return report;
   if ((report.state === 'needs' && report.ask?.trim()) || report.kindless_ask) return report;
+  // A needs-you whose ask a thread carries (that thread waits on him: `asksUser`) is a real ask
+  // too: another thread's wait never turns it into Waiting (2026-12-02:
+  // mvbddhrq-6617 waited on his Touch ID on one thread, and its wait for an extension on another
+  // parked it with a 4-hour clock; user-ask-park.ts).
+  if (report.state === 'needs' && opts.asksUser) return report;
   // A turn that answered his message keeps answered_person beside this state (status-question.ts):
   // it reads "the answer to read; then it waits on: ..." until he writes again or its next turn of
   // its own parks it (user-status.ts), so the answer is his to read first (2026-10-31, the user: "I

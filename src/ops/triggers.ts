@@ -203,6 +203,7 @@ defineOp({
       ? ` The task is now Waiting, off the user's list, until it fires${w.wait_until ? ` or ${w.wait_until}` : ''}.${unnamed}`
       : w?.reason === 'main_stays_active' ? ' The task it delivers into is the main agent\'s, which never parks: it stays active and on the user\'s list, and the fire wakes it like any message.'
       : w?.reason === 'watches_user' ? ' The task was not parked: this trigger watches the user\'s ask, and a wait on the user stays Needs you.'
+      : w?.reason === 'asks_user' ? ' The task was not parked: a thread of its own waits on the user, so it stays Needs you; the trigger still wakes it when it fires.'
       : w?.reason === 'own_work' ? ' The task was not parked: this trigger watches your own work (watches:"own"), which is work going on, so the task reads Working, never Waiting.'
       : w?.reason === 'wait_false' ? ' The task was left as it is (no wait:true); park it with task_update phase=WAITING once only the wait is left and the user has nothing of yours to read.'
       : w?.reason === 'other_task' ? ' The task it delivers into was left as it is (not your task; pass wait:true to park it).'

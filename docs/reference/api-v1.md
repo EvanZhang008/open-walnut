@@ -1228,6 +1228,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
     A `wait_until` alone on it is `400 main_stays_active`. Its turn ends keep it
     `IN_PROGRESS`; it moves to `NEED_ACTION` only on a prompt for the human or
     an error.
+  - A task that asks the user (a thread of its own in needs, or its report's own
+    ask) is not parked by a session's call or by Walnut (additive, 2026-12-02):
+    it moves to `NEED_ACTION` instead, and the response carries
+    `phase_ignored: { "phase": "WAITING", "reason": "asks_user", "message" }`. A
+    person's own pick (no session caller) still parks it.
   - Calendar window (additive, 2026-08): `end_date` joins `start_date` as the
     end of the task's working block, so a client can move or resize a task on a
     calendar with one PATCH. Both accept an ISO-8601 value, and `""` **or**
