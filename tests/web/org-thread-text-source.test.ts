@@ -123,7 +123,9 @@ describe('guard: the server records each writer from Walnut\'s own record only',
     for (const fn of ['setReply', 'normalizeReplySource']) rest = rest.replace(bodyOf(model, fn), '')
     expect(rest).not.toMatch(/\.reply\s*=[^=]/)
     expect(rest).not.toMatch(/\.reply_(by|sid|host)\s*=[^=]/)
-    expect(bodyOf(model, 'updateThread')).toMatch(/if \(text !== cur\.reply\) \{[\s\S]*?setReply\(next, text, by, source\)/)
+    // A new description is compared whole (descriptionOf: the reply, or its whole beside a bounded head
+    // with threads_reply_is_card), or as the reply before that; setReply stays the one writer either way.
+    expect(bodyOf(model, 'updateThread')).toMatch(/if \((?:full !== descriptionOf\(cur\)|text !== cur\.reply)\) \{[\s\S]*?setReply\(next, text, by, source\)/)
     expect(bodyOf(model, 'openThread')).toMatch(/verifiedSource\(source\)/)
   })
 
