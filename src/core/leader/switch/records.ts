@@ -196,6 +196,11 @@ function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
+/** A job lock another live process holds: its content as read when the lock was refused (SwitchLockInfo for a source job's). */
+export class JobLockHeld extends Error {
+  constructor(message: string, readonly holder: (SwitchLockInfo & { pid: number; at?: string }) | null) { super(message) }
+}
+
 /** The lock of one job (`file`): see takeSwitchLock. `what` names it in the refusal. */
 export function takeJobLock(file: string, what: string, info: object = {}): () => void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -207,10 +212,11 @@ export function takeJobLock(file: string, what: string, info: object = {}): () =
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
       let pid = 0
-      try { pid = Number(JSON.parse(fs.readFileSync(file, 'utf8')).pid) } catch { /* torn: judge by age */ }
+      let held: (SwitchLockInfo & { pid: number; at?: string }) | null = null
+      try { held = JSON.parse(fs.readFileSync(file, 'utf8')); pid = Number(held?.pid) } catch { /* torn: judge by age */ }
       const alive = pid > 1 && pidAlive(pid)
       const old = (() => { try { return Date.now() - fs.statSync(file).mtimeMs > 60_000 } catch { return true } })()
-      if (alive || (!pid && !old)) throw new Error(`${what} (pid ${pid || '?'}): wait for it, or stop it first`)
+      if (alive || (!pid && !old)) throw new JobLockHeld(`${what} (pid ${pid || '?'}): wait for it, or stop it first`, alive && held ? { ...held, pid } : null)
       try { fs.unlinkSync(file) } catch { /* taken by another */ }
     }
   }

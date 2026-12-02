@@ -1089,15 +1089,20 @@ async function lateCancel(x: Ctx): Promise<void> {
   })
   const st = r.state
   const byHand = !!st && (st.rollbackWhy === 'cancelled by hand' || st.log.some((l) => /cancelled by hand/.test(l.note ?? '')))
-  const said = (out: string) => /Not cancelled: the cancel asked at \S+ came too late/.test(out)
+  const said = (out: string) => /Not cancelled: the cancel asked at \S+ came too late/.exec(out)?.[0] ?? null
   const cx = cancel as { code: number | null; out: string } | null
-  c.add('late cancel: --cancel was asked inside the old leader\'s switch stop', askedAt === 'stop-source' && !!cx, `asked at ${askedAt || 'never'}`)
+  // Inside the stop: the cancel's own time (its request's, kept in the record) between the server's stop and the job's
+  // wait-target (the stop's end, its final mark out).
+  const asked = Date.parse(st?.cancelTooLate ?? '')
+  const stopEnd = Date.parse(st?.log.find((l) => l.step === 'wait-target')?.at ?? '')
+  const inStop = askedAt === 'stop-source' && Date.parse(st?.stoppedAt ?? '') <= asked && asked <= stopEnd
+  c.add('late cancel: --cancel was asked inside the old leader\'s switch stop', inStop, `asked at ${st?.cancelTooLate ?? 'unknown'} (step ${askedAt || 'never'}); stop began ${st?.stoppedAt ?? '?'}; its end (wait-target) ${Number.isFinite(stopEnd) ? new Date(stopEnd).toISOString() : '?'}`)
   c.add('late cancel: the switch goes forward (both jobs done), the record says the cancel came too late and never "cancelled by hand"',
     st?.step === 'done' && r.target?.step === 'done' && !!st.cancelTooLate && !byHand && !st.rollbackWhy,
     `source ${st?.step} (cancelTooLate ${st?.cancelTooLate ?? 'none'}; rollbackWhy ${st?.rollbackWhy ?? 'none'}; last ${st?.log.at(-1)?.note?.slice(0, 200)}); target ${r.target?.step}`)
   c.add('late cancel: the --cancel command and the switch command both say "Switched" and "Not cancelled: ... too late", exit 0',
-    cx?.code === 0 && r.code === 0 && said(cx.out) && said(r.out) && !/Rolled back/.test(`${cx.out}${r.out}`),
-    `--cancel exit ${cx?.code}: ${cx ? last(cx.out, 2) : 'not run'} | switch exit ${r.code}: ${last(r.out, 2)}`)
+    cx?.code === 0 && r.code === 0 && !!said(cx.out) && !!said(r.out) && /^Switched: /m.test(cx.out) && /^Switched: /m.test(r.out) && !/Rolled back/.test(`${cx.out}${r.out}`),
+    `--cancel exit ${cx?.code}: ${cx ? said(cx.out) ?? last(cx.out, 3) : 'not run'} | switch exit ${r.code}: ${said(r.out) ?? last(r.out, 3)}`)
   await oneLeader(x, 'late cancel', roles.leader)
   if (st?.step === 'done') await checkOneLeader(c, 'late cancel', L, roles.leader, { stoppedAt: st.stoppedAt, startedAt: st.startedAt })
   await checkCarried(c, w, roles.leader, L, x.carried, 'late cancel')

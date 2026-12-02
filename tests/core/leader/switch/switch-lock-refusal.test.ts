@@ -13,7 +13,7 @@ import path from 'node:path'
 import YAML from 'yaml'
 import { runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
 import { runLeaderSwitch } from '../../../../src/core/leader/switch/switch-command.js'
-import { readJobLock, switchLockFile, writeDurableJson } from '../../../../src/core/leader/switch/records.js'
+import { JobLockHeld, readJobLock, switchLockFile, takeSwitchLock, writeDurableJson } from '../../../../src/core/leader/switch/records.js'
 import { switchStateFile, type SwitchState } from '../../../../src/core/leader/switch/flow.js'
 
 const OTHER = '20261202T110507-c24bbe'
@@ -71,6 +71,15 @@ describe('the source job refused by another switch job\'s lock', () => {
     otherJob({ switchId: OTHER, to: 'machine-b' })
     const err = await runSourceJob({ home, to: 'machine-b', env, notes: null }).then(() => null, (e: Error) => e)
     expect(err?.message).toMatch(new RegExp(`switch ${OTHER} to machine-b, started by someone not known yet \\(its checks run\\)`))
+  })
+
+  it('the refusal carries the lock as it was read then, so a lock released a moment later still names its switch', () => {
+    const p = otherJob({ switchId: OTHER, to: 'machine-b' })
+    let err: unknown = null
+    try { takeSwitchLock(home) } catch (e) { err = e }
+    expect(err).toBeInstanceOf(JobLockHeld)
+    expect((err as JobLockHeld).holder).toMatchObject({ pid: p.pid, switchId: OTHER, to: 'machine-b' })
+    p.kill('SIGKILL')
   })
 
   it('its own lock says which switch it is: id and target from the start, who started it once the begin answered', () => {

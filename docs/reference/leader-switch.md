@@ -124,10 +124,12 @@ it gave up rolls back by its reason; a stop that ended with its final mark makes
 the new leader may be committing on that mark, and on another machine its job never sees this cancel (the old
 leader's copy link, the only way there, ended with the stop). The source job then says so and follows the
 switch to the end the witnesses' record decides, as wait-target does: forward once the commit stands, a
-rollback only when the new leader gave up or its window and the take-back time ended with no commit. The
-record keeps `cancelTooLate`; the command prints "Not cancelled: the cancel asked at T came too late ..." under
+rollback only when the new leader gave up or its window and the take-back time ended with no commit. On one
+computer the new leader's job reads the cancel too and may give up before its commit: the switch then rolls back
+by that ("machine-b gave up: cancelled by hand"). A switch that went forward keeps `cancelTooLate` (when the cancel
+was asked) in its record, and the command prints "Not cancelled: the cancel asked at T came too late ..." under
 "Switched". A cancel of a job that ended before its handover POST (no handover recorded, the old leader still
-leads on its own record) finishes as a rollback with nothing to take back. One source job runs per home
+leads on its own record) finishes as a rollback: the server's take-back answers ok, with nothing to take back. One source job runs per home
 (`local/leader-switch/switch.lock`, which names its switch id, target and, once its begin answered, who started
 it) and one target job per switch.
 

@@ -4,7 +4,8 @@
  *
  * - before the old leader's switch stop (the job died in the handover, before or after its POST): the old leader's
  *   server still runs and takes back whatever handover it holds, so the cancel finishes as a rollback, cancelled by
- *   hand; with no handover to take back (the job died before its POST) the server leads on and that is the cancel's end.
+ *   hand; with no handover to take back (the job died before its POST) the server answers ok and leads on (runtime.ts
+ *   cancel(), runtime.test.ts) and that is the cancel's end.
  * - after the stop ended with its final mark: the new leader may be promoting on that mark, and on another machine its
  *   job never sees this cancel. A rollback here started the old home beside it while its commit stood (the window
  *   rehearsal of 2026-12-02, switch 20261202T112050-e29994: the source job said "rolled back: cancelled by hand",
@@ -59,7 +60,8 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-const cancelByHand = () => writeDurableJson(sourceCancelFile(home), { switchId: SWITCH, at: new Date().toISOString() })
+const ASKED_AT = '2026-12-02T11:21:31.000Z'
+const cancelByHand = () => writeDurableJson(sourceCancelFile(home), { switchId: SWITCH, at: ASKED_AT })
 
 /**
  * The old leader's server: a real process (its pid and start mark are what the job checks). `in-stop`: its switch
@@ -153,8 +155,9 @@ describe('a cancel asked after the old leader\'s final mark is too late: the wit
     expect(readMarker(home)?.state).toBe('handed-over')
     expect(mentionsCancelledByHand(st)).toBe(false)
     expect(st.rollbackWhy).toBeUndefined()
-    expect(st.cancelTooLate).toBeTruthy()
-    expect(lines.some((l) => /too late/.test(l))).toBe(true)
+    // When the cancel was asked (its request's own time), not when the job read it.
+    expect(st.cancelTooLate).toBe(ASKED_AT)
+    expect(lines.some((l) => /too late for machine-a to roll back on its own/.test(l))).toBe(true)
     expect(st.log.at(-1)?.note).toMatch(/machine-b leads.*too late/)
     expect(fs.existsSync(sourceCancelFile(home))).toBe(false)
     expect(sourceStatusOf(st).cancelTooLate).toBe(st.cancelTooLate)
@@ -180,13 +183,14 @@ describe('a cancel asked after the old leader\'s final mark is too late: the wit
     expect(st.step).toBe('rolled-back')
     expect(st.rollbackWhy).toMatch(/did not commit before its deadline/)
     expect(mentionsCancelledByHand(st)).toBe(false)
-    expect(st.cancelTooLate).toBeTruthy()
+    // A rollback's record names its own reason: no "too late" beside it.
+    expect(st.cancelTooLate).toBeUndefined()
     expect(side.starts).toEqual(['leader'])
   })
 
   it('lateCancelWords: what the record and the command say of it, nothing without one', () => {
     expect(lateCancelWords({ from: 'machine-a', to: 'machine-b' })).toBe('')
-    expect(lateCancelWords({ from: 'machine-a', to: 'machine-b', cancelTooLate: '2026-12-02T11:21:31.000Z' })).toMatch(/cancel asked at 2026-12-02T11:21:31.000Z came too late: machine-a's final mark was out/)
+    expect(lateCancelWords({ from: 'machine-a', to: 'machine-b', cancelTooLate: ASKED_AT })).toBe(`the cancel asked at ${ASKED_AT} came too late: machine-a's final mark was out and machine-b's commit stood`)
   })
 })
 
@@ -200,22 +204,6 @@ describe('a cancel before the old leader\'s stop still rolls back', () => {
     expect(st.rollbackWhy).toBe('cancelled by hand')
     expect(st.cancelTooLate).toBeUndefined()
     expect(side.calls).toContain('POST /api/leader/cancel')
-    expect(side.starts).toEqual([])
-    expect(readMarker(home)).toBeNull()
-  })
-
-  it('the server answers that it holds nothing to cancel while it still leads (no handover recorded): a finished cancel, not a stuck one', async () => {
-    const side = new OldLeader('leads')
-    const api = side.api.bind(side)
-    side.api = async (method: string, urlPath: string) => {
-      if (method === 'POST' && urlPath === '/api/leader/cancel') { side.calls.push('POST /api/leader/cancel'); return { status: 409, json: { ok: false, why: 'the cancel record did not reach a majority of the witnesses' } } }
-      return api(method, urlPath)
-    }
-    await stateAt('handover', side, { handover: undefined, commitDeadline: undefined })
-    cancelByHand()
-    const st = await run(side, async () => ({ standing: OWN, answered: 3 }))
-    expect(st.step).toBe('rolled-back')
-    expect(st.rollbackWhy).toBe('cancelled by hand')
     expect(side.starts).toEqual([])
     expect(readMarker(home)).toBeNull()
   })

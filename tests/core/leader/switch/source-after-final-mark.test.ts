@@ -171,6 +171,8 @@ describe('the source job after its final mark: killed at each step and resumed, 
     fs.writeFileSync(sourceCancelFile(home), JSON.stringify({ switchId: SWITCH }))
     const st = await run(side, { commitFirst: true })
     expectLikeUnkilled(st, side)
-    expect(st.log.some((l) => l.step === 'cancel')).toBe(true)
+    // Past the final mark the cancel does not count (source-late-cancel.test.ts): no cancel step, the record says so.
+    expect(st.log.some((l) => l.step === 'cancel')).toBe(false)
+    expect(st.cancelTooLate).toBeTruthy()
   })
 })
