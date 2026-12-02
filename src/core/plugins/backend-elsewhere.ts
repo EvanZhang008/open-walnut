@@ -28,6 +28,8 @@ export interface PluginBackendAnswers {
   tryingOn?(pluginId: string): string | null
   /** How words name a machine (its label, else its key). */
   labelOf?(hostKey: string): string
+  /** Why a machine's silence does not count now (its link is up), or null (backend-handover-gate.ts silenceHeld). */
+  silenceHeld?(hostKey: string): 'updating' | 'link-up' | null
 }
 
 let answers: PluginBackendAnswers | null = null
@@ -93,6 +95,11 @@ export function pluginBackendTryingOn(pluginId: string): string | null {
 /** The name words use for a machine (its label), else its key: the runner knows the labels. */
 export function pluginBackendHostLabel(hostKey: string): string {
   return ask((a) => a.labelOf?.(hostKey) ?? null) ?? hostKey
+}
+
+/** Why `hostKey`'s silence does not count now although no report of it stands (its link is up: Walnut updating there, or not), or null. */
+export function pluginBackendSilenceHeld(hostKey: string): 'updating' | 'link-up' | null {
+  return ask((a) => a.silenceHeld?.(hostKey) ?? null)
 }
 
 /** Where `pluginId`'s handover stands while it waits (stopping here first, or for machines to confirm their stop), or null. */

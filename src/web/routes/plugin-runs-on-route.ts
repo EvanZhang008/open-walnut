@@ -53,7 +53,7 @@ const SYSTEMS = ['macos', 'linux', 'windows'] as const
 
 /** What the view is built from, for one plugin; null for a plugin this server did not find. */
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
-  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn, pluginBackendTooOldOn, pluginBackendTryingOn }, hostServer] = await Promise.all([
+  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHosts }, { pluginBackendWroteSecretOn, pluginBackendTooOldOn, pluginBackendTryingOn, pluginBackendSilenceHeld }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
     import('../../core/plugins/backend-places.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
@@ -92,6 +92,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ...(strict ? await leaseGapOf(hostServer, config.plugin_jobs?.[pluginId]?.run_on, !installed) : {}),
     ...(placedOn && pluginBackendTooOldOn(pluginId) === placedOn ? { tooOld: true } : {}),
     ...(placedOn && pluginBackendTryingOn(pluginId) === placedOn ? { tryingAgain: true } : {}),
+    ...(strict && placedOn && pluginBackendSilenceHeld(placedOn) ? { waitHeld: pluginBackendSilenceHeld(placedOn)! } : {}),
     ...await mailCalendarApartInput(pluginId, former),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,

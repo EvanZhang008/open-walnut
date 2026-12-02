@@ -22,6 +22,15 @@ import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK
  */
 export const LEASE_WORDS = `${Math.ceil((LEADER_LINK_CLOSE_MS + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`
 
+/** The wait once the link to a machine that stopped answering has closed: its lease and the leader's margin. */
+export const AFTER_CLOSE_WORDS = `${Math.ceil((INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`
+
+/**
+ * Why a machine's silence does not count although no report of it stands (backend-handover-gate.ts): its link is up, so it
+ * may hear this leader still, while Walnut updates there (`updating`) or not (`link-up`). The leader never takes over then.
+ */
+export type SilenceHeld = 'updating' | 'link-up'
+
 /** Where a handover stands, and what the runner does next. */
 export interface HandoverStep {
   /** The plugin may run on its target now (the leader, or the host named in its spec). */

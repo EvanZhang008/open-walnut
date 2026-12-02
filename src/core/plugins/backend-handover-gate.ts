@@ -8,7 +8,7 @@
 import { BACKEND_REPORT_FRESH_MS, backendReportStands, codeHeldOn, codeMissingWords, type BackendHostView, type PluginBackendReport } from './backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
 import { backendNamedUnconfirmed, noteBackendNamed, noteBackendStopConfirmed } from './backend-record.js'
-import { LEASE_WORDS, handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
+import { AFTER_CLOSE_WORDS, LEASE_WORDS, handoverStep, stopConfirmed, type HandoverStep, type SilenceHeld } from './backend-handover.js'
 
 /** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
 export function reported(view: BackendHostView | undefined, now: number): boolean {
@@ -109,15 +109,20 @@ export function createHandoverGate(d: HandoverGateDeps) {
     if (!answerEpoch.has(answer)) answerEpoch.set(answer, known ? link.epoch : -1)
     return answerEpoch.get(answer) === link.epoch
   }
+  /** The machines whose silence does not count now although no report of theirs stands (their link is up), and why. */
+  const held = new Map<string, SilenceHeld>()
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
   function watch(host: string): void {
     const view = d.view(host)
     const now = d.now()
     const link = d.linkOf?.(host) ?? null
     const current = onThisLink(host, view, link)
-    if (reported(view, now)) { silentSince.delete(host); floor.delete(host); return }
+    if (reported(view, now)) { silentSince.delete(host); floor.delete(host); held.delete(host); return }
     if (!silentSince.has(host)) silentSince.set(host, now)
-    const at = !link ? null : !link.open ? link.downSince : answeredNotRunning(view, current) ? null : now
+    const up = !!link && link.open && !answeredNotRunning(view, current)
+    if (up) held.set(host, view?.phase === 'installing' ? 'updating' : 'link-up')
+    else held.delete(host)
+    const at = !link ? null : !link.open ? link.downSince : up ? now : null
     if (at !== null) floor.set(host, Math.max(floor.get(host) ?? at, at))
   }
   /** The machine has been silent for the lease and the margin, counted from its link's floor: whatever it ran there has stopped itself. */
@@ -241,7 +246,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
     stageOf: (id: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null => {
       const step = handover.get(id)
       if (!step || step.may || step.stage === 'go') return null
-      const silent = step.stage === 'confirming' && [...(told.get(id) ?? [])].some((host) => host !== step.target && silentSince.has(host))
+      // Silent: a timeout follows. Not while its link is up (it may hear this leader still): then none does.
+      const silent = step.stage === 'confirming' && [...(told.get(id) ?? [])].some((host) => host !== step.target && silentSince.has(host) && !held.has(host))
       return { stage: step.stage, waitingOn: step.waitingOn, silent }
     },
     /** Whether `id` is named to `host` (its target) whose Walnut is too old to run it: it stays stopped here and starts nowhere. */
@@ -249,6 +255,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
       const step = handover.get(id)
       return step?.may && step.target && tooOld(id, step.target, view(step.target)) ? step.target : null
     },
+    /** Why `host`'s silence does not count now although no report of it stands (its link is up), or null. */
+    silenceHeld: (host: string): SilenceHeld | null => held.get(host) ?? null,
     /** The plugin is picked again: it is tried on its machine once more. */
     retry: (id: string): void => { const fell = fellBack.get(id); if (fell && fellBack.delete(id)) trying.set(id, fell.host) },
     /** The machine `id` is being tried on again after a retry, with nothing confirmed since; null otherwise. */
@@ -268,7 +276,11 @@ export function createHandoverGate(d: HandoverGateDeps) {
       if (tooOld(id, host, view)) {
         return `Placed on ${label}, but Walnut there is too old to run a plugin with its own sign-in: update Walnut on ${label}. It is not run here meanwhile (nothing counts what it sends).`
       }
-      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). If ${label} does not answer, it runs here after about ${LEASE_WORDS}.`
+      const wait = held.get(host)
+      const then = wait === 'updating' ? `While Walnut on ${label} updates, it stays there.`
+        : wait === 'link-up' ? `If the link to ${label} closes, it runs here about ${AFTER_CLOSE_WORDS} later.`
+          : `If ${label} does not answer, it runs here after about ${LEASE_WORDS}.`
+      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). ${then}`
     },
   }
 }

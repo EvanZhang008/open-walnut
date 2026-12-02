@@ -101,6 +101,20 @@ describe('nothing is cut: an install on the machine outlasts the lease', () => {
     expect(m.leaderRuns.has('p')).toBe(false)
   })
 
+  // Review round 1, finding 5: while the link is up the leader never takes it over, so its words promise no time.
+  it('the words while it waits say why, never a time it will not keep', async () => {
+    const m = await machines(WORST)
+    for (let i = 0; i < 12; i++) await m.step(SECOND)
+    m.install()
+    for (let i = 0; i < 5; i++) await m.step(SECOND)
+    expect(m.runner.elsewhere('p')).toMatch(/While Walnut on Home PC updates, it stays there\.$/)
+    expect(m.runner.elsewhere('p')).not.toMatch(/minutes/)
+    // Moved back here mid-install: waiting for that machine to confirm its stop, with no timeout promised while its link is up.
+    m.placed.delete('p')
+    for (let i = 0; i < 5; i++) await m.step(SECOND)
+    expect(m.runner.handoverStage('p')).toMatchObject({ stage: 'confirming', silent: false })
+  })
+
   it('the check can see the fault: with the leader told nothing of its link, both run it from the lease to the install\'s end', async () => {
     const { tookIt, during } = await install({ ...WORST, noLinkState: true })
     expect(tookIt).toBe(true)

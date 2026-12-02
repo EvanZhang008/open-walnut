@@ -17,6 +17,7 @@ import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type Bac
 import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
 import { createHandoverGate, reported, type SessionLink } from './backend-handover-gate.js'
+import type { SilenceHeld } from './backend-handover.js'
 
 export interface LeaderBackendRunnerDeps {
   /** Every placed plugin and its host, now. */
@@ -84,6 +85,8 @@ export interface LeaderBackendRunner {
   tryingOn(pluginId: string): string | null
   /** The name a machine goes by in words (its label, else its key). */
   labelOf(hostKey: string): string
+  /** Why `hostKey`'s silence does not count now although no report of it stands (its link is up), or null. */
+  silenceHeld(hostKey: string): SilenceHeld | null
   /** The plugin is picked again: it is tried on its machine once more. */
   retry(pluginId: string): void
   /**
@@ -246,6 +249,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     tooOldOn: (id) => gateState.tooOldOn(id, deps.view),
     tryingOn: gateState.tryingOn,
     labelOf: (hostKey) => deps.labelOf?.(hostKey) ?? hostKey,
+    silenceHeld: gateState.silenceHeld,
     retry: (id) => { gateState.retry(id); void look() },
     placedOn: (id, host) => {
       if (lastPlaced.get(id) !== host) return false

@@ -479,6 +479,12 @@ describe('the Runs on row', () => {
       it('a target that has not answered yet says the timeout as what happens next', () => {
         expect(wait(undefined, { reportStands: false }).text).toBe('Starting on home-pc: it has not answered yet. If it stays silent for about 3 minutes, it runs here instead.')
       })
+      // Review round 1, finding 5: while its link is up the leader never takes it over (that machine may hear it still), so no time is promised.
+      it('a target whose link stays up: what it waits for instead of a time; one Walnut is updating: it stays there', () => {
+        expect(wait(undefined, { reportStands: false, waitHeld: 'link-up' }).text).toBe('Starting on home-pc: it has not answered yet. If the link to home-pc closes, it runs here about 2 minutes later.')
+        expect(wait(undefined, { reportStands: false, waitHeld: 'updating' }).text).toBe('Walnut on home-pc is updating: Acme Relay stays on home-pc and is not run here meanwhile.')
+        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }, { reportStands: false, waitHeld: 'link-up' }).text).not.toContain('3 minutes')
+      })
       it('a plugin this server still runs, with no handover under way, is never said to be starting elsewhere (a solo leader\'s built-in with no runner holding it)', () => {
         const here = wait(undefined, { reportStands: false, runsHereNow: true })
         expect(here.text).not.toContain('Starting on')

@@ -19,7 +19,7 @@ import { clause } from '../../utils/format.js'
 import { missingRequires } from './plugin-requires.js'
 import type { PlacedNow } from './backend-placement.js'
 import { sendGateMenuWords, sendGateWords, type SendGateWhy } from './send-gate-words.js'
-import { LEASE_WORDS, handoverWords } from './backend-handover.js'
+import { AFTER_CLOSE_WORDS, LEASE_WORDS, handoverWords, type SilenceHeld } from './backend-handover.js'
 import { ownSignInStep, placedLimits, placedMenuWords } from './own-sign-in.js'
 
 export const RUNS_ON_LOCAL = '__local__'
@@ -80,6 +80,8 @@ export interface RunsOnInput {
   fellBack?: { host: string; why: string; kind?: 'code' | 'load' | 'silent'; detail?: string }
   /** Where its handover waits while it is blocked: stopping on this machine first, or for machines to confirm their stop (a machine that has gone silent: `silent`). */
   handover?: { stage: 'stopping-here' | 'confirming'; waitingOn: readonly string[]; silent: boolean }
+  /** The machine it is placed on has no report standing, but its link is up, so the leader never takes it over (backend-handover-gate.ts silenceHeld). */
+  waitHeld?: SilenceHeld
   /** The host its backend is placed on now (backend-places.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
   /** Where Automatic places its backend (backend-places.ts automaticBackendHosts): the machine that led before, or null: here. */
@@ -391,7 +393,10 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     help = input.handover?.stage === 'stopping-here' ? `Stopping here first. ${startsNext}: nothing to do.`
       : input.handover?.stage === 'confirming'
         ? `Waiting for ${names} to confirm it stopped. ${startsNext}: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
-        : input.reportStands ? `Starting on ${there}.` : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
+        : input.reportStands ? `Starting on ${there}.`
+          : input.waitHeld === 'updating' ? `Walnut on ${there} is updating: ${name} stays on ${there} and is not run here meanwhile.`
+            : input.waitHeld === 'link-up' ? `Starting on ${there}: it has not answered yet. If the link to ${there} closes, it runs here about ${AFTER_CLOSE_WORDS} later.`
+              : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
     if (!input.tooOld) tone = null
   }
   // A try again was taken: said until a state is confirmed (the machine runs it, or it falls back again).
