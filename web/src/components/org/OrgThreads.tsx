@@ -78,7 +78,8 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { ThreadIdMark } from './ThreadIdMark';
 import { PoppedThreadCard } from './PoppedThreadCard';
-import { awaitsTriage, triageMergeEnds } from './thread-triage';
+import { inPendingTriage, noteInTriage, triageMergeEnds, wasInTriage } from './thread-triage';
+import { showsAcknowledge } from './thread-card-actions';
 import { ThreadTriageGroup } from './ThreadTriageGroup';
 import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
@@ -421,7 +422,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </>) : (<>
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
-            {!letter && !known && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void state.update(t.id, { close: 'acked' })}>Acknowledge</button>}
+            {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
+            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void state.update(t.id, { close: 'acked' })}>Acknowledge</button>}
             {onFollowUp && !letter ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} onSend={(text, images) => onFollowUp(t.id, text, images)} />
             ) : null}
@@ -538,8 +540,9 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     const shownSet = new Set(forHim);
     // Waiting for the agent to place it (thread-triage.ts): its own group on top, never In progress.
     // Joined to another just now: its merged record stays in that place a minute (MERGED_SHOWN_MS).
-    const mergedEnds = list.map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
-    const triage = orderedForHim(list.filter((t) => (!snoozedNow(t, at) && !shownSet.has(t) && awaitsTriage(t, at)) || (!shownSet.has(t) && (triageMergeEnds(t, list) ?? 0) > at)));
+    const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
+    // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
+    const triage = orderedForHim(list.filter((t) => !snoozedNow(t, at) && !shownSet.has(t) && inPendingTriage(t, list, at)));
     const inTriage = new Set(triage);
     return {
       clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
@@ -553,6 +556,8 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     };
   }, [all, now, needsFirst, tick]);
   const closedAll = useMemo(() => (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)), [all, triageIds]);
+  // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
+  useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);
   // A merged record leaves Pending triage at its minute's end, not at the page's next minute tick.
   useEffect(() => {
     if (triageNext === null) return;

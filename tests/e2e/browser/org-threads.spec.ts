@@ -197,7 +197,7 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await expect(c1.getByTestId('org-thread-count')).toHaveText(/^2 messages/)
 })
 
-test('Follow up files under the thread; Acknowledge closes it, Reopen preserves the reaction; a reload keeps them', async ({ page, request }) => {
+test('Follow up files under the thread; once answered Acknowledge closes it, Reopen brings it back; a reload keeps them', async ({ page, request }) => {
   await openThreads(page)
   const t1 = (await threads(request)).find((t) => t.title === `Org: Threads view ${STAMP}`)!
   const c1 = card(page, t1.id)
@@ -218,7 +218,11 @@ test('Follow up files under the thread; Acknowledge closes it, Reopen preserves 
   // It reached the lead's chat too.
   await expect(page.getByTestId('org-detail').locator('[data-testid="org-chat"]').getByText(follow).first()).toBeVisible({ timeout: 60_000 })
 
-  await c1.getByTestId('org-thread-ack').click()
+  // Still being worked on: Follow up only, no Acknowledge (2026-12-01, the user: "it is already wip").
+  await expect(c1.getByTestId('org-thread-ack')).toHaveCount(0)
+  // The lead answers: its result is in, and Acknowledge closes it.
+  await leadUpdates(request, t1.id, { state: 'answered', reply: 'Threads view built: one card per request' })
+  await c1.getByTestId('org-thread-ack').click({ timeout: 20_000 })
   // Out of the open list at once; the closed ones of the week wait behind one quiet line.
   await expect(c1).toHaveCount(0)
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed?.by, { timeout: 15_000 }).toBe('human')
@@ -231,8 +235,10 @@ test('Follow up files under the thread; Acknowledge closes it, Reopen preserves 
   await c1.getByTestId('org-thread-reopen').click()
   await expect(c1).toBeVisible()
   await expect(c1).not.toHaveAttribute('data-state', 'closed')
-  // Reopening is not a new answer: his earlier reaction still keeps it in the quiet list.
-  await expect(page.getByTestId('org-thread-list').locator(`[data-thread-id="${t1.id}"]`)).toHaveCount(0)
+  // Reopened, it is where it stood before his Acknowledge: its result in, Acknowledge on it again.
+  // (A reaction kept across a reopen: the next test, and the merged-record unit tests.)
+  await expect(c1.getByTestId('org-thread-state')).toHaveText('Done')
+  await expect(c1.getByTestId('org-thread-ack')).toBeVisible()
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed, { timeout: 15_000 }).toBeUndefined()
 
   // Threads stays open: another page and back, then a reload (2026-11-01, the user: "If I was in
@@ -329,6 +335,9 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
   expect(overflow).toBeLessThanOrEqual(1)
   await shot(page, 'long')
 
+  // Answered, so it has Acknowledge (a card still on its way has Follow up alone).
+  await leadUpdates(request, thread.id, { state: 'answered', reply: 'Read it: the org is sorted by team now' })
+  await expect(c.getByTestId('org-thread-ack')).toBeVisible({ timeout: 20_000 })
   await page.route(`**/api/v1/tasks/${ids.lead}/threads/${thread.id}`, (route) => (
     route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"internal","message":"disk full"}' }) : route.continue()
   ))

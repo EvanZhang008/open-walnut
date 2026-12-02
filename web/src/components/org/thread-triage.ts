@@ -10,18 +10,21 @@
  * word is this group's (thread-badge.ts). Pure.
  */
 import { FOR_NOW_MAX_MS } from '@/components/sessions/hidden-card-lines-model';
+import { inAcknowledged } from '@open-walnut/thread-groups';
 
 export const TRIAGE_LABEL = 'Pending triage';
 
 /**
  * Its `forNow` mark is on and fresh (a mark older than FOR_NOW_MAX_MS is one no turn end cleared),
- * nothing waits on him there, and the agent has not answered on it yet: an answer is the turn that
- * placed it, even while the mark's clearing is still on its way.
+ * nothing waits on him there, and the agent has neither answered on it nor written its card yet:
+ * either is the agent placing it, even while the mark's clearing is still on its way.
  */
-export function awaitsTriage(t: { forNow?: string; closed?: unknown; state: string; messages?: readonly { answer?: { at: string } }[] }, now: number = Date.now()): boolean {
+export function awaitsTriage(t: { forNow?: string; closed?: unknown; state: string; replyAt?: string; messages?: readonly { answer?: { at: string } }[] }, now: number = Date.now()): boolean {
   if (t.closed || !t.forNow || t.state === 'needs') return false;
   const at = Date.parse(t.forNow);
   if (!Number.isFinite(at) || now - at >= FOR_NOW_MAX_MS) return false;
+  // The agent wrote its card (thread_update reply) since: it placed it, even while its long turn still runs.
+  if (t.replyAt && Date.parse(t.replyAt) >= at) return false;
   return !(t.messages ?? []).some((m) => m.answer && Date.parse(m.answer.at) >= at);
 }
 
@@ -33,8 +36,6 @@ export function awaitsTriage(t: { forNow?: string; closed?: unknown; state: stri
  */
 export const MERGED_SHOWN_MS = 60_000;
 
-/** His message's own thread carries it within this of the thread's making (both stamped by one filing). */
-const OPENED_BY_SLACK_MS = 5_000;
 
 type Merged = { id: string; closed?: unknown; mergedInto?: { id: string; at: string }; opener?: unknown; createdAt: string };
 type Target = { id: string; messages?: readonly { at: string; via?: string }[] };
@@ -51,6 +52,44 @@ export function triageMergeEnds(t: Merged, list: readonly Target[]): number | nu
   const made = Date.parse(t.createdAt);
   if (!Number.isFinite(at) || !Number.isFinite(made) || at - made >= FOR_NOW_MAX_MS) return null;
   const into = list.find((x) => x.id === t.mergedInto!.id);
-  const his = (into?.messages ?? []).some((m) => m.via === 'chat' && Math.abs(Date.parse(m.at) - made) <= OPENED_BY_SLACK_MS);
+  // One filing stamps the thread and his message with the same time (threads-model.ts fileMessage).
+  // A thread split out of another keeps its message's time too: what tells it apart is that it was
+  // never drawn in Pending triage (wasInTriage, the caller).
+  const his = (into?.messages ?? []).some((m) => m.via === 'chat' && Date.parse(m.at) === made);
   return his ? at + MERGED_SHOWN_MS : null;
+}
+
+/**
+ * He acknowledged it and the AI is still deciding where it goes ("AI is deciding where this goes.",
+ * core/org/thread-known.ts inAcknowledged): it waits in Pending triage too, its card saying it was
+ * acknowledged, never in In progress (2026-12-01, the user: "why this acked is in inprgess ... good
+ * to be in triateed, and then mention it is ackoneldged"). A thread of a task below or one asked in
+ * a task is that task's to place. Pure.
+ */
+export function ackAwaitsPlace(t: Parameters<typeof inAcknowledged>[0] & { owner?: unknown; askedIn?: unknown }, now: number = Date.now()): boolean {
+  if (t.owner || t.askedIn || !inAcknowledged(t)) return false;
+  // One nobody placed (the fallback never ran: a node or daemon down) goes back to its quiet
+  // Acknowledged group, never stays on top for days.
+  const at = Date.parse(t.ackedAt ?? '');
+  return Number.isFinite(at) && now - at < FOR_NOW_MAX_MS;
+}
+
+/**
+ * The threads this page drew in Pending triage, and when: a merged record keeps that place only for
+ * one that was there. A thread he split out himself and the agent merged back never was, and its
+ * record reads the same as one from triage (thread-merged-record.ts keeps no mark; a split thread's
+ * createdAt is its message's time). Page memory, never stored.
+ */
+const seenInTriage = new Map<string, number>();
+export function noteInTriage(ids: Iterable<string>, now: number = Date.now()): void {
+  for (const id of ids) seenInTriage.set(id, now);
+  for (const [id, at] of seenInTriage) if (now - at > FOR_NOW_MAX_MS) seenInTriage.delete(id);
+}
+export function wasInTriage(id: string): boolean { return seenInTriage.has(id); }
+/** Test seam. */
+export function resetTriageMemoryForTest(): void { seenInTriage.clear(); }
+
+/** Every thread drawn in Pending triage at `now`: his new subject not placed yet, his Acknowledge not placed yet, a merged record's minute (one that was drawn there). */
+export function inPendingTriage(t: Parameters<typeof ackAwaitsPlace>[0] & Parameters<typeof awaitsTriage>[0] & Merged, list: readonly Target[], now: number = Date.now()): boolean {
+  return awaitsTriage(t, now) || ackAwaitsPlace(t, now) || (wasInTriage(t.id) && (triageMergeEnds(t, list) ?? 0) > now);
 }

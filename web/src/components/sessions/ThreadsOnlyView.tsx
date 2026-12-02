@@ -22,6 +22,7 @@ import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads, type FoldMemory } from '@/components/org/OrgThreads';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -81,10 +82,10 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   const now = useMinuteNow(true);
   // The folds he opened here, kept for this task alone, closed at first (OrgThreads foldMemory).
   const [openedFolds, setOpenedFolds] = usePageViewOf<string[]>('threads-only', 'folds', task.id, [], isNames);
-  const foldMemory = useMemo<FoldMemory>(() => ({
-    opened: new Set(openedFolds),
-    set: (name, open) => setOpenedFolds((was) => (open ? (was.includes(name) ? was : [...was, name]) : was.filter((x) => x !== name))),
-  }), [openedFolds, setOpenedFolds]);
+  const setFold = useLeanCallback((name: string, open: boolean) => setOpenedFolds((was) => (
+    open ? (was.includes(name) ? was : [...was, name]) : (was.includes(name) ? was.filter((x) => x !== name) : was)
+  )), [setOpenedFolds]);
+  const foldMemory = useMemo<FoldMemory>(() => ({ opened: new Set(openedFolds), set: setFold }), [openedFolds, setFold]);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {

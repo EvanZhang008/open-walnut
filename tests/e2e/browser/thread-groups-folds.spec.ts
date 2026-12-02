@@ -6,10 +6,11 @@
  * drew every group's cards (commit 9f73d8e161).
  *
  * A lead with a thread in every group: Needs you (its Board's choice), Done (a result on its card),
- * Working, Waiting (one pending, one snoozed), Acknowledged (he acknowledged it, the AI
- * has not placed it yet: experiment ack_means_known) and Closed; Archived holds none.
+ * Working, Waiting (one pending, one snoozed), one he acknowledged that the AI has not placed yet
+ * (experiment ack_means_known: it waits in Pending triage above the groups, saying so; 2026-12-01,
+ * the user: "good to be in triateed, and then mention it is ackoneldged") and Closed; Archived holds none.
  *  1. By default Needs you and Done show their cards, open, with no toggle; Working, Waiting /
- *     Snoozed, Acknowledged and Closed follow in that order, each one line with its count and no card;
+ *     Snoozed and Closed follow in that order, each one line with its count and no card;
  *     an empty group (Archived) draws nothing; there is no filter row.
  *  2. A click on a fold's head opens it (aria-expanded), its cards each reading the group's word; a
  *     second click folds it. Opened folds are not kept: leaving the Org page and coming back,
@@ -149,7 +150,7 @@ test('by default Needs you and Done show their cards and every other group is on
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(6)
+  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(5)
 
   // 1. Needs you and Done open with their cards and no toggle; the rest folded in order, counted, no card.
   expect(await drawn(page)).toEqual([
@@ -157,10 +158,13 @@ test('by default Needs you and Done show their cards and every other group is on
     { group: 'read', open: true, count: '1', cards: [ids.read], toggle: false },
     { group: 'working', open: false, count: '1', cards: [], toggle: true },
     { group: 'waiting', open: false, count: '2', cards: [], toggle: true },
-    { group: 'known', open: false, count: '1', cards: [], toggle: true },
     { group: 'done', open: false, count: '1', cards: [], toggle: true },
   ])
-  for (const g of ['working', 'waiting', 'known', 'done']) {
+  // His Acknowledge the AI has not placed: in Pending triage, saying it was acknowledged, never a fold.
+  const triaged = page.locator(`section[data-group="triage"] [data-testid="org-thread"][data-thread-id="${ids.known}"]`)
+  await expect(triaged.getByTestId('org-thread-state')).toHaveText('Acknowledged')
+  await expect(triaged.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
+  for (const g of ['working', 'waiting', 'done']) {
     await expect(head(page, g)).toHaveAttribute('aria-expanded', 'false')
     await expect(head(page, g)).toContainText(labels[g])
   }
@@ -175,26 +179,25 @@ test('by default Needs you and Done show their cards and every other group is on
   await shot(page, '0-default-folds')
 
   // 2. A click opens a fold, its cards reading its word; a second click folds it.
-  const want: Record<string, string[]> = { working: [ids.working], waiting: [ids.waiting, ids.snoozed].sort(), known: [ids.known], done: [ids.closed] }
-  for (const g of ['working', 'waiting', 'known', 'done']) {
+  const want: Record<string, string[]> = { working: [ids.working], waiting: [ids.waiting, ids.snoozed].sort(), done: [ids.closed] }
+  for (const g of ['working', 'waiting', 'done']) {
     await head(page, g).click()
     await expect(head(page, g)).toHaveAttribute('aria-expanded', 'true')
     const row = (await drawn(page)).find((x) => x.group === g)!
     expect([...row.cards].sort(), g).toEqual(want[g])
     for (const id of want[g]) await expect(group(page, g).locator(`[data-thread-id="${id}"]`).getByTestId('org-thread-state')).toHaveText(labels[g])
   }
-  await expect(group(page, 'known').locator(`[data-thread-id="${ids.known}"]`).getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
   await expect(group(page, 'waiting').locator(`[data-thread-id="${ids.snoozed}"]`).getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until \w/)
   await shot(page, '1-all-open')
-  await head(page, 'known').click()
-  await expect(group(page, 'known')).toHaveAttribute('data-open', 'false')
-  await expect(group(page, 'known').getByTestId('org-thread')).toHaveCount(0)
+  await head(page, 'done').click()
+  await expect(group(page, 'done')).toHaveAttribute('data-open', 'false')
+  await expect(group(page, 'done').getByTestId('org-thread')).toHaveCount(0)
 
   // Not kept: away from the Org page and back, every fold is folded again; a reload the same.
   await page.getByTestId('sidebar-core-app-home').click()
   await expect(page.getByTestId('org-page')).toHaveCount(0)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
   expect((await shownIds(page)).sort()).toEqual([ids.needs, ids.read].sort())
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
@@ -203,12 +206,12 @@ test('by default Needs you and Done show their cards and every other group is on
   await expect(page.getByTestId('org-detail')).not.toHaveAttribute('data-key', rowKey(PROJECT))
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
 
   // 3. ack_means_known off with nothing left in Acknowledged: no Acknowledged group.
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.known}`, { place: 'waiting', place_why: 'waits on the apples to ripen' }, ids.leadSid)

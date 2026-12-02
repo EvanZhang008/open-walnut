@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
 import { filedUnder, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
-import { MERGED_SHOWN_MS, TRIAGE_LABEL, awaitsTriage, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
+import { MERGED_SHOWN_MS, TRIAGE_LABEL, ackAwaitsPlace, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
 import fs from 'node:fs'
 import { threadBadge } from '../../web/src/components/org/thread-badge.js'
 
@@ -87,6 +87,8 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', closed: { at: '2026-12-01T09:59:30Z' } }, now)).toBe(false)
     // Answered by the agent: the turn placed it, even before the mark's clearing arrives.
     expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', messages: [{ ...base.messages[0], answer: { text: 'Done', at: '2026-12-01T09:59:30Z' } }] }, now)).toBe(false)
+    // The agent wrote its card mid-turn (thread_update reply): placed, while its long turn still runs.
+    expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:59:00Z', replyAt: '2026-12-01T09:59:20Z' }, now)).toBe(false)
     // A mark no turn end cleared (a daemon that died) does not hold it there for ever.
     expect(awaitsTriage({ ...base, forNow: '2026-12-01T09:00:00Z' }, now)).toBe(false)
   })
@@ -100,6 +102,29 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(triageMergeEnds(merged, [{ ...into, messages: [{ at: '2026-12-01T09:59:00Z', via: 'follow-up' }] }])).toBeNull()
     expect(triageMergeEnds({ ...merged, createdAt: '2026-11-30T09:00:00Z' }, [into])).toBeNull()
     expect(triageMergeEnds(base, [into])).toBeNull()
+  })
+  it('a merged record stays in Pending triage only for a thread the page drew there', () => {
+    resetTriageMemoryForTest()
+    const merged = { id: 'th-a', state: 'new', messages: [], createdAt: base.createdAt, closed: { at: '2026-12-01T09:59:40Z' }, mergedInto: { id: 'th-b', at: '2026-12-01T09:59:40Z' } }
+    const into = { id: 'th-b', messages: [{ at: base.createdAt, via: 'chat' }] }
+    // He split it out himself and the agent merged it back (a split thread's createdAt is its message's
+    // time, so the record reads the same): never drawn in triage, so not now either.
+    expect(inPendingTriage(merged, [merged, into], now)).toBe(false)
+    noteInTriage(['th-a'], now - 30_000)
+    expect(inPendingTriage(merged, [merged, into], now)).toBe(true)
+    resetTriageMemoryForTest()
+  })
+  it('his Acknowledge the AI has not placed yet waits in Pending triage, then leaves once placed', () => {
+    const acked = { ...base, state: 'pending', ackedAt: '2026-12-01T09:59:30Z' }
+    expect(ackAwaitsPlace(acked, now)).toBe(true)
+    expect(inPendingTriage(acked, [acked], now)).toBe(true)
+    // Placed by the node (or by Walnut's fallback): its group again.
+    expect(inPendingTriage({ ...acked, ackPlaced: { to: 'waiting', at: '2026-12-01T09:59:50Z', by: 'node' } } as never, [], now)).toBe(false)
+    // Nobody placed it for longer than a mark lives (a node or daemon down): back to its quiet group.
+    expect(ackAwaitsPlace(acked, Date.parse('2026-12-01T11:00:00Z'))).toBe(false)
+    // A task below's thread, or one asked in a task, is that task's to place.
+    expect(ackAwaitsPlace({ ...acked, owner: { task: 't' } })).toBe(false)
+    expect(ackAwaitsPlace({ ...acked, askedIn: { task: 't' } })).toBe(false)
   })
   it('the Threads view draws Pending triage first and keeps its threads out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')

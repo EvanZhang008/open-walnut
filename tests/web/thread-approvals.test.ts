@@ -74,7 +74,8 @@ describe('a folded card with an approval comes into sight', () => {
     // The grouped view's folds and the flat list's lists, plain state of this visit: never his kept show-this choices.
     expect(view).toMatch(/useRevealApprovalThreads\(foldNode, all, tasks, revealCard\)/);
     const reveal = /const revealCard = useLeanCallback\(([^]*?)\}, \[/.exec(view)?.[1] ?? '';
-    expect(reveal).toMatch(/openFold\(g, true\)/);
+    // `false`: for this visit only, never kept (Threads only keeps the folds he opened himself).
+    expect(reveal).toMatch(/openFold\(g, true, false\)/);
     expect(reveal).toMatch(/openList\('hidden', true\)/);
     expect(reveal).toMatch(/openList\('snoozed', true\)/);
     expect(reveal).not.toMatch(/setShow/);

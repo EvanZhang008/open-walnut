@@ -274,6 +274,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await fold.click()
   await expect(cardOf(thread.id)).toBeVisible()
+  // Still on its way: Follow up only, never Acknowledge (2026-12-01, the user: "it is already wip").
+  await expect(cardOf(thread.id).getByTestId('org-thread-ack')).toHaveCount(0)
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
   const wide = await view.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
   expect(wide, 'no sideways scroll in the narrow column').toBe(false)
