@@ -116,6 +116,13 @@ describe('the same action is the same send on both machines', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('only a plugin the leader once placed elsewhere runs as its call\'s action: every other one keeps a new id per send', () => {
+    expect(outward.placedActionId('acme', 'call:c-3')).toBeUndefined()
+    noteBackendHeld('acme', 'host-a')
+    expect(outward.placedActionId('acme', 'call:c-3')).toBe('call:c-3')
+    expect(outward.placedActionId('acme', undefined)).toBeUndefined()
+  })
+
   it('a route write keeps its client op id as its action, as the machine\'s door does', () => {
     expect(outward.routeWriteActionId('POST', 'w_1')).toBe('op:w_1')
     expect(outward.routeWriteActionId('get', 'w_1')).toBeUndefined()
@@ -130,7 +137,7 @@ describe('the same action is the same send on both machines', () => {
     const path = await import('node:path')
     const root = path.resolve(import.meta.dirname, '../../..')
     const api = fs.readFileSync(path.join(root, 'src/core/plugins/server-api.ts'), 'utf8')
-    expect(api).toMatch(/inActionUnlessOne\(opCallActionId\(caller\?\.callId\), async \(\) => structuredOpResult\(await spec\.handler\(/)
+    expect(api).toMatch(/inActionUnlessOne\(placedActionId\(pluginId, opCallActionId\(caller\?\.callId\)\), async \(\) => structuredOpResult\(await spec\.handler\(/)
     const routes = fs.readFileSync(path.join(root, 'src/web/plugin-route-dispatcher.ts'), 'utf8')
     expect(routes).toMatch(/inActionUnlessOne\(action, \(\) => router\(req, res,/)
   })

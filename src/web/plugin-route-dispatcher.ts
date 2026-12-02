@@ -1,6 +1,6 @@
 import express, { Router, type Request, type RequestHandler } from 'express'
 import type { IntegrationRegistry } from '../core/integration-registry.js'
-import { inActionUnlessOne, routeWriteActionId } from '../core/plugins/outward-send.js'
+import { inActionUnlessOne, placedActionId, routeWriteActionId } from '../core/plugins/outward-send.js'
 import { JobRouteError } from '../core/plugin-jobs/serve.js'
 import { forgetFinalAnswer, noteFinalAnswer } from '../core/hosts/repeat-answers.js'
 import { ORIGIN_HEADER, withCallerOrigin } from '../lib/caller-origin.js'
@@ -204,7 +204,7 @@ export function createPluginRouteDispatcher(
     if (router) {
       // A write runs as its client op id's action, as the machine a leader forwards it to runs it (outward-send.ts):
       // the same send ids on both, so a write asked again after a handover is counted once.
-      const action = routeWriteActionId(req.method, req.headers['x-walnut-op-id'])
+      const action = placedActionId(pluginId, routeWriteActionId(req.method, req.headers['x-walnut-op-id']))
       withCallerOrigin(origin, () => inActionUnlessOne(action, () => router(req, res, (error?: unknown) => {
         const jobs = error ? undefined : jobsFor()
         if (!jobs) { next(error); return }

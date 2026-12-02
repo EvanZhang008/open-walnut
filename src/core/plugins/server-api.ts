@@ -916,7 +916,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
       async fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number; sendId?: string } = {}) {
         // The outward door for a write (any method but a read): a machine without the write
         // permission throws to the plugin, which retries as it retries any failed request.
-        const write = accountDoorsGuarded() && !READ_METHODS.has((init.method ?? 'GET').toUpperCase())
+        const writeMethod = !READ_METHODS.has((init.method ?? 'GET').toUpperCase())
+        const write = accountDoorsGuarded() && writeMethod
         // A host replica that runs this plugin for its leader sends a write only once the leader has
         // counted it under `sendId` (outward-send.ts): the plugin names one stable key per logical send.
         const viaLeader = write && (await import('../leader/switch/doors.js')).replicaSendPathInstalled()
@@ -937,7 +938,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         // (outward-send.ts): a write that machine made just before its report was lost is not made again here. With no send id
         // that machine could not have made it (it refuses one), so nothing here can repeat it.
         const { leaderCountsOwnWrite, withOutwardSend } = await import('./outward-send.js')
-        if (!viaLeader && !(write && leaderCountsOwnWrite(pluginId, init.sendId))) return send()
+        // Asked of every write method, guarded doors or not: a leader with no leader switch guards none (review round 2).
+        if (!viaLeader && !(writeMethod && leaderCountsOwnWrite(pluginId, init.sendId))) return send()
         // A service that answered 4xx took nothing (the key may be tried again); a 5xx may have.
         return withOutwardSend(init.sendId ?? '', send, {
           pluginId,
@@ -1100,8 +1102,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           // so `call` is the only way it can reach a route, exactly like a core handler.
           // The call's own action (a write's call id), as the machine the leader forwards it to derives it (outward-send.ts inActionUnlessOne).
           handler: async (args, call, caller) => {
-            const { inActionUnlessOne, opCallActionId } = await import('./outward-send.js')
-            return inActionUnlessOne(opCallActionId(caller?.callId), async () => structuredOpResult(await spec.handler(args, { call, callerKind: caller?.kind ?? 'agent', ...(caller?.sid ? { callerSid: caller.sid } : {}) })))
+            const { inActionUnlessOne, opCallActionId, placedActionId } = await import('./outward-send.js')
+            return inActionUnlessOne(placedActionId(pluginId, opCallActionId(caller?.callId)), async () => structuredOpResult(await spec.handler(args, { call, callerKind: caller?.kind ?? 'agent', ...(caller?.sid ? { callerSid: caller.sid } : {}) })))
           },
           ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
           // A plugin's data comes from outside Walnut (an organizer's event, a colleague's ticket):

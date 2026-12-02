@@ -253,6 +253,16 @@ export function routeWriteActionId(method: string | undefined, opId: unknown): s
   return WRITE_METHODS.has((method ?? '').toUpperCase()) && typeof opId === 'string' && CLIENT_OP_ID.test(opId) ? `op:${opId}` : undefined
 }
 
+/**
+ * `id` for a plugin the leader once held for another machine (or on that machine itself), else none: only such a plugin's
+ * sends can meet a send the other machine made, and an action id numbers its sends by order, so a re-run of one call that
+ * skips a row it sees done could take an earlier row's id and be refused as it (review round 2: one write lost, never two).
+ * Every other plugin keeps a new random id per send, as before.
+ */
+export function placedActionId(pluginId: string, id: string | undefined): string | undefined {
+  return id && (replicaSendPathInstalled() || backendPlacedEver(pluginId)) ? id : undefined
+}
+
 /** The action a plugin op call is: its call id (`call:<id>`, a write's: ops/executor.ts), or none. */
 export function opCallActionId(callId: string | undefined): string | undefined {
   return callId ? `call:${callId}` : undefined
