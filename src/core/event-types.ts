@@ -851,6 +851,16 @@ export interface SessionRetryOverEvent {
   phase?: { trigger: 'session:error' | 'session:result'; why: string };
 }
 
+/**
+ * The turn-end reply-language check sent the turn's final reply back to be written again in the
+ * user's language (core/sessions/reply-sent-back.ts): every live chat stops showing that reply's
+ * text now. `msgIds`: the reply's messages (the stream blocks' msgId), empty when they had none.
+ */
+export interface SessionReplySentBackEvent {
+  sessionId: string;
+  msgIds: string[];
+}
+
 /** The turn-complete self-report wrote a new recap tip (overview and/or recap)
  *  onto the session record. Fires minutes after the turn, so an open panel
  *  needs it: nothing else refetches the record then. Only the fields that
@@ -1593,6 +1603,7 @@ export interface EventPayloadMap {
   'session:recap-updated': SessionRecapUpdatedEvent;
   'session:turn-settled': SessionTurnSettledEvent;
   'session:retry-over': SessionRetryOverEvent;
+  'session:reply-sent-back': SessionReplySentBackEvent;
   'session:cron-fired': SessionCronFiredEvent;
   'session:will-reap': SessionWillReapEvent;
 

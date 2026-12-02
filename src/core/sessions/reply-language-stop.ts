@@ -22,7 +22,7 @@
  * read on the server).
  */
 import { log } from '../../logging/index.js'
-import { HIDDEN_FROM_CHAT_MARK } from '../../lib/hidden-from-chat.js'
+import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_LANGUAGE } from '../../lib/hidden-from-chat.js'
 import { GATE_MIN_SHARE, type Script } from '../../lib/reply-language.js'
 
 /**
@@ -60,9 +60,10 @@ export function replyLanguageStopReason(rule: string, again = false): string {
   // more" then, it wrote nothing, the CLI asked for visible output, and it wrote the reply twice.
   // 2026-12-01: told to "write the same reply again", two sessions wrote the same English reply word
   // for word (one had thought "I must write this in Chinese"), so the note asks for a translation.
+  // SENT_BACK_FOR_LANGUAGE is how every chat reader knows the reply before the note was sent back.
   const what = again
-    ? 'Your reply is still not in the language the user\'s Reply language setting asks for '
-    : 'The reply you just wrote is not in the language the user\'s Reply language setting asks for '
+    ? `Your reply is still not ${SENT_BACK_FOR_LANGUAGE} `
+    : `The reply you just wrote is not ${SENT_BACK_FOR_LANGUAGE} `
   return `${HIDDEN_FROM_CHAT_MARK} ${what}("${rule}"), and the user reads every line of it. `
     + 'Translate it into that language now and write the translation, whole: never the same words again. Code, commands, paths and '
     + 'identifiers stay as they are. Words asked for in another language (a draft for other people, an answer the user wants in English) '

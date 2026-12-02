@@ -6037,7 +6037,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // ── Streaming events: buffer server-side + broadcast to all clients (filtered client-side) ──
     if (event.name === 'session:text-delta') {
       const { sessionId, taskId, delta, msgId, parentToolUseId, subagentType, taskDescription, replayed } = eventData<'session:text-delta'>(event)
-      if (sessionId) {
+      // A late delta of a reply sent back for its language reaches no browser (core/sessions/reply-sent-back.ts).
+      if (sessionId && !sessionStreamBuffer.isSentBack(sessionId, msgId, parentToolUseId)) {
         sessionStreamBuffer.appendTextDelta(sessionId, delta, msgId, parentToolUseId, subagentType, taskDescription)
         sendStreamEvent(sessionId, event.name, event.data)
         enforceStreamingPhase(sessionId, taskId, replayed)

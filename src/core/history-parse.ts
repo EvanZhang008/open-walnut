@@ -15,7 +15,7 @@
  * Moved verbatim from session-history.ts (2026-11-11); the history docs there still describe it.
  */
 
-import { hiddenFromChat } from '../lib/hidden-from-chat.js';
+import { hiddenFromChat, sentBackForLanguage } from '../lib/hidden-from-chat.js';
 import { redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
@@ -43,7 +43,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 17;
+export const HISTORY_CACHE_SCHEMA = 18;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -216,6 +216,10 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the lines Walnut left out of `text` (its status lines, internal-lines.ts
    *  splitInternalLines), shown folded under the reply only where `ui.show_hidden_lines` is on. */
   hidden?: string;
+  /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
+   *  check sent back (core/sessions/reply-language-stop.ts); this row is its rewrite. They are also
+   *  first in `hidden`; no chat shows them as a reply. */
+  sentBack?: string;
   model?: string;
   /** Reasoning effort recorded by the CLI on this assistant message, not a default. */
   effort?: string;
@@ -853,6 +857,11 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     }>;
   }>();
 
+  // Replies a reply-language note sent back (lib/hidden-from-chat.ts sentBackForLanguage), by msgId:
+  // their words go to the `hidden` of the reply after them, never shown as a reply of their own.
+  const sentBackIds = new Set<string>();
+  let lastReplyId: string | undefined;
+
   // First pass: identify Pattern A enqueue entries — a mid-turn FIFO send that the CLI
   // ALSO re-logged as a normal user STRING line, so the enqueue is a duplicate to skip.
   //
@@ -1448,7 +1457,11 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     if (raw.type !== undefined && raw.type !== 'user' && raw.type !== 'assistant') continue;
     // A note Walnut wrote for the model alone (a Stop hook's reason that carries the mark) is in no
     // chat, on any screen (lib/hidden-from-chat.ts).
-    if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) continue;
+    if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) {
+      // The reply before a reply-language note was sent back: the user reads the rewrite after it.
+      if (lastReplyId && sentBackForLanguage(raw.message.content)) sentBackIds.add(lastReplyId);
+      continue;
+    }
     parseHooks.noteBlockTypes(raw.message.content, raw, cliVersion);
 
     // Claude Code's own error reply ("Prompt is too long", "API Error: ..."): the model never answered,
@@ -1467,6 +1480,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     }
 
     const msgId = raw.message.id ?? raw.uuid ?? `${raw.timestamp}-${rawMessages.indexOf(raw)}`;
+    if (raw.message.role === 'assistant' && !raw.parent_tool_use_id) lastReplyId = msgId;
     const existing = messageMap.get(msgId);
     if (existing && joinedLineIds.has(msgId)) continue;
     const joinedSends = existing || raw.message.role !== 'user' ? undefined
@@ -1613,6 +1627,27 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   let lastPlanContent: string | null = null;
   // A side-thread cache warm-up is plumbing: its tagged user line is dropped
   // below, and so is the one assistant reply that answers it.
+  // A reply counts as sent back only when its rewrite came: a reply of the main lane with words before
+  // the next message sent in. A turn stopped or broken before it (an interrupt, an API error, the next
+  // person's message) keeps the reply shown, never lost. The last reply of the parse waits (its
+  // rewrite may be streaming now).
+  if (sentBackIds.size) {
+    const keys = [...messageMap.keys()];
+    for (const id of [...sentBackIds]) {
+      let at = keys.indexOf(id);
+      let rewritten: boolean | undefined;
+      while (rewritten === undefined && ++at < keys.length) {
+        const m = messageMap.get(keys[at]!)!;
+        if (m.parentToolUseId) continue;
+        if (m.role === 'assistant' && m.contentBlocks.some((b) => b.type === 'text' && b.text?.trim())) rewritten = true;
+        else if (m.role === 'user' && !m.injected) rewritten = false;
+        else if (m.role === 'system') rewritten = false;
+      }
+      if (rewritten === false) sentBackIds.delete(id);
+    }
+  }
+  // Words of a reply sent back for its language, waiting for the rewrite after it.
+  let sentBackText: string | undefined;
   let dropWarmupReply = false;
   // A background agent's notification the CLI began a turn on: hidden, so the next main-lane
   // row says the turn opens there (`opensTurn`, lib/turn-end-marker.ts turnStartsOf).
@@ -1795,6 +1830,14 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // produced a response before the call was retried with a new message ID.
     if (msg.role === 'assistant' && !text && tools.length === 0) continue;
 
+    // A reply sent back for its language (2026-12-02, CEO for the user: he sees no line of it): its
+    // words ride the next reply's `hidden`, the developer's fold; a row with steps keeps the steps.
+    if (msg.role === 'assistant' && text && sentBackIds.has(mapMsgId) && !msg.parentToolUseId) {
+      sentBackText = joinLines(sentBackText, text);
+      if (tools.length === 0 && !thinking) continue;
+      text = '';
+    }
+
     // A reply as a person reads it: Walnut's own lines (a status report, an old version tag) left
     // out, and kept beside it for a developer's chat to show folded (ui.show_hidden_lines).
     const reply = msg.role === 'assistant' ? splitInternalLines(text) : null;
@@ -1814,10 +1857,15 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     }
     const opensTurn = hiddenTurnStart && !msg.parentToolUseId;
     if (opensTurn) hiddenTurnStart = false;
+    // The rewrite after a reply sent back carries that reply's words first in its fold.
+    const heldBack = reply && reply.text && sentBackText && !msg.parentToolUseId ? sentBackText : undefined;
+    if (heldBack) sentBackText = undefined;
+    const hiddenOf = heldBack ? (reply?.hidden ? joinLines(heldBack, reply.hidden) : heldBack) : reply?.hidden;
     result.push({
       role: msg.role as 'user' | 'assistant' | 'system',
       text: reply ? reply.text : text,
-      ...(reply?.hidden ? { hidden: reply.hidden } : {}),
+      ...(hiddenOf ? { hidden: hiddenOf } : {}),
+      ...(heldBack ? { sentBack: heldBack } : {}),
       timestamp: msg.timestamp,
       msgId: mapMsgId,
       ...(tools.length > 0 ? { tools } : {}),

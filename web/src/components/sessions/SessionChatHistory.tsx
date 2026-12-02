@@ -60,6 +60,7 @@ import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, i
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
 import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow } from '@/stream/render-filter';
+import { useSentBackMsgIds, withSentBackHidden, withoutSentBackRows } from '@/stream/sent-back';
 import { isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
 import { bubbleIndexOf, cardLiveRounds, liveLineOwners, midTurnQuestionLines, splitQueuedTail, takenLinesOf, type TakenLines } from '@/stream/chat-order';
 import { getFinishedAgentIds, subscribeFinishedAgentIds } from '@/cache/finished-agents-store';
@@ -929,7 +930,10 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // history evidence and optimistic dedup match the transcript's own rows
   // (`loadedMessages`), so a streamed reply is absorbed by its whole persisted
   // twin. The fork boundary is an index, so it follows its row.
-  const messages = useMemo(() => splitTaggedReplies(loadedMessages), [loadedMessages]);
+  // Replies the turn-end reply-language check sent back (stream/sent-back.ts): never drawn, from the
+  // stream or from a history read that came while the rewrite was written.
+  const sentBackMsgIds = useSentBackMsgIds(sessionId);
+  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), sentBackMsgIds), [loadedMessages, sentBackMsgIds]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;
@@ -1169,8 +1173,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // vanish). If you ever write the watermark on an independent trigger, this
   // memo will keep serving a stale filter until some dep happens to change.
   const { hidden: liveHiddenBlocks, unmatched: unmatchedBlocks } = useMemo(
-    () => computeRenderFilter({ blocks, messages: loadedMessages, watermark: turnWatermark.current, isStreaming, completedLen, historyEvidence, finishedAgentIds }),
-    [blocks, loadedMessages, isStreaming, completedLen, historyEvidence, finishedAgentIds],
+    () => computeRenderFilter({ blocks, messages: loadedMessages, watermark: turnWatermark.current, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds }),
+    [blocks, loadedMessages, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds],
   );
   // Freeze the hidden set while a selection lives in the container: absorption
   // hides a streaming block and mounts its persisted twin — brand-new DOM — so
@@ -1178,7 +1182,12 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // (the "select while generating, copy after it finishes" flow). Deferring
   // the swap until the selection clears is safe by design: the failure mode of
   // a stale filter is a brief DOUBLE-render next to the twin, never a vanish.
-  const hiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
+  const frozenHiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
+  // A sent-back reply leaves even under a selection: the user never reads it.
+  const hiddenBlocks = useMemo(
+    () => withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds),
+    [frozenHiddenBlocks, blocks, sentBackMsgIds],
+  );
   // Until this session's history has had a server answer, the rows shown (a
   // cached copy, or none) may stop short of the newest turn while the stream
   // snapshot already holds that turn's reply: drawn now, the reply sits under the

@@ -32,6 +32,7 @@ import { lastMainLaneIndex } from '@/stream/stream-reducer';
 import { GROUPABLE_STREAM_TOOLS } from '@/stream/group-blocks';
 import type { SessionHistoryMessage } from '@/types/session';
 import { computeAbsorbedIndices, buildIdOnlyEvidence, type DeltaEvidence } from '@/cache/promote-blocks';
+import { sentBackBlockIndices } from '@/stream/sent-back';
 
 /** ID-ONLY evidence over the full history. Blocks change every animation frame
  *  while streaming but history only changes per fetch — callers should memoize
@@ -69,6 +70,10 @@ export interface RenderFilterInput {
    *  <task-notification> completion proof OUTSIDE the messages array. Counts
    *  as finished-parent lane evidence exactly like bgTaskFinished. */
   finishedAgentIds?: ReadonlySet<string>;
+  /** Messages whose reply the turn-end reply-language check sent back
+   *  (stream/sent-back.ts): their main-lane text is hidden, live tail included,
+   *  and counts as absorbed (history has no row for it, by design). */
+  sentBackMsgIds?: ReadonlySet<string>;
 }
 
 export interface RenderFilterResult {
@@ -148,6 +153,7 @@ export function computeRenderFilter(input: RenderFilterInput): RenderFilterResul
     if ((block.type === 'text' || block.type === 'thinking') && !block.parentToolUseId
       && block.msgId && interruptedIds.has(block.msgId)) absorbed.add(i);
   }
+  if (input.sentBackMsgIds?.size) for (const i of sentBackBlockIndices(blocks, input.sentBackMsgIds)) absorbed.add(i);
   return { hidden: absorbed, unmatched: unmatched.filter(row => !absorbed.has(row.index)) };
 }
 

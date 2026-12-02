@@ -1,0 +1,89 @@
+/**
+ * A reply the turn-end reply-language check sent back is taken out of the live chat
+ * (src/core/sessions/reply-sent-back.ts): the stream buffer drops it, and `session:reply-sent-back`
+ * tells every open chat to stop drawing it. 2026-12-02, CEO for the user: when the reply is held,
+ * he sees nothing of it.
+ *
+ * Class guard: every source file that reads a session's live reply text (it names the
+ * `session:text-delta` event) is listed here, as a chat that hides a sent-back reply and how, as no
+ * chat with why, or as a surface not covered yet; a new one fails until it is placed.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+const READERS: Record<string, string> = {
+  // Chats that hide it.
+  'src/web/server.ts': 'live chat (web, Mac app): deltas go into the stream buffer, which drops a sent-back reply (dropSentBackReply); a late delta of it is neither kept nor sent to a browser',
+  'web/src/hooks/useSessionStream.ts': 'live chat: its blocks are drawn through computeRenderFilter with sentBackMsgIds (SessionChatHistory)',
+  'web/src/cache/session-cache.ts': 'live chat of a column not open yet: the same blocks and filter; it feeds the sent-back store (noteSentBack)',
+  'src/web/routes/quick-main-follow.ts': 'quick box: drops the words it showed on session:reply-sent-back (a reset line)',
+  // No chat.
+  'src/core/event-bus.ts': 'no reader: the event name',
+  'src/core/event-types.ts': 'no reader: the event type',
+  'src/core/history-parse.ts': 'no reader: a comment on msgId',
+  'src/providers/claude-code-session.ts': 'no reader: makes the event from the CLI stream',
+  'src/providers/acp-session.ts': 'no reader: routes an ACP engine\'s events (it has no Stop hook)',
+  'src/providers/acp-stream-normalizer.ts': 'no reader: makes the event from an ACP engine',
+  'src/providers/session-server-client.ts': 'no reader: carries a host\'s event to the server',
+  'src/session-server/sdk-session.ts': 'no reader: makes the event from the SDK session',
+  'src/session-server/types.ts': 'no reader: the event type',
+  'src/core/session-channel/event-classes.ts': 'no reader: the channel class',
+  'src/core/session-channel/flow-merge.ts': 'no reader: merges flow records on the channel',
+  'src/core/session-channel/stand-down-held.ts': 'no reader: a turn went on',
+  'src/core/session-hooks/derive/session.ts': 'no chat: hook state',
+  'src/core/subagents/on-host.ts': 'no chat: a subagent run\'s own answer',
+  'src/core/ai/ai-agent.ts': 'no chat: an internal model call\'s answer',
+  'web/src/api/ws.ts': 'no reader: the log suppression list',
+  // Not covered yet: each shows a sent-back reply while its rewrite is written.
+  'src/web/session-event-sse.ts': 'NOT COVERED: the phone\'s session stream (iOS has no frame for it yet)',
+  'src/core/session-channel/companion-listener.ts': 'NOT COVERED: the companion\'s phone stream, through session-event-sse.ts',
+  'src/web/routes/lane-turn-sse.ts': 'NOT COVERED: the phone\'s lane chat frames',
+  'src/web/routes/api-v1.ts': 'NOT COVERED: a comment on the phone\'s lane chat frames (lane-turn-sse.ts)',
+  'src/web/routes/chat.ts': 'NOT COVERED: the old chat relay a stale bundle calls',
+  'web/src/hooks/useVoiceConversation.ts': 'NOT COVERED: a voice conversation says the answer as it streams',
+}
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p, out) }
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p)
+  }
+  return out
+}
+
+describe('every reader of a live reply is placed for a sent-back reply (guard)', () => {
+  it('lists each file that names session:text-delta, a new one included', () => {
+    const files = [...walk(path.join(ROOT, 'src')), ...walk(path.join(ROOT, 'web/src'))]
+      .filter((f) => /SESSION_TEXT_DELTA|['"`]session:text-delta['"`]/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+      .sort()
+    expect(files, 'a new reader of live reply text: hide a sent-back reply (session:reply-sent-back) if it draws a chat, then list it').toEqual(Object.keys(READERS).sort())
+  })
+
+  it('every render filter call in the web chat passes the sent-back ids', () => {
+    const calls = walk(path.join(ROOT, 'web/src'))
+      .filter((f) => !f.endsWith(path.join('stream', 'render-filter.ts')))
+      .flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/computeRenderFilter\(\{[^}]*\}/g)].map((m) => ({ f, call: m[0] })))
+    expect(calls.length).toBeGreaterThan(0)
+    for (const { f, call } of calls) expect(call, path.relative(ROOT, f)).toMatch(/sentBackMsgIds/)
+  })
+
+  it('each chat that hides it names its step', () => {
+    // A late delta of a held reply reaches neither the buffer nor a browser.
+    expect(read('src/web/server.ts')).toMatch(/!sessionStreamBuffer\.isSentBack\(sessionId, msgId, parentToolUseId\)\) \{\n\s*sessionStreamBuffer\.appendTextDelta\(/)
+    expect(read('src/web/session-stream-buffer.ts')).toMatch(/if \(this\.isSentBack\(sessionId, msgId\)\) return/)
+    expect(read('web/src/cache/session-cache.ts')).toMatch(/onSessionEvent\('session:reply-sent-back', noteSentBack\)/)
+    expect(read('src/web/routes/quick-main-follow.ts')).toMatch(/case EventNames\.SESSION_REPLY_SENT_BACK/)
+    // Both holds of the Stop route (the first and the `again` one) take the reply out.
+    // Each takes only the reply the Stop call was about (read before its checks ran).
+    expect(read('src/web/routes/api-v1.ts').match(/if \(language && sid\) await sendReplyBackLive\(sid, candidate\)/g)).toHaveLength(2)
+    expect(read('src/web/routes/api-v1.ts')).toContain('const candidate = await heldReplyCandidate(sid)')
+    // A history read between the reply and its note draws no row of it either.
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), sentBackMsgIds)')
+  })
+})

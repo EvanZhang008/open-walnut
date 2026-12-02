@@ -147,6 +147,9 @@ interface BufferEntry {
    *  empty coloured pill, then the rest of the attribute as prose
    *  (inc-1788209680147). Same rule, same module — see carryPendingMarkup. */
   pendingMarkup?: string
+  /** Messages of this turn whose reply the turn-end reply-language check sent back
+   *  (dropSentBackReply): a late delta of one never brings it back. */
+  sentBackMsgIds?: Set<string>
   /** Monotonic mutation counter — see StreamSnapshot.seq. */
   seq: number
 }
@@ -186,6 +189,7 @@ class SessionStreamBuffer {
     entry.textAccumulator = ''
     entry.thinkingAccumulator = ''
     entry.pendingMarkup = undefined  // a fragment of the OLD turn can't open the new one
+    entry.sentBackMsgIds = undefined
     entry.turnEnded = false
   }
 
@@ -270,6 +274,9 @@ class SessionStreamBuffer {
       })
       return
     }
+
+    // A late delta of a reply already sent back for its language stays out.
+    if (this.isSentBack(sessionId, msgId)) return
 
     this.resetIfTurnEnded(entry, sessionId)
     this.touch(entry)
@@ -504,6 +511,70 @@ class SessionStreamBuffer {
       entry.seq++
     }
     log.ws.info('stream buffer markDone', { sessionId, wasStreaming: had, blocksRetained: entry?.blocks.length ?? 0 })
+  }
+
+  /**
+   * The turn-end reply-language check sent the turn's final reply back to be written again
+   * (core/sessions/reply-sent-back.ts): the reply's text leaves the buffer, so a client that
+   * subscribes while the rewrite streams never gets it in a snapshot, and a late delta of the
+   * same message stays out. The reply is the last main-lane text of the turn (no tool, card or
+   * taken line after it) with every main-lane text block of its message; its reasoning and tool
+   * calls stay, as the history keeps them (core/history-parse.ts). Returns the reply's msgIds
+   * (none for an id-less legacy block) and how many blocks went.
+   */
+  dropSentBackReply(sessionId: string, expected?: string): { msgIds: string[]; dropped: number } {
+    const entry = this.buffers.get(sessionId)
+    if (!entry) return { msgIds: [], dropped: 0 }
+    const last = this.lastReplyIndex(entry)
+    if (last < 0) return { msgIds: [], dropped: 0 }
+    const msgId = (entry.blocks[last] as StreamingTextBlock).msgId
+    // The reply the check judged, read when the Stop call came: an answer that came late, after the
+    // turn ended and another reply began, takes nothing (it fails toward showing).
+    if (expected !== undefined && msgId !== expected) {
+      log.ws.warn('stream buffer: reply sent back is no longer the last, nothing dropped', { sessionId, expected, last: msgId ?? null })
+      return { msgIds: [], dropped: 0 }
+    }
+    return this.dropReplyAt(entry, sessionId, last, msgId)
+  }
+
+  /** The msgId of the turn's last main-lane text reply (dropSentBackReply's), or undefined. */
+  lastReplyMsgId(sessionId: string): string | undefined {
+    const entry = this.buffers.get(sessionId)
+    const last = entry ? this.lastReplyIndex(entry) : -1
+    return entry && last >= 0 ? (entry.blocks[last] as StreamingTextBlock).msgId : undefined
+  }
+
+  private lastReplyIndex(entry: BufferEntry): number {
+    let last = -1
+    for (let i = entry.blocks.length - 1; i >= 0; i--) {
+      const b = entry.blocks[i]
+      if ((b.type === 'text' || b.type === 'thinking' || b.type === 'tool_call') && b.parentToolUseId) continue
+      if (b.type === 'thinking') continue
+      if (b.type === 'text') last = i
+      break
+    }
+    return last
+  }
+
+  private dropReplyAt(entry: BufferEntry, sessionId: string, last: number, msgId: string | undefined): { msgIds: string[]; dropped: number } {
+    const drop = new Set<number>([last])
+    if (msgId) {
+      entry.blocks.forEach((b, i) => { if (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId) drop.add(i) })
+      ;(entry.sentBackMsgIds ??= new Set()).add(msgId)
+    }
+    entry.blocks = entry.blocks.filter((_, i) => !drop.has(i))
+    entry.pendingMarkup = undefined
+    // The next delta of another message must not write over the text now last.
+    const anchor = this.lastMainLaneBlock(entry.blocks)
+    entry.textAccumulator = anchor?.type === 'text' ? anchor.content : ''
+    this.touch(entry)
+    log.ws.info('stream buffer: reply sent back for its language, dropped', { sessionId, msgId: msgId ?? null, dropped: drop.size })
+    return { msgIds: msgId ? [msgId] : [], dropped: drop.size }
+  }
+
+  /** Whether a main-lane delta of `msgId` belongs to a reply this turn sent back (dropSentBackReply). */
+  isSentBack(sessionId: string, msgId: string | undefined, parentToolUseId?: string): boolean {
+    return !!msgId && !parentToolUseId && !!this.buffers.get(sessionId)?.sentBackMsgIds?.has(msgId)
   }
 
   /** Deferred clear that a new turn's markStreaming can cancel. Use this

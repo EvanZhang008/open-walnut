@@ -103,6 +103,8 @@ export const EventNames = {
   /** A host stopped continuing a turn of a session it runs: the error card and phase edge it held,
    *  for the leader to raise (session-channel/leader-retry-over.ts). Never emitted for the leader's own sessions. */
   SESSION_RETRY_OVER: 'session:retry-over',
+  /** The turn-end reply-language check sent the live turn's reply back (sessions/reply-sent-back.ts): chats drop its text. */
+  SESSION_REPLY_SENT_BACK: 'session:reply-sent-back',
   SESSION_MODEL_CATALOG: 'session:model-catalog',
   SESSION_PERMISSION_REQUEST: 'session:permission-request',
   SESSION_PERMISSION_RESOLVED: 'session:permission-resolved',

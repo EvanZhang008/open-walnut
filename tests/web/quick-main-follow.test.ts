@@ -53,6 +53,21 @@ describe('quick input: Main reply follow', () => {
     expect(f.ended()).toBe(true)
   })
 
+  // 2026-12-02: a reply the reply-language check sent back (core/sessions/reply-sent-back.ts) leaves the box.
+  it('a reply sent back for its language: its words go, the rewrite is the reply', async () => {
+    const f = follow()
+    f.follower.bind(SID, { fresh: true })
+    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'English words' })
+    emit(EventNames.SESSION_REPLY_SENT_BACK, { msgIds: ['m1'] })
+    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'late held words', msgId: 'm1' })
+    emit(EventNames.SESSION_TEXT_DELTA, { delta: 'REWRITE', msgId: 'm2' })
+    emit(EventNames.SESSION_RESULT, { result: 'REWRITE' })
+    await tick()
+    expect(f.lines).toEqual([
+      { type: 'text', delta: 'English words' }, { type: 'reset' }, { type: 'text', delta: 'REWRITE' }, { type: 'result', text: 'REWRITE' },
+    ])
+  })
+
   it('a fresh session: its first turn is the reply; another session is ignored', async () => {
     const f = follow()
     bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: 'other', delta: 'not mine' }, [])

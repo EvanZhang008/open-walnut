@@ -3817,10 +3817,16 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // And a reply with no word in his language goes back to be written again; its note is hidden
       // from every chat (sessions/reply-language-stop.ts, `reply_lang` the hook's two counts).
       const { replyLanguageAtStop } = await import('../../core/sessions/reply-language-stop.js')
+      // A held reply leaves the user's live chat before the hook hears it, so before its rewrite
+      // streams (sessions/reply-sent-back.ts; in memory, quick).
+      const { sendReplyBackLive, heldReplyCandidate } = await import('../../core/sessions/reply-sent-back.js')
+      // The reply the checks judge, as the stream has it now: a late answer takes nothing newer.
+      const candidate = await heldReplyCandidate(sid)
       // A stop that follows a hold (`again`, the hook's stop_hook_active): this check alone, so no
       // other check holds a turn twice; `again` in the answer tells the hook this server knew the field.
       if (req.query.again === 'true') {
         const language = await replyLanguageAtStop(sid, req.query.reply_lang, { again: true })
+        if (language && sid) await sendReplyBackLive(sid, candidate)
         res.json({ stop: language ? { reason: language.reason, again: true } : null })
         return
       }
@@ -3835,6 +3841,7 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         cardLinesAtStop(sid, req.query.last_lines),
         replyLanguageAtStop(sid, req.query.reply_lang),
       ])
+      if (language && sid) await sendReplyBackLive(sid, candidate)
       // The hidden note goes first: its mark keeps the whole line out of every chat.
       const reason = [language?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]

@@ -119,7 +119,11 @@ describe('a reply mostly in another language than his, at the turn end', () => {
         expect(r.status, `${what}: ${text.slice(0, 300)}`).toBe(200)
         expect(text, what).toContain('Rewritten.')
       }, { timeout: 10_000, interval: 200 })
-      expect(text, what).toContain('Two metres, as measured.')
+      // The reply the note sent back is no reply: only a developer's fold under the rewrite holds it.
+      const rows = (JSON.parse(text) as { messages: Array<{ text?: string; hidden?: string; rewroteSentBack?: true; sentBack?: string }> }).messages
+      expect(rows.some((r) => r.text?.includes('Two metres, as measured.')), what).toBe(false)
+      const rewrite = rows.find((r) => r.text === 'Rewritten.')!
+      expect(rewrite.sentBack ?? rewrite.rewroteSentBack, what).toBeTruthy()
       expect(text, what).not.toContain(HIDDEN_FROM_CHAT_MARK)
       expect(text, what).not.toContain('Stop hook feedback')
     }

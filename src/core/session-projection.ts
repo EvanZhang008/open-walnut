@@ -500,6 +500,10 @@ export interface ProjectedTranscriptMessage {
    *  left out of `text` (its status lines: history-parse `hidden`), which a developer's phone shows
    *  folded under the reply when `ui.show_hidden_lines` is on. */
   hidden?: string
+  /** Assistant text rows only (additive, 2026-12-02): this reply is the rewrite of one the turn-end
+   *  reply-language check sent back (history-parse `sentBack`); the user never saw that one as a
+   *  reply. An agent reading a task's history (task_history) counts this row, never the one before. */
+  rewroteSentBack?: true
   /** kind:'tool' | kind:'thinking' only (additive, `rich`/`full` reads only) —
    *  opaque token for the on-demand FULL text of this row
    *  (`GET /api/v1/activity/detail?ref=…`, see core/activity-detail.ts).
@@ -990,6 +994,7 @@ async function buildSessionTranscriptNow(
         ...(m.cliError ? { cliError: true as const } : {}),
         // What Walnut hid from the reply, for a developer's fold (rich reads only: the slim tail rides the bridge).
         ...(m.role === 'assistant' && wantRich && m.hidden ? { hidden: m.hidden } : {}),
+        ...(m.role === 'assistant' && m.sentBack ? { rewroteSentBack: true as const } : {}),
       })
     }
     // Indexed: the tool's position in ITS OWN message is what makes a row

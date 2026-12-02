@@ -27,4 +27,17 @@ export function hiddenFromChat(content: unknown): boolean {
   return texts.some((t) => HIDDEN_LINE.test(t))
 }
 
+/**
+ * Words every note of the reply-language rewrite carries (core/sessions/reply-language-stop.ts): the
+ * reply before such a note was sent back, and the user reads only the rewrite after it.
+ */
+export const SENT_BACK_FOR_LANGUAGE = "in the language the user's Reply language setting asks for"
+
+/** Whether a CLI-injected line is a hidden note that sent the reply before it back for its language. */
+export function sentBackForLanguage(content: unknown): boolean {
+  if (!hiddenFromChat(content)) return false
+  const text = typeof content === 'string' ? content : JSON.stringify(content)
+  return text.includes(SENT_BACK_FOR_LANGUAGE)
+}
+
 const HIDDEN_LINE = new RegExp(`^\\s*Stop hook feedback:\\s*(?:-\\s*)?${HIDDEN_FROM_CHAT_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)

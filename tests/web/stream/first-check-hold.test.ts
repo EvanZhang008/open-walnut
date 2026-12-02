@@ -175,7 +175,8 @@ describe('ratchet: render sites read the held set', () => {
 
   // Non-rendering readers of what history absorbed, each with its reason.
   const ALLOWED: { pattern: RegExp; why: string }[] = [
-    { pattern: /const hiddenBlocks = useSelectionFrozenWith\(/, why: 'the definition' },
+    // The absorbed set frozen under a selection, with a reply sent back for its language added (stream/sent-back.ts).
+    { pattern: /const hiddenBlocks = useMemo\($/, why: 'the definition' },
     { pattern: /withFirstCheckHold\(blocks\.length, hiddenBlocks,/, why: 'the held set is built from it' },
     { pattern: /\[blocks\.length, hiddenBlocks, firstCheckHeld\]/, why: 'its memo deps' },
     { pattern: /hidden: hiddenBlocks\.has\(i\)/, why: 'tripwire evidence: what history absorbed' },

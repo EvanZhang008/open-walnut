@@ -62,6 +62,8 @@ export function followMainReply(
   /** The running turn ended; waiting MID_TURN_NEXT_MS to see whether the next one is the reply. */
   let held: { timer: ReturnType<typeof setTimeout>; last: FollowLine } | null = null
   const early: BusEvent[] = []
+  /** Messages of replies sent back for their language. */
+  const sentBackIds = new Set<string>()
 
   const finish = (last?: FollowLine) => {
     if (over) return
@@ -107,11 +109,20 @@ export function followMainReply(
         return
       }
       case EventNames.SESSION_TEXT_DELTA: {
-        if (!delivered || d.parentToolUseId) return
+        if (!delivered || d.parentToolUseId || (typeof d.msgId === 'string' && sentBackIds.has(d.msgId))) return
         const delta = typeof d.delta === 'string' ? d.delta : ''
         if (!delta) return
         text += delta
         onLine({ type: 'text', delta })
+        return
+      }
+      case EventNames.SESSION_REPLY_SENT_BACK: {
+        // The reply was sent back for its language (core/sessions/reply-sent-back.ts): the words
+        // shown so far go, and its rewrite streams in their place; a late delta of it stays out.
+        for (const id of Array.isArray(d.msgIds) ? d.msgIds : []) if (typeof id === 'string') sentBackIds.add(id)
+        if (!delivered || !text) return
+        text = ''
+        onLine({ type: 'reset' })
         return
       }
       case EventNames.SESSION_TOOL_USE: {
@@ -163,6 +174,7 @@ export function followMainReply(
     interest: [
       EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_TEXT_DELTA, EventNames.SESSION_TOOL_USE,
       EventNames.SESSION_RESULT, EventNames.SESSION_ERROR, EventNames.SESSION_STATUS_CHANGED,
+      EventNames.SESSION_REPLY_SENT_BACK,
     ],
   })
 

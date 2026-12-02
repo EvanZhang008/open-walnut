@@ -13,6 +13,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { cliAddedOf } from '../../src/lib/walnut-added.js'
+import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 
@@ -38,7 +39,41 @@ describe('a note for the model alone is in no chat', () => {
     const rows = parseSessionMessages(transcript(replyLanguageStopReason('Talk to the user in Chinese.')))
     expect(JSON.stringify(rows)).not.toContain(HIDDEN_FROM_CHAT_MARK)
     expect(JSON.stringify(rows)).not.toContain('Stop hook feedback')
-    expect(rows.map((r) => r.role)).toEqual(['user', 'assistant', 'assistant'])
+    // The reply the note sent back is no row: its words ride the rewrite's developer fold.
+    expect(rows.map((r) => r.role)).toEqual(['user', 'assistant'])
+  })
+
+  // 2026-12-02, CEO for the user: he sees no line of a reply sent back for its language.
+  it('the reply a reply-language note sent back is no reply in any chat; another hook\'s hold keeps it', () => {
+    const held = 'It went out at ten and the check passed.'
+    for (const again of [false, true]) {
+      const rows = parseSessionMessages(transcript(replyLanguageStopReason('Talk to the user in Chinese.', again)))
+      const rewrite = rows.at(-1)!
+      expect(rewrite.text).toBe('Rewritten reply.')
+      expect(rewrite.sentBack).toBe(held)
+      expect(rewrite.hidden).toContain(held)
+      expect(rows.some((r) => r.text?.includes(held))).toBe(false)
+      const phone = transcriptFromJsonl('s1', transcript(replyLanguageStopReason('Talk to the user in Chinese.', again))) as { messages: Array<{ text: string }> }
+      expect(phone.messages.map((m) => m.text)).toContain('Rewritten reply.')
+      expect(phone.messages.some((m) => m.text.includes(held))).toBe(false)
+    }
+    // Review 2026-12-02: no rewrite before the next message (stopped, an error): the reply stays shown,
+    // and the next reply is no rewrite of it.
+    const lines = transcript(replyLanguageStopReason('Talk to the user in Chinese.')).split('\n').slice(0, 3)
+    lines.push(JSON.stringify({ type: 'user', uuid: 'u2', parentUuid: 'f1', timestamp: '2026-11-30T10:01:00.000Z', message: { role: 'user', content: 'Second question' } }))
+    lines.push(JSON.stringify({ type: 'assistant', uuid: 'a3', parentUuid: 'u2', timestamp: '2026-11-30T10:01:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Second answer' }] } }))
+    const stopped = parseSessionMessages(lines.join('\n'))
+    expect(stopped.map((r) => r.text)).toEqual(['How did the deploy go?', held, 'Second question', 'Second answer'])
+    expect(stopped.every((r) => !r.sentBack)).toBe(true)
+    // The phone of a replica drops only the held message's rows, never a reply before it.
+    const two = transcript(replyLanguageStopReason('Talk to the user in Chinese.')).split('\n')
+    two.splice(1, 0, JSON.stringify({ type: 'assistant', uuid: 'a0', parentUuid: 'u1', timestamp: '2026-11-30T10:00:00.500Z', message: { id: 'msg_a0', role: 'assistant', content: [{ type: 'text', text: 'An earlier answer.' }] } }))
+    const replica = transcriptFromJsonl('s1', two.join('\n')) as { messages: Array<{ text: string }> }
+    expect(replica.messages.map((m) => m.text)).toContain('An earlier answer.')
+    expect(replica.messages.some((m) => m.text.includes(held))).toBe(false)
+    const other = parseSessionMessages(transcript('Walnut: before this turn ends, you hold a request that waits for your reply.'))
+    expect(other.some((r) => r.role === 'assistant' && r.text === held)).toBe(true)
+    expect(other.every((r) => !r.sentBack)).toBe(true)
   })
 
   it('another Stop hook reason, without the mark, still shows as before', () => {
@@ -62,8 +97,8 @@ describe('a note for the model alone is in no chat', () => {
 
 /** Each file that reads the CLI's injected-line flags, and how it keeps the note out of a chat. */
 const READERS: Record<string, string> = {
-  'src/core/history-parse.ts': 'chat reader: drops a marked line (hiddenFromChat)',
-  'src/core/sessions/transcript-from-jsonl.ts': 'chat reader (a replica\'s phone transcript): its injected lines go through cliAddedOf, which drops a marked one',
+  'src/core/history-parse.ts': 'chat reader: drops a marked line (hiddenFromChat), and the reply a reply-language note sent back goes to the rewrite\'s fold (sentBackForLanguage)',
+  'src/core/sessions/transcript-from-jsonl.ts': 'chat reader (a replica\'s phone transcript): its injected lines go through cliAddedOf, which drops a marked one; the reply a reply-language note sent back is dropped (sentBackForLanguage)',
   'src/core/history-tail-window-disk.ts': 'no chat reader: its isMeta is the tail cache\'s own meta record',
   'src/utils/compact-inject.ts': 'no chat reader: writes a compaction summary into a transcript',
   'src/providers/external-session-scan-core.ts': 'no chat reader: finds sessions started outside Walnut',

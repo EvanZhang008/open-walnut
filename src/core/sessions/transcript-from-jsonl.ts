@@ -16,6 +16,7 @@ import { hookContextText, walnutAddedOf, type WalnutAddedItem } from '../../lib/
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
 import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
+import { sentBackForLanguage } from '../../lib/hidden-from-chat.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 
 export const TRANSCRIPT_TAIL_ROWS = 200
@@ -72,6 +73,8 @@ export function transcriptFromJsonl(sessionId: string, main: string): Record<str
   // A background agent's notification the CLI began a turn on: hidden, so the next row the
   // turn writes says the turn opens there (history-parse.ts `opensTurn`).
   let hiddenTurnStart = -1
+  // The last API message of the assistant and the first row it pushed (a reply-language note drops its text rows).
+  let lastReply: { id: string | undefined; start: number } | undefined
   const stampTurnStart = () => {
     if (hiddenTurnStart < 0 || messages.length <= hiddenTurnStart) return
     messages[hiddenTurnStart].opensTurn = true
@@ -129,6 +132,13 @@ export function transcriptFromJsonl(sessionId: string, main: string): Record<str
           const block = b as { type?: string; text?: string }
           return block.type === 'text' && typeof block.text === 'string' ? [block.text] : []
         }) : []
+      // A note that sent the reply before it back for its language: that reply is no row (the primary's parse says the same).
+      if (sentBackForLanguage(body) && lastReply) {
+        const keep = messages.slice(0, lastReply.start)
+        for (const m of messages.slice(lastReply.start)) if (m.role !== 'assistant' || m.kind || m.cliError) keep.push(m)
+        messages.splice(0, messages.length, ...keep)
+        lastReply = undefined
+      }
       for (const text of texts) {
         if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), ts, nonHumanOrigin(parsed.origin)))
       }
@@ -187,6 +197,9 @@ export function transcriptFromJsonl(sessionId: string, main: string): Record<str
         }
       }
     } else if (type === 'assistant' && Array.isArray(content)) {
+      // Where the rows of this API message begin: a reply-language note drops only them.
+      const id = (parsed.message as { id?: unknown } | undefined)?.id
+      if (!lastReply || lastReply.id !== id || id === undefined) lastReply = { id: typeof id === 'string' ? id : undefined, start: messages.length }
       for (const block of content) {
         const b = block as { type?: string; text?: string; name?: string; id?: string; input?: Record<string, unknown> }
         if (b.type === 'text' && b.text?.trim()) {

@@ -84,6 +84,9 @@ import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
  * developer's fold, ui.show_hidden_lines). A version-16 parse lacks it, so the fold never showed on
  * a reply parsed before the deploy (tests/core/history-cache-schema-fields.test.ts).
  *
+ * 18 (2026-12-02): `sentBack` on an assistant row, the reply before it that the turn-end
+ * reply-language check sent back, no row of its own any more. A version-17 parse still drew it.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

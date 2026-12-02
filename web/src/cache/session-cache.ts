@@ -37,6 +37,7 @@ import { ApiError } from '@/api/client';
 import { isComingBackCode } from '@/api/files';
 import { promoteCompletedBlocks, buildIdOnlyEvidence, type DeltaEvidence } from './promote-blocks';
 import { getFinishedAgentIds } from './finished-agents-store';
+import { noteSentBack } from '@/stream/sent-back';
 import { computeHistoryAnchor, collectUnsettledIds } from '@/hooks/history-anchor';
 import { planDeltaMerge, foldFullPayload } from '@/hooks/history-merge';
 import type { HistoryGap } from '@/hooks/history-gap';
@@ -349,6 +350,9 @@ function registerGlobalListeners(): void {
       cb(data);
     });
   }
+
+  // ── a reply sent back for its language: every chat of the session hides it (stream/sent-back.ts) ──
+  onSessionEvent('session:reply-sent-back', noteSentBack);
 
   // ── text-delta ──
   onSessionEvent('session:text-delta', (data: unknown) => {
