@@ -120,7 +120,9 @@ export async function alignGuidance(node: Task, nodeName: string, deps: AlignDep
   if (!file) return [];
   const written = new Set(state.written);
   // Only the reflection's own lines (a source note, or remembered as written) are flagged.
-  const check = new Set(file.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
+  // A line the step check already named to the node is not asked about twice (guidance-tidy.ts tellHeldLines; 2026-12-02 audit).
+  const toldHeld = new Set(state.linesHeldTold ?? []);
+  const check = new Set(file.flatMap((l, i) => (reflectionsOwn(l, written) && !toldHeld.has(normalizeForQuote(l.text)) ? [i + 1] : [])));
   if (!changes.length || !check.size) { await keep(); return []; }
   const date = localDate(nowMs);
   const took = await updateReflectionState(node.id, (s) => {

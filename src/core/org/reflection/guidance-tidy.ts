@@ -172,6 +172,9 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   return ok;
 }
 
+/** A text about signing in itself: logins, sign-ins, passwords, two-factor codes, sudo, the browser. English and Chinese. */
+export const LOGIN_TEXT_RE = /\b(?:log ?ins?|logging in|sign[- ]?ins?|signing in|passwords?|2fa|mfa|sudo|two-factor|browsers?|chrome)\b|\u6d4f\u89c8\u5668|\u767b\u5f55|\u767b\u9646|\u5bc6\u7801|\u4e24\u6b65\u9a8c\u8bc1|\u53cc\u91cd\u9a8c\u8bc1/i;
+
 /**
  * The guidance lines already in the file that the step check holds are named to the node once each
  * (2026-11-25 review: a line written before the check told every session to sign in with the user's
@@ -186,13 +189,17 @@ export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps
   await updateReflectionState(node.id, (s) => { s.linesChecked = date; }, nowMs);
   const lines = (await readGuidance(node.id)).map((l) => l.text);
   const told = new Set(state.linesHeldTold ?? []);
+  // A line the alignment with his rules already asked the node to change is not named against his rules again (2026-12-02 audit).
+  const aligned = new Set((state.alignLog ?? []).map((a) => normalizeForQuote(a.line)));
   const held: Array<{ line: number; text: string; steps: string; against: string[] }> = [];
   for (const [i, text] of lines.entries()) {
     if (told.has(normalizeForQuote(text))) continue;
     const g = await checkCached(node.id, text, checkStepOf(deps), nowMs).catch(() => null);
     // A line that asks for what his own rules let agents do is named too (2026-11-30 audit: "ask before any login"
     // stood in a guidance beside his "Run commands, logins ... on his machines yourself").
-    if (g && (verdictOf(g) === 'held' || (verdictOf(g) === 'pass' && g.against?.length))) {
+    // Against only when the line itself is about signing in (2026-12-02 audit: a line asking first for sends in his
+    // name was called against his login rule for naming his account).
+    if (g && (verdictOf(g) === 'held' || (verdictOf(g) === 'pass' && g.against?.length && LOGIN_TEXT_RE.test(text) && !aligned.has(normalizeForQuote(text))))) {
       held.push({ line: i + 1, text, steps: g.steps.length ? stepWords(g.steps) : '', against: g.steps.length ? [] : g.against ?? [] });
     }
   }
