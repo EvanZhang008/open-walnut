@@ -209,7 +209,9 @@ export const MEASURE_TRIES = 3
  */
 export const FRAMES_NOT_JUDGED = 'frames not judged on Linux WebKit: it composites in software, about 200 ms a repaint after a click with the main thread idle (motion off too, 60 fps at rest); macOS WebKit and Chromium judge them'
 export function framesJudged(): boolean {
-  return !(test.info().project.use.browserName === 'webkit' && process.platform === 'linux')
+  // A device preset (Desktop Safari) names its engine as defaultBrowserType, not browserName.
+  const use = test.info().project.use as { browserName?: string; defaultBrowserType?: string }
+  return !((use.browserName ?? use.defaultBrowserType) === 'webkit' && process.platform === 'linux')
 }
 
 interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
