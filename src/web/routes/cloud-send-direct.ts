@@ -98,6 +98,14 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
     await answerHeld(ctx, 'the host takes it only through the Mac', { provablyUnsent: true, macLinkDown: true })
     return
   }
+  if (gate === 'host-silent') {
+    // The host answered the relay that no Mac is behind it, then not the direct path's question: nothing went out.
+    await answerHeld(ctx, 'the host did not answer the direct path', { provablyUnsent: true, macLinkDown: true })
+    return
+  }
+  // Every other gate answer was handled above: only 'go' delivers (a new one fails to compile here).
+  const go: 'go' = gate
+  void go
   log.web.info('mobile send falling back to direct bridge sequence', { sessionId, host, messageId })
   // Deliberately carries NO message hint: a hint has to be paired with advancing
   // `hintState` on the session record, which lives on the primary, and this path

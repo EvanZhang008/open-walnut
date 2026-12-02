@@ -29,6 +29,13 @@ describe('the Mac fences a message only after the host was asked whether it take
   it('only the direct gate asks the Mac to give a message back', () => {
     const callers = walk('src').filter((f) => /\baskMacToWithdraw\(/.test(code(f)))
     expect(callers).toEqual([GATE])
+    // Nor around it: the action itself is named only by the gate's ask and the Mac's own handler.
+    const named = walk('src').filter((f) => /'message\.withdraw'/.test(code(f))).sort()
+    expect(named).toEqual([GATE, 'src/core/sessions/session-controls.ts'])
+    const text = code(GATE)
+    const ask = text.slice(text.indexOf('export async function askMacToWithdraw('))
+    expect(text.split("'message.withdraw'").length - 1, 'the gate names the action once').toBe(1)
+    expect(ask.slice(0, ask.indexOf('\n}\n'))).toContain("'message.withdraw'")
   })
 
   it('the gate asks the host first', () => {
@@ -40,7 +47,8 @@ describe('the Mac fences a message only after the host was asked whether it take
     expect(shut, 'directDeliveryGate asks directPathShut').toBeGreaterThan(-1)
     expect(ask, 'directDeliveryGate asks the Mac').toBeGreaterThan(-1)
     expect(shut, 'directPathShut comes before the Mac is asked').toBeLessThan(ask)
-    // A shut path returns before the Mac is asked.
-    expect(body.slice(shut, ask)).toMatch(/return 'closed'/)
+    // A shut path, or one the host did not answer for, returns before the Mac is asked.
+    expect(body.slice(shut, ask)).toMatch(/'closed'/)
+    expect(body.slice(shut, ask)).toMatch(/'host-silent'/)
   })
 })

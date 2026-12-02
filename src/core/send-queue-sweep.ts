@@ -420,6 +420,10 @@ async function deliverBankedDirect(
     }
     // 'closed': the host takes the session only through the Mac, so the row stays the relay's.
     if (gate === 'hold' || gate === 'closed') return 'hold-session';
+    // The host did not answer: its other rows would wait on it the same way.
+    if (gate === 'host-silent') return 'hold-host';
+    const go: 'go' = gate;
+    void go;
   }
   if (op.provablyUnsent !== true) {
     // The Mac will not deliver it: from here on only this path may, so the row says so first.

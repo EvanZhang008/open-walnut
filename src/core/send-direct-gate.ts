@@ -149,35 +149,49 @@ export function resetMarkerFindMemo(): void {
   noMarkerFind.clear();
 }
 
-/** How long the host is asked whether it takes the session directly at all. */
+/** How long the host is asked whether it takes the session directly at all (at most a third of the gate's budget). */
 const SHUT_ASK_TIMEOUT_MS = 3_000;
+/** Less budget than this left: nothing is asked, the message is held (the route still answers by its deadline). */
+const GATE_MIN_BUDGET_MS = 1_000;
+
+export type DirectPath = { open: true } | { open: false; shut: true; why: string } | { open: false; shut: false; why: string };
 
 /**
- * Is the host's direct path shut for this session, whatever the Mac answers?
- * The reason, or null when it is open or the host could not say (the
- * delivery's own precheck then decides, as before). Shut: its host judges it
- * (session-channel/host-judged-direct.ts), or the host's daemon refuses the
- * companion's link for it (`not_owner`: a session another Walnut started,
- * which it takes only through that Walnut's relay).
+ * Does the host take this session by the direct path at all, whatever the Mac
+ * answers? Shut: its host judges it (session-channel/host-judged-direct.ts),
+ * or the host's daemon refuses the companion's link for it (`not_owner`: a
+ * session another Walnut started, which it takes only through that Walnut's
+ * relay). Not known (`shut: false`): the host did not answer (no bridge, a
+ * timeout); the direct path's own first request is this same question, so
+ * nothing is lost by holding.
  *
  * Asked before the Mac is asked to give a message back (2026-12-02, the live
  * twin-Mac e2e): the Mac fences what it gives back, so a message given back
  * for a path that then refuses it could go nowhere, and sat held until it
  * expired a day later, the Mac back and its relay working.
  */
-export async function directPathShut(host: string, sessionId: string, timeoutMs = SHUT_ASK_TIMEOUT_MS): Promise<string | null> {
+export async function directPathShut(host: string, sessionId: string, timeoutMs = SHUT_ASK_TIMEOUT_MS): Promise<DirectPath> {
   const { directToDaemonAllowed } = await import('./session-channel/host-judged-direct.js');
-  if (!(await directToDaemonAllowed(sessionId, 'send-direct-gate'))) return 'its host judges it';
+  if (!(await directToDaemonAllowed(sessionId, 'send-direct-gate'))) return { open: false, shut: true, why: 'its host judges it' };
   try {
     const { bridgeRequest } = await import('../web/ws/bridge-registry.js');
-    const status = await bridgeRequest(host, 'status', { sid: sessionId }, Math.max(500, timeoutMs));
-    if (status.ok === false && status.errorKind === 'not_owner') return String(status.error ?? 'a session of another Walnut');
-  } catch { /* no answer: open as far as this question knows */ }
-  return null;
+    const status = await bridgeRequest(host, 'status', { sid: sessionId }, Math.max(300, timeoutMs));
+    if (status.ok === false && status.errorKind === 'not_owner') {
+      return { open: false, shut: true, why: String(status.error ?? 'a session of another Walnut') };
+    }
+    // Any other answer, an error one included, is the delivery's precheck to read (daemon-status-reply.ts).
+    return { open: true };
+  } catch (err) {
+    return { open: false, shut: false, why: err instanceof Error ? err.message : String(err) };
+  }
 }
 
-/** 'closed': the host takes this session only through the Mac's relay (directPathShut). */
-export type DirectGate = 'go' | 'hold' | 'closed' | 'delivered' | 'removed' | 'stopped';
+/**
+ * 'closed': the host takes this session only through the Mac's relay
+ * (directPathShut). 'host-silent': the host did not answer whether it takes it;
+ * held, the Mac never asked.
+ */
+export type DirectGate = 'go' | 'hold' | 'closed' | 'host-silent' | 'delivered' | 'removed' | 'stopped';
 
 /** What one sweep pass learned about the Mac, shared by its rows. */
 export interface GatePass { macUnreachable: boolean }
@@ -205,13 +219,18 @@ export async function directDeliveryGate(
     });
     return 'hold';
   }
-  // A path that refuses the message anyway is never opened by fencing it on the Mac.
-  const shut = await directPathShut(op.host, op.sessionId, Math.min(SHUT_ASK_TIMEOUT_MS, end - Date.now()));
-  if (shut) {
-    log.session.info('send-queue: the host takes this session only through the Mac; holding for its relay', {
-      opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, why: shut,
+  // Too little time for both questions: held, and asked again by the sweep.
+  if (end - Date.now() < GATE_MIN_BUDGET_MS) return 'hold';
+  // A path that refuses the message anyway is never opened by fencing it on
+  // the Mac; the probe takes at most a third of the budget, the Mac the rest.
+  const path = await directPathShut(op.host, op.sessionId, Math.min(SHUT_ASK_TIMEOUT_MS, (end - Date.now()) / 3));
+  if (!path.open) {
+    log.session.info(path.shut
+      ? 'send-queue: the host takes this session only through the Mac; holding for its relay'
+      : 'send-queue: the host did not say whether it takes this session directly; holding', {
+      opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, why: path.why,
     });
-    return 'closed';
+    return path.shut ? 'closed' : 'host-silent';
   }
   // A Mac that did not answer once this pass is not asked again for every row.
   const verdict = opts.pass?.macUnreachable ? 'unreachable' : await askMacToWithdraw(op, Math.min(WITHDRAW_TIMEOUT_MS, end - Date.now()));

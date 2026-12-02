@@ -74,6 +74,10 @@ let mac: { bridge: boolean; link: 'up' | 'quiet'; queue: Array<{ id: string; tex
 /** Every message the CLI received, in order, and every time the Mac was asked to give one back. */
 let cli: string[] = []
 let withdrawAsks: string[] = []
+/** How many `status` asks time out before the host answers again. */
+let statusTimeouts = 0
+/** The host's daemon lost the session's record: its `status` cannot tell whose it is, only its resume can. */
+let recordLost = false
 
 function wire(): void {
   bridgeRequestMock.mockImplementation(async (host: string, cmd: string, p: Record<string, unknown> = {}) => {
@@ -97,6 +101,8 @@ function wire(): void {
       return { ok: true, result: { messageId: id } }
     }
     if (cmd === 'ping') return { ok: true }
+    if (cmd === 'status' && statusTimeouts > 0) { statusTimeouts--; throw new Error('bridge request timed out: status') }
+    if (cmd === 'status' && recordLost) return { ok: true, exists: false }
     // The daemon's bridgeHearsSession: every other command of the companion's link, for a session another Walnut started.
     return { ok: false, error: `${cmd}: a session of another Walnut`, errorKind: 'not_owner' }
   })
@@ -112,6 +118,8 @@ beforeEach(async () => {
   mac = { bridge: true, link: 'up', queue: [], fates: new Map() }
   cli = []
   withdrawAsks = []
+  statusTimeouts = 0
+  recordLost = false
   onBridge.clear()
   wire()
 })
@@ -159,6 +167,41 @@ describe('a send to a session another Walnut started, with the Mac away', () => 
     await flushSendQueue()
     macDelivers()
     expect(count('not-owner-2')).toBe(1)
+    expect(await queuedSessionSendCount()).toBe(0)
+  }, 40_000)
+
+  it('the host does not say whether it takes the session: held, the Mac never asked, delivered once through the Mac', async () => {
+    mac.link = 'quiet'
+    statusTimeouts = 1
+    const sent = await post({ text: 'not-owner-4', messageId: 'qm-mobile-no0000000004' })
+    expect(sent.status).toBe(202)
+    expect(sent.body.queued).toBe(true)
+    await flushSendQueue()
+    expect({ asked: withdrawAsks, cli, held: await queuedSessionSendCount() }).toEqual({ asked: [], cli: [], held: 1 })
+    mac.link = 'up'
+    await flushSendQueue()
+    macDelivers()
+    expect(count('not-owner-4')).toBe(1)
+    expect((await statusOf('qm-mobile-no0000000004')).body.state).toBe('delivered')
+  }, 40_000)
+
+  it('a resume the host refuses as another Walnut\'s, the Mac never asked: held, never told not sent, then delivered through the Mac', async () => {
+    // The Mac off the companion: it cannot be asked, so nothing fences the id there.
+    mac.bridge = false
+    mac.link = 'quiet'
+    onBridge.set('__local__', false)
+    recordLost = true
+    const sent = await post({ text: 'not-owner-5', messageId: 'qm-mobile-no0000000005' })
+    expect(sent.status).toBe(202)
+    await flushSendQueue()
+    expect({ cli, held: await queuedSessionSendCount() }).toEqual({ cli: [], held: 1 })
+    expect((await statusOf('qm-mobile-no0000000005')).body.state).toBe('held')
+    mac.bridge = true
+    mac.link = 'up'
+    onBridge.set('__local__', true)
+    await flushSendQueue()
+    macDelivers()
+    expect(count('not-owner-5')).toBe(1)
     expect(await queuedSessionSendCount()).toBe(0)
   }, 40_000)
 
