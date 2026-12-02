@@ -40,8 +40,8 @@ const EXEMPT: Record<string, string> = {
 
 /** The vetted readers: each one's own body asks the predicate. */
 const VETTED: Array<{ file: string; fn: string; asks: RegExp }> = [
-  { file: 'src/core/org/thread-answers.ts', fn: 'isReplyRow', asks: /\bisEngineRow\(/ },
-  { file: 'src/core/org/thread-answers.ts', fn: 'answerAfter', asks: /\bisEngineRow\(/ },
+  { file: 'src/core/org/thread-answer-rows.ts', fn: 'isReplyRow', asks: /\bisEngineRow\(/ },
+  { file: 'src/core/org/thread-answer-rows.ts', fn: 'answerAfter', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/thread-answers.ts', fn: 'letterAnswerOf', asks: /\bisEngineErrorText\(/ },
   { file: 'src/core/org/thread-answered-check.ts', fn: 'turnReply', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/reply-thread.ts', fn: 'answerThreads', asks: /\bisEngineRow\(/ },
