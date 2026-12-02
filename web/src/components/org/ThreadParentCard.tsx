@@ -23,6 +23,7 @@ import { useLeaveMany } from './useLeaveCard';
 import { useThreadLayers } from './thread-layers-context';
 import { askThreadFocus } from './thread-focus';
 import { ThreadBranchRow, latestLine } from './ThreadBranchRow';
+import { GROUP_DOT } from './thread-badge';
 import '@/styles/thread-layers.css';
 
 /** Rows shown per step once the card is unfolded. */
@@ -40,25 +41,24 @@ export function arrived(row: LayerRow<OrgThread>, seen: string, now: number): bo
   return at > seen && now - Date.parse(at) < ARRIVED_MS;
 }
 
-/** The mark on the head: what is new for him. Pure. */
-export function parentMark(c: ParentEntry<unknown>['counts'], arrivals = 0): string {
-  const parts: string[] = [];
-  if (c.needs) parts.push(`${c.needs} waiting on you`);
-  if (c.results) parts.push(plural(c.results, 'new result', 'new results'));
-  if (arrivals) parts.push(plural(arrivals, 'new branch', 'new branches'));
-  return parts.join(', ');
+/** One part of the card's one summary line; `needs` is drawn as Needs you is (red), `fresh` stands out. */
+export interface RollPart { words: string; kind?: 'needs' | 'fresh' }
+
+/**
+ * The card's one summary line (2026-12-02 review: a badge and a sentence said the counts twice):
+ * every branch it holds by where it stands, and the new ones. Pure.
+ */
+export function parentRollUp(c: ParentEntry<unknown>['counts'], arrivals = 0): RollPart[] {
+  const parts: RollPart[] = [
+    ...(c.needs ? [{ words: `${c.needs} waiting on you`, kind: 'needs' as const }] : []),
+    ...(c.results ? [{ words: `${c.results} with ${c.results === 1 ? 'a result' : 'results'}`, kind: 'fresh' as const }] : []),
+    ...(c.progress ? [{ words: `${c.progress} in progress` }] : []),
+    ...(c.moved ? [{ words: `${c.moved} in other lists` }] : []),
+    ...(arrivals ? [{ words: `${arrivals} new`, kind: 'fresh' as const }] : []),
+  ];
+  return [{ words: `${plural(c.rows, 'branch', 'branches')}:` }, ...parts];
 }
 
-/** The grey line under the head: every branch it holds, by where it stands. Pure. */
-export function parentRollUp(c: ParentEntry<unknown>['counts']): string {
-  const parts = [
-    c.needs ? `${c.needs} waiting on you` : '',
-    c.results ? `${c.results} with ${c.results === 1 ? 'a result' : 'results'}` : '',
-    c.progress ? `${c.progress} in progress` : '',
-    c.moved ? `${c.moved} in other lists` : '',
-  ].filter(Boolean);
-  return `${plural(c.rows, 'branch', 'branches')}: ${parts.join(', ')}`;
-}
 
 /** "Show 10 more", or the last few by their number. Pure. */
 export const moreWords = (left: number) => (left > ROWS_STEP ? `Show ${ROWS_STEP} more` : `Show the last ${left}`);
@@ -114,18 +114,22 @@ export function ThreadParentCard({ entry }: { entry: ParentEntry<OrgThread> }) {
     ? inPlace(row.thread)
     : <ThreadBranchRow key={row.thread.id} row={row} now={now} node={layers.node} state={layers.state} cardId={cardId} isNew={isNew(row)} onOpen={open} />));
   const self = entry.self;
-  const mark = parentMark(entry.counts, arrivals);
+  const roll = parentRollUp(entry.counts, arrivals);
   return (
     <li ref={rootRef} className="org-thread org-thread-parent" data-testid="org-thread-parent" data-parent-key={entry.key} data-parent-id={entry.parent.id} data-open={unfolded ? 'true' : 'false'}>
       <DisclosureButton
         block expanded={unfolded} className="org-thread-parent-head" data-testid="org-thread-parent-head" onClick={toggle}
         trailing={<span className="org-thread-branch-time" title={fullTime(entry.newest)}>{entry.newest ? timeAgo(entry.newest, { now }) : ''}</span>}
       >
-        <span className="org-thread-parent-title" data-testid="org-thread-parent-title">
-          {entry.parent.title}
-          {mark && <span className="badge badge-accent org-thread-parent-mark" data-testid="org-thread-parent-mark">{mark}</span>}
+        <span className="org-thread-parent-title" data-testid="org-thread-parent-title">{entry.parent.title}</span>
+        <span className="org-thread-parent-roll" data-testid="org-thread-parent-roll">
+          {roll.map((p, i) => (
+            <span key={p.words} className={p.kind ? `org-thread-parent-part is-${p.kind}` : 'org-thread-parent-part'} data-testid={p.kind === 'needs' ? 'org-thread-parent-needs' : undefined}>
+              {p.kind === 'needs' && <i className="org-thread-parent-dot" style={{ background: GROUP_DOT.needs }} aria-hidden="true" />}
+              {p.words}{i > 0 && i < roll.length - 1 ? ',' : ''}{i < roll.length - 1 ? ' ' : ''}
+            </span>
+          ))}
         </span>
-        <span className="org-thread-parent-roll" data-testid="org-thread-parent-roll">{parentRollUp(entry.counts)}</span>
       </DisclosureButton>
       {self && (
         // The parent's own thread: its latest line, and the way to its card (in place, or where it is drawn).

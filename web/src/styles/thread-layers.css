@@ -7,13 +7,16 @@
 /* The parent card wears the card's own frame (.org-thread: its border, corner, padding and gap), as the cards beside it. */
 .org-thread-parent { gap: 2px; }
 
-/* The head (a block disclosure): its chevron, the parent's title with its mark, the time; the roll-up under the title. */
+/* The head (a block disclosure): its chevron, the parent's title, the time; its one summary line under the title. */
 .org-thread-parent-head { align-items: flex-start; }
 .org-thread-parent-head > .wn-disclosure-chevron { margin-top: 2px; }
 .org-thread-parent-head > .wn-disclosure-label { display: flex; flex-direction: column; gap: 2px; white-space: normal; overflow: visible; }
 .org-thread-parent-title { font-weight: 600; font-size: var(--font-size-md); line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; min-width: 0; }
-.org-thread-parent-mark { margin-left: 6px; vertical-align: 1px; }
 .org-thread-parent-roll { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-secondary); line-height: 1.45; }
+/* The part waiting on him reads as Needs you does (its red dot and red words); what is new for him stands out. */
+.org-thread-parent-part.is-needs { color: var(--error); font-weight: 500; }
+.org-thread-parent-part.is-fresh { color: var(--fg); font-weight: 500; }
+.org-thread-parent-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
 
 /* The rows, set in under the head: a dot, the title in bold with the latest line in grey, the time. */
 .org-thread-branches { list-style: none; margin: 2px 0 0 18px; padding: 4px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; }
