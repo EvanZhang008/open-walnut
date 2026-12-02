@@ -112,6 +112,9 @@ describe('the CLI\'s own lines, and sentences that only open like them', () => {
     "You've hit your monthly spend limit.", 'You\u2019ve reached your Lumen limit.', "You've hit your team's shared budget. Switch to another model to continue.",
     "You've hit your limit \u00b7 resets 5pm", "You're out of usage credits. Switch to another model to continue.", "You're out of extra usage",
     "Claude's response exceeded the 32000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.",
+    // The CLI's lines that say one more sentence after the error (review round 3).
+    'Request timed out. Check your internet connection and proxy settings', "You're out of usage credits. /model to switch models.",
+    'OAuth token revoked. Please log in again or contact your administrator', 'Credit limit reached',
   ]
   /** Real sentences (titles, replies) that open the same way (review 2026-12-02). */
   const SENTENCES = [
@@ -119,6 +122,8 @@ describe('the CLI\'s own lines, and sentences that only open like them', () => {
     'Server is temporarily limiting requests from your IP', 'Opus is experiencing high load, so I used Sonnet',
     "You've reached your budget for the trip planning", "You're out of usage this month on the free plan",
     'Request timed out on the staging box, retried', "Claude's response exceeded the 32000 output token maximum",
+    'Request timed out. I retried it and the second try passed', 'Credit limit reached on the test card, as the plan expects',
+    'OAuth token revoked. I made a new one and the sync runs again', "You're out of usage credits. I moved the job to the other account",
   ]
   it.each(LINES)('%s is the CLI\'s line', (line) => {
     expect(isCliErrorText(line)).toBe(true)

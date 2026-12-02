@@ -41,7 +41,10 @@ export function cliErrorRowText(raw: CliLine & { message?: { content?: unknown }
 // Each line added 2026-12-02 is the CLI's whole line, as its 2.1.x builds word it, anchored to the
 // tail it prints (to the end, or to its "·" and instruction), so a sentence that merely opens the
 // same way ("Login expired for the VPN", "You've hit your limit on retries") is no error line:
-//   "Request timed out"                                   (its request constant; "Request timed out.")
+//   "Request timed out"                                   (its request constant; "Request timed out.",
+//   "Request timed out. Check your internet connection and proxy settings")
+//   "Credit limit reached"
+//   "OAuth token revoked. Please log in again or contact your administrator"
 //   "Repeated 529 Overloaded errors"
 //   "Opus is experiencing high load, please use /model to switch to Sonnet" / "... high load. Switch to Sonnet."
 //   "Server is temporarily limiting requests (not your usage limit)"
@@ -50,16 +53,19 @@ export function cliErrorRowText(raw: CliLine & { message?: { content?: unknown }
 //   "Your account does not have access to Claude Code. Please run /login."
 //   "You've hit your monthly spend limit.", "You've reached your Fable limit.", "You've hit your team's
 //   shared budget. Switch to another model to continue.", "You've hit your limit · resets 5pm"
-//   "You're out of usage credits. Switch to another model to continue.", "You're out of extra usage"
+//   "You're out of usage credits. Switch to another model to continue." (or "... /model to switch models."),
+//   "You're out of extra usage"
 //   "Claude's response exceeded the 32000 output token maximum. To configure this behavior, set the
 //   CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable." (or "... cannot raise this limit.")
 /** What may follow a limit line: its end, the "·" of its reset, or the CLI's own next step. */
-const LIMIT_TAIL = String.raw`(?:\.?$|\s*\u00b7|\.\s+(?:switch to another model|run \/|ask your admin|add funds|wait until)[^\n]*$)`
+const LIMIT_TAIL = String.raw`(?:\.?$|\s*\u00b7|\.\s+(?:switch to another model|\/model to switch|run \/|ask your admin|add funds|wait until)[^\n]*$)`
 const CLI_ERROR_TEXT_RE = new RegExp('^(?:claude code:\\s*)?(?:' + [
   'not logged in\\b', 'please run \\/login', 'invalid api key', 'failed to authenticate', 'authentication_error',
   'oauth (?:access )?token (?:has )?expired', 'api error:', 'credit balance is too low', 'prompt is too long',
   'claude ai usage limit', 'usage limit reached', 'execution error', 'no conversation found with session',
-  String.raw`request timed out\.?$`,
+  String.raw`request timed out(?:\.?$|\. check your internet connection[^\n]*$)`,
+  String.raw`credit limit reached\.?$`,
+  String.raw`oauth token revoked\. please log in again[^\n]*$`,
   String.raw`repeated 529 overloaded errors\.?$`,
   String.raw`\w+ is experiencing high load(?:, please use \/model to switch to \w+|\. switch to \w+)\.?$`,
   String.raw`server is temporarily limiting requests \(not your usage limit\)\.?$`,
