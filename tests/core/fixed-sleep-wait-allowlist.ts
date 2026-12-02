@@ -148,6 +148,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/plugin-manager.test.ts", sleep: "await new Promise((resolve) => setTimeout(resolve, 20))", reason: "negative: no unhandled rejection after a turn" },
   { file: "tests/core/plugin-server-api.test.ts", sleep: "await new Promise((resolve) => setTimeout(resolve, 20))", reason: "negative: a disposed api arms no timer (handler not called)" },
   { file: "tests/core/plugin-skill-source.test.ts", sleep: "await new Promise(resolve => setTimeout(resolve, 50))", reason: "negative: the fire-and-forget probes log no warning" },
+  { file: "tests/core/plugins/backend-lease-manager-epoch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30))", reason: "negative: with the link down nothing polls, so the view must keep connection 1's answer" },
   { file: "tests/core/plugins/placed-code-guard.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "negative: no refused shell call of a placed plugin may create its marker file later" },
   { file: "tests/core/private-tasks/sync-gate.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30));", reason: "negative: nothing reaches the plugin while the task is judged" },
   { file: "tests/core/private-tasks/sync-gate.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30));", reason: "negative: nothing reaches the plugin while the parent is judged" },
