@@ -559,8 +559,11 @@ ordinary planned stop). In order (`server.ts` `stopServer`, `final-stop.ts`):
    off the home changes at every batch and the window ends in a refusal; with it the second batch finds
    nothing changed.
 3. **The final batch**: standby batches of the stopped home until one finds nothing changed (a
-   void batch is tried again after 250 ms; one the target refuses while it applies this server's last
-   periodic batch, after 1 s), ending 30 s before the commit deadline (the new leader's promote, trial
+   void batch is tried again after 250 ms, the pause doubling with each void one in a row up to 2 s; one the
+   target refuses while it applies this server's last periodic batch, after 1 s; a void batch while the copy
+   link can carry nothing more in the stop, `peer.lost()`: its held link dropped, which no dial brings back in
+   a stop, ends the stop at once with that reason instead: 2026-12-02 under load 120 to 195 on 48 cores, 766 to
+   916 batches failed at once until the window ended), ending 30 s before the commit deadline (the new leader's promote, trial
    and commit, `catch-up.ts` `PROMOTE_TRIAL_MS`), then a verify pass. A writer that lands
    after one batch is in the next: the mark names only a batch that found nothing changed. Out of time,
    its reason says which: the final batch did not finish within the window (what it had to carry was too
