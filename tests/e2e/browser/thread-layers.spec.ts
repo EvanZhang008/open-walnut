@@ -425,21 +425,67 @@ test('the flat layout (the Brief on): Show on the Needs you card opens the folde
   await viewShot(page, 'flat-reveal')
 })
 
-/** Every close motion copy (`thread-leaving`) drawn in a frame from now on, by the thread it copies, once each. */
-async function watchLeaving(page: Page): Promise<() => Promise<string[]>> {
+/** A close motion copy drawn in a frame: which thread, its look a frame before and now, and what stood around it. */
+interface Seen { id: string; before: string; after: string; act: string; msSinceAct: number; scrolledPx: number; focusInCopy: boolean }
+
+/**
+ * Every close motion copy (`thread-leaving`) drawn in a frame from now on, once each, with what
+ * names its case when one shows: the thread's look (card, row, expanded branch, parent card, in a
+ * folded parent's "N more", none) the frame before and at that frame, the last action and how long
+ * ago it was, how far the list scrolled since, and whether the focus was in the copy.
+ */
+async function watchLeaving(page: Page): Promise<{ act: (what: string) => Promise<void>; seen: () => Promise<Seen[]> }> {
   await page.evaluate(() => {
-    const seen = new Set<string>()
-    ;(window as unknown as { __leaving: Set<string> }).__leaving = seen
-    // Right before each paint: a copy put back and taken away again in one task is never seen.
-    const tick = () => {
-      for (const g of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]'))) {
-        seen.add(g.dataset.leavingId ?? g.querySelector<HTMLElement>('[data-leaving-id]')?.dataset.leavingId ?? '?')
+    const w = window as unknown as { __leaving: Seen[]; __act: { what: string; at: number; top: number } }
+    const seen: Seen[] = []
+    w.__leaving = seen
+    w.__act = { what: 'none', at: performance.now(), top: 0 }
+    const noted = new WeakSet<Element>()
+    const box = () => {
+      let b = document.querySelector('[data-testid="org-threads"]')?.parentElement ?? null
+      while (b && !/auto|scroll/.test(getComputedStyle(b).overflowY)) b = b.parentElement
+      return b
+    }
+    ;(window as unknown as { __box: typeof box }).__box = box
+    const live = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((e) => !e.closest('[data-leaving]'))
+    const looks = () => {
+      const m = new Map<string, string>()
+      const add = (id: string | undefined, look: string) => { if (id) m.set(id, m.has(id) ? `${m.get(id)}+${look}` : look) }
+      for (const e of live('[data-testid="org-thread"][data-thread-id]')) add(e.dataset.threadId, e.closest('[data-testid="org-thread-branch-card"]') ? 'expanded branch' : 'card')
+      for (const e of live('[data-testid="org-thread-branch"][data-thread-id]')) add(e.dataset.threadId, 'row')
+      for (const e of live('[data-testid="org-thread-parent"]')) {
+        add(e.dataset.parentId, 'parent')
+        const drawn = new Set(Array.from(e.querySelectorAll<HTMLElement>('[data-thread-id]')).map((x) => x.dataset.threadId))
+        for (const id of (e.dataset.branches ?? '').split(' ')) if (id && !drawn.has(id)) add(id, 'in N more')
       }
+      return m
+    }
+    let prev = looks()
+    const tick = () => {
+      const now = looks()
+      for (const g of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]'))) {
+        if (noted.has(g)) continue
+        noted.add(g)
+        const id = g.dataset.leavingId ?? g.querySelector<HTMLElement>('[data-leaving-id]')?.dataset.leavingId ?? '?'
+        const focus = document.activeElement
+        seen.push({
+          id, before: prev.get(id) ?? 'none', after: now.get(id) ?? 'none', act: w.__act.what,
+          msSinceAct: Math.round(performance.now() - w.__act.at), scrolledPx: Math.round((box()?.scrollTop ?? 0) - w.__act.top),
+          focusInCopy: !!focus && focus !== document.body && g.contains(focus),
+        })
+      }
+      prev = now
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   })
-  return () => page.evaluate(() => [...(window as unknown as { __leaving: Set<string> }).__leaving])
+  return {
+    act: (what) => page.evaluate((what) => {
+      const w = window as unknown as { __act: { what: string; at: number; top: number }; __box: () => HTMLElement | null }
+      w.__act = { what, at: performance.now(), top: w.__box()?.scrollTop ?? 0 }
+    }, what),
+    seen: () => page.evaluate(() => [...(window as unknown as { __leaving: Seen[] }).__leaving]),
+  }
 }
 
 // With the close motion on too: a thread still drawn after a layer change (a card that became a
@@ -462,10 +508,12 @@ test('with the close motion on, Move under, Take out and a drop play no leave', 
   const leaving = await watchLeaving(page)
   const rested = async () => {
     await expect(page.locator('[data-leaving]')).toHaveCount(0)
-    expect(await leaving()).toEqual([])
+    const seen = await leaving.seen()
+    expect(seen, `a grey copy was drawn: ${JSON.stringify(seen)}`).toEqual([])
   }
 
   // A card becomes a row of the parent card it moved under.
+  await leaving.act('Move under')
   await menuPick(page, PLAIN, 'Office move')
   await expect.poll(() => rowsOf(page, NAMED)).toEqual([PLAIN, VAN])
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
@@ -473,7 +521,9 @@ test('with the close motion on, Move under, Take out and a drop play no leave', 
   await rested()
 
   // That row, opened in place, taken out again: a row becomes a card.
+  await leaving.act('open the row')
   await parentCard(page, NAMED).locator(`[data-thread-id="${PLAIN}"] [data-testid="org-thread-branch-open"]`).click()
+  await leaving.act('Take out')
   await menuPick(page, PLAIN, 'Take out')
   await expect(page.getByText('Taken out of “Office move”')).toBeVisible()
   await expect.poll(() => cardsIn(page, 'read')).toContain(PLAIN)
@@ -496,6 +546,7 @@ test('with the close motion on, Move under, Take out and a drop play no leave', 
   await page.mouse.move(from.x + from.width / 2, from.y - 12, { steps: 4 })
   await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 12 })
   await expect(big).toHaveAttribute('data-drop-target', 'true')
+  await leaving.act('drop')
   await page.mouse.up()
   await expect(page.getByText('Moved under “Release the spring catalogue”')).toBeVisible()
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(P)
