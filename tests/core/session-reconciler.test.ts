@@ -305,3 +305,18 @@ describe('reconcileSessions', () => {
     expect(sessions.find(s => s.claudeSessionId === 'alive-running')!.process_status).toBe('running')
   })
 })
+
+describe('reconcileSessions at boot leaves what this server run started', () => {
+  it('a record created after this run began is not a restart zombie; an older one still is', async () => {
+    await createSessionRecord('lost-to-restart', 'task-old', 'proj')
+    await updateSessionRecord('lost-to-restart', { startedAt: '2026-12-02T06:00:00.000Z' })
+    const since = new Date(Date.now() - 1000).toISOString()
+    // 2026-12-02 06:20Z: a health alarm's fix task started its session while the server booted.
+    await createSessionRecord('started-this-run', 'task-new', 'proj')
+    const result = await reconcileSessions({ thisRunSince: since })
+    expect(result.dead.map((s) => s.claudeSessionId)).toEqual(['lost-to-restart'])
+    const byId = Object.fromEntries((await listSessions()).map((s) => [s.claudeSessionId, s]))
+    expect(byId['started-this-run'].process_status).not.toBe('stopped')
+    expect(byId['lost-to-restart'].process_status).toBe('stopped')
+  })
+})

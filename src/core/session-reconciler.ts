@@ -37,7 +37,18 @@ export interface ReconcileResult {
  *     (set process_status='running' or 'idle' based on task.phase)
  *   - Otherwise → mark process_status='stopped' and clean up task references
  */
-export async function reconcileSessions(): Promise<ReconcileResult> {
+export interface ReconcileOptions {
+  /**
+   * When this server process started (ISO). A record created at or after it was made by this run,
+   * so it cannot be a session the restart lost: 2026-12-02 06:20Z, the
+   * health alarm opened a fix task and started its session as the server booted, and this sweep
+   * read the half-made record (no pid yet) as a zombie, stopped it and handed the task back, so the
+   * fix never ran. Absent: every record counts (callers outside the boot).
+   */
+  thisRunSince?: string
+}
+
+export async function reconcileSessions(opts: ReconcileOptions = {}): Promise<ReconcileResult> {
   const {
     emitSessionStatusChanged,
     listSessions,
@@ -68,7 +79,8 @@ export async function reconcileSessions(): Promise<ReconcileResult> {
       && s.type === 'interactive'
       && s.process_status !== 'stopped'
       // An engine switch replaced it: never re-attached as the task's session.
-      && !isSupersededSession(s),
+      && !isSupersededSession(s)
+      && !madeThisRun(s, opts.thisRunSince),
   )
 
   if (zombieCandidates.length === 0) {
@@ -170,6 +182,7 @@ export async function reconcileSessions(): Promise<ReconcileResult> {
         } as any,
         (current) => {
           if (current.last_status_change && current.last_status_change > reconcilerStartedAt) return false
+          if (madeThisRun(current, opts.thisRunSince)) return false
           if (current.pid !== snapshotPid) return false
           if (current.process_status === 'stopped') return false
           return true
@@ -228,4 +241,12 @@ export async function reconcileSessions(): Promise<ReconcileResult> {
   })
 
   return { reconciled, reconnectable, dead }
+}
+
+/**
+ * Made by this server run: the record was created at or after `since`. Only the creation time: a
+ * boot step may touch an older record's status, and that must not hide a real zombie.
+ */
+function madeThisRun(s: Pick<SessionRecord, 'startedAt'>, since: string | undefined): boolean {
+  return !!since && !!s.startedAt && s.startedAt >= since
 }
