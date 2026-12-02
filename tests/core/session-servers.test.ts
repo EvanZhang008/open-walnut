@@ -63,29 +63,68 @@ describe('listSessionServers', () => {
     expect(sent[0]!.params).toEqual({ sids: ['rt-1', 'thread-1'], guardPids: [4321] })
   })
 
-  // 2026-12-01: each poll answered from the last good look while a fresh one ran past the 1 s
-  // wait logged "session servers list slow" (about 20 an hour on one Mac), though that answer
-  // is the designed one and the slow look itself is told once, as slowLook.
-  it('logs a slow read, a slow look and an incomplete one, never the designed answer from the last good look', async () => {
-    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
-    try {
-      const cases: Array<[Record<string, unknown>, boolean]> = [
-        [{ stale: true, staleWhy: 'running' }, false],
-        [{}, false],
-        [{ stale: true, staleWhy: 'incomplete' }, true],
-        // A daemon older than staleWhy: as before.
-        [{ stale: true }, true],
-        [{ stale: true, staleWhy: 'running', slowLook: 'ps -A 5004ms failed; look 5100ms' }, true],
-      ]
-      for (const [reply, logged] of cases) {
-        warn.mockClear()
-        const { conn } = fakeConn(() => ({ servers: [], ...reply }))
-        await listSessionServers(session(), { connection: async () => conn })
-        expect(warn.mock.calls.length, JSON.stringify(reply)).toBe(logged ? 1 : 0)
-      }
-    } finally {
-      warn.mockRestore()
+  // 2026-12-01 and 2026-12-02: "session servers list slow" ran past 30 an hour twice though every
+  // panel poll got its answer within 1.2 s: a read held by the link, a look whose ps or lsof the
+  // Mac's endpoint security agents held for seconds, or one that came back incomplete was logged
+  // at warn though a good answer stood in for it. Warn is only for a poll that waited; every way a
+  // read can be slow is told at info. A new kind of slow read joins `kinds`.
+  describe('only a poll that waited logs "list slow"; a slow read nobody waited on is told at info', () => {
+    const slowMs = 40
+    const kinds: Array<[string, (n: number) => Record<string, unknown> | Promise<Record<string, unknown>>]> = [
+      ['a read the link held', async () => { await new Promise((r) => setTimeout(r, slowMs + 20)); return {} }],
+      ['a slow look, told once', () => ({ stale: true, staleWhy: 'running', slowLook: 'ps -A 5004ms failed; look 5100ms' })],
+      ['an incomplete look', () => ({ stale: true, staleWhy: 'incomplete' })],
+      ['a stale answer from a daemon older than staleWhy', () => ({ stale: true })],
+      ['a host that failed slowly', async () => { await new Promise((r) => setTimeout(r, slowMs + 20)); throw new Error('timed out') }],
+    ]
+    for (const [name, reply] of kinds) {
+      it(name, async () => {
+        const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+        const info = vi.spyOn(log.session, 'info').mockImplementation(() => {})
+        try {
+          let n = 0
+          let slow = false
+          const { conn } = fakeConn(async () => ({ servers: [raw({})], ...(slow ? await reply(n++) : {}) }))
+          const deps = { connection: async () => conn, freshWaitMs: 5, slowListMs: slowMs }
+          await listSessionServers(session(), deps)
+          expect(warn).not.toHaveBeenCalled()
+          // A good answer stands in: the poll does not wait, and the read is told at info.
+          slow = true
+          const t0 = Date.now()
+          await listSessionServers(session(), deps)
+          expect(Date.now() - t0).toBeLessThan(slowMs)
+          await vi.waitFor(() => expect(info.mock.calls.some((c) => c[0] === 'session servers read slow')).toBe(true))
+          expect(warn).not.toHaveBeenCalled()
+        } finally {
+          warn.mockRestore()
+          info.mockRestore()
+        }
+      })
     }
+
+    it('a poll with no good answer that waited on a slow read is logged at warn, with what held the read', async () => {
+      const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+      const info = vi.spyOn(log.session, 'info').mockImplementation(() => {})
+      try {
+        const { conn } = fakeConn(async () => { await new Promise((r) => setTimeout(r, slowMs + 20)); return { servers: [], ms: 3, slowest: 'ss 3ms' } })
+        await listSessionServers(session({ host: 'devbox' }), { connection: async () => conn, slowListMs: slowMs })
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(warn.mock.calls[0]![0]).toBe('session servers list slow')
+        expect(warn.mock.calls[0]![1]).toMatchObject({ host: 'devbox', state: 'ok', scanMs: 3, slowest: 'ss 3ms' })
+        expect((warn.mock.calls[0]![1] as { waitedMs: number }).waitedMs).toBeGreaterThanOrEqual(slowMs)
+        // A fast answer with nothing slow is not logged at all.
+        warn.mockClear()
+        info.mockClear()
+        resetSessionServersCache()
+        const fast = fakeConn(() => ({ servers: [] }))
+        await listSessionServers(session(), { connection: async () => fast.conn, slowListMs: slowMs })
+        expect(warn).not.toHaveBeenCalled()
+        expect(info.mock.calls.some((c) => c[0] === 'session servers read slow')).toBe(false)
+      } finally {
+        warn.mockRestore()
+        info.mockRestore()
+      }
+    })
   })
 
   // 2026-12-02: reads of a dev host's servers took 4 to 20 s while its scan took 0.2 s: the reply

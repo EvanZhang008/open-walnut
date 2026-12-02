@@ -26,7 +26,13 @@ const LIST_TIMEOUT_MS = 15_000
 export const SERVERS_FRESH_WAIT_MS = 1_200
 /** The oldest good answer a poll may be given while a fresh read runs on. */
 export const SERVERS_STALE_MAX_MS = 60_000
-/** A list read this slow is logged with its host and the slowest command the host ran. */
+/**
+ * A poll that waited this long is logged (warn) with its host and what held the read. A read
+ * this slow that no poll waited on (the last good answer stood in) is logged at info: on a Mac
+ * whose endpoint security agents hold every process start for 1 to 2 s in bursts (2026-12-02:
+ * `/usr/bin/true` took 7 ms at p50 and 1.7 s in a burst), the daemon's ps and lsof run long
+ * though nobody sees it.
+ */
 const SLOW_LIST_MS = 2_000
 const STOP_TIMEOUT_MS = 20_000
 const LOCAL = '__local__'
@@ -78,6 +84,8 @@ export interface SessionServersDeps {
   serverPid?: number
   /** How long a poll waits for a fresh read before it takes the last good answer (tests shorten it). */
   freshWaitMs?: number
+  /** A poll that waited this long is logged at warn (tests shorten it). */
+  slowListMs?: number
 }
 
 /** The daemon that runs the host's sessions, connected now (owner-stop.ts: the same one a stop goes to). */
@@ -159,7 +167,8 @@ function guardPids(host: string, deps: SessionServersDeps): number[] {
 // One read at a time per session, shared by every poll that arrives while it runs, and the last
 // good answer per session. A session's epoch is bumped by a Stop: nothing read before or during
 // it answers after it.
-const reads = new Map<string, { epoch: number; result: Promise<SessionServersResult> }>()
+interface Read { epoch: number; result: Promise<SessionServersResult>; slow?: SlowRead }
+const reads = new Map<string, Read>()
 const good = new Map<string, { res: SessionServersResult; at: number }>()
 const epochs = new Map<string, number>()
 const epochOf = (key: string) => epochs.get(key) ?? 0
@@ -184,7 +193,11 @@ function aged(res: SessionServersResult, at: number): SessionServersResult {
 function startRead(session: SessionRecord, key: string, deps: SessionServersDeps) {
   // Ages are the host's as the read began: a slow link does not make them younger.
   const startedAt = Date.now()
-  const made = { epoch: epochOf(key), result: readSessionServers(session, deps) }
+  const made = { epoch: epochOf(key) } as Read
+  made.result = readSessionServers(session, deps).then(({ res, slow }) => {
+    made.slow = slow
+    return res
+  })
   reads.set(key, made)
   made.result.then((res) => {
     if (reads.get(key) === made) reads.delete(key)
@@ -202,6 +215,19 @@ function startRead(session: SessionRecord, key: string, deps: SessionServersDeps
  * on and answers the next poll. Without one it waits for the read (LIST_TIMEOUT_MS at most).
  */
 export async function listSessionServers(session: SessionRecord, deps: SessionServersDeps = {}): Promise<SessionServersResult> {
+  const t0 = Date.now()
+  const { res, read } = await pollSessionServers(session, deps)
+  const waitedMs = Date.now() - t0
+  // Only a poll that waited is "list slow": the user's panel waited with it.
+  if (waitedMs >= (deps.slowListMs ?? SLOW_LIST_MS)) {
+    log.session.warn('session servers list slow', {
+      sessionId: session.claudeSessionId, host: hostOf(session), waitedMs, state: res.state, stale: res.stale === true, ...read?.slow,
+    })
+  }
+  return res
+}
+
+async function pollSessionServers(session: SessionRecord, deps: SessionServersDeps): Promise<{ res: SessionServersResult; read?: Read }> {
   const key = readKey(session)
   const hit = reads.get(key)
   const read = hit && hit.epoch === epochOf(key) ? hit : startRead(session, key, deps)
@@ -217,47 +243,55 @@ export async function listSessionServers(session: SessionRecord, deps: SessionSe
       // last good answer; an offline or too-old daemon is said as it is.
       const still = good.get(key)
       if (first !== 'late' && first.state !== 'error') answer = first
-      else if (still && read.epoch === epochOf(key)) return aged(still.res, still.at)
+      else if (still && read.epoch === epochOf(key)) return { res: aged(still.res, still.at) }
       else answer = first === 'late' ? await read.result : first
     } finally {
       clearTimeout(timer)
     }
   }
   // A Stop landed while this poll waited: what it read may list the stopped server; read again.
-  return read.epoch === epochOf(key) ? answer : listSessionServers(session, deps)
+  return read.epoch === epochOf(key) ? { res: answer, read } : pollSessionServers(session, deps)
 }
 
-async function readSessionServers(session: SessionRecord, deps: SessionServersDeps): Promise<SessionServersResult> {
+/** What held a slow read: its time, the host's scan time and the slowest command the host ran. */
+interface SlowRead { ms: number; scanMs?: unknown; staleWhy?: unknown; slowest?: unknown; slowLook?: unknown }
+
+async function readSessionServers(session: SessionRecord, deps: SessionServersDeps): Promise<{ res: SessionServersResult; slow?: SlowRead }> {
   const host = hostOf(session)
-  const ids = sessionProcessIds(session)
   const conn = await (deps.connection ?? connectedDaemon)(host).catch(() => null)
-  if (!conn) return unavailable('offline', host)
-  if (!needCapability(conn, 'ports-v1')) return unavailable('unsupported', host)
+  if (!conn) return { res: await unavailable('offline', host) }
+  if (!needCapability(conn, 'ports-v1')) return { res: await unavailable('unsupported', host) }
+  const ids = sessionProcessIds(session)
+  let slow: SlowRead | undefined
+  const t0 = Date.now()
   try {
-    const t0 = Date.now()
     const res = await conn.send('ports.list', { sids: ids, guardPids: guardPids(host, deps) }, LIST_TIMEOUT_MS)
     const ms = Date.now() - t0
-    // Which host and which of its commands held a slow read (the usage alarm counts reads only).
-    // An answer from the last good look because the one under way ran past the poll's short wait
+    // Which host and which of its commands held a slow read, at info: the poll that waited on it
+    // says so at warn (listSessionServers). An answer from the last good look because the one under way ran past the poll's short wait
     // (staleWhy 'running') is the designed answer, not a slow read: that look is told once, as a
     // later answer's slowLook, when it is slow. One that came back incomplete is told each time.
     const staleIncomplete = res.stale === true && res.staleWhy !== 'running'
-    if (ms >= SLOW_LIST_MS || staleIncomplete || typeof res.slowLook === 'string') {
-      log.session.warn('session servers list slow', {
-        sessionId: session.claudeSessionId, host, ms, scanMs: res.ms, stale: res.stale === true, staleWhy: res.staleWhy, slowest: res.slowest, slowLook: res.slowLook,
-      })
+    if (ms >= (deps.slowListMs ?? SLOW_LIST_MS) || staleIncomplete || typeof res.slowLook === 'string') {
+      slow = { ms, scanMs: res.ms, staleWhy: res.stale === true ? (res.staleWhy ?? 'unknown') : undefined, slowest: res.slowest, slowLook: res.slowLook }
+      log.session.info('session servers read slow', { sessionId: session.claudeSessionId, host, ...slow })
     }
-    if (!res.ok) return { state: 'error', host, servers: [], error: res.error ?? 'the host did not answer' }
+    if (!res.ok) return { res: { state: 'error', host, servers: [], error: res.error ?? 'the host did not answer' }, slow }
     // No way to read the host's sockets (no ss, lsof or /proc): not "nothing listens".
-    if (res.source === 'none') return { state: 'error', host, servers: [], error: 'this host cannot list its listening ports (no ss, lsof or /proc)' }
+    if (res.source === 'none') return { res: { state: 'error', host, servers: [], error: 'this host cannot list its listening ports (no ss, lsof or /proc)' }, slow }
     const all = Array.isArray(res.servers) ? res.servers as Array<Record<string, unknown>> : []
     const servers = all
       .filter((s) => typeof s.sid === 'string' && ids.includes(s.sid))
       .map(toServer)
       .filter((s): s is SessionServer => s !== null)
-    return { state: 'ok', host, servers }
+    return { res: { state: 'ok', host, servers }, slow }
   } catch (err) {
-    return { state: 'error', host, servers: [], error: (err as Error).message }
+    const ms = Date.now() - t0
+    if (ms >= (deps.slowListMs ?? SLOW_LIST_MS)) {
+      slow = { ms }
+      log.session.info('session servers read slow', { sessionId: session.claudeSessionId, host, ms, error: (err as Error).message })
+    }
+    return { res: { state: 'error', host, servers: [], error: (err as Error).message }, slow }
   }
 }
 
