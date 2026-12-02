@@ -20,7 +20,7 @@
  *  - the key leaves the button family, or a rule hides or fades it at rest (shown only under the
  *    pointer, or with focus).
  * In a real page: tests/e2e/browser/subtask-pill.spec.ts, session-workers-narrow.spec.ts,
- * task-detail-popup.spec.ts and board-kanban-round4.spec.ts.
+ * task-detail-popup.spec.ts and board-kanban-unlink.spec.ts.
  */
 import fs from 'node:fs'
 import path from 'node:path'

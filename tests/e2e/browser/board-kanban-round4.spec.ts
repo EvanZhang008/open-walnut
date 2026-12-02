@@ -14,7 +14,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
-import { call, getTask, kanbanApi, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
+import { call, kanbanApi, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
 import { openSessionBoard } from './board-view-helpers'
 import { startSampler, stopSampler } from './board-kanban-sampler'
@@ -496,109 +496,3 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.screenshot({ path: `${SHOTS}/${engine}-board-520-${scheme}.png` })
   })
 }
-
-// 2026-12-02: an opened card's open subtasks each end in the team's unlink key (TeamUnlinkButton.tsx);
-// a press releases that subtask from the card, it keeps running on its own.
-const UNLINK_SHOTS = process.env.PW_UNLINK_SHOTS ?? 'test-results/team-unlink'
-
-test('R3-05: 520px: an opened card\'s open subtasks each end in an unlink key drawn at rest, and a key releases that subtask', async ({ page }) => {
-  test.setTimeout(240_000)
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  const stamp = Date.now().toString(36)
-  const make = async (title: string, parent: string) => {
-    const { task } = await call<{ task: { id: string } }>(api, 'POST', '/api/tasks', { title, source: 'local', pinned: false, project: team.project, parent_task_id: parent })
-    litter.push(task.id)
-    return task.id
-  }
-  // A card with no session (so its details show the task itself) and three open subtasks, one long.
-  const cardTitle = `Unlink card ${stamp}`
-  const cardId = await make(cardTitle, team.leader)
-  const subTitles = [
-    `Unlink subtask one ${stamp}`,
-    `Unlink subtask with a title long enough to run past the narrow card details, so it ends in an ellipsis before its key ${stamp}`,
-    `Unlink subtask three ${stamp}`,
-  ]
-  const subIds: string[] = []
-  for (const t of subTitles) subIds.push(await make(t, cardId))
-  const parentOf = async (id: string) => (await getTask(api, id))?.parent_task_id ?? ''
-
-  await page.setViewportSize({ width: 520, height: 800 })
-  const pane = await openBoard(page)
-  await expect(pane.getByTestId('board-kanban')).toHaveAttribute('data-mode', 'narrow')
-  const opened = card(pane, cardId)
-  await expect(opened).toHaveCount(1, { timeout: 30_000 })
-  await opened.scrollIntoViewIfNeeded()
-  await opened.getByTestId('kanban-card-title').click()
-  const detail = pane.getByTestId('kanban-card-detail')
-  const body = detail.getByTestId('kanban-detail-task')
-  await expect(body).toBeVisible()
-  await expect(body).not.toHaveAttribute('aria-busy', 'true', { timeout: 10_000 })
-  const heading = body.locator('.kanban-detail-heading').filter({ hasText: /^Open subtasks/ })
-  await expect(heading).toHaveText('Open subtasks (3)')
-  const rows = body.getByTestId('kanban-detail-subtask')
-  await expect(rows).toHaveCount(3)
-  await letGo(page)
-
-  const m = await body.getByTestId('kanban-detail-subtasks').evaluate((list) => {
-    const box = list.closest('[data-testid="kanban-card-detail"]')!
-    return [...list.querySelectorAll<HTMLLIElement>(':scope > li')].map((li) => {
-      const row = li.querySelector<HTMLElement>('[data-testid="kanban-detail-subtask"]')
-      const title = row?.querySelector<HTMLElement>('.kanban-detail-subtask-title')
-      const key = row?.querySelector<HTMLElement>('[data-testid="kanban-detail-subtask-unlink"]')
-      key?.scrollIntoView({ block: 'nearest' })
-      const d = box.getBoundingClientRect()
-      const k = key?.getBoundingClientRect()
-      const r = row?.getBoundingClientRect()
-      const cs = key ? getComputedStyle(key) : null
-      return {
-        text: title?.textContent ?? '', keyId: key?.dataset.taskId ?? '', keyTitle: key?.title ?? '',
-        last: !!key && row?.lastElementChild === key,
-        display: getComputedStyle(li).display, marker: getComputedStyle(li).listStyleType,
-        opacity: cs?.opacity ?? '', visibility: cs?.visibility ?? '', width: k?.width ?? 0, height: k?.height ?? 0,
-        inside: !!k && k.left >= d.left - 0.5 && k.right <= d.right + 0.5 && k.top >= d.top - 0.5 && k.bottom <= d.bottom + 0.5,
-        keyRight: k?.right ?? 0, detailRight: d.right, rowRight: r?.right ?? 0,
-        cut: title ? title.scrollWidth > title.clientWidth : false, overflow: title ? getComputedStyle(title).textOverflow : '',
-        oneLine: !!k && !!r && k.top >= r.top - 0.5 && k.bottom <= r.bottom + 0.5,
-      }
-    })
-  })
-  expect(m.map((r) => r.keyId).sort()).toEqual([...subIds].sort())
-  for (const r of m) {
-    const what = `subtask "${r.text.slice(0, 40)}"`
-    expect(r.last, `${what}: the key ends the row`).toBe(true)
-    expect(r.keyTitle).toBe(`Release "${r.text}" from this team. It keeps running on its own.`)
-    expect({ display: r.display, marker: r.marker === 'none' ? 'none' : 'some' }, `${what}: keeps its bullet (${r.marker})`).toEqual({ display: 'list-item', marker: 'some' })
-    expect({ opacity: r.opacity, visibility: r.visibility }, `${what}: drawn at rest`).toEqual({ opacity: '1', visibility: 'visible' })
-    // 520 px is the Board's phone layout, where every control outside a card is a finger wide and
-    // tall for real (phone-fixes-r2.css, C19): the key is 44 px there, 24 px in a wider window.
-    expect(Math.abs(r.width - 44), `${what}: a finger wide, measured ${r.width}`).toBeLessThanOrEqual(0.5)
-    expect(Math.abs(r.height - 44), `${what}: a finger tall, measured ${r.height}`).toBeLessThanOrEqual(0.5)
-    expect(r.inside, `${what}: inside the details, key right ${r.keyRight}, details right ${r.detailRight}`).toBe(true)
-    expect(r.oneLine, `${what}: the key sits on its row`).toBe(true)
-  }
-  const long = m.find((r) => r.keyId === subIds[1])!
-  expect(long.cut, 'the long title is cut').toBe(true)
-  expect(long.overflow, 'the long title ends in an ellipsis').toBe('ellipsis')
-  expect(long.keyRight, 'the long title\'s key ends inside the details').toBeLessThanOrEqual(long.detailRight + 0.5)
-  await body.getByTestId('kanban-detail-subtasks').locator('xpath=..').screenshot({ path: `${UNLINK_SHOTS}/kanban-detail.png`, animations: 'disabled' })
-
-  // Each press releases that subtask alone; the heading counts down and the section leaves after the last.
-  const keyOf = (id: string) => body.locator(`[data-testid="kanban-detail-subtask-unlink"][data-task-id="${id}"]`)
-  await keyOf(subIds[0]!).click()
-  await expect.poll(() => parentOf(subIds[0]!), { timeout: 15_000 }).toBe('')
-  await expect(rows).toHaveCount(2)
-  await expect(heading).toHaveText('Open subtasks (2)')
-  for (const id of subIds.slice(1)) expect(await parentOf(id), `subtask ${id} keeps its card`).toBe(cardId)
-  await expect(detail).toBeVisible()
-  await expect(detail.locator('.kanban-detail-title')).toContainText(cardTitle)
-  await keyOf(subIds[1]!).click()
-  await expect(rows).toHaveCount(1)
-  await expect(heading).toHaveText('Open subtasks (1)')
-  await keyOf(subIds[2]!).click()
-  for (const id of subIds) await expect.poll(() => parentOf(id), { timeout: 15_000 }).toBe('')
-  await expect(body.getByTestId('kanban-detail-subtasks')).toHaveCount(0)
-  await expect(heading).toHaveCount(0)
-  await expect(detail.locator('.kanban-detail-title')).toContainText(cardTitle)
-  expect(errors).toEqual([])
-})

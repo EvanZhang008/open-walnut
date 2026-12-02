@@ -65,7 +65,7 @@ export function KanbanDetailTask({ taskId }: { taskId: string }) {
             {subtasks.map((t) => (
               <li key={t.id}>
                 <span className="kanban-detail-subtask" data-testid="kanban-detail-subtask">
-                  <span className="kanban-detail-subtask-title">{t.title}</span>
+                  <span className="kanban-detail-subtask-title wn-title">{t.title}</span>
                   {store && <TeamUnlinkButton testId="kanban-detail-subtask-unlink" taskId={t.id} title={releaseTitle(t.title)} label={`Release ${t.title} from this card's team`} onRelease={() => release(t.id)} />}
                 </span>
               </li>

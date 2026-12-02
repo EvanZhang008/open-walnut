@@ -377,10 +377,16 @@ button.kanban-card-status { padding: 0; border: 0; background: none; font-family
 .kanban-detail-heading { margin: 6px 0 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg-secondary); }
 .kanban-detail-text { margin: 0; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .kanban-detail-subtasks { margin: 0; padding-left: 18px; line-height: 20px; }
-/* An open subtask and its unlink icon (TeamUnlinkButton.tsx) on one line after the bullet: a long
-   title ends in an ellipsis, the icon keeps its place at the row's end. */
-.kanban-detail-subtask { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.kanban-detail-subtask-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An open subtask and its unlink icon (TeamUnlinkButton.tsx) after the bullet: the title wraps in
+   full (`.wn-title`: a task title is never cut), the icon keeps its place at the row's end, on the
+   title's first line (a 20 px line in the icon's 24 px: 2 px above and below it). */
+.kanban-detail-subtask { display: flex; align-items: flex-start; gap: 2px; min-width: 0; }
+.kanban-detail-subtask-title { flex: 1 1 auto; min-width: 0; padding: 2px 0; }
+/* The Board's phone layout draws every control outside a card a finger tall (phone-fixes-r2.css):
+   the title's first line stays level with the 44 px icon. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .app-shell-navigation .task-board-pane .kanban-detail-subtask-title { padding: 12px 0; }
+}
 
 /* G9: the hovered card keeps its place through useHoverAnchor on every engine, so the
    browser's own scroll anchoring (Chromium only) must not add a second correction. */
