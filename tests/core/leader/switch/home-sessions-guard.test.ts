@@ -81,7 +81,7 @@ describe('the sessions in the data home: found by folder at one place', () => {
     expect(settle).toBeGreaterThan(0)
     // Only where the permit is wired: with the experiment off nothing of the switch loads.
     expect(server.slice(Math.max(0, settle - 600), settle)).toMatch(/bootPolicy\('session-reconcile'\) && leaderPermitHandle\)/)
-    expect(settle).toBeLessThan(server.indexOf('await reconcileSessions()'))
+    expect(settle).toBeLessThan(server.indexOf('await reconcileSessions('))
   })
 
   it('restart recovery and the message queue leave a session the switch holds', () => {
