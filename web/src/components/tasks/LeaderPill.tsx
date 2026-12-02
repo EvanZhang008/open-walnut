@@ -10,19 +10,11 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { AdoptWorkerFlyout } from './AdoptWorkerFlyout';
+import { TeamUnlinkButton } from './TeamUnlinkButton';
 import { doneSubtaskCount, leaderPillTitle, openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import '@/styles/subtask-pill.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { leaderWord } from './team-menu-model';
-
-/** A broken chain link: the row's "release from this team" control. */
-const ICON_UNLINK = (
-  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M6.5 9.5 5 11a2.1 2.1 0 0 1-3-3l1.5-1.5" />
-    <path d="M9.5 6.5 11 5a2.1 2.1 0 0 1 3 3l-1.5 1.5" />
-    <path d="M5.5 1.5v2M1.5 5.5h2M10.5 14.5v-2M14.5 10.5h-2" />
-  </svg>
-);
 
 /**
  * "Leader · N" pill: this task has subtasks still open, and the pill lists them.
@@ -37,8 +29,8 @@ const ICON_UNLINK = (
  * had nothing but a count. The flyout lists every open subtask, wherever it
  * lives (its project named when it is not the leader's), with its phase; a row is
  * the same locate a Sub pill does, so the user can walk the whole team from
- * the leader's row. The unlink icon at a row's end releases that worker from
- * the team (2026-10-05 user ask), without leaving the flyout.
+ * the leader's row. The unlink icon at a row's end (TeamUnlinkButton.tsx) releases
+ * that worker from the team (2026-10-05 user ask), without leaving the flyout.
  *
  * Overlay rules (web/src/AGENTS.md): placed by useMenuPlacement, portalled to
  * <body>, root stops pointerdown propagation (the rows are dnd-kit draggables),
@@ -163,17 +155,13 @@ export function LeaderPill({ task, className }: { task: Task; className?: string
                         {place && <span className="leader-sub-place" title={`In project ${place}`}>{place}</span>}
                         <span className="leader-sub-phase-label">{taskStatusLabel(sub)}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="leader-sub-unlink"
-                        data-testid="leader-sub-unlink"
-                        data-task-id={sub.id}
+                      <TeamUnlinkButton
+                        testId="leader-sub-unlink"
+                        taskId={sub.id}
                         title={`Release "${orgDisplayTitle(sub)}" from this team. It keeps running on its own.`}
-                        aria-label={`Release ${orgDisplayTitle(sub)} from ${orgDisplayTitle(task)}`}
-                        onClick={() => release(sub)}
-                      >
-                        {ICON_UNLINK}
-                      </button>
+                        label={`Release ${orgDisplayTitle(sub)} from ${orgDisplayTitle(task)}`}
+                        onRelease={() => release(sub)}
+                      />
                     </li>
                   );
                 })}

@@ -13,6 +13,8 @@ import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState }
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import { leaderWord } from './team-menu-model';
+import { TeamUnlinkButton } from './TeamUnlinkButton';
+import { log } from '@/utils/log';
 import '@/styles/subtask-pill.css';
 
 /**
@@ -29,7 +31,11 @@ import '@/styles/subtask-pill.css';
  * A click opens the team, not the leader (2026-11-03, the user: "worker when click
  * should not directly jump, should show a list of leader and all worker"): the
  * leader first, then every open worker of that leader, this one marked; a row is
- * the same locate a chat task reference does. The flyout is the Leader pill's
+ * the same locate a chat task reference does. The leader's row and this task's own
+ * row end in the unlink icon (TeamUnlinkButton.tsx; 2026-12-01, the user: a worker's
+ * list had no way out of the team): either releases this task from its leader, the
+ * kebab's "Leave leader". The other workers' rows carry none: a worker releases only
+ * itself (the leader's own list releases any of them). The flyout is the Leader pill's
  * (LeaderPill.tsx), with the same overlay rules (web/src/AGENTS.md): placed by
  * useMenuPlacement, portalled to <body>, its root stops pointerdown (the rows are
  * dnd-kit draggables), Escape and an outside click close it.
@@ -75,6 +81,17 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   const self = open && task.id ? store?.tasks.find((t) => t.id === task.id) : undefined;
   // A finished worker is not in its leader's open list, but its own pill still lists it.
   const team = self && !workers.some((w) => w.id === self.id) ? [self, ...workers] : workers;
+
+  // The unlink icon: this task leaves its leader and keeps running where it is (the same store
+  // write as the kebab's "Leave leader"). The pill goes with the link, so the list closes first.
+  const canLeave = !!store && !!task.id;
+  const leaderName = parentTitle ?? 'its leader';
+  const leave = () => {
+    if (!store || !task.id) return;
+    log.info('tasks', 'worker left its leader', { workerTaskId: task.id, leaderTaskId: leaderId, from: 'worker-pill' });
+    close(false);
+    store.reparentTask(task.id, null);
+  };
 
   const goTo = (id: string, t: Task | null | undefined) => {
     close(false);
@@ -160,6 +177,15 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                       <span className="leader-sub-phase-label">Leader</span>
                     </button>
                   )}
+                  {canLeave && (
+                    <TeamUnlinkButton
+                      testId="worker-team-unlink"
+                      taskId={leaderId}
+                      title={`Leave "${leaderName}". This task keeps running on its own.`}
+                      label={`Leave ${leaderName}`}
+                      onRelease={leave}
+                    />
+                  )}
                 </li>
               </ul>
               {team.length > 0 && (
@@ -168,7 +194,20 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
                     {team.length === 1 ? 'Worker' : `${team.length} workers`}
                   </div>
                   <ul className="leader-subtasks-list">
-                    {team.map((w) => <li key={w.id} className="leader-sub-item">{row(w, 'worker')}</li>)}
+                    {team.map((w) => (
+                      <li key={w.id} className="leader-sub-item">
+                        {row(w, 'worker')}
+                        {canLeave && (w.id === task.id ? (
+                          <TeamUnlinkButton
+                            testId="worker-team-unlink"
+                            taskId={w.id}
+                            title={`Release this task from "${leaderName}". It keeps running on its own.`}
+                            label={`Release this task from ${leaderName}`}
+                            onRelease={leave}
+                          />
+                        ) : <span className="leader-sub-unlink-gap" aria-hidden="true" />)}
+                      </li>
+                    ))}
                   </ul>
                 </>
               )}

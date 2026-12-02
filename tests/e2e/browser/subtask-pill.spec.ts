@@ -424,3 +424,100 @@ test('a subtask a Focus task\'s session files is born in Focus, not Satellite', 
     else await fetch(`${API}/api/focus/tasks/${parent}`, { method: 'DELETE' })
   }
 })
+
+/**
+ * A worker's Team list had no way out of the team (2026-12-01, the user, on a list of 37 workers:
+ * "it shodl show clealrly unlink icon in current task also in leader of the workder so that I can
+ * unlink"). The leader's row and the task's own row end in the unlink icon, drawn at rest; either
+ * releases this task and nothing else.
+ */
+test("a worker's Team list ends its leader's row and its own row in an unlink icon, shown at rest, and either releases it; the leader's list keeps its own", async ({ page }) => {
+  test.setTimeout(120_000)
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const project = `Team unlink ${stamp}`
+  const parent = await createTask(`Ship the importer ${stamp}`, { project, pinned: false })
+  const first = await createTask(`Write the parser ${stamp}`, { project, pinned: false, parent_task_id: parent })
+  const second = await createTask(`Map the fields ${stamp}`, { project, pinned: false, parent_task_id: parent })
+  const third = await createTask(`Check the totals ${stamp}`, { project, pinned: false, parent_task_id: parent })
+  const parentOf = async (id: string) => {
+    const res = await fetch(`${API}/api/tasks/${id}`)
+    return ((await res.json()) as { task: { parent_task_id?: string } }).task.parent_task_id || ''
+  }
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+
+  await presetPanelView(page, { section: 'all', project: '' })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  const row = (id: string) => page.locator(`.todo-panel-item[data-task-id="${id}"]`)
+  await expect(row(first)).toBeVisible({ timeout: 90_000 })
+  // Searched to this run's rows, so the pill holds still under the click.
+  await page.locator('.todo-search-input').fill(stamp)
+  await expect(row(first)).toBeInViewport()
+
+  await row(first).locator('[data-testid="subtask-pill"]').click()
+  const team = page.locator('[data-testid="worker-team-flyout"]')
+  await expect(team).toBeVisible()
+  const keys = team.locator('[data-testid="worker-team-unlink"]')
+  await expect(keys).toHaveCount(2)
+  const onLeader = team.locator(`[data-testid="worker-team-unlink"][data-task-id="${parent}"]`)
+  const onSelf = team.locator(`[data-testid="worker-team-unlink"][data-task-id="${first}"]`)
+  await expect(onLeader).toHaveAttribute('title', `Leave "Ship the importer ${stamp}". This task keeps running on its own.`)
+  await expect(onSelf).toHaveAttribute('title', `Release this task from "Ship the importer ${stamp}". It keeps running on its own.`)
+  // The other workers' rows carry none: a worker releases only itself.
+  for (const other of [second, third]) await expect(team.locator(`.leader-sub-item:has([data-task-id="${other}"]) [data-testid="worker-team-unlink"]`)).toHaveCount(0)
+
+  // Shown at rest: the pointer is nowhere near the list.
+  await page.mouse.move(2, 2)
+  for (const key of [onLeader, onSelf]) {
+    const drawn = await key.evaluate((el) => {
+      const s = getComputedStyle(el), svg = el.querySelector('svg')!, r = el.getBoundingClientRect()
+      return { opacity: s.opacity, visibility: s.visibility, w: Math.round(r.width), h: Math.round(r.height), stroke: getComputedStyle(svg).color, ground: s.backgroundColor }
+    })
+    expect(drawn.opacity).toBe('1')
+    expect(drawn.visibility).toBe('visible')
+    expect([drawn.w, drawn.h]).toEqual([24, 24])
+    // The quiet tool's grey, not a transparent or faded one.
+    expect(drawn.stroke).not.toMatch(/rgba\(.*,\s*0(\.\d+)?\)$/)
+  }
+  // Every row's state ends on one line, with the icon or without.
+  const ends = await team.locator('.leader-sub-phase-label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().right)))
+  expect(ends).toHaveLength(4)
+  expect(new Set(ends).size, `the rows' states end at ${ends.join(', ')}`).toBe(1)
+  await fs.mkdir(SHOT_DIR, { recursive: true })
+  await team.screenshot({ path: `${SHOT_DIR}/worker-team-unlink.png` })
+
+  // The icon on its own row: this task leaves, the list closes, its pill goes; the other stays.
+  await onSelf.click()
+  await expect.poll(() => parentOf(first)).toBe('')
+  await expect(team).toHaveCount(0)
+  await expect(row(first).locator('[data-testid="subtask-pill"]')).toHaveCount(0)
+  expect(await parentOf(second)).toBe(parent)
+  await expect(row(parent).locator('[data-testid="leader-pill"]')).toHaveText('Leader · 2')
+
+  // The icon on the leader's row does the same for the other worker.
+  await row(second).locator('[data-testid="subtask-pill"]').click()
+  await expect(team).toBeVisible()
+  await team.locator(`[data-testid="worker-team-unlink"][data-task-id="${parent}"]`).click()
+  await expect.poll(() => parentOf(second)).toBe('')
+  await expect(team).toHaveCount(0)
+  await expect(row(second).locator('[data-testid="subtask-pill"]')).toHaveCount(0)
+
+  // The leader's own list: each worker's row ends in the same key, drawn at rest; it releases
+  // that worker, and the last one leaving takes the pill with it.
+  const leaderPill = row(parent).locator('[data-testid="leader-pill"]')
+  await expect(leaderPill).toHaveText('Leader · 1')
+  await leaderPill.click()
+  const workers = page.locator('[data-testid="leader-subtasks-flyout"]')
+  await expect(workers).toBeVisible()
+  const release = workers.locator(`[data-testid="leader-sub-unlink"][data-task-id="${third}"]`)
+  await expect(workers.locator('[data-testid="leader-sub-unlink"]')).toHaveCount(1)
+  await page.mouse.move(2, 2)
+  expect(await release.evaluate((el) => { const s = getComputedStyle(el), r = el.getBoundingClientRect(); return [s.opacity, Math.round(r.width), Math.round(r.height)] })).toEqual(['1', 24, 24])
+  await workers.screenshot({ path: `${SHOT_DIR}/leader-list-unlink.png` })
+  await release.click()
+  await expect.poll(() => parentOf(third)).toBe('')
+  await expect(workers).toHaveCount(0)
+  await expect(leaderPill).toHaveCount(0)
+  expect(pageErrors).toEqual([])
+})
