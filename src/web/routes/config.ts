@@ -66,6 +66,7 @@ import { backupEncrypted } from '../../core/backup/repo-mode.js'
 import type { BackupConfig } from '../../core/backup/types.js'
 import { getSelfRepairStatus } from '../../core/self-repair/walnut-source.js'
 import { getBuildInfo } from '../../lib/build-info.js'
+import { swappedWebCommit } from '../web-swap-marker.js'
 import { permissionsApplicable } from '../../core/permissions/applicable.js'
 import { ownPlatform } from '../../core/own-machine.js'
 import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
@@ -143,6 +144,10 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     try { selfRepair = await getSelfRepairStatus() } catch { /* diagnostics only */ }
     // build: which commit this server was built from (package.json alone cannot
     // tell a source checkout of main from the last npm release).
+    // build.webCommit: the commit of the web app it serves, newer than build.commit after a deploy
+    // that swapped only the web app under this server (web-swap-marker.ts).
+    const buildInfo = getBuildInfo()
+    const build = { ...buildInfo, webCommit: (await swappedWebCommit(webAssets?.staticDir)) ?? buildInfo.commit ?? null }
     // The injected cloud box row is not a Settings host (nothing to edit, and a
     // save must never write it back): Settings sees config.yaml's hosts only.
     const hosts = withoutCloudBoxHost(config.hosts)
@@ -155,7 +160,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
     const replicaHostKey = role() === 'replica' && placement() === 'host' ? (process.env.WALNUT_HOST_KEY ?? '').trim() : ''
-    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), configWrites: 'merge', webAssets, selfRepair, build: getBuildInfo(), ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), configWrites: 'merge', webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }

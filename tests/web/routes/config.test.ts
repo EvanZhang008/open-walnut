@@ -57,7 +57,8 @@ describe('GET /api/config', () => {
     const res = await request(createApp()).get('/api/config');
 
     expect(res.status).toBe(200);
-    expect(res.body.build).toEqual(getBuildInfo());
+    // build.webCommit: the web app's commit, the build's own when no swap left a marker (web-swap-marker.ts).
+    expect(res.body.build).toEqual({ ...getBuildInfo(), webCommit: getBuildInfo().commit });
     expect(res.body.build.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(res.body.build.commit).toBeNull();
     expect(res.body.build.dirty).toBe(false);
