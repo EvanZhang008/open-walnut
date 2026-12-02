@@ -170,16 +170,18 @@ async function render(): Promise<void> {
   target.onchange = sync
   // A corrected username changes the suggested name too, until the person edits the name themself.
   user.addEventListener('input', () => { if (title.value === suggested) { suggested = named(user.value.trim()); title.value = suggested } })
+  // The save target is a choice, not a key: it is fixed (not busy, not off) while a request for one target is out.
+  const lockTarget = (fixed: boolean) => { target.disabled = fixed }
   go.onclick = guard.wrap(() => {
     const fields = { username: user.value.trim(), password: pw.input.value }
     if (!fields.password) { pw.input.focus(); return }
     // The target is fixed while the request is out (the key's words say what that request does); afterwards
     // the key's words are worked out again from the target as it stands now.
-    target.disabled = true
+    lockTarget(true)
     const sent = target.value === NEW
       ? act(go, 'save', { ...fields, title: title.value.trim() }, title.value.trim() || d.title)
       : act(go, 'update', { ...fields, itemId: target.value }, choices.find((c) => c.id === target.value)?.title ?? '')
-    void sent.finally(() => { target.disabled = false; if (go.isConnected) sync() })
+    void sent.finally(() => { lockTarget(false); if (go.isConnected) sync() })
   })
   const never = h('button', { class: 'btn btn-quiet', type: 'button' }, 'Never for this site') as HTMLButtonElement
   never.onclick = guard.wrap(() => void act(never, 'never'))
