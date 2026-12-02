@@ -219,11 +219,10 @@ final class SegmentedSwitchBandUITests: XCTestCase {
         }
         let choice = element(app, "tasks.create.syncChoice")
         XCTAssertTrue(choice.waitForExistence(timeout: 15), "no Local | Tracker switch for a project that syncs")
-        // The sheet opens with the title field's keyboard up, over the switch: its return key puts it away.
-        let done = app.keyboards.buttons.matching(NSPredicate(format: "label IN %@", ["Return", "return", "Done", "done"])).firstMatch
-        if app.keyboards.element.exists, done.exists { done.tap() }
-        XCTAssertTrue(app.keyboards.element.waitForNonExistence(timeout: 5), "the keyboard stayed up over the switch")
-        if !choice.isHittable { _ = revealInList(app, choice) }
+        // The sheet opens with the title field's keyboard up, over the switch (a covered switch still
+        // reads hittable): scroll it into the band clear of the keyboard. A key on the keyboard does
+        // not reliably put it away (2026-12-02, CI run 46782389586: its Done left it up).
+        XCTAssertTrue(revealInList(app, choice), "the Local | Tracker switch stays under the keyboard")
         tapPast(choice, "Local", above: true, in: app)
         keepScreenshot("band-sync-choice-above")
     }
