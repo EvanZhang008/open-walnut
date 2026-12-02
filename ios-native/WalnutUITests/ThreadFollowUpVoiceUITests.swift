@@ -60,7 +60,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         app = try launchPaired([
             "-walnut.debugThreadPush", "\(vp) \(ids[0])",
             "-walnut.debug.dictationText", spoken,
-            "-walnut.debug.dictationDelay", "3",
+            "-walnut.debug.dictationDelay", "1",
             "-walnut.debug.showTouches", "YES"
         ] + extra)
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60))
@@ -97,25 +97,28 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testSendStopsRecordingAndWaitsForItsWords() throws {
-        try start()
+        try start(DictationHold.launchArguments)
         record()
         let send = box(ThreadFollowUpID.of(ids[current], "send"))
         XCTAssertTrue(send.isEnabled, "Send must be pressable with an empty box while recording")
         send.tap()
         XCTAssertTrue(poll(5) { send.label == "Waiting for your words, tap to cancel" })
         shot("send-waits")
+        XCTAssertEqual(sent.count, 0, "Send waits while the words are still coming")
+        DictationHold.release()
         XCTAssertTrue(poll(20) { self.sent.count == 1 })
         XCTAssertTrue((sent[0]["text"] as? String ?? "").contains(spoken))
         XCTAssertTrue(poll(15) { ((self.box(ThreadFollowUpID.of(ids[current], "input")).value as? String) ?? "").isEmpty })
     }
 
     func testCancelWaitKeepsSpokenWordsUnsent() throws {
-        try start(["-walnut.debug.dictationDelay", "8"])
+        try start(DictationHold.launchArguments)
         record()
         let send = box(ThreadFollowUpID.of(ids[current], "send"))
         send.tap()
         XCTAssertTrue(poll(5) { send.label == "Waiting for your words, tap to cancel" })
         send.tap()
+        DictationHold.release()
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         XCTAssertTrue(poll(20) { input.value as? String == self.spoken })
         XCTAssertEqual(sent.count, 0)
@@ -142,7 +145,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     }
 
     func testLateWordsStayWithTheThreadTheyWereSpokenInto() throws {
-        try start(["-walnut.debug.dictationDelay", "8"])
+        try start(DictationHold.launchArguments)
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         input.tap()
         input.typeText("First thread")
@@ -152,19 +155,21 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         let other = box(ThreadFollowUpID.of(ids[current], "input"))
         touch(other)
         other.typeText("Other thread")
+        XCTAssertTrue(poll(5) { other.value as? String == "Other thread" }, "he writes here while the first take's words are held")
         // The first recorder is its own card's; its words go to the first thread's box, never
         // to the box he writes in now.
+        DictationHold.release()
         XCTAssertTrue(poll(20) { self.box("voice-mic.thread-follow-up").isHittable })
-        RunLoop.current.run(until: Date().addingTimeInterval(10))
-        XCTAssertEqual(other.value as? String, "Other thread")
-        XCTAssertEqual(sent.count, 0)
         openFollowUp()
         XCTAssertTrue(poll(10) { input.value as? String == "First thread " + self.spoken })
+        XCTAssertEqual(sent.count, 0)
+        openFollowUp(1)
+        XCTAssertEqual(other.value as? String, "Other thread")
         XCTAssertEqual(sent.count, 0)
     }
 
     func testTypingDuringTranscriptionKeepsTheLatestDraft() throws {
-        try start(["-walnut.debug.dictationDelay", "8"])
+        try start(DictationHold.launchArguments)
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         input.tap()
         input.typeText("Original")
@@ -172,6 +177,8 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         box("voice.thread-follow-up.voiceStop").tap()
         input.tap()
         input.typeText(" and newer words")
+        XCTAssertTrue(poll(5) { input.value as? String == "Original and newer words" }, "he types while the words are held")
+        DictationHold.release()
         XCTAssertTrue(poll(20) { input.value as? String == "Original and newer words " + self.spoken })
         XCTAssertEqual(sent.count, 0)
     }

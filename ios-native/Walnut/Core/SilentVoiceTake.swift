@@ -81,13 +81,70 @@ extension VoiceRecorder {
         let defaults = UserDefaults.standard
         let delay = max(0, defaults.double(forKey: "walnut.debug.dictationDelay"))
         var failOnce = defaults.bool(forKey: "walnut.debug.dictationFailOnce")
+        // Registered before the take starts, so no release the test posts is missed.
+        let hold = defaults.bool(forKey: "walnut.debug.dictationHold") ? DebugDictationHold.shared : nil
         uploadOverride = { _ in
+            if let hold {
+                await hold.wait()
+                try Task.checkCancellation()
+            }
             if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
             if failOnce {
                 failOnce = false
                 throw URLError(.notConnectedToInternet)
             }
             return words
+        }
+    }
+}
+
+/// A UI test's hold on its take's words: with `-walnut.debug.dictationHold YES` a silent take's
+/// words wait until the test posts `releaseName`, a Darwin notification (it crosses from the test
+/// runner to the app on one simulator). A test that acts while a take's words are pending holds
+/// them this way instead of racing a `dictationDelay`: on a loaded CI runner a tap and a typed
+/// phrase took longer than the 8 s delay, the words came first, and the test failed on an order it
+/// never meant to test (2026-12-01, CI runs 46644957113 and 46738682394). Each post releases one
+/// take; a post that comes before the take waits is kept for it.
+final class DebugDictationHold: @unchecked Sendable {
+    static let releaseName = "dev.openwalnut.debug.dictationRelease"
+    static let shared = DebugDictationHold()
+    private let lock = NSLock()
+    private var released = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    private init() {
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                Unmanaged<DebugDictationHold>.fromOpaque(observer).takeUnretainedValue().releaseOne()
+            },
+            Self.releaseName as CFString, nil, .deliverImmediately)
+    }
+
+    private func releaseOne() {
+        lock.lock()
+        guard !waiting.isEmpty else {
+            released += 1
+            lock.unlock()
+            return
+        }
+        let next = waiting.removeFirst()
+        lock.unlock()
+        next.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if released > 0 {
+                released -= 1
+                lock.unlock()
+                go.resume()
+                return
+            }
+            waiting.append(go)
+            lock.unlock()
         }
     }
 }
