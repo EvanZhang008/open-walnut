@@ -13,7 +13,7 @@
  *     its copy is drawn under the header at every frame, never over it.
  * Each: a grey box by 80 ms, gone by about 0.6 s, what is below it moving at most about 20 px a frame,
  * judged only on frames dense enough to show it (denseSample: a sparse sample is taken again on a
- * fresh card; no dense try fails as "could not measure"), on the production bundle (serveProductionBundle).
+ * fresh card; no dense try fails as "could not measure"), on the built page (thread-close-motion.config.ts).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -23,7 +23,6 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { serveProductionBundle } from './production-bundle'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { OUT, STAMP, call, closeEnd, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
@@ -63,8 +62,6 @@ async function statusNames(request: APIRequestContext, thread: string): Promise<
 }
 
 async function open(page: Page, flags: readonly string[], off: readonly string[] = [], sid = ids.sid): Promise<Locator> {
-  // The frames are judged: on the bundle he runs (the development build's renders are several times slower).
-  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, flags, off)

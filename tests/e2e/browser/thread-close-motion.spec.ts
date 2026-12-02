@@ -14,8 +14,8 @@
  *  7. The switch off: the card is gone in the frame of his action, as before.
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged only on frames dense enough to show it (denseSample): a sparse sample is taken again
- * on fresh cards, and the test fails as "could not measure" when no try is dense. On the production
- * bundle (serveProductionBundle: run `cd web && bun x vite build` first).
+ * on fresh cards, and the test fails as "could not measure" when no try is dense. On the built page
+ * he runs: through its own config, thread-close-motion.config.ts.
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
@@ -24,7 +24,6 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { serveProductionBundle } from './production-bundle'
 import { OUT, STAMP, call, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -44,8 +43,6 @@ const PANE = '.session-threads-pane'
 const CARD = (id: string) => `${PANE} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 
 async function openPane(page: Page, flags: readonly string[], motion: 'full' | 'reduced'): Promise<void> {
-  // The frames are judged: on the bundle he runs (the development build's renders are several times slower).
-  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await page.addInitScript((m) => { try { localStorage.setItem('walnut.motion', m) } catch { /* storage blocked */ } }, motion)
   await pinPageFlags(page, flags)
