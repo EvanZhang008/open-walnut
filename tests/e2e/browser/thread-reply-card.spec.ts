@@ -31,6 +31,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { withCssColor } from './css-color'
+import { CHROMIUM_SILENT } from './pw-silence'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -65,7 +67,8 @@ const SUBJECT_LONG = 'Hinges and latches for every gate in the north and south f
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-test.use({ viewport: { width: 1440, height: 900 } })
+// Classic scrollbars, as a desktop browser draws them: headless Chromium hides every scrollbar by default.
+test.use({ viewport: { width: 1440, height: 900 }, launchOptions: { args: CHROMIUM_SILENT, ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
@@ -157,30 +160,23 @@ async function actionsAt(card: Locator): Promise<{ y: number; inCard: number; bo
   })
 }
 
-/** The contrast of an element's words over the first solid ground behind them (WCAG), read in the page. */
+/** The contrast of an element's words over the first solid ground behind them (WCAG), read in the page (css-color.ts). */
 async function contrastOf(el: Locator): Promise<number> {
-  return el.evaluate((node) => {
-    const rgb = (c: string): number[] | null => {
-      const m = /rgba?\(([^)]+)\)/.exec(c) ?? /color\(srgb ([^)]+)\)/.exec(c)
-      if (!m) return null
-      const parts = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
-      const scale = c.startsWith('color(') ? 255 : 1
-      return [parts[0]! * scale, parts[1]! * scale, parts[2]! * scale, parts[3] ?? 1]
-    }
+  return el.evaluate(withCssColor((toRgba) => (node: Element) => {
     const lum = ([r, g, b]: number[]) => {
       const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
       return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!)
     }
-    const fg = rgb(getComputedStyle(node).color)!
+    const fg = toRgba(getComputedStyle(node).color)
     let bg: number[] | null = null
     for (let p: Element | null = node; p && !bg; p = p.parentElement) {
-      const c = rgb(getComputedStyle(p).backgroundColor)
-      if (c && c[3]! > 0.95) bg = c
+      const c = toRgba(getComputedStyle(p).backgroundColor)
+      if (c[3] > 0.95) bg = c
     }
     bg ??= [255, 255, 255, 1]
-    const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x)
-    return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100
-  })
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+    return Math.round(((hi! + 0.05) / (lo! + 0.05)) * 100) / 100
+  }))
 }
 
 test('the card with the reply as its description: two titles, You asked, the clamp, Show all and Show less', async ({ page }) => {
@@ -239,9 +235,12 @@ test('the card with the reply as its description: two titles, You asked, the cla
   // Show all: the same box at the same height, scrolling inside; nothing under it moves.
   await more.click()
   await expect(more).toHaveText('Show less')
-  const whole = await desc.evaluate((el) => ({ ch: el.clientHeight, oy: getComputedStyle(el).overflowY, cls: el.className }))
+  const whole = await desc.evaluate((el) => ({ ch: el.clientHeight, oy: getComputedStyle(el).overflowY, cls: el.className, bar: el.offsetWidth - el.clientWidth, more: el.getAttribute('data-more') }))
   expect(whole.cls).toContain('is-whole')
-  expect(whole.oy).toBe('auto')
+  expect(whole.oy).toBe('scroll')
+  // A scrollbar in sight, and the end fading while words remain below.
+  expect(whole.bar).toBeGreaterThanOrEqual(6)
+  expect(whole.more).toBe('true')
   expect(Math.abs(whole.ch - cut.ch)).toBeLessThanOrEqual(1)
   expect(await actionsAt(card)).toEqual(before)
   const dBox = (await desc.boundingBox())!
@@ -250,7 +249,17 @@ test('the card with the reply as its description: two titles, You asked, the cla
   await expect.poll(() => desc.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
   await expect(desc).toContainText('Background: the farm shop delivers on Thursdays')
   expect(await actionsAt(card)).toEqual(before)
+  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y - 40)
   await shot(card, 'open-expanded')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
+  await shot(card, 'open-expanded-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // At its end the fade goes: nothing more below.
+  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400)
+  await expect(desc).not.toHaveAttribute('data-more', 'true')
+  expect(await actionsAt(card)).toEqual(before)
 
   // Show less: back to its top, cut again, the buttons where they were.
   await more.click()

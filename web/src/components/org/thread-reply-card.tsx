@@ -9,13 +9,14 @@
  *   You asked         his first message's start and date; a click opens the conversation there
  *   the description   the reply as markdown, in a box of about 12 lines that fades at its end with
  *                     "Show all (N more lines)"; opened, the same box at the same height scrolls
- *                     inside itself and "Show less" scrolls back to its top and cuts it again. The
+ *                     inside itself, with a thin scrollbar and its end fading while words remain
+ *                     below, and "Show less" scrolls back to its top and cuts it again. The
  *                     buttons and the Follow up box under it never move. A short one shows whole.
  *
  * Whether the description is open is read for one look, never kept (as every fold: TextFold.tsx):
  * a new description, or the card drawn again, starts cut.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AgentText } from '@/components/common/AgentText';
 import { FOLD_LABELS, useHiddenLines, useTextFold } from '@/components/common/TextFold';
 import { DisclosureButton } from '@/components/controls';
@@ -49,14 +50,19 @@ export function ThreadReplyDescription({ text, source }: { text: string; source:
   // A new description starts cut, at its top.
   useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);
   const folded = fold.cut && !fold.whole;
+  // Opened, whether words remain below what it shows: its end fades until he scrolls there.
+  const [below, setBelow] = useState(true);
+  const readBelow = () => { const el = fold.ref.current; if (el) setBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
   const toggle = () => {
     hidePeek();
     if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;
+    setBelow(true);
     setWhole(!fold.whole);
   };
   return (
     <>
-      <div ref={fold.ref} className={`org-thread-desc${fold.whole ? ' is-whole' : ''}${folded ? ' is-folded' : ''}`} data-testid="org-thread-desc" data-text-fold="">
+      <div ref={fold.ref} className={`org-thread-desc${fold.whole ? ' is-whole' : ''}${folded ? ' is-folded' : ''}`} data-testid="org-thread-desc" data-text-fold=""
+        data-more={fold.whole && below ? 'true' : undefined} onScroll={fold.whole ? readBelow : undefined}>
         <CardWords testId="org-thread-reply" data={{ 'data-is': 'reply' }}><AgentText text={text} compact pictures shortLinks {...source} /></CardWords>
       </div>
       {(fold.cut || fold.whole) && (
