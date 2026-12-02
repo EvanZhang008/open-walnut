@@ -63,7 +63,7 @@ export interface LeaderHostsFacts {
     takeoverRefusal: import('./takeover-window.js').TakeoverWindowRefusal | null
   }
   /** This server: its machine id, whether it is the main Walnut, and its permission. */
-  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number } | null }
+  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null }
   /** The standby copy (null: standby.dir not set), with how far behind it is by this server's clock. */
   standby?: (CopyState & { behindS: number | null }) | null
   witnesses?: WitnessFacts | null
@@ -72,6 +72,10 @@ export interface LeaderHostsFacts {
   check?: ReadinessCheckState | null
   /** A setup from Settings (setup-facts.ts): its record, the restart, and before one, the places a witness may be kept. */
   setup?: import('./setup-facts.js').SetupView
+  /** The switch from this home (window-switch.ts), and whether the window offers one to the last check's host. */
+  switch?: (import('./window-switch.js').WindowSwitchFacts & { host: string | null }) | null
+  switchOffer?: { host: string; refusal: { code: string; why: string } | null } | null
+  switchResume?: { host: string; refusal: { code: string; why: string } | null } | null
 }
 
 /** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */

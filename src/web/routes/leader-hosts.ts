@@ -18,6 +18,7 @@ import { Router, type Request } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
 import { isOnThisMachine } from './expose.js'
 import { leaderHostsSetupRouter } from './leader-hosts-setup.js'
+import { leaderHostsSwitchRouter } from './leader-hosts-switch.js'
 
 export const leaderHostsRouter = Router()
 
@@ -62,14 +63,31 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
       takeover: settings?.takeover ? { afterS: Math.round(settings.takeover.afterMs / 1000), maxBehindS: Math.round(settings.takeover.maxBehindMs / 1000) } : null,
       takeoverRefusal: takeoverWindowRefusal({ standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, check: readinessCheck() }),
     },
-    here: { machine, name: os.hostname().split('.')[0] ?? '', leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs } : null },
+    here: { machine, name: os.hostname().split('.')[0] ?? '', leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
     standby,
     witnesses,
     witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost()) : [],
     hosts: view.hostRoles({ aliases: Object.keys(config.hosts ?? {}), standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, settings }),
     check: readinessCheck(),
     setup,
+    ...await switchFacts(readinessCheck(), !!permit?.mayAct, settings),
   }
+}
+
+/**
+ * The switch from this home as the window shows it (window-switch.ts); whether the window offers a start to the host
+ * its last readiness check was of (null, or the start's refusal: its code and words); and before a switch's commit,
+ * whether it offers a resume (the start's gate, of the host row the switch goes to).
+ */
+async function switchFacts(check: import('../../core/leader/switch/readiness.js').ReadinessCheckState | null, mayAct: boolean, settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings | null) {
+  const [w, { readSwitchState }, { lockHolder, switchLockFile }] = await Promise.all([
+    import('../../core/leader/switch/window-switch.js'), import('../../core/leader/switch/flow.js'), import('../../core/leader/switch/records.js'),
+  ])
+  const sw = await w.windowSwitchFacts(WALNUT_HOME)
+  const offer = check ? { host: check.host, refusal: w.startRefusal({ host: check.host, machine: check.machine, check, mayAct, open: readSwitchState(WALNUT_HOME), lockHeld: !!lockHolder(switchLockFile(WALNUT_HOME)) }) } : null
+  const host = sw ? w.hostOfMachine(settings, sw.to) : null
+  const resume = sw && host && !sw.committed ? { host, refusal: w.resumeRefusal({ facts: sw, host, check }) } : null
+  return { switch: sw ? { ...sw, host } : null, switchOffer: offer, switchResume: resume }
 }
 
 leaderHostsRouter.get('/', async (req, res, next) => {
@@ -77,6 +95,7 @@ leaderHostsRouter.get('/', async (req, res, next) => {
 })
 
 leaderHostsRouter.use('/setup', leaderHostsSetupRouter)
+leaderHostsRouter.use('/switch', leaderHostsSwitchRouter)
 
 leaderHostsRouter.get('/check', async (_req, res, next) => {
   try {

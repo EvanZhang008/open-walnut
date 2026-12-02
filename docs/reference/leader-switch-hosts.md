@@ -64,8 +64,8 @@ home (its job's lock, or its record mid-way), nothing reaches the standby: those
 deadline (the candidate's 150 s, the commit window for the catch-up, and a minute): a part still checking then is
 refused, and its late answer changes nothing (the part itself may still run to its own end). One-way is the state today on a Mac whose majority needs the companion's relay:
 the panel says "Moving is not offered here yet: your main Walnut could not move back to this Mac. This stays so until
-the way back was run on real machines." A ready verdict names the command that moves it now
-(`walnut leader switch --to <machine>`).
+the way back was run on real machines." On a ready verdict the window offers "Switch to <host>..." where the start's
+gate lets it ([Switch from the window](#switch-from-the-window)), else says why.
 
 Each check leaves the candidate's check report and its job log in the standby's switch folder, as the command's
 preflight does (one per check). One check at a time per server, kept in memory until the next: asking again while it runs returns the running one
@@ -158,6 +158,49 @@ It starts only from nothing: with either section in config.yaml (typed by hand o
    window offers it with the red label of a destructive key. **Not in the reviewed design** (added after the review of
    land B).
 
+## Switch from the window
+
+`POST /api/leader-hosts/switch` (`src/web/routes/leader-hosts-switch.ts`, `src/core/leader/switch/window-switch.ts`)
+starts the switch command's own source job, as a forwarded begin does (`startSourceJobFor`), with a switch id of its
+own; its env is the server's through `side.ts cleanStartEnv` (no session identity of the server reaches it). The job's
+preflight then asks this server's `/api/leader/switch/begin`, which records `startedBy { via: 'window' }` for that id.
+The label is kept in memory only: a server restarted between the start and the begin records the switch as `cli`, and
+no check reads it. Every route is 404 with the experiment off, 403 `not_on_this_machine` for a caller off this machine
+and 403 `person_at_this_machine` for a session (moving who holds the write permission is an approval rule:
+`tests/core/agent-parity-ratchet.test.ts`; an agent runs `walnut leader switch` on that machine instead).
+
+The start's gate (`startRefusal`, also `switchOffer` in the page's facts): this Walnut holds the permission
+(`not_the_leader`), no switch is open (`switch_under_way`: its job's lock, its record mid-way, or a start of this window
+whose job has not taken its lock yet), a readiness check of the same host and machine finished in the last 10 minutes
+(`check_first`) whose verdict is ready (`not_ready`). One-way, as on a Mac whose majority needs the relay, never offers
+it. A start that collides with a command's start is refused by the job's lock; the window shows that refusal as the
+job wrote it and never starts again by itself.
+
+The confirm says the downtime as the rehearsals measured it between two machines ([Downtime](./leader-switch.md#downtime):
+7 to 29 s with a small home, 19 to 42 s with 20 GB), the sessions the check found moving and ending, that Request
+cancellation rolls it back until the witnesses accept the new leader, and that moving back waits for a whole copy back.
+
+Then the switch's view takes the check's place under the row (`switch-model.ts`, `SwitchPanel.tsx`), and the Hosts line
+is the switch's: Switching (starting, step N of 5, rolling back), Waits for you (stopped before or after the commit),
+Cancelled, Rolled back (another reason), Not ready (the job refused, as it wrote it), No update (this page's reads fail:
+from the switch stop on this server no longer answers, and the view is what it last heard, with the status command).
+Its steps: the one now first, then those done, then those still to come. The keys:
+
+- **Request cancellation** (`POST .../switch/cancel`, the command's `--cancel`): only while the server reads the switch as
+  one a cancel still rolls back for sure: its handover, before the switch stop (the job reads no cancel in its
+  preflight; from the stop on the new leader may commit whatever this side does, so the window refuses
+  `not_cancellable` and only the command still asks). A cancel asked as the handover ends can land at the stop: the job
+  then goes on as for the command's. After it: Requested, then Cancelled, or Not cancelled when the witnesses name the
+  new leader (the permission's `lostTo`). One cancel or resume at a time from this server's windows (`busy`).
+- **Recheck and resume** (`POST .../switch/resume`, the command's `--resume`, which checks again and goes on only if it
+  is safe): a switch stopped before its commit, only where the last readiness check of its host found the way back
+  (`resumeRefusal`, `switchResume` in the facts; a readiness check cannot run while a switch is mid-way). Elsewhere the
+  view gives `walnut leader switch --resume` and the machine to run it on.
+- **Finish the switch**: a switch stopped after its commit (the same route; it only goes forward).
+
+`--cancel` and `--resume` are one function for the command and the routes (`switch-command.ts restartSwitchJobs`). The
+view of the steps after the switch stop (served by the standby page) is not built yet.
+
 ## Main Walnut (More settings)
 
 With the experiment on, More settings starts with a "Main Walnut" group (`leader/MainWalnutGroup.tsx`, words in
@@ -195,7 +238,10 @@ numbers come later; with the way back there the row says so.
   rows, the verdict, the witness cache, the copy's progress.
 - `tests/web/routes/leader-hosts.test.ts`: off, roles, who may act, each refusal, one at a time.
 - `tests/web/leader-hosts-model.test.ts`: every word the page says; `tests/web/main-walnut-model.test.ts`: Main
-  Walnut's. `tests/core/leader/switch/takeover-window.test.ts` and `tests/web/routes/config.test.ts`: the takeover's
+  Walnut's; `tests/web/switch-model.test.ts`: a switch's.
+- `tests/core/leader/switch/window-switch.test.ts`, `tests/web/routes/leader-hosts-switch.test.ts`: the start's gate,
+  the facts of the job's record (and of a start with none yet, or a refusal before it), the cancel refused once it only
+  goes forward, the resume's gate, the env cleaned, the label. `tests/core/leader/switch/takeover-window.test.ts` and `tests/web/routes/config.test.ts`: the takeover's
   brake.
 - `tests/core/leader/switch/setup-plan.test.ts`, `setup-run.test.ts`, `setup-follow.test.ts`,
   `tests/web/routes/leader-hosts-setup.test.ts`, `tests/web/leader-setup-model.test.ts`: the setup's rules, sections,
@@ -217,11 +263,16 @@ numbers come later; with the way back there the row says so.
   (`rehearsal-machine-id.ts`) and gives A its own host row, so the save writes that row as A's `host_key` (the way
   back). With `LEADER_HOSTS_BROWSER=<dir>` it is done by clicks (`setup-browser.ts`), from B's Details, recorded; the
   first engine named walks the setup, each one the phone's read after it.
+- The switch from the window (`scripts/leader-switch/window-switch-rehearsal.ts`, `--remote`, after `hosts-view`): the
+  door (a session and a phone refused), a start through the routes with its job's env checked against the clean start,
+  a switch command started beside it refused, Request cancellation rolling it back; then a start that goes through (the
+  roles turn round). With `LEADER_HOSTS_BROWSER=<dir>` the cancel once more and the switch that goes through are made
+  by clicks (`window-switch-browser.ts`, the first engine), recorded, and the new leader's own page read after.
 
 ## Not built yet
 
-- Moving from the window: start, resume and cancel, the running view, the result. The window offers the
-  check only; the command line does the switch.
+- The switch's view after the switch stop (the standby page's recovery views, Finish there), and the phone's
+  read-only recovery mode.
 - Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
 - The standby's own page after a takeover, the phone with no leader; the guards for a cut link during a
   switch; the names after a switch.

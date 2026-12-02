@@ -41,6 +41,7 @@ import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
 import { forwardedPrepSwitches, type HostRows } from './forwarded-prep.js'
 import { oldMachineService, type ServiceKit } from './old-machine-service-rehearsal.js'
 import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
+import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -1935,12 +1936,28 @@ function serviceKit(x: Ctx): ServiceKit {
 
 /** Settings > Remote Hosts' part of the switch (hosts-view-rehearsal.ts) on the leader of the moment, about the other machine. */
 function hostsViewKit(x: Ctx, leader = x.roles.leader, other = x.roles.other): HostsViewKit {
-  return { c: x.c, api: (m, method, urlPath, body, opId, headers) => x.w.api(m, method, urlPath, body, opId, headers), leader, other, otherHost: other.id, marker, switchState, waitFor, log: x.log }
+  return { c: x.c, api: (m, method, urlPath, body, opId, headers) => x.w.api(m, method, urlPath, body, opId, headers), leader, other, otherHost: other.id, marker, switchState, waitFor, log: x.log, caughtUp: (label) => writeAndBatch(x, label) }
+}
+
+/** A switch from Settings > Remote Hosts (window-switch-rehearsal.ts): the leader of the moment's page, its routes, its job. */
+function windowSwitchKit(x: Ctx): WindowSwitchKit {
+  return {
+    ...hostsViewKit(x),
+    serverPid: (m) => x.w.side(m).runningPid(),
+    envOfPid: (m, pid) => x.w.io(m).op('envOfPid', pid),
+    alive: (m, pid) => x.w.io(m).op('alive', pid),
+    caughtUp: (label) => writeAndBatch(x, label),
+    switchCmd: (args) => switchCmd(x.w, x.roles.leader, args),
+    oneLeader: (label, m) => oneLeader(x, label, m),
+    switched: () => { const l = x.roles.leader; x.roles.leader = x.roles.other; x.roles.other = l },
+  }
 }
 
 const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   // First: it reads the world as the boot and main left it, and changes nothing.
   ['hosts-view', (x) => hostsView(hostsViewKit(x), 'hosts-view', 'ready')],
+  // Then a switch the window starts: cancelled, then one that goes through (the roles turn round).
+  ['window-switch', (x) => windowSwitch(windowSwitchKit(x), 'window-switch')],
   ['forwarded', forwarded],
   ['net-miss', netMiss],
   ['split-after-handover', splitAfterHandover],

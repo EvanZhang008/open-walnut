@@ -42,8 +42,11 @@ export type SwitchStep = SourceStep | TargetStep
 
 export interface StepLog { step: SwitchStep; at: string; note?: string }
 
-/** Who asked for a switch, on which machine (the begin route records it: console and Walnut Health). */
-export interface StartedBy { machine: string; via: 'cli' | 'forwarded' }
+/**
+ * Who asked for a switch, on which machine (the begin route records it: console and Walnut Health). A label only: no
+ * check reads it (`window`: Settings > Remote Hosts, window-switch.ts).
+ */
+export interface StartedBy { machine: string; via: 'cli' | 'forwarded' | 'window' }
 
 /** A service role the job asked for and whether it was set: recorded before the mode (service-role.ts). */
 export interface RoleStep { role: 'leader' | 'replica'; home: string; walnutId: string; at: string; set?: boolean; why?: string }

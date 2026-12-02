@@ -327,6 +327,6 @@ function safeReal(p: string): string {
 
 /** The line the console and Walnut Health keep of who began a switch, on which machine. */
 export function beganLine(o: { switchId: string; from: string; to: string; by: StartedBy }): { title: string; body: string } {
-  const where = o.by.via === 'cli' ? `the switch command on ${o.by.machine}` : `${o.by.machine}, forwarded by its replica`
+  const where = o.by.via === 'cli' ? `the switch command on ${o.by.machine}` : o.by.via === 'window' ? `the Settings window on ${o.by.machine}` : `${o.by.machine}, forwarded by its replica`
   return { title: `Leader switch ${o.switchId} begun: ${o.from} to ${o.to}`, body: `Started by ${where}. The leader stops once ${o.to} is ready; \`walnut leader switch --status\` on either machine shows where it stands.` }
 }

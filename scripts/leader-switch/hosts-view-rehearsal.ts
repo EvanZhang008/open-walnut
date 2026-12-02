@@ -26,6 +26,8 @@ export interface HostsViewKit {
   switchState(home: string): Promise<{ id?: string } | null>
   waitFor<T>(what: string, fn: () => Promise<T | null | undefined | false>, timeoutMs?: number, everyMs?: number): Promise<T>
   log(s: string): void
+  /** Writes, then the standby caught up: a check right after a switch back reads the copy before its next batch. */
+  caughtUp?(label: string): Promise<void>
 }
 
 /** A caller off this machine, as a phone through the tunnel reaches the leader (request-origin.ts: the header only lowers trust). */
@@ -52,6 +54,9 @@ export async function hostsView(k: HostsViewKit, label: string, expect: 'ready' 
     far.json?.on === true && far.json?.canAct === false && far.json?.standby?.host === k.otherHost && refused.status === 403,
     `canAct ${far.json?.canAct}; check ${refused.status} ${JSON.stringify(refused.json).slice(0, 200)}`)
   const before = (await k.switchState(L.home))?.id ?? null
+  // As every switch waits for its standby first: the copy row reads the last batch (a switch back just repaired the
+  // copy's drift; the next batch says it is clean).
+  if (expect === 'ready') await k.caughtUp?.(`${label} check`)
   const t0 = Date.now()
   const start = await k.api(L, 'POST', '/api/leader-hosts/check', { host: k.otherHost })
   const id = start.json?.check?.id as string | undefined

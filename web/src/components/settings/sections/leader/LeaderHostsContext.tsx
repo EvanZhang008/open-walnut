@@ -1,7 +1,9 @@
 /**
  * The main Walnut (the leader) on Settings > Remote Hosts: one read of GET /api/leader-hosts for the page, kept
- * fresh while the page is open (every 15 s; every second while a readiness check runs), and the row whose readiness
- * check is open. Rows read their part with useLeaderRow (HostRow.tsx); with the experiment off the server answers
+ * fresh while the page is open (every 15 s; every second while a readiness check runs, twice a second while a switch
+ * does), and the row whose
+ * readiness check is open. While a switch runs, a read that fails is kept (`failedSince`): from the switch stop on this
+ * server no longer answers, and the page says it shows what it last heard. Rows read their part with useLeaderRow (HostRow.tsx); with the experiment off the server answers
  * `{ on: false }` and every row stays as it is.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -14,6 +16,8 @@ import type { Names } from './leader-hosts-model';
 
 const READ_MS = 15_000;
 const CHECK_READ_MS = 1_000;
+/** While a switch runs: its handover, the one step a cancel is offered in, lasts a few seconds. */
+const SWITCH_READ_MS = 500;
 /** While a setup panel is open: its steps and the first copy move. */
 const SETUP_READ_MS = 2_000;
 /** The check shown while its start is asked for (never the last check's verdict in its place). */
@@ -34,6 +38,11 @@ export interface LeaderHostsValue {
   openSetup: (host: string | null, o?: { fromDetails?: boolean }) => void;
   /** Read the page's facts again now. */
   refresh: () => Promise<void>;
+  /** This page's reads fail since then (the server stopped for a switch, or the link is down); null while they answer. */
+  failedSince: number | null;
+  /** The ended switch whose view was closed (it shows again only for a new switch). */
+  dismissedSwitch: string | null;
+  dismissSwitch: (id: string | null) => void;
 }
 
 const Ctx = createContext<LeaderHostsValue | null>(null);
@@ -59,6 +68,8 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   const [open, setOpenState] = useState<string | null>(null);
   const [setupOpen, setSetupOpen] = useState<string | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [failedSince, setFailedSince] = useState<number | null>(null);
+  const [dismissedSwitch, dismissSwitch] = useState<string | null>(null);
   // Set in the effect itself, so a second mount (StrictMode's in a dev build) reads again.
   const alive = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -73,15 +84,19 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   const read = useLeanCallback(async () => {
     try {
       const f = await fetchLeaderHosts();
-      if (alive.current) setFacts(f);
+      if (alive.current) { setFacts(f); setFailedSince(null); }
     } catch (err) {
       const status = (err as { status?: number })?.status;
       if (status === 404 && alive.current) setGone(true);
+      else if (alive.current) setFailedSince((t) => t ?? Date.now());
       log.debug('leader-hosts', 'read failed', { error: err instanceof Error ? err.message : String(err), status: status ?? null });
     }
   }, []);
 
   const checking = !!facts?.check && !facts.check.finishedAt;
+  // A switch under way (not ended): its steps move within seconds.
+  // Fast only while its job runs: a stopped switch waits for a person, and Resume or Finish reads the page again at once.
+  const switching = !!facts?.switch?.running && facts.switch.step !== 'done' && facts.switch.step !== 'rolled-back';
   useEffect(() => {
     void read();
   }, [read]);
@@ -92,9 +107,9 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
       if (checking) {
         void fetchLeaderCheck().then((r) => { if (alive.current) setFacts((f) => polled(f, r.check)); }, () => {});
       } else void read();
-    }, checking ? CHECK_READ_MS : setupOpen ? SETUP_READ_MS : READ_MS);
+    }, switching ? SWITCH_READ_MS : checking ? CHECK_READ_MS : setupOpen ? SETUP_READ_MS : READ_MS);
     return () => clearInterval(t);
-  }, [read, checking, facts?.on, gone, setupOpen]);
+  }, [read, checking, switching, facts?.on, gone, setupOpen]);
   // A check that just finished: the whole page again (its verdict changes the line under Hosts).
   const wasChecking = useRef(false);
   useEffect(() => {
@@ -141,8 +156,8 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
   const value = useMemo<LeaderHostsValue>(
-    () => ({ facts, names, open, setOpen, check, checkError, setupOpen, openSetup, refresh: read }),
-    [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read],
+    () => ({ facts, names, open, setOpen, check, checkError, setupOpen, openSetup, refresh: read, failedSince, dismissedSwitch, dismissSwitch }),
+    [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read, failedSince, dismissedSwitch],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

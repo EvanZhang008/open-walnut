@@ -185,7 +185,15 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       const undone = first.status === 200 ? await call(A, 'POST', '/api/leader-hosts/setup/undo') : first
       c.add(`${label}: Undo setup before the restart takes both sections and the record out again`, undone.status === 200 && undone.json?.restart === 'none' && cfgOf().standby == null && cfgOf().leader_switch == null,
         `save ${first.status}; undo ${undone.status} ${JSON.stringify(undone.json).slice(0, 300)}`)
-      const saved = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks })
+      // The undo took the sections out, so A's host-server manager restarts B's and H's Walnut services: until B's is up
+      // again the save says so (host_not_ready, as the page shows it, and the person saves again). The rehearsal waits
+      // the same way, up to 3 minutes, and logs each refusal.
+      let saved = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks })
+      for (const until = Date.now() + 180_000; saved.status === 409 && saved.json?.code === 'host_not_ready' && Date.now() < until;) {
+        log(`${label}: the save after the undo: ${saved.json?.error}; again in 5 s`)
+        await new Promise((r) => setTimeout(r, 5_000))
+        saved = await call(A, 'POST', '/api/leader-hosts/setup', { host: B.id, witnesses: picks })
+      }
       const asked = saved.status === 200 ? await call(A, 'POST', '/api/leader-hosts/setup/restart') : saved
       c.add(`${label}: the save is taken and Restart Walnut restarts A (202)`, saved.status === 200 && asked.status === 202 && await restarted(), `save ${saved.status} ${JSON.stringify(saved.json).slice(0, 300)}; restart ${asked.status}`)
     }
@@ -208,6 +216,8 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       return g?.setup?.record?.init?.ok === true && g?.witnesses?.naming === 3 ? g : null
     }, 420_000, 5_000).catch(async () => (await call(A, 'GET', '/api/leader-hosts')).json)
     times(label, 'from Save to all three witnesses read back', t0)
+    // The witnesses' keys are minted at the setup's init, after the restart: B's copy carries them from the batch after it.
+    const initAt = Date.now()
     c.add(`${label}: after the restart A leads, and the setup set up all three witnesses and reads them back`,
       leads && all?.setup?.record?.init?.ok === true && all?.witnesses?.naming === 3 && all?.here?.permit?.state === 'leading',
       JSON.stringify({ init: all?.setup?.record?.init, witnesses: all?.witnesses, here: all?.here }).slice(0, 1500))
@@ -221,7 +231,11 @@ export async function rehearseSetup(root: string, c: Checks, opts: { portA: numb
       `batch ${batch}; the stand-in ran: ${ran.split('\n').filter(Boolean).slice(-3).join(' | ') || 'never'}`)
     // The readiness check of B (the walk's own, or one asked here): every row a setup reaches passes, and only the way
     // back to A is not yet (one-way: A's majority needs the relay a way back takes only with relay_commit).
-    if (!(await call(A, 'GET', '/api/leader-hosts')).json?.check?.finishedAt) await call(A, 'POST', '/api/leader-hosts/check', { host: B.id })
+    if (!(await call(A, 'GET', '/api/leader-hosts')).json?.check?.finishedAt) {
+      // Asked here (no walk): once B's copy carries the keys, as a person reads the check after the next batch.
+      await waitForBatch(path.join(B.dir, '.open-walnut-standby'), initAt, 300_000).catch(() => 0)
+      await call(A, 'POST', '/api/leader-hosts/check', { host: B.id })
+    }
     const checked = await waitFor('the readiness check of B to finish', async () => { const g = (await call(A, 'GET', '/api/leader-hosts')).json; return g?.check?.finishedAt ? g : null }, 600_000, 2_000).catch(async () => (await call(A, 'GET', '/api/leader-hosts')).json)
     const rr = rowsOf(checked?.check)
     c.add(`${label}: Check readiness after Standby ready: every row passes but the way back (one-way), B reaching a majority on its own with the keys its copy carries`,

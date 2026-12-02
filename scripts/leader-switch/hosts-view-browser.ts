@@ -2,8 +2,8 @@
  * Settings > Remote Hosts on the leader, in a person's browser (hosts-view-rehearsal.ts; docs/reference/leader-switch-hosts.md):
  * the first load is the leader's address, everything after it a real click. At the Mac app's window size (1512 x 920)
  * it reads the Hosts line, the two tags and the standby row's line, opens the standby row's menu, picks "Move main Walnut
- * here...", watches the readiness check finish with the verdict the world gives, checks again, and closes it with
- * Escape. Then a phone (390 x 844, a caller off this machine) reads the same page with no move offered.
+ * here...", watches the readiness check finish with the verdict the world gives (ready: "Switch to <host>..." offered,
+ * never pressed here), checks again, and closes it with Escape. Then a phone (390 x 844, a caller off this machine) reads the same page with no move offered.
  *
  * The rehearsal's servers run with --dev (machine-server.ts), which serves no web app: the browser takes the built app
  * (dist/web/static: `cd web && bun x vite build`) from disk for the page and its files, and every other request (/api, the
@@ -192,8 +192,10 @@ async function desktop(w: HostsBrowserWalk, dir: string, engine: BrowserType): P
       const text = (await head.innerText()).trim()
       if (!HEAD_WORDS[w.expect].test(text)) throw new Error(`head: ${text}`)
       const rows = await p.locator('[data-testid^="rh-leader-row-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')!.slice('rh-leader-row-'.length)}=${e.getAttribute('data-check-state')}`))
+      // Ready: the server's gate offers the start from here (window-switch.ts), and the command line note is gone.
       const cli = await p.getByTestId('rh-leader-cli').count()
-      if (w.expect === 'ready' ? cli !== 1 : cli !== 0) throw new Error(`the command line note shown ${cli} times on ${w.expect}`)
+      const key = await p.getByTestId('rh-leader-switch').count()
+      if (cli !== 0 || (w.expect === 'ready' ? key !== 1 : key !== 0)) throw new Error(`on ${w.expect}: the switch key shown ${key} times, the command line note ${cli}`)
       if (w.expect === 'one-way' && !rows.includes('way-back=not-yet')) throw new Error(`rows: ${rows.join(' ')}`)
       await p.getByTestId('rh-leader-panel').scrollIntoViewIfNeeded()
       await k.shot('04-checked')

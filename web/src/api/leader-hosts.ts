@@ -122,6 +122,35 @@ export interface SetupRow {
 
 export interface SetupCheck { host: string; at: number; rows: SetupRow[]; ready: boolean; problems: string[] }
 
+export type SwitchStep = 'preflight' | 'handover' | 'stop-source' | 'wait-target' | 'hand-off' | 'done' | 'cancel' | 'restore' | 'start-source' | 'rolled-back';
+
+/** The switch from this home, as the source job's record has it (core/leader/switch/window-switch.ts). */
+export interface WindowSwitch {
+  id: string;
+  /** The machine it goes to, and its host row. */
+  to: string;
+  host: string | null;
+  step: SwitchStep;
+  /** Its job holds its lock now. */
+  running: boolean;
+  /** A cancel still rolls it back. */
+  cancellable: boolean;
+  /** The witnesses took the new leader's record: from here only forward. */
+  committed: boolean;
+  cancelAsked: boolean;
+  startedAt: string;
+  startedBy: { machine: string; via: 'cli' | 'forwarded' | 'window' } | null;
+  rollbackWhy: string | null;
+  /** When a cancel asked after this machine's final mark was asked: too late, the switch went on (older servers: absent). */
+  cancelTooLate?: string | null;
+  /** The job's own refusal, as it wrote it: nothing changed. */
+  refused: string | null;
+  last: { step: string; at: string; note?: string } | null;
+}
+
+/** Whether the window offers a start (or, before a switch's commit, a resume) on a host: null, or why not. */
+export interface SwitchGate { host: string; refusal: { code: string; why: string } | null }
+
 export interface LeaderHostsFacts {
   on: boolean;
   canAct?: boolean;
@@ -131,13 +160,17 @@ export interface LeaderHostsFacts {
     /** Why this window may not turn the automatic takeover on (core/leader/switch/takeover-window.ts); absent from an older server. */
     takeoverRefusal?: 'no-standby' | 'unchecked' | 'one-way' | null;
   };
-  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number } | null };
+  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null };
   standby?: CopyFacts | null;
   witnesses?: WitnessFacts | null;
   witnessPlaces?: WitnessPlace[];
   hosts?: Record<string, HostRole>;
   check?: ReadinessCheck | null;
   setup?: SetupView;
+  /** Absent from a server older than the window's switch. */
+  switch?: WindowSwitch | null;
+  switchOffer?: SwitchGate | null;
+  switchResume?: SwitchGate | null;
 }
 
 export function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
@@ -177,4 +210,19 @@ export function retrySetupCopy(): Promise<{ started: boolean }> {
 /** Undo a setup saved here while no witness was set up. `restart`: `now` (Walnut restarts), `needed` (quit and open it again), `none`. */
 export function undoSetup(): Promise<{ undone: boolean; restart: 'now' | 'needed' | 'none'; why?: string }> {
   return apiPost<{ undone: boolean; restart: 'now' | 'needed' | 'none'; why?: string }>('/api/leader-hosts/setup/undo', {});
+}
+
+/** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */
+export function startLeaderSwitch(host: string): Promise<{ switchId: string }> {
+  return apiPost<{ switchId: string }>('/api/leader-hosts/switch', { host }, { timeoutMs: 30_000 });
+}
+
+/** Request cancellation: the job rolls the switch back at its next step if it still can. */
+export function cancelLeaderSwitch(): Promise<{ restarted: boolean }> {
+  return apiPost<{ restarted: boolean }>('/api/leader-hosts/switch/cancel', {}, { timeoutMs: 30_000 });
+}
+
+/** Resume a stopped switch: before its commit only past the start's gate; after it, finish it. */
+export function resumeLeaderSwitch(): Promise<{ restarted: boolean }> {
+  return apiPost<{ restarted: boolean }>('/api/leader-hosts/switch/resume', {}, { timeoutMs: 30_000 });
 }

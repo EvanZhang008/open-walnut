@@ -39,6 +39,7 @@ const APPROVAL_RULES: Record<string, { markers: number; rule: string }> = {
   'src/web/routes/backup-encrypted.ts': { markers: 1, rule: 'credentials and outward sends: the Google sign-in, the recovery key, and where backups are read from or restored to' },
   'src/web/routes/host-servers.ts': { markers: 2, rule: 'permissions: setting up a Walnut server on a host' },
   'src/web/routes/leader-hosts-setup.ts': { markers: 2, rule: 'permissions: the leader switch set up from Settings (the machines a switch starts commands on and the witnesses that grant the write permission), as config.leader_switch' },
+  'src/web/routes/leader-hosts-switch.ts': { markers: 2, rule: 'permissions: a leader switch started, resumed or cancelled from Settings moves which machine holds the write permission; an agent runs the switch command (walnut leader switch) on that machine instead' },
   'src/web/routes/companion-build.ts': { markers: 2, rule: 'permissions: how the cloud companion installs new builds' },
   'src/web/routes/replicas-status.ts': { markers: 2, rule: 'deleting data: confirming a replica\'s removal of most of its rows' },
   'src/web/routes/engine-sign-in.ts': { markers: 2, rule: 'credentials: an engine CLI\'s API key (setting or removing it) and signing its account out on a host are the user\'s own; an agent may still start or finish a sign-in, since only the person has the code it needs' },

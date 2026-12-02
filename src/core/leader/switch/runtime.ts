@@ -61,7 +61,7 @@ export interface PermitRuntime {
   decision: BootDecision
   mayAct(): boolean
   /** What Settings and the switch read: the state, the record held, the time left. */
-  status(): { state: RuntimeState; mayAct: boolean; remainingMs: number; record: ReturnType<typeof summarize>; why?: string; handover?: number; renewRtt?: ReturnType<PermitClient['renewTimings']> }
+  status(): { state: RuntimeState; mayAct: boolean; remainingMs: number; record: ReturnType<typeof summarize>; why?: string; handover?: number; lostTo?: string; renewRtt?: ReturnType<PermitClient['renewTimings']> }
   /**
    * The witnesses' record as THIS process reads it over its own links (read only, proposes nothing):
    * the one way a command reads remote witnesses (witness-reader.ts). `standing` is the record a majority
@@ -796,6 +796,8 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
   if (decision.kind === 'waiting') { why = decision.why; schedule(waitingRoundMs(settings.params)) }
   if (decision.kind === 'refuse') { state = 'lost'; why = decision.why }
+  /** The machine the witnesses named when this server lost the permission (a later read, or the boot's), for the page. */
+  const lostLeader = (): string | undefined => state !== 'lost' ? undefined : lostTo?.leader ?? (decision.kind === 'refuse' && decision.leader && decision.leader !== me ? decision.leader : undefined)
 
   const handover = (to: string) => serial(async (): Promise<{ ok: boolean; record?: PermitRecord; why?: string }> => {
     if (handoverRecord && handoverRecord.to === to) return { ok: true, record: handoverRecord }
@@ -890,7 +892,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     settleUnknownOp,
     mayAct: () => h.client.mayAct(),
     holderOnlyRefusals: () => h.client.holderOnlyRefusals(),
-    status: () => withRtt({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),
+    status: () => withRtt({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}), ...(lostLeader() ? { lostTo: lostLeader() } : {}) }),
     handover,
     cancel,
     readWitnesses: (waitMs) => serial(async () => {

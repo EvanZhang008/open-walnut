@@ -516,7 +516,9 @@ leaderSwitchRouter.post('/switch/begin', thisMachineOnly, async (req, res) => {
   const reach = checks.oldMachine
   const said = { homeSessions, ...(reach ? { oldMachine: reach } : {}) }
   if (fwd) { res.json({ ok: true, startedBy: fwd.by, ...said }); return }
-  const startedBy = { machine: p.machine, via: 'cli' as const }
+  // A label only (who began it, for the console and Walnut Health): a window's start, by its switch id (window-switch.ts).
+  const { windowBeganBy } = await import('../../core/leader/switch/window-switch.js')
+  const startedBy = windowBeganBy(switchId, to) ?? { machine: p.machine, via: 'cli' as const }
   await recordBegin({ switchId, from: p.machine, to, by: startedBy })
   res.json({ ok: true, startedBy, ...said })
 })

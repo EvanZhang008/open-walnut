@@ -12,6 +12,8 @@ import { rowBits } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { ReadinessPanel } from './ReadinessPanel';
 import { SetupPanel } from './SetupPanel';
+import { SwitchPanel } from './SwitchPanel';
+import { switchEnded, switchShown, switchView } from './switch-model';
 
 export interface LeaderRowParts {
   tag: ReactNode;
@@ -33,7 +35,13 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
     : bits.tag === 'standby'
       ? <SettingsTag title="It keeps a copy of your Walnut, ready to take over">Standby copy</SettingsTag>
       : null;
-  const item = bits.item;
+  // A switch to this row: its view under the row while it runs; once it ended, until closed or a check is opened.
+  const sv = switchView(ctx.facts, ctx.names, { failedSince: ctx.failedSince });
+  const mine = !!sv && sv.host === alias;
+  const live = !!sv && !switchEnded(sv);
+  const item = bits.item && live && bits.item.key === 'leader-move'
+    ? { ...bits.item, disabled: true, why: `A switch to ${sv!.target} is under way: its steps are under its row.` }
+    : bits.item;
   const menu: RowMenuItem[] = item ? [{
     key: item.key,
     label: item.label,
@@ -43,11 +51,14 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
       if (item.disabled) return;
       if (item.key === 'leader-setup') { ctx.openSetup(alias); return; }
       if (item.key !== 'leader-move') return;
+      if (sv) ctx.dismissSwitch(ctx.facts?.switch?.id ?? null);
       ctx.setOpen(alias);
       void ctx.check(alias);
     },
   }] : [];
+  const shown = mine && (live || (ctx.open !== alias && switchShown(sv!, ctx.facts.switch?.id, ctx.dismissedSwitch)));
   const panel = row.local ? null
+    : shown ? <SwitchPanel view={sv!} name={row.name} onClosed={backToMore} />
     : ctx.open === alias ? <ReadinessPanel host={alias} name={row.name} onClosed={backToMore} />
     : ctx.setupOpen === alias ? <SetupPanel host={alias} name={row.name} onClosed={backToMore} />
     : null;

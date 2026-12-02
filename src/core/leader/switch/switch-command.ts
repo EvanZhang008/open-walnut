@@ -79,8 +79,14 @@ function jobCwd(homes: readonly string[]): string {
   return inside ? os.homedir() : here
 }
 
-/** A job spawned detached, its output appended to `log`; resolves with how it exited, when this process still lives to see it. */
-function spawnJob(args: string[], env: NodeJS.ProcessEnv, log: string): { pid: number | null; exit: Promise<{ code: number | null; signal: string | null }> } {
+/** How a job ended: its code or signal, or (`error`) why it could not run at all. */
+export interface JobExit { code: number | null; signal: string | null; error?: string }
+
+/**
+ * A job spawned detached, its output appended to `log`; resolves with how it exited, when this process still lives to
+ * see it. A job that cannot run (spawn's 'error', with no 'exit') resolves too, and never throws in the caller's process.
+ */
+function spawnJob(args: string[], env: NodeJS.ProcessEnv, log: string): { pid: number | null; exit: Promise<JobExit> } {
   fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 })
   const fd = fs.openSync(log, 'a', 0o600)
   const cmd = serverCommand(args)
@@ -88,7 +94,10 @@ function spawnJob(args: string[], env: NodeJS.ProcessEnv, log: string): { pid: n
   const homes = [env.OPEN_WALNUT_HOME, homeAt >= 0 ? args[homeAt + 1] : undefined].filter((h): h is string => !!h)
   const child = spawn(cmd[0]!, cmd.slice(1), { env, detached: true, stdio: ['ignore', fd, fd], cwd: jobCwd(homes) })
   fs.closeSync(fd)
-  const exit = new Promise<{ code: number | null; signal: string | null }>((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })))
+  const exit = new Promise<JobExit>((resolve) => {
+    child.on('exit', (code, signal) => resolve({ code, signal }))
+    child.on('error', (err) => resolve({ code: null, signal: null, error: err.message }))
+  })
   child.unref()
   return { pid: child.pid ?? null, exit }
 }
@@ -98,10 +107,10 @@ function spawnJob(args: string[], env: NodeJS.ProcessEnv, log: string): { pid: n
  * by the old leader's server as this command would start it here: this machine's env, its log beside the machine id.
  * Its output for this switch starts at `from` in that log.
  */
-export function startSourceJobFor(o: { home: string; switchId: string; to: string }): { log: string; from: number; pid: number | null; exit: Promise<{ code: number | null; signal: string | null }> } {
+export function startSourceJobFor(o: { home: string; switchId: string; to: string; env?: NodeJS.ProcessEnv }): { log: string; from: number; pid: number | null; exit: Promise<JobExit> } {
   const home = path.resolve(o.home)
   const settings = settingsOf(home)
-  const env = machineEnv(machineByHome(settings, home), process.env)
+  const env = machineEnv(machineByHome(settings, home), o.env ?? process.env)
   // A server's own start words never reach the job (a commit start's, a trial's).
   for (const k of ['WALNUT_LEADER_SWITCH_COMMIT', 'WALNUT_LEADER_SWITCH_COMMIT_UNTIL', 'WALNUT_LEADER_TRIAL', 'WALNUT_LEADER_SWITCH_KILL_AT']) delete env[k]
   const log = sourceJobLog(home, env)
@@ -109,6 +118,10 @@ export function startSourceJobFor(o: { home: string; switchId: string; to: strin
   const job = spawnJob(['leader', 'switch', '--job', 'source', '--to', o.to, '--switch', o.switchId, '--home', home], env, log)
   return { log, from, ...job }
 }
+
+/** A job's line that says why it refused (its preflight's, its lock's), and its words without that prefix. */
+export const REFUSAL_LINE = /^leader: |refused: /
+export const refusalWords = (line: string): string => line.replace(/^(\[[^\]]*\] )?(leader: |refused: )/, '')
 
 /** New lines of a log since `from` (bytes), and where they end. */
 export function readFrom(file: string, from: number): { text: string; to: number } {
@@ -160,6 +173,44 @@ function openTargetsHere(here: LeaderSwitchSettings['machines']): { dir: string;
   return found
 }
 
+/**
+ * `--cancel` and `--resume` without following them, for the command and a window alike (window-switch.ts): a cancel
+ * writes the source's request (its switch still open) and each open target's here; then the source job starts again
+ * when no one holds its lock, and each target job here that no longer runs and has a state or a ticket. Refused when
+ * no switch from this home is under way.
+ */
+export async function restartSwitchJobs(o: {
+  home: string; cancel: boolean; env?: NodeJS.ProcessEnv
+  /** Each target job started again here (the command follows it for a moment, and says so). */
+  onTarget?: (t: { dir: string; id: string }) => void
+}): Promise<{ before: SwitchState | null; log: string; sourceExit: Promise<{ code: number | null; signal: string | null }> | null }> {
+  const home = path.resolve(o.home)
+  const settings = settingsOf(home)
+  const env = machineEnv(machineByHome(settings, home), o.env ?? process.env)
+  const log = sourceJobLog(home, env)
+  const before = readSwitchState(home)
+  const open = before && !SOURCE_FINAL.has(before.step)
+  const targets = openTargetsHere(machinesHere(settings, home, env)).filter((t) => !before || t.id === before.id || !open)
+  if (!open && !targets.length) throw new SwitchRefused('no switch from this home is under way')
+  if (o.cancel) {
+    if (open) writeDurableJson(sourceCancelFile(home), { switchId: before!.id, at: new Date().toISOString() })
+    for (const t of targets) writeSwitchFile(t.dir, targetCancelName(t.id), { switchId: t.id, at: new Date().toISOString() })
+  }
+  let sourceExit: Promise<{ code: number | null; signal: string | null }> | null = null
+  if (open && !lockHolder(switchLockFile(home))) sourceExit = spawnJob(['leader', 'switch', '--job', 'source', '--resume', '--home', home], env, log).exit
+  for (const t of targets) {
+    const { targetJobRunning } = await import('./target-job.js')
+    if (!targetJobRunning(t.dir, t.id) && (t.state || readSwitchFile(t.dir, ticketName(t.id)))) {
+      const m = settings.machines.find((x) => x.standbyDir === t.dir)
+      const tEnv: NodeJS.ProcessEnv = { ...machineEnv(m, o.env ?? process.env), ...(m ? { OPEN_WALNUT_HOME: m.home } : {}) }
+      delete tEnv.WALNUT_LEADER_SWITCH_KILL_AT
+      spawnJob(targetJobArgs(t.id, t.dir, false), tEnv, targetJobLog(t.dir, t.id, false))
+      o.onTarget?.(t)
+    }
+  }
+  return { before, log, sourceExit }
+}
+
 export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOutcome> {
   const out = o.out ?? (() => {})
   const home = path.resolve(o.home)
@@ -181,28 +232,13 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
   const ownId = o.cancel || o.resume ? null : newSwitchId()
   /** A target job this command just started counts as running until its lock shows (or 10 s pass). */
   let targetGraceUntil = 0
-  const startTarget = (t: { dir: string; id: string }) => {
-    targetGraceUntil = Date.now() + 10_000
-    const m = settings.machines.find((x) => x.standbyDir === t.dir)
-    const tEnv: NodeJS.ProcessEnv = { ...machineEnv(m, o.env ?? process.env), ...(m ? { OPEN_WALNUT_HOME: m.home } : {}) }
-    delete tEnv.WALNUT_LEADER_SWITCH_KILL_AT
-    spawnJob(targetJobArgs(t.id, t.dir, false), tEnv, targetJobLog(t.dir, t.id, false))
-    out(`target job of switch ${t.id} started again on this machine`)
-  }
 
   if (o.cancel || o.resume) {
-    const open = before && !SOURCE_FINAL.has(before.step)
-    const targets = openTargetsHere(machinesHere(settings, home, env)).filter((t) => !before || t.id === before.id || !open)
-    if (!open && !targets.length) throw new SwitchRefused('no switch from this home is under way')
-    if (o.cancel) {
-      if (open) writeDurableJson(sourceCancelFile(home), { switchId: before!.id, at: new Date().toISOString() })
-      for (const t of targets) writeSwitchFile(t.dir, targetCancelName(t.id), { switchId: t.id, at: new Date().toISOString() })
-    }
-    if (open && !lockHolder(lockFile)) sourceExit = spawnJob(['leader', 'switch', '--job', 'source', '--resume', '--home', home], env, log).exit
-    for (const t of targets) {
-      const { targetJobRunning } = await import('./target-job.js')
-      if (!targetJobRunning(t.dir, t.id) && (t.state || readSwitchFile(t.dir, ticketName(t.id)))) startTarget(t)
-    }
+    const r = await restartSwitchJobs({
+      home, cancel: !!o.cancel, ...(o.env ? { env: o.env } : {}),
+      onTarget: (t) => { targetGraceUntil = Date.now() + 10_000; out(`target job of switch ${t.id} started again on this machine`) },
+    })
+    sourceExit = r.sourceExit
   } else {
     if (before && !SOURCE_FINAL.has(before.step)) throw new SwitchRefused(`switch ${before.id} to ${before.to} is under way (step ${before.step}): finish it with --resume, or --cancel it`)
     sourceExit = spawnJob(['leader', 'switch', '--job', 'source', ...(o.to ? ['--to', o.to] : []), ...(o.back ? ['--back'] : []), '--switch', ownId!, '--home', home], env, log).exit
@@ -217,7 +253,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
   for (;;) {
     const r = readFrom(log, from)
     from = r.to
-    for (const line of r.text.split('\n').filter(Boolean)) { out(line); if (/^leader: |refused: /.test(line)) lastRefusal = line }
+    for (const line of r.text.split('\n').filter(Boolean)) { out(line); if (REFUSAL_LINE.test(line)) lastRefusal = line }
     const src = readSwitchState(home)
     const mine = src && (ownId === null || src.id === ownId) ? src : null
     const t = localTarget(mine, machinesHere(settings, home, env))
@@ -238,7 +274,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
     const srcEnded = !srcRunning
     // A refusal at the preflight: the job wrote no state (or only its refusal), and ended.
     if (srcEnded && exited && (!mine || mine.step === 'rolled-back' && mine.rollbackWhy?.startsWith('refused'))) {
-      return { code: 1, source: mine, target: null, message: lastRefusal?.replace(/^(\[[^\]]*\] )?(leader: |refused: )/, '') ?? `the switch job ended (code ${exited.code})` }
+      return { code: 1, source: mine, target: null, message: lastRefusal !== undefined ? refusalWords(lastRefusal) : `the switch job ended (code ${exited.code})` }
     }
     if (srcEnded && mine && !SOURCE_FINAL.has(mine.step)) {
       return { code: 4, source: mine, target: tgt, message: `the source job died at step ${mine.step}${exited?.signal ? ` (${exited.signal})` : ''}: rerun \`walnut leader switch --resume\`` }
