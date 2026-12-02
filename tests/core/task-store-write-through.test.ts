@@ -14,6 +14,9 @@
  *   2. a write from ANOTHER connection still forces a rescan (data_version)
  *   3. the query's cache path and its SQL path answer identically
  *   4. what a reader gets back is a copy: mutating it never reaches the cache
+ *   6. a whole-store write keeps the cached object of every row it did not write, so the
+ *      memos readers key by row object (the replica's row hashes, the projections) hold;
+ *      a row changed in place under the snapshot is still written and gets a new object
  *   5. ONE rescan per foreign write: the row writes that follow patch the fresh
  *      snapshot (the first post-fix profile on the live server still showed
  *      loadStore, because the patch used to require the row shadow, which only a
@@ -36,6 +39,7 @@ import {
   listTasks,
   queryTasksPage,
   queryTasksSlimPage,
+  taskStoreForReplica,
   touchLastSessionUpdate,
   updateNote,
   updateTaskRaw,
@@ -44,6 +48,7 @@ import {
   _resetForTesting,
   _setSourceForTesting,
   _storeStatsForTesting,
+  addNote,
 } from '../../src/core/task-manager.js';
 import { TASK_DB_PATH } from '../../src/core/task-db.js';
 
@@ -163,6 +168,49 @@ describe('task store write-through', () => {
     // The new row, not the 40 seeded ones plus everything else in the store.
     expect(after.rowsWritten - before.rowsWritten).toBeLessThanOrEqual(2);
     expect(scans()).toBe(before.fullScans);
+  });
+
+  it('a whole-store write keeps the cached objects of the rows it did not write', async () => {
+    const { task: a } = await addTask({ title: 'kept a', project: 'Kept', source: 'local' });
+    const { task: b } = await addTask({ title: 'kept b', project: 'Kept', source: 'local' });
+    await addNote(a.id, 'first'); // a whole-store write: the committed shadow is current after it
+    const row = async (id: string) => (await taskStoreForReplica()).tasks.find((t) => t.id === id)!;
+    const beforeA = await row(a.id);
+    const beforeB = await row(b.id);
+    const others = new Set((await taskStoreForReplica()).tasks.filter((t) => t.id !== a.id));
+
+    await addNote(a.id, 'second');
+    const after = (await taskStoreForReplica()).tasks;
+    // The written row is a new object with the new note; every other row is the same object.
+    expect(await row(a.id)).not.toBe(beforeA);
+    expect((await row(a.id)).note).toContain('second');
+    expect(await row(b.id)).toBe(beforeB);
+    expect(after.filter((t) => t.id !== a.id).every((t) => others.has(t))).toBe(true);
+    // A reader still gets a copy, never the kept object itself.
+    const got = await getTask(b.id);
+    expect(got).not.toBe(beforeB);
+    expect(got.title).toBe('kept b');
+  });
+
+  it('a row changed in place under the snapshot is written and gets a new object', async () => {
+    const { task: a } = await addTask({ title: 'in place a', project: 'Kept', source: 'local' });
+    const { task: b } = await addTask({ title: 'in place b', project: 'Kept', source: 'local', tags: ['label:one'] });
+    await addNote(a.id, 'seed');
+    const cachedB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    // What a helper that pushes into a shared nested array does to the snapshot's row.
+    (cachedB.tags as string[]).push('label:two');
+    const before = _storeStatsForTesting().rowsWritten;
+
+    await addNote(a.id, 'again');
+    // b's bound values differ from what was committed: it is written, not kept.
+    expect(_storeStatsForTesting().rowsWritten - before).toBe(2);
+    const newB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    expect(newB).not.toBe(cachedB);
+    const db = new Database(TASK_DB_PATH, { readonly: true });
+    try {
+      const stored = db.prepare('SELECT tags FROM tasks WHERE id = ?').get(b.id) as { tags: string };
+      expect(JSON.parse(stored.tags)).toEqual(['label:one', 'label:two']);
+    } finally { db.close(); }
   });
 
   it('the query answers the same from the cache and from SQL, for every projection', async () => {

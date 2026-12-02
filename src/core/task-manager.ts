@@ -968,10 +968,13 @@ async function loadStore(): Promise<TaskStore> {
  * that mutates a nested field in place WITHOUT writing through the lock must
  * clone that field itself.
  */
-function cloneTaskStore(store: TaskStore): TaskStore {
+function cloneTaskStore(store: TaskStore, keep?: ReadonlyMap<string, Task>): TaskStore {
   return {
     ...store,
-    tasks: store.tasks.map((t) => ({ ...t })),
+    tasks: store.tasks.map((t) => {
+      const kept = keep?.get(t.id);
+      return kept !== undefined && sameShallow(kept, t) ? kept : { ...t };
+    }),
     // Registry rows carry a nested metadata object; clone it too so a caller
     // mutating settings can't reach into the cached snapshot.
     ...(store.projects
@@ -987,6 +990,34 @@ function cloneTaskStore(store: TaskStore): TaskStore {
     ...(store.task_groups ? { task_groups: { ...store.task_groups } } : {}),
     ...(store.custom_tiers ? { custom_tiers: store.custom_tiers.map((t) => ({ ...t })) } : {}),
   };
+}
+
+/** The same own fields holding the same values (===): one object reads as the other. No allocation. */
+function sameShallow(a: object, b: object): boolean {
+  let n = 0;
+  for (const k in b) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) continue;
+    if (!Object.prototype.hasOwnProperty.call(a, k) || (a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
+    n += 1;
+  }
+  for (const k in a) if (Object.prototype.hasOwnProperty.call(a, k)) n -= 1;
+  return n === 0;
+}
+
+/**
+ * The cached row objects a whole-store write may keep as they are: rows it did not write (their
+ * bound values equal the committed shadow's, so the table holds what the object says), still in
+ * the snapshot. Readers memoize per row object (the replica's row hashes, the projections, the
+ * tree index): a new object for every row on every whole-store write made the next replica round
+ * stringify and hash all ~8.5k tasks again (about 110 MB of strings each time, 2026-12-02).
+ * Only the committed shadow counts, never one rebuilt from the snapshot itself: a row a helper
+ * changed in place in the snapshot (a nested array) would read as unchanged against it.
+ */
+function keptRowsOf(unchanged: ReadonlySet<string>): ReadonlyMap<string, Task> | undefined {
+  if (unchanged.size === 0 || taskStoreCache === null) return undefined;
+  const kept = new Map<string, Task>();
+  for (const t of taskStoreCache.tasks) if (unchanged.has(t.id)) kept.set(t.id, t);
+  return kept;
 }
 
 /**
@@ -1044,6 +1075,8 @@ async function writeStore(store: TaskStore): Promise<void> {
   // later commit would describe rows that were never written.
   pendingRowShadow = null;
   storeStats.wholeStoreWrites += 1;
+  /** Rows this write left as the committed shadow says they are stored (keptRowsOf). */
+  const unchangedRows = new Set<string>();
 
   dbTransaction((handle) => {
     const existingIds = (handle.prepare('SELECT id FROM tasks').all() as { id: string }[])
@@ -1086,7 +1119,8 @@ async function writeStore(store: TaskStore): Promise<void> {
     // (CLI process, migration, plugin) forces a full rewrite and self-heals.
     // A host replica's copy writer is another connection than the shared one the
     // shadow's data_version is read on (task-db.ts withCopyApply): no shadow, a full pass.
-    const shadow = inCopyApply() ? null : (rowShadowIfCurrent(handle) ?? shadowFromSnapshot(handle));
+    const committed = inCopyApply() ? null : rowShadowIfCurrent(handle);
+    const shadow = inCopyApply() ? null : (committed ?? shadowFromSnapshot(handle));
     const validTasks = store.tasks.filter(
       (t) => t && typeof t === 'object' && typeof t.id === 'string',
     );
@@ -1131,6 +1165,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       nextFingerprints.set(task.id, fingerprint);
       storeStats.fingerprintedRows += 1;
       if (canSkipUnchanged && sameFingerprint(shadow!.fingerprints.get(task.id), fingerprint)) {
+        if (shadow === committed) unchangedRows.add(task.id);
         continue; // row unchanged and keeps its position — skip the write
       }
       // Every follower mirrors the leader's checked rows, including the companion's separate session copy.
@@ -1216,7 +1251,7 @@ async function writeStore(store: TaskStore): Promise<void> {
   // task_groups/custom_tiers need no gate — they are rewritten unconditionally
   // from the snapshot, so post-commit DB state always matches it.
   if (STORE_CACHE_ENABLED && store.projects !== undefined) {
-    taskStoreCache = cloneTaskStore(store);
+    taskStoreCache = cloneTaskStore(store, keptRowsOf(unchangedRows));
     taskStoreCacheDataVersion = readDataVersion(db);
     taskStoreIndex = null; taskStoreGen += 1;
     taskStoreCacheSeeded += 1;
