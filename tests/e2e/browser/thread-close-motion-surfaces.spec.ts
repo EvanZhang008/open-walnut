@@ -24,7 +24,7 @@ import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, call, closeEnd, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -39,7 +39,8 @@ const leadApi = threadsOf(lead)
 const PICK = `Paint it green ${STAMP}`
 const PROJECT = `Close surfaces ${STAMP}`
 
-test.describe.configure({ mode: 'serial' })
+// Each test makes its own cards, so one that fails never skips the rest.
+test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
@@ -124,7 +125,7 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
   }
 }
 
-test.beforeAll(async ({ request }) => {
+test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   oneCardWas = await setOneCard(request, true)
@@ -146,6 +147,24 @@ test.beforeAll(async ({ request }) => {
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
   const waits = await request.put(`/api/v1/tasks/${task.id}/report`, { data: { state: 'waiting', waiting_on: `The paint shop ${STAMP}`, waiting_kind: 'outside' } })
   expect(waits.ok(), await waits.text()).toBe(true)
+  // The control: Acknowledge on the only card above the chat with the motion switch off (it leaves at
+  // once), so frames are judged only where the page can show them.
+  await frameControl(browser, async (page) => {
+    await api.fresh(request, 'Control', 1)
+    const panel = await open(page, [...ON.filter((f) => f !== 'threads_close_motion'), 'top_thread'], ['chat_glass_edges', 'threads_close_motion'])
+    const chip = panel.getByTestId('session-threads-chip')
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+    const top = panel.getByTestId('session-top')
+    await expect(top.getByTestId('org-thread')).toHaveCount(1, { timeout: 15_000 })
+    await markChat(panel)
+    const ack = top.getByTestId('org-thread-ack')
+    await ack.hover()
+    await watchFrames(page, chat())
+    await ack.click()
+    await page.waitForTimeout(1_000)
+    return stopFrames(page)
+  })
 })
 
 test.afterAll(async ({ request }) => {

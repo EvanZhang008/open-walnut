@@ -24,7 +24,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, denseSample, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -33,7 +33,8 @@ const ids = { task: '', sid: '' }
 const made: string[] = []
 const measured: Record<string, unknown> = {}
 
-test.describe.configure({ mode: 'serial' })
+// Each test makes its own cards (fresh), so one that fails never skips the rest.
+test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
@@ -77,7 +78,7 @@ async function scrollBox(page: Page, to: 'end' | number): Promise<number> {
   }, to)
 }
 
-test.beforeAll(async ({ request }) => {
+test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
@@ -87,6 +88,12 @@ test.beforeAll(async ({ request }) => {
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
   await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  // The control: the same Acknowledge with the motion switch off, so frames are judged only where the page can show them.
+  await frameControl(browser, async (page) => {
+    await fresh(request, 'Control', 4)
+    await openPane(page, FLAGS, 'full')
+    return (await ackSecond(page, request, 'Control', 0, 1_000)).r
+  })
 })
 
 test.afterAll(async ({ request }) => {

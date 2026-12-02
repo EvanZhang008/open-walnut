@@ -4,7 +4,7 @@
  * the numbers read from it.
  */
 import os from 'node:os'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -61,11 +61,21 @@ export interface Rec { t0: number; frames: Frame[] }
  * paint order: the copy is made hit-testable for the moment it is read). With `focusIn`, where the
  * focus is: in that element, and in view in the scroll box. The press (a click, or Enter) starts the clock.
  */
+/** The page the last record was taken on: a retake moves its pointer off every list first. */
+let lastPage: Page | null = null
+
 export async function watchFrames(page: Page, tracks: Record<string, string>, opts: { box?: string; scrollOf?: string; glass?: string; focusIn?: string } = {}): Promise<void> {
+  lastPage = page
   await page.evaluate(({ tracks, box, scrollOf, glass, focusIn }) => {
     const rec = { t0: 0, frames: [] as unknown[], stop: false }
     ;(window as unknown as { __cm: typeof rec }).__cm = rec
-    const start = (e: Event) => { if (!rec.t0 && (e.type === 'click' || (e as KeyboardEvent).key === 'Enter')) rec.t0 = e.timeStamp }
+    // On the page's clock: macOS WebKit under automation stamps events on another (about 8.2e11 ms),
+    // which once left every frame "before" the press and a close read as 700 ms without a frame.
+    const start = (e: Event) => {
+      if (rec.t0 || !(e.type === 'click' || (e as KeyboardEvent).key === 'Enter')) return
+      const now = performance.now()
+      rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
+    }
     document.addEventListener('click', start, true)
     document.addEventListener('keydown', start, true)
     let b: HTMLElement | null = box ? document.querySelector<HTMLElement>(box) : null
@@ -197,21 +207,35 @@ export const DENSE_FRAME_MS = 100
 export const MEASURE_TRIES = 3
 
 /**
- * Where frames are judged. Linux WebKit (Playwright's headless build on a Linux host) composites in
- * software. Measured 2026-12-02 on a 48-core dev host at load 14 to 35: at rest it draws 60 frames a
- * second (45 in 700 ms, worst gap 17 ms), but after a click each frame that repaints takes about 200 ms
- * (177 to 254 ms with the motion off, 261 to 916 ms with it on), while the main thread stays idle (a
- * 4 ms heartbeat kept beating through those gaps; the motion's own steps take 9 to 49 ms). No close
- * there is ever dense enough to judge. macOS WebKit composites on the GPU and judges them, as
- * Chromium does; on Linux WebKit a test still checks what does not depend on frames (the card gone at
- * the end, the cards below at rest where they belong, nothing above moved, where the focus went, no
- * page error), and says that its frames were not judged.
+ * Where frames are judged: measured, never by engine name. Each spec file measures once, in its
+ * beforeAll, the same click with the motion switch off (the card leaves at once) and the longest the
+ * page then went without a frame (frameControl). Where even that is longer than DENSE_FRAME_MS, the
+ * page cannot show a close frame by frame (2026-12-02: Linux WebKit composites in software, about
+ * 200 ms a repaint after a click with the main thread idle), so its frames are not judged there and
+ * the test says so with both numbers; its end checks run everywhere.
  */
-export const FRAMES_NOT_JUDGED = 'frames not judged on Linux WebKit: it composites in software, about 200 ms a repaint after a click with the main thread idle (motion off too, 60 fps at rest); macOS WebKit and Chromium judge them'
+const controls = new Map<string, number>()
+/** Per test: whether every sample it took was judged on its frames. */
+const judged = new Map<string, boolean>()
+
+/** In a spec file's beforeAll: `run` does the same click with the motion switch off on a page of its own and records it. */
+export async function frameControl(browser: Browser, run: (page: Page) => Promise<Timed>): Promise<number> {
+  const use = test.info().project.use as { baseURL?: string }
+  const page = await browser.newPage({ baseURL: use.baseURL, viewport: { width: 1280, height: 900 } })
+  try {
+    const gap = Math.round(frameGap(await run(page), CONTROL_MS))
+    controls.set(test.info().file, gap)
+    console.log(`frame control (motion off, the same click): longest gap ${gap} ms in ${CONTROL_MS} ms`)
+    return gap
+  } finally {
+    await page.close()
+  }
+}
+const CONTROL_MS = 700
+
+/** The test's frames were judged (every denseSample of it was dense enough, and its file's control too). */
 export function framesJudged(): boolean {
-  // A device preset (Desktop Safari) names its engine as defaultBrowserType, not browserName.
-  const use = test.info().project.use as { browserName?: string; defaultBrowserType?: string }
-  return !((use.browserName ?? use.defaultBrowserType) === 'webkit' && process.platform === 'linux')
+  return judged.get(test.info().testId) ?? true
 }
 
 interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
@@ -234,26 +258,36 @@ export function frameGap(r: Timed, until: number): number {
  * fresh card each time); `windows` names each record and how long after its press its frames must be
  * dense (DENSE_FRAME_MS). A sample too sparse is taken again, up to MEASURE_TRIES; when none is dense
  * the test fails with what it saw, never passing blind. The sample returned is then judged as before.
- * Where frames are not judged (framesJudged), one sample is taken and the test says so.
+ * Where the file's control (frameControl) is not dense, one sample is taken and the test says so, with both numbers.
  */
 export async function denseSample<S>(what: string, take: (n: number) => Promise<S>, windows: (s: S) => Array<[Timed, number]>): Promise<S> {
-  if (!framesJudged()) {
-    const info = test.info()
-    if (!info.annotations.some((a) => a.type === 'frames not judged')) info.annotations.push({ type: 'frames not judged', description: FRAMES_NOT_JUDGED })
-    console.log(`${what}: ${FRAMES_NOT_JUDGED}`)
-    return take(0)
+  const info = test.info()
+  const off = controls.get(info.file)
+  if (off === undefined) throw new Error(`${what}: no frame control for ${info.file} (frameControl in its beforeAll)`)
+  const gapOf = (s: S) => Math.round(Math.max(...windows(s).map(([r, until]) => frameGap(r, until))))
+  if (off > DENSE_FRAME_MS) {
+    judged.set(info.testId, false)
+    const s = await take(0)
+    const why = `frames not judged: motion on: longest gap ${gapOf(s)} ms; motion off: ${off} ms (dense is at most ${DENSE_FRAME_MS} ms: this page cannot show a close frame by frame)`
+    if (!info.annotations.some((a) => a.type === 'frames not judged')) info.annotations.push({ type: 'frames not judged', description: why })
+    console.log(`${what}: ${why}`)
+    return s
   }
   const tries: string[] = []
   for (let n = 0; n < MEASURE_TRIES; n++) {
+    // A retake's fresh cards close the last ones from the server: with the pointer resting on a card
+    // below, those closes would rightly wait for it to leave (a held close), so it leaves first.
+    if (n && lastPage) await lastPage.mouse.move(0, 0)
     const s = await take(n)
-    const gap = Math.max(...windows(s).map(([r, until]) => frameGap(r, until)))
+    const gap = gapOf(s)
     const load = os.loadavg()[0]!.toFixed(1)
     if (gap <= DENSE_FRAME_MS) {
-      if (n) console.log(`${what}: measured on try ${n + 1} (${tries.join('; ')})`)
+      console.log(`${what}: motion on: longest gap ${gap} ms; motion off: ${off} ms${n ? ` (on try ${n + 1}: ${tries.join('; ')})` : ''}`)
+      if (!judged.has(info.testId)) judged.set(info.testId, true)
       return s
     }
-    tries.push(`frames ${Math.round(gap)} ms apart at load ${load}`)
+    tries.push(`motion on: longest gap ${gap} ms at load ${load}`)
   }
-  throw new Error(`could not measure ${what}: ${tries.join('; ')} (each try needs frames at most ${DENSE_FRAME_MS} ms apart)`)
+  throw new Error(`could not measure ${what}: ${tries.join('; ')}; motion off: ${off} ms (each try needs frames at most ${DENSE_FRAME_MS} ms apart)`)
 }
 
