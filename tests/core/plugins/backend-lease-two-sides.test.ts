@@ -209,3 +209,41 @@ describe('the cut heals before the leader took the plugin, and its new spec is l
     expect(m.overlaps).toEqual([])
   })
 })
+
+// The machine's server (or the whole machine) starts again while the leader is away: its daemon kept the spec that names the
+// plugin. The lease counts from the leader's last word as the daemon's view says it, never from the server's own start, and
+// with no such word (the daemon itself started since) nothing the lease stops loads before the leader is heard.
+describe('the machine starts again while the leader is away', () => {
+  const SECOND = 1_000
+
+  it('its server, after the leader took the plugin: it never runs it again, then or after the heal', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND })
+    for (let i = 0; i < 4; i++) await m.step()
+    m.cut()
+    for (let i = 0; i < 50; i++) await m.step() // 250 s: the leader took it
+    expect(m.leaderRuns.has('p')).toBe(true)
+    await m.restart('server')
+    for (let i = 0; i < 120; i++) await m.step(SECOND)
+    expect(m.running.has('p')).toBe(false)
+    m.rejoin()
+    for (let i = 0; i < 90; i++) await m.step(SECOND)
+    expect(m.running.has('p')).toBe(false)
+    expect(m.leaderRuns.has('p')).toBe(true)
+    expect(m.overlaps).toEqual([])
+  })
+
+  it('the whole machine, before the leader took it: nothing starts until the leader is heard, then its yes starts it there', async () => {
+    const m = await machines({ specDelayMs: 45 * SECOND })
+    for (let i = 0; i < 4; i++) await m.step()
+    m.cut()
+    for (let i = 0; i < 15; i++) await m.step() // 75 s: stopped by its lease, the leader still waits
+    await m.restart('machine')
+    for (let i = 0; i < 20; i++) await m.step(SECOND)
+    expect(m.running.has('p')).toBe(false)
+    m.rejoin()
+    for (let i = 0; i < 10; i++) await m.step(SECOND)
+    expect(m.running.has('p')).toBe(true)
+    expect(m.leaderRuns.has('p')).toBe(false)
+    expect(m.overlaps).toEqual([])
+  })
+})

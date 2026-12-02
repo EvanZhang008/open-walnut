@@ -327,9 +327,15 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     // Out of the leader's reach for the lease: what the person installed, and what the spec names leased, stops here (the
     // leader runs it elsewhere); heard again, only the leader's word starts one again (plugin-lease.ts).
     const named = new Set([...backendIdList(Array.isArray(namedList) ? namedList : []), ...backendIdList(Array.isArray(ownNamed) ? ownNamed : [])])
-    lease.check({
+    await lease.check({
       named,
-      stops: () => { const leasedNamed = deps.leased?.(); return new Set([...installedIds, ...(Array.isArray(leasedNamed) ? backendIdList(leasedNamed) : [])]) },
+      // Before the first apply (a start while the leader is away) nothing is known loaded: a named plugin that is not built in is one the person installed.
+      stops: async () => {
+        const leasedNamed = deps.leased?.()
+        const out = new Set([...installedIds, ...(Array.isArray(leasedNamed) ? backendIdList(leasedNamed) : [])])
+        if (deps.builtin) for (const id of named) if (!(await deps.builtin(id).catch(() => false))) out.add(id)
+        return out
+      },
     })
     const keep = (id: string) => lease.allows(id)
     // A plugin named in both lists signs in here on its own: the home is never read for it (the safer one).

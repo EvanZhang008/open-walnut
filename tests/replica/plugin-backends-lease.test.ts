@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startHostPluginBackends, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
+import { createLeaderLease } from '../../src/replica/leader-lease.js'
 import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
 
 let root = ''
@@ -221,6 +222,66 @@ describe('a plugin the lease stopped, and the placement ask once the leader is h
     m.pass(RELINK_SETTLE_MS)
     await m.r.look()
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+})
+
+// A server that starts while the leader is away (its daemon kept the spec): the lease counts from the leader's last word as
+// the daemon's view says it, never from this server's own start; with no such word, nothing the lease stops loads.
+describe('a server that starts while the leader is away', () => {
+  /** A server started now with the real lease of a daemon view that says the leader was last heard `heardAgoMs` ago. */
+  async function boot(o: { heardAgoMs: number; connected?: boolean; heardSinceBoot?: boolean; ask?: (id: string) => Promise<boolean | null> }) {
+    const t = { now: 1_700_000_000_000 }
+    const said = { heardAt: t.now - o.heardAgoMs, connected: o.connected ?? false, heardSinceBoot: o.heardSinceBoot ?? true }
+    const link = {
+      view: () => ({ at: t.now, view: { holder: 'primary', backup: false, primaryConnected: said.connected, primaryHeardAgoMs: said.connected ? 0 : t.now - said.heardAt, heardSinceBoot: said.heardSinceBoot, takeoverMs: 60_000, quietMs: 30_000, settings: {}, walnutId: 'w', home: '/h', epoch: 1, bridge: { connected: false, companion: null } } }),
+      on: () => () => {},
+    } as unknown as Parameters<typeof createLeaderLease>[0]
+    const lease = createLeaderLease(link, () => t.now)
+    const active: string[] = []
+    const r = startHostPluginBackends({
+      walnutId: 'wmac01', named: () => undefined, ownNamed: () => ['calendar', 'acme-relay'], settings: () => undefined, credentialKeys: () => [],
+      load: async (req) => { active.splice(0, active.length, ...req.only) }, unload: async () => { active.splice(0) },
+      records: () => active.map((id) => ({ id, state: 'active' })), seed: () => {}, wroteSecret: async () => false,
+      findHome: async () => { throw new Error('no home is read') }, builtin: async (id) => id !== 'acme-relay', ownCodeDir: async (id) => path.join(root, id), ownHome: () => root,
+      log: () => {}, tickMs: 3_600_000, linked: lease.heard, heardAt: lease.heardAt, viewSeq: lease.viewSeq, ...(o.ask ? { askPlaced: o.ask } : {}),
+      clock: () => t.now, wall: () => t.now,
+    })
+    await r.look()
+    return { r, t, said, active: () => [...active].sort() }
+  }
+
+  it('the leader silent for 200 s (it ran the plugin itself long since): nothing the lease stops loads; a built-in does', async () => {
+    const m = await boot({ heardAgoMs: 200_000 })
+    expect(m.active()).toEqual(['calendar'])
+    for (let i = 0; i < 20; i++) { m.t.now += 5_000; await m.r.look() }
+    expect(m.active()).toEqual(['calendar'])
+  })
+
+  it('the leader silent for 30 s: it runs until the lease of the leader\'s word, not of this server\'s start', async () => {
+    const m = await boot({ heardAgoMs: 30_000 })
+    expect(m.active()).toEqual(['acme-relay', 'calendar'])
+    m.t.now += INSTALLED_PLUGIN_LEASE_MS - 30_000 + 1_000
+    await m.r.look()
+    expect(m.active()).toEqual(['calendar'])
+  })
+
+  it('a machine restart (its daemon has not heard the leader since it started): nothing the lease stops loads until the leader is heard, then its yes starts it', async () => {
+    const m = await boot({ heardAgoMs: 5_000, heardSinceBoot: false, ask: async () => true })
+    expect(m.active()).toEqual(['calendar'])
+    m.t.now += 30_000
+    await m.r.look()
+    expect(m.active()).toEqual(['calendar'])
+    m.said.connected = true
+    m.said.heardSinceBoot = true
+    await m.r.look()
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    await m.r.look()
+    expect(m.active()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('the leader heard at the start: everything loads at once', async () => {
+    const m = await boot({ heardAgoMs: 0, connected: true })
+    expect(m.active()).toEqual(['acme-relay', 'calendar'])
   })
 })
 

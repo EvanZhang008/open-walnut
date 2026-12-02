@@ -10,7 +10,9 @@
  *                                                                           after the first view taken since, as before
  *
  * never from the spec the daemon kept from before the cut (the leader may run the plugin itself since), and never on a
- * timer while the leader can be asked.
+ * timer while the leader can be asked. The lease counts from the leader's last word as the daemon's view says it, also
+ * in a server that starts while the leader is away (never from that start); with no such word (the daemon itself started
+ * since: a machine restart) nothing the lease stops loads before the leader is heard once.
  */
 import { INSTALLED_PLUGIN_LEASE_MS, PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../lib/plugin-backend-names.js'
 
@@ -35,7 +37,7 @@ export interface PluginLease {
    * One look: whether the lease is out now. Out, `stops` (what the lease stops here: the plugins the person installed and
    * the ones the spec names leased) are held stopped; heard again, the leader is asked about those of them `named` names.
    */
-  check(o: { named: ReadonlySet<string>; stops(): ReadonlySet<string> }): boolean
+  check(o: { named: ReadonlySet<string>; stops(): Promise<ReadonlySet<string>> }): Promise<boolean>
   /** Whether `id` may load now (the lease does not hold it stopped). */
   allows(id: string): boolean
   stop(): void
@@ -43,7 +45,8 @@ export interface PluginLease {
 
 export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   const { clock, wall } = deps
-  let heardAt = { mono: clock(), wall: wall() }
+  /** When the leader last spoke, on both clocks; null while this process has neither heard it nor read when it last spoke. */
+  let heardAt: { mono: number; wall: number } | null = null
   /** The ones the lease stopped, kept while the link stays down (a look must not load them again). */
   const stopped = new Set<string>()
   /** The view count when the lease stopped them: a spec taken after that is the leader's current word (an older leader). */
@@ -60,14 +63,19 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
 
   /** Whether the link to the leader has been down for the lease, on whichever clock shows more. */
   function leaseOut(): boolean {
+    const said = deps.heardAt?.() ?? null
     if (deps.linked?.() ?? true) {
       // From the leader's real last word when the view says it (never later than now); else from this look.
-      const said = deps.heardAt?.() ?? null
       const lastWall = said !== null && said <= wall() ? said : wall()
       const candidate = { mono: clock() - (wall() - lastWall), wall: lastWall }
-      if (candidate.wall >= heardAt.wall || deps.heardAt === undefined) heardAt = candidate
+      if (!heardAt || candidate.wall >= heardAt.wall || deps.heardAt === undefined) heardAt = candidate
       return false
     }
+    // Not heard now: from the leader's last word as the daemon's view says it, also in a process that never heard it
+    // itself (a server that starts while the leader is away), never from this process's own start.
+    if (said !== null && said <= wall() && (!heardAt || said > heardAt.wall)) heardAt = { mono: clock() - (wall() - said), wall: said }
+    // Neither heard nor read: nothing the lease stops loads before the leader is heard once.
+    if (!heardAt) return true
     return Math.max(clock() - heardAt.mono, wall() - heardAt.wall) > INSTALLED_PLUGIN_LEASE_MS
   }
 
@@ -101,7 +109,7 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   }
 
   return {
-    check({ named, stops }) {
+    async check({ named, stops }) {
       const out = leaseOut()
       if (out) {
         cuts += 1
@@ -109,7 +117,7 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
         askedAt = -Infinity
         leaderCannotSay = false
         if (stopped.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
-        for (const id of stops()) stopped.add(id)
+        for (const id of await stops()) stopped.add(id)
       } else if (stopped.size > 0) {
         if (deps.askPlaced && !leaderCannotSay) {
           // Only the leader's yes, asked now that it is heard again, starts one again (the spec named it before the cut too).

@@ -14,6 +14,8 @@
  *   - `cutOneWay('requests', ...)`  only the way there (leader to machine): the daemon hears nothing, its own
  *                        frames still reach the leader, so the leader's link stays up until the daemon drops it;
  *   - `serverDown()`     nothing is cut: the server there ended, and its daemon answers each poll that it is not running.
+ * And `restart('server' | 'machine')`: the machine's server starts again mid-cut from the spec its daemon kept, the daemon
+ * too for a machine (it has not heard the leader since it started).
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -97,54 +99,60 @@ export async function machines(o: MachinesOptions = {}) {
       case 'down': return { primaryConnected: true, primaryHeardAgoMs: 0 }
     }
   }
+  /** When the daemon itself last started while the leader was away (a machine restart): it has not heard the leader since. */
+  let daemonBootAt: number | null = null
   const link = {
     view: () => ({
       at: t.now,
       view: {
-        holder: 'primary', backup: false, ...daemonView(), heardSinceBoot: true,
+        holder: 'primary', backup: false, ...daemonView(),
+        ...(daemonBootAt !== null ? { primaryConnected: false, primaryHeardAgoMs: t.now - daemonBootAt, heardSinceBoot: false } : { heardSinceBoot: true }),
         takeoverMs: 60_000, quietMs: 30_000, settings: {}, walnutId: 'w', home: '/h', epoch: 1, bridge: { connected: false, companion: null },
       } as unknown as FollowerView,
     }),
     on: (_event: 'view', cb: () => void) => { listeners.push(cb); return () => {} },
   } as unknown as Parameters<typeof createLeaderLease>[0]
-  const lease = createLeaderLease(link, () => t.now)
-
-  /** The spec the replica holds: what the leader last delivered through the tunnel. */
+  /** The spec the replica holds: what the leader last delivered through the tunnel (its daemon keeps it across a restart). */
   let held: string[] = []
-  const replica = startHostPluginBackends({
-    walnutId: 'w',
-    named: () => [],
-    ownNamed: () => held,
-    settings: () => undefined,
-    credentialKeys: () => [],
-    load: async (req) => { for (const id of req.only) running.add(id) },
-    unload: async () => { if (running.size > 0) stoppingUntil = t.now + (o.unloadMs ?? 0); running.clear() },
-    records: () => [...running].map((id) => ({ id, state: 'active' })),
-    seed: () => {},
-    wroteSecret: async () => false,
-    findHome: async () => ({ why: 'none' }),
-    builtin: async () => !!o.builtin,
-    ...(o.leasedField ? { leased: () => held } : {}),
-    ownCodeDir: async (id) => path.join(tmp(), id),
-    ownHome: () => tmp(),
-    log: () => {},
-    tickMs: 3_600_000,
-    linked: o.daemonLinkOnly ? () => true : lease.heard,
-    ...(o.daemonLinkOnly ? {} : { heardAt: lease.heardAt }),
-    viewSeq: lease.viewSeq,
-    // The ask goes to the leader and its answer back, each way through the cut (the leader's runner answers, as its door does).
-    ...(o.noAsk ? {} : {
-      askPlaced: async (id: string) => {
-        if (!reachesLeader()) throw new Error('the leader is away (no answer)')
-        if (o.olderLeader) return null
-        const placed = runner.placedOn(id, 'h')
-        if (!reachesMachine() || closed()) throw new Error('the leader is away (its answer was lost)')
-        return placed
-      },
-    }),
-    clock: () => t.now,
-    wall: () => t.now,
-  })
+  /** One server process on the machine: its own lease of the daemon's view, its own module. */
+  const startServer = () => {
+    const lease = createLeaderLease(link, () => t.now)
+    return startHostPluginBackends({
+      walnutId: 'w',
+      named: () => [],
+      ownNamed: () => held,
+      settings: () => undefined,
+      credentialKeys: () => [],
+      load: async (req) => { for (const id of req.only) running.add(id) },
+      unload: async () => { if (running.size > 0) stoppingUntil = t.now + (o.unloadMs ?? 0); running.clear() },
+      records: () => [...running].map((id) => ({ id, state: 'active' })),
+      seed: () => {},
+      wroteSecret: async () => false,
+      findHome: async () => ({ why: 'none' }),
+      builtin: async () => !!o.builtin,
+      ...(o.leasedField ? { leased: () => held } : {}),
+      ownCodeDir: async (id) => path.join(tmp(), id),
+      ownHome: () => tmp(),
+      log: () => {},
+      tickMs: 3_600_000,
+      linked: o.daemonLinkOnly ? () => true : lease.heard,
+      ...(o.daemonLinkOnly ? {} : { heardAt: lease.heardAt }),
+      viewSeq: lease.viewSeq,
+      // The ask goes to the leader and its answer back, each way through the cut (the leader's runner answers, as its door does).
+      ...(o.noAsk ? {} : {
+        askPlaced: async (id: string) => {
+          if (!reachesLeader()) throw new Error('the leader is away (no answer)')
+          if (o.olderLeader) return null
+          const placed = runner.placedOn(id, 'h')
+          if (!reachesMachine() || closed()) throw new Error('the leader is away (its answer was lost)')
+          return placed
+        },
+      }),
+      clock: () => t.now,
+      wall: () => t.now,
+    })
+  }
+  let replica = startServer()
   /** Whether the plugin runs on the machine now (an unload that began still lets it run for `unloadMs`). */
   const machineRuns = () => running.has('p') || t.now < stoppingUntil
 
@@ -192,7 +200,9 @@ export async function machines(o: MachinesOptions = {}) {
     sample()
   }
   return {
-    t, leaderRuns, running, overlaps, runner, replica, step, placed, machineRuns,
+    t, leaderRuns, running, overlaps, runner, step, placed, machineRuns,
+    /** The machine's module now (a restart starts another). */
+    get replica() { return replica },
     cut: () => { cut = { kind: 'both', at: t.now, closeAt: t.now + LEADER_CLOSES_MS } },
     /** A cut that sends no close: the daemon still counts its tunnel connected, and only the time since the leader last spoke grows. */
     cutSilently: () => { cut = { kind: 'silent', at: t.now, closeAt: t.now + LEADER_CLOSES_MS } },
@@ -204,7 +214,14 @@ export async function machines(o: MachinesOptions = {}) {
     },
     /** The server on the machine stops (its process ended: it runs nothing); its daemon answers each poll that it is not running. */
     serverDown: () => { cut = { kind: 'down', at: t.now, closeAt: Infinity }; running.clear(); stoppingUntil = 0 },
-    rejoin: () => { cut = { kind: 'none' }; rejoinedAt = t.now; for (const cb of listeners) cb() },
+    rejoin: () => { cut = { kind: 'none' }; daemonBootAt = null; rejoinedAt = t.now; for (const cb of listeners) cb() },
+    /** The server on the machine starts again (its daemon kept its spec); `machine`: the daemon too (it has not heard the leader since). */
+    restart: async (what: 'server' | 'machine') => {
+      await replica.stop()
+      if (what === 'machine') daemonBootAt = t.now
+      replica = startServer()
+      await replica.look()
+    },
   }
 }
 

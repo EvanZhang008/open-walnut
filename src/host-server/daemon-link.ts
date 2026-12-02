@@ -29,6 +29,8 @@ export interface FollowerView {
   backup: boolean
   primaryConnected: boolean
   primaryHeardAgoMs: number
+  /** The daemon heard the primary at all since it started; false: `primaryHeardAgoMs` counts from the daemon's own start. */
+  heardSinceBoot?: boolean
   takeoverMs: number
   bridge: { connected: boolean; companion: string | null }
   /** What the Mac set for this server (its tunnel); changes need no restart. */
