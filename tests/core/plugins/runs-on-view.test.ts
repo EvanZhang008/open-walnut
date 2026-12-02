@@ -501,6 +501,10 @@ describe('the Runs on row', () => {
         // Confirmed (no handover holds it): the settled words, as before.
         expect(back(undefined).text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
         expect(back(undefined, { runsHereNow: true }).text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
+        // Review round 1, finding 6: the experiment turned off while a runner still waits for that machine's stop says the same.
+        expect(back({ stage: 'confirming', waitingOn: ['home-pc'], silent: false }, { experimentOn: false }).text)
+          .toBe('Waiting for home-pc to confirm it stopped. It starts here on cloud-box next: nothing to do.')
+        expect(back(undefined, { experimentOn: false }).text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
         // A plugin whose sends are counted has no such handover: unchanged.
         expect(runsOnView(input({ plugin: acme, strict: false, chosen: null, formerLeader: null, placedOn: null, automaticOn: null, liveThere: false, handover: { stage: 'confirming', waitingOn: ['home-pc'], silent: false } })).help.text)
           .toBe('Runs where Walnut runs, now cloud-box, and moves with it.')

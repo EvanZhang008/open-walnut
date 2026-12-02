@@ -379,8 +379,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // is under way (the runner names its stage) or it stopped here: a plugin this server still runs and no handover holds
   // is said as it is above, never as "Starting" elsewhere (a solo leader's built-in with no runner holding it).
   const handingOver = !!input.handover || !input.runsHereNow
-  // Coming back here: stopped on the machine that ran it and not started here until that is confirmed (nothing runs it meanwhile).
-  const comingHere = placesBackend && !placedElsewhere && input.handover?.stage === 'confirming'
+  // Coming back here: stopped on the machine that ran it and not started here until that is confirmed (nothing runs it meanwhile),
+  // also with the experiment turned off while a runner still waits for that stop (backend-runner.ts lingering).
+  const comingHere = !placedElsewhere && input.handover?.stage === 'confirming'
   if (input.strict && ((handingOver && placedElsewhere && !input.liveThere && !fellBack) || comingHere) && (state === 'chosen' || state === 'automatic')) {
     const there = placedElsewhere ? labelOf(placedElsewhere) : `here on ${localLabel}`
     const startsNext = placedElsewhere ? `It starts on ${there} next` : `It starts ${there} next`
