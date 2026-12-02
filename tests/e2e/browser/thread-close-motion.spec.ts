@@ -3,7 +3,7 @@
  * (experiment threads_close_motion: web/src/components/org/close-motion.ts, leave-motion.ts), as
  * the prototype the user picked measured it, frame by frame in the page:
  *  1. His Acknowledge: a clearly grey box by 80 ms, fading out steadily, the cards below moving only
- *     once it is at 0.15 opacity and never more than about 20 px a frame, all gone by about 0.6 s;
+ *     once it is at 0.15 opacity and never faster than the glide's plan (expectGlide), all gone by about 0.6 s;
  *     the card above and the scroll never move.
  *  2. A close from the server above the card under his pointer: that card stays still, the faded
  *     card keeps its room until the pointer leaves the list, then the list closes up.
@@ -24,7 +24,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, tabKey, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -148,15 +148,14 @@ test('his Acknowledge: a grey box by 80 ms that fades out, then the cards below 
   expect(fading.length).toBeGreaterThanOrEqual(2)
   // Lower at every frame drawn (a frame is at least 8 ms after the one before: 0.035 of the fade).
   for (let i = 1; i < fading.length; i++) expect(fading[i]!).toBeLessThan(fading[i - 1]! - 0.01)
-  // The card below moves only once the box is faint, and never more than about 20 px a frame.
+  // The card below moves only once the box is faint, and never faster than the glide's plan.
   const early = r.frames.filter((f) => f.ghosts.length && f.ghosts[0]!.opacity > 0.15)
   const start = r.frames[0]!.cards[below]!
   for (const f of early) expect(Math.abs((f.cards[below] ?? start) - start), `the card below at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
-  const step = peakStep(r, below)
-  expect(step).toBeLessThanOrEqual(21)
+  const step = expectGlide(r, below)
   const gone = goneAt(r, below)
   expect(gone, 'gone and at rest by about 0.6 s').toBeLessThan(700)
-  measured.ack = { longestFrameMs: Math.round(longestFrame(r)), greyAtMs: Math.round(since(r, grey)), greyFill: g.fill, painted: painted.map(Math.round), peakStepPx: +step.toFixed(1), goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
+  measured.ack = { longestFrameMs: Math.round(longestFrame(r)), greyAtMs: Math.round(since(r, grey)), greyFill: g.fill, painted: painted.map(Math.round), glide: step, goneMs: Math.round(gone), aboveMovedPx: maxMove(r, above), scrollJumpPx: scrollJump(r), frames: r.frames.length }
   console.log('close motion, his Acknowledge', JSON.stringify(measured.ack))
 })
 
@@ -198,8 +197,8 @@ test('a close from the server above the card under his pointer keeps that card s
   expect(maxMove(after, above)).toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
   if (!framesJudged()) return
-  expect(peakStep(after, reading)).toBeLessThanOrEqual(21)
-  measured.background = { readingMovedPx: maxMove(held, reading), aboveMovedPx: maxMove(held, above), keptRoom: true, closedUpMs: Math.round(goneAt(after, reading)), peakStepPx: +peakStep(after, reading).toFixed(1) }
+  const glide = expectGlide(after, reading)
+  measured.background = { readingMovedPx: maxMove(held, reading), aboveMovedPx: maxMove(held, above), keptRoom: true, closedUpMs: Math.round(goneAt(after, reading)), glide }
   console.log('close motion, a close from the server', JSON.stringify(measured.background))
 })
 
@@ -237,8 +236,7 @@ test('two closes in a row both play, the second pressed on its moving button', a
   expect(errors).toEqual([])
   if (!framesJudged()) return
   expect(r.frames.some((f) => f.ghosts.length === 2), 'both on their way out at once').toBe(true)
-  expect(peakStep(r, third)).toBeLessThanOrEqual(21)
-  measured.twoInARow = { bothAtOnce: true, peakStepPx: +peakStep(r, third).toFixed(1), scrollJumpPx: scrollJump(r) }
+  measured.twoInARow = { bothAtOnce: true, glide: expectGlide(r, third), scrollJumpPx: scrollJump(r) }
   console.log('close motion, two in a row', JSON.stringify(measured.twoInARow))
 })
 

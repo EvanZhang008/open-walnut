@@ -6,6 +6,7 @@
 import os from 'node:os'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
+import { GLIDE_EASE, bezierOf, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 export const OUT = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/closemotion`
@@ -158,16 +159,42 @@ export const maxMove = (r: Rec, id: string) => {
 /** The longest wait between two frames from the action on (the page's own work), in ms. */
 export const longestFrame = (r: Rec) => Math.max(0, ...r.frames.slice(1).map((f, i) => (f.at >= r.t0 ? f.at - r.frames[i]!.at : 0)))
 export const scrollJump = (r: Rec) => Math.max(...r.frames.map((f) => Math.abs(f.scrollTop - r.frames[0]!.scrollTop)))
-/** The most a card moved in one frame, at 60 frames a second (a slow frame counts by its length). */
-export function peakStep(r: Rec, id: string): number {
+/** The fastest a card moved between two frames (px/ms): a longer frame counts by its length. */
+export function peakSpeed(r: Rec, id: string): number {
   let peak = 0
   for (let i = 1; i < r.frames.length; i++) {
     const a = r.frames[i - 1]!, b = r.frames[i]!
     const ta = a.cards[id], tb = b.cards[id]
     if (typeof ta !== 'number' || typeof tb !== 'number' || b.at <= a.at) continue
-    peak = Math.max(peak, Math.abs(tb - ta) / Math.max(1, (b.at - a.at) / (1000 / 60)))
+    peak = Math.max(peak, Math.abs(tb - ta) / Math.max(1, b.at - a.at))
   }
   return peak
+}
+/**
+ * The plan's fastest speed for a glide of `distance` px (px/ms): the glide curve's steepest slope
+ * over its length (close-motion.ts). From 163 px on the length grows with the distance, so it is
+ * 1.18 px/ms whatever the distance (19.6 px a 60 Hz frame); below that, slower.
+ */
+export function planSpeed(distance: number): number {
+  const ease = cubicBezier(...bezierOf(GLIDE_EASE))
+  let slope = 0
+  for (let t = 0; t < 1; t += 0.001) slope = Math.max(slope, (ease(t + 0.001) - ease(t)) / 0.001)
+  return (slope * Math.abs(distance)) / glideMs(distance)
+}
+/**
+ * How much faster than its plan a measured glide may read. rAF stamps jitter against the
+ * animation's own clock (macOS WebKit, 2026-12-02: 1.10 times the plan once, 1.00 on the retry, for
+ * the same 263 px glide; Chromium reads 1.00), so the margin is a quarter. A jump still fails: a row
+ * drawn at its place in one frame instead of gliding moves its whole distance in one frame (263 px:
+ * 13 times the plan), and any jump of more than 5 px in one 60 Hz frame on top of the glide's peak
+ * reads over it.
+ */
+export const GLIDE_SPEED_MARGIN = 1.25
+/** A card glided no faster than its plan for the way it went (its distance: the most it moved). */
+export function expectGlide(r: Rec, id: string): { peakPxMs: number; planPxMs: number } {
+  const peak = peakSpeed(r, id), plan = planSpeed(maxMove(r, id))
+  expect(peak, `${id}: ${peak.toFixed(2)} px/ms at its fastest, the plan ${plan.toFixed(2)} px/ms for ${Math.round(maxMove(r, id))} px (at most ${GLIDE_SPEED_MARGIN} times)`).toBeLessThanOrEqual(plan * GLIDE_SPEED_MARGIN)
+  return { peakPxMs: +peak.toFixed(3), planPxMs: +plan.toFixed(3) }
 }
 /** When the close was over: no copy left and the card below at rest. */
 export function goneAt(r: Rec, below?: string): number {

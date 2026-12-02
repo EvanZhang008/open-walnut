@@ -24,7 +24,7 @@ import { showTasks } from './org-view-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
-import { OUT, STAMP, call, closeEnd, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, peakStep, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, frameControl, framesJudged, goneAt, greyAt80, longestFrame, maxMove, expectGlide, peakSpeed, since, stopFrames, threadsOf, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
@@ -105,7 +105,7 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
     const start = r.frames[0]!.cards[id]
     if (typeof start !== 'number') continue
     for (const f of early) expect(Math.abs((f.cards[id] ?? start) - start), `${id} at ${Math.round(since(r, f))} ms, box at ${f.ghosts[0]!.opacity.toFixed(2)}`).toBeLessThanOrEqual(2)
-    expect(peakStep(r, id), `${id}: px a frame`).toBeLessThanOrEqual(21)
+    expectGlide(r, id)
   }
   const gone = goneAt(r)
   // About 0.6 s for a card of the usual height, later for a taller glide (closeEnd). A frame the page
@@ -120,7 +120,7 @@ function expectClose(r: Rec, below: readonly string[], still: readonly string[],
     // is timed, so a late frame shows it as far as it has come).
     longestFrameMs: Math.round(longestFrame(r)),
     greyAtMs: Math.round(since(r, grey!.frame)), greyFill: grey!.ghost.fill, painted: grey!.painted.map(Math.round), goneMs: Math.round(gone), glidePx: Math.round(far),
-    peakStepPx: Object.fromEntries(below.map((id) => [id, +peakStep(r, id).toFixed(1)])),
+    peakPxMs: Object.fromEntries(below.map((id) => [id, +peakSpeed(r, id).toFixed(3)])),
     movedPx: Object.fromEntries([...below, ...still].map((id) => [id, +maxMove(r, id).toFixed(1)])),
   }
 }
@@ -277,6 +277,51 @@ async function threadsOnly(page: Page, request: APIRequestContext, glass: boolea
 const IN_VIEW = '[data-testid="threads-only-view"]'
 const CARD = (id: string) => `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const GROUP = (g: string) => `[data-testid="threads-only-view"] [data-testid="org-thread-group"][data-group="${g}"]`
+
+// 2026-12-02, Linux WebKit: a card answered near the end of the list while another close held the box
+// (its rows gliding) moved 74px: WebKit pulled the box as the card went out and back in, and the keeper,
+// standing down for that close, put nothing back.
+test('Threads only, two closes near the end: the second card holds still while it fades', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const opened = await leadApi.fresh(request, 'Eleven', 3)
+  const needs = await asks(request, 'shed door', lead)
+  const view = await threadsOnly(page, request, false)
+  await expect(view.locator(CARD(needs))).toBeVisible({ timeout: 30_000 })
+  for (const id of opened) await expect(view.locator(CARD(id))).toBeVisible()
+  const last = (await view.locator('[data-testid="org-thread"]').evaluateAll((els, ids) => els.map((e) => (e as HTMLElement).dataset.threadId!).filter((id) => ids.includes(id)), opened)).at(-1)!
+  // Near the end: less room below the view than the answered card's answer box.
+  await page.evaluate(() => { const b = document.querySelector<HTMLElement>('[data-testid="threads-only-view"]')!; b.scrollTop = b.scrollHeight - b.clientHeight - 60 })
+  await page.waitForTimeout(300)
+  // His Acknowledge on the last card, and his answer on the Needs you card while that close holds the box.
+  const r = await page.evaluate(({ last, needs }) => new Promise<{ at: number; top: number | null; opacity: number | null; held: boolean }[]>((done) => {
+    const b = document.querySelector<HTMLElement>('[data-testid="threads-only-view"]')!
+    const q = (sel: string) => document.querySelector<HTMLElement>(sel)!
+    const frames: { at: number; top: number | null; opacity: number | null; held: boolean }[] = []
+    let second = 0
+    // The card itself, followed on its way out (its copy is hidden from every query).
+    const card = q(`[data-testid="org-thread"][data-thread-id="${needs}"]`)
+    const tick = (ts: number) => {
+      const el = card.isConnected ? card : null
+      frames.push({ at: second ? ts - second : -1, top: el ? el.getBoundingClientRect().top : null, opacity: el ? Number(getComputedStyle(el).opacity) : null, held: b.hasAttribute('data-scroll-held') })
+      if (!second || performance.now() - second < 1_500) requestAnimationFrame(tick); else done(frames)
+    }
+    q(`[data-thread-id="${last}"] [data-testid="org-thread-ack"]`).click()
+    requestAnimationFrame(tick)
+    const answer = () => {
+      if (!b.hasAttribute('data-scroll-held')) { setTimeout(answer, 10); return }
+      second = performance.now()
+      q(`[data-thread-id="${needs}"] [data-testid="org-answer-option"]`).click()
+    }
+    setTimeout(answer, 10)
+  }), { last, needs })
+  const after = r.filter((f) => f.at >= 0)
+  expect(after[0]?.held, 'answered while the first close held the box').toBe(true)
+  const top0 = after.find((f) => f.top !== null)!.top!
+  for (const f of after.filter((x) => x.top !== null && (x.opacity ?? 1) > 0.15)) expect(Math.abs(f.top! - top0), `the answered card at ${Math.round(f.at)} ms`).toBeLessThanOrEqual(1)
+  await expect(view.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
 
 test('Threads only, by state: a card leaves its group, then the last card of a group leaves and its head goes with it, calmly', async ({ page, request }) => {
   const errors: string[] = []
