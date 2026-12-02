@@ -41,8 +41,10 @@ export const cardFullOn = flag.on;
  * Tuned on the real cards: a person by name alone, a count of finished detail, a word that leans on the
  * work's context and the assistant's own parts read wrong too often as gaps, so they are named as none.
  * 2026-12-02, the count gap narrowed to things he tracks: two answered cards read MISSING 5 of 5 (a count
- * of a build's missing parts, said with what follows from it; a count quoted from another card's defect)
- * read WHOLE 5 of 5, with the user's own count cases still MISSING 5 of 5.
+ * of a build's missing parts, said with what follows from it; a card reporting another card's unnamed
+ * count) read WHOLE 5 of 5, the user's own count cases still MISSING 5 of 5, and six invented controls (a
+ * count he must act on inside someone's words, behind a "so ...", or that a choice turns on) MISSING 5 of
+ * 5; two of those, on cards that ask him, read WHOLE 5 of 5 before the ask-only line below.
  */
 const COUNT_GAP = [
   'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
@@ -51,11 +53,13 @@ const COUNT_GAP = [
   'changes). A count of finished detail ("8 changes merged", "fixed the 3 points the review found"), a count of things the card',
   'lists, or a total beside its plain meaning ("all 12 tests pass") is not a gap;',
   // 2026-12-02: "the version set lacks N dependencies" read as a gap on a card that said what follows from it.
-  'nor is a count of parts inside someone else\'s work whose names change nothing he does or knows (dependencies, files, lines,',
-  'tests, hosts, retries) when the card says what follows from it ("the build lacks 4 libraries, so its first run fails");',
+  'nor is a count of parts inside a build or package someone else works on (dependencies, libraries, files of a package, lines)',
+  'when the card says what follows from it and leaves him nothing to do or decide about them ("the build lacks 4 libraries, so',
+  'its first run fails; its author adds them");',
   // 2026-12-02: a card reporting that another card left its count unnamed was told to name them itself.
-  'nor a count inside a quotation or a description of another card, message or person\'s words ("that card said \\"3 left\\"',
-  'without naming them"): that gap is theirs, not this card\'s.',
+  'nor a count in a card that reports that another card or message left its count unnamed, that defect being its subject',
+  '("that card said \\"3 left\\" without naming them; the check now catches it"). A count of things he tracks or must act on',
+  'stays a gap when it comes inside someone\'s words ("Sam wrote that 2 tickets need your answer").',
 ];
 const REFERENT_GAP = [
   'Also a gap: "he", "him", "she" or "they" (or the same in another language) that could be the reader himself, another named',
@@ -77,6 +81,9 @@ export const FULL_ASK_RULES = [
   'Also a gap: a person the decision turns on (whom he is asked to tag, message, assign or pick) named only by a handle, an alias',
   'or a raw id ("<@U12345>", "@jdoe"; a raw id is a gap even beside a role), or by name with no word on the card of who they are.',
   ...COUNT_GAP,
+  // 2026-12-02: a count the choice turns on read whole beside written-out buttons.
+  'On a card that asks him, a count of what his choice turns on (failures, problems, things found or down) is this gap too, even',
+  'when the choices are written out: "2 tests fail on the new build. Ship it?" says neither which ones nor what each one is.',
   ...REFERENT_GAP,
   `Never a gap either: ${OWN_PARTS}.`,
   ...WHOLE_RULE_LINES.slice(WHOLE_RULE_LINES.indexOf(neverAGapLine())),
