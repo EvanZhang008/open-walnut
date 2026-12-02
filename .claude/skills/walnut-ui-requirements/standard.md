@@ -91,7 +91,10 @@ reach 4.5:1 or more on every surface a key sits on, in both themes; on a surface
 theme (the camera dock, `.wn-on-dark`) the dark off words, and a picked segment that is off loses its
 thumb for a ring in the off words. A key at work is busy, not off: the key that started the work says
 so in its words (Saving..., Checking...) and with `aria-busy`, and keeps its rest look, a main action
-its blue (a red confirm its red), only its cursor saying to wait. A key that takes a click is never
+its blue (a red confirm its red), only its cursor saying to wait; its accessible name follows its words (a key that reads
+Filling... is not still named Fill), and only the key that started the work shows it. The extension's pages do this in one
+place, `packages/browser-extension/src/busy.ts` (`whileBusy`, `setBusy`): `tests/web/ui-busy-handlers.test.ts` lists every
+click and submit handler from the source and fails one that waits without it. A key that takes a click is never
 faded by a state of its own either (the unconfigured mic opens its setup: its rest colour, its tip
 says so), or it reads fainter than its off look. The off look wins
 over every other state of the key: a rule for a variant, a state of its own (unconfigured, danger,
