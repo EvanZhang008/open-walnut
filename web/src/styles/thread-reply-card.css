@@ -1,0 +1,43 @@
+/* A thread card with the experiment threads_reply_is_card on (components/org/thread-reply-card.tsx):
+   the subject in bold (org-threads.css .org-thread-title), the grey latest line under it, the You
+   asked line, and the description in a box of about 12 lines. */
+
+/* Under the subject, inside the head: whole, wrapping when it does not fit. */
+.org-thread-latest {
+  grid-column: 1 / -1; grid-row: 3; min-width: 0;
+  font-size: var(--font-size-sm); line-height: 1.4; color: var(--fg-secondary); overflow-wrap: break-word;
+}
+
+/* His first message: one grey line, its words ending in an ellipsis (metadata may cut; the words
+   read whole in the conversation it opens). The key is the family's link (buttons.css .btn-link):
+   here only its place and its one line; the grey words are its spans'. */
+.btn.org-thread-asked { display: block; width: 100%; min-width: 0; text-align: left; }
+.org-thread-asked-line {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-size-xs); font-weight: 400; line-height: 1.4; color: var(--fg-muted);
+}
+.org-thread-asked:hover .org-thread-asked-words { color: var(--fg-secondary); }
+
+/* The description's box: the summary's own type, at most 12 of its lines. Cut, it fades at its end;
+   opened, the same box at the same height scrolls inside itself, so nothing under it moves. */
+.org-thread-desc {
+  font-size: var(--font-size-md); line-height: 1.5; max-height: 18em; overflow: hidden; min-width: 0;
+}
+.org-thread-desc.is-folded {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+}
+.org-thread-desc.is-whole { overflow-y: auto; overscroll-behavior: contain; }
+
+/* In the conversation, the answer that is the description: one quiet line in its place. */
+.org-thread-answer-same { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
+
+/* The top of a chat: the box gives way like the card's other words (top-thread.css). */
+.top-thread-list > .org-thread > .org-thread-desc { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
+
+/* The folded row: "subject · latest", the subject whole (it wraps), the latest line giving way with
+   an ellipsis; when less than a few words of it fit beside the subject it takes the next line. */
+.top-thread-line > .org-thread-folded-words { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; flex: 0 1 auto; }
+.org-thread-folded-subject { flex: 0 1 auto; min-width: 0; font-weight: 500; overflow-wrap: break-word; white-space: normal; }
+.org-thread-folded-latest { flex: 1 1 10em; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-thread-folded-sep { white-space: pre; }

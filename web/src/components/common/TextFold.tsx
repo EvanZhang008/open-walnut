@@ -10,13 +10,40 @@
  * the text opens it too (a link, a pill, a picture or a selection keeps its own click). A click on
  * the toggle ends the hover peek first, so Show less cuts the text at once.
  */
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { useCutOff } from '@/hooks/useCutOff';
 import { hidePeek } from '@/utils/truncation-peek';
 
-/** The toggle's words, the same on every fold. */
-export const FOLD_LABELS = { more: 'Show more', less: 'Show less' } as const;
+/** The toggle's words, the same on every fold; `all` for a box that opens to scroll in place (org/thread-reply-card.tsx). */
+export const FOLD_LABELS = {
+  more: 'Show more', less: 'Show less',
+  all: (lines: number) => `Show all (${lines} more ${lines === 1 ? 'line' : 'lines'})`,
+} as const;
+
+/**
+ * How many lines of `ref`'s words its cut hides (0 while nothing is hidden), measured by the line
+ * height of its words, again when the box or its words change. Read only while it is cut and not
+ * open: the toggle keeps the count it had, so it never changes under the pointer.
+ */
+export function useHiddenLines(ref: RefObject<HTMLElement | null>, fold: Pick<TextFoldState, 'cut' | 'whole'>): number {
+  const [lines, setLines] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || fold.whole) return;
+    if (!fold.cut) { setLines(0); return; }
+    const measure = () => {
+      const line = Number.parseFloat(getComputedStyle(el).lineHeight) || 20;
+      setLines(Math.max(1, Math.ceil((el.scrollHeight - el.clientHeight) / line)));
+    };
+    measure();
+    const resized = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    resized?.observe(el);
+    for (const c of Array.from(el.children)) resized?.observe(c);
+    return () => resized?.disconnect();
+  }, [ref, fold.cut, fold.whole]);
+  return lines;
+}
 
 export interface TextFoldState {
   ref: RefObject<HTMLDivElement | null>;

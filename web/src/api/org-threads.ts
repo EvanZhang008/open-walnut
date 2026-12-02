@@ -51,6 +51,11 @@ export interface OrgThread {
   reply_by?: string;
   reply_sid?: string;
   reply_host?: string;
+  /** `reply` is the node's chat reply itself, not a summary written apart (experiment threads_reply_is_card). */
+  replyIs?: 'reply';
+  /** One line under the subject of what is newest, and when it was written (threads_reply_is_card; components/org/thread-reply-card-model.ts). */
+  latest?: string;
+  latest_at?: string;
   tasks?: string[];
   messages: OrgThreadMessage[];
   /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */

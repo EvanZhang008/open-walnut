@@ -1,0 +1,36 @@
+/**
+ * What a thread card's head shows with the experiment threads_reply_is_card on (thread-reply-card.tsx).
+ * Pure. The description itself, and the answer it is left out of the new answers, are the shared
+ * view's (src/core/org/thread-view.ts cardView with `{ reply: true }`, thread-reply-view.ts).
+ *
+ *  - The subject is the thread's title, bold and whole. Under it one grey line says what is newest
+ *    (`latest`, written with the node's card line). With none, or one written before the current
+ *    description, the line is the description's first sentence, cut at LATEST_MAX width units.
+ *  - "You asked": the start of his first message on the thread and its date.
+ */
+import { cardMessages, type ViewMessage, type ViewThread } from '@open-walnut/thread-view';
+
+// The grey line's width and its cut are the server's own (a wide character 2, any other 1; LATEST_MAX 60).
+import { LATEST_MAX, cutToWidth, firstSentenceLatest, widthUnits } from '../../../../src/lib/thread-latest';
+export { LATEST_MAX, cutToWidth, widthUnits };
+
+/** The grey line under the subject: `latest` while it is not older than the description, else the description's first sentence. */
+export function latestLine(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+  const own = t.latest?.trim();
+  if (own && (!t.latest_at || !d?.at || t.latest_at >= d.at)) return { text: own, from: 'latest' };
+  const head = d ? firstSentenceLatest(d.text) : '';
+  return head ? { text: head, from: 'description' } : null;
+}
+
+/** How much of his first message the You asked line carries (the line itself ends in an ellipsis where it runs out). */
+const ASKED_MAX = 240;
+
+/** His first message on the thread: its id, time and start. Null on a thread with no message of his. */
+export function firstAsk<M extends ViewMessage & { images?: string[] }>(t: Pick<ViewThread<M>, 'messages'>): { id: string; at: string; text: string } | null {
+  const m = cardMessages(t)[0];
+  if (!m) return null;
+  const words = m.text.replace(/\s+/g, ' ').trim() || (m.images?.length ? 'A picture' : '');
+  if (!words) return null;
+  const points = Array.from(words);
+  return { id: m.id, at: m.at, text: points.length > ASKED_MAX ? `${points.slice(0, ASKED_MAX).join('')}\u2026` : words };
+}

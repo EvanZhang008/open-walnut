@@ -107,11 +107,17 @@ export function keepAtNewest(list: HTMLElement, ms: number = OPEN_SETTLE_MS): ()
   return stop;
 }
 
-/** Open at the newest each time `open` turns true, before the first paint of the opened list, and keep it there while it settles (keepAtNewest). */
-export function useOpenAtNewest(ref: RefObject<HTMLElement | null>, open: boolean): void {
+/**
+ * Open at the newest each time `open` turns true, before the first paint of the opened list, and keep it there while it settles (keepAtNewest).
+ * `at`: the id of a message he asked to open it at (a card's You asked line, org/thread-reply-card.tsx):
+ * that message is brought into view instead, the least scroll that shows it.
+ */
+export function useOpenAtNewest(ref: RefObject<HTMLElement | null>, open: boolean, at?: string | null): void {
   useLayoutEffect(() => {
     const list = ref.current;
     if (!open || !list) return;
+    const target = at ? list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(at)}"]`) : null;
+    if (target) { target.scrollIntoView({ block: 'nearest' }); return; }
     return keepAtNewest(list);
-  }, [open, ref]);
+  }, [open, ref, at]);
 }

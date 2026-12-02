@@ -208,6 +208,7 @@ const PASSING: Record<string, string> = {
   'apps/mail/MailCorrectPopover.tsx#step': 'the step of one correction in a popover',
   'components/common/FileContentView.tsx#fullscreen': 'one preview blown up over its own pane, an overlay of the file open now; the panel around it keeps its full screen (fullscreen-owner.ts)',
   'components/notes/slash-commands/SlashCommandPortal.tsx#subPanel': 'a level of the slash menu',
+  'components/org/OrgThreads.tsx#openAt': 'the message a You asked click opens the conversation at, for that one open (the next open is at the newest again)',
   'components/org/OrgThreads.tsx#copyOpen': 'a watched thread\'s row in Watching opened in place for a look: the card itself stays open in its own group',
   'components/org/OrgChartSheet.tsx#panel': 'a panel inside the org chart sheet, itself passing',
   'components/sessions/SessionRewindDialog.tsx#guardStep': 'a step of the rewind dialog',

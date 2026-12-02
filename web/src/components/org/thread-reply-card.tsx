@@ -1,0 +1,78 @@
+/**
+ * A thread card's parts with the experiment threads_reply_is_card on (2026-12-01, the user's pick of
+ * two titles, option A; 2026-12-02: the node's reply is the card, one text in the chat and on the
+ * thread). The model is thread-reply-card-model.ts; OrgThreads.tsx draws these only with the switch on.
+ *
+ *   the head          the subject in bold, whole; under it the grey latest line (ThreadLatest)
+ *   You asked         his first message's start and date; a click opens the conversation there
+ *   the description   the reply as markdown, in a box of about 12 lines that fades at its end with
+ *                     "Show all (N more lines)"; opened, the same box at the same height scrolls
+ *                     inside itself and "Show less" scrolls back to its top and cuts it again. The
+ *                     buttons and the Follow up box under it never move. A short one shows whole.
+ *
+ * Whether the description is open is read for one look, never kept (as every fold: TextFold.tsx):
+ * a new description, or the card drawn again, starts cut.
+ */
+import { useEffect } from 'react';
+import { AgentText } from '@/components/common/AgentText';
+import { FOLD_LABELS, useHiddenLines, useTextFold } from '@/components/common/TextFold';
+import { DisclosureButton } from '@/components/controls';
+import { hidePeek } from '@/utils/truncation-peek';
+import { clockTime, dayDate, fullTime, pointInTime } from '@/utils/time';
+import type { AgentTextSource } from '@/utils/agent-text-source';
+import { CardWords } from './thread-card-text';
+import '@/styles/thread-reply-card.css';
+
+/** The grey line under the subject, inside the card's head. */
+export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'description' }) {
+  return <span className="org-thread-latest" data-testid="org-thread-latest" data-from={from}>{text}</span>;
+}
+
+/** "You asked, Nov 30: ..." (today and yesterday in words): his first message, one line; a click opens the conversation at it. */
+export function ThreadYouAsked({ ask, now, onOpen }: { ask: { id: string; at: string; text: string }; now: number; onOpen: (id: string) => void }) {
+  const day = dayDate(ask.at, { now });
+  const lead = /\d/.test(day) ? `You asked, ${day}:` : `You asked ${day}:`;
+  return (
+    <button type="button" className="btn btn-link org-thread-asked" data-testid="org-thread-asked" data-message-id={ask.id} title={`${fullTime(ask.at)}: open the conversation at this message`} onClick={() => onOpen(ask.id)}>
+      <span className="org-thread-asked-line"><span className="org-thread-asked-lead">{lead}</span> <span className="org-thread-asked-words">{ask.text}</span></span>
+    </button>
+  );
+}
+
+/** The node's reply on the card, whole up to about 12 lines, the rest in the same box behind Show all. */
+export function ThreadReplyDescription({ text, source }: { text: string; source: AgentTextSource }) {
+  const fold = useTextFold({ slack: 2 });
+  const lines = useHiddenLines(fold.ref, fold);
+  const { setWhole } = fold;
+  // A new description starts cut, at its top.
+  useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);
+  const folded = fold.cut && !fold.whole;
+  const toggle = () => {
+    hidePeek();
+    if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;
+    setWhole(!fold.whole);
+  };
+  return (
+    <>
+      <div ref={fold.ref} className={`org-thread-desc${fold.whole ? ' is-whole' : ''}${folded ? ' is-folded' : ''}`} data-testid="org-thread-desc" data-text-fold="">
+        <CardWords testId="org-thread-reply" data={{ 'data-is': 'reply' }}><AgentText text={text} compact pictures shortLinks {...source} /></CardWords>
+      </div>
+      {(fold.cut || fold.whole) && (
+        <DisclosureButton expanded={fold.whole} className="org-thread-toggle" data-testid="org-thread-desc-more" onClick={toggle}>
+          {fold.whole ? FOLD_LABELS.less : FOLD_LABELS.all(lines)}
+        </DisclosureButton>
+      )}
+    </>
+  );
+}
+
+/** In the conversation, the answer that is the description above: who and when, never its words again. */
+export function AnswerIsDescription({ by, at, now }: { by: string; at: string; now: number }) {
+  const words = pointInTime(at, { now });
+  return (
+    <div className="org-thread-answer" data-testid="org-thread-answer-is-description" data-known="true">
+      <div className="org-thread-answer-by">{by}{" \u00b7 "}{words.startsWith('today ') ? clockTime(at) : words}</div>
+      <p className="org-thread-answer-same">The description above is this answer.</p>
+    </div>
+  );
+}

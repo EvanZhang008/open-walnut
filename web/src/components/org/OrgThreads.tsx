@@ -108,6 +108,9 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
+import { AnswerIsDescription, ThreadLatest, ThreadReplyDescription, ThreadYouAsked } from './thread-reply-card';
+import { firstAsk, latestLine } from './thread-reply-card-model';
+import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -181,7 +184,7 @@ function oneLine(text: string, max: number): string {
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
-function Exchange({ x, t, name, state, now, shared }: { x: ThreadExchange<OrgThreadMessage>; t: OrgThread; name: string; state: OrgThreadsState; now: number; shared: boolean }) {
+function Exchange({ x, t, name, state, now, shared, description }: { x: ThreadExchange<OrgThreadMessage>; t: OrgThread; name: string; state: OrgThreadsState; now: number; shared: boolean; description?: string | null }) {
   const closed = !!t.closed;
   if (x.opener && t.opener) {
     const from = `${FROM_LABEL[x.opener.from] ?? FROM_LABEL.node}${x.opener.ref ? `: ${x.opener.ref}` : ''}`;
@@ -209,7 +212,11 @@ function Exchange({ x, t, name, state, now, shared }: { x: ThreadExchange<OrgThr
           )}
         </div>
       ))}
-      {x.answer ? (
+      {x.answer && description && answerIsDescription(x.answer.text, description, false) ? (
+        // threads_reply_is_card: the description above is this answer, so its words are not drawn twice.
+        // Only the same words: a reply that holds the description and more (its part for another thread) reads whole here.
+        <AnswerIsDescription by={name} at={x.answer.at} now={now} />
+      ) : x.answer ? (
         <Answer text={x.answer.text} about={x.answer.about} at={x.answer.at} by={shared ? `${name} \u00b7 one reply to this and another thread` : name} known={x.known} now={now} source={threadAnswerSource(x.answer)} />
       ) : (
         <EmptyState size="row" title={closed ? 'No answer' : `${name} has not answered yet`} testId="org-thread-unanswered" />
@@ -243,7 +250,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const [open, setOpen] = useState(false);
   // Opened, it shows its newest message (in its own box above the chat, else brought into view in the list).
   const conversationRef = useRef<HTMLOListElement>(null);
-  useOpenAtNewest(conversationRef, open);
+  // Opened from the You asked line (threads_reply_is_card): at that message, else at the newest.
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  useOpenAtNewest(conversationRef, open, openAt);
   /** The answers he has not seen, unfolded under the summary (folded by default). */
   const [unfolded, setUnfolded] = useState(false);
   const closed = !!t.closed;
@@ -258,6 +267,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const holds = oneCard || askThreads;
   // A reply is its thread's reply (experiment threads_reply_tag): the stand-in note says less (standInNote).
   const replyTag = useExperimental('threads_reply_tag');
+  // The reply is the card (experiment threads_reply_is_card, thread-reply-card.tsx): two titles and the reply whole.
+  const replyCard = useExperimental('threads_reply_is_card');
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
   const letter = answersLetter(t);
@@ -284,8 +295,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
   const [copyOpen, setCopyOpen] = useState(false);
   const folded = !!copy && !copyOpen;
-  const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : setOpen(!open));
-  const card = useMemo(() => cardView(t, shared), [t, shared]);
+  const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
+  const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : toggleOpen());
+  // With the switch on the summary is the description, whole, and the answer it is is not among the new answers again.
+  const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard]);
+  const desc = replyCard && card.summary.whole ? card.summary : null;
+  const latest = replyCard ? latestLine(t, desc) : null;
+  const hisFirst = replyCard ? firstAsk(t) : null;
+  const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const quietAck = doneKindCounts() && doneKind(t);
@@ -295,10 +312,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const labels = useEntityLabelsVersion();
   const chips = useMemo(() => {
     if (!t.tasks?.length) return [];
-    const named = new Set([...renderMarkdownWithRefs(t.reply ?? '').matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
+    const named = new Set([...renderMarkdownWithRefs((desc ? desc.text : t.reply) ?? '').matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
     return t.tasks.filter((id) => !named.has(id) && id !== t.askedIn?.task);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `labels` is the renderer's own input
-  }, [t.tasks, t.reply, t.askedIn?.task, labels]);
+  }, [t.tasks, t.reply, desc, t.askedIn?.task, labels]);
   const exchanges = useMemo(() => exchangesOf(t), [t]);
   const follows = t.follows ? all.find((x) => x.id === t.follows) : undefined;
   // A message joined only for its timing is not on the card until the node checked it (thread-view.ts uncheckedJoin).
@@ -310,7 +327,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
   // Opened from a chat's thread link (focused), a folded card opens so its focus mark shows.
   const fold = useThreadFold(t, badge.group, foldable && !copy, focused);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined}>
@@ -338,6 +355,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
+        {latest && <ThreadLatest text={latest.text} from={latest.from} />}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />
@@ -364,7 +382,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </div>
       )}
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
-      {!asked && !held && !known && (card.summary.by === 'node'
+      {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
+      {replyCard && desc && !asked && !held && !known ? (<>
+        {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
+        <ThreadReplyDescription text={desc.text} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />
+        {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
+      </>) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
           <CardWords testId="org-thread-reply"><AgentText text={card.summary.text} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>
@@ -386,14 +409,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} />}
       {/* The card is its title and summary: the new answers fold behind one line until a click
           (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
-      {!open && card.unread.length > 0 && (
+      {!open && unread.length > 0 && (
         <DisclosureButton expanded={unfolded} className="org-thread-toggle" data-testid="org-thread-unread-toggle" onClick={() => setUnfolded(!unfolded)}>
-          {newLine(card.unread)}
+          {newLine(unread)}
         </DisclosureButton>
       )}
-      {!open && unfolded && card.unread.length > 0 && (
+      {!open && unfolded && unread.length > 0 && (
         <ol className="org-thread-unread" data-testid="org-thread-unread">
-          {card.unread.map((x) => (
+          {unread.map((x) => (
             <li key={x.messages[0]?.id ?? 'opener'} className="org-thread-exchange" data-testid="org-thread-exchange" data-n={x.n} data-known="false">
               {x.opener && t.opener
                 ? <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this \u00b7 ${from(x.opener)}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
@@ -403,13 +426,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </ol>
       )}
       {count > 0 && (
-        <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={`${domId}-conversation`} onClick={() => setOpen(!open)}>
+        <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={`${domId}-conversation`} onClick={toggleOpen}>
           {open ? 'Hide the conversation' : 'Conversation'} · <span data-testid="org-thread-count">{count} {count === 1 ? 'message' : 'messages'}</span>
         </DisclosureButton>
       )}
       {open && (
         <ol ref={conversationRef} id={`${domId}-conversation`} className="org-thread-conversation" data-testid="org-thread-messages">
-          {exchanges.map((x) => <Exchange key={x.messages[0]?.id ?? 'opener'} x={x} t={t} name={name} state={state} now={now} shared={x.messages.some((m) => shared.has(m.id))} />)}
+          {exchanges.map((x) => <Exchange key={x.messages[0]?.id ?? 'opener'} x={x} t={t} name={name} state={state} now={now} shared={x.messages.some((m) => shared.has(m.id))} description={desc?.text} />)}
         </ol>
       )}
       {/* Off (threads_one_card): the letter's buttons and box below the conversation, as before. */}

@@ -12,7 +12,11 @@
  *     (`shortLinks` on each AgentText and RichMarkdown; utils/short-link-labels.ts).
  *  2. A card's own words (its summary, Walnut's stand-in, a held ask's question and reply) go
  *     through CardWords (thread-card-text.tsx), which never cuts them: no line clamp, no fold, no
- *     max height. No other element takes the summary's class or test id.
+ *     max height. No other element takes the summary's class or test id. One exception, only with
+ *     the experiment threads_reply_is_card on (2026-12-01, the user's pick of the two-titles card,
+ *     whose description is the node's whole reply): that description sits in one box of about 12
+ *     lines with Show all, drawn by ThreadReplyDescription (thread-reply-card.tsx) alone, styled by
+ *     thread-reply-card.css alone, and mounted by OrgThreads.tsx only behind that switch.
  *  3. One fold where folds exist (the ask card outside threads, a thread's answers and his own
  *     words): common/TextFold.tsx, Show more / Show less; nothing else measures a cut by hand.
  *  4. The ask card inside a thread card (a thread of a task below, a held ask) has no line clamp.
@@ -138,4 +142,31 @@ describe('thread card words', () => {
     const cut = css.split('\n').filter((l) => /^\.org-thread\b[^{]*ask-card-(?:question|detail)[^{]*\{[^}]*line-clamp:\s*\d/.test(l));
     expect(cut).toEqual([]);
   });
+
+  it("the one clamp on a card's words is the reply box, behind threads_reply_is_card only", () => {
+    // Only its component draws the box.
+    const drawers = cardFiles().filter((f) => /\borg-thread-desc\b/.test(read(f))).map((f) => path.basename(f))
+    expect(drawers).toEqual(['thread-reply-card.tsx'])
+    const box = read(path.join(ORG, 'thread-reply-card.tsx'))
+    expect(box).toMatch(/export function ThreadReplyDescription/)
+    expect(box, 'it opens with Show all (N more lines), from the one fold').toMatch(/FOLD_LABELS\.all\(/)
+    // Only its stylesheet cuts it.
+    for (const f of fs.readdirSync(path.join(WEB, 'styles')).filter((x) => x.endsWith('.css'))) {
+      for (const rule of read(path.join(WEB, 'styles', f)).split('}')) {
+        const [sel, body = ''] = rule.split('{')
+        if (!/\.org-thread-desc\b/.test(sel) || !/max-height|line-clamp:\s*\d/.test(body)) continue
+        expect(f, `${sel.trim()} cuts the reply box outside its own stylesheet`).toBe('thread-reply-card.css')
+      }
+    }
+    // And only behind its switch: every mount in OrgThreads sits under `replyCard &&`, read from the experiment.
+    const org = read(path.join(ORG, 'OrgThreads.tsx'))
+    expect(org).toMatch(/const replyCard = useExperimental\('threads_reply_is_card'\)/)
+    const mounts = org.split('\n').filter((l) => /<ThreadReplyDescription\b/.test(l))
+    expect(mounts.length).toBeGreaterThan(0)
+    const at = org.indexOf('<ThreadReplyDescription')
+    expect(org.slice(Math.max(0, at - 400), at), 'mount the reply box only with threads_reply_is_card on').toMatch(/replyCard && desc && [^?]*\? \(<>/)
+    for (const file of cardFiles().filter((f) => path.basename(f) !== 'OrgThreads.tsx' && path.basename(f) !== 'thread-reply-card.tsx')) {
+      expect(read(file), `${path.basename(file)} mounts the reply box`).not.toMatch(/<ThreadReplyDescription\b/)
+    }
+  })
 });

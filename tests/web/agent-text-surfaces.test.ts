@@ -19,6 +19,7 @@ const plainAllowed: Record<string, string> = {
   'components/tasks/ChangeCard.tsx': "now.next is Walnut's own who-moves-next sentence (change-status.ts whoMoves), not agent words",
   'components/routines/RoutineRow.tsx': "error.next is Walnut's own next-step sentence (routine-groups.ts routineError), not agent words",
   'components/tasks/StartQueueLine.tsx': "why a start did not happen is Walnut's own sentence from the server's status (core/user-status.ts), not agent words",
+  'components/org/thread-reply-card.tsx': "the grey latest line under a card's subject (threads_reply_is_card) is one plain line of at most 60 width units inside the card head's button, where a link cannot sit; the description under it is drawn whole through AgentText",
   'components/sessions/MessageCard.tsx': "a message card's summary (sent or received) is a clipped two-line preview inside the card's own Details button (no link may sit in a button); the whole text opens below it through AgentText",
 };
 

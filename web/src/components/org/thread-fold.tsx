@@ -25,11 +25,24 @@ export function useThreadFold(t: OrgThread, group: string, on: boolean, focused 
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
 
-export function ThreadFoldedItem({ t, badge, onShow }: { t: OrgThread; badge: ThreadBadge; onShow: () => void }) {
+/**
+ * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
+ * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
+ * it would be all that fits beside the subject; Show opens the card to read it whole.
+ */
+export function ThreadFoldedItem({ t, badge, onShow, latest }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null }) {
+  const words = latest
+    ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
+        <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
+        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
+          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest">{latest}</span>
+        </span>
+      </span>)
+    : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;
   return (
     <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true">
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"
-        mark={<ThreadState badge={badge} />} words={<span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>} />
+        mark={<ThreadState badge={badge} />} words={words} />
     </li>
   );
 }
