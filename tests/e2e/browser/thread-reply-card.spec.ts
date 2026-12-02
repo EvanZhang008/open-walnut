@@ -3,8 +3,8 @@
  * thread-reply-card-model.ts): the user's pick of two titles (option A, 2026-12-01) with the node's
  * reply as the card's description (2026-12-02).
  *
- *  1. The head: the subject in bold, the grey latest line under it; with no `latest` the line is the
- *     description's first sentence.
+ *  1. The head: the subject in bold, the grey latest line under it; with no `latest` of its own (or
+ *     one older than the description) no grey line at all, since the description starts with it.
  *  2. You asked: his first message and its date; a click opens the conversation at that message. A
  *     thread the node opened (no message of his) has none.
  *  3. The description: the reply as markdown (its table drawn), cut at about 12 lines with a fade and
@@ -16,7 +16,11 @@
  *  5. Folded by its x: one row "subject · latest", the subject whole, the latest line giving way,
  *     at 1440 and at 800 wide.
  *  6. Threads only: the same card.
- *  7. The switch off: none of it (the card as before).
+ *  7. The card above the chat (top_thread): folded to its line as before; open, the clamped
+ *     description with Show all and Show less in place, nothing cut that no control reveals, and
+ *     the chat under it never moving when the box opens or closes.
+ *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
+ *  9. The switch off: none of it (the card as before).
  *
  * The switch is pinned on the page only (page-flags.ts); the threads are written into the node's
  * file before its first read, so every field is the one under test.
@@ -153,6 +157,32 @@ async function actionsAt(card: Locator): Promise<{ y: number; inCard: number; bo
   })
 }
 
+/** The contrast of an element's words over the first solid ground behind them (WCAG), read in the page. */
+async function contrastOf(el: Locator): Promise<number> {
+  return el.evaluate((node) => {
+    const rgb = (c: string): number[] | null => {
+      const m = /rgba?\(([^)]+)\)/.exec(c) ?? /color\(srgb ([^)]+)\)/.exec(c)
+      if (!m) return null
+      const parts = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number)
+      const scale = c.startsWith('color(') ? 255 : 1
+      return [parts[0]! * scale, parts[1]! * scale, parts[2]! * scale, parts[3] ?? 1]
+    }
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!)
+    }
+    const fg = rgb(getComputedStyle(node).color)!
+    let bg: number[] | null = null
+    for (let p: Element | null = node; p && !bg; p = p.parentElement) {
+      const c = rgb(getComputedStyle(p).backgroundColor)
+      if (c && c[3]! > 0.95) bg = c
+    }
+    bg ??= [255, 255, 255, 1]
+    const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+    return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100
+  })
+}
+
 test('the card with the reply as its description: two titles, You asked, the clamp, Show all and Show less', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -229,6 +259,18 @@ test('the card with the reply as its description: two titles, You asked, the cla
   await expect(desc).toHaveClass(/is-folded/)
   expect(await actionsAt(card)).toEqual(before)
 
+  // 8. Dark: the fade over the dark card, the grey lines readable.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
+  await card.scrollIntoViewIfNeeded()
+  const dark = { latest: await contrastOf(latest), words: await contrastOf(card.getByTestId('org-thread-reply').locator('p').first()) }
+  console.log('dark contrast', JSON.stringify(dark))
+  expect(dark.latest).toBeGreaterThanOrEqual(4.5)
+  expect(dark.words).toBeGreaterThanOrEqual(7)
+  await shot(card, 'open-clamped-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  expect(await contrastOf(latest)).toBeGreaterThanOrEqual(4.5)
+
   // You asked opens the conversation at that message; the answer that is the description is one line there.
   await asked.click()
   const conv = card.getByTestId('org-thread-messages')
@@ -240,13 +282,15 @@ test('the card with the reply as its description: two titles, You asked, the cla
   await card.getByTestId('org-thread-history').click()
   await expect(conv).toHaveCount(0)
 
-  // 4. A short answer with no reply after it: whole, no toggle, the latest line its first sentence, not listed twice.
+  // 4. A short answer with no reply after it: whole, no toggle, not listed twice, and with no latest
+  // line of its own no grey line (its first sentence is the description's own first line, just under).
   const short = cardIn(rail, T.short)
   await expect(short.getByTestId('org-thread-reply')).toHaveText(SHORT)
   await expect(short.getByTestId('org-thread-desc-more')).toHaveCount(0)
-  await expect(short.getByTestId('org-thread-latest')).toHaveText('The fence paint arrived this morning.')
-  await expect(short.getByTestId('org-thread-latest')).toHaveAttribute('data-from', 'description')
+  await expect(short.getByTestId('org-thread-latest')).toHaveCount(0)
   await expect(short.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
+  // The node's own thread has a latest line: it shows.
+  await expect(cardIn(rail, T.opener).getByTestId('org-thread-latest')).toHaveText('Result: the builder comes Monday')
   expect(errors).toEqual([])
 })
 
@@ -280,6 +324,15 @@ test('folded to one row: the subject whole, the latest line giving way, at 1440 
   expect(wide).toMatchObject({ subject: SUBJECT_LONG, subjectCut: false, latest: LATEST, latestEllipsis: 'ellipsis', showInRow: true, latestBeforeShow: true, apart: true })
   expect((await measure(T.short)).latest).toBe('The fence paint arrived this morning.')
   await shot(rail.locator('[data-testid="org-thread-list"], [data-testid="org-thread-groups"]').first(), 'collapsed-1440')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
+  const foldedLatest = cardIn(rail, T.short).getByTestId('org-thread-folded-latest')
+  const darkFolded = await contrastOf(foldedLatest)
+  console.log('dark contrast, folded latest', darkFolded)
+  expect(darkFolded).toBeGreaterThanOrEqual(4.5)
+  await shot(rail.locator('[data-testid="org-thread-list"], [data-testid="org-thread-groups"]').first(), 'collapsed-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  expect(await contrastOf(foldedLatest)).toBeGreaterThanOrEqual(4.5)
 
   await page.setViewportSize({ width: 800, height: 900 })
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
@@ -323,6 +376,93 @@ test('Threads only shows the same card', async ({ page, request }) => {
   } finally {
     await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
   }
+  expect(errors).toEqual([])
+})
+
+test('the card above the chat: folded as before, the clamp in place, the chat never moves', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [FLAG, 'top_thread'])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  // The Threads beside the chat would draw them there instead of the top.
+  const chip = panel.getByTestId('session-threads-chip')
+  if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
+  for (let i = 0; i < 5 && (await top.getAttribute('data-thread-id')) !== T.long; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T.long)
+  const card = top.getByTestId('org-thread')
+  const desc = card.getByTestId('org-thread-desc')
+  const more = card.getByTestId('org-thread-desc-more')
+  await expect(card.getByTestId('org-thread-title')).toHaveText(SUBJECT_LONG)
+  await expect(desc).toHaveClass(/is-folded/)
+  await expect(more).toHaveText(/^Show all \(\d+ more lines\)$/)
+
+  /** Where the chat under the top stands, and what of the card is cut with no way to reach it. */
+  const look = () => panel.evaluate((p) => {
+    const msgs = p.querySelectorAll<HTMLElement>('.session-panel-body .session-msg')
+    const last = msgs[msgs.length - 1]
+    const topEl = p.querySelector<HTMLElement>('[data-testid="session-top"]') ?? p.querySelector<HTMLElement>('[data-testid="top-thread"]')!
+    const card = p.querySelector<HTMLElement>('[data-testid="top-thread"] [data-testid="org-thread"]')!
+    // A block hiding words below its end with no scroll of its own; the reply box while cut is revealed by Show all.
+    const hidden = [card, ...card.querySelectorAll<HTMLElement>('*')].filter((el) => {
+      const s = getComputedStyle(el)
+      if (s.display === 'none' || el.scrollHeight <= el.clientHeight + 1) return false
+      if (s.overflowY === 'auto' || s.overflowY === 'scroll' || s.overflowY === 'visible') return false
+      return !el.matches('.org-thread-desc.is-folded')
+    }).map((el) => `${el.className || el.tagName}`)
+    return {
+      chat: last ? Math.round(last.getBoundingClientRect().top) : null,
+      top: Math.round(topEl.getBoundingClientRect().height),
+      box: Math.round(p.querySelector<HTMLElement>('[data-testid="org-thread-desc"]')!.getBoundingClientRect().height),
+      topRunsOver: topEl.scrollHeight > topEl.clientHeight + 1,
+      room: topEl.dataset.room ?? null,
+      hidden,
+    }
+  })
+  const before = await look()
+  console.log('chat top, cut', JSON.stringify(before))
+  expect(before.hidden).toEqual([])
+  expect(before.topRunsOver).toBe(false)
+  expect(before.box).toBeGreaterThan(40)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await shot(panel.getByTestId('top-thread'), 'chat-top-clamped')
+
+  // Show all: the same box, scrolling inside; the chat under it stays where it was.
+  await more.click()
+  await expect(more).toHaveText('Show less')
+  await expect(desc).toHaveClass(/is-whole/)
+  const open = await look()
+  expect(open).toMatchObject({ chat: before.chat, top: before.top, box: before.box, topRunsOver: false, hidden: [] })
+  const dBox = (await desc.boundingBox())!
+  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400)
+  await expect.poll(() => desc.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2)).toBe(true)
+  // Its last words are reachable inside the box.
+  const tail = desc.getByText('The south field gates swing in the wind', { exact: false })
+  const [tBox, boxNow] = [(await tail.boundingBox())!, (await desc.boundingBox())!]
+  expect(tBox.y + tBox.height).toBeLessThanOrEqual(boxNow.y + boxNow.height + 2)
+  expect((await look()).chat).toBe(before.chat)
+  await shot(panel.getByTestId('top-thread'), 'chat-top-expanded')
+
+  // Show less: back to its top and cut, the chat still where it was.
+  await more.click()
+  await expect(more).toHaveText(/^Show all/)
+  expect(await desc.evaluate((el) => el.scrollTop)).toBe(0)
+  expect(await look()).toMatchObject({ chat: before.chat, top: before.top, box: before.box, hidden: [] })
+
+  // Folded by the top's x: its one line, as before (the count and Show, no card words).
+  await top.getByTestId('top-thread-hide').click()
+  const line = panel.getByTestId('top-thread-show')
+  await expect(line).toBeVisible()
+  expect(((await line.textContent()) ?? '').replace(/\s+/g, ' ').trim()).toMatch(/^\d+ threads?( \([^)]*\))? · Show$/)
+  await expect(panel.getByTestId('top-thread').getByTestId('org-thread-desc')).toHaveCount(0)
+  await line.click()
+  await expect(panel.getByTestId('top-thread').getByTestId('org-thread')).toBeVisible()
   expect(errors).toEqual([])
 })
 
