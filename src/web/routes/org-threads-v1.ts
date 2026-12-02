@@ -359,10 +359,16 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): Or
 
 /** Each message whose answer is one reply shared with another thread says so (`shared`), judged
  *  over all of them: a client that reads part of the list, or cut answers, cannot tell by itself. */
-/** threads_layers: the parent each thread hangs under, read over all of the node's own (core/org/thread-layers-view.ts); null when off. */
+/**
+ * threads_layers: the parent each thread hangs under, read over all of the node's own
+ * (core/org/thread-layers-view.ts); null when off. With threads_layers_auto off, Walnut's own
+ * placements are left out (branchesDrawn): the thread is its own card again, nothing rewritten.
+ */
 async function layerParents(mine: readonly OrgThread[]) {
   const { threadsLayersOn } = await import('../../core/org/thread-layers-switch.js')
-  return await threadsLayersOn() ? (await import('../../core/org/thread-layers-view.js')).threadParents(mine) : null
+  if (!await threadsLayersOn()) return null
+  const [{ threadParents, branchesDrawn }, { layersAutoFlag }] = await Promise.all([import('../../core/org/thread-layers-view.js'), import('../../core/org/thread-layers-auto.js')])
+  return threadParents(branchesDrawn(mine, await layersAutoFlag.on()))
 }
 
 function markShared(t: OrgThread, shared: ReadonlySet<string>): OrgThread {

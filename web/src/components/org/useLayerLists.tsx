@@ -4,12 +4,14 @@
  * `Provider`, which gives its parts the layers (thread-layers-context.ts) and the drag that hangs a
  * card under another (ThreadLayerDrag.tsx). The groups layout (OrgThreadsByState) reads the same
  * layers from the context. Off, there are no layers and every list draws its plain cards
- * (plainLists), so the view is today's exactly.
+ * (plainLists), so the view is today's exactly. Walnut's own placements are drawn only while
+ * threads_layers_auto is on (core/org/thread-layers-view.ts branchesDrawn): every layer part reads
+ * `all` from here, so off, each such thread is its own card again everywhere at once.
  */
 import { useMemo, useRef, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { LAYER_FLAT_ORDER, layerFlatLists, plainLists } from '@open-walnut/thread-groups';
+import { branchesDrawn, LAYER_FLAT_ORDER, layerFlatLists, plainLists } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { ThreadLayersContext, type ThreadLayers } from './thread-layers-context';
 import { drawEntries } from './thread-layer-entries';
@@ -30,7 +32,10 @@ export function useLayerLists(
   lists: Readonly<Record<FlatList, readonly OrgThread[]>>,
 ) {
   const on = useExperimental('threads_layers');
-  const { all, state, node, now, openList } = parts;
+  // Walnut's own placements are drawn only while its switch is on (branchesDrawn): off, each is its own card again.
+  const walnutOn = useExperimental('threads_layers_auto');
+  const { state, node, now, openList } = parts;
+  const all = useMemo(() => (parts.all ? branchesDrawn(parts.all, walnutOn) : null), [parts.all, walnutOn]);
   const { open, hidden, snoozed, closed } = lists;
   const entries = useMemo(() => {
     const ls = { open, hidden, snoozed, closed };

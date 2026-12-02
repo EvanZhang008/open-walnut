@@ -20,7 +20,7 @@ export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown,
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
 export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // Threads under a parent (experiment threads_layers): the one rule every list draws its entries by (thread-layers-view.ts).
-export { LAYER_FLAT_ORDER, LAYER_GROUP_ORDER, layerFlatLists, layerLists, layerThreadGroups, moveTargets, plainLists, threadParents, type BranchVia, type CardEntry, type LayerEntry, type LayerParent, type LayerRow, type ParentEntry, type RowKind, type ThreadBranchOf, type UnderMark } from './thread-layers-view.js';
+export { branchesDrawn, LAYER_FLAT_ORDER, LAYER_GROUP_ORDER, layerFlatLists, layerLists, layerThreadGroups, moveTargets, plainLists, threadParents, type BranchVia, type CardEntry, type LayerEntry, type LayerParent, type LayerRow, type ParentEntry, type RowKind, type ThreadBranchOf, type UnderMark } from './thread-layers-view.js';
 
 /**
  * The group a thread is drawn in, in his own words (2026-11-20, the user: "No Need you, Done,

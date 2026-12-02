@@ -42,7 +42,7 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, WALNUT_PLACES, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
+import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -588,6 +588,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const seenCheck = by !== 'human' && !placing && (rest.known !== undefined || rest.close) ? await import('./thread-seen-check.js') : null;
   const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
   const closeAsked = seenCheck && unseen?.has(id) && rest.close && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
+  const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const thread = await mutateThreads(taskId, (cur) => {
     const before = cur.threads.find((t) => t.id === id);
     // He knows where it stands: it goes to Acknowledged and the node decides where it goes (thread-known.ts).
@@ -619,8 +620,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const was = branchWas?.via === 'walnut' && !walnutsUndo ? undefined : branchWas;
     const actor: BranchActor = walnutsUndo ? { by, at, walnut: WALNUT_PLACES } : { by, at };
     const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor));
+    undone.push(...walnutPlacementsUndone(file.threads, laid.threads));
     return { file: laid, out: laid.threads.find((t) => t.id === id) ?? next };
   });
+  for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   emit({ taskId, kind: 'updated', threadId: id });
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);

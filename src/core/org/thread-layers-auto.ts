@@ -108,6 +108,23 @@ async function readsMayRun(): Promise<boolean> {
   return !IS_EPHEMERAL && !isFollower() && (await layersAutoOn()) && (await isOrgEnabled());
 }
 
+/** The watch log's rows (real use is watched by these strings): one a parent Walnut placed threads under, one a read that placed nothing. */
+export const PLACED_LOG = 'thread layers auto: Walnut placed threads under a parent';
+export const NOTHING_LOG = 'thread layers auto: a read placed nothing';
+
+/**
+ * One read's rows: each parent it placed threads under (node, read, parent, thread ids in full, the
+ * read's reason), or, when it placed nothing, one row of counts only (how many threads it held, its
+ * verdict: apart, not_placeable or unread).
+ */
+function logRead(taskId: string, read: 'file' | 'group', placed: Placed, c: { threads: number; candidates?: number; verdict: string; why?: string; ms: number; calls: number }): void {
+  if (!placed.length) {
+    log.task.info(NOTHING_LOG, { taskId, read, threads: c.threads, ...(c.candidates !== undefined ? { candidates: c.candidates } : {}), verdict: c.verdict, ms: c.ms, calls: c.calls });
+    return;
+  }
+  for (const p of placed) log.task.info(PLACED_LOG, { taskId, read, parent: p.parent, ...(p.name ? { name: p.name } : {}), threads: p.threads, ...(c.why ? { why: c.why } : {}), ms: c.ms, calls: c.calls });
+}
+
 /** A switch stop began between the read and its write: nothing is written (lib/leader-clocks.ts). */
 function stoppedBeforeWrite(base: Record<string, unknown>): boolean {
   if (!homeWritesStopped()) return false;
@@ -139,8 +156,9 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     const read = await unanimous('file', (m) => fileInput(made, open, m), (text) => readFileAnswer(text, open.length),
       (x, y) => ({ under: agreedUnder(x.under, y.under, rootIdOf), why: x.why || y.why }), (x) => x.under === null, { taskId, maxTokens: 1024, capMs });
     const base = { taskId, read: 'file', threadId, threads: open.map((t) => t.id), ms: read.ms, calls: read.calls };
+    const counts = { threads: 1, candidates: open.length, ms: read.ms, calls: read.calls };
     if (!read.agreed) {
-      log.task.info('thread layers auto: no answer (failed, late or unreadable), nothing placed', { ...base, called: read.called });
+      logRead(taskId, 'file', [], { ...counts, verdict: 'unread' });
       return 'unread';
     }
     const answer = read.agreed;
@@ -155,8 +173,7 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
       const marked = r.file.threads.some((t) => t.id === threadId) ? markRead(r.file, [threadId], at) : r.file;
       return { file: marked, out: r.placed, ...(r.placed.length ? { changed: { kind: 'updated' as const, threadId } } : {}) };
     });
-    if (!under) log.task.info('thread layers auto: a new thread read as its own matter', { ...base, verdict: 'apart', why: answer.why });
-    else log.task.info('thread layers auto: a new thread read as another question of an open one', { ...base, verdict: placed.length ? 'placed' : 'not_placeable', under, placed, why: answer.why });
+    logRead(taskId, 'file', placed, { ...counts, verdict: under ? 'not_placeable' : 'apart', why: answer.why });
     return placed.length ? 'placed' : 'apart';
   } catch (err) {
     log.task.warn('thread layers auto: the read of a new thread failed, nothing placed', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
@@ -179,8 +196,9 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
     const read = await unanimous('group', (m) => groupInput(set.threads, m), (text) => readGroupAnswer(text, ids.length), agreedGroups, (g) => !g.length, { taskId, maxTokens: 3072, capMs });
     const base = { taskId, read: 'group', threads: ids, ms: read.ms, calls: read.calls };
     const groups = read.agreed;
+    const counts = { threads: ids.length, ms: read.ms, calls: read.calls };
     if (!groups) {
-      log.task.info('thread layers auto: no answer (failed, late or unreadable), nothing placed or marked', { ...base, called: read.called });
+      logRead(taskId, 'group', [], { ...counts, verdict: 'unread' });
       return 'unread';
     }
     if (stoppedBeforeWrite(base)) return 'skipped';
@@ -189,7 +207,10 @@ export async function groupNode(taskId: string, opts: { deadlineMs?: number } = 
       const r = applyAutoPlans(cur, planGroups(cur, groups, ids), at);
       return { file: markRead(r.file, ids, at), out: r.placed, ...(r.placed.length ? { changed: { kind: 'updated' as const, threadId: r.placed[0]!.threads[0]! } } : {}) };
     });
-    log.task.info('thread layers auto: a node\'s open threads read for groups', { ...base, verdict: placed.length ? 'placed' : 'apart', agreed: groups.map((g) => ({ threads: g.threads.map((n) => ids[n - 1]), root: g.root ? ids[g.root - 1] : null, name: g.name, why: g.why })), placed });
+    // Each parent's row carries the reason of the group that put its threads there.
+    const whyOf = (p: Placed[number]) => groups.find((g) => g.threads.some((n) => p.threads.includes(ids[n - 1]!)))?.why;
+    if (!placed.length) logRead(taskId, 'group', [], { ...counts, verdict: groups.length ? 'not_placeable' : 'apart' });
+    for (const p of placed) logRead(taskId, 'group', [p], { ...counts, verdict: 'placed', ...(whyOf(p) ? { why: whyOf(p)! } : {}) });
     return placed.length ? 'placed' : 'apart';
   } catch (err) {
     log.task.warn('thread layers auto: the group read failed, nothing placed', { taskId, error: err instanceof Error ? err.message : String(err) });

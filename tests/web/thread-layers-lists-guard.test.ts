@@ -81,6 +81,7 @@ describe('every list of thread cards draws through the layers', () => {
       })
     }
     expect(bad, 'add `parent` from layerParents (org-threads-v1.ts) to the answer').toEqual([])
-    expect(fs.readFileSync('src/web/routes/org-threads-v1.ts', 'utf8')).toMatch(/threadParents\(mine\)/)
+    // Over all of the node's own threads, Walnut's placements left out while its switch is off (branchesDrawn).
+    expect(fs.readFileSync('src/web/routes/org-threads-v1.ts', 'utf8')).toMatch(/threadParents\((?:branchesDrawn\()?mine\b/)
   })
 })

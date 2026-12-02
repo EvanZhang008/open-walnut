@@ -121,22 +121,16 @@ describe('1. a leader switch stop: nothing more is read or written', () => {
 })
 
 describe('2. the node\'s own apart is honoured', () => {
-  it('a thread the node kept apart never goes with what it was kept apart from, nor under their parent; elsewhere it may', () => {
+  it('a thread the node kept apart is never placed, and nothing it was kept apart from goes beside it', () => {
     const beds = thread('Plan the raised beds')
-    const edging = thread('Edging for the raised beds', { branchOf: { id: beds.id, by: 'task:garden-lead', at: AT, via: 'said' } })
-    // Kept apart from the edging thread only: the beds matter it hangs in is out too.
-    const history = thread('Who invented raised beds', { apart: { reason: 'the history of beds, not the beds work', at: AT, by: 'task:garden-lead', from: [edging.id] } })
+    const history = thread('Who invented raised beds', { apart: { reason: 'the history of beds, not the beds work', at: AT, by: 'task:garden-lead', from: [beds.id] } })
     const soil = thread('Soil for the raised beds')
-    const museum = thread('Visit the garden museum')
-    const f = file('garden-lead', [beds, edging, history, soil, museum])
-    expect(mayAutoPlace(f, history)).toBe(true)
-    expect(apartOf(f, history.id, edging.id)).toBe(true)
-    expect(apartOf(f, edging.id, history.id)).toBe(true)
+    const f = file('garden-lead', [beds, history, soil])
+    expect(mayAutoPlace(f, history)).toBe(false)
+    expect(apartOf(f, history.id, beds.id)).toBe(true)
+    expect(apartOf(f, beds.id, history.id)).toBe(true)
     expect(planFile(f, history.id, beds.id)).toBeNull()
-    expect(planFile(f, history.id, edging.id)).toBeNull()
-    // Another matter, which it was never judged against: it may go there.
-    expect(planFile(f, history.id, museum.id)).toMatchObject({ under: museum.id, threads: [history.id] })
-    // A group naming beds, history and soil: only soil goes under beds.
+    // A group naming the three: only soil goes under beds.
     expect(planGroups(f, [{ threads: [1, 2, 3], root: 1, name: null, why: '' }], [beds.id, history.id, soil.id])).toEqual([{ under: beds.id, threads: [soil.id], why: '' }])
     // A thread still waiting for the turn that answers his message is the node's to place first.
     expect(mayAutoPlace(f, thread('Mulch for the beds', { forNow: AT }))).toBe(false)

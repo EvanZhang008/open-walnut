@@ -60,6 +60,23 @@ export interface ThreadBranchOf {
   via?: BranchVia;
 }
 
+/**
+ * The threads as a list draws them, by the switch of Walnut's own placing (experiment
+ * threads_layers_auto, read at view time): on, every parent as stored; off, a parent that reads as
+ * Walnut's (`via` walnut, or none with Walnut's writer) is left out, so its thread is drawn as its own
+ * card again, and switching on brings it back. Nothing is rewritten: the store keeps the placement,
+ * and his take-out (`branchRefused`) stays final either way. A parent a session, he or a split gave
+ * is drawn whatever the switch. Pure; the same array when nothing is left out.
+ */
+export function branchesDrawn<T extends Linked>(all: readonly T[], walnutOn: boolean): readonly T[] {
+  if (walnutOn || !all.some((t) => t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut')) return all;
+  return all.map((t) => {
+    if (!t.branchOf || branchViaOf(t.branchOf.via, t.branchOf.by) !== 'walnut') return t;
+    const { branchOf: _walnuts, ...rest } = t;
+    return rest as T;
+  });
+}
+
 /** How far a read follows a chain of parents before it stops (older or hand-edited data only). */
 const CHAIN_MAX = 20;
 

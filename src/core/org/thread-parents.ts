@@ -4,8 +4,9 @@
  * emits the change (threads-store.ts writeThreadsFor). Moving one thread under a parent or out of one
  * is thread_update's `branch_of` (threads-store.ts patchThread).
  */
+import { log } from '../../logging/index.js';
 import { writeThreadsFor } from './threads-store.js';
-import { nameParent, renameParent, THREADS_LAYERS_OFF, threadsLayersOn, withLayerErrors, type BranchVia } from './thread-layers.js';
+import { nameParent, renameParent, THREADS_LAYERS_OFF, threadsLayersOn, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withLayerErrors, type BranchVia } from './thread-layers.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 
 const viaOf = (by: ThreadWriter): BranchVia => (by === 'human' ? 'moved' : 'said');
@@ -19,11 +20,15 @@ async function refuseOff(): Promise<void> {
 export async function nameThreadParent(taskId: string, name: string, ids: readonly string[], by: ThreadWriter): Promise<{ parent: { id: string; name: string }; threads: OrgThread[] }> {
   await refuseOff();
   const at = new Date().toISOString();
-  return writeThreadsFor(taskId, (cur) => {
+  const undone: ReturnType<typeof walnutPlacementsUndone> = [];
+  const out = await writeThreadsFor(taskId, (cur) => {
     const now = [...new Set(ids.map((id) => threadIdNow(cur, id)))];
     const r = withLayerErrors(() => nameParent(cur, name, now, by, at, viaOf(by)));
+    undone.push(...walnutPlacementsUndone(cur.threads, r.file.threads));
     return { file: r.file, out: { parent: r.parent, threads: r.file.threads.filter((t) => now.includes(t.id)) }, changed: { kind: 'updated', threadId: now[0]! } };
   });
+  for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
+  return out;
 }
 
 /** A named parent's new name on every branch it has. */

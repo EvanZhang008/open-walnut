@@ -6,7 +6,9 @@
  *      as Walnut's (`by` agent, `via` walnut), and the list carries its parent;
  *   2. the read of the threads he already has groups three of five, and marks what it judged;
  *   3. his Take out is final: neither read places that thread again;
- *   4. off: nothing is read and nothing is written, byte for byte.
+ *   4. off: nothing is read and nothing is written, byte for byte;
+ *   5. off, the list draws Walnut's placements as their own threads (no `parent`), the stored ones
+ *      untouched; on again, they are under their parent again; a session's placement either way.
  * Only the Claude CLI is mocked; the model is stubbed at the thread check's one read seam.
  * Invented garden and kitchen data.
  */
@@ -165,5 +167,26 @@ describe('Walnut puts threads of one matter under one parent', () => {
     const t = (await byTitle(edging.title))!
     expect(t.branchOf).toBeUndefined()
     expect(t.layersRead).toBeUndefined()
+  })
+
+  it('5. the list draws Walnut\'s placements only while its switch is on; nothing is rewritten; a session\'s stays', async () => {
+    const spacers = (await byTitle('Kitchen tile spacers'))!
+    const tiles = (await byTitle('Kitchen tiles'))!
+    const oven = (await byTitle('Oven repair'))!
+    // A session puts the bike lights under the oven repair: its own placement.
+    const bike = (await byTitle('Bike lights'))!
+    const said = await api('PATCH', `${threadsPath()}/${bike.id}`, { branch_of: oven.id })
+    expect(said.status).toBe(200)
+    await setFlags({ threads_layers: true, threads_layers_auto: true })
+    const parentOf = async (id: string) => ((await list()).find((t) => t.id === id) as OrgThread & { parent?: { id: string } }).parent?.id
+    expect(await parentOf(spacers.id)).toBe(tiles.id)
+    await setFlags({ threads_layers: true, threads_layers_auto: false })
+    const stored0 = await stored()
+    expect(await parentOf(spacers.id)).toBeUndefined()
+    expect(await parentOf(bike.id)).toBe(oven.id)
+    expect((await list()).find((t) => t.id === spacers.id)?.branchOf?.via).toBe('walnut')
+    await setFlags({ threads_layers: true, threads_layers_auto: true })
+    expect(await parentOf(spacers.id)).toBe(tiles.id)
+    expect(await stored()).toBe(stored0)
   })
 })

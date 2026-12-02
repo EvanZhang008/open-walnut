@@ -6,7 +6,9 @@
  *    (`branchRefused`, so Walnut never places it again), and the Undo toast puts it back as Walnut's
  *    placement with his no taken off;
  *  - a branch drawn as its own card with "Under X" (its parent closed, it the only row left) carries
- *    the same line and Take out (WalnutPlacedMark.tsx, 2026-12-02 review).
+ *    the same line and Take out (WalnutPlacedMark.tsx, 2026-12-02 review);
+ *  - the switch off: Walnut's rows are cards of their own at once (the session's row stays in the
+ *    card), nothing stored changes; on again, they are rows again.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
  * fixture is shared: this file makes its own project and tasks, and puts the flags back.
  */
@@ -156,5 +158,34 @@ test('a branch drawn as its own card says Walnut put it there, and takes it out 
   await expect(after.getByTestId('org-thread-under')).toHaveCount(0)
   await expect(after.getByTestId('org-thread-branch-auto')).toHaveCount(0)
   await after.screenshot({ path: `${SHOTS}/walnut-own-card-taken-out.png` })
+  expect(errors).toEqual([])
+})
+
+test('the switch off draws Walnut\'s rows as their own cards at once; on again, rows again', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  await expect(row(page, TYRE)).toBeVisible()
+  await expect(row(page, CHAIN)).toBeVisible()
+  // What is stored (the parent and his no), not the list's drawn `parent`, which follows the switch.
+  const kept = async () => JSON.stringify(await Promise.all([TYRE, CHAIN].map(async (id) => { const t = await stored(request, lead, id); return [t?.branchOf, t?.branchRefused] })))
+  const before = await kept()
+  await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: false } })
+  // Off: no Walnut row, each its own card; the session's row stays under its parent.
+  await expect(row(page, TYRE)).toHaveCount(0)
+  await expect(row(page, CHAIN)).toHaveCount(0)
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"]`).first()).toBeVisible()
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${CHAIN}"]`).first()).toBeVisible()
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"] [data-testid="org-thread-under"]`)).toHaveCount(0)
+  await expect(row(page, BRAKES)).toBeVisible()
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`).screenshot({ path: `${SHOTS}/switch-off.png` })
+  expect(await kept()).toBe(before)
+  // On again: rows again, as they were.
+  await send(request, 'put', '/api/config', { experimental: { threads_layers_auto: true } })
+  await expect(row(page, TYRE)).toBeVisible()
+  await expect(row(page, CHAIN).getByTestId('org-thread-branch-takeout')).toBeVisible()
   expect(errors).toEqual([])
 })

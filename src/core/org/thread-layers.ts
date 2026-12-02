@@ -237,6 +237,21 @@ export function withBranch(file: ThreadsFile, threadId: string, branch: ThreadBr
   return { ...file, threads: hisNo(file, threads, threadId, actor) };
 }
 
+/** The watch log's row of a Walnut placement taken out or moved by anyone (walnutPlacementsUndone). */
+export const WALNUT_UNDONE_LOG = 'thread layers auto: a thread Walnut placed was taken out';
+
+/** The threads a write took off a parent Walnut placed (out, or under another parent), for the watch log. Pure. */
+export function walnutPlacementsUndone(before: readonly OrgThread[], after: readonly OrgThread[]): Array<{ threadId: string; parent: string; to: string | null }> {
+  const now = new Map(after.map((t) => [t.id, t] as const));
+  const out: Array<{ threadId: string; parent: string; to: string | null }> = [];
+  for (const t of before) {
+    const n = now.get(t.id);
+    if (!n || !walnutsOwn(t.branchOf) || walnutsOwn(n.branchOf)) continue;
+    out.push({ threadId: t.id, parent: t.branchOf!.id, to: n.branchOf?.id ?? null });
+  }
+  return out;
+}
+
 /** A new named parent over these threads (each must be on the node). Pure; throws LayerRefusal. */
 export function nameParent(file: ThreadsFile, name: string, ids: readonly string[], by: ThreadWriter, at: string, via: BranchVia, parentId = newParentId(), walnut?: typeof WALNUT_PLACES): { file: ThreadsFile; parent: { id: string; name: string } } {
   const words = name.trim().slice(0, PARENT_NAME_MAX);
