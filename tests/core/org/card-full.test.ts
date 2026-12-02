@@ -17,7 +17,7 @@ import '../../../src/core/config-manager.js'
 import {
   answeredFace, askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, putsInSight, readAnswered, readLinesLater, TELL_MAX,
 } from '../../../src/core/org/card-full.js'
-import { cardNotWholeRefusal, clearWholeVerdicts, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
+import { cardNotWholeRefusal, clearWholeVerdicts, notWholeRefusal, WHOLE_RULE_LINES, WHOLE_RULES } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { emptyThreads, openThread, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -71,7 +71,8 @@ describe('the rules', () => {
   it('on, a card that asks him is read by the stricter rules: today\'s lines, with the four gaps', async () => {
     const read = await askReadNow()
     expect(read?.rules).toBe(FULL_ASK_RULES)
-    for (const line of WHOLE_RULE_LINES.filter((l) => !l.startsWith('each quoted'))) expect(FULL_ASK_RULES).toContain(line)
+    // Two lines are qualified: the answer's length, and a path that never stands for the text he sends.
+    for (const line of WHOLE_RULE_LINES.filter((l) => !l.startsWith('each quoted') && !l.includes('an absolute path or a full link'))) expect(FULL_ASK_RULES).toContain(line)
     expect(FULL_ASK_RULES).toMatch(/path or link alone is not the text/)
     expect(FULL_ASK_RULES).toMatch(/a raw id is a gap even beside a role/)
     expect(FULL_ASK_RULES).toMatch(/2 still wait/)
@@ -83,6 +84,17 @@ describe('the rules', () => {
     const why = await cardNotWholeRefusal({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')
     expect(calls[0]).toContain(FULL_ASK_RULES)
     expect(why).toMatch(/^Not handed to the user: read alone, the card leaves unsaid: the draft reply's text, only a path\./)
+  })
+
+  it('on, a path stands for a long document or evidence, never for the short text he sends: the rules and the refusal agree', async () => {
+    // 2026-12-02 review: the refusal said a file named by its path is on the card, "hand it in again as it is".
+    expect(FULL_ASK_RULES).not.toMatch(/Never a gap:[^.]*an absolute path or a full link;/)
+    expect(FULL_ASK_RULES).toMatch(/an absolute path or a full link to a long document or to evidence, never in place of a short text he is asked to send/)
+    const full = notWholeRefusal('thread', 'the reply text he is asked to send, only its path', 1, true)
+    expect(full).not.toMatch(/hand it in again as it is/)
+    expect(full).toMatch(/a short text he is asked to send, approve, post or sign is on it only when its words are written out in full/)
+    // Off: today's words, byte for byte.
+    expect(notWholeRefusal('thread', 'the 3 questions', 1)).toMatch(/A file or page named by its absolute path or link is on the card\. If everything it names is on it, hand it in again as it is\./)
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {

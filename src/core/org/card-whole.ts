@@ -259,7 +259,11 @@ export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1, 
   const gap = full ? `read alone, the card leaves unsaid: ${missing.replace(/[.\s]+$/, '')}` : `the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it`;
   return `${d.lead}: ${gap}. He sees only this card (${d.shows}); `
     + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again. `
-    + `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`;
+    + (full
+      // threads_card_full (card-full.ts FULL_ASK_RULES): a path never stands for the text he sends.
+      ? 'A long document or evidence named by its absolute path or link is on the card; a short text he is asked to send, approve, '
+        + `post or sign is on it only when its words are written out in full. ${next}`
+      : `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`);
 }
 
 /**

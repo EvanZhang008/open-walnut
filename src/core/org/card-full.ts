@@ -70,7 +70,10 @@ export const FULL_ASK_RULES = [
   ...REFERENT_GAP,
   `Never a gap either: ${OWN_PARTS}.`,
   ...WHOLE_RULE_LINES.slice(WHOLE_RULE_LINES.indexOf(neverAGapLine())),
-].join(' ').replace('or "not written: <what>" for any the card refers to without writing out.', 'or "not written: <what>" for any the card refers to without writing out, all on one line of at most 40 words.');
+].join(' ')
+  .replace('or "not written: <what>" for any the card refers to without writing out.', 'or "not written: <what>" for any the card refers to without writing out, all on one line of at most 40 words.')
+  // A path is the long document or the evidence, never the short text he sends (the gap above).
+  .replace('an absolute path or a full link;', 'an absolute path or a full link to a long document or to evidence, never in place of a short text he is asked to send;');
 
 /** b) A card that tells him a result or where work stands: the same reader, the same two-line answer. */
 export const FULL_ANSWERED_RULES = [
