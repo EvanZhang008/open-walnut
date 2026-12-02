@@ -163,8 +163,12 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     setFocused({ id: ask.thread, seq: ask.seq, dest: destination });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the list as it is then
   }, [askTick, node, list]);
-  // A later jump (another thread, a parent card) takes the mark: this one goes at once.
-  useEffect(() => { if (focused && dest > focused.dest) setFocused(null); }, [dest, focused]);
+  // A later jump (another thread, a parent card) takes the mark: this one goes at once. Read from
+  // the state as it is when the update runs, never from this render's: an ask this view took in
+  // the same commit (the effect above) has already put its own mark there, and clearing by the
+  // render's older one took the new mark with it (2026-12-02: a second jump in this view within
+  // FOCUS_MARK_MS of the first left no card marked).
+  useEffect(() => { setFocused((f) => (f && dest > f.dest ? null : f)); }, [dest]);
   useEffect(() => {
     if (!focused) return;
     const el = root.current;
