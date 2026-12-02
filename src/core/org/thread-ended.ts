@@ -4,21 +4,26 @@
  * weeks; every closer needed him or a line, so they never closed, and every check that reads the
  * open threads read them all. The user, 2026-11-23: empty threads close).
  *
- * Walnut's six-hourly sweep (thread-answers.ts) closes a thread that is pending (the node's "nothing
- * new for him"), not watched, snoozed or in Acknowledged while the AI places it, holds nothing (HOLDS:
- * a decision letter, a Board choice, a task's ask), has no reply of his on its way and no word of his
+ * Walnut's six-hourly sweep (thread-answers.ts) closes a thread that is new, working or pending (the
+ * node's "nothing new for him"; new and working only under node_done), not watched, snoozed or in
+ * Acknowledged while the AI places it, holds nothing (HOLDS: a decision letter, a Board choice, a task's ask), has no reply of his on its way and no word of his
  * the node has not answered (a status line's summary is no answer: review 2026-11-24), when
  *   work   every task it names is complete, the last for ENDED_MS, and none still shows him a
  *          thread of its own (a decision or a result there); or
  *   quiet  it names no task, the node did not open it (a thread it keeps for him to follow), and
- *          nothing was written on it for QUIET_MS.
+ *          nothing was written on it for QUIET_MS; or
+ *   node_done  the node's own task (not Main or a VP, which never complete) is complete, for ENDED_MS,
+ *          and every other task it names is as work says: no session is left to write on it, so a
+ *          new or working card (or a pending one the node opened that names no task) would stay for
+ *          ever (2026-12-02: five working cards, summaries five to eight days old, on four completed nodes).
  *   replaced  (answered or pending) its summary only points at another card, and an open decision
  *          card of the same node names one of its tasks or is named by it: the decision is asked
  *          there, so this one holds nothing (the threads inspection, item 9: Main's old card said
  *          "replaced by the new card, pick there" in Done beside the new card asking it).
  * Closed, it is in his Done for its week like any other, and a word of his on the subject opens a
- * new one. Needs, new and working threads are never closed here, nor an answered one but a pointer:
- * they hold something for him or are the node's move. Pure, but for closeEndedThreads.
+ * new one. Needs threads are never closed here, nor an answered one but a pointer, nor a new or
+ * working one while the node's own task runs: they hold something for him or are the node's move.
+ * Pure, but for closeEndedThreads.
  */
 import type { Task } from '../types.js';
 import { isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
@@ -32,8 +37,8 @@ export const ENDED_MS = 3 * 24 * 3600_000;
 /** A thread naming no task counts as ended after this long with nothing written on it. */
 export const QUIET_MS = 14 * 24 * 3600_000;
 
-export type EndedTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'completed_at' | 'updated_at'>>;
-export type EndedWhy = 'work' | 'quiet' | 'replaced';
+export type EndedTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'completed_at' | 'updated_at' | 'org_role'>>;
+export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
 
 /**
  * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
@@ -88,24 +93,42 @@ export function heldWhy(t: OrgThread, now: number = Date.now(), except?: keyof t
   return !skip.has('word') && hisWordOpen(t) ? 'word' : null;
 }
 
+/** The states a card out of his sight can be in: the ones Walnut may close when nothing of his is on them. */
+const OUT_OF_SIGHT = new Set<string>(['new', 'working', 'pending']);
+
+/** `task` completed at least ENDED_MS before `now`. A task not in the store is not known to have ended. Pure. */
+function endedFor(task: EndedTask | undefined, now: number): boolean {
+  if (!task || task.phase !== 'COMPLETE') return false;
+  const at = Date.parse(task.completed_at ?? task.updated_at ?? '');
+  return Number.isFinite(at) && now - at >= ENDED_MS;
+}
+
+/**
+ * The node's own task is complete and has been for ENDED_MS: no session will write on its threads
+ * again. An org node (Main, a VP) never completes, so a completed one is not taken as ended.
+ */
+function nodeDone(node: string, tasks: ReadonlyMap<string, EndedTask>, now: number): boolean {
+  const own = tasks.get(node);
+  return !!own && !own.org_role && endedFor(own, now);
+}
+
+/** Every task in `ids` ended and none still shows him a thread of its own (a decision or a result there). Pure. */
+function namedEnded(ids: readonly string[], tasks: ReadonlyMap<string, EndedTask>, now: number, threadsOf?: ThreadsOf): boolean {
+  return ids.every((id) => endedFor(tasks.get(id), now) && !threadsOf?.(id)?.some((x) => !x.movedTo && shownToHim(x, undefined, now)));
+}
+
 /** Why `t` on node `node` closes now, or null. Pure. */
 export function endedWhy(t: OrgThread, node: string, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
-  if (t.closed || t.movedTo || t.state !== 'pending') return null;
+  if (t.closed || t.movedTo || !OUT_OF_SIGHT.has(t.state)) return null;
   if (holdsHim(t, now)) return null;
   const ids = (t.tasks ?? []).filter((id) => id !== node);
+  // A new or working thread is the node's move, unless its own task completed: nobody is left to move it.
+  if (t.state !== 'pending') return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
   if (ids.length) {
-    for (const id of ids) {
-      const task = tasks.get(id);
-      // A task not in the store (another box's, a test run's) is not known to have ended.
-      if (!task || task.phase !== 'COMPLETE') return null;
-      const at = Date.parse(task.completed_at ?? task.updated_at ?? '');
-      if (!Number.isFinite(at) || now - at < ENDED_MS) return null;
-      // A decision or a result on the task's own Threads is still his to read there.
-      if (threadsOf?.(id)?.some((x) => !x.movedTo && shownToHim(x, undefined, now))) return null;
-    }
-    return 'work';
+    if (namedEnded(ids, tasks, now, threadsOf)) return 'work';
+    return null;
   }
-  if (t.opener) return null;
+  if (t.opener) return nodeDone(node, tasks, now) ? 'node_done' : null;
   const last = Date.parse([t.updatedAt, changedForHimAt(t)].sort().pop()!);
   return Number.isFinite(last) && now - last >= QUIET_MS ? 'quiet' : null;
 }
