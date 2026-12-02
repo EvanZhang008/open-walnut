@@ -146,11 +146,11 @@ struct MessageRow: View {
                         .background(
                             // The person's words in the chat's grey bubble (`Theme.Chat`, as the web).
                             failed ? Theme.danger.opacity(0.08) : Theme.Chat.userBubble,
-                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            in: Theme.Radius.shape(Theme.Radius.chatBubble)
                         )
                         .overlay {
                             if failed {
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                Theme.Radius.shape(Theme.Radius.chatBubble)
                                     .strokeBorder(Theme.danger.opacity(0.5), lineWidth: 1)
                             }
                         }

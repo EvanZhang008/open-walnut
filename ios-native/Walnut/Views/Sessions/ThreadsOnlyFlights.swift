@@ -44,7 +44,7 @@ struct ThreadsOnlyPendingCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: OrgThreadCard.shape)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("threadsOnly.pending")
     }
@@ -160,18 +160,18 @@ struct ThreadsOnlyFlightsLayer: View {
                 .lineLimit(2)
                 .padding(.horizontal, 14)
                 .frame(width: width, height: 64, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Theme.Radius.shape(Theme.Radius.md))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
         } else {
             // His words as his chat bubble shows them.
             Text(f.text)
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .lineLimit(2)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: 260)
-                .background(Theme.tint, in: Capsule(style: .continuous))
+                .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
                 .fixedSize(horizontal: false, vertical: true)
                 .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
         }

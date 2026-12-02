@@ -238,7 +238,8 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     expect(ask).toMatch(/Button\("Review"\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small\)\)/);
     expect(card.match(/\.walnut\(\.primary/g)).toHaveLength(1);
     expect(card).toMatch(/onEdit\(\.acknowledge\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small/);
-    expect(card).toMatch(/else if !known && !waitsOnHim \{/);
+    // A card in progress or on its way has Follow up alone (OrgThreadTriage.showsAcknowledge, 2026-12-01).
+    expect(card).toMatch(/else if !known && !waitsOnHim && OrgThreadTriage\.showsAcknowledge\(t\) \{/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).

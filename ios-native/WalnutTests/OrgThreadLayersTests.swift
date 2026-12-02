@@ -88,14 +88,22 @@ final class OrgThreadLayersTests: XCTestCase {
         XCTAssertEqual(e[.working]?.map(\.id), ["th-c"], "a task below's thread stays its own card")
     }
 
-    func testAChainHangsUnderItsRootAndACycleUnderNothing() throws {
+    func testAChainHangsUnderItsRootAndACycleReadEndsOnAMember() throws {
         let root = try thread("th-r")
         let mid = try thread("th-m", extra: branch(of: "th-r"))
         let leaf = try thread("th-l", extra: branch(of: "th-m"))
         XCTAssertEqual(OrgThreadLayers.threadParents([root, mid, leaf])["th-l"]?.id, "th-r")
         let x = try thread("th-x", extra: branch(of: "th-y"))
         let y = try thread("th-y", extra: branch(of: "th-x"))
-        XCTAssertNil(OrgThreadLayers.threadParents([x, y])["th-x"])
+        // Same as the web's rootOf: the read stops before the repeat, so x hangs under y (the store's
+        // oneLevel clears a cycle on disk; this only proves the read ends and names a member).
+        XCTAssertEqual(OrgThreadLayers.threadParents([x, y])["th-x"]?.id, "th-y")
+        let z = try thread("th-z", extra: branch(of: "th-x"))
+        let x3 = try thread("th-x", extra: branch(of: "th-y"))
+        let y3 = try thread("th-y", extra: branch(of: "th-z"))
+        XCTAssertEqual(OrgThreadLayers.threadParents([x3, y3, z])["th-x"]?.id, "th-z")
+        let s = try thread("th-s", extra: branch(of: "th-s"))
+        XCTAssertNil(OrgThreadLayers.rootOf(s, byId: ["th-s": s]), "a thread under itself hangs under nothing")
     }
 
     func testMoveTargetsNeverOfferItselfOrItsBranchesAndUndoBringsTheOldParentBack() throws {

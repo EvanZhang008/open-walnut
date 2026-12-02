@@ -663,7 +663,7 @@ struct SessionConversationView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(Theme.tint)
+                        .foregroundStyle(Theme.Chat.accent)
                         .accessibilityIdentifier("threadsOnly.chatBack")
                         Spacer()
                     }

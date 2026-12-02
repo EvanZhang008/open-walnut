@@ -29,6 +29,8 @@ extension Theme {
         /// A notice (the shared notice card): the web's `notice-card.css` and the Mac's native
         /// notice card corner, the same on all three.
         static let notice: CGFloat = 14
+        /// His words in the chat: the grey bubble's corner (the web's `--chat-user-bubble` radius).
+        static let chatBubble: CGFloat = 20
 
         /// The continuous rounded rectangle of one of the corners above.
         static func shape(_ radius: CGFloat) -> RoundedRectangle {

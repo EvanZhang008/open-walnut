@@ -71,7 +71,7 @@ struct OrgThreadParentCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: OrgThreadCard.shape)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.threads.parent.\(card.parent.id)")
     }
@@ -116,7 +116,7 @@ struct OrgThreadParentCard: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Circle()
-                    .fill(row.kind == .needs ? Theme.danger : row.kind == .result ? Theme.tint : Color.secondary.opacity(0.5))
+                    .fill(rowDot(row))
                     .frame(width: 8, height: 8)
                     .padding(.top, 6)
                     .accessibilityHidden(true)
@@ -139,11 +139,18 @@ struct OrgThreadParentCard: View {
                 }
             }
             .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            .walnutTouchTarget()
         }
         .buttonStyle(.plain)
         .accessibilityHint(row.kind == .needs ? "Opens it in Needs you" : "Opens the thread here")
         .accessibilityIdentifier("org.threads.parent.row.\(t.id)")
+    }
+
+    /// A row's dot, its group's as the web's (thread-badge.ts GROUP_DOT): red waits on him, green
+    /// works, every other one grey.
+    private func rowDot(_ row: OrgThreadLayers.Row) -> Color {
+        if row.kind == .needs { return Theme.danger }
+        return row.kind == .progress && row.group == .working ? Theme.success : .secondary
     }
 
     /// The row's grey line: where it is (Needs you, another lead's list), else its latest words.
@@ -164,6 +171,7 @@ struct OrgThreadParentCard: View {
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 32)
+                .walnutTouchTarget()
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.tint)

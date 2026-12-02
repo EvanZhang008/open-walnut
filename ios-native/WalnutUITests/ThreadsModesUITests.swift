@@ -39,6 +39,9 @@ final class ThreadsModesUITests: XCTestCase {
         private(set) var sends: [[String: String]] = []
         /// A thread write (PATCH) and a Follow up's send wait this long, and the write then fails.
         var slowWrites: Double = 0
+        /// Seconds Walnut takes to file a new subject into its thread (the pending card's time on screen).
+        var fileDelay: Double = 0
+        private var newThreadAt = Date.distantPast
         var failWrites = false
         /// The long thread is served (its conversation runs past a screen).
         var long = false
@@ -48,7 +51,14 @@ final class ThreadsModesUITests: XCTestCase {
         func threadPatch(_ id: String, _ json: [String: Any]) {
             lock.lock(); defer { lock.unlock() }
             threadPatches.append(json.mapValues { "\($0)" }.merging(["thread": id]) { a, _ in a })
+            // A move is stored as the server stores it, so the next read draws it (a failed write stores nothing).
+            guard !failWrites, let to = json["branch_of"] as? String else { return }
+            if to.isEmpty { branches[id] = nil; return }
+            var b: [String: Any] = ["id": to, "by": "human", "at": ISO8601DateFormatter().string(from: Date()), "via": "moved"]
+            if let name = json["branch_name"] as? String { b["name"] = name }
+            branches[id] = b
         }
+        private var branches: [String: [String: Any]] = [:]
 
         func start(on: Bool?, only: Bool, mainOn: Bool? = nil) { lock.lock(); self.on = on; self.only = only; self.mainOn = mainOn; lock.unlock() }
         var mode: (on: Bool?, only: Bool) { lock.lock(); defer { lock.unlock() }; return (on, only) }
@@ -77,6 +87,7 @@ final class ThreadsModesUITests: XCTestCase {
                 newThread = ["id": ThreadsModesUITests.carID, "title": "Rental car with a child seat", "state": "working",
                              "messages": [message], "createdAt": message["at"]!, "updatedAt": message["at"]!,
                              "forNow": message["at"]!, "shown": false]
+                newThreadAt = Date().addingTimeInterval(fileDelay)
             }
         }
 
@@ -86,8 +97,13 @@ final class ThreadsModesUITests: XCTestCase {
             hotel["messages"] = (hotel["messages"] as! [[String: Any]]) + (extra[ThreadsModesUITests.hotelID] ?? [])
             var light = ThreadsModesUITests.light
             light["messages"] = (light["messages"] as! [[String: Any]]) + (extra[ThreadsModesUITests.lightID] ?? [])
-            return (newThread.map { [$0] } ?? []) + [hotel, light] + (long ? [ThreadsModesUITests.longThread] : [])
+            let filed = Date() >= newThreadAt ? newThread : nil
+            let all = (filed.map { [$0] } ?? []) + [hotel, light] + (long ? [ThreadsModesUITests.longThread] : [])
                 + (layers ? ThreadsModesUITests.layerThreads : [])
+            return all.map { t in
+                guard let id = t["id"] as? String, let b = branches[id] else { return t }
+                var moved = t; moved["branchOf"] = b; return moved
+            }
         }
     }
 
@@ -241,6 +257,27 @@ final class ThreadsModesUITests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    /// Scroll until the element is in sight and not under the page's box (the composer floats over
+    /// the list's bottom: a tap there lands on the box's keys, not on the card).
+    @discardableResult
+    private func bringIntoSight(_ app: XCUIApplication, _ el: XCUIElement) -> Bool {
+        let box = element(app, "chat.composer")
+        let band = { () -> ClosedRange<CGFloat> in
+            let list = listBand(app)
+            guard box.exists else { return list }
+            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - 12))
+        }
+        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+    }
+
+    /// The parent card's Acknowledge all reads `label` within a few seconds.
+    private func ackAllReads(_ app: XCUIApplication, _ label: String) -> Bool {
+        let button = element(app, "org.threads.parent.ackAll")
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline { if button.exists, button.label == label { return true }; Thread.sleep(forTimeInterval: 0.2) }
+        return false
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -294,6 +331,7 @@ final class ThreadsModesUITests: XCTestCase {
     /// menu gives the plain chat again.
     func testThreadsOnlyFromThePlusMenuTurnsThePageIntoTheTasksThreads() throws {
         try startFixture(on: nil, only: false)
+        state.fileDelay = 5
         let app = try openTask()
         XCTAssertFalse(element(app, "threadsOnly.view").exists, "Threads only showed before it was picked")
 
@@ -409,8 +447,7 @@ final class ThreadsModesUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.longID)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no long thread")
         let toggle = card.buttons["org.thread.conversation"]
-        for _ in 0..<6 where !toggle.isHittable { app.swipeUp() }
-        XCTAssertTrue(toggle.isHittable, "no Conversation toggle in sight")
+        XCTAssertTrue(bringIntoSight(app, toggle), "no Conversation toggle in sight")
         toggle.tap()
         let newest = card.staticTexts["Message 12 about the tiles"]
         let deadline = Date().addingTimeInterval(4)
@@ -431,28 +468,31 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertTrue(light.waitForExistence(timeout: 45), "no answered card")
         let ack = light.buttons["org.thread.ack"]
         XCTAssertTrue(ack.waitForExistence(timeout: 10), "an answered card has no Acknowledge")
-        ack.tap()
         let tapped = Date()
-        XCTAssertTrue(light.waitForNonExistence(timeout: 1.0), "the acknowledged card stayed while the write was out")
-        XCTAssertLessThan(Date().timeIntervalSince(tapped), 1.0)
+        ack.tap()
+        // The first look after the tap: gone already, long before the 2.5 s write answers. (A wall-clock
+        // bound under a second measures XCUITest's own snapshot time, 1.2 s here; the screen recording
+        // shows the card gone in the next frame.)
+        XCTAssertFalse(light.exists, "the acknowledged card stayed while the write was out")
+        XCTAssertLessThan(Date().timeIntervalSince(tapped), state.slowWrites, "the card left only when the write answered")
         shot(app, "10-ack-left-at-once")
         // The write fails: the card is back, and the page says why.
         XCTAssertTrue(light.waitForExistence(timeout: 10), "the card did not come back after the write failed")
-        XCTAssertTrue(app.staticTexts["org.threads.error"].waitForExistence(timeout: 5)
-                      || element(app, "org.threads.error").exists, "no reason shown for the failed write")
+        // The reason on the card itself, so he reads it wherever the list is scrolled.
+        XCTAssertTrue(light.descendants(matching: .any)["org.thread.refused"].waitForExistence(timeout: 5), "the card that came back does not say why")
+        XCTAssertTrue(bringIntoSight(app, light.buttons["org.thread.ack"]), "the card that came back has no Acknowledge to try again")
         shot(app, "11-failed-write-back")
 
         // A Follow up: the card leaves the moment he sends, before the send is answered.
         state.failWrites = false
         let input = element(app, ThreadFollowUpID.of(Self.lightID, "input"))
-        for _ in 0..<6 where !(input.exists && input.isHittable) { app.swipeUp() }
-        XCTAssertTrue(input.isHittable, "no Follow up box in sight")
+        XCTAssertTrue(bringIntoSight(app, input), "no Follow up box in sight")
         input.tap()
         input.typeText("Which lamp should I buy?")
-        element(app, ThreadFollowUpID.of(Self.lightID, "send")).tap()
         let sent = Date()
-        XCTAssertTrue(light.waitForNonExistence(timeout: 1.0), "the card stayed after his Follow up")
-        XCTAssertLessThan(Date().timeIntervalSince(sent), 1.0)
+        element(app, ThreadFollowUpID.of(Self.lightID, "send")).tap()
+        XCTAssertFalse(light.exists, "the card stayed after his Follow up")
+        XCTAssertLessThan(Date().timeIntervalSince(sent), state.slowWrites, "the card left only when the send answered")
         shot(app, "12-follow-up-left-at-once")
     }
 
@@ -470,14 +510,15 @@ final class ThreadsModesUITests: XCTestCase {
         // A row opens its thread's own card in place.
         let row = element(app, "org.threads.parent.row.th-7c0000c1")
         XCTAssertTrue(row.exists, "the result row is not shown folded")
+        XCTAssertTrue(bringIntoSight(app, row), "the result row is not in sight")
         row.tap()
         XCTAssertTrue(parent.descendants(matching: .any)["org.thread.th-7c0000c1"].waitForExistence(timeout: 5), "the row did not open its card in place")
         shot(app, "14-row-opened")
 
         // Move the seedling thread under the parent, then Undo.
         let light = element(app, "org.thread.\(Self.lightID)")
-        for _ in 0..<6 where !(light.exists && light.isHittable) { app.swipeUp() }
         let menu = light.buttons["org.thread.move"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5) && bringIntoSight(app, menu), "the card's Move menu is not in sight")
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "the card has no Move menu")
         menu.tap()
         var under = app.buttons["org.thread.move.under"]
@@ -492,10 +533,17 @@ final class ThreadsModesUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }) { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }, "the move was not written")
+        // Moved: a row of the parent's card, and Acknowledge all now counts it (it has a result).
+        let movedRow = element(app, "org.threads.parent.row.\(Self.lightID)")
+        XCTAssertTrue(movedRow.waitForExistence(timeout: 5), "the moved thread is no row of the parent card")
+        XCTAssertTrue(ackAllReads(app, "Acknowledge all \u{00B7} 2"), "Acknowledge all does not count the moved thread")
         shot(app, "15-moved-under")
         element(app, "org.threads.move.undo").tap()
         let undone = Date().addingTimeInterval(5)
         while Date() < undone, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == "" }) { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == "" }, "Undo did not take it out again")
+        XCTAssertTrue(movedRow.waitForNonExistence(timeout: 5), "after Undo the thread is still a row of the parent card")
+        XCTAssertTrue(ackAllReads(app, "Acknowledge all \u{00B7} 1"), "after Undo Acknowledge all still counts it")
+        shot(app, "16-undone")
     }
 }

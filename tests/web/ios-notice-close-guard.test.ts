@@ -56,6 +56,8 @@ const NOT_A_NOTICE: Record<string, string> = {
   'Views/Chat/MessageRow.swift:NotificationCard': 'a message of the transcript, folded by its own chevron',
   'Views/Inbox/EmailItemCard.swift:EmailItemCard': 'a letter\'s content (an email item), not a notice over the page',
   'Views/Org/OrgThreadsView.swift:OrgThreadCard': 'a thread of the Threads list: the list\'s content, moved by its own actions',
+  'Views/Org/OrgThreadParentCard.swift:OrgThreadParentCard': 'a parent thread of the Threads list with its branches as rows: the list\'s content, moved by its rows\' own actions',
+  'Views/Sessions/ThreadsOnlyFlights.swift:ThreadsOnlyPendingCard': 'his message on its way to its thread, in Pending triage: the list\'s content, replaced by its thread\'s card',
   'Views/Sessions/Changes/SessionFileDiffView.swift:DiffCommentCard': 'a review comment on a line of a diff: its cross deletes the comment',
   'Views/Tasks/TaskPropertyRows.swift:TaskPropertyCard': 'a group of a task\'s fields on its detail page',
   'Views/Tasks/TeamStatusViews.swift:TaskStatusCard': 'a task\'s status block on its page, content of the page',

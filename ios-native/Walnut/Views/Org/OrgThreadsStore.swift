@@ -28,6 +28,10 @@ final class OrgThreadsStore {
     /// The server counts this node's threads into its status (seen once on its row).
     @ObservationIgnored private var counted = false
     private(set) var error: String?
+    /// The thread whose last change was refused: its card, back where it was, says so itself, so
+    /// he reads why wherever the list is scrolled (2026-12-01, the user: a card he acts on leaves at
+    /// once, and a write that fails brings it back with the error). Cleared by its next change.
+    private(set) var refusedThreadId: String?
     /// How many threads his view shows by the server's count in the last read (nil: an older
     /// server that sends none).
     private(set) var shownCount: Int?
@@ -427,6 +431,7 @@ final class OrgThreadsStore {
     /// and the threads are read again. A refusal puts the thread and the count back and says so.
     func edit(_ threadId: String, _ edit: OrgThreadEdit) async {
         let change = begin(threadId, .edit(edit))
+        if refusedThreadId == threadId { refusedThreadId = nil }
         let unpredict = predictNode()
         if OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
         do {
@@ -441,6 +446,7 @@ final class OrgThreadsStore {
             await load()
             // Said after the read, which clears a read's own error: the refusal stays on the page.
             self.error = Self.refusedWords
+            refusedThreadId = threadId
         }
     }
 
@@ -462,13 +468,15 @@ final class OrgThreadsStore {
     }
 
     /// A Follow up into the node's chat, filed under the thread. True when the server took it.
-    func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = []) async -> Bool {
+    /// `marksCard`: a refusal is said on the card (a choice he tapped); the box says its own ("Not sent").
+    func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { return false }
         busyThreadId = threadId
         defer { busyThreadId = nil }
         // His reply makes it the node's move: out of his view at once, the node's count with it.
         let change = begin(threadId, .followUp)
+        if refusedThreadId == threadId { refusedThreadId = nil }
         let unpredict = predictNode()
         let draftKey = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
@@ -497,6 +505,7 @@ final class OrgThreadsStore {
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
+            if marksCard { refusedThreadId = threadId }
             return false
         }
         followUpSentAt[threadId] = Date()

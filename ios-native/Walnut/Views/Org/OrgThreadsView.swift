@@ -213,13 +213,13 @@ struct OrgThreadsView: View {
                             .accessibilityIdentifier("org.threads.move.undo")
                     }
                     .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(.regularMaterial, in: Theme.Radius.shape(Theme.Radius.md))
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("org.threads.move.notice")
                     .task(id: m.at) {
-                        try? await Task.sleep(for: .seconds(8))
+                        try? await Task.sleep(for: .seconds(NoticeTiming.seconds(8)))
                         if lastMove?.at == m.at { withAnimation { lastMove = nil } }
                     }
                 }
@@ -298,6 +298,7 @@ struct OrgThreadsView: View {
             highlighted: highlight?.threadId == t.id || lit.contains(t.id),
             highlightFocus: highlight?.threadId == t.id ? highlight : nil,
             testMarked: testMark?.threadId == t.id,
+            refused: store.refusedThreadId == t.id,
             onEdit: { edit in Task { await store.edit(t.id, edit) } },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
@@ -307,7 +308,7 @@ struct OrgThreadsView: View {
             onPick: { label in
                 // A choice tapped is his answer in words, filed under the thread like a Follow up.
                 guard let sid = sessionId else { return }
-                Task { _ = await store.followUp(t.id, sessionId: sid, text: label) }
+                Task { _ = await store.followUp(t.id, sessionId: sid, text: label, marksCard: true) }
             },
             onWhole: { await store.loadWhole(t.id) },
             moveTargets: layersOn && t.owner == nil && t.closed == nil ? OrgThreadLayers.moveTargets(store.threads ?? [], threadId: t.id) : nil,
@@ -815,6 +816,12 @@ struct OrgThreadCard: View {
     var highlightFocus: OrgThreadFocus? = nil
     /// DEBUG: wears the UI tests' reveal mark.
     var testMarked = false
+    /// Its last change was refused: back where it was, the card says why (`OrgThreadsStore.refusedThreadId`).
+    var refused = false
+
+    /// A thread card's corners, which every card of the list wears (a parent's card, a message on
+    /// its way to its thread), so they read as one family.
+    static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
     let onEdit: (OrgThreadEdit) -> Void
     /// A task chip was tapped: the node's page opens its session over itself.
     let onOpenTask: (TaskOpenTarget) -> Void
@@ -947,6 +954,13 @@ struct OrgThreadCard: View {
             // before inbox"), then Snooze and the watch eye at the right of the last line (2026-11-21, the
             // user's pick of ten whole-card designs: "2 is good"), all in the phone's one button family.
             optionButtons
+            if refused {
+                Label(OrgThreadsStore.refusedWords, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.needsText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("org.thread.refused")
+            }
             keys
             if canFollowUp, !closed { followUpBox }
             tools
@@ -958,18 +972,18 @@ struct OrgThreadCard: View {
         // drawn over the card.
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
+                Self.shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
                 if highlighted {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.tintSoft.opacity(OrgThreadRevealModel.highlightTint))
+                    Self.shape.fill(Theme.tintSoft.opacity(OrgThreadRevealModel.highlightTint))
                 }
             }
         }
         .overlay {
             if highlighted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.tint, lineWidth: 2.5)
+                Self.shape.strokeBorder(Theme.tint, lineWidth: 2.5)
                     .allowsHitTesting(false)
             } else if t.state == "needs" && !closed {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.danger.opacity(0.45), lineWidth: 1)
+                Self.shape.strokeBorder(Theme.danger.opacity(0.45), lineWidth: 1)
             }
         }
         #if DEBUG
@@ -1261,8 +1275,9 @@ struct OrgThreadCard: View {
                 Image(systemName: "arrow.triangle.branch")
                     .font(.subheadline)
                     .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+                    .walnutTouchTarget()
             }
+            .walnutMenuTouch()
             .foregroundStyle(.secondary)
             .accessibilityLabel("Move this thread")
             .accessibilityIdentifier("org.thread.move")
