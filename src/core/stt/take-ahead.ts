@@ -541,3 +541,9 @@ export function _takeDirForTest(): string {
 export function _takeDecoderForTest(id: string): StreamDecoder | null {
   return takes.get(id)?.decoder ?? null;
 }
+
+/** Spoken seconds of a take already cut into pieces heard ahead; null when there is no such take. */
+export function _takeSettledSecForTest(id: string): number | null {
+  const t = takes.get(id);
+  return t ? t.settled / SAMPLE_RATE : null;
+}

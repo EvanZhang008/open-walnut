@@ -44,7 +44,6 @@ describe('whisper-server engine fail-fast', () => {
     const { bin, model } = await makeExitingBinary();
     const engine = createWhisperServerEngine({ binaryPath: bin, modelPath: model });
 
-    const t0 = Date.now();
     let error: Error | null = null;
     try {
       await engine.transcribe({ audio: Buffer.from('x').toString('base64'), format: 'webm' });
@@ -53,12 +52,10 @@ describe('whisper-server engine fail-fast', () => {
     } finally {
       engine.shutdown?.();
     }
-    const elapsed = Date.now() - t0;
-
     expect(error).not.toBeNull();
-    // Fail-fast: one or two 500ms health-check ticks, nowhere near 30s.
-    expect(elapsed).toBeLessThan(5000);
+    // Fail-fast: the exit is seen, not the 30 s startup limit ("failed to start within 30s").
     expect(error!.message).toContain('exited during startup');
+    expect(error!.message).not.toMatch(/failed to start within/);
     // The child's actual complaint must reach the user-facing error.
     expect(error!.message).toContain('ffmpeg is not found');
   }, 15_000);

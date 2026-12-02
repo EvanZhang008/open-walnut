@@ -215,10 +215,9 @@ describe('ElevenLabs Scribe engine', () => {
     stt = { status: 503, body: { detail: 'busy' } }
     const stop = new AbortController()
     const run = runElevenLabs(input, config(), stop.signal)
-    await vi.waitFor(() => expect(seen.filter((s) => s.url === '/v1/speech-to-text')).toHaveLength(1))
-    const t0 = Date.now()
+    await vi.waitFor(() => expect(seen.filter((s) => s.url === '/v1/speech-to-text')).toHaveLength(1), { timeout: 30_000 })
+    // The next try is a minute away, longer than any test may run: only the stop can end it.
     stop.abort(new Error('stopped'))
     await expect(run).rejects.toThrow('stopped')
-    expect(Date.now() - t0).toBeLessThan(1_000)
   })
 })

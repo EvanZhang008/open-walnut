@@ -270,13 +270,12 @@ describe('mlx engine: slow is not dead', () => {
       .rejects.toThrow(/abort/i);
 
     // Dropped while the generate is running: the caller is released at once.
-    await setControl({ inferenceMs: 5000 });
+    // The generate takes ten minutes, longer than any test may run: only the abort can release it.
+    await setControl({ inferenceMs: 600_000 });
     const late = new AbortController();
-    const t0 = Date.now();
     const pending = engine.transcribe({ audio: conformingWav(), format: 'wav', signal: late.signal });
     setTimeout(() => late.abort(), 200);
     await expect(pending).rejects.toThrow(/abort/i);
-    expect(Date.now() - t0).toBeLessThan(3000);
 
     const after = (await requestLog()).filter(l => l.endsWith('POST /inference')).length;
     expect(after - before).toBe(1); // only the one aborted mid-generate reached the daemon
@@ -299,11 +298,10 @@ describe('mlx engine: slow is not dead', () => {
 
     // It misses both the quick probe and a patient one. Busy with the orphan,
     // it must be queued behind, not shut down and reloaded.
-    await setControl({ slowGets: 2, getDelayMs: 16_000, inferenceMs: 50 });
-    const t0 = Date.now();
+    // A health look answers in ten minutes, longer than any test may run: a patient look would never return.
+    await setControl({ slowGets: 2, getDelayMs: 600_000, inferenceMs: 50 });
     const next = await engine.transcribe({ audio: conformingWav(), format: 'wav' });
     expect(next.text).toBe(`heard by ${pid}`);
-    expect(Date.now() - t0).toBeLessThan(10_000); // no patient look, no restart
     expect((await requestLog()).filter(l => l.endsWith('POST /shutdown'))).toEqual([]);
   }, 40_000);
 });

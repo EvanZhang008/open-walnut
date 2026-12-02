@@ -106,12 +106,19 @@ describe('findBlockRepeat', () => {
     expect(findBlockRepeat(speechLike(0.05), RATE)).toBeNull();
   });
 
-  it('takes a few milliseconds even for a five minute take', () => {
+  it('costs about as much as a few passes over a five minute take, not a search over every pair', () => {
     const long = repeated(speechLike(150, 9), 2);
+    // Measured beside a plain pass over the same samples on the same machine, so a busy machine
+    // slows both alike: what is held is how the work grows, not a number of milliseconds.
+    const pass = () => { let s = 0; for (let i = 0; i < long.length; i++) s += long[i] * long[i]; return s; };
+    pass();
+    const p0 = performance.now(); for (let k = 0; k < 5; k++) pass(); const fivePasses = performance.now() - p0;
     const t0 = performance.now();
     const r = findBlockRepeat(long, RATE);
-    expect(performance.now() - t0).toBeLessThan(500);
+    const found = performance.now() - t0;
     expect((r as BlockRepeat).factor).toBe(2);
+    // 2026-12-02 on the dev host: 36 ms against 34 ms for five passes.
+    expect(found).toBeLessThan(40 * Math.max(fivePasses, 1));
   });
 
   it('removeBlockRepeat keeps Int16 samples Int16', () => {
