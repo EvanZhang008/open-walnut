@@ -74,7 +74,9 @@ const until = async (what: string, fn: () => boolean | Promise<boolean>, ms = 15
 /** A holder that leads and then stops renewing, as a killed server does (no release). */
 async function crashedLeader(id: string, progress?: { seq: number; writtenAt: number }): Promise<PermitRecord> {
   const h = openPermitClient(id, settings.witnesses, params)
-  const r = await proposeAndWait(h, (c) => c.requestGrant(progress))
+  // A long wait: it ends the moment a majority took the grant. The default bound (3 s of wall time) is passed by a
+  // process stalled that long on a loaded box before it counted the answers already waiting, and then reads `open`.
+  const r = await proposeAndWait(h, (c) => c.requestGrant(progress), 30_000)
   expect(r?.outcome).toBe('chosen')
   h.client.stop('crashed')
   return r!.record
@@ -691,7 +693,7 @@ describe('the takeover job\'s own steps', () => {
     expect(Date.now() - asked).toBeLessThan(15_000)
     // The old leader came back meanwhile (a newer record, stamped as its server stamps it): refused.
     const back = openPermitClient('machine-b', settings.witnesses, params)
-    expect((await proposeAndWait(back, (c) => c.requestGrant({ seq: 10, writtenAt: Date.now() })))?.outcome).toBe('chosen')
+    expect((await proposeAndWait(back, (c) => c.requestGrant({ seq: 10, writtenAt: Date.now() }), 30_000))?.outcome).toBe('chosen')
     back.client.stop('done')
     await expect(checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a') })).rejects.toThrow(/still holds|not record/)
     // The record, written once the copy is the home, then again with the grant once it leads.

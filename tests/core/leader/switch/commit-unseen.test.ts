@@ -38,7 +38,7 @@ import {
   type SwitchState, type TargetState,
 } from '../../../../src/core/leader/switch/flow.js'
 import type { ServerMode, StartResult, SwitchSide } from '../../../../src/core/leader/switch/side.js'
-import type { WitnessReading } from '../../../../src/core/leader/switch/witness-reader.js'
+import { makeWitnessReader, type WitnessReading } from '../../../../src/core/leader/switch/witness-reader.js'
 import { holdsForHolder, judge, type WitnessState } from '../../../../src/core/leader/permit/rules.js'
 import { DEFAULT_PERMIT_PARAMS, majorityOf, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 
@@ -52,6 +52,21 @@ const B = () => settings.machines[1]!
 const off = (i: number) => fs.renameSync(settings.witnesses[i]!.dir, `${settings.witnesses[i]!.dir}.off`)
 const on = (i: number) => { if (fs.existsSync(`${settings.witnesses[i]!.dir}.off`)) fs.renameSync(`${settings.witnesses[i]!.dir}.off`, settings.witnesses[i]!.dir) }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/**
+ * The job's own witness reader, read again until every witness answered one read (at most `ms`): a read counts only the
+ * answers inside its own bound (readStanding, 1.5 s), so a machine stalled for longer than that on a loaded box reads
+ * "2 of 3" with all three witnesses up. What a refusal says about the count is only asserted on a read that heard all.
+ */
+const readUntilAllAnswer = (ms = 30_000): (() => Promise<WitnessReading>) => {
+  const read = makeWitnessReader('machine-a-source-job', settings, () => [])
+  return async () => {
+    const end = Date.now() + ms
+    for (;;) {
+      const r = await read()
+      if (r.answered >= settings.witnesses.length || Date.now() > end) return r
+    }
+  }
+}
 const until = async (what: string, fn: () => boolean, ms = 20_000) => {
   const end = Date.now() + ms
   while (!fn()) {
@@ -220,7 +235,7 @@ describe('the commit stood while the new leader\'s job could not read it (real w
     sourceAt(handover)
     fs.writeFileSync(sourceCancelFile(A().home), JSON.stringify({ switchId: SWITCH }))
     const aSide = new RuntimeSide(A())
-    const refused = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole }).catch((e: Error) => e)
+    const refused = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole, readWitnesses: readUntilAllAnswer() }).catch((e: Error) => e)
     expect(refused).toBeInstanceOf(Error)
     expect((refused as Error).message).toMatch(/the witnesses answer \(3 of 3\) but no record stands at a majority/)
     expect((refused as Error).message).toMatch(/no witness majority, no leader/)
