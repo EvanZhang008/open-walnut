@@ -467,8 +467,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       void load('write');
     };
   }, [taskId, load]);
-  const failureOf = useCallback((threadId: string): LeftFailure | null => (taskId ? nodes.get(taskId)?.failures.get(threadId) ?? null : null), [taskId]);
-  const isLeft = useCallback((threadId: string, card: string): boolean => {
+  const failureOf = useLeanCallback((threadId: string): LeftFailure | null => (taskId ? nodes.get(taskId)?.failures.get(threadId) ?? null : null), [taskId]);
+  const isLeft = useLeanCallback((threadId: string, card: string): boolean => {
     const m = taskId ? nodes.get(taskId)?.left.get(threadId) : undefined;
     return !!m && m.card === card && leftHolds(m);
   }, [taskId]);
