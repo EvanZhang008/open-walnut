@@ -272,7 +272,11 @@ let firstBootSnippet = ''
  * `recordCompanionOutward`: the companion records every outward connection, fetch and child
  * (companionOutwardLog).
  */
-export interface TwinOptions { macConfig?: string[]; macEnv?: Record<string, string>; companionEnv?: Record<string, string>; leaderSwitch?: boolean; recordCompanionOutward?: boolean }
+export interface TwinOptions {
+  macConfig?: string[]; macEnv?: Record<string, string>; companionEnv?: Record<string, string>; leaderSwitch?: boolean; recordCompanionOutward?: boolean
+  /** More sessions on the dev box, each started by the Walnut at `home` (another Walnut's, when it is not the Mac's). */
+  devboxSessions?: Array<{ sid: string; home: string }>
+}
 
 /**
  * A leader's local daemon started by the test in its own dir (`<base>/pm` for the Mac, `<base>/sb` for
@@ -591,6 +595,7 @@ export async function setupTwinMac(prefix: string, firstBoot = '', opts: TwinOpt
   world.net.found = await startSilentLinkProxy(world.devbox.port)
   await preparePrimary()
   world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, S, world.primary.data))
+  for (const extra of opts.devboxSessions ?? []) world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, extra.home))
   await bootPrimary(true)
   if (!world.primary.out.taskId) throw new Error('the first boot reported no task')
 }

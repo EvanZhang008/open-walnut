@@ -19,7 +19,7 @@
  * SEND_ONCE_UI_MAX_MIN minutes (default 40).
  *
  * The proxy's control plane, under /__uitest/:
- *   GET  config  {token, sessions: {a: {sessionId, taskId}, b: ...}}
+ *   GET  config  {token, sessions: {a: {sessionId, taskId}, b: ..., ceo: the CEO's chat}}
  *   POST reset   forget every recorded POST and every armed rule
  *   POST arm     {marker, plan}: the nth message POST whose text contains `marker`
  *                takes plan[n-1] ("pass" past the end). Steps:
@@ -28,7 +28,11 @@
  *                  "hold:<ms>"   forwarded at once, its answer held <ms>, and
  *                                dropped when the client left meanwhile;
  *                  "stall:<ms>"  never forwarded; answered 504 after <ms>, unless
- *                                the client left first (then nothing at all).
+ *                                the client left first (then nothing at all);
+ *                  "bank"        kept, answered 202 { queued: true } at once, as the
+ *                                companion answers while the Mac is away.
+ *   POST mac-back    the Mac is back: every banked POST goes to the server, oldest
+ *                    first, under its own message id
  *   GET  state   {posts: [...]} every message POST seen since the reset
  *   GET  rows    ?kind=session|chat&id=<id>&text=<words>: how many user and
  *                assistant rows of the server's own record hold those words
@@ -133,6 +137,22 @@ for (const name of ['a', 'b']) {
   }
   sessions[name] = { sessionId: b.sessionId, taskId: b.taskId }
 }
+// The CEO (Main) with a live chat, where Talk to Walnut sends (TalkMacAwayUITests). Not
+// fatal: the other tests need none of it, and that test says when it is missing.
+try {
+  const main = await apiCall('POST', '/api/v1/org/main', {})
+  const taskId = (main.body as { task?: { id?: string } } | null)?.task?.id
+  const work = path.join(tmpBase, 'work-ceo')
+  fs.mkdirSync(work, { recursive: true })
+  const made = taskId ? await apiCall('POST', '/api/v1/sessions', {
+    taskId, cwd: fs.realpathSync(work), message: 'snapshot-clean-turn:Ready.', overrideReadiness: true,
+  }) : null
+  const b = made?.body as { sessionId?: string } | null
+  if (taskId && b?.sessionId) sessions.ceo = { sessionId: b.sessionId, taskId }
+  else console.error(`send-once UI harness: no CEO chat (${main.status} ${JSON.stringify(main.body)}; ${made?.status} ${JSON.stringify(made?.body)})`)
+} catch (err) {
+  console.error(`send-once UI harness: no CEO chat: ${String(err)}`)
+}
 for (const [name, s] of Object.entries(sessions)) {
   const deadline = Date.now() + 60_000
   for (;;) {
@@ -160,6 +180,26 @@ interface Post {
 }
 let posts: Post[] = []
 let rules: Array<{ marker: string; plan: string[]; seen: number }> = []
+/** Sends a `bank` step kept, as the companion keeps them while the Mac is away. */
+let banked: Array<{ post: Post; url: string; headers: http.IncomingHttpHeaders; body: Buffer }> = []
+
+/** The Mac is back: every kept send goes to the server under its own id, oldest first. */
+async function deliverBanked(): Promise<Array<{ n: number; status: number }>> {
+  const out: Array<{ n: number; status: number }> = []
+  for (const b of banked.splice(0)) {
+    const status = await new Promise<number>((resolve) => {
+      http.request({
+        host: '127.0.0.1', port: API_PORT, method: 'POST', path: b.url,
+        headers: { ...b.headers, host: `127.0.0.1:${API_PORT}`, 'content-length': String(b.body.length) },
+      }, (upRes) => { upRes.resume(); upRes.on('end', () => resolve(upRes.statusCode ?? 502)) })
+        .on('error', () => resolve(502)).end(b.body)
+    })
+    b.post.forwarded = true
+    note({ deliveredBanked: b.post.n, status })
+    out.push({ n: b.post.n, status })
+  }
+  return out
+}
 
 const MESSAGE_POST = /^\/api\/v1\/(sessions|conversations)\/([^/?]+)\/messages(?:\?|$)/
 
@@ -182,9 +222,12 @@ async function control(req: http.IncomingMessage, res: http.ServerResponse, url:
   switch (url.pathname) {
     case '/__uitest/config':
       return json(res, 200, { token, sessions })
+    case '/__uitest/mac-back':
+      return json(res, 200, { delivered: await deliverBanked() })
     case '/__uitest/reset':
       posts = []
       rules = []
+      banked = []
       note({ reset: true })
       return json(res, 200, { ok: true })
     case '/__uitest/arm': {
@@ -288,6 +331,14 @@ const proxy = http.createServer((req, res) => {
     if (kind === 'refuse503') {
       post.status = 503
       return json(res, 503, { error: { code: 'bridge_offline', message: 'The host is offline (send-once UI harness)' } })
+    }
+    if (kind === 'bank') {
+      // The companion's answer while the Mac is away (core/send-queue.ts): kept, 202 queued,
+      // delivered under the same id when the Mac is back (POST /__uitest/mac-back).
+      post.status = 202
+      banked.push({ post, url: req.url ?? url.pathname, headers: { ...req.headers }, body })
+      note({ banked: post.n })
+      return json(res, 202, { messageId: post.messageId ?? `qm-bank-${post.n}`, queued: true })
     }
     if (kind === 'stall') {
       setTimeout(() => {
