@@ -119,7 +119,8 @@ daemon: [The copy link to another machine](#the-copy-link-to-another-machine)).
 
 Each job writes its step before it runs it and takes `--resume`. `--cancel` asks each open job on
 this machine to roll back (a committed switch goes forward instead), then resumes it. A cancel rolls the
-source job back only before the old leader's switch stop. Once that stop is under way, its end decides: a stop
+source job back only before the old leader's switch stop. The stop counts from the job's request for it, so the
+server's last look before its final batch is part of it (the job reads a cancel only between steps). Once that stop is under way, its end decides: a stop
 it gave up rolls back by its reason; a stop that ended with its final mark makes the cancel too late, because
 the new leader may be committing on that mark, and on another machine its job never sees this cancel (the old
 leader's copy link, the only way there, ended with the stop). The source job then says so and follows the

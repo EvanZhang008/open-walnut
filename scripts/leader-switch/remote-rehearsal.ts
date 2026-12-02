@@ -1091,12 +1091,13 @@ async function lateCancel(x: Ctx): Promise<void> {
   const byHand = !!st && (st.rollbackWhy === 'cancelled by hand' || st.log.some((l) => /cancelled by hand/.test(l.note ?? '')))
   const said = (out: string) => /Not cancelled: the cancel asked at \S+ came too late/.exec(out)?.[0] ?? null
   const cx = cancel as { code: number | null; out: string } | null
-  // Inside the stop: the cancel's own time (its request's, kept in the record) between the server's stop and the job's
-  // wait-target (the stop's end, its final mark out).
+  // Inside the stop: the cancel's own time (its request's, kept in the record) between the job's stop-source step (the
+  // stop asked: the server's last look, then its stop) and its wait-target (the stop's end, its final mark out).
   const asked = Date.parse(st?.cancelTooLate ?? '')
+  const stopAsked = Date.parse(st?.log.find((l) => l.step === 'stop-source')?.at ?? '')
   const stopEnd = Date.parse(st?.log.find((l) => l.step === 'wait-target')?.at ?? '')
-  const inStop = askedAt === 'stop-source' && Date.parse(st?.stoppedAt ?? '') <= asked && asked <= stopEnd
-  c.add('late cancel: --cancel was asked inside the old leader\'s switch stop', inStop, `asked at ${st?.cancelTooLate ?? 'unknown'} (step ${askedAt || 'never'}); stop began ${st?.stoppedAt ?? '?'}; its end (wait-target) ${Number.isFinite(stopEnd) ? new Date(stopEnd).toISOString() : '?'}`)
+  const inStop = askedAt === 'stop-source' && stopAsked <= asked && asked <= stopEnd
+  c.add('late cancel: --cancel was asked inside the old leader\'s switch stop', inStop, `asked at ${st?.cancelTooLate ?? 'unknown'} (step ${askedAt || 'never'}); stop asked ${Number.isFinite(stopAsked) ? new Date(stopAsked).toISOString() : '?'}, server stopped ${st?.stoppedAt ?? '?'}, its end (wait-target) ${Number.isFinite(stopEnd) ? new Date(stopEnd).toISOString() : '?'}`)
   c.add('late cancel: the switch goes forward (both jobs done), the record says the cancel came too late and never "cancelled by hand"',
     st?.step === 'done' && r.target?.step === 'done' && !!st.cancelTooLate && !byHand && !st.rollbackWhy,
     `source ${st?.step} (cancelTooLate ${st?.cancelTooLate ?? 'none'}; rollbackWhy ${st?.rollbackWhy ?? 'none'}; last ${st?.log.at(-1)?.note?.slice(0, 200)}); target ${r.target?.step}`)
