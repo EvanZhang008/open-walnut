@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerMachineRoot, type MachineIO } from '../../scripts/leader-switch/machine-io.js'
 import { BeatWatch, assertLive, sampleRunners } from '../../scripts/leader-switch/plugin-backend-remote-kit.js'
 
@@ -39,8 +39,10 @@ describe('the placed plugin rehearsal\'s heartbeat readers (plugin-backend-remot
     const file = path.join(dir, 'beat.json')
     const off = tmp()
     undo.push(registerMachineRoot(off, broken))
-    const sampled = sampleRunners(new BeatWatch(file), new BeatWatch(path.join(off, 'beat.json')), 20)
-    await new Promise((r) => setTimeout(r, 200))
+    const there = new BeatWatch(path.join(off, 'beat.json'))
+    const sampled = sampleRunners(new BeatWatch(file), there, 20)
+    // The baseline read and three samples, each a failed read there.
+    await vi.waitFor(() => expect(there.failures).toBeGreaterThanOrEqual(4))
     const r = await sampled.stop()
     expect(r.both).toBe(0)
     expect(r.readFailures).toBeGreaterThan(0)
@@ -58,8 +60,9 @@ describe('the placed plugin rehearsal\'s heartbeat readers (plugin-backend-remot
     const ok = await good.stop()
     expect(ok.ok).toBe(true)
     expect(ok.both).toBe(0)
-    const none = sampleRunners(new BeatWatch(path.join(dir, 'x.json')), new BeatWatch(path.join(dir, 'y.json')), 20)
-    await new Promise((r) => setTimeout(r, 200))
+    const x = new BeatWatch(path.join(dir, 'x.json'))
+    const none = sampleRunners(x, new BeatWatch(path.join(dir, 'y.json')), 20)
+    await vi.waitFor(() => expect(x.missing).toBeGreaterThanOrEqual(4))
     expect((await none.stop()).ok).toBe(false)
   })
 

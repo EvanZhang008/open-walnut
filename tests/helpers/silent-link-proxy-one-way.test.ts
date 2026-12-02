@@ -4,7 +4,7 @@
  * stalled direction carry again on the same connection.
  */
 import net from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startSilentLinkProxy } from './silent-link-proxy.js'
 
 const open: Array<{ close: () => unknown }> = []
@@ -23,7 +23,7 @@ async function pair() {
   const seen = { text: '', closed: false }
   c.on('data', (b) => { seen.text += String(b) })
   c.on('close', () => { seen.closed = true })
-  await new Promise((r) => setTimeout(r, 150))
+  await vi.waitFor(() => expect(seen.text).toBe('hi'))
   return { proxy, c, seen }
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -39,8 +39,7 @@ describe('silent-link proxy: dropOneWay', () => {
     expect(seen.closed).toBe(false)
     proxy.dropOneWay(null)
     c.write('two')
-    await wait(150)
-    expect(seen.text).toBe('hiecho:two')
+    await vi.waitFor(() => expect(seen.text).toBe('hiecho:two'))
   })
 
   it('up: the client is never heard, the target is still heard by it', async () => {
@@ -51,8 +50,7 @@ describe('silent-link proxy: dropOneWay', () => {
     expect(seen.text).toBe('hi')
     proxy.dropOneWay(null)
     c.write('heard')
-    await wait(150)
-    expect(seen.text).toBe('hiecho:heard')
+    await vi.waitFor(() => expect(seen.text).toBe('hiecho:heard'))
     expect(seen.closed).toBe(false)
   })
 })
