@@ -124,8 +124,9 @@ function stillInOrder(held: Anchor): boolean {
  * Room kept at one edge of a box for the row being read, as padding on that edge. The box's own
  * padding there is read once, as the room is first made: a stylesheet change while the room is kept
  * (a breakpoint) is not seen until the room goes (restoring the inline value is always right).
+ * Shared with a Threads list's own room under a card that left (components/org/leave-motion.ts).
  */
-function edgeRoom(side: 'paddingTop' | 'paddingBottom') {
+export function edgeRoom(side: 'paddingTop' | 'paddingBottom') {
   let was: { inline: string; px: number } | null = null;
   const r = {
     px: 0,

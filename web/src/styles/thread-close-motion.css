@@ -1,0 +1,10 @@
+/* A thread card on its way out (experiment threads_close_motion, components/org/leave-motion.ts):
+   the grey box drawn under its words while it fades. Only its opacity moves (close-motion.ts). */
+.thread-leaving-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+}

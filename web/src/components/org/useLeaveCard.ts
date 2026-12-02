@@ -15,7 +15,8 @@ import { afterPaint } from '@/utils/after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
-import type { LeaveHow } from './thread-left';
+import { patchLeaves, type LeaveHow } from './thread-left';
+import { noteOwnLeave } from './leave-motion-parts';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
@@ -44,6 +45,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
   const on = atOnce && !!state.leave;
   return {
     words: async (how, words, send) => {
+      // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
+      noteOwnLeave(threadId);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
@@ -55,8 +58,12 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
       return ok;
     },
-    patch: (patch) => state.update(threadId, patch, card),
+    patch: (patch) => {
+      if (patchLeaves(patch)) noteOwnLeave(threadId);
+      return state.update(threadId, patch, card);
+    },
     answer: (said) => {
+      noteOwnLeave(threadId);
       if (!on) return noSettle;
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);

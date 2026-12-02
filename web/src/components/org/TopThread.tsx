@@ -29,6 +29,7 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { ThreadItem } from './OrgThreads';
 import { useNamedTasks } from './useNamedTasks';
+import { useLeaveMotion } from './useLeaveMotion';
 import { askThreadFocus, setTopThreads, useFocusedThread } from './thread-focus';
 import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -145,6 +146,9 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
     return () => setTopThreads(task.id, null);
   }, [task.id, hidden, list]);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Its card that leaves fades as a grey box over the next one (threads_close_motion): one root for
+  // every form of the top, so the card it shows going to its one line fades too.
+  useLeaveMotion(rootRef, task.id);
   const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => cursor.show(x.id));
   const tasks = useNamedTasks(t?.tasks);
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.
@@ -161,7 +165,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
       else openThread(task.id, first.id);
     };
     return (
-      <div className="top-thread is-hidden" data-testid="top-thread" data-hidden={hidden ? 'true' : 'false'} data-count={0} data-working={working.length}>
+      <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden={hidden ? 'true' : 'false'} data-count={0} data-working={working.length}>
         <FoldedLine testId="top-thread-show" title="Open the Threads being worked on" needs={false} action="Open" onShow={openWorking}>
           <LineCount list={list} working={working.length} />
         </FoldedLine>
@@ -177,7 +181,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   if (hidden) {
     const asking = hiddenAsk(list, decisions);
     return (
-      <div className="top-thread is-hidden" data-testid="top-thread" data-hidden="true" data-count={n} data-working={working.length}>
+      <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden="true" data-count={n} data-working={working.length}>
         <FoldedLine testId="top-thread-show" title="Show the first thread above the chat" needs={!!asking} onShow={() => setHidden(false)}>
           <LineCount list={list} working={working.length} />
           {/* The question it waits on stays in sight in this one line, never redrawn by the strip. */}

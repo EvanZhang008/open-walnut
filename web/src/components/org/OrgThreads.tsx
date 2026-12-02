@@ -103,6 +103,7 @@ import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thre
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
+import { useLeaveMotion } from './useLeaveMotion';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
@@ -608,6 +609,9 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
+  // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
+  // before the hold below, so its scroll keeper sees the card still in its place in this commit.
+  useLeaveMotion(rootRef, foldNode);
   // While he reads, the cards hold their order and the one he reads its place (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never

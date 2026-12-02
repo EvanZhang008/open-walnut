@@ -445,6 +445,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_close_motion',
+    name: 'A thread card fades as it leaves',
+    description: 'When a thread card leaves a list (you acknowledged, answered or snoozed it, the agent closed or merged it, or its state changed), it first turns into a grey box within a tenth of a second, the grey box fades away over about a quarter of a second, and then the cards below it glide up into its place; about 0.6 s in all. The cards above it and the scroll never move. When the agent closes a card above the one under your pointer, the faded card keeps its place until your pointer leaves the list or you scroll, so the card you read stays still. After a close from the keyboard the focus goes to the nearest card you can see. A card above the chat or under a task row fades the same way. With the system\'s Reduce Motion on, the card only fades, and nothing slides. "Every experiment on" does not turn this on: its motion is judged alone, so it keeps its own switch. Off: a card is gone in one frame, as before.',
+    summary: 'A thread card that leaves a list turns into a grey box that fades, then the cards below glide up.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

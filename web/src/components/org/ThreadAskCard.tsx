@@ -29,7 +29,7 @@
  * still holds the item (heldThreadOf); until then the row draws the item's own card
  * (useHeldAskThread says which), never nothing and never both.
  */
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { askThreadOf, heldAskThreadOf, type HeldAskThread } from '@open-walnut/user-status';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
@@ -48,6 +48,7 @@ import type { AnswerSettle } from './OrgInlineAnswer';
 import { ThreadItem } from './OrgThreads';
 import { answeredHoldOf, predictAnswered } from './org-answered';
 import { useNamedTasks } from './useNamedTasks';
+import { useLeaveMotion } from './useLeaveMotion';
 import { useOrgThreads } from './useOrgThreads';
 import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
@@ -94,6 +95,9 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const tasks = useNamedTasks(t?.tasks);
   const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
+  // Its thread's card that leaves fades as a grey box (threads_close_motion), in either form of the card.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLeaveMotion(rootRef, task.id);
   // A held ask draws only as its thread: not read, or gone, the row draws the item (useHeldAskThread).
   if (!ref || (held && !t)) return null;
   const data = { 'data-task-id': task.id, 'data-thread-id': t?.id ?? ref.id } as const;
@@ -109,7 +113,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   if (!t) {
     // Only its own thread's Needs you (askThreadOf) comes here: a held ask returned above.
     return (
-      <div className="thread-ask-card is-line has-close" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
+      <div ref={rootRef} className="thread-ask-card is-line has-close" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
         {close}
         {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
         <AgentText compact inline {...taskTextSource(task, 'needs')} text={ref.ask} shortLinks testId="thread-ask-line" />
@@ -140,7 +144,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   // Others of its threads waiting: the list of them, the task's Threads (not this card again).
   const more = all ? waitingThreads(all, now).filter((w) => w.id !== t.id).length : ref.more;
   return (
-    <div className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
+    <div ref={rootRef} className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
       {close}
       {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
       <ul className="org-thread-list">
