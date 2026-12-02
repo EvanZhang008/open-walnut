@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
-import { Card, Chip, Facts, ServerAction } from './ui-kit'
+import { Card, Chip, Facts, ServerAction, busyWordsOf } from './ui-kit'
 import type { DemoContext, DemoStats, RunOutcome } from './types'
 
 export function RegistrySection(props: { demo: DemoContext }) {
   const { demo } = props
   const [stats, setStats] = useState<DemoStats | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The Refresh key's own request: it says it waits, and only after its own click.
+  const [refreshing, setRefreshing] = useState(false)
 
   const load = async () => {
-    const outcome = await demo.fetchStats()
-    apply(outcome)
+    setRefreshing(true)
+    try {
+      apply(await demo.fetchStats())
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   const apply = (outcome: RunOutcome) => {
@@ -41,9 +47,11 @@ export function RegistrySection(props: { demo: DemoContext }) {
             type="button"
             className="btn"
             data-testid="plugin-demo-action-registry-refresh"
+            disabled={refreshing}
+            aria-busy={refreshing ? true : undefined}
             onClick={() => { void load() }}
           >
-            Refresh inventory
+            {refreshing ? busyWordsOf('Refresh inventory') : 'Refresh inventory'}
           </button>
           {error ? <Chip tone="bad">{error}</Chip> : <Chip tone="ok">{registrations.length} registrations</Chip>}
         </div>

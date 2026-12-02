@@ -67,7 +67,7 @@ const ING: Record<string, string> = {
   Append: 'Appending', Complete: 'Completing', Delete: 'Deleting', Toggle: 'Toggling', Schedule: 'Scheduling',
   Start: 'Starting', Stop: 'Stopping', Send: 'Sending', Raise: 'Raising', Recover: 'Recovering', Probe: 'Probing',
   Call: 'Calling', Inspect: 'Inspecting', Emit: 'Emitting', Ping: 'Pinging', Fetch: 'Fetching', Write: 'Writing',
-  Store: 'Storing', Reload: 'Reloading', Disable: 'Disabling', Run: 'Running', Mount: 'Mounting', Set: 'Setting', Clear: 'Clearing',
+  Store: 'Storing', Reload: 'Reloading', Refresh: 'Refreshing', Disable: 'Disabling', Run: 'Running', Mount: 'Mounting', Set: 'Setting', Clear: 'Clearing',
 }
 
 /** What a key says while its request runs: its own verb as "-ing" ("Delete key" becomes "Deleting key…"). */

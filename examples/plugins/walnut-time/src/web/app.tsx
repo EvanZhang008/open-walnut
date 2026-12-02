@@ -54,6 +54,8 @@ export function TimeApp({ api, log, useView = useStateView, basePath, subpath, n
   const [summary, setSummary] = useState<TimeSummary | null>(null)
   const [tasks, setTasks] = useState<TaskRef[]>([])
   const [loading, setLoading] = useState(true)
+  /** The Refresh key's own request: busy words only after its own click, never on the page's first load. */
+  const [refreshAsked, setRefreshAsked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [scopeMode, setScopeMode] = useView<ScopeMode>('scopeMode', 'day')
   /**
@@ -159,6 +161,8 @@ export function TimeApp({ api, log, useView = useStateView, basePath, subpath, n
   }, [days, project, kind])
 
   const scopeText = scopeHint(scope, today)
+  const refreshing = refreshAsked && loading
+  useEffect(() => { if (!loading) setRefreshAsked(false) }, [loading])
 
   const openTab = (next: TabId) => {
     setTab(next)
@@ -190,8 +194,15 @@ export function TimeApp({ api, log, useView = useStateView, basePath, subpath, n
             time went. Never mixed into one number.
           </p>
         </div>
-        <button aria-busy={loading ? true : undefined} type="button" className="btn" data-testid="time-app-refresh" onClick={load} disabled={loading}>
-          {loading ? 'Refreshing…' : 'Refresh'}
+        <button
+          aria-busy={refreshing ? true : undefined}
+          type="button"
+          className="btn"
+          data-testid="time-app-refresh"
+          onClick={() => { setRefreshAsked(true); load() }}
+          disabled={loading}
+        >
+          {refreshing ? 'Refreshing…' : 'Refresh'}
         </button>
       </header>
 
