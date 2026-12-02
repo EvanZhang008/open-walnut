@@ -135,7 +135,9 @@ describe('every box for an AI takes pictures', () => {
 
   it('the card of a task below sends its pictures with the reply, all the way to the route', () => {
     const card = read('components/org/PoppedThreadCard.tsx')
-    expect(card).toMatch(/onSend=\{\(text, images\) => reply\(text, images\)\}/)
+    // Its send is one handler for the reply box and the choice buttons: it takes the pictures with the words.
+    expect(card).toMatch(/onSend=\{reply\('reply'\)\}/)
+    expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice'\) => \(text: string, images\?: ImageAttachment\[\]\)/)
     expect(card).toMatch(/await buildImageRefsPayload\(images\)/)
     expect(card).toMatch(/replyOnOrgThread\(node, t\.id, text, t\.ask_id, key\.current\.key, pictures\)/)
     expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(key \? \{ key \} : \{\}\), \.\.\.pictures \}/)
