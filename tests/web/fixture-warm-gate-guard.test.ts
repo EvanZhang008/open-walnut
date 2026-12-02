@@ -20,7 +20,6 @@ const NOT_GATED: Record<string, string> = {
   'cloud-host-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
   'link-capture-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
   'plugin-connection-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
-  'plugin-mic-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
   'plugin-restart-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
   'plugin-secret-form-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',
   'plugin-store-server.ts': 'a side fixture its own spec starts, with its own boot budget; its first load not measured yet',

@@ -143,8 +143,15 @@ const apiTarget = `http://127.0.0.1:${apiAddress.port}`
 const { createServer: createViteServer } = await import('vite')
 // See time-app-server.ts: the proxy restates its own pages' origin as the API target.
 const { restateOwnOrigin } = await import('../../../web/dev-proxy-origin.js')
+const { holdUntilWarm } = await import('./fixture-warm.js')
+const warm = holdUntilWarm()
 const viteServer = await createViteServer({
   root: path.join(repoRoot, 'web'),
+  // Every request waits behind the SPA's first compile (fixture-warm.ts). Without it the first
+  // page compiled its ~2,700 modules on demand, and the boot reads (/api/ui-prefs, /api/drafts)
+  // queued in the browser behind those slow module requests on the origin's six connections
+  // past their 2.5 s (drawing-narration.spec.ts on a Linux runner; the server's part was 16 ms).
+  plugins: [warm.plugin],
   // Its own dependency cache, as test-server.ts: a shared one is re-optimized under it.
   cacheDir: path.join(tmpBase, 'vite-cache'),
   server: {
@@ -159,6 +166,7 @@ const viteServer = await createViteServer({
   logLevel: 'warn',
 })
 await viteServer.listen()
+await warm.warm(viteServer)
 
 console.log(`PLUGIN_MIC_READY ${JSON.stringify({ port, home: tmpBase })}`)
 
