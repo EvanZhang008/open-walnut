@@ -10,7 +10,8 @@
  *  - the kinds of card (`<ThreadCard`, `<PoppedThreadCard`, `<MergedThreadRow`, `<ThreadFoldedItem`)
  *    are drawn only through ThreadItem and the cards themselves, so no surface draws one outside it;
  *  - each kind's row carries what the motion reads to find a card (CARD_ROWS: its test id and its
- *    thread's id on the same element);
+ *    thread's id on the same element), and every file that draws one is in CARD_KINDS, which says
+ *    whether it plays the close (the popped card, PoppedThreadCard, plays it: see there);
  *  - a root that goes whole with its card (the chat's top, a task row's asks) hands its close to the
  *    box that stays (leave-handover.ts), and a surface's own keeper of its room waits for its copy;
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
@@ -32,6 +33,20 @@ function walk(dir: string, out: string[] = []): string[] {
 /** The code of a file with its comments left out. */
 const codeOf = (file: string) => fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
 const FILES = walk('web/src')
+/**
+ * Each kind of card, by the file that draws its row, and whether its close plays the motion. All four
+ * play: they are drawn only inside a surface's root (the Threads lists; ThreadItem elsewhere), and the
+ * run finds a card by its row (CARD_ROWS), whatever drew it.
+ */
+const CARD_KINDS: Record<string, { plays: boolean; why: string; leaves: boolean }> = {
+  'web/src/components/org/OrgThreads.tsx': { plays: true, leaves: false, why: 'ThreadCard, the node\'s own card: its row is the list\'s, its leaves go through ThreadItem' },
+  // The popped card (a thread of a task below, listed here while it waits on him): it leaves this
+  // list as the node's own cards do (his answer, Acknowledge on what it carries, the task's close),
+  // and nothing about it calls for another way out, so it plays the same close.
+  'web/src/components/org/PoppedThreadCard.tsx': { plays: true, leaves: true, why: 'drawn only in OrgThreads\' root, its row carries CARD_ROWS, its answer and Acknowledge go through useLeaveCard' },
+  'web/src/components/org/MergedThreadRow.tsx': { plays: true, leaves: false, why: 'a merged record drawn in the Threads lists: it leaves with the list\'s close' },
+  'web/src/components/org/thread-fold.tsx': { plays: true, leaves: false, why: 'a folded card (ThreadFoldedItem), one line in the list: it leaves with the list\'s close' },
+}
 const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<${tag}[\\s/>]`).test(codeOf(f)))
 
 describe('every surface that draws thread cards runs the shared close motion', () => {
@@ -56,12 +71,17 @@ describe('every surface that draws thread cards runs the shared close motion', (
     }
   })
 
-  it('each kind of card carries what the motion reads to find it', async () => {
+  it('each kind of card carries what the motion reads to find it, and the table says whether it plays', async () => {
     const { CARD_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
     expect(CARD_ROWS).toBe('[data-testid="org-thread"][data-thread-id]')
     const row = /<li\b[^>]*data-testid="org-thread"[^>]*data-thread-id=\{/
-    for (const file of ['OrgThreads.tsx', 'PoppedThreadCard.tsx', 'MergedThreadRow.tsx', 'thread-fold.tsx']) {
-      expect(codeOf(`web/src/components/org/${file}`), file).toMatch(row)
+    // Every file that draws a card's row, found from the source: a new kind of card fails here until
+    // it is in CARD_KINDS with its call.
+    expect(FILES.filter((f) => row.test(codeOf(f)))).toEqual(Object.keys(CARD_KINDS).sort())
+    for (const [file, kind] of Object.entries(CARD_KINDS)) {
+      expect(kind.plays, `${file}: ${kind.why}`).toBe(true)
+      // Its controls that take it away go through the one leave path, which tells the motion it was his.
+      if (kind.leaves) expect(codeOf(file), file).toMatch(/\buseLeaveCard\(/)
     }
   })
 

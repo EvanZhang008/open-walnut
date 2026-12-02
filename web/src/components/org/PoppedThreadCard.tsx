@@ -17,6 +17,10 @@
  * Needs you is its box an "Answer" box;
  * anywhere else the box follows the task up. Snoozed, it says until when
  * and offers Unsnooze (OrgThreadSnooze), as the node's own cards do.
+ *
+ * It leaves its list as the node's own cards do, with the same close (experiment
+ * threads_close_motion): its row is a card the list's run finds (CARD_ROWS), and his answer and
+ * Acknowledge go through useLeaveCard (tests/web/thread-close-motion-guard.test.ts CARD_KINDS).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
