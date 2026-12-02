@@ -646,7 +646,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const nothing = all !== null && !state.error && !triage.length && !pending && (groups ? !THREAD_GROUPS.some((g) => groups[g].length > 0) : !open.length && !hidden.length && !snoozed.length);
   const card = (t: OrgThread, copy?: WatchingCopy, layer?: { under?: UnderMark; onClose?: () => void }) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} {...(copy ? { copy } : {})} under={layer?.under} onClose={layer?.onClose} />;
   // Threads under a parent (threads_layers): the lists' entries, and what their parts read (useLayerLists.ts).
-  const layer = useLayerLists({ all, state, node: owner?.id, now: clock, card: (t, o) => card(t, undefined, o) }, { open: hold.open, hidden, snoozed, closed });
+  const layer = useLayerLists({ all, state, node: owner?.id, now: clock, card: (t, o) => card(t, undefined, o), openList: (l) => openList(l, true) }, { open: hold.open, hidden, snoozed, closed });
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);

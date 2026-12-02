@@ -266,5 +266,10 @@ describe('the store', () => {
     const flat = layerFlatLists({ open: [paths, soil], hidden: [beds], snoozed: [], closed: [] }, [beds, soil, paths])
     expect(flat.open.map((e) => e.kind)).toEqual(['card', 'parent'])
     expect(flat.hidden).toEqual([])
+    // A thread in progress listed for him (a summary he has not read) is no result: Acknowledge all leaves it.
+    const edging = thread('Edging', 'working', 4, { branchOf: under(beds) })
+    const card = parentIn(layerFlatLists({ open: [paths, soil, edging], hidden: [beds], snoozed: [], closed: [] }, [beds, soil, paths, edging]).open)!
+    expect(card.ackable.map((t) => t.id)).toEqual([soil.id])
+    expect(card.rows.find((r) => r.thread.id === edging.id)?.kind).toBe('progress')
   })
 })

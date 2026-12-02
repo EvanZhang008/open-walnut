@@ -247,11 +247,11 @@ export function layerThreadGroups<T extends LayerThread>(groups: Readonly<Record
 export const LAYER_FLAT_ORDER = ['open', 'hidden', 'snoozed', 'closed'] as const;
 type FlatList = typeof LAYER_FLAT_ORDER[number];
 
-/** The flat layout as layers: in the open list a thread waiting on him is alone (and a row), one with a result a row; in progress and snoozed are rows; closed stand alone. Pure. */
+/** The flat layout as layers: in the open list a thread waiting on him is alone (and a row), one with a result a row (and Acknowledge all's), any other one in progress; in progress and snoozed are rows; closed stand alone. Pure. */
 export function layerFlatLists<T extends LayerThread & { state: string }>(lists: Readonly<Record<FlatList, readonly T[]>>, all: readonly T[]): Record<FlatList, LayerEntry<T>[]> {
   return layerLists(lists, {
     all, order: LAYER_FLAT_ORDER,
-    kindOf: (t, g) => (g === 'open' ? (t.state === 'needs' ? 'needs' : 'result') : g === 'closed' ? (movedHere(t) ? 'moved' : 'alone') : 'progress'),
+    kindOf: (t, g) => (g === 'open' ? (t.state === 'needs' ? 'needs' : t.state === 'answered' ? 'result' : 'progress') : g === 'closed' ? (movedHere(t) ? 'moved' : 'alone') : 'progress'),
   });
 }
 
