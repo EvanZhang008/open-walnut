@@ -247,12 +247,12 @@ describe('the op wins inside one turn', () => {
     }
   })
 
-  it('the line writes as today: an op of an earlier turn, another session\'s op, or no turn end known', () => {
+  // No turn end known ({ sid } alone) is the op's now: tests/core/org/reply-card-op.test.ts (2026-12-02).
+  it('the line writes as today: an op of an earlier turn, another session\'s op, or no turn read at all', () => {
     setThreadsKept(true)
     for (const [f, op] of [
       [byOp(5), { sid: SID, since: at(8) }],
       [byOp(10, 'another-session'), { sid: SID, since: at(8) }],
-      [byOp(10), { sid: SID }],
       [byOp(10), undefined],
     ] as Array<[ThreadsFile, { sid: string; since?: string } | undefined]>) {
       const t = fenceOf(f)

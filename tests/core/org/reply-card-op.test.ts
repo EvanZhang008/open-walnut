@@ -1,0 +1,132 @@
+/**
+ * The op stands inside one turn, whichever way it wrote the thread and whatever the server forgot
+ * (src/core/org/reply-card-op.ts; 2026-12-02, production: a card line's short summary replaced the
+ * whole summary the session's own op had written in the same turn, once right after a restart).
+ *
+ *   member 1  the turn's bound after a restart: the stored report's `turn_ended_at`, and with
+ *             nothing known the op stands (the line yields, and is told)
+ *   member 2  a summary thread_create wrote (no `lineReplyAt` at all) is the op's
+ *   member 4  a decision line of the same turn writes nothing over the op's decision card
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-op'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
+import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
+import { opWroteThisTurn, turnBound } from '../../../src/core/org/reply-card-op.js'
+import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
+import { readThreads } from '../../../src/core/org/threads-store.js'
+import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
+import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 8, min)).toISOString()
+const ALL: ReplySaw = { queued: new Set() }
+const SID = 'kitchen-lead-session'
+const NODE = 'task:kitchen-1' as const
+const LONG = 'The new oven is in: preheat takes nine minutes, the left rack runs hot, and the manual is at /tmp/kitchen/oven-manual.pdf. Left: the hood filter, ordered for Friday.'
+afterEach(() => setThreadsKept(false))
+
+/** His question, answered, its summary written by the session's own thread_update at minute `m`. */
+function byUpdate(m: number): { f: ThreadsFile; id: string } {
+  let f = fileMessage(emptyThreads('kitchen-1'), { text: 'is the oven ready?', via: 'chat', at: at(0) }).file
+  const id = f.threads[0].id
+  f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Yes, it is in.', at: at(1) }]])).file
+  return { f: updateThread(f, id, { title: 'Kitchen oven', state: 'answered', reply: LONG }, NODE, at(m), { sid: SID }).file, id }
+}
+
+/** A thread the session opened itself with thread_create at minute `m`, its summary given. */
+function byCreate(m: number): { f: ThreadsFile; id: string } {
+  const r = openThread(emptyThreads('kitchen-1'), { title: 'Kitchen oven', text: 'The oven was delivered today.', from: 'node', state: 'answered', reply: LONG }, NODE, at(m), { sid: SID })
+  return { f: r.file, id: r.thread.id }
+}
+
+const answeredLine = (id: string) => readCardTags(`Done.\n\n<walnut-card thread="${id}" state="answered" summary="Oven is in, preheat nine minutes."/>`).cards
+
+describe('member 1: the turn\'s bound survives a restart', () => {
+  it('the memory\'s turn end first, else the stored report\'s when it is this session\'s, else none', () => {
+    expect(turnBound(SID, { session_id: SID, turn_ended_at: at(5) }, at(8))).toEqual({ sid: SID, since: at(8) })
+    expect(turnBound(SID, { session_id: SID, turn_ended_at: at(5) })).toEqual({ sid: SID, since: at(5) })
+    expect(turnBound(SID, { session_id: 'another-session', turn_ended_at: at(5) })).toEqual({ sid: SID })
+    expect(turnBound(SID, null)).toEqual({ sid: SID })
+  })
+
+  it('after a restart, the report bounds the turn: the op of this turn stands and the line is told; an op before it does not', () => {
+    setThreadsKept(true)
+    const bound = turnBound(SID, { session_id: SID, turn_ended_at: at(5) })
+    const now = byUpdate(10)
+    const out = cardLines(now.f, answeredLine(now.id), ALL, bound)
+    expect(out.fields.threads).toBeUndefined()
+    expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: now.id })])
+    const before = byUpdate(3)
+    expect(cardLines(before.f, answeredLine(before.id), ALL, bound).fields.threads?.map((l) => l.id)).toEqual([before.id])
+  })
+
+  it('nothing known (a first turn, or a restart with no report of its own): the op stands', () => {
+    setThreadsKept(true)
+    const { f, id } = byUpdate(10)
+    expect(opWroteThisTurn(f.threads[0], { sid: SID })).toBe(true)
+    const out = cardLines(f, answeredLine(id), ALL, turnBound(SID, undefined))
+    expect(out.fields.threads).toBeUndefined()
+    expect(out.refused.map((r) => r.kind)).toEqual(['yielded'])
+    // Another session's line, or a caller that reads no turn at all, is not held to it.
+    expect(opWroteThisTurn(f.threads[0], { sid: 'another-session' })).toBe(false)
+    expect(opWroteThisTurn(f.threads[0], undefined)).toBe(false)
+  })
+})
+
+describe('member 2: a summary thread_create wrote is the op\'s', () => {
+  it('thread_create leaves no line mark, and its summary stands against a line of the same turn', () => {
+    setThreadsKept(true)
+    const { f, id } = byCreate(10)
+    expect(f.threads[0].lineReplyAt).toBeUndefined()
+    expect(opWroteThisTurn(f.threads[0], { sid: SID, since: at(8) })).toBe(true)
+    const out = cardLines(f, answeredLine(id), ALL, { sid: SID, since: at(8) })
+    expect(out.fields.threads).toBeUndefined()
+    expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: id })])
+  })
+
+  it('a line\'s own summary is still no op\'s', () => {
+    const { f, id } = byCreate(2)
+    const lined = updateThread(f, id, { reply: 'Oven is in.' }, NODE, at(10), { sid: SID }, { line: true }).file
+    expect(opWroteThisTurn(lined.threads[0], { sid: SID, since: at(8) })).toBe(false)
+  })
+})
+
+describe('member 4: a decision line yields to the op\'s decision card of the same turn', () => {
+  const TASK = 'kitchen-op-needs'
+  /** The op asked him this turn (minute 10): its summary, the question, and choices with their detail lines. */
+  async function seedDecision(): Promise<string> {
+    const { f, id } = byUpdate(10)
+    const file: ThreadsFile = { ...f, taskId: TASK, threads: f.threads.map((t) => (t.id === id ? {
+      ...t, state: 'needs', needsAt: at(10), ask: 'Which hood filter?',
+      options: [{ id: 'o1', label: 'Charcoal', recommended: true, detail: 'No duct needed; replace every 3 months.' }, { id: 'o2', label: 'Metal mesh', detail: 'Washable; needs the duct.' }],
+    } : t)) }
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fs.promises.mkdir(dir, { recursive: true })
+    await fs.promises.writeFile(path.join(dir, `${TASK}.json`), JSON.stringify(file))
+    return id
+  }
+
+  it('the line\'s other summary and choices are not written: the card keeps the op\'s summary and the detail of each choice', async () => {
+    const id = await seedDecision()
+    const before = (await readThreads(TASK)).threads.find((t) => t.id === id)!
+    const line: CardTag = { thread: id, state: 'needs', ask: 'Which filter for the hood?', options: ['Charcoal', 'Mesh'], summary: 'Two filters fit.' }
+    expect(await applyNeedsCard(TASK, SID, line, { sid: SID, since: at(8) })).toEqual({ yielded: true })
+    expect(await applyNeedsCard(TASK, SID, line, { sid: SID })).toEqual({ yielded: true })
+    const after = (await readThreads(TASK)).threads.find((t) => t.id === id)!
+    expect(after).toMatchObject({ reply: LONG, ask: before.ask, options: before.options })
+  })
+
+  it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
+    const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
+    expect(src('reply-card-stop.ts')).toMatch(/applyNeedsCard\(taskId, sid, c, turnBound\(sid, task\.status_report, endOf\(lastTurnEnd\(sid\)\)\)\)\)\.yielded/)
+    const end = src('reply-card.ts')
+    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, lineWrote\.has\(c\.thread\) \? undefined : bound\)/)
+    expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c\)\)/)
+  })
+})

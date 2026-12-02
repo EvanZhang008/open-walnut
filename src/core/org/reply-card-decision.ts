@@ -21,6 +21,7 @@ import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { settledByWalnut } from './thread-settle.js';
+import { opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -161,13 +162,17 @@ export class CardLineLacks extends Error {
 /**
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * CardLineLacks for what the line lacks, else the store's own refusal (ThreadError). Answers the
- * thread Walnut opened, if any.
+ * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
+ * op wrote the thread this turn, nothing is written and it answers `yielded` (2026-12-02: a
+ * decision line of the same turn would replace the op's summary, and its choices with their detail
+ * lines); the same decision again never reaches here (upAlready). Both callers pass it.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag): Promise<{ opened?: string }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound): Promise<{ opened?: string; yielded?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
   if (why) throw new Error(why);
+  if (opWroteThisTurn(file.threads.find((t) => t.id === card.thread)!, op)) return { yielded: true };
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const before = file.threads.find((t) => t.id === card.thread)!;

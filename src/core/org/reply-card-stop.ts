@@ -52,6 +52,8 @@ import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
+import { turnBound } from './reply-card-op.js';
+import { lastTurnEnd } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -88,6 +90,7 @@ export function owedMessage(t: OrgThread, sid: string, nowMs: number, readBefore
   return null;
 }
 
+const endOf = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
@@ -234,8 +237,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       // While it is written (its whole-card read can outlast this check's time) the turn's end waits for it (reply-card.ts).
       noteStopWrite(sid, turn, needsKey(c), true);
       try {
-        await applyNeedsCard(taskId, sid, c);
-        asked.push(needsKey(c));
+        // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
+        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, task.status_report, endOf(lastTurnEnd(sid))))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);
