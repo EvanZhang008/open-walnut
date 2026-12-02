@@ -182,7 +182,7 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       return { note: null, verdict: 'skipped' };
     }
     const j = await judgeCardWhole(answeredFace(after), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
-    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms });
+    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (j.verdict !== 'missing' || told.sigs.includes(j.sig)) return { note: null, verdict: j.verdict };
     // Counted only once it reached the session (noteTold), never here.
     return { note: fullNote(after.id, j.missing ?? 'what the things it names are'), verdict: 'missing', sig: j.sig };
