@@ -194,6 +194,12 @@ function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMar
   // The timer ends the mark itself: nothing rests on the clock reading past LEFT_HOLD_MS when it fires.
   n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) !== n) return; endHold(n, taskId, threadId, mark); redraw(taskId); }, LEFT_HOLD_MS));
   notifyLeft();
+  // Real use says how fast a card leaves: his action to the next frame, logged after that frame is painted.
+  const t0 = performance.now();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+    const frameMs = Math.round(performance.now() - t0);
+    setTimeout(() => log.info('org-threads', 'card he took away: left', { taskId, threadId, how, frameMs }), 0);
+  });
   return mark;
 }
 
