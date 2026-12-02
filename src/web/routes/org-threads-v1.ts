@@ -589,6 +589,14 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
+/** The words a session hears when its title for this thread is not written (the subject was taken), or undefined. */
+async function titleKeptFor(taskId: string, id: string, title: string, by: ThreadWriter): Promise<string | undefined> {
+  const [{ titleKept, TITLE_KEPT }, { replyIsCardOn }] = await Promise.all([import('../../core/org/thread-latest-write.js'), import('../../core/org/reply-is-card-switch.js')])
+  if (by === 'human' || !await replyIsCardOn()) return undefined
+  const t = (await readThreads(taskId)).threads.find((x) => x.id === id)
+  return t && titleKept(t, by) && t.title.trim() !== title.trim() ? TITLE_KEPT : undefined
+}
+
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
   return (await withKnownAwaits(await withTaskAsks(taskId, [thread])))[0] ?? thread
@@ -675,14 +683,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
   res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}) })
 }))
-
-/** The words a session hears when its title for this thread is not written (the subject was taken), or undefined. */
-async function titleKeptFor(taskId: string, id: string, title: string, by: ThreadWriter): Promise<string | undefined> {
-  const [{ titleKept, TITLE_KEPT }, { replyIsCardOn }] = await Promise.all([import('../../core/org/thread-latest-write.js'), import('../../core/org/reply-is-card-switch.js')])
-  if (by === 'human' || !await replyIsCardOn()) return undefined
-  const t = (await readThreads(taskId)).threads.find((x) => x.id === id)
-  return t && titleKept(t, by) && t.title.trim() !== title.trim() ? TITLE_KEPT : undefined
-}
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {
   const task = await nodeTask(req)

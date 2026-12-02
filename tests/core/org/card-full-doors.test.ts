@@ -207,14 +207,17 @@ describe('every write that can put a session\'s summary in his sight is read', (
       .filter((u) => /[(=]/.test(u.line) && !u.line.startsWith('export const PROGRESS_MAX'))
       .map((u) => `${u.f}: ${u.line}`)
     expect(uses.sort()).toEqual([
-      'core/org/reply-card.ts: const progress = c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
+      // threads_reply_is_card: a line's words through partWords (reply-part.ts), with the same length; its cut is told.
+      'core/org/reply-card.ts: const part = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;',
+      'core/org/reply-card.ts: const progress = part ? part.progress ?? \'\' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
+      'core/org/reply-card.ts: if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id));',
       'core/sessions/status-threads.ts: const max = opts.max ?? PROGRESS_MAX;',
       // Not a summary: what a waiting thread waits on, on its status row.
       'core/sessions/status-threads.ts: return { ...asState(report, \'waiting\'), waiting_kind: \'outside\', waiting_on: on.slice(0, cutEnd(on, PROGRESS_MAX)) };',
     ])
     // Both doors pass it, and tell what goes over it.
-    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)\)/)
-    expect(src('core/org/reply-card.ts')).toMatch(/if \(max && c\.summary && progress\.length < c\.summary\.length\) refused\.push\(refusal\.cut\(/)
+    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)(?:, x\.turn)?\)/)
+    expect(src('core/org/reply-card.ts')).toMatch(/if \((?:!part && )?max && c\.summary && progress\.length < c\.summary\.length\) refused\.push\(refusal\.cut\(/)
     const q = src('core/sessions/status-question.ts')
     expect(q).toMatch(/readThreadLines\(answer, threads\.refs, \{ \.\.\.\(max \? \{ max, cuts \} : \{\}\) \}\)/)
     expect(q).toMatch(/if \(max && cuts\.length\) await full\.tellLineCuts\(/)

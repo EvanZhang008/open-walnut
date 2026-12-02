@@ -199,7 +199,9 @@ describe('thread write fields', () => {
   const model = read('src/core/org/threads-model.ts')
   const block = /export interface ThreadPatch \{([\s\S]*?)\n\}/.exec(model)![1]
   // `line_done` and `words_over` are the status line's own (updateThread writes them only with `line`), never a route's or an op's.
-  const LINE_ONLY = new Set(['line_done', 'words_over'])
+  // `reply_is` and `latest` (threads_reply_is_card) are written only from a session's reply: its card
+  // line or its status answer (reply-part.ts), never from a route's body or an op's input.
+  const LINE_ONLY = new Set(['line_done', 'words_over', 'reply_is', 'latest'])
   // `branch_was` is the Undo toast's own (web useThreadLayerMove.ts: who hung it there, put back), read by the route, never an op's.
   const UNDO_ONLY = new Set(['branch_was'])
   const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))

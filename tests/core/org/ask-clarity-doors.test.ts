@@ -323,7 +323,10 @@ describe('class guard: every door that hands agent words to the user as an ask r
     const held = all.find((a) => a.f === 'core/org/thread-report-ask.ts')!.s
     expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
     // A decision line writes a summary only when it brings one.
-    expect(all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : summaryIsTheDecisions\(t\) \? \{\} : \{ reply: '' \}/)
+    // With threads_reply_is_card on and no summary, the reply's own words above the line (its part), never the ask.
+    const decision = all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s
+    expect(decision).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : part \? \{ reply: part, reply_is: 'reply' as const \} : summaryIsTheDecisions\(t\) \? \{\} : \{ reply: '' \}/)
+    expect(decision).toMatch(/const part = replyIsCard && !c\.summary\?\.trim\(\) \? replyPartText\(c\.part\) : '';/)
   })
 
   it('every AskUserQuestion for the user reaches the check after the worker route, and every Board write does', () => {

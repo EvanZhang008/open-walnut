@@ -27,6 +27,7 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-answered-check.ts': 'replyProse judges the words before the line',
   'src/core/peers/envelope-kit.ts': 'a notice quotes the words, the trailing line stripped',
   'src/core/sessions/session-request-notify.ts': 'noticeWordsOf: the words first, ack only when there are none',
+  'src/core/org/reply-part.ts': 'a card line\'s part of the reply is the words, the line stripped (stripTurnMarker)',
   'src/core/sessions/session-find.ts': 'searches the text as the screen shows it (stripTurnMarker)',
   'src/providers/history-ready-core.ts': 'a reply counts when words remain after the line is read off',
   'web/src/utils/turn-shape.ts': 'hides a turn only through noActionRows (a line alone)',
