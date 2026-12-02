@@ -20,6 +20,8 @@ import { testBun } from '../../helpers/bun-runtime.js'
 import { leaderPlainFiles, sandbox, seedHome, sha, walk, write, type Sandbox } from './helpers.js'
 import { bootStandbyTwin, type StandbyTwin, type StandbyTwinOptions } from './twin-link.js'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
+import { DaemonConnection } from '../../../src/providers/daemon-connection.js'
 
 const BUN = testBun()
 const WRITE_PART_RAW = 'fs-write-part-raw-v1'
@@ -287,5 +289,46 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     expect(fs.readdirSync(spoolDir).filter((n) => n.startsWith(`${child.pid}-`))).toEqual([])
     expect(walk(sb.target).filter((p) => p.endsWith('.walnut-part'))).toEqual([])
     await expectCopyIsHome()
+  }, 180_000)
+
+  // The server's own DaemonConnection as the link, over a TCP forward that counts the bytes going up: this daemon
+  // gets binary parts (about one wire byte a payload byte); an older one, run by hand with
+  // STANDBY_OLD_DAEMON_STANDALONE=<that tree>/src/providers/daemon-standalone.ts, gets base64 (4/3).
+  it('the server\'s DaemonConnection as the link: the parts go up as the daemon there reads them, and the copy is whole', async () => {
+    const t = await setUp('twin-real-conn', OLD_DAEMON ? { standalone: OLD_DAEMON } : {})
+    let up = 0
+    const sockets = new Set<net.Socket>()
+    const forward = net.createServer((client) => {
+      const to = net.connect(t.port, '127.0.0.1')
+      sockets.add(client); sockets.add(to)
+      client.on('data', (d: Buffer) => { up += d.length })
+      client.pipe(to); to.pipe(client)
+      const end = () => { client.destroy(); to.destroy() }
+      client.on('error', end); to.on('error', end); client.on('close', end); to.on('close', end)
+    })
+    await new Promise<void>((r) => forward.listen(0, '127.0.0.1', () => r()))
+    const conn = new DaemonConnection('standby-real-conn', { hostname: '127.0.0.1', user: undefined, port: undefined })
+    try {
+      await conn.connectDirect(`ws://127.0.0.1:${(forward.address() as net.AddressInfo).port}`)
+      expect(conn.hasCapability(WRITE_PART_RAW)).toBe(!OLD_DAEMON)
+      const r = new RemoteStandbyTarget({ connect: async () => conn, ...place(), walnut: CLI, linkWaitMs: 30_000 })
+      const before = up
+      const out = await batch(r)
+      expect(out.ok, out.ok ? '' : out.reason).toBe(true)
+      const overhead = (up - before) / r.stats.sentBytes
+      console.log(`real DaemonConnection to ${OLD_DAEMON ? `the older daemon ${OLD_DAEMON}` : 'this daemon'}: ${r.stats.sentBytes} payload bytes, ${up - before} bytes up, overhead ${overhead.toFixed(3)}, raw parts ${r.stats.rawParts}, base64 parts ${r.stats.base64Parts}`)
+      if (OLD_DAEMON) {
+        expect(r.stats.rawParts).toBe(0)
+        expect(overhead).toBeGreaterThan(1.3)
+      } else {
+        expect(r.stats.base64Parts).toBe(0)
+        expect(overhead).toBeLessThan(1.1)
+      }
+      await expectCopyIsHome()
+    } finally {
+      conn.disconnect()
+      for (const s of sockets) s.destroy()
+      forward.close()
+    }
   }, 180_000)
 })

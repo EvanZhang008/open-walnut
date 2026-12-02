@@ -3622,11 +3622,12 @@ export class DaemonConnection {
     const inProcess = isInProcessDaemonSocket(this.ws)
     // An fs.writePart part handed over as bytes (core/standby/remote-transport.ts) rides one binary
     // frame to a daemon whose hello reads it ('fs-write-part-raw-v1', write-part-frame.ts), built for
-    // that daemon instance (checked again just before it goes); to any other daemon it goes as the
-    // base64 text it always was. In this process the bytes are handed over as they are.
+    // that daemon instance (checked again just before it goes). Anywhere else it goes as the base64
+    // text it always was: an older daemon, a private write (a binary frame carries none), and the
+    // daemon in this process, whose frames are plain JSON values (daemon-in-process-client.ts).
     const rawPart = cmd === 'fs.writePart' && params.data instanceof Uint8Array ? params.data : null
-    const rawFor = rawPart && !inProcess && this.hasCapability(WRITE_PART_RAW_CAPABILITY) ? { instance: this._daemonInstanceId } : null
-    const payload = rawPart && !inProcess && !rawFor
+    const rawFor = rawPart && !inProcess && params.private !== true && this.hasCapability(WRITE_PART_RAW_CAPABILITY) ? { instance: this._daemonInstanceId } : null
+    const payload = rawPart && !rawFor
       ? { id, cmd, ...params, data: Buffer.from(rawPart.buffer, rawPart.byteOffset, rawPart.byteLength).toString('base64'), traceId }
       : { id, cmd, ...params, traceId }
     const message: string | Buffer = inProcess ? ''

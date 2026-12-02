@@ -8,7 +8,8 @@
  *   - R4: a part built for one daemon instance and still waiting to go when another took its place
  *     (a redial, perhaps to an older one) is never sent: "nothing was sent" (no-link), and the next
  *     try goes as that daemon reads it (over the paced own bulk connection, where a binary part
- *     waits at the gate by its bytes like any upload).
+ *     waits at the gate by its bytes like any upload);
+ *   - R5: a private write goes as text whatever it was given (a binary frame carries none).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import crypto from 'node:crypto'
@@ -136,4 +137,14 @@ describe('DaemonConnection: an fs.writePart part given as bytes', () => {
     await conn.send('fs.writePart', part(again, MB), 60_000)
     expect(daemon.getFramesFor('fs.writePart').map((f) => f.kind)).toEqual(['binary', 'text'])
   }, 90_000)
+
+  it('R5: a private write given as bytes goes as base64 text (a binary frame carries none)', async () => {
+    daemon.omitCapabilities(QUIET_LINK)
+    await connect()
+    const data = crypto.randomBytes(8 * KB)
+    await conn.send('fs.writePart', { ...part(data), private: true, attempt: 'a'.repeat(32) })
+    const frames = daemon.getFramesFor('fs.writePart')
+    expect(frames.map((f) => f.kind)).toEqual(['text'])
+    expect(JSON.parse(frames[0].text!)).toMatchObject({ private: true, data: data.toString('base64') })
+  }, 30_000)
 })
