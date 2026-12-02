@@ -18,9 +18,12 @@
    while it ran, so the strip comes and goes at once (globals.css), and a task
    link's working dot breathes its color, not its opacity (working-pulse.css). The plain chat's own absolute strip and ⋮ beside the
    person's bubble (session-plain-chat.css) outrank this rule and stay where they are.
+   A session message's markdown body stays in the flow: positioned, it was one more overlap
+   layer over the message's own, about 20 MB more for one long chat at 2560x1378 (the report's
+   "kept" lines, macOS run 46985401247), and the positioned message alone already keeps a
+   streamed block from leaving layers behind.
    Ratchet: tests/web/chat-layer-order.test.ts. */
 .session-msg,
-.session-msg .markdown-body,
 .session-msg-actions,
 .chat-message,
 .chat-message .markdown-body {

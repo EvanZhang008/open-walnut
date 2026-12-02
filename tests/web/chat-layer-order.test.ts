@@ -15,7 +15,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '../..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 /** Each surface that streams a reply, as the stylesheet names its boxes. */
-const BOXES = ['.session-msg', '.session-msg .markdown-body', '.session-msg-actions', '.chat-message', '.chat-message .markdown-body'];
+const BOXES = ['.session-msg', '.session-msg-actions', '.chat-message', '.chat-message .markdown-body'];
 /** A class whose box may not be put back in the flow's paint order. */
 const CLASSES = ['session-msg', 'session-msg-actions', 'chat-message', 'markdown-body'];
 
@@ -47,6 +47,11 @@ describe('a chat message paints its boxes in order', () => {
       // No offset: the rule changes the paint order, never where a box sits.
       expect(rule!.body).not.toMatch(/\b(top|left|right|bottom|inset)\s*:/);
     }
+  });
+
+  it('leaves a session message\'s markdown body in the flow: positioned, it is one more overlap layer per message', () => {
+    const own = rules(read('web/src/styles/chat-layer-order.css'));
+    expect(own.some((r) => r.selectors.includes('.session-msg .markdown-body'))).toBe(false);
   });
 
   it('is loaded with the message rows', () => {
