@@ -49,7 +49,11 @@ let companionSeen: { at: number; facts: PlaceFacts['companion'] } | null = null
 async function companionFacts(): Promise<PlaceFacts['companion']> {
   if (companionSeen && Date.now() - companionSeen.at < COMPANION_READ_MS) return companionSeen.facts
   const { cloudSessionEndpoint } = await import('../../cloud-ingest.js')
-  const ep = await cloudSessionEndpoint().catch(() => null)
+  let ep: Awaited<ReturnType<typeof cloudSessionEndpoint>>
+  try { ep = await cloudSessionEndpoint() } catch (err) {
+    // Unread, not "unpaired" (cloud-ingest.ts CompanionPairingUnreadable): said so, and read again on the next ask.
+    return { why: `the pairing with the Cloud companion could not be read: ${err instanceof Error ? err.message : String(err)}` }
+  }
   const facts: PlaceFacts['companion'] = ep ? { url: `${new URL(ep.url).origin}${DOOR_PATH}` } : { why: 'this computer is not paired with a Cloud companion (Phones & Cloud)' }
   companionSeen = { at: Date.now(), facts }
   return facts

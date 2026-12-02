@@ -237,6 +237,8 @@ describe('every lane that needs the endpoint', () => {
 describe('callers of the session endpoint outside cloud-ingest.ts', () => {
   const KNOWN = [
     'src/core/companion-build/mac.ts',
+    // The leader setup's companion witness place: an unread pairing is said as unread, never "not paired".
+    'src/core/leader/switch/setup-facts.ts',
     'src/core/leader/switch/witness-direct.ts',
     'src/providers/cloud-session-link.ts',
   ]

@@ -132,6 +132,8 @@ describe('the source: config:changed carries a config only through the helper', 
       // The backup kind read at the destination, kept in config once (Settings shows the switch as it is).
       'src/core/backup/backup-scheduler.ts',
       'src/core/config-broadcast.ts',
+      // The leader setup's two sections (leader_switch, standby), written from Settings > Remote Hosts.
+      'src/core/leader/switch/setup-facts.ts',
       // An AI's plugin_settings_set: the one plugin section it wrote.
       'src/core/plugins/plugin-settings.ts',
       // A plugin's config.patch: the one implementation, run on this server or on the leader for a placed backend.

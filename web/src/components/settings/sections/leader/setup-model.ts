@@ -93,7 +93,8 @@ export interface StepWords extends RowWords { action?: 'restart' | 'retry-witnes
 export function followWords(fo: SetupFollow | undefined): string {
   if (fo?.state === 'running') return 'Walnut is trying again now.';
   if (fo?.state === 'waiting' && fo.nextAt) return `Walnut tries again at ${clock(fo.nextAt)}; Retry tries now.`;
-  if (fo?.state === 'stopped' && fo.stoppedAt) return `Walnut stopped trying at ${clock(fo.stoppedAt)}: Retry tries again.`;
+  // The server's own word (its follow's state 'stopped'), its time read first: the line names no field after its words.
+  if (fo?.state === 'stopped' && fo.stoppedAt) { const at = clock(fo.stoppedAt); return `Walnut stopped trying at ${at}: Retry tries again.`; }
   return 'Retry tries again.';
 }
 
