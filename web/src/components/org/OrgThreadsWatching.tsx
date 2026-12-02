@@ -18,6 +18,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { watchReorder } from '../tasks/status-sections';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { ThreadLayersContext } from './thread-layers-context';
 
 /**
  * The card drawn a second time, in Watching (OrgThreads.tsx ThreadCard): its element ids get a suffix
@@ -78,7 +79,8 @@ export function OrgThreadsWatching({ threads, card, onReorder }: {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="org-thread-list" data-testid="org-thread-list" data-show="watching">
-              {threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}
+              {/* A copy here draws no layers (no Move under, no drag grip): its own group's card has them. */}
+              <ThreadLayersContext.Provider value={null}>{threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}</ThreadLayersContext.Provider>
             </ul>
           </SortableContext>
         </DndContext>

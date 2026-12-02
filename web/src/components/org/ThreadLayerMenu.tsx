@@ -14,6 +14,7 @@ import { moveTargets, threadParents } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useThreadLayers } from './thread-layers-context';
 import { useThreadLayerMove } from './useThreadLayerMove';
+import { LayerGrip } from './ThreadLayerDrag';
 
 /** An arrow out of a box: Take out. */
 const ICON_TAKE_OUT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5V13a.5.5 0 0 1-.5.5h-8A.5.5 0 0 1 3 13V5a.5.5 0 0 1 .5-.5H7" /></svg>;
@@ -46,6 +47,7 @@ export function ThreadLayerMenu({ t }: { t: OrgThread }) {
   if (!layers || t.owner || t.closed) return null;
   return (
     <span ref={anchor} className="org-thread-layer-anchor" onPointerDown={(e) => e.stopPropagation()}>
+      <LayerGrip t={t} />
       <button type="button" className="btn btn-sm btn-ghost org-thread-layer-btn" aria-label={`Move "${t.title}" under a parent`} title="Move under a parent, or take out" data-testid="org-thread-layer-menu-btn" {...buttonProps}>
         {ICON_MORE}
       </button>
