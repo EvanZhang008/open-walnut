@@ -378,6 +378,8 @@ export interface PreparedHintedSend {
 
 export interface HintSendOptions {
   requested?: RequestedHints;
+  /** The send's step clock (lib/step-clock.ts): its slow line names which part of the hints held it. */
+  clock?: import('../../lib/step-clock.js').StepClock;
   /** Injectable for tests; omitted = the live config. */
   config?: HintConfig;
   /** A person typed it. */
@@ -438,7 +440,9 @@ export async function prepareHintedSend(
   try {
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const hints = effectiveHints(config);
+    opts.clock?.mark('hints.config')
     const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, task } = await targetFor(sessionId, record, hints);
+    opts.clock?.mark('hints.target')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     const words = upstream ? upstream.text : message;
@@ -446,9 +450,11 @@ export async function prepareHintedSend(
     const usersWords = opts.sentBy === 'person' && opts.threads !== false && ambientTestRun() === undefined;
     // The user's words to an Org node become one of its Threads, whether or not its hint is on.
     const thread = usersWords ? await captureThread(record, task, words, opts) : null;
+    opts.clock?.mark('hints.thread')
     // Any other task's chat: the user's words are kept until its turn-end status says they are answered.
     // A task with Threads on keeps them too (filesUserAsks): its close and compaction read them there.
     const userAsk = usersWords ? await captureUserAsk(record, task, words, opts) : null;
+    opts.clock?.mark('hints.userAsk')
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
       hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,

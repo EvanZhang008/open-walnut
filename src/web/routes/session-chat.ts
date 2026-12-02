@@ -425,7 +425,7 @@ export function registerSessionChatRpc(): void {
     }
 
     const outputMode = await prepareHintedSend(data.sessionId, record, augmentedMessage, {
-      requested: requestedHintsOf(data.hints), sentBy: person ? 'person' : 'agent',
+      requested: requestedHintsOf(data.hints), sentBy: person ? 'person' : 'agent', clock,
       // Sent from a thread's Follow up on the Org page's Threads (core/org/thread-capture.ts).
       ...(typeof data.threadId === 'string' && /^th-[a-f0-9]{6,32}$/.test(data.threadId) ? { threadId: data.threadId } : {}),
       // A Retry that falls through to a fresh enqueue: its words were filed when first sent.
