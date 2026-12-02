@@ -10,10 +10,13 @@
  *                                                                           after the first view taken since, as before
  *
  * never from the spec the daemon kept from before the cut (the leader may run the plugin itself since), and never on a
- * timer while the leader can be asked. A process's first look holds them the same way and asks: a server that starts
- * again after the heal finds the leader heard just now and a spec from before the cut (review round 1, finding 1). The lease counts from the leader's last word as the daemon's view says it, also
- * in a server that starts while the leader is away (never from that start); with no such word (the daemon itself started
- * since: a machine restart) nothing the lease stops loads before the leader is heard once.
+ * timer while the leader can be asked. Nor in a process that has not asked: while the leader can be asked, each of them
+ * the spec names is held until the leader said yes to it in this process, since the spec a server reads at its start (or
+ * at its first view, which may come after its first look) may be from before a cut the leader has since acted on (review
+ * rounds 1 and 2, finding 1). A yes is spent once the spec drops the plugin. The lease counts from the leader's last word
+ * as the daemon's view says it, also in a server that starts while the leader is away (never from that start); with no
+ * such word (the daemon itself started since: a machine restart) nothing the lease stops loads before the leader is heard
+ * once.
  */
 import { INSTALLED_PLUGIN_LEASE_MS, PLACEMENT_ASK_EVERY_MS, RELINK_SETTLE_MS } from '../lib/plugin-backend-names.js'
 
@@ -54,18 +57,15 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   let leasedAtView = 0
   /** When the leader was first heard again after a lease stopped plugins (the settle runs from it: a leader that cannot be asked). */
   let relinkedAt: number | null = null
-  /** The placement ask in flight, when the last one began (monotonic), and whether this relink's leader has no such ask. */
+  /** The placement ask in flight, when each plugin was last asked about (monotonic), and whether this leader has no such ask. */
   let asking: Promise<void> | null = null
-  let askedAt = -Infinity
+  const askedAt = new Map<string, number>()
   let leaderCannotSay = false
+  /** The ones the leader said it places here, in this process since the lease was last out, while the spec names them. */
+  const said = new Set<string>()
   /** Looks that found the lease out: an answer asked before one of them is not the leader's word after the link came back. */
   let cuts = 0
   let ended = false
-  /**
-   * No look yet in this process. A server that starts (again) loads from the spec its daemon kept, which may be from before
-   * a cut the leader has since acted on, even when the daemon heard the leader just now: so it asks before it loads one.
-   */
-  let fresh = true
 
   /** Whether the link to the leader has been down for the lease, on whichever clock shows more. */
   function leaseOut(): boolean {
@@ -86,17 +86,20 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   }
 
   /**
-   * Ask the leader whether it places each of `ids` on this machine now, one round at a time and at most every
-   * PLACEMENT_ASK_EVERY_MS: a yes lets that one load at the next look; a no keeps it stopped (the leader runs it itself,
-   * or another machine does, until a later pick or a try again names it here); no answer asks again later.
+   * Ask the leader whether it places each of `ids` on this machine now, one round at a time and each at most every
+   * PLACEMENT_ASK_EVERY_MS (one never asked is asked at once): a yes lets that one load at the next look; a no keeps it
+   * stopped (the leader runs it itself, or another machine does, until a later pick or a try again names it here); no
+   * answer asks again later.
    */
   function askLeader(ids: string[]): void {
-    if (asking || ids.length === 0 || clock() - askedAt < PLACEMENT_ASK_EVERY_MS) return
-    askedAt = clock()
+    const now = clock()
+    const due = ids.filter((id) => now - (askedAt.get(id) ?? -Infinity) >= PLACEMENT_ASK_EVERY_MS)
+    if (asking || due.length === 0) return
+    for (const id of due) askedAt.set(id, now)
     const at = cuts
     let moved = false
     asking = (async () => {
-      for (const id of ids) {
+      for (const id of due) {
         const placed = await deps.askPlaced!(id)
         // The lease ran out again since the ask began: what the leader said then is not its word now.
         if (at !== cuts || ended) return
@@ -107,7 +110,9 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
           return
         }
         deps.log('info', placed ? 'plugin backends: the leader still places a plugin the lease stopped here; it starts again' : 'plugin backends: the leader no longer places a plugin the lease stopped here; it stays stopped', { pluginId: id })
-        if (placed && stopped.delete(id)) moved = true
+        if (!placed) continue
+        said.add(id)
+        if (stopped.delete(id)) moved = true
       }
     })().catch((err) => {
       deps.log('info', 'plugin backends: the leader did not answer where a plugin the lease stopped runs; asked again later', { error: err instanceof Error ? err.message : String(err) })
@@ -117,19 +122,21 @@ export function createPluginLease(deps: PluginLeaseDeps): PluginLease {
   return {
     async check({ named, stops }) {
       const out = leaseOut()
-      // The first look of a process holds what the lease stops as a lease that ran out would, wherever the ask is wired (a
-      // leader that cannot be asked then settles as after a relink).
-      const first = fresh && !!deps.askPlaced
-      fresh = false
-      if (out || first) {
-        if (out) {
-          cuts += 1
-          relinkedAt = null
-          askedAt = -Infinity
-          leaderCannotSay = false
-        }
-        if (stopped.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
-        for (const id of await stops()) stopped.add(id)
+      if (out) {
+        cuts += 1
+        relinkedAt = null
+        askedAt.clear()
+        leaderCannotSay = false
+        said.clear()
+      }
+      // A yes is the leader's word on the placement the spec named then: named here again later, it is asked again.
+      for (const id of said) if (!named.has(id)) said.delete(id)
+      // Out, all it stops is held. Heard, while the leader can be asked, each the leader has not said yes to in this process
+      // (a leader that cannot be asked then settles as after a relink, and is not asked again until the lease is out).
+      if (out || (deps.askPlaced && !leaderCannotSay)) {
+        const hold = [...await stops()].filter((id) => out || !said.has(id))
+        if (hold.length > 0 && stopped.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
+        for (const id of hold) stopped.add(id)
       }
       if (!out && stopped.size > 0) {
         if (deps.askPlaced && !leaderCannotSay) {

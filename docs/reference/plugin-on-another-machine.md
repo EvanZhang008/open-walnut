@@ -39,9 +39,11 @@ at once, also when the link fails. The machine that runs it stops it by itself a
 word from this Walnut. This Walnut starts it here about 3 minutes after the link failed (about a minute
 more when only the way to that machine is lost), and the row says it runs here instead, with **Try
 again**. When the link comes back, the other machine asks this Walnut first and starts the plugin again
-only if it is still placed there; the same holds whenever Walnut starts again on that machine. While the
-link stays up but that machine does not answer (an update of Walnut there, say), the plugin stays there
-and is not run here. A machine whose Walnut is too old to ask is not given such a plugin: update Walnut
-there first.
+only if it is still placed there. It asks the same way every time Walnut starts on that machine and every
+time the plugin is placed there anew, so a placement that machine kept from before a cut never starts it.
+While the link stays up but that machine does not answer (an update of Walnut there, say), the plugin
+stays there and is not run here. When this Walnut holds no link of its own to that machine's daemon, it
+cannot tell that, and counts the 3 minutes from that machine's last report. A machine whose Walnut is too
+old to ask is not given such a plugin: update Walnut there first.
 
 See also [Plugin development](plugin-development.md) for the sources Get more accepts.
