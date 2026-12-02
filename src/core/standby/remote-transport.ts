@@ -28,6 +28,7 @@ import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
+import { WRITE_PART_RAW_CAPABILITY } from '../../providers/write-part-frame.js'
 import { SCRIPT_MAX_TIMEOUT_MS } from '../../providers/host-script-core.js'
 import { runScriptOnHost } from '../hosts/host-script.js'
 import { HOST_EXEC_DETACH_CAPABILITY, workSurvives } from '../hosts/work-survives.js'
@@ -104,8 +105,14 @@ export interface RemoteStats {
   /** Daemon commands answered, and those sent again after a dropped link. */
   commands: number
   resent: number
-  /** Payload bytes written there (chunks and uploads, before base64). */
+  /** Payload bytes written there (chunks and uploads, before any encoding). */
   sentBytes: number
+  /**
+   * fs.writePart parts handed to the link as bytes (a daemon that reads binary parts,
+   * 'fs-write-part-raw-v1': no base64 on the wire) and as base64 text (an older one).
+   */
+  rawParts: number
+  base64Parts: number
   /** How long the last apply ran there, its answer's way back included (ms). */
   lastApplyMs: number
   /** Bytes staged in the spool, the most it held at once, and the time its writes took (ms). */
@@ -115,7 +122,7 @@ export interface RemoteStats {
 }
 
 export class RemoteStandbyTarget implements StandbyTransport {
-  readonly stats: RemoteStats = { commands: 0, resent: 0, sentBytes: 0, lastApplyMs: 0, spooledBytes: 0, spoolPeakBytes: 0, spoolWriteMs: 0 }
+  readonly stats: RemoteStats = { commands: 0, resent: 0, sentBytes: 0, rawParts: 0, base64Parts: 0, lastApplyMs: 0, spooledBytes: 0, spoolPeakBytes: 0, spoolWriteMs: 0 }
   /** The last command gave up on a link that stayed down (the runner skips its retries then). */
   unreachable = false
   /** The last apply's answer (its verify pass and the drift reports waiting). */
@@ -181,14 +188,18 @@ export class RemoteStandbyTarget implements StandbyTransport {
     if (this.closed) throw closedError()
   }
 
-  /** One daemon command, sent again over a new link while the link is down (only commands that may run twice). */
-  private async call(cmd: string, params: Record<string, unknown>, timeoutMs = COMMAND_TIMEOUT_MS): Promise<Record<string, unknown>> {
+  /**
+   * One daemon command, sent again over a new link while the link is down (only commands that may run twice).
+   * `params` may be made per link (what that link's daemon reads).
+   */
+  private async call(cmd: string, params: Record<string, unknown> | ((link: DaemonLink) => Record<string, unknown>), timeoutMs = COMMAND_TIMEOUT_MS): Promise<Record<string, unknown>> {
     const until = Date.now() + (this.o.linkWaitMs ?? 120_000)
     for (let attempt = 0; ; attempt++) {
       this.open()
       let reply: Record<string, unknown>
       try {
-        reply = await (await this.conn()).send(cmd, params, timeoutMs)
+        const link = await this.conn()
+        reply = await link.send(cmd, typeof params === 'function' ? params(link) : params, timeoutMs)
       } catch (err) {
         if (linkFailureKind(err) && Date.now() >= until) this.unreachable = true
         if (!linkFailureKind(err) || Date.now() >= until) throw err
@@ -214,8 +225,15 @@ export class RemoteStandbyTarget implements StandbyTransport {
     for (let off = 0; ;) {
       const part = data.subarray(off, off + PART_BYTES)
       const final = off + part.length >= data.length
+      let raw = false
       try {
-        await this.call('fs.writePart', { path: remote, offset: off, data: part.toString('base64'), final, size: data.length, sha256: sha })
+        // A daemon that reads binary parts takes the bytes (DaemonConnection sends them as one binary
+        // frame, write-part-frame.ts); any other link gets base64 text, as before. The staged bytes
+        // are the same either way, so a file may take parts of both (a daemon updated mid-batch).
+        await this.call('fs.writePart', (link) => {
+          raw = link.hasCapability?.(WRITE_PART_RAW_CAPABILITY) === true
+          return { path: remote, offset: off, data: raw ? part : part.toString('base64'), final, size: data.length, sha256: sha }
+        })
       } catch (err) {
         if (!(err instanceof RemoteRefusal)) throw err
         if (err.code === 'gap' && err.have !== undefined && err.have >= 0 && err.have < off) { off = err.have; continue }
@@ -224,6 +242,8 @@ export class RemoteStandbyTarget implements StandbyTransport {
         throw err
       }
       this.stats.sentBytes += part.length
+      if (raw) this.stats.rawParts++
+      else this.stats.base64Parts++
       if (final) return
       off += part.length
     }

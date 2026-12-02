@@ -1082,6 +1082,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // fsyncs and renames. Not bridge-reachable, not for followers. Optional:
   // without it a workspace move cannot relay files through the server to this host.
   'fs-write-part-v1',
+  // 'fs-write-part-raw-v1' (write-part-frame.ts, daemon-door.ts): a plain fs.writePart may come
+  // as ONE binary WebSocket frame, its part's bytes raw instead of base64 in JSON (a third
+  // fewer bytes on the link); the same command, gates and reply (JSON, by id) as the text frame,
+  // which still works as before. Optional: without it the sender sends base64 text.
+  'fs-write-part-raw-v1',
   // 'upload-part-v1' (transfer-core.ts uploadPart): `upload.part {uploadId, name, size,
   // offset, data, sha256?, sessionId?, taskId?}`, a file a person attached to a
   // session from a phone, in chunks of at most 4 MB, the same staging rules as

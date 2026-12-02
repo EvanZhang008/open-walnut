@@ -18,9 +18,11 @@ import { runningApply } from '../../../src/core/standby/apply-status.js'
 import { standbyStatus, takeBatch, verifyStandby } from '../../../src/core/standby/index.js'
 import { testBun } from '../../helpers/bun-runtime.js'
 import { leaderPlainFiles, sandbox, seedHome, sha, walk, write, type Sandbox } from './helpers.js'
-import { bootStandbyTwin, type StandbyTwin } from './twin-link.js'
+import { bootStandbyTwin, type StandbyTwin, type StandbyTwinOptions } from './twin-link.js'
+import { spawn } from 'node:child_process'
 
 const BUN = testBun()
+const WRITE_PART_RAW = 'fs-write-part-raw-v1'
 const ROOT = path.resolve(__dirname, '../../..')
 const CLI = [BUN ?? 'bun', path.join(ROOT, 'src/cli.ts')]
 const DIE = (point: string) => [BUN ?? 'bun', path.join(__dirname, 'fixtures/receive-and-die.ts'), point]
@@ -36,12 +38,12 @@ afterEach(async () => {
 })
 const settle = () => new Promise((r) => setTimeout(r, 30))
 
-async function setUp(name: string): Promise<StandbyTwin> {
+async function setUp(name: string, opts: StandbyTwinOptions = {}): Promise<StandbyTwin> {
   sb = await sandbox(name)
   dbs.push(...seedHome(sb.home).dbs)
   write(sb.home, 'big/more.bin', crypto.randomBytes(6 * 1024 * 1024))
   await settle()
-  twin = await bootStandbyTwin(path.join(sb.root, 'twin'), BUN!)
+  twin = await bootStandbyTwin(path.join(sb.root, 'twin'), BUN!, opts)
   return twin
 }
 
@@ -64,6 +66,10 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     const r = target(t)
     const first = await batch(r)
     expect(first.ok, first.ok ? '' : first.reason).toBe(true)
+    // This daemon reads binary parts ('fs-write-part-raw-v1'): every part went as bytes.
+    expect(t.frames.binary).toBeGreaterThan(5)
+    expect(r.stats).toMatchObject({ base64Parts: 0 })
+    expect(r.stats.rawParts).toBe(t.frames.binary)
     await expectCopyIsHome()
     write(sb.home, 'memory/MEMORY.md', '# second version\n')
     await settle()
@@ -109,6 +115,7 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
       connect: async () => {
         const l = await connect()
         return {
+          hasCapability: (name: string) => l.hasCapability?.(name) ?? false,
           async send(cmd, params, timeoutMs) {
             const n = ++writes
             if (n === 3) setTimeout(() => t.drop(), 0)
@@ -121,7 +128,10 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     const out = await batch(wrapped)
     expect(out.ok, out.ok ? '' : out.reason).toBe(true)
     expect(wrapped.stats.resent).toBeGreaterThan(0)
+    // The parts cut off by the drop and the kill were binary frames: they went again, and the copy is whole.
+    expect(t.frames.binary).toBeGreaterThan(5)
     await expectCopyIsHome()
+    expect(walk(sb.target).filter((p) => p.endsWith('.walnut-part'))).toEqual([])
   }, 180_000)
 
   it('a leader restarted while its apply runs there finds the target busy, then goes on from that batch; the apply ran once', async () => {
@@ -201,4 +211,81 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
       expect(fs.existsSync(path.join(sb.target, '.apply'))).toBe(false)
     }, 180_000)
   }
+
+  // An older server (it sends base64 text only, as trunk before 'fs-write-part-raw-v1') and this daemon:
+  // every part is the text frame it always was, byte for byte, and the copy is the home.
+  it('an older server that sends base64 only: the text frames are as they were, and the copy is whole', async () => {
+    const t = await setUp('twin-old-server', { hideCapabilities: [WRITE_PART_RAW] })
+    t.frames.record = true
+    const r = target(t)
+    expect((await batch(r)).ok).toBe(true)
+    write(sb.home, 'memory/MEMORY.md', '# second version\n')
+    await settle()
+    expect((await batch(r)).ok).toBe(true)
+    expect(t.frames.binary).toBe(0)
+    expect(r.stats.rawParts).toBe(0)
+    expect(t.frames.writePartText.length).toBeGreaterThan(5)
+    for (const text of t.frames.writePartText) {
+      const f = JSON.parse(text) as Record<string, unknown>
+      // The exact frame the base64 sender made: these keys, in this order, the part as base64.
+      expect(Object.keys(f)).toEqual(['id', 'cmd', 'path', 'offset', 'data', 'final', 'size', 'sha256'])
+      expect(text).toBe(JSON.stringify({ id: f.id, cmd: 'fs.writePart', path: f.path, offset: f.offset, data: f.data, final: f.final, size: f.size, sha256: f.sha256 }))
+      expect(typeof f.data === 'string' && Buffer.from(f.data, 'base64').toString('base64') === f.data).toBe(true)
+    }
+    await expectCopyIsHome()
+  }, 180_000)
+
+  // The daemon of an older tree (trunk before 'fs-write-part-raw-v1'), run by hand:
+  // STANDBY_OLD_DAEMON_STANDALONE=<that tree>/src/providers/daemon-standalone.ts
+  const OLD_DAEMON = process.env.STANDBY_OLD_DAEMON_STANDALONE ?? ''
+  it.skipIf(!OLD_DAEMON)('an older daemon there: this server sends it base64 only, and the copy is whole', async () => {
+    const t = await setUp('twin-old-daemon', { standalone: OLD_DAEMON })
+    const r = target(t)
+    expect((await batch(r)).ok).toBe(true)
+    write(sb.home, 'memory/MEMORY.md', '# second version\n')
+    await settle()
+    expect((await batch(r)).ok).toBe(true)
+    expect(t.frames.binary).toBe(0)
+    expect(r.stats.rawParts).toBe(0)
+    expect(r.stats.base64Parts).toBeGreaterThan(5)
+    await expectCopyIsHome()
+    console.log(`old daemon ${OLD_DAEMON}: ${r.stats.base64Parts} base64 parts, ${t.frames.binary} binary`)
+  }, 180_000)
+
+  it('a leader SIGKILLed part way through a batch of binary parts: the next one sends only the chunks not there, and the copy is whole', async () => {
+    const t = await setUp('twin-sender-kill')
+    for (let i = 0; i < 4; i++) write(sb.home, `big/k${i}.bin`, crypto.randomBytes(2 * 1024 * 1024 + i))
+    await settle()
+    const spoolDir = path.join(sb.root, 'spool')
+    const args = { port: t.port, home: sb.home, target: sb.target, spoolDir, stagingDir: path.join(sb.root, 'staging'), walnut: CLI, slowMs: 150 }
+    const child = spawn(BUN!, [path.join(__dirname, 'fixtures/send-and-die.ts'), JSON.stringify(args)], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout!.on('data', (c: Buffer) => { out += c.toString() })
+    child.stderr!.on('data', (c: Buffer) => { out += c.toString() })
+    const chunksThere = () => (fs.existsSync(sb.target) ? walk(sb.target) : []).filter((p) => p.startsWith('chunks/') && !p.endsWith('.walnut-part'))
+    for (let i = 0; i < 600 && chunksThere().length < 4; i++) await new Promise((r) => setTimeout(r, 50))
+    const atKill = chunksThere().length
+    expect(atKill, out).toBeGreaterThanOrEqual(4)
+    child.kill('SIGKILL')
+    await new Promise<void>((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('exit', () => r()) })
+    expect(out).not.toMatch(/outcome/)
+    // Its spool folder is still there (named by its pid), and the target holds no batch yet.
+    expect(fs.readdirSync(spoolDir).length).toBe(1)
+    await expect(standbyStatus(sb.target)).rejects.toThrow(/holds no standby copy/)
+    const before = chunksThere().length
+    const binaryBefore = t.frames.binary
+    const next = new RemoteStandbyTarget({ connect: () => t.connect(), ...place(), walnut: CLI, linkWaitMs: 30_000 })
+    const done = await batch(next)
+    expect(done.ok, done.ok ? '' : done.reason).toBe(true)
+    const all = chunksThere().length
+    // Only the chunks not there went (and the upload's part): every part as bytes.
+    expect(next.stats.base64Parts).toBe(0)
+    expect(t.frames.binary - binaryBefore).toBe(next.stats.rawParts)
+    expect(next.stats.rawParts).toBeLessThanOrEqual(all - before + 2)
+    expect(next.stats.rawParts).toBeLessThan(all)
+    // The dead leader's spool folder was removed by this one; no staging file is left.
+    expect(fs.readdirSync(spoolDir).filter((n) => n.startsWith(`${child.pid}-`))).toEqual([])
+    expect(walk(sb.target).filter((p) => p.endsWith('.walnut-part'))).toEqual([])
+    await expectCopyIsHome()
+  }, 180_000)
 })

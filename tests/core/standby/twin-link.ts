@@ -14,6 +14,7 @@ import { WebSocket } from 'ws'
 import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { guardedPath } from '../../setup/exec-guard.js'
 import type { DaemonLink } from '../../../src/core/standby/remote-transport.js'
+import { socketLink, type FrameCounts, type LinkView } from './twin-socket-link.js'
 
 const STANDALONE = path.resolve(__dirname, '../../../src/providers/daemon-standalone.ts')
 
@@ -30,9 +31,20 @@ export interface StandbyTwin {
   kill(): Promise<void>
   start(): Promise<void>
   stop(): Promise<void>
+  /** The port the daemon listens on now (a new one after `start`). */
+  readonly port: number
+  /** The frames the links sent (twin-socket-link.ts). */
+  frames: FrameCounts
 }
 
-export async function bootStandbyTwin(dir: string, bun: string): Promise<StandbyTwin> {
+export interface StandbyTwinOptions {
+  /** Capabilities the links act as if the daemon lacked (an older server's view: it sends base64). */
+  hideCapabilities?: string[]
+  /** Another daemon-standalone.ts to run (an older tree's), instead of this tree's. */
+  standalone?: string
+}
+
+export async function bootStandbyTwin(dir: string, bun: string, opts: StandbyTwinOptions = {}): Promise<StandbyTwin> {
   const home = path.join(dir, 'home')
   const walnutHome = path.join(dir, 'walnut-home')
   fs.mkdirSync(home, { recursive: true })
@@ -50,9 +62,11 @@ export async function bootStandbyTwin(dir: string, bun: string): Promise<Standby
   let rpcId = 1
   /** What the daemon said it can do in its hello, read on each new socket (the server's DaemonConnection does the same). */
   let caps: string[] = []
+  const hidden = new Set(opts.hideCapabilities ?? [])
+  const frames: StandbyTwin['frames'] = { binary: 0, text: 0, writePartText: [], record: false }
 
   const start = async () => {
-    proc = spawn(bun, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    proc = spawn(bun, [opts.standalone ?? STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     port = await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('daemon twin did not print its port within 60 s')), 60_000)
       proc!.stdout!.on('data', (chunk: Buffer) => {
@@ -79,30 +93,14 @@ export async function bootStandbyTwin(dir: string, bun: string): Promise<Standby
     s.once('open', () => resolve(s))
     s.once('error', (err) => reject(markLinkFailure(err, 'no-link')))
   })
-  const link = (sock: WebSocket): DaemonLink => ({
-    hasCapability: (name: string) => caps.includes(name),
-    send(cmd, params = {}, timeoutMs = 30_000) {
-      if (sock.readyState !== WebSocket.OPEN) return Promise.reject(markLinkFailure(new Error('no link to the daemon'), 'no-link'))
-      const id = rpcId++
-      return new Promise((resolve, reject) => {
-        const done = () => { clearTimeout(timer); sock.off('message', onMessage); sock.off('close', onClose) }
-        const timer = setTimeout(() => { done(); reject(markLinkFailure(new Error(`${cmd}: no answer`), 'no-answer')) }, timeoutMs)
-        const onMessage = (data: Buffer) => {
-          let msg: Record<string, unknown>
-          try { msg = JSON.parse(data.toString()) as Record<string, unknown> } catch { return }
-          if (msg.id === id) { done(); resolve(msg) }
-        }
-        const onClose = () => { done(); reject(markLinkFailure(new Error(`${cmd}: the link went`), 'lost')) }
-        sock.on('message', onMessage)
-        sock.once('close', onClose)
-        sock.send(JSON.stringify({ id, cmd, ...params }))
-      })
-    },
-  })
+  const view: LinkView = { caps: () => caps, hidden, frames, nextId: () => rpcId++ }
+  const link = (sock: WebSocket): DaemonLink => socketLink(sock, view)
 
   return {
     home,
     walnutHome,
+    frames,
+    get port() { return port },
     async connect() {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         if (!proc) throw markLinkFailure(new Error('the daemon is not running'), 'no-link')

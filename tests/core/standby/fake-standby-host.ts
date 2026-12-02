@@ -3,7 +3,8 @@
  * daemons' own transfer core, fs.readRange reads the file, exec.script runs the receive op as
  * the walnut CLI would, and exec.run (background) runs it as a job.
  * `state.down` takes the link away; `state.fault` answers or drops one command; `log` records
- * each command and its payload bytes; `state.applyPoint` runs at each commit point of an apply
+ * each command and its payload bytes (an fs.writePart's `raw`: its part came as bytes); `caps` gives the link
+ * hasCapability (without it the link is an older one's, with no such method); `state.applyPoint` runs at each commit point of an apply
  * job (a gate, a delay); `state.applyRuns` counts the apply jobs that ran.
  */
 import crypto from 'node:crypto'
@@ -19,9 +20,9 @@ import type { CommitHooks } from '../../../src/core/standby/target.js'
 export type Fault = (cmd: string, params: Record<string, unknown>) => 'lost-before' | 'lost-after' | Record<string, unknown> | undefined
 
 /** A daemon link to this machine: the real transfer core, exec.script running the receive op in process. */
-export function fakeStandbyHost(root: string) {
+export function fakeStandbyHost(root: string, o: { caps?: () => readonly string[] } = {}) {
   const core = createTransferCore({ fs, path, crypto, spawn: spawn as unknown as TransferCoreDeps['spawn'], env: {}, home: root })
-  const log: Array<{ cmd: string; bytes: number; path?: string }> = []
+  const log: Array<{ cmd: string; bytes: number; path?: string; raw?: boolean }> = []
   const state = {
     down: false,
     fault: null as Fault | null,
@@ -82,8 +83,10 @@ export function fakeStandbyHost(root: string) {
     return { ok: false, error: `unknown command ${cmd}` }
   }
   const link: DaemonLink = {
+    // Only with `caps`: a link without the method is an older one (remote-transport sends base64 then).
+    ...(o.caps ? { hasCapability: (name: string) => o.caps!().includes(name) } : {}),
     async send(cmd, params = {}) {
-      log.push({ cmd: cmd === 'exec.script' ? `receive ${(params.args as string[])[3]}` : cmd === 'exec.run' ? `receive ${(params.argv as string[])[3]}` : cmd, bytes: typeof params.data === 'string' ? Buffer.from(params.data, 'base64').length : 0, ...(typeof params.path === 'string' ? { path: params.path } : {}) })
+      log.push({ cmd: cmd === 'exec.script' ? `receive ${(params.args as string[])[3]}` : cmd === 'exec.run' ? `receive ${(params.argv as string[])[3]}` : cmd, bytes: typeof params.data === 'string' ? Buffer.from(params.data, 'base64').length : params.data instanceof Uint8Array ? params.data.length : 0, ...(cmd === 'fs.writePart' ? { raw: params.data instanceof Uint8Array } : {}), ...(typeof params.path === 'string' ? { path: params.path } : {}) })
       if (state.down) throw markLinkFailure(new Error('link down'), 'no-link')
       await state.before?.(cmd, params)
       const f = state.fault?.(cmd, params)

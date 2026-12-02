@@ -15,6 +15,7 @@ import { RemoteStandbyTarget } from '../../../src/core/standby/remote-transport.
 import { composeManifest, runReceiveOp } from '../../../src/core/standby/receive.js'
 import { runningApply } from '../../../src/core/standby/apply-status.js'
 import { fakeStandbyHost } from './fake-standby-host.js'
+import { markLinkFailure } from '../../../src/providers/link-failure.js'
 
 const sha256Hex = (d: Buffer) => crypto.createHash('sha256').update(d).digest('hex')
 import { standbyStatus, takeBatch, verifyStandby } from '../../../src/core/standby/index.js'
@@ -645,5 +646,97 @@ describe('the receiving side', () => {
     await expect(runReceiveOp('init', sb.target, { export: path.join(sb.root, 'elsewhere.gz'), chunks: true }, path.join(sb.root, 'host-home'))).rejects.toThrow(/is not a file of/)
     await expect(runReceiveOp('apply', sb.target, { upload: path.join(sb.target, '.incoming', '..', 'standby.json') }, path.join(sb.root, 'host-home'))).rejects.toThrow(/is not a file of/)
     await expect(runReceiveOp('nope', sb.target, {}, path.join(sb.root, 'host-home'))).rejects.toThrow(/unknown receive op/)
+  })
+})
+
+// 'fs-write-part-raw-v1' (src/providers/write-part-frame.ts): a link whose daemon reads binary parts
+// is handed the bytes, any other base64 text. The staged bytes are the same either way.
+describe('a standby target on another host: parts as bytes or as base64', () => {
+  const RAW = 'fs-write-part-raw-v1'
+  const parts = (l: ReturnType<typeof fakeStandbyHost>, from = 0) => l.log.slice(from).filter((e) => e.cmd === 'fs.writePart')
+  /** Every chunk file of a target, by its path under chunks/, with its bytes' hash. */
+  const chunkFiles = (dir: string) => walkFiles(path.join(dir, 'chunks')).map((f) => `${path.relative(dir, f)} ${sha(f)}`).sort()
+
+  it('a daemon that reads them gets bytes; an older one base64; a copy begun as base64 goes on as bytes and is the same copy', async () => {
+    sb = await sandbox('remote-raw-mixed')
+    dbs.push(...seedHome(sb.home).dbs)
+    write(sb.home, 'big/more.bin', crypto.randomBytes(3 * 1024 * 1024 + 17))
+    await settle()
+    let caps: string[] = []
+    const l = fakeStandbyHost(sb.root, { caps: () => caps })
+    const t = remote(l)
+    // The control: a second target that only ever gets base64 (an older daemon there), the same batches.
+    const control = path.join(sb.root, 'control')
+    const lc = fakeStandbyHost(path.join(sb.root, 'control-host'))
+    const tc = new RemoteStandbyTarget({ connect: async () => lc.link, ...place(), dir: control, spoolDir: path.join(sb.root, 'spool-c'), linkWaitMs: 5_000 })
+    const both = async () => {
+      const a = await batch(t)
+      const c = await takeBatch({ home: sb.home, transport: tc, stagingDir: path.join(sb.root, 'staging-c') })
+      expect(a.ok, a.ok ? '' : a.reason).toBe(true)
+      expect(c.ok, c.ok ? '' : c.reason).toBe(true)
+    }
+    await both()
+    expect(parts(l).every((p) => p.raw === false)).toBe(true)
+    expect(t.stats).toMatchObject({ rawParts: 0 })
+    expect(t.stats.base64Parts).toBeGreaterThan(0)
+    write(sb.home, 'memory/MEMORY.md', '# second version\n')
+    await settle()
+    await both()
+    // The daemon there is updated: the next batch's parts go as bytes.
+    caps = [RAW]
+    write(sb.home, 'memory/MEMORY.md', '# third version\n')
+    write(sb.home, 'big/new.bin', crypto.randomBytes(2 * 1024 * 1024 + 5))
+    await settle()
+    const mark = l.log.length
+    await both()
+    const third = parts(l, mark)
+    expect(third.length).toBeGreaterThan(2)
+    expect(third.every((p) => p.raw === true)).toBe(true)
+    expect(t.stats.rawParts).toBe(third.length)
+    await expectCopyIsHome()
+    expect((await verifyStandby(control, { deep: true })).drift).toEqual([])
+    // Byte for byte the same chunks as the copy that only ever took base64.
+    expect(chunkFiles(sb.target)).toEqual(chunkFiles(control))
+    expect(chunkFiles(sb.target).length).toBeGreaterThan(3)
+  })
+
+  it('a daemon that changes under a batch (updated, then rolled back) leaves a whole batch made of both', async () => {
+    sb = await sandbox('remote-raw-flip')
+    dbs.push(...seedHome(sb.home).dbs)
+    for (let i = 0; i < 6; i++) write(sb.home, `big/f${i}.bin`, crypto.randomBytes(1024 * 1024 + i))
+    await settle()
+    let asked = 0
+    // Every third look says the daemon reads binary parts: the parts of one batch go both ways.
+    const l = fakeStandbyHost(sb.root, { caps: () => (++asked % 3 === 0 ? [RAW] : []) })
+    const t = remote(l)
+    const out = await batch(t)
+    expect(out.ok, out.ok ? '' : out.reason).toBe(true)
+    expect(t.stats.rawParts).toBeGreaterThan(0)
+    expect(t.stats.base64Parts).toBeGreaterThan(0)
+    await expectCopyIsHome()
+  })
+
+  it('a part as bytes that never went (another daemon took the place: no link) goes again as that daemon reads it', async () => {
+    sb = await sandbox('remote-raw-swap')
+    dbs.push(...seedHome(sb.home).dbs)
+    await settle()
+    let caps = [RAW]
+    const l = fakeStandbyHost(sb.root, { caps: () => caps })
+    let swapped = 0
+    l.state.before = async (cmd, params) => {
+      // The first part as bytes: the daemon there was replaced by an older one before it went.
+      if (cmd === 'fs.writePart' && params.data instanceof Uint8Array && !swapped++) {
+        caps = []
+        throw markLinkFailure(new Error('the daemon changed while the part waited to go; nothing was sent, try again'), 'no-link')
+      }
+    }
+    const t = remote(l)
+    const out = await batch(t)
+    expect(out.ok, out.ok ? '' : out.reason).toBe(true)
+    expect(swapped).toBeGreaterThan(0)
+    expect(t.stats.resent).toBeGreaterThan(0)
+    expect(t.stats.rawParts).toBe(0)
+    expect(parts(l).filter((p) => p.raw).length).toBe(1)
+    await expectCopyIsHome()
   })
 })

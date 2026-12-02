@@ -21,6 +21,7 @@ import { createServer } from 'node:net'
 import { writeFifoLine } from './mock-fifo-write.mjs'
 import { createAcpDaemon, type AcpStartParams } from '../../src/providers/acp-daemon.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
+import { decodeWritePartFrame, isWritePartFrame, WRITE_PART_RAW_CAPABILITY } from '../../src/providers/write-part-frame.js'
 import { unpackReplicaSyncLists } from '../../src/providers/replica-sync-gz.js'
 import { ARG_REF_TOKEN, ARG_REF_MIN_CHARS, argRefHash } from '../../src/providers/start-arg-refs.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
@@ -201,6 +202,11 @@ export class MockDaemon {
   /** Capabilities `hello` leaves out (a test models an older daemon). */
   private _omitCapabilities = new Set<string>()
   omitCapabilities(caps: string[]): void { this._omitCapabilities = new Set(caps) }
+  /** Every frame a client sent, as it came: binary (a write-part frame) or text, the command it named, its bytes (an fs.writePart text frame's own text). */
+  private _frames: Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string }> = []
+  getFramesFor(cmd: string): Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string }> {
+    return this._frames.filter((f) => f.cmd === cmd)
+  }
   /** User lines cmdSend actually wrote to a live FIFO. A `send` in the command
    *  log may have failed (ENXIO once the CLI exited) and been retried, so the
    *  log alone over-counts deliveries. Cleared with the command log. */
@@ -311,8 +317,24 @@ export class MockDaemon {
     this._connIndices.set(ws, this._connSeq++)
     ws.on('close', () => this._wsClients.delete(ws))
     ws.on('error', () => this._wsClients.delete(ws))
-    ws.on('message', (data) => {
+    ws.on('message', (data, isBinary) => {
+      // A binary write-part frame (fs-write-part-raw-v1), read as the real daemon reads it; a daemon
+      // that does not advertise it (omitCapabilities) reads every frame as text, as an older one does.
+      if (isBinary && !this._omitCapabilities.has(WRITE_PART_RAW_CAPABILITY)) {
+        const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
+        if (isWritePartFrame(bytes)) {
+          const got = decodeWritePartFrame(bytes)
+          this._frames.push({ kind: 'binary', cmd: 'error' in got ? null : String(got.frame.cmd), bytes: bytes.length })
+          if ('error' in got) { ws.send(JSON.stringify({ id: got.id, ok: false, error: got.error, code: 'bad_request' })); return }
+          const part = got.frame.data as Buffer
+          this.handleMessage(ws, JSON.stringify({ ...got.frame, data: part.toString('base64') }))
+          return
+        }
+      }
       const raw = typeof data === 'string' ? data : data.toString()
+      let named: string | null = null
+      try { named = String((JSON.parse(raw) as { cmd?: unknown }).cmd ?? '') } catch { /* not JSON: handleMessage answers */ }
+      this._frames.push({ kind: 'text', cmd: named, bytes: Buffer.byteLength(raw), ...(named === 'fs.writePart' ? { text: raw } : {}) })
       this.handleMessage(ws, raw)
     })
   }

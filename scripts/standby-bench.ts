@@ -26,6 +26,7 @@ import { scanHome } from '../src/core/standby/scan.js'
 import { snapshotTo, takeBatch, verifyStandby, type BatchOutcome } from '../src/core/standby/index.js'
 import { RemoteStandbyTarget, type DaemonLink } from '../src/core/standby/remote-transport.js'
 import { bootStandbyTwin, type StandbyTwin } from '../tests/core/standby/twin-link.js'
+import { WRITE_PART_RAW_CAPABILITY } from '../src/providers/write-part-frame.js'
 import { removeTree } from '../src/core/standby/target-files.js'
 import { setWriteGateEnabled } from '../src/utils/write-gate.js'
 import { writeTextFile } from '../src/utils/fs.js'
@@ -111,6 +112,18 @@ const diskWrites = (): number | null => {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * A request's bytes on the wire, as the link sends it: an fs.writePart part given as bytes is one
+ * binary frame (8 bytes, its header, the part) to a daemon that reads it, else base64 in JSON.
+ */
+function upBytes(l: DaemonLink, cmd: string, params: Record<string, unknown>): number {
+  const raw = cmd === 'fs.writePart' && params.data instanceof Uint8Array ? params.data : null
+  if (!raw) return Buffer.byteLength(JSON.stringify({ cmd, ...params }))
+  const { data: _data, ...head } = params
+  if (l.hasCapability?.(WRITE_PART_RAW_CAPABILITY)) return 8 + Buffer.byteLength(JSON.stringify({ cmd, ...head, len: raw.length })) + raw.length
+  return Buffer.byteLength(JSON.stringify({ cmd, ...head, data: '' })) + Math.ceil(raw.length / 3) * 4
+}
+
 /** A link slowed to `mbit` up, `downMbit` down and `rttMs` round trip: each frame waits for its bytes on the wire. */
 function slowLink(connect: () => Promise<DaemonLink>, mbit: number, downMbit: number, rttMs: number): { connect: () => Promise<DaemonLink>; wire: { up: number; down: number }; slow: { on: boolean } } {
   const wire = { up: 0, down: 0 }
@@ -134,8 +147,9 @@ function slowLink(connect: () => Promise<DaemonLink>, mbit: number, downMbit: nu
     connect: async () => {
       const l = await connect()
       return {
+        ...(typeof l.hasCapability === 'function' ? { hasCapability: (name: string) => l.hasCapability!(name) } : {}),
         async send(cmd, params = {}, timeoutMs) {
-          await take(Buffer.byteLength(JSON.stringify({ cmd, ...params })), mbit, 'up')
+          await take(upBytes(l, cmd, params), mbit, 'up')
           if (slow.on) await sleep(rttMs / 2)
           const reply = await l.send(cmd, params, timeoutMs)
           await take(Buffer.byteLength(JSON.stringify(reply)), downMbit, 'down')
@@ -214,7 +228,7 @@ async function main(): Promise<void> {
   if (!first.ok) throw new Error(`first batch void: ${first.reason}`)
   result.firstBatch = {
     totalMs: Math.round(first.stats.totalMs), holdMs: Math.round(first.stats.holdMs), pinMs: Math.round(first.stats.pinMs), sentGB: +(first.stats.sentBytes / 1024 ** 3).toFixed(2), files: first.stats.files,
-    ...(remote ? { applyMs: Math.round(remote.stats.lastApplyMs), spoolPeakGB: +(remote.stats.spoolPeakBytes / 1024 ** 3).toFixed(2), spoolWriteMs: Math.round(remote.stats.spoolWriteMs), commands: commands() - c0, wireUpGB: +((wireMB()!.up - w0!.up) / 1024 ** 3).toFixed(2), wireDownMB: +((wireMB()!.down - w0!.down) / 1024 ** 2).toFixed(1) } : {}),
+    ...(remote ? { applyMs: Math.round(remote.stats.lastApplyMs), spoolPeakGB: +(remote.stats.spoolPeakBytes / 1024 ** 3).toFixed(2), spoolWriteMs: Math.round(remote.stats.spoolWriteMs), rawParts: remote.stats.rawParts, base64Parts: remote.stats.base64Parts, commands: commands() - c0, wireUpGB: +((wireMB()!.up - w0!.up) / 1024 ** 3).toFixed(2), wireDownMB: +((wireMB()!.down - w0!.down) / 1024 ** 2).toFixed(1) } : {}),
   }
   log('first batch', result.firstBatch)
   if (slowSwitch) slowSwitch.on = true

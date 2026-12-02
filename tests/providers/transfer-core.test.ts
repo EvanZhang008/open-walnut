@@ -125,6 +125,44 @@ describe('fs.writePart', () => {
     await expect(core.writePart({ path: t, offset: 0, data: b64(Buffer.alloc(4 * MB + 1)) })).rejects.toMatchObject({ code: 'too_large' })
     await expect(core.writePart({ path: t, offset: 0, data: '', sha256: 'xyz' })).rejects.toMatchObject({ code: 'bad_request' })
   })
+
+  // 'fs-write-part-raw-v1': a part from a binary frame arrives as its bytes (write-part-frame.ts).
+  it('a part given as bytes stages the same bytes as its base64; a file may take parts of both', async () => {
+    const asText = path.join(tmp, 'raw1', 'text.bin')
+    const asBytes = path.join(tmp, 'raw1', 'bytes.bin')
+    const mixed = path.join(tmp, 'raw1', 'mixed.bin')
+    const s = sha(body)
+    for (const [i, c] of chunks.entries()) {
+      const offset = i * MB
+      const final = i === chunks.length - 1
+      const tail = final ? { final, size: body.length, sha256: s } : {}
+      await core.writePart({ path: asText, offset, data: b64(c), ...tail })
+      // A view into a larger buffer, as a frame's tail is: its own bytes only.
+      expect(await core.writePart({ path: asBytes, offset, data: new Uint8Array(c.buffer, c.byteOffset, c.byteLength), ...tail }))
+        .toEqual(final ? { staged: body.length, done: true, sha256: s } : { staged: offset + c.length })
+      await core.writePart({ path: mixed, offset, data: i % 2 ? Buffer.from(c) : b64(c), ...tail })
+    }
+    for (const f of [asText, asBytes, mixed]) expect(fs.readFileSync(f).equals(body), f).toBe(true)
+  })
+
+  it('a part given as bytes: a retry is a no-op, past the end is a gap, a torn tail is replaced, over 4 MB is refused', async () => {
+    const t = path.join(tmp, 'raw2', 'f.bin')
+    expect(await core.writePart({ path: t, offset: 0, data: chunks[0] })).toEqual({ staged: MB })
+    const before = fs.statSync(t + '.walnut-part').mtimeMs
+    expect(await core.writePart({ path: t, offset: 0 + MB - 10, data: chunks[0].subarray(MB - 10) })).toEqual({ staged: MB })
+    expect(fs.statSync(t + '.walnut-part').mtimeMs).toBe(before)
+    await expect(core.writePart({ path: t, offset: 2 * MB, data: chunks[2] })).rejects.toMatchObject({ code: 'gap', data: { have: MB } })
+    // A torn tail (half of part 1 landed): the part over it replaces it.
+    fs.appendFileSync(t + '.walnut-part', chunks[1].subarray(0, 1000))
+    expect(await core.writePart({ path: t, offset: MB, data: chunks[1] })).toEqual({ staged: 2 * MB })
+    expect(await core.writePart({ path: t, offset: 2 * MB, data: chunks[2], final: true, size: body.length, sha256: sha(body) }))
+      .toMatchObject({ done: true })
+    expect(fs.readFileSync(t).equals(body)).toBe(true)
+    await expect(core.writePart({ path: t, offset: 0, data: Buffer.alloc(4 * MB + 1) })).rejects.toMatchObject({ code: 'too_large' })
+    // Anything else that is not text stays refused as before.
+    await expect(core.writePart({ path: t, offset: 0, data: { type: 'Buffer', data: [1, 2] } })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(core.writePart({ path: t, offset: 0, data: [1, 2] })).rejects.toMatchObject({ code: 'bad_request' })
+  })
 })
 
 describe('transfer.reach', () => {

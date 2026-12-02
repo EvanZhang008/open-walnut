@@ -561,6 +561,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/replica-logs-core.ts',
   // Workspace transfer (fs.writePart, transfer.*) and host.facts: same import-or-inline rule.
   'src/providers/transfer-core.ts',
+  'src/providers/write-part-frame.ts',
   'src/providers/transfer-pack-core.ts',
   'src/providers/host-facts-core.ts',
   'src/providers/host-vitals-core.ts',

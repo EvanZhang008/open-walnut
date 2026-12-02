@@ -165,7 +165,8 @@ export function createTransferCore(deps: TransferCoreDeps) {
     var target = localPath(cmd.path, 'path')
     var offset = optInt(cmd.offset, 'offset', 0, Number.MAX_SAFE_INTEGER)
     if (offset === undefined) throw fail('bad_request', 'offset is required')
-    var buf = decodeBase64(cmd.data)
+    // 'fs-write-part-raw-v1': a binary frame's part comes as its bytes (write-part-frame.ts); a JSON frame can only give text.
+    var buf = cmd.data instanceof Uint8Array ? Buffer.from(cmd.data.buffer, cmd.data.byteOffset, cmd.data.byteLength) : decodeBase64(cmd.data)
     if (buf.length > MAX_PART_BYTES) throw fail('too_large', 'a part carries at most ' + MAX_PART_BYTES + ' bytes')
     var final = cmd.final === true
     var size = optInt(cmd.size, 'size', 0, Number.MAX_SAFE_INTEGER)

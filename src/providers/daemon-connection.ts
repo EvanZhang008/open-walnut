@@ -150,6 +150,7 @@ import { BootStartKeeper, type BootStartView } from './remote-boot-start-keeper.
 import { freshLinkWaitMs, hostSliceWaitMs } from './host-slice-pace.js'
 import { AWAKE_TICK_MS, AwakeDownClock } from './awake-down-clock.js'
 import { assertFrameFits, DAEMON_FRAME_MAX_BYTES, DaemonFrameTooLargeError, neverFitsGatewayReply, tooLargeGatewayReply, tooSlowGatewayReply } from './daemon-frame-cap.js'
+import { encodeWritePartFrame, WRITE_PART_RAW_CAPABILITY } from './write-part-frame.js'
 import { FOLD_CHECKPOINT_FORMAT } from './fold-checkpoint-core.js'
 import { annotateCredentialFailure, SSH_EVIDENCE_PREFIX } from './ssh-credential-evidence.js'
 import { cancelRecordedForwards, exitControlMaster, hostControlSocketPath, masterLastWords, ownedMuxClientArgs, planControlMaster, recordForward, startControlMaster, type MasterControl } from './ssh-control-master.js'
@@ -749,9 +750,16 @@ function requestBytesEstimate(params: Record<string, unknown>): number {
   let n = 0
   for (const v of Object.values(params)) {
     if (typeof v === 'string') n += v.length
+    else if (v instanceof Uint8Array) n += v.length
     else if (Array.isArray(v)) n += v.length * 64
   }
   return n
+}
+
+/** A write-part frame's header: the command without its bytes (write-part-frame.ts). */
+function withoutData(payload: Record<string, unknown>): Record<string, unknown> {
+  const { data: _data, ...head } = payload
+  return head
 }
 
 /** A request's size as sent (its JSON), for the few commands routed by it. */
@@ -3610,14 +3618,26 @@ export class DaemonConnection {
     const traceId = typeof params.traceId === 'string' && params.traceId
       ? params.traceId
       : crypto.randomBytes(4).toString('hex')
-    const payload = { id, cmd, ...params, traceId }
     // A daemon in this process takes the object itself (in-process-daemon-socket.ts): no text, no cap.
     const inProcess = isInProcessDaemonSocket(this.ws)
-    const message = inProcess ? '' : JSON.stringify(payload)
+    // An fs.writePart part handed over as bytes (core/standby/remote-transport.ts) rides one binary
+    // frame to a daemon whose hello reads it ('fs-write-part-raw-v1', write-part-frame.ts), built for
+    // that daemon instance (checked again just before it goes); to any other daemon it goes as the
+    // base64 text it always was. In this process the bytes are handed over as they are.
+    const rawPart = cmd === 'fs.writePart' && params.data instanceof Uint8Array ? params.data : null
+    const rawFor = rawPart && !inProcess && this.hasCapability(WRITE_PART_RAW_CAPABILITY) ? { instance: this._daemonInstanceId } : null
+    const payload = rawPart && !inProcess && !rawFor
+      ? { id, cmd, ...params, data: Buffer.from(rawPart.buffer, rawPart.byteOffset, rawPart.byteLength).toString('base64'), traceId }
+      : { id, cmd, ...params, traceId }
+    const message: string | Buffer = inProcess ? ''
+      : rawFor ? encodeWritePartFrame(withoutData(payload), rawPart!) : JSON.stringify(payload)
     // Its bytes, counted only where a pacer needs them (below): a Chinese note is three bytes a character.
-    const messageBytes = () => Buffer.byteLength(message)
+    const messageBytes = () => (typeof message === 'string' ? Buffer.byteLength(message) : message.length)
     // A frame over the daemon's cap closes the socket for every session on the host.
-    if (!inProcess) assertFrameFits(message, `the ${cmd} command`, this.hostKey)
+    if (!inProcess) {
+      if (typeof message === 'string') assertFrameFits(message, `the ${cmd} command`, this.hostKey)
+      else if (message.length > DAEMON_FRAME_MAX_BYTES) throw new DaemonFrameTooLargeError(`the ${cmd} command`, message.length, this.hostKey)
+    }
 
     // A test server never resumes or writes into a session it did not start.
     const gateScope = { host: this.hostKey, url: this._lastWsUrl, instance: this._daemonInstanceId }
@@ -3684,6 +3704,12 @@ export class DaemonConnection {
           throw markLinkFailure(new Error(`${cmd}: the upload channel to ${this.hostKey} dropped while it waited to go up; nothing was sent, try again`), 'no-link')
         }
       }
+    }
+
+    // A binary part goes only to the daemon instance it was built for: one that came in its place
+    // meanwhile (a redial, perhaps to an older daemon) gets nothing, and the retry builds it afresh.
+    if (rawFor && rawFor.instance !== this._daemonInstanceId) {
+      throw markLinkFailure(new Error(`${cmd}: the daemon on ${this.hostKey} changed while the part waited to go; nothing was sent, try again`), 'no-link')
     }
 
     const startedAt = Date.now()

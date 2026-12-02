@@ -8,10 +8,14 @@
  * asked (DaemonRuntimeOptions.door): the server calls the runtime directly, and the door serves
  * everyone else with the same handlers, so the legacy protocol and its commands stay one code path.
  */
+import { isWritePartFrame } from './write-part-frame.js'
+
 /** What the door hands each socket event to: the runtime's own handlers. `W` is the runtime's socket type. */
 export interface DoorHandlers<W> {
   open(ws: W): void
   message(ws: W, text: string): void
+  /** One fs.writePart part as a binary frame ('fs-write-part-raw-v1', write-part-frame.ts), its bytes as they came. */
+  binary?(ws: W, bytes: Uint8Array): void
   /** Any frame back (ping, pong) is proof of life; a pong carries back the payload of the ping it answers. */
   heard(ws: W, pong?: Uint8Array): void
   /** The socket's buffer drained: send what waited. */
@@ -57,7 +61,10 @@ export function openDaemonDoor<W>(handlers: DoorHandlers<W>, data: () => unknown
     },
     websocket: {
       open: (ws) => handlers.open(ws),
-      message: (ws, msg) => handlers.message(ws, typeof msg === 'string' ? msg : Buffer.from(msg).toString()),
+      message: (ws, msg) => {
+        if (typeof msg !== 'string' && handlers.binary && isWritePartFrame(msg)) { handlers.binary(ws, msg); return }
+        handlers.message(ws, typeof msg === 'string' ? msg : Buffer.from(msg).toString())
+      },
       ping: (ws) => handlers.heard(ws),
       pong: (ws, data) => handlers.heard(ws, data),
       drain: (ws) => handlers.drain(ws),

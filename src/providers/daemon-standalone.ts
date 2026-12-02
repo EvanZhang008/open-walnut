@@ -195,6 +195,7 @@ import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, Fo
 import { createRuntimeTimers } from './daemon-runtime-timers.js'
 import { createInProcessClient } from './daemon-in-process-client.js'
 import { DAEMON_STAMP_NAME, openDaemonDoor, publishDoorFiles } from './daemon-door.js'
+import { decodeWritePartFrame } from './write-part-frame.js'
 import { createSpawnPool } from './spawn-pool.js'
 import { createDaemonChildSpawn, type ChildProcessUse } from './daemon-child-spawn.js'
 import { DaemonSessionGate, createDaemonCronRuntime, persistCronHooks, processStartedAtMs, readCronCliConfig, cliOneShotTime, nextCliCronMinute, CRON_PROMPT_LIMIT } from './daemon-cron-runtime.js'
@@ -7068,6 +7069,14 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     message(ws, text) {
       heardFrom(ws)
       handleCommand(ws, text)
+    },
+    // One fs.writePart part as raw bytes ('fs-write-part-raw-v1'): decoded, then the same gates,
+    // home adoption and dispatch as a text frame. A frame that does not read is answered, never thrown.
+    binary(ws, bytes) {
+      heardFrom(ws)
+      const got = decodeWritePartFrame(bytes)
+      if ('error' in got) return sendError(ws, got.id, got.error, { code: 'bad_request' })
+      handleCommandFrame(ws, got.frame)
     },
     heard: (ws, pong) => heardFrom(ws, pong && pong.length ? Number(Buffer.from(pong).toString()) : undefined),
     // Socket buffer drained: flush what Bun dropped (send() === 0) while saturated (safeSend/enqueueForDrain).
