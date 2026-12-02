@@ -159,6 +159,36 @@ describe('rule 6: the parent card sits in the group of its most urgent other bra
   })
 })
 
+describe('a lone open branch of a parent thread that is closed or acknowledged is its own card, marked', () => {
+  const closed = { how: 'acked' as const, at: AT, by: 'human' as const }
+  it('closed parent: no card with one row, in the grouped and the flat layout', () => {
+    const beds = thread('Raised beds', 'answered', 30, { closed })
+    const soil = thread('Soil', 'answered', 20, { branchOf: under(beds) })
+    const g = layered([beds, soil])
+    expect(Object.values(g).flat().some((e) => e.kind === 'parent')).toBe(false)
+    expect(g.read).toEqual([{ kind: 'card', key: soil.id, thread: soil, under: { id: beds.id, title: 'Raised beds', card: false } }])
+    const f = layerFlatLists({ open: [soil], hidden: [], snoozed: [], closed: [beds] }, [beds, soil])
+    expect(Object.values(f).flat().some((e) => e.kind === 'parent')).toBe(false)
+    expect(f.open).toEqual([{ kind: 'card', key: soil.id, thread: soil, under: { id: beds.id, title: 'Raised beds', card: false } }])
+  })
+
+  it('acknowledged parent: no card with one row, in the grouped and the flat layout', () => {
+    const beds = thread('Raised beds', 'answered', 30)
+    const soil = thread('Soil', 'answered', 20, { branchOf: under(beds) })
+    const empty = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] }
+    const g = layerThreadGroups({ ...empty, read: [soil], known: [beds] }, [beds, soil])
+    expect(Object.values(g).flat().some((e) => e.kind === 'parent')).toBe(false)
+    expect(g.read[0]).toMatchObject({ kind: 'card', key: soil.id, under: { id: beds.id, card: false } })
+    // The flat layout: an acknowledged thread is among the closed ones there (drawn alone).
+    const f = layerFlatLists({ open: [soil], hidden: [], snoozed: [], closed: [beds] }, [beds, soil])
+    expect(Object.values(f).flat().some((e) => e.kind === 'parent')).toBe(false)
+    // In progress itself, the parent stands beside its one branch.
+    const working = { ...beds, state: 'working' as const }
+    const live = layerThreadGroups({ ...empty, read: [soil], working: [working] }, [working, soil])
+    expect(parentIn(live.read)?.rows.map((r) => r.thread.id)).toEqual([soil.id])
+  })
+})
+
 describe('rule 7: a parent goes when its last branch closes', () => {
   it('one open branch left is its own card, marked; none, nothing', () => {
     const seeds = thread('Seed order', 'answered', 10, { branchOf: { id: 'tp-aaaaaaaaaaaa', name: 'Spring orders', by: 'human', at: AT } })

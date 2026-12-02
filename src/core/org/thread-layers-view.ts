@@ -170,8 +170,10 @@ export function layerLists<G extends string, T extends LayerThread>(lists: Reado
     }
   }
   // The parent cards (rules 5 to 7): its branches are the rows, never the parent's own thread. Two
-  // rows or more, or one beside the parent's own thread, and one of them (or that thread) with a
-  // result or in progress.
+  // rows or more, or one beside the parent's own thread when that thread itself has a result or is in
+  // progress (drawn in the card); and one of them (or that thread) with a result or in progress. A
+  // parent thread closed or acknowledged with one branch left is no card: that branch is its own
+  // card, marked "Under <parent>".
   const isLive = (k: RowKind | 'alone') => k === 'result' || k === 'progress';
   const cards = new Map<string, { entry: ParentEntry<T>; at: G; first: string }>();
   for (const [key, ms] of members) {
@@ -181,7 +183,7 @@ export function layerLists<G extends string, T extends LayerThread>(lists: Reado
     const rows = ms.filter((m) => m !== self && m.kind !== 'alone') as Array<{ t: T; g: G; kind: RowKind }>;
     const live = rows.filter((m) => isLive(m.kind));
     const selfLive = !!self && isLive(self.kind);
-    if (rows.length < (self ? 1 : 2) || (!live.length && !selfLive)) continue;
+    if (rows.length < (selfLive ? 1 : 2) || (!live.length && !selfLive)) continue;
     // Rule 6: the group of its most urgent branch; with none live, the parent thread's own.
     const at = opts.order.find((g) => live.some((m) => m.g === g)) ?? self!.g;
     const first = live.find((m) => m.g === at)?.t.id ?? self!.t.id;
