@@ -200,6 +200,8 @@ describe('thread write fields', () => {
   const block = /export interface ThreadPatch \{([\s\S]*?)\n\}/.exec(model)![1]
   // `line_done` and `words_over` are the status line's own (updateThread writes them only with `line`), never a route's or an op's.
   const LINE_ONLY = new Set(['line_done', 'words_over'])
+  // `branch_was` is the Undo toast's own (web useThreadLayerMove.ts: who hung it there, put back), read by the route, never an op's.
+  const UNDO_ONLY = new Set(['branch_was'])
   const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))
   it('lists the fields', () => {
     expect(fields).toEqual(expect.arrayContaining(['watch', 'watch_at', 'snooze', 'close', 'reopen', 'known']))
@@ -216,7 +218,7 @@ describe('thread write fields', () => {
   it('the op offers every field', async () => {
     const { getOp } = await import('../../../src/ops/index.js')
     const input = getOp('thread_update')!.input as Record<string, unknown>
-    const missing = fields.filter((k) => !Object.hasOwn(input, k))
+    const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k))
     expect(missing).toEqual([])
   })
 })

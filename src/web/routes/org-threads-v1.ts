@@ -497,6 +497,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
+  const under = branchTo ? { branchUnder: threadIdNow(await readThreads(task.id), branchTo) } : {}
   const opened = await openNodeThread(task.id, {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
@@ -512,7 +513,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(str(b, 'same_ask_reason') ? { same_ask_reason: str(b, 'same_ask_reason') } : {}),
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
-  }, by, source, { sameSubject: true, author: true, ...(branchTo ? { branchUnder: threadIdNow(await readThreads(task.id), branchTo) } : {}) })
+  }, by, source, { sameSubject: true, author: true, ...under })
   const thread = opened
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
