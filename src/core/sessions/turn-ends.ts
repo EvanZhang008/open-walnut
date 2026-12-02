@@ -4,8 +4,8 @@
  * thread_update its session called in the turn the line is about (org/reply-card-op.ts). The check
  * before a turn's end (org/reply-card-stop.ts) reads the same map. A few ends are kept per session,
  * so a status answer, which comes after the turn it is about, finds when that turn began
- * (endBefore). A restart empties it; the session record's `turnEnds`, which only a turn's end
- * writes (persistTurnEnd), is the fallback (recordedEndBefore). Never the stored report: a
+ * (turnBegan). A restart empties it; the session record's `turnEnds`, which only a turn's end
+ * writes (persistTurnEnd), is read with it (turnBegan, latestEnd, recordedEndBefore). Never the stored report: a
  * task_report_set or a watch answer stores one mid-turn (review 2026-12-02).
  */
 import type { SessionRecord } from '../types.js';
@@ -21,26 +21,40 @@ export function lastTurnEnd(sessionId: string): number | undefined {
   return all?.[all.length - 1];
 }
 
-/** A turn of the session ended at `at`: answers when the one before it ended, if known. */
+/** A turn of the session ended at `at`: answers when the one before it ended, if known. Kept in order, so a late end goes in its place. */
 export function noteTurnEnd(sessionId: string, at: number): number | undefined {
-  const all = ended.get(sessionId) ?? [];
-  const prev = all[all.length - 1];
+  const all = [...(ended.get(sessionId) ?? []).filter((e) => e !== at), at].sort((x, y) => x - y);
   // The newest last, so only the session silent the longest is forgotten (a whole-map clear gave
   // every session one turn with no bound: review 2026-12-02).
   ended.delete(sessionId);
-  ended.set(sessionId, [...all, at].slice(-KEPT));
+  ended.set(sessionId, all.slice(-KEPT));
   while (ended.size > MAX) ended.delete(ended.keys().next().value!);
-  return prev;
+  const i = all.indexOf(at);
+  return i > 0 ? all[i - 1] : undefined;
+}
+
+/** Every end known of the session, oldest first: this server's memory and the record's `turnEnds`. Pure but for the memory. */
+function endsOf(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number[] {
+  const stored = [rec?.turnEnds?.last, rec?.turnEnds?.prev].map((v) => Date.parse(v ?? '')).filter(Number.isFinite);
+  return [...new Set([...(ended.get(sessionId) ?? []), ...stored])].sort((x, y) => x - y);
 }
 
 /**
- * When the turn that ended at `endedMs` began: the end noted just before it. Undefined when this
- * server did not note that end, or noted no end before it (the first turn it saw, after a restart).
+ * When the turn an answer about `endedMs` is about began (review 2026-12-02, round 3). That turn is
+ * the one whose end is the latest end known at or before `endedMs` (its own end: the caller may hand
+ * the hook's exact end, a status change a moment later, a reconnect time or "now"); it began at the
+ * end before that one. No end at or before `endedMs`, or none before it: undefined, and the op stands.
+ * An end never noted only widens the turn (the latest known is then older), never narrows it.
  */
-export function endBefore(sessionId: string, endedMs: number): number | undefined {
-  const all = ended.get(sessionId) ?? [];
-  const i = all.lastIndexOf(endedMs);
-  return i > 0 ? all[i - 1] : undefined;
+export function turnBegan(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined, endedMs: number): number | undefined {
+  const upTo = endsOf(sessionId, rec).filter((e) => e <= endedMs);
+  return upTo.length > 1 ? upTo[upTo.length - 2] : undefined;
+}
+
+/** The latest end known of the session (memory, then the record): where a turn still running began. */
+export function latestEnd(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number | undefined {
+  const all = endsOf(sessionId, rec);
+  return all[all.length - 1];
 }
 
 /**

@@ -198,8 +198,8 @@ async function saveStatusAnswer(
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
-  // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound),
-  // bounded by the report before this one (`prev`) once a restart forgot that turn's start.
+  // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound:
+  // the turn ends in memory and on the session record, never the stored report).
   const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, !!opts.midTurn);
   await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the

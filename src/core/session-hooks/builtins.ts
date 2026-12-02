@@ -34,7 +34,7 @@ import { toDisplayedUserText } from '../sessions/reference-cards.js';
 import { isAwaitingTurnEnd } from '../sessions/self-complete-stop.js';
 import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentMemoryField, splitAgentMemory } from '../sessions/agent-memory.js';
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
-import { lastTurnEnd, noteTurnEnd, persistTurnEnd, recordedEndBefore, resetTurnEnds } from '../sessions/turn-ends.js';
+import { lastTurnEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, turnBegan } from '../sessions/turn-ends.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
 
 /** The summary's own hold on the report: a session whose status the turn-end side question asks
@@ -1323,7 +1323,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // A turn end heard late (`late`) is dated when it happened, so an early op of the next turn is no older than it.
     const endedAt = (p.late && Date.parse(p.timestamp)) || Date.now();
     // After a restart the record's turn ends (only a turn's end writes them), never a report written mid-turn.
-    const prevEnded = noteTurnEnd(p.sessionId, endedAt) ?? recordedEndBefore(p.session, endedAt);
+    noteTurnEnd(p.sessionId, endedAt);
+    const prevEnded = turnBegan(p.sessionId, p.session, endedAt);
     void persistTurnEnd(p.sessionId, endedAt, prevEnded);
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts

@@ -73,11 +73,54 @@ describe('item 1: the status answer\'s bound', () => {
     // at 12:58, a restart, turn N ended 13:01. The report is no input; the record still says 12:40.
     const bound = answerBound(SID, { turnEnds: { last: at(61), prev: at(40) } }, ms(61))
     expect(bound).toEqual({ sid: SID, since: at(40) })
-    // Before turn N's end reached the record, too.
-    expect(answerBound(SID, { turnEnds: { last: at(40) } }, ms(61))).toEqual({ sid: SID, since: at(40) })
+    // N's end on neither the record nor the memory: N-1 reads as the turn, so no bound, and the op stands.
+    expect(answerBound(SID, { turnEnds: { last: at(40) } }, ms(61))).toEqual({ sid: SID })
     const { f, id } = byOp(57)
     expect(plan(f, id, 'working', 'Shelves: brackets ordered.', bound).outcomes[0].why).toBe('yielded')
     expect(fs.readFileSync('src/core/org/reply-card-op.ts', 'utf8')).not.toMatch(/status_report|turn_ended_at/)
+  })
+})
+
+describe('item 1, round 3: the answer\'s time need not be the stored end', () => {
+  // The review's case: N-1 ended 12:40, the op wrote 12:57, N ended 13:01 (minute 61).
+  const rec = { turnEnds: { last: at(61), prev: at(40) } }
+  it('a status change 300 ms after the hook\'s end, or "now" hours later: the turn is the latest end at or before it, the bound the end before', () => {
+    noteTurnEnd(SID, ms(40))
+    noteTurnEnd(SID, ms(61))
+    expect(answerBound(SID, null, ms(61) + 300)).toEqual({ sid: SID, since: at(40) })
+    expect(answerBound(SID, null, ms(61) + 3 * 3_600_000)).toEqual({ sid: SID, since: at(40) })
+    expect(answerBound(SID, rec, ms(61) + 300)).toEqual({ sid: SID, since: at(40) })
+    const { f, id } = byOp(57)
+    expect(plan(f, id, 'working', 'Shelves: brackets ordered.', answerBound(SID, rec, ms(61) + 300)).outcomes[0].why).toBe('yielded')
+  })
+
+  it('after a restart, from the record: the status change, or the reconnect time', () => {
+    expect(answerBound(SID, rec, ms(61) + 300)).toEqual({ sid: SID, since: at(40) })
+    expect(answerBound(SID, rec, ms(62))).toEqual({ sid: SID, since: at(40) })
+    // Memory after the restart holds only N's end; the record still has the one before it.
+    noteTurnEnd(SID, ms(61))
+    expect(answerBound(SID, rec, ms(61) + 300)).toEqual({ sid: SID, since: at(40) })
+  })
+
+  it('an end never noted only widens the turn: the line yields once more, never less', () => {
+    // A time just before the hook's own end reads N-1 as the turn: its bound is older still.
+    noteTurnEnd(SID, ms(20)); noteTurnEnd(SID, ms(40)); noteTurnEnd(SID, ms(61))
+    expect(answerBound(SID, null, ms(61) - 50)).toEqual({ sid: SID, since: at(20) })
+    resetTurnEnds()
+    // N's end never noted: N-1 reads as the turn, with no end before it: no bound, the op stands.
+    noteTurnEnd(SID, ms(40))
+    expect(answerBound(SID, null, ms(61) + 300)).toEqual({ sid: SID })
+    // No end at or before the time at all: the op stands.
+    expect(answerBound(SID, rec, ms(30))).toEqual({ sid: SID })
+  })
+
+  it('a late end goes in its place, and the mid-turn bound is the latest end', () => {
+    expect(noteTurnEnd(SID, ms(61))).toBeUndefined()
+    expect(noteTurnEnd(SID, ms(40))).toBeUndefined()
+    expect(answerBound(SID, null, ms(61))).toEqual({ sid: SID, since: at(40) })
+    expect(answerBound(SID, null, ms(70), true)).toEqual({ sid: SID, since: at(61) })
+    resetTurnEnds()
+    expect(answerBound(SID, rec, ms(70), true)).toEqual({ sid: SID, since: at(61) })
   })
 })
 

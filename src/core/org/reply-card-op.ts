@@ -14,7 +14,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import type { SessionRecord } from '../types.js';
-import { endBefore, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
+import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
 
 /** The session whose lines are read, and when its turn before this one ended (none known: undefined). */
 export interface TurnBound { sid: string; since?: string }
@@ -32,14 +32,15 @@ export function turnBound(sid: string, prevEndedAt?: string): TurnBound {
  * The bound of the turn a status answer is about (2026-12-02, production: the status answer of the
  * op's own turn replaced the op's 2,219-byte summary with a line's words). The answer is a turn of
  * its own after that turn, so "the turn before this one" is not its bound: the bound is when the
- * turn it is about began, the end noted before `endedMs` (turn-ends.ts endBefore). A question asked
- * mid-turn (`midTurn`) is about the running turn, which began at the latest end. After a restart, or
- * for an end this server did not note: the session record's turn ends before `endedMs` (`rec`,
- * written only at a turn's end, so a task_report_set or a watch answer mid-turn never moves it;
- * review 2026-12-02); else none, and the op stands. Pure but for the memory.
+ * turn it is about began (turn-ends.ts turnBegan: that turn is the one whose end is the latest end
+ * known at or before `endedMs`, which a caller may hand a moment late, as a status change, a
+ * reconnect time or "now"; review round 3). A question asked mid-turn (`midTurn`) is about the
+ * running turn, which began at the latest end. The ends are this server's memory and the session
+ * record's (`rec`, written only at a turn's end, so a task_report_set or a watch answer mid-turn
+ * never moves them); none known: no bound, and the op stands. Pure but for the memory.
  */
 export function answerBound(sid: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined, endedMs: number, midTurn = false): TurnBound {
-  const ms = (midTurn ? lastTurnEnd(sid) : endBefore(sid, endedMs)) ?? recordedEndBefore(rec, midTurn ? Infinity : endedMs);
+  const ms = midTurn ? latestEnd(sid, rec) : turnBegan(sid, rec, endedMs);
   return { sid, ...(ms !== undefined ? { since: new Date(ms).toISOString() } : {}) };
 }
 
