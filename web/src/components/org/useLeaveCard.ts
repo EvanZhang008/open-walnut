@@ -65,6 +65,20 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
   };
 }
 
+/**
+ * The same path for one control over many cards (a parent card's Acknowledge all, ThreadParentCard):
+ * each thread's patch as its own card's would be. Resolves whether every one was taken.
+ */
+export function useLeaveMany(state: OrgThreadsState | undefined): { patch: (threadIds: readonly string[], patch: OrgThreadPatch) => Promise<boolean> } {
+  return {
+    patch: async (threadIds, patch) => {
+      if (!state) return false;
+      const done = await Promise.all(threadIds.map((id) => state.update(id, patch)));
+      return done.every(Boolean);
+    },
+  };
+}
+
 const NOOP_SUBSCRIBE = (): (() => void) => () => {};
 const NOT_LEFT = (): boolean => false;
 

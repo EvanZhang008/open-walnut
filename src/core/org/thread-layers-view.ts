@@ -48,8 +48,8 @@ type Linked = { id: string; branchOf?: ThreadBranchOf };
 
 /**
  * The root a thread hangs under (rule 1: one level): its parent's parent and so on, to the first id
- * with no parent here. Null with no parent. A chain that comes back to an id it passed stops before
- * the repeat, and one that comes back to the thread itself is no parent at all. Pure.
+ * with no parent here. Null with no parent. A chain that comes back to an id it passed (only older
+ * or hand-edited data: a write refuses a cycle) stops before the repeat. Pure.
  */
 export function rootOf(t: Linked, byId: ReadonlyMap<string, Linked>): ThreadBranchOf | null {
   if (!t.branchOf) return null;
@@ -91,7 +91,8 @@ export interface LayerParent {
 
 /** A row of a parent card: `needs` jumps to its own card in Needs you, `moved` is in another lead's list. */
 export type RowKind = 'needs' | 'result' | 'progress' | 'moved';
-export interface LayerRow<T> { thread: T; kind: RowKind }
+/** `group`: the list the thread is in (its group's dot and word). */
+export interface LayerRow<T> { thread: T; kind: RowKind; group: string }
 
 export interface LayerCounts { needs: number; results: number; progress: number; moved: number; rows: number }
 
@@ -166,7 +167,7 @@ export function layerLists<G extends string, T extends LayerThread>(lists: Reado
     cards.set(key, {
       at, first,
       entry: {
-        kind: 'parent', key: `parent-${key}`, parent, rows: sorted.map((m) => ({ thread: m.t, kind: m.kind })),
+        kind: 'parent', key: `parent-${key}`, parent, rows: sorted.map((m) => ({ thread: m.t, kind: m.kind, group: m.g })),
         counts: { needs: count('needs'), results: count('result'), progress: count('progress'), moved: count('moved'), rows: rows.length },
         ackable: sorted.filter((m) => m.kind === 'result').map((m) => m.t), newest,
       },

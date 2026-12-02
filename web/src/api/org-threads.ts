@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost } from './client';
 import type { ImageRef } from './image-upload';
-import type { AckPlaced, AckWaits } from '@open-walnut/thread-groups';
+import type { AckPlaced, AckWaits, LayerParent, ThreadBranchOf } from '@open-walnut/thread-groups';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -117,6 +117,10 @@ export interface OrgThread {
   /** While it waits on him (needs): the choices he clicks, one shape wherever a choice shows
    *  (core/ask-options.ts); a click is his answer in words, the label. */
   options?: Array<{ id: string; label: string; detail?: string; recommended?: boolean }>;
+  /** The thread or named parent it branched from (experiment threads_layers, core/org/thread-layers.ts). */
+  branchOf?: ThreadBranchOf;
+  /** Projected with threads_layers on: the parent it hangs under now (its root). */
+  parent?: LayerParent;
   /** Drawn by this page only, never read from the server: he just took it out of his sight himself
    *  (web/src/components/org/thread-left.ts), so it leaves no "Moved to" line. */
   left?: { how: string; at: string };
@@ -141,6 +145,10 @@ export interface OrgThreadPatch {
   /** Its place on the Watching list (an ISO time; oldest first): a drag. */
   watch_at?: string;
   merge_into?: string;
+  /** The thread (th-...) or named parent (tp-...) it hangs under; '' takes it out (threads_layers). */
+  branch_of?: string;
+  /** With branch_of a named parent no thread carries any more: its name (an Undo). */
+  branch_name?: string;
 }
 
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<OrgThread> {

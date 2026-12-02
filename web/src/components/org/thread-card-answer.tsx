@@ -17,6 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
+import { ThreadLayerMenu } from './ThreadLayerMenu';
 
 /** Send a message filed under a thread; null when the node has no chat yet. */
 export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[]) => Promise<boolean>) | null;
@@ -97,6 +98,8 @@ export function ThreadTools({ t, snoozed, state, watched }: { t: OrgThread; snoo
       title={watched ? 'Watching \u00b7 click to take it off your Watching list' : 'Watch: keep it on your Watching list at the top, whatever its state; it stays in its own group too'}
       onClick={() => void state.update(t.id, { watch: !watched })}
     >{watched ? ICON_EYE_FILLED : ICON_EYE}</button>
+    {/* Move under a parent, or take out (threads_layers; nothing where the list draws no layers). */}
+    <ThreadLayerMenu t={t} />
   </>);
 }
 

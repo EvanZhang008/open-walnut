@@ -60,7 +60,7 @@ export function topShows(node: string, thread: string): boolean {
 }
 
 /** How long a card a thread line opened stays marked. */
-const FOCUS_MARK_MS = 2_400;
+export const FOCUS_MARK_MS = 2_400;
 /** How long a card brought into view is kept at the top while the pane settles. */
 const SETTLE_MS = 1_200;
 /** The space above the card's top. */
@@ -77,10 +77,15 @@ const HIS_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
  * acts himself. Returns the stop.
  */
 export function scrollCardToTop(root: HTMLElement, id: string): () => void {
+  // Its own group's card, never its one-line copy in Watching (drawn first).
+  return scrollToTop(root, `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`);
+}
+
+/** The same for any element of the list (a parent card, thread-layers-context.ts jumpToParent): the first match of `selector` in `root`. */
+export function scrollToTop(root: HTMLElement, selector: string): () => void {
   let card: HTMLElement | null = null;
   const align = () => {
-    // Its own group's card, never its one-line copy in Watching (drawn first).
-    card = root.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`);
+    card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
     card.style.scrollMarginTop = `${HEAD_GAP}px`;
     card.scrollIntoView?.({ block: 'start', behavior: 'auto' });

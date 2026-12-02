@@ -1,0 +1,53 @@
+/*
+ * Threads under a parent (experiment threads_layers, variant A the user chose 2026-12-02): the parent
+ * card (ThreadParentCard.tsx), its rows (ThreadBranchRow.tsx), the "under" mark on a card drawn alone
+ * (ThreadUnderMark.tsx) and a group's note. A row is its title in bold and its latest line in grey,
+ * as the design page drew it; labels are the console's one badge (badge.css).
+ */
+.org-thread-parent {
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 4px 6px; background: var(--bg);
+  display: flex; flex-direction: column; min-width: 0;
+}
+.org-thread-parent.is-focused { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
+
+/* The head (a block disclosure): its chevron, the parent's title with its mark, the time; the roll-up under the title. */
+.org-thread-parent-head { align-items: flex-start; }
+.org-thread-parent-head > .wn-disclosure-chevron { margin-top: 2px; }
+.org-thread-parent-head > .wn-disclosure-label { display: flex; flex-direction: column; gap: 2px; white-space: normal; overflow: visible; }
+.org-thread-parent-title { font-weight: 600; font-size: var(--font-size-md); line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; min-width: 0; }
+.org-thread-parent-mark { margin-left: 6px; vertical-align: 1px; }
+.org-thread-parent-roll { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-secondary); line-height: 1.45; }
+
+/* The rows, set in under the head: a dot, the title in bold with the latest line in grey, the time. */
+.org-thread-branches { list-style: none; margin: 2px 0 0 18px; padding: 4px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; }
+.org-thread-branch { min-width: 0; }
+.org-thread-branch-row { align-items: flex-start; gap: 8px; }
+.org-thread-branch-row.is-still { display: flex; padding: 4px 8px 4px 20px; } /* in line with the rows that open: their chevron and its gap */
+.org-thread-branch-row > .wn-disclosure-label { display: flex; align-items: flex-start; gap: 8px; white-space: normal; overflow: visible; }
+.org-thread-branch-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+.org-thread-branch-words { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.org-thread-branch-title { font-size: var(--font-size-md); font-weight: 600; line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; }
+.org-thread-branch-where { align-self: flex-start; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.org-thread-branch-line { font-size: var(--font-size-sm); font-weight: 400; line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.org-thread-branch-time { flex: none; margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 20px; }
+.org-thread-branch.is-moved .org-thread-branch-title { color: var(--fg-secondary); font-weight: 500; }
+/* A branch opened in place: its own full card where its row stood. */
+.org-thread-branch-open { margin: 4px 0; }
+
+/* "N more in progress" and "Show 10 more": inline disclosures under the rows. */
+.org-thread-parent-more { align-self: flex-start; margin: 2px 0 2px 14px; font-size: var(--font-size-sm); }
+.org-thread-parent-left { color: var(--fg-muted); font-weight: 400; }
+.org-thread-parent-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 2px 18px; }
+.org-thread-parent-hint { font-size: var(--font-size-xs); color: var(--fg-muted); }
+
+/* On a card drawn alone: the parent it hangs under; a jump to the parent card when that card is in the list. */
+.org-thread-under { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+.org-thread-layer-note { font-size: var(--font-size-sm); color: var(--fg-muted); padding: 2px 4px; }
+
+/* The ⋯ of Move under / Take out, at the end of a card's tools. */
+.org-thread-layer-anchor { display: inline-flex; }
+
+@media (max-width: 860px) {
+  .org-thread-branches, .org-thread-parent-foot { margin-left: 6px; }
+  .org-thread-parent-more { margin-left: 2px; }
+}

@@ -123,7 +123,7 @@ describe('rule 5: a branch that waits on him is alone in Needs you and one row o
     const g = layered([beds, paths, soil])
     expect(g.needs).toEqual([{ kind: 'card', key: paths.id, thread: paths, under: { id: beds.id, title: 'Raised beds', card: true } }])
     const card = parentIn(g.read)!
-    expect(card.rows[0]).toEqual({ thread: paths, kind: 'needs' })
+    expect(card.rows[0]).toEqual({ thread: paths, kind: 'needs', group: 'needs' })
     expect(card.counts).toMatchObject({ needs: 1, results: 1, progress: 1, rows: 3 })
   })
 

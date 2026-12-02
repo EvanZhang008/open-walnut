@@ -77,6 +77,11 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
     return { ...t, watched: { at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by } };
   }
   if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
+  // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
+  if (patch.branch_of !== undefined) {
+    const { branchOf: _b, ...rest } = t;
+    return patch.branch_of ? { ...rest, branchOf: { id: patch.branch_of, ...(patch.branch_name ? { name: patch.branch_name } : {}), by: 'human', at, via: 'moved' } } : rest;
+  }
   if (patch.snooze !== undefined) {
     const { snoozed: _s, ...rest } = t;
     if (patch.snooze) return { ...rest, snoozed: { until: patch.snooze, at, by: 'human' }, updatedAt: at };

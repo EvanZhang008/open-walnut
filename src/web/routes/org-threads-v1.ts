@@ -297,9 +297,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
   // a client's count of its list (the phone's Threads tab) is the badge's. Both additive.
   const forHim = new Set<unknown>(threadsForHim([...mine, ...below], now))
-  // threads_layers: the parent each thread hangs under, read over all of the node's own (core/org/thread-layers-view.ts).
-  const { threadsLayersOn } = await import('../../core/org/thread-layers-switch.js')
-  const parents = await threadsLayersOn() ? (await import('../../core/org/thread-layers-view.js')).threadParents(mine) : null
+  const parents = await layerParents(mine)
   const out = [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -360,6 +358,12 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): Or
 
 /** Each message whose answer is one reply shared with another thread says so (`shared`), judged
  *  over all of them: a client that reads part of the list, or cut answers, cannot tell by itself. */
+/** threads_layers: the parent each thread hangs under, read over all of the node's own (core/org/thread-layers-view.ts); null when off. */
+async function layerParents(mine: readonly OrgThread[]) {
+  const { threadsLayersOn } = await import('../../core/org/thread-layers-switch.js')
+  return await threadsLayersOn() ? (await import('../../core/org/thread-layers-view.js')).threadParents(mine) : null
+}
+
 function markShared(t: OrgThread, shared: ReadonlySet<string>): OrgThread {
   if (!t.messages.some((m) => shared.has(m.id))) return t
   return { ...t, messages: t.messages.map((m) => (shared.has(m.id) ? { ...m, shared: true as const } : m)) }
@@ -402,7 +406,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // This answer holds every message of the thread uncut: his replies on their way in it are seen,
   // before it goes, so the caller's next write already finds them so.
   await ownerSees(req, task.id, thread)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...markShared(thread, shared), shown: shownToHim(thread, shared, Date.now()), counted: threadsForHim(all).includes(thread) } })
+  const parent = (await layerParents(all))?.get(thread.id)
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, Date.now()), counted: threadsForHim(all).includes(thread) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
