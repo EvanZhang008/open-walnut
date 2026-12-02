@@ -154,12 +154,7 @@ function nodeOf(taskId: string): NodeThreads {
 function redraw(taskId: string): OrgThread[] | null {
   const n = nodeOf(taskId);
   const now = Date.now();
-  // A mark the server never overtook ends here: the server's row wins.
-  for (const [id, m] of n.left) {
-    if (leftHolds(m, now)) continue;
-    log.info('org-threads', 'card he took away: the server never showed his action, the server wins', { taskId, threadId: id, how: m.how, heldMs: now - m.at });
-    dropLeft(n, id);
-  }
+  for (const [id, m] of n.left) if (!leftHolds(m, now)) endHold(n, taskId, id, m, now);
   const patched = n.read && n.pending.size
     ? n.read.map((t) => { const p = n.pending.get(t.id); return p ? optimistic(t, p) : t; })
     : n.read;
@@ -170,6 +165,13 @@ function redraw(taskId: string): OrgThread[] | null {
   for (const fn of [...listeners]) fn();
   if (handed) notifyLeft();
   return n.drawn;
+}
+
+/** A mark the server never overtook ends: the server's row wins. */
+function endHold(n: NodeThreads, taskId: string, threadId: string, m: LeftMark, now: number = Date.now()): void {
+  if (n.left.get(threadId) !== m) return;
+  log.info('org-threads', 'card he took away: the server never showed his action, the server wins', { taskId, threadId, how: m.how, heldMs: now - m.at });
+  dropLeft(n, threadId, m);
 }
 
 /** Take a mark away (its timer too). `only`: just that mark, the one an action set (a newer action's mark stays). */
@@ -189,7 +191,8 @@ function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMar
   n.failures.delete(threadId);
   const mark: LeftMark = { ...leftMark(n.read?.find((t) => t.id === threadId), how, view), ...(card ? { card } : {}) };
   n.left.set(threadId, mark);
-  n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) === n) redraw(taskId); }, LEFT_HOLD_MS + 10));
+  // The timer ends the mark itself: nothing rests on the clock reading past LEFT_HOLD_MS when it fires.
+  n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) !== n) return; endHold(n, taskId, threadId, mark); redraw(taskId); }, LEFT_HOLD_MS));
   notifyLeft();
   return mark;
 }
