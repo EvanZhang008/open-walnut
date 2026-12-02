@@ -244,13 +244,12 @@ struct TaskDetailExtras: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("task.relative.\(relative.id)")
         // The unlink key beside the row's own button, so a tap on it never opens the task.
-        return HStack(alignment: .center, spacing: 0) {
+        return HStack(alignment: .center, spacing: 8) {
             open
             if let unlink {
                 TeamUnlinkButton(id: "task.relative.unlink.\(unlink.worker)", label: unlink.label, disabled: releasing.contains(unlink.worker)) {
                     release(worker: unlink.worker, leader: unlink.leader)
                 }
-                .padding(.trailing, -10)
             }
         }
     }

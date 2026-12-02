@@ -212,7 +212,7 @@ struct TeamStatusSection: View {
                             let title = AskProjectName.displayTitle(row.task.title, project: row.task.project, orgRole: row.task.orgRole)
                             // The unlink key on the row's first line, beside the row's own button:
                             // a tap on it never opens the task.
-                            HStack(alignment: .top, spacing: 0) {
+                            HStack(alignment: .top, spacing: 4) {
                                 Button { onOpenTask(row.task.id, title) } label: { TeamStatusRowView(row: row, flat: shown != nil) }
                                     .buttonStyle(.plain)
                                     // On the button, not its label: the row keeps its own id, and
@@ -220,8 +220,6 @@ struct TeamStatusSection: View {
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("task.team.row")
                                 TeamUnlinkButton(id: "task.team.unlink.\(row.task.id)", label: "Release \(title) from \(leaderName(of: row))", disabled: releasing.contains(row.task.id)) { release(row.task.id) }
-                                    .padding(.top, -4)
-                                    .padding(.trailing, -10)
                             }
                             Divider()
                         }

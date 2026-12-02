@@ -37,7 +37,7 @@ status=0
 WALNUT_UITEST_SERVER="$(field server)" WALNUT_UITEST_TOKEN="$(field token)" WALNUT_UITEST_ISOLATED=1 \
   WALNUT_UITEST_TEAM_UNLINK=1 WALNUT_UITEST_TEAM_LEADER="$(field leader)" WALNUT_UITEST_TEAM_FIRST="$(field notes)" \
   WALNUT_UITEST_TEAM_SECOND="$(field upgrade)" WALNUT_UITEST_TEAM_OWN="$(field video)" WALNUT_UITEST_TEAM_CONTROL="$CONTROL" \
-  WALNUT_UITEST_DD="$OUT/derived-data" WALNUT_UITEST_RESULT_BUNDLE="$OUT/result.xcresult" \
+  WALNUT_UITEST_DD="${WALNUT_UITEST_DD:-$OUT/derived-data}" WALNUT_UITEST_RESULT_BUNDLE="$OUT/result.xcresult" \
   bash "$ROOT/ios-native/tests/ui/run-ui-tests.sh" -only-testing:WalnutUITests/TeamUnlinkUITests || status=$?
 # Each task's leader as the server holds it afterwards.
 curl -sf "$CONTROL/state" > "$OUT/state.json" || true
