@@ -31,7 +31,3 @@
 }
 .trigger-jobs-off { font-size: var(--font-size-xs); color: var(--fg-secondary); }
 .trigger-jobs-off[data-state="stopped"] { color: var(--error); }
-.trigger-jobs-actions button.trigger-jobs-resume:is(:not(:disabled), [aria-busy='true']) {
-  border-color: var(--accent);
-  color: var(--accent);
-}

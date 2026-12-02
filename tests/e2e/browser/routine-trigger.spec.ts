@@ -405,10 +405,14 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
     // Two-step: nothing is gone until the confirm.
     expect(await getRoutine(created.id)).toBeTruthy()
     const confirm = flyout.getByRole('button', { name: 'Confirm delete' })
-    // While another of its actions runs (its answer held back here, nothing runs), Confirm delete
-    // cannot be pressed: the off key's words at full strength, never its red (2026-11-29 review: the
-    // off confirm stayed red). The running key says so and is busy, not off.
-    const red = await confirm.evaluate((el) => getComputedStyle(el).color)
+    // Its keys are the family's: Confirm delete the solid red confirm. While another of its actions
+    // runs (its answer held back here, nothing runs), it cannot be pressed: the off key's words on the
+    // off grey at full strength, never its red (2026-11-29 review: the off confirm stayed red). The
+    // running key says so and is busy, not off.
+    await expect(confirm).toHaveClass(/(^|\s)btn btn-sm btn-primary btn-danger(\s|$)/)
+    await page.mouse.move(2, 2)
+    await confirm.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    const red = await confirm.evaluate((el) => getComputedStyle(el).backgroundColor)
     let release!: () => void
     const held = new Promise<void>((r) => { release = r })
     await page.route(`**/api/routines/${created.id}/run`, async (route) => {
@@ -419,6 +423,7 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
     await expect(flyout.getByRole('button', { name: 'Running…' })).toHaveAttribute('aria-busy', 'true')
     await expect(confirm).toBeDisabled()
     await page.mouse.move(2, 2)
+    await confirm.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
     const off = await confirm.evaluate((el) => {
       const probe = document.createElement('span')
       probe.style.color = 'var(--btn-off-text)'
@@ -426,16 +431,19 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
       const offText = getComputedStyle(probe).color
       probe.remove()
       const cs = getComputedStyle(el)
-      return { color: cs.color, border: cs.borderTopColor, opacity: cs.opacity, offText }
+      return { color: cs.color, bg: cs.backgroundColor, opacity: cs.opacity, offText }
     })
     expect(off.color).toBe(off.offText)
-    expect(off.color).not.toBe(red)
-    expect(off.border).not.toBe(red)
+    expect(off.bg).not.toBe(red)
     expect(off.opacity).toBe('1')
+    // The running key is busy, not off: its rest look, the plain key's words.
+    const running = flyout.getByRole('button', { name: 'Running…' })
+    expect(await running.evaluate((el) => getComputedStyle(el).color)).not.toBe(off.offText)
     release()
     await expect(confirm).toBeEnabled()
     await page.unrouteAll({ behavior: 'ignoreErrors' })
-    expect(await confirm.evaluate((el) => getComputedStyle(el).color)).toBe(red)
+    await confirm.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    expect(await confirm.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(red)
     await confirm.click()
     await expect(flyout).toBeHidden()
     await expect(row.getByTestId('task-trigger-pill')).toHaveCount(0)

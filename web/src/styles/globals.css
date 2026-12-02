@@ -23518,22 +23518,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .routine-history-row { color: var(--fg-secondary); overflow-wrap: anywhere; padding: 2px 0; }
 .routine-history-row[data-failed="true"] { color: var(--error); }
 .trigger-jobs-error { font-size: var(--font-size-xs); color: var(--error); }
+/* Its keys are the family's (styles/buttons.css): Resume the main action of a paused one, Confirm
+   delete the solid red confirm, the others the plain key; off and busy as every key. */
 .trigger-jobs-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-.trigger-jobs-actions button {
-  font: inherit;
-  font-size: var(--font-size-xs);
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-secondary);
-  color: var(--fg);
-  cursor: pointer;
-}
-.trigger-jobs-actions button:hover:not(:disabled) { border-color: var(--accent); }
-/* The key whose action runs ("Deleting…") waits for its answer: busy, so it keeps its look. */
-.trigger-jobs-actions button:disabled:not([aria-busy='true']) { color: var(--btn-off-text); cursor: default; }
-.trigger-jobs-actions button[aria-busy='true'] { cursor: progress; }
-.trigger-jobs-actions button.trigger-jobs-danger:is(:not(:disabled), [aria-busy='true']) { border-color: var(--error); color: var(--error); }
 .trigger-jobs-foot { margin-top: 8px; font-size: var(--font-size-xs); color: var(--fg-secondary); }
 
 /* ── The audit trail inside the flyout ── */

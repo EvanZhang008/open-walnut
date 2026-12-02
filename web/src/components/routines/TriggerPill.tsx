@@ -171,7 +171,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
         {off ? (
           <button
             type="button"
-            className="trigger-jobs-resume"
+            className="btn btn-sm btn-primary"
             disabled={busy !== null}
             aria-busy={busy === 'resume' || undefined}
             onClick={() => void act('resume', () => setRoutineEnabled(routine.id, true))}
@@ -180,10 +180,10 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
           </button>
         ) : (
           <>
-            <button type="button" disabled={busy !== null} aria-busy={busy === 'run' || undefined} onClick={() => void act('run', () => runRoutineNow(routine.id))}>
+            <button type="button" className="btn btn-sm" disabled={busy !== null} aria-busy={busy === 'run' || undefined} onClick={() => void act('run', () => runRoutineNow(routine.id))}>
               {busy === 'run' ? 'Running…' : clock ? 'Run now' : 'Run check now'}
             </button>
-            <button type="button" disabled={busy !== null} aria-busy={busy === 'pause' || undefined} onClick={() => void act('pause', () => setRoutineEnabled(routine.id, false))}>
+            <button type="button" className="btn btn-sm" disabled={busy !== null} aria-busy={busy === 'pause' || undefined} onClick={() => void act('pause', () => setRoutineEnabled(routine.id, false))}>
               {busy === 'pause' ? 'Pausing…' : 'Pause'}
             </button>
           </>
@@ -191,7 +191,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
         {confirmDelete ? (
           <button
             type="button"
-            className="trigger-jobs-danger"
+            className="btn btn-sm btn-primary btn-danger"
             disabled={busy !== null}
             aria-busy={busy === 'delete' || undefined}
             onClick={() => void act('delete', () => removeRoutine(routine.id))}
@@ -199,7 +199,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
             {busy === 'delete' ? 'Deleting…' : 'Confirm delete'}
           </button>
         ) : (
-          <button type="button" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>Delete</button>
+          <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>Delete</button>
         )}
       </div>
       {/* What it WILL inject: the prompt, before any fire has happened. */}
