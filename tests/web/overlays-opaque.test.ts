@@ -39,11 +39,13 @@ const GLASS_OVERLAYS: Record<string, string> = {
   'wn-notice': 'every notice card (common/NoticeCard.tsx): drawn into the corner stack, a child of <body>; a card inside a panel is `solid` and carries no glass',
   'settings-detail-dialog': 'one thing opened from a Settings row (settings/SettingsDetailDialog.tsx): a Voice Accuracy recording (2026-11-22: its detail grew a row to 3.9 times its height, so it became a dialog of the legible glass, opaque enough for its long text) or the agents\' move after a leader switch',
   'scroll-to-bottom-btn': 'the jump-to-latest circle (common/ScrollToBottomButton.tsx; 2026-11-22, the user: "need to be round and in middle, and glass"): an arrow, no words, over its own scroller\'s rows, which sit in its backdrop root',
+  'saved-strip': 'the saved messages (Save for later) above a session composer (chat/SavedStrip.tsx; the user picked this frosted one-line stack on 2026-12-02): it rides with the composer over its own chat\'s rows, which sit in its backdrop root',
 };
 /** Glass carriers that float over their own scroller instead of the page (not portalled): what is
  *  behind them is that scroller's rows, inside the same backdrop root, so the blur reaches them. */
 const IN_SCROLLER_GLASS: Record<string, string> = {
   'scroll-to-bottom-btn': path.join('components', 'common', 'ScrollToBottomButton.tsx'),
+  'saved-strip': path.join('components', 'chat', 'SavedStrip.tsx'),
 };
 /** The tint floor: the raised surface's share of the glass. */
 const GLASS_TINT_MIN = 84;

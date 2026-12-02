@@ -102,6 +102,7 @@
 .saved-strip-pics { margin-left: 6px; }
 .saved-strip-sending { margin-left: 6px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
 .saved-strip-row.is-editing { flex-direction: column; align-items: stretch; }
+.saved-strip-edit-field { width: 100%; }
 .saved-strip-edit {
   width: 100%;
   min-height: 56px;

@@ -10,6 +10,8 @@ import { isBoolean, usePageViewOf } from '@/utils/view-memory';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { DisclosureChevron } from '@/components/controls/Disclosure';
 import { useDraft } from '@/hooks/useDraft';
+import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
+import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { draftKey } from '@/utils/drafts';
 import type { SavedMessage } from '@/api/saved-messages';
 import type { SavedMessagesApi } from '@/hooks/useSavedMessages';
@@ -138,7 +140,7 @@ export function SavedStrip({ sessionId, saved }: Props) {
               <span className="saved-strip-n">{i + 1}</span>
               <span className="saved-strip-text">
                 {m.text}
-                {m.images?.length ? <span className="badge saved-strip-pics">{m.images.length} picture{m.images.length > 1 ? 's' : ''}</span> : null}
+                {m.images?.length ? <span className="badge saved-strip-pics"><span>{m.images.length === 1 ? '1 picture' : `${m.images.length} pictures`}</span></span> : null}
                 {m.sending ? <span className="saved-strip-sending">Sending…</span> : null}
               </span>
               <span className="saved-strip-tools">
@@ -177,6 +179,7 @@ export function SavedStrip({ sessionId, saved }: Props) {
 function SavedEditRow({ sessionId, item, saved, onDone }: { sessionId: string; item: SavedMessage; saved: SavedMessagesApi; onDone: () => void }) {
   const draft = useDraft(draftKey('saved-edit', sessionId, item.id), { baseline: item.text });
   const ref = useRef<HTMLTextAreaElement>(null);
+  const mic = useRef<BoxMicHandle | null>(null);
   // The version this edit started from: when another device changes it meanwhile, its words show
   // here, and Save writes these words over them only on a second, informed press.
   const [base, setBase] = useState(item.version);
@@ -185,17 +188,21 @@ function SavedEditRow({ sessionId, item, saved, onDone }: { sessionId: string; i
   const cancel = () => { draft.clear(); onDone(); };
   const save = async () => {
     const key = draft.key;
-    if (await saved.edit(item, draft.text)) { draft.clear(key); onDone(); }
+    if (await saved.edit(item, draft.text)) { mic.current?.clear(); draft.clear(key); onDone(); }
   };
+  // Save waits for words still being dictated, as a send does.
+  const gate = useSendAfterDictation([mic], () => { void save(); }, draft.key);
   return (
     <li className="saved-strip-row is-editing">
-      <textarea ref={ref} className="saved-strip-edit" value={draft.text} aria-label="Edit saved message"
-        data-draft-key={draft.key ?? undefined}
-        onChange={(e) => draft.setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Esc while an input method is composing only closes its candidates.
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); cancel(); }
-        }} />
+      <MicField boxRef={ref} text={draft.text} setText={draft.setText} handleRef={mic} target={draft.key} fieldClassName="saved-strip-edit-field">
+        <textarea ref={ref} className="saved-strip-edit" value={draft.text} aria-label="Edit saved message"
+          data-draft-key={draft.key ?? undefined}
+          onChange={(e) => draft.setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc while an input method is composing only closes its candidates.
+            if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); cancel(); }
+          }} />
+      </MicField>
       <div className="saved-strip-edit-actions">
         {newer && (
           <>
@@ -205,7 +212,7 @@ function SavedEditRow({ sessionId, item, saved, onDone }: { sessionId: string; i
         )}
         <button type="button" className="btn btn-sm" onClick={cancel}>Cancel</button>
         <button type="button" className="btn btn-sm btn-primary" disabled={!draft.text.trim() && !item.images?.length}
-          onClick={() => { if (newer) setBase(item.version); void save(); }}>{newer ? 'Save mine' : 'Save changes'}</button>
+          onClick={() => { if (newer) setBase(item.version); gate.send(); }}>{newer ? 'Save mine' : 'Save changes'}</button>
       </div>
     </li>
   );

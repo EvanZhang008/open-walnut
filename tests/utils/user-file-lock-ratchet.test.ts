@@ -33,6 +33,7 @@ const repoRoot = path.resolve(__dirname, '../..');
 const STORE_LOCKS = new Set<string>([
   'src/core/router/route-lock.ts: lock',                        // WALNUT_HOME/router/areas/<area>/items.sqlite route lock
   'src/core/triage/routing-rules.ts: file',                     // WALNUT_HOME/triage/routing-rules.json
+  'src/core/sessions/saved-messages.ts: SAVED_MESSAGES_FILE()', // WALNUT_HOME/session-saved-messages.json (Save for later)
   'src/commands/demo.ts: root.state',                           // Walnut's own Demo state, not user content
   'src/core/standby/target.ts: this.t.state',                   // the standby copy's own state, owner-only, never a person's file
   'src/core/leader/switch/local-witnesses.ts: file',           // a local witness's permit-record.json in its own 0700 dir (walnut leader witnesses init), never a person's file
