@@ -140,11 +140,21 @@ describe('the words and the constants say what the links do', () => {
     expect(LEADER_CLOSES_MS).toBeLessThanOrEqual(LEADER_LINK_CLOSE_MS)
     const daemon = fs.readFileSync(new URL('../../../src/providers/daemon-standalone.ts', import.meta.url), 'utf8')
     expect(/const CLIENT_KEEPALIVE_MISSED = 8\b/.test(daemon)).toBe(true)
+    // Busy sending on the path holds the misses until 45 s after it last heard anything (busySending, 'ping').
+    expect(Number(/static CROSS_LINK_BUSY_MAX_MS = ([\d_]+)/.exec(conn)?.[1]?.replace(/_/g, ''))).toBe(45_000)
+    expect(/if \(kind === 'ping' && !heardLately\) return false/.test(conn)).toBe(true)
   })
 
-  it('the person reads the wait from its link closing, the lease and the margin', () => {
-    expect(LEASE_WORDS).toBe(`${Math.ceil((LEADER_LINK_CLOSE_MS + INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`)
+  it('the person reads the wait from its link closing, the lease and the margin: about, since a busy path closes it later', () => {
+    const wait = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
+    expect(LEASE_WORDS).toBe(`${Math.ceil((LEADER_LINK_CLOSE_MS + wait) / 60_000)} minutes`)
     expect(LEASE_WORDS).toBe('3 minutes')
+    // The busy close (45 s held, then three misses at 15 s ticks: 90 s) still rounds to the same words.
+    expect(`${Math.round((45_000 + LEADER_LINK_CLOSE_MS - 15_000 + wait) / 60_000)} minutes`).toBe(LEASE_WORDS)
+    // No sentence promises the wait as a bound.
+    for (const file of ['backend-handover.ts', 'backend-handover-gate.ts', 'runs-on-view.ts']) {
+      expect(fs.readFileSync(new URL(`../../../src/core/plugins/${file}`, import.meta.url), 'utf8')).not.toMatch(/at most \$\{LEASE_WORDS\}/)
+    }
   })
 })
 

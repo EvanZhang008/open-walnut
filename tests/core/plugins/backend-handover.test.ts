@@ -18,11 +18,11 @@ describe('the rule', () => {
     expect(handoverStep({ target: 'h', leaderStopped: false, unconfirmed: [], targetLabel: 'Home Mac' }))
       .toMatchObject({ may: false, stopLeader: true, stage: 'stopping-here', why: expect.stringContaining('stopping here first, then starts on Home Mac') })
     expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }], targetLabel: 'Home Mac' }))
-      .toEqual({ may: false, stopLeader: false, stage: 'confirming', waitingOn: ['Old Mac'], why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac (at most 3 minutes if it does not answer).' })
+      .toEqual({ may: false, stopLeader: false, stage: 'confirming', waitingOn: ['Old Mac'], why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac (about 3 minutes if it does not answer).' })
     expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] })
     // Back here: only the machines that ran it have to confirm.
     expect(handoverStep({ target: null, leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }, { host: 'h', label: 'Home Mac' }] }).why)
-      .toBe('It waits for Old Mac and Home Mac to confirm it stopped there (at most 3 minutes if it does not answer): Walnut never runs it on two machines at once.')
+      .toBe('It waits for Old Mac and Home Mac to confirm it stopped there (about 3 minutes if it does not answer): Walnut never runs it on two machines at once.')
     expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] })
   })
 

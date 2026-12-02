@@ -93,8 +93,10 @@ export const INSTALLED_PLUGIN_LEASE_SLACK_MS = LEASE_CHECK_TICK_MS + BACKEND_STE
  * The latest the leader's session link to a machine that stopped answering is down: its ping loop closes a link after
  * three ticks of 15 s with no pong and no byte (daemon-connection.ts startPing), so 45 to 60 s. While that link is up and
  * its polls get no answer, the machine may still hear the leader (only the way back is cut), so the leader's wait (the
- * lease and the slack) counts from that close (backend-handover-gate.ts, its link floor). A cut of only the way there
- * keeps the link up longer: the machine's daemon drops it after eight silent beats of 15 s (120 to 135 s).
+ * lease and the slack) counts from that close (backend-handover-gate.ts, its link floor). Two cases close it later, so
+ * the words say "about": while this leader still sends a lot on that path (busySending) the misses wait until 45 s after
+ * it last heard anything (CROSS_LINK_BUSY_MAX_MS), up to 90 s in all; a cut of only the way there keeps the link up until
+ * the machine's daemon drops it after eight silent beats of 15 s (120 to 135 s).
  */
 export const LEADER_LINK_CLOSE_MS = 60_000
 

@@ -57,10 +57,10 @@ export interface HandoverInput {
 export function handoverStep(o: HandoverInput): HandoverStep {
   if (o.target === null) {
     if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
-    return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (at most ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
+    return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (about ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
   }
   if (!o.leaderStopped) return { may: false, stopLeader: true, stage: 'stopping-here', waitingOn: [], why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
-  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (at most ${LEASE_WORDS} if it does not answer).` }
+  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (about ${LEASE_WORDS} if it does not answer).` }
   return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
 }
 

@@ -245,7 +245,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
       if (tooOld(id, host, view)) {
         return `Placed on ${label}, but Walnut there is too old to run a plugin with its own sign-in: update Walnut on ${label}. It is not run here meanwhile (nothing counts what it sends).`
       }
-      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). If ${label} does not answer, it runs here after at most ${LEASE_WORDS}.`
+      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). If ${label} does not answer, it runs here after about ${LEASE_WORDS}.`
     },
   }
 }
