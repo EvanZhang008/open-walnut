@@ -20,10 +20,10 @@ import {
   scheduleNextRunAtMs,
 } from './jobs.js';
 import { ensureLoaded, persist, warnIfDisabled } from './store.js';
-import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, locked, replayGuardOf, settleSentRuns, stopTimer } from './timer.js';
+import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { flushRoutineChecks } from './trigger-apply.js';
-import { leaderPermitActive, outwardDoorRefusal } from '../leader/switch/doors.js';
+import { leaderPermitActive, outwardDoorRefusal, outwardDoorsOpen } from '../leader/switch/doors.js';
 import { CronJobChangedError, cronJobRevision } from './job-revision.js';
 
 export async function start(state: CronServiceState): Promise<void> {
@@ -400,8 +400,9 @@ export async function run(state: CronServiceState, id: string, mode?: 'due' | 'f
       }
     }
     // The outward door, before the slot is taken: a refused run leaves it due for the server
-    // that holds the write permission.
-    if (leaderPermitActive() && outwardDoorRefusal('cron-fire', cronFireOpId(job))) {
+    // that holds the write permission. A slot that registers asks without a line that it passed:
+    // its begin in executeJob is its door (timer.ts slotRegisters).
+    if (leaderPermitActive() && (slotRegisters(job, mode === 'force') ? !outwardDoorsOpen() : outwardDoorRefusal('cron-fire', cronFireOpId(job)))) {
       return { ok: true, ran: false, reason: 'not-permitted' as const };
     }
     // Mark running and persist so the lock can be released

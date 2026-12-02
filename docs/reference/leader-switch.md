@@ -3034,7 +3034,10 @@ stands (`standby/fence.ts`); it goes once the job led or rolled back.
 **No send twice.** A mail send's op id is registered at a majority before it leaves (as always); with the
 takeover on, a routine's scheduled slot is too (`<job>:<slot>`, `cron/timer.ts executeJob`). The new leader
 sees an op the old one registered as sent, or as outcome unknown, and never runs it again: a slot the old
-leader ran after the copy is set aside, never run twice.
+leader ran after the copy is set aside, never run twice. Such a slot's one door is its begin (`timer.ts
+slotRegisters`): the line that it passed (`send` in `may-act.jsonl`) is written once a majority took the op id,
+and no door check writes a passing line before it, so a leader killed while the op id was on its way leaves no
+line that the slot ran, and its successor, which the witnesses let run it, runs it once.
 
 **When the old leader comes back: its tail.** What its home wrote after the batch the takeover started from:
 

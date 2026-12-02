@@ -312,9 +312,8 @@ describe('the timer of a machine without the write permission', () => {
 
 describe('with the automatic takeover on (a slot registers its op id with the witnesses first)', () => {
   /** The permit's op ids as the runtime keeps them: `known` ops refuse as the witnesses would. */
-  function ops_(known: Record<string, 'sent' | 'unknown'>): { begun: string[]; reported: string[] } {
-    const out = { begun: [] as string[], reported: [] as string[] }
-    permit()
+  function ops_(known: Record<string, 'sent' | 'unknown'>): { begun: string[]; reported: string[]; asked: string[] } {
+    const out = { begun: [] as string[], reported: [] as string[], asked: permit().asked }
     setOutwardSender({
       begin: async (_kind, opId) => {
         if (known[opId]) throw Object.assign(new Error(`op ${opId} is ${known[opId]} already`), { name: 'PermitNotHeld', opKnown: true, opState: known[opId] })
@@ -350,6 +349,35 @@ describe('with the automatic takeover on (a slot registers its op id with the wi
     }
   })
 
+  // A door check writes a line that the slot passed (runtime.ts, the permit's checker): one before the begin, left by a
+  // server killed before its op id reached the witnesses, read as a run the successor then repeated (timer.ts
+  // slotRegisters, tests/core/leader/switch/takeover-cron-slot.test.ts).
+  it.each(ENTRIES)('$name: a slot that registers asks no door check before its begin, run or set aside', async ({ drive }) => {
+    for (const state of [undefined, 'sent'] as const) {
+      executed = []
+      const { storePath, id } = await routineDueSince()
+      const o = ops_(state ? { [`${id}:${D1}`]: state } : {})
+      await drive(storePath, id, D1 + 3 * HOUR)
+      expect(o.asked, String(state)).toEqual([])
+      expect(executed, String(state)).toHaveLength(state ? 0 : 1)
+    }
+  })
+
+  it('a due Run whose doors are closed answers not-permitted before it takes the slot, with no check line and no begin', async () => {
+    const { storePath, id } = await routineDueSince()
+    const o = ops_({})
+    // The permit's query says closed (a lease in its last seconds, a handover under way).
+    setOutwardDoorChecker((kind, opId) => { o.asked.push(`${kind} ${opId}`) }, () => false)
+    now.value = D1 + HOUR
+    const state = makeState(storePath)
+    await expect(ops.run(state, id, 'due')).resolves.toEqual({ ok: true, ran: false, reason: 'not-permitted' })
+    expect(o.asked).toEqual([])
+    expect(o.begun).toEqual([])
+    const j = await stored(state, id)
+    expect(j.state.runningAtMs).toBeUndefined()
+    expect(j.state.nextRunAtMs).toBe(D1)
+  })
+
   it('a run with no slot (nextRunAtMs unset) registers nothing: `<job>:now` would name every such run at once', async () => {
     const { storePath, id } = await routineDueSince()
     const o = ops_({ [`${id}:now`]: 'sent' })
@@ -369,5 +397,7 @@ describe('with the automatic takeover on (a slot registers its op id with the wi
     await ops.run(makeState(storePath), id, 'force')
     expect(executed).toHaveLength(1)
     expect(o.begun).toEqual([])
+    // Its door is the check (Run's and executeJob's backstop): it runs right after it.
+    expect(o.asked).toEqual([`cron-fire ${id}:${D1}`, `cron-fire ${id}:${D1}`])
   })
 })

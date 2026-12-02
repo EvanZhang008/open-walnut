@@ -760,16 +760,17 @@ export async function executeJob(
   if (!job.state) {
     job.state = {};
   }
+  const registers = slotRegisters(job, options.forced === true);
   // Backstop of the outward door (findDueJobs and run() check it before a slot is taken): a
-  // permission lost in between releases the running marker and leaves the slot due.
-  if (leaderPermitActive()) {
+  // permission lost in between releases the running marker and leaves the slot due. A slot that
+  // registers has its begin below as its door, and no check before it (slotRegisters).
+  if (!registers && leaderPermitActive()) {
     const refused = outwardDoorRefusal('cron-fire', cronFireOpId(job));
     if (refused) return await releaseRefusedRun(state, job, refused);
   }
   // The leader switch's automatic takeover on (doors.ts registersOps): a scheduled slot's op id goes to the witnesses
   // first, so a slot the old leader ran after the copy this server started from is set aside here, never run twice.
-  // Only a slot names one operation: a run with no slot (nextRunAtMs unset) would share `<job>:now` with every other.
-  if (!options.forced && typeof job.state.nextRunAtMs === 'number' && registersOps('cron-fire')) {
+  if (registers) {
     const opId = cronFireOpId(job);
     try {
       await beginOutwardSend('cron-fire', opId);
@@ -1009,12 +1010,27 @@ async function settleSetAside(state: CronServiceState, job: CronJob, nowMs: numb
   return { status: 'skipped', summary };
 }
 
-/** executeJob refused at its door: only the running marker goes, so the slot stays due. */
+/**
+ * Whether this run's slot registers its op id with the witnesses before it runs (the automatic takeover on, doors.ts
+ * registersOps): a scheduled run, not a Run now (its op id would be the next slot's, which it must not take), and one
+ * with a slot (a run with nextRunAtMs unset would share `<job>:now` with every other).
+ *
+ * Such a slot has ONE door, its begin (beginOutwardSend): it writes the line that the slot passed (a `send`) only once a
+ * majority took the op id, or a refusal. No door check that writes a passing line comes before it: a server killed
+ * between that check and its begin left a line that the slot passed for a slot it never ran, and the successor, which
+ * the witnesses rightly let run it, ran it again by that line (the takeover rehearsal, 2026-12-02: "on both:
+ * cron-fire:<job>:<slot>"). A check before the slot is taken asks with the query (outwardDoorsOpen), which writes none.
+ */
+export function slotRegisters(job: CronJob, forced: boolean): boolean {
+  return !forced && typeof job.state?.nextRunAtMs === 'number' && registersOps('cron-fire');
+}
+
 /** The op id a routine's fire asks the door under: its job and the slot it would run. */
 export function cronFireOpId(job: CronJob): string {
   return `${job.id}:${job.state.nextRunAtMs ?? 'now'}`;
 }
 
+/** executeJob refused at its door: only the running marker goes, so the slot stays due. */
 async function releaseRefusedRun(state: CronServiceState, job: CronJob, why: string): Promise<JobExecution> {
   await locked(state, async () => {
     await ensureLoaded(state, { forceReload: true, skipRecompute: true });
