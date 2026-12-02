@@ -21,7 +21,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, goneAt, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, goneAt, greyAt80, longestFrame, maxMove, peakStep, scrollJump, since, stopFrames, threadsOf, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -161,11 +161,11 @@ test('his Acknowledge: a grey box by 80 ms that fades out, then the cards below 
   fs.writeFileSync(`${OUT}/frames-ack.json`, JSON.stringify(r))
   await video.hold(800)
   // A clearly grey box by 80 ms, its words at a third under the grey.
-  const grey = r.frames.find((f) => since(r, f) >= 80 && f.ghosts.length)!
-  expect(grey, 'the card on its way out by 80 ms').toBeTruthy()
-  const g = grey.ghosts[0]!
+  // Read as the box stands at 80 ms (a frame a busy page drew late is never read at its later opacity).
+  const read = greyAt80(r)
+  expect(read, 'the card on its way out by 80 ms').toBeTruthy()
+  const { frame: grey, ghost: g, painted } = read!
   expect(g.fill, 'the grey layer at full by 80 ms').toBeGreaterThanOrEqual(0.95)
-  const painted = g.color!.map((c) => 255 - g.opacity * g.fill! * (255 - c))
   for (const c of painted) expect(255 - c, `painted ${painted.map(Math.round).join(', ')}: at least 15 below white on each channel`).toBeGreaterThanOrEqual(15)
   // It fades steadily after that, never standing still.
   const fading = r.frames.filter((f) => f.ghosts.length && since(r, f) > 100 && since(r, f) < 290).map((f) => f.ghosts[0]!.opacity)
