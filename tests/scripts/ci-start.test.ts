@@ -354,6 +354,19 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     })
   })
 
+  it('reads a page of runs as long as GitHub sends one: no output limit of its own cuts it', () => {
+    // 2026-12-02, run 46936850242: a page of 100 real runs is megabytes, past the 1 MB a child
+    // process's output gets by default, and every follower dispatch failed with ENOBUFS.
+    const green = { ...run(1, HEAD, 'completed', bot), pad: 'x'.repeat(3 << 20) }
+    const state = { head: HEAD, chain: [HEAD], bySha: { [HEAD]: [green] }, lists: { 'ci.yml': [green], 'leak-audit.yml': [] } }
+    withState(state, (go, calls) => {
+      const r = go()
+      expect(r.out).not.toMatch(/ENOBUFS|maxBuffer/)
+      expect(r.code).toBe(0)
+      expect(posts(calls())).toContain('-X POST repos/{owner}/{repo}/actions/workflows/leak-audit.yml/dispatches -f ref=main -f inputs[run_id]=1 -f inputs[run_attempt]=1')
+    })
+  })
+
   it('a refused follower dispatch fails its job after the rest is done: main still gets its next run', () => {
     const ended = run(1, OLD, 'completed', bot)
     withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, lists: { 'ci.yml': [ended] }, refuse: 'leak-audit.yml', dispatched: fresh() }, (go, calls) => {

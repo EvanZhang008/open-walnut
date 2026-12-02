@@ -161,7 +161,7 @@ function sleepSync(ms) {
 }
 
 function gh(args) {
-  return ghRetry((a) => execFileSync('gh', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), args)
+  return ghRetry((a) => execFileSync('gh', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20 }), args)
 }
 
 function main() {

@@ -42,7 +42,7 @@ export { ghText }
 const gh = (apiPath) => JSON.parse(ghText(apiPath))
 
 function repoName() {
-  const r = spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' })
+  const r = spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8', maxBuffer: 256 << 20 })
   if (r.status !== 0) throw new Error('gh repo view failed: pass --repo <owner/name>')
   return r.stdout.trim()
 }
