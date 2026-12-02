@@ -21,7 +21,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadHintText } from '../../../src/core/org/thread-capture.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
-import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock, type LineCut } from '../../../src/core/sessions/status-threads.js'
 import { JOIN_ASK_MAX_AGE_MS, JOINS_ASKED_MAX, splitRun } from '../../../src/core/sessions/status-thread-split.js'
 
 const TASK = 'orchard-split-task'
@@ -158,6 +158,22 @@ describe('reading the answer', () => {
     const quiet = readThreadLines('FOR_USER_THREAD: t1 | working | Oiling the gate hinge.', refs)
     expect(quiet.threads_split).toBeUndefined()
     expect(quiet.joins_checked).toEqual([{ id, messageId: ids[1], ...when }])
+  })
+
+  it('two split lines cut at the same length are each named, so each is told (threads_card_full, 2026-12-02 review)', async () => {
+    let f = emptyThreads(TASK)
+    for (let i = 0; i < 2; i++) {
+      f = fileMessage(f, { text: `bed ${i} needs water`, via: 'chat', at: at(i * 10), joinRecent: SAME_CONVERSATION_MS }).file
+      f = fileMessage(f, { text: `and prune hedge ${i}`, via: 'chat', at: at(i * 10 + 1), joinRecent: SAME_CONVERSATION_MS }).file
+    }
+    const { refs } = ask(f)
+    const words = 'Pruned it back to the second bud on every branch, as the guide says.'
+    const cuts: LineCut[] = []
+    readThreadLines(`FOR_USER_THREAD_SPLIT: t1 | Hedge one | answered | ${words}\nFOR_USER_THREAD_SPLIT: t2 | Hedge two | answered | ${words}`, refs, { max: 40, cuts })
+    expect(cuts).toHaveLength(2)
+    const { refusal } = await import('../../../src/core/org/reply-card-told.js')
+    const keys = cuts.map((c) => refusal.cut(c.name, c.length, 40, c.thread).key)
+    expect(new Set(keys).size).toBe(2)
   })
 
   it('takes full-width colon and bar (\\uff1a, \\uff5c), and ignores an unknown ref, a ref with no join, a bad state or no title', () => {

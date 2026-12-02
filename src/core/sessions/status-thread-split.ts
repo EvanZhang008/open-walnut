@@ -68,7 +68,7 @@ const SPLIT_RE = markerRe('FOR_USER_THREAD_SPLIT', 'gm');
 export function readSplitLines(
   answer: string,
   refs: ReadonlyMap<string, { id: string; joined?: string; upTo?: string; hisAt?: string }>,
-  read: { ref: (raw: string) => string; state: (raw: string) => ThreadLineState | null; text: (raw: string, max: number) => string; titleMax: number; progressMax: number },
+  read: { ref: (raw: string) => string; state: (raw: string) => ThreadLineState | null; text: (raw: string, max: number) => string; titleMax: number; progressMax: number; progress?: (raw: string, name: string) => string },
 ): { threads_split?: StatusThreadSplit[]; joins_checked?: JoinMark[] } {
   const markOf = (r: { id: string; joined?: string; upTo?: string; hisAt?: string }): JoinMark =>
     ({ id: r.id, messageId: r.joined!, ...(r.upTo !== undefined ? { upTo: r.upTo } : {}), ...(r.hisAt !== undefined ? { hisAt: r.hisAt } : {}) });
@@ -81,7 +81,8 @@ export function readSplitLines(
     const name = read.text(title ?? '', read.titleMax);
     const st = read.state(state ?? '');
     if (!target?.joined || !name || !st || splits.has(target.id)) continue;
-    const progress = read.text(rest.join('|'), read.progressMax);
+    // `progress` names the split, so what it loses to the cap is told by its own name (status-threads.ts progressOf).
+    const progress = read.progress ? read.progress(rest.join('|'), `the thread split from ${target.id} as "${name}"`) : read.text(rest.join('|'), read.progressMax);
     splits.set(target.id, { ...markOf(target), title: name, state: st, ...(progress ? { progress } : {}) });
   }
   return { ...(splits.size ? { threads_split: [...splits.values()] } : {}), joins_checked: checked };

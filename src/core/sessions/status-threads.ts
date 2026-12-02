@@ -284,7 +284,7 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: 
   return {
     ...(threads.size ? { threads: [...threads.values()] } : {}), ...(opened.length ? { threads_new: opened } : {}), ...(named ? { ask_thread: named.id } : {}),
     ...(titles.size ? { thread_titles: [...titles.values()] } : {}), ...(seen.size ? { threads_seen: [...seen.values()] } : {}),
-    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: (raw, m) => (m === max ? progressOf(raw, 'a split thread') : oneLine(raw, m)), titleMax: THREAD_TITLE_MAX, progressMax: max }),
+    ...readSplitLines(answer, refs, { ref: refOf, state: stateWord, text: oneLine, titleMax: THREAD_TITLE_MAX, progressMax: max, progress: (raw, name) => progressOf(raw, name) }),
     ...readMergeLines(answer, refs, refOf, threads.size > 0),
   };
 }
