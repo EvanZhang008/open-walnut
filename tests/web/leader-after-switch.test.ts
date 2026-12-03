@@ -147,8 +147,8 @@ describe('"Your Walnut runs on" after a switch', () => {
     const withTunnel = walnutServerRows({ companion: null, hosts: [carrying, homeMac], tunnelTitle: 'Tunnel', leader });
     expect(withTunnel.map((r) => r.id)).toEqual(['this-mac', 'host:home-mac']);
     expect(withTunnel[0]!.line).toMatch(/^The main Walnut: your tasks, notes and sessions live there\. Tunnel opens this Walnut at walnut\.example\.net/);
-    // Its link goes to the row whose server carries the tunnel: that row holds the tunnel's settings.
-    expect(withTunnel[0]!.href).toBe('#rh-host-cloud-box');
+    // Its link goes to the main Walnut's row: its own host row, the tunnel's settings with it, is folded there.
+    expect(withTunnel[0]!.href).toBe('#rh-host-__local__');
   });
 
   it('at the main Walnut\'s machine, the experiment off, or no answer: the line as it was', () => {

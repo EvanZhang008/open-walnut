@@ -244,10 +244,23 @@ export function lastLeaderHostsFacts(): LeaderHostsFacts | null {
   return lastRead;
 }
 
+const readListeners = new Set<() => void>();
+
+/** Called each time a new answer is stored (useSyncExternalStore's subscribe); returns the way to stop. */
+export function subscribeLeaderHostsFacts(listener: () => void): () => void {
+  readListeners.add(listener);
+  return () => { readListeners.delete(listener); };
+}
+
 export async function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
   // An older server has no such route: 404 is expected there, not an error to log.
   const f = await apiGet<LeaderHostsFacts>('/api/leader-hosts', undefined, { timeoutMs: 15_000, quietStatuses: [404], priority: 'low' });
-  lastRead = f;
+  // An older answer that came back late (two reads crossed) never draws over a newer one: the context's own rule
+  // (LeaderHostsContext.tsx), so the fold of the own host row cannot flip back.
+  if (!(lastRead?.at && f.at && f.at < lastRead.at && lastRead.at - f.at < 60_000)) {
+    lastRead = f;
+    for (const listener of [...readListeners]) listener();
+  }
   return f;
 }
 

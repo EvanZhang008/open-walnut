@@ -48,6 +48,9 @@ import '@/styles/host-fleet.css';
 import '@/styles/remote-hosts.css';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LeaderHostsProvider, useLeaderAway } from './leader/LeaderHostsContext';
+import { foldFleetView, foldKeyOf, foldOwnRow } from './leader/own-host-fold';
+import { OwnHostRowPart } from './leader/OwnHostRowPart';
+import { useOwnHostRow } from './leader/useOwnHostRow';
 import { LeaderHostsGroup } from './leader/LeaderHostsLine';
 import '@/styles/leader-hosts.css';
 
@@ -92,8 +95,8 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
   // same process) shows once, on that machine's row (it is still saved).
   const twins = network.net?.twins ?? {};
   const joined = network.net?.machines ?? [];
-  // A joined machine that is another alias of a machine listed under its SSH row (the host network off) shows on that row.
-  const machines = joined.filter((m) => !twins[m.host]);
+  // This machine's own host row (the one a switch needs) is not a machine of its own: This Mac's Details say it (leader/own-host-fold.ts).
+  const ownKey = useOwnHostRow();
   const relay = network.net?.relay ?? 'own';
   const hostLabels = Object.fromEntries(Object.entries(config.hosts ?? {}).map(([key, h]) => [key, h?.label?.trim() || (h.transport === 'net' ? machineName(key) : key)]));
 
@@ -110,10 +113,18 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
     .map((a) => ({ alias: a, net: config.hosts?.[a]?.transport === 'net' }));
   const isUnsaved = (h: HostEntry) => h.savedAlias === undefined && !(h.alias && savedHosts.get(h.alias) === h.hostname);
   const drafts = hosts.filter((h) => h.savedAlias === undefined && !asTwin(h));
-  const savedRows = hosts.filter((h) => h.savedAlias !== undefined && !asTwin(h));
-  const local = fleet.shown.find((h) => h.local);
+  const saved = hosts.filter((h) => h.savedAlias !== undefined && !asTwin(h));
+  // A joined machine that is another alias of a machine listed under its SSH row (the host network off) shows on that row.
+  const joinedRows = joined.filter((m) => !twins[m.host]);
+  const foldKey = foldKeyOf(ownKey, { localShown: fleet.shown.some((h) => h.local), saved, machines: joinedRows });
+  const ownEntry = foldKey ? saved.find((h) => h.alias === foldKey) : undefined;
+  const folded = foldOwnRow(foldKey, { saved, machines: joinedRows, shown: fleet.shown });
+  const overviewFleet = useMemo(() => foldFleetView(fleet, foldKey), [fleet, foldKey]);
+  const savedRows = folded.saved;
+  const machines = folded.machines;
+  const local = folded.shown.find((h) => h.local);
   const rowHosts = new Set([...hosts.map((h) => h.alias), ...joined.map((m) => m.host)]);
-  const others = fleet.shown.filter((h) => !h.local && !rowHosts.has(h.host));
+  const others = folded.shown.filter((h) => !h.local && !rowHosts.has(h.host));
   // The rows in the order shown; after a Remove, focus goes to the next one (or Add host).
   const rowKeys = [
     ...drafts.map((h) => `ssh:${h._key}`), ...(local ? [`fleet:${local.host}`] : []), ...savedRows.map((h) => `ssh:${h._key}`),
@@ -122,7 +133,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
   const orderKey = rowKeys.join('\n');
   useEffect(() => { store.setOrder(orderKey.split('\n')); }, [store, orderKey]);
 
-  const land = useHostRowLanding({ hostsRef: editor.hostsRef, rowKeys, network, rowCount: hosts.length + machines.length });
+  const land = useHostRowLanding({ hostsRef: editor.hostsRef, rowKeys, network, rowCount: hosts.length + machines.length, foldedInto: foldKey ? { key: foldKey, into: '__local__' } : null });
   // Which host "need a look" showed last: kept here, as the header's controls move into the sticky bar.
   const [look, setLook] = useState<LookAt>({ at: null, showing: null, count: 0 });
 
@@ -295,11 +306,16 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
         }
       >
         <div ref={root} className="rh-page" data-testid="remote-hosts-page">
-          <HostFleetOverview fleet={fleet} onPickRow={land.showHostRow} />
+          <HostFleetOverview fleet={overviewFleet} onPickRow={land.showHostRow} />
           <LeaderHostsGroup>
             <UnlessAway>{join}</UnlessAway>
             {drafts.map(sshRow)}
-            {local && <FleetHostRow card={local} now={fleet.now} {...detailsOf(`fleet:${local.host}`, local.host)} boot={fleet.boot[local.host]} onBootStart={() => fleet.bootStart(local.host)} />}
+            {local && (
+              <FleetHostRow
+                card={local} now={fleet.now} {...detailsOf(`fleet:${local.host}`, local.host)} boot={fleet.boot[local.host]} onBootStart={() => fleet.bootStart(local.host)}
+                ownRow={ownEntry && <OwnHostRowPart host={ownEntry} editing={editor.editing === ownEntry._key} onEdit={(open) => editor.setEditing(open ? ownEntry._key : null)} onField={(field, value) => editor.updateHost(ownEntry._key, field, value)} onHostnameLeft={() => editor.hostnameLeft(ownEntry._key)} />}
+              />
+            )}
             {savedRows.map(sshRow)}
             {machines.map((m) => (
               <NetMachineRow

@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { flashHostsOf, hostRowId, useHostSettingsFocus } from '@/utils/host-settings-nav';
+import { landingAlias } from './leader/own-host-fold';
 import { landOnRow } from '@/utils/scroll-land';
 import { flashOnce, focusLanded } from '@/utils/focus-landed';
 import type { HostEntry } from './remote-hosts-model';
@@ -45,12 +46,16 @@ const rowEl = (key: string) => document.querySelector<HTMLElement>(`[data-row-ke
  */
 const lost = (a: Element | null) => !a || a === document.body || !a.isConnected;
 
-export function useHostRowLanding({ hostsRef, rowKeys, network, rowCount }: {
+export function useHostRowLanding({ hostsRef, rowKeys, network, rowCount, foldedInto }: {
   hostsRef: MutableRefObject<HostEntry[]>;
   rowKeys: string[];
   network: Pick<HostNetwork, 'making'>;
   rowCount: number;
+  /** A row folded into another one (this machine's own host row, into This Mac: leader/own-host-fold.ts). */
+  foldedInto?: { key: string; into: string } | null;
 }) {
+  // A request for a folded row (a banner's Open Settings, a notice) lands on the row it is folded into.
+  const rowOf = (alias: string) => document.getElementById(hostRowId(landingAlias(alias, foldedInto)));
   const landRef = useRef<(() => void) | null>(null);
   const bring = (el: HTMLElement, focus = false) => {
     landRef.current?.();
@@ -137,7 +142,7 @@ export function useHostRowLanding({ hostsRef, rowKeys, network, rowCount }: {
     if (!focus.alias || focus.nonce <= flashedNonce) return;
     const nonce = focus.nonce;
     const raf = requestAnimationFrame(() => {
-      const el = document.getElementById(hostRowId(focus.alias!));
+      const el = rowOf(focus.alias!);
       if (!el) return;
       flashedNonce = nonce;
       // Upper part of the pane, held through late layout, focus on the row (N3-2).
@@ -161,7 +166,7 @@ export function useHostRowLanding({ hostsRef, rowKeys, network, rowCount }: {
   useEffect(() => {
     if (!flashKey || rowCount === 0) return;
     const raf = requestAnimationFrame(() => {
-      const els = flashKey.split('\n').map((a) => document.getElementById(hostRowId(a))).filter((el): el is HTMLElement => !!el);
+      const els = flashKey.split('\n').map(rowOf).filter((el): el is HTMLElement => !!el);
       if (els[0]) bring(els[0]);
       for (const el of els) flashOnce(el);
       navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
@@ -188,7 +193,7 @@ export function useHostRowLanding({ hostsRef, rowKeys, network, rowCount }: {
       const at = rowKeys.indexOf(key);
       return rowKeys[at + 1] ?? rowKeys[at - 1] ?? 'add';
     },
-    showHostRow: (host: string) => show(document.getElementById(hostRowId(host))),
+    showHostRow: (host: string) => show(rowOf(host)),
     /**
      * The `index`-th row the "need a look" count counts, brought into view and flashed; the focus
      * stays on the count, so the next press is right there. Its name, for the count's label.

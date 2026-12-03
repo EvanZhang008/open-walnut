@@ -31,7 +31,7 @@ async function gate(req: Request, res: Response): Promise<boolean> {
 async function context(host: string | null) {
   const [{ WALNUT_HOME }, { currentLeaderPermit }, { readHomeSwitchConfig }, { machineOfHost }, { readinessCheck }] = await Promise.all([
     import('../../constants.js'), import('../../core/leader/switch/boot.js'), import('../../core/leader/switch/settings.js'),
-    import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/readiness.js'),
+    import('../../core/leader/switch/own-host-row.js'), import('../../core/leader/switch/readiness.js'),
   ])
   const p = currentLeaderPermit()
   const st = p && !p.trial ? p.runtime.status() : null

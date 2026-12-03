@@ -47,8 +47,26 @@ answering says Copy stopped. A part that opens (Remote Hosts, Phones & Cloud) na
 answer at once (`lastLeaderHostsFacts`), never "This Mac" first while its own read is on its way. Phones & Cloud's "Your Walnut runs on"
 (`strip-leader.ts`) names the main Walnut by its machine there, a link to its row (its own host row, `here.host`, is
 that row, never a second one), and the old leader "copying" while the first copy goes to it (the batches after it say
-nothing there; a retry waiting for the link is no copying). An older server (no `atCaller`): `canAct` false says it, as before. Known gap: the new leader may
-also stand under its own host row from the old config (two rows of one machine); Remote Hosts' rows, Overview and map do not fold them yet.
+nothing there; a retry waiting for the link is no copying). An older server (no `atCaller`): `canAct` false says it, as before.
+
+The machine that leads keeps a `hosts.<key>` row naming itself (key: its `host_key`, else its id), because a switch away
+needs it: the next main Walnut reaches this machine by it. Which rows are this machine is one rule for every part
+(`core/leader/switch/own-host-row.ts`: `ownHostRow` for the page and the guard, `isOwnHostRow` for a part that dials
+hosts). config.yaml keeps that row as it is, and Remote Hosts folds it
+at read time (`own-host-fold.ts`, `useOwnHostRow`, from `here.host` of the last GET /api/leader-hosts answer): it is not
+drawn as a row, an Overview card or a map node, and its sessions are not counted apart (the sessions of that key moved
+to the local row at the switch, `session-hosts.ts`). This Mac's Details have one part, "Reached from other machines":
+the row's address (`user@hostname:port`), the reason ("Kept for a switch: the next main Walnut reaches this machine by
+it."), and an Edit for hostname, user and port, saved as an SSH host is (Done waits while the hostname is blank or no
+host: such a row holds every host save of the page), then the Walnut that row runs (its tunnel, `HostServerPart`). A
+request to land on that row (a notice's Open Settings, the strip's link) lands on This Mac's row. It folds only while
+This Mac's row is drawn (no fleet answer yet, or a failed one: the row stays). The server refuses removing that row or
+turning it off with 409 `own_host_row` (`hostsWriteRefusal`, an agent's merging write too, and the host network's
+DELETE /machines/:host, `switch-host-guard.ts`) while `leader_switch.machines` names this machine; editing its address
+stays allowed. With the experiment off, an older server (no `here.host`) or no own row, Remote Hosts is as before.
+Known gaps: only the row `here.host` names folds (another row of the same machine, `old-machine-rows.ts`, stays drawn);
+a window's first paint draws it once until the first answer; a joined (net) own row folds with no address part; the
+words inside the folded parts and the notices about that row elsewhere in the app still say "this Mac" or its own name.
 
 ## Who may act
 

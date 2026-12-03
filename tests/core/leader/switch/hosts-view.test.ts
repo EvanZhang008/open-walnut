@@ -4,7 +4,8 @@
  * each one's last confirmation kept).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { behindSeconds, hostRoles, machineOfHost, ownHostRow, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import { behindSeconds, hostRoles, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import { machineOfHost, ownHostRow } from '../../../../src/core/leader/switch/own-host-row.js'
 import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const settings = {

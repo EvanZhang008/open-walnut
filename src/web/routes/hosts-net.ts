@@ -145,7 +145,8 @@ hostsNetRouter.delete('/machines/:host', async (req, res) => {
   try {
     // Not while a leader switch running from this home needs the machine, nor while it holds the standby copy
     // (routes/switch-host-guard.ts).
-    const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(String(req.params.host))
+    const guard = await import('./switch-host-guard.js')
+    const cut = await guard.hostCutRefusal(String(req.params.host)) ?? await guard.ownHostRowRemovalRefusal(String(req.params.host))
     if (cut) { res.status(409).json(cut); return }
     res.json(await within(WRITE_DEADLINE_MS, removeMachine(String(req.params.host))))
   } catch (err) {

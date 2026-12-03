@@ -4,6 +4,7 @@
  * when its reading asks for one (Set up), and Details (This Mac's hold its session limit, which
  * tasks may use it and the secrets copied to it).
  */
+import type { ReactNode } from 'react';
 import type { FleetHost } from '@/api/hosts-fleet';
 import { SettingsTag } from '../SettingsSection';
 import { HostStatusDot } from '@/components/sessions/path-selector/HostStatusDot';
@@ -17,8 +18,10 @@ import { hostRowId } from '@/utils/host-settings-nav';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useLeaderLocalName } from './leader/LeaderHostsContext';
 
-export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootStart }: {
+export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootStart, ownRow }: {
   card: FleetHost; now: number; detailsOpen: boolean; onDetails: (open: boolean) => void; boot?: ActionState; onBootStart: () => void;
+  /** This Mac's row only: this machine's own host row, folded into its Details (leader/OwnHostRowPart.tsx). */
+  ownRow?: ReactNode;
 }) {
   useServerPlatform();
   // After a switch the person may sit at another machine of the leader set: the server's row is named as it is there.
@@ -58,7 +61,7 @@ export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootSt
         rttMs: card.connection.connected ? card.connection.rttMs : null,
         sessions: card.sessions.running, spendUsd: card.spend?.last30dUsd ?? null, sub: card.system?.os ?? '',
       }}
-      panel={detailsOpen && <HostDetails alias={card.host} name={name} card={card} now={now} linked={false} kind={card.local ? 'local' : 'fleet'} rowProblem={problem?.key ?? null} onClose={() => onDetails(false)} />}
+      panel={detailsOpen && <HostDetails alias={card.host} name={name} card={card} now={now} linked={false} kind={card.local ? 'local' : 'fleet'} rowProblem={problem?.key ?? null} onClose={() => onDetails(false)} ownRow={card.local ? ownRow : undefined} />}
     />
   );
 }

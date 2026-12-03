@@ -4,7 +4,8 @@
  * by its host row (Alpha box, "Your main Walnut"), never "This computer"; the old leader's row (Beta box) promises no
  * copy while it is not connected, then says the copy once it is; this window acts (it turns the takeover off); Phones &
  * Cloud's "Your Walnut runs on" names Alpha box as main, a link to its row, and Beta box "copying" while the first copy
- * goes back to it; then the same facts as a phone reads them, with nothing to act on. The server's answers are
+ * goes back to it; Alpha box's own host row (kept for a switch back) is no row of its own but a part of the main Walnut's
+ * Details, its address edited there and saved; then the same facts as a phone reads them, with nothing to act on. The server's answers are
  * stand-ins routed in the page (GET /api/leader-hosts, the takeover's turn-off and the host servers list); who may act
  * through the console is the route tests' (this-machine-console.test.ts) and the console rehearsal's.
  * LEADER_AFTER_SHOTS=<dir> keeps a screenshot of each state.
@@ -90,7 +91,7 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     page.on('pageerror', (e) => errors.push(String(e)))
     const stub = new AfterSwitch()
     await stub.install(page)
-    await openFixturePane(page, request)
+    const routes = await openFixturePane(page, request, { folded: true })
     const local = page.locator('[data-host-alias="__local__"]').first()
     // The server's own row: Alpha box, the main Walnut; never "This computer" for a machine the person is not at.
     await expect(local).toContainText('Alpha box')
@@ -113,6 +114,50 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await beta.scrollIntoViewIfNeeded()
     await shot(page, '01b-beta-row', beta)
     await hold(page)
+
+    // Alpha box's own host row (the one a switch back needs) is no row of its own: no row, no Overview card. The main
+    // Walnut's Details say how other machines reach it, with an Edit and no Remove, and the Walnut that row runs.
+    await expect(page.locator('[data-host-alias="devbox"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="hf-dash-card"][data-host="devbox"]')).toHaveCount(0)
+    const more = local.getByRole('button', { name: 'More for Alpha box' })
+    await local.scrollIntoViewIfNeeded()
+    await more.click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    // The Details open under the row, outside its own element.
+    const reached = page.getByTestId('rh-details-part-reached')
+    await expect(reached).toContainText('Reached from other machines')
+    await expect(reached).toContainText('dev@alpha.example.com')
+    if ((await reached.getAttribute('aria-expanded')) !== 'true') await reached.click()
+    const own = page.getByTestId('own-host-row')
+    await expect(own).toContainText('Kept for a switch: the next main Walnut reaches this machine by it.')
+    await expect(own.getByTestId('own-host-row-address')).toHaveText('dev@alpha.example.com')
+    await expect(own.getByRole('button', { name: /Remove|Turn off/ })).toHaveCount(0)
+    await own.scrollIntoViewIfNeeded()
+    await shot(page, '01c-own-row', own)
+    await hold(page)
+    const puts = routes.callsTo('PUT', '/api/config').length
+    await own.getByTestId('own-host-row-edit').click()
+    await expect(own.getByTestId('own-host-row-edit')).toHaveText('Done')
+    // A blank hostname holds every host save of the page: Done waits, and the field says why.
+    const hostname = own.locator('#own-row-hostname')
+    await hostname.fill('')
+    await expect(own.getByTestId('own-host-row-edit')).toHaveAttribute('aria-disabled', 'true')
+    await expect(own).toContainText('Type the hostname other machines reach this machine by.')
+    await hostname.fill('alpha.example.com')
+    await expect(own.getByTestId('own-host-row-edit')).not.toHaveAttribute('aria-disabled', 'true')
+    const port = own.locator('#own-row-port')
+    await port.fill('2222')
+    await port.press('Tab')
+    // Saved as an SSH host is: the row stays in config.yaml, its port changed.
+    const put = (await routes.nth('PUT', '/api/config', puts + 1)).body as { hosts: Record<string, Record<string, unknown>> }
+    expect(put.hosts.devbox).toMatchObject({ hostname: 'alpha.example.com', port: 2222 })
+    await own.getByTestId('own-host-row-edit').click()
+    await expect(own.getByTestId('own-host-row-address')).toHaveText('dev@alpha.example.com:2222')
+    await shot(page, '01d-own-row-edited', own)
+    await hold(page)
+    await more.click()
+    await page.getByRole('menuitem', { name: /details/i }).click()
+    await expect(own).toHaveCount(0)
 
     // This window acts at the main Walnut: the takeover's switch is there to turn off; the rules name Alpha box.
     const toggle = page.getByTestId('remote-hosts-more-toggle')

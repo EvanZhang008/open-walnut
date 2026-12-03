@@ -480,8 +480,11 @@ export async function askThenCancel(page: Page, routes: PaneRoutes, button: Loca
   return ask
 }
 
-/** The fixture's hosts, every route, then Settings > Remote Hosts by clicks, with each group shown. */
-export async function openFixturePane(page: Page, request: APIRequestContext): Promise<PaneRoutes> {
+/**
+ * The fixture's hosts, every route, then Settings > Remote Hosts by clicks, with each group shown. `folded`: Alpha box
+ * (devbox) is the server's own host row after a leader switch, folded into the local row (leader/own-host-fold.ts).
+ */
+export async function openFixturePane(page: Page, request: APIRequestContext, o: { folded?: boolean } = {}): Promise<PaneRoutes> {
   await isolatePrefs(page)
   await loadFixture(request, FILE)
   await hostFixture(request, { action: 'check-slow', host: 'devbox', ms: 800 })
@@ -497,12 +500,18 @@ export async function openFixturePane(page: Page, request: APIRequestContext): P
     sessionStorage.setItem('rheb-seeded', '1')
   })
   await loadApp(page)
-  await openPane(page)
+  await openPane(page, o)
   return routes
 }
 
-export async function openPane(page: Page): Promise<void> {
+export async function openPane(page: Page, o: { folded?: boolean } = {}): Promise<void> {
   await openRemoteHosts(page)
+  if (o.folded) {
+    await expect(page.locator('#rh-host-__local__')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-host-alias="gpu-box"]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-host-alias="devbox"]')).toHaveCount(0, { timeout: 20_000 })
+    return
+  }
   await expect(page.locator('#rh-host-devbox')).toBeVisible({ timeout: 20_000 })
   // The Overview's numbers are the list's rows: 2 of the 4 machines Walnut reaches are online (Big
   // remote host is switched off and lab-mac only found in ~/.ssh/config, so neither is counted).

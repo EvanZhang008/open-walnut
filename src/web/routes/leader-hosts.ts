@@ -35,10 +35,10 @@ async function experimentOn(): Promise<boolean> {
 
 async function gather(req: Request): Promise<import('../../core/leader/switch/hosts-view.js').LeaderHostsFacts> {
   if (!await experimentOn()) return { on: false }
-  const [view, { readHomeSwitchConfig, readHomeConfigRaw }, { currentLeaderPermit }, { standbyRunner }, { readinessCheck }, { getConfig }, { isFollower }, { permitHolderId }] = await Promise.all([
+  const [view, { readHomeSwitchConfig, readHomeConfigRaw }, { currentLeaderPermit }, { standbyRunner }, { readinessCheck }, { getConfig }, { isFollower }, { permitHolderId }, { ownHostRow }] = await Promise.all([
     import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/boot.js'),
     import('../../core/standby/runner.js'), import('../../core/leader/switch/readiness.js'), import('../../core/config-manager.js'),
-    import('../../core/server-role.js'), import('../../core/machine-id.js'),
+    import('../../core/server-role.js'), import('../../core/machine-id.js'), import('../../core/leader/switch/own-host-row.js'),
   ])
   const now = Date.now()
   const cfg = readHomeSwitchConfig(WALNUT_HOME)
@@ -70,7 +70,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
       takeover: settings?.takeover ? { afterS: Math.round(settings.takeover.afterMs / 1000), maxBehindS: Math.round(settings.takeover.maxBehindMs / 1000) } : null,
       takeoverRefusal: takeoverWindowRefusal({ standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, check: readinessCheck() }),
     },
-    here: { machine, name: os.hostname().split('.')[0] ?? '', host: view.ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), atCaller: isOnThisMachine(req), leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
+    here: { machine, name: os.hostname().split('.')[0] ?? '', host: ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), atCaller: isOnThisMachine(req), leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
     standby,
     witnesses,
     witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost()) : [],
@@ -170,7 +170,7 @@ leaderHostsRouter.post('/check', async (req, res, next) => {
     if (!await isOnLeaderMachine(req)) { res.status(403).json({ error: 'A readiness check starts from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return }
     const host = typeof req.body?.host === 'string' ? req.body.host : ''
     const [{ readHomeSwitchConfig }, { machineOfHost }, { startReadinessCheck }, { productionReadinessDeps }] = await Promise.all([
-      import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/readiness.js'),
+      import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/own-host-row.js'), import('../../core/leader/switch/readiness.js'),
       import('../../core/leader/switch/readiness-deps.js'),
     ])
     const cfg = readHomeSwitchConfig(WALNUT_HOME)

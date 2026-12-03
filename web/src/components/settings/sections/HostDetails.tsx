@@ -48,6 +48,8 @@ interface Props {
   rowProblem: string | null;
   /** Hide details (its button, or Escape inside them). */
   onClose: () => void;
+  /** This Mac's Details: this machine's own host row, folded into it (leader/OwnHostRowPart.tsx), drawn after This host. */
+  ownRow?: ReactNode;
 }
 
 /**
@@ -76,7 +78,7 @@ function SystemOnly({ system }: { system?: SystemLine }) {
   );
 }
 
-function DetailsBody({ alias, name, card, now, linked, kind, rowProblem, system, profileBlock, profileSummary, onClose }: Props & { system?: SystemLine; profileBlock?: () => ReactNode; profileSummary?: string }) {
+function DetailsBody({ alias, name, card, now, linked, kind, rowProblem, system, profileBlock, profileSummary, onClose, ownRow }: Props & { system?: SystemLine; profileBlock?: () => ReactNode; profileSummary?: string }) {
   const status = useHostStatus(alias);
   const replica = useIsReplicaServer();
   const local = kind === 'local';
@@ -131,6 +133,7 @@ function DetailsBody({ alias, name, card, now, linked, kind, rowProblem, system,
           />
         )}
       </Part>
+      {ownRow}
       {profileBlock && (
         <Part id="knows" title="What Walnut knows" summary={profileSummary} defaultOpen={false} titleTestId={`host-profile-heading-${alias}`}>
           {profileBlock}

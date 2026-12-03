@@ -12,6 +12,7 @@ import { withDeadline } from '../../../lib/with-deadline.js'
 import type { CopyState } from '../../standby/copy-state.js'
 import type { ReadinessCheckState } from './readiness.js'
 import type { LeaderSwitchSettings, WitnessPlace } from './settings.js'
+import { machineOfHost } from './own-host-row.js'
 
 /** How often the witnesses are read for the page at most, and how long one read may take. */
 export const WITNESS_READ_MS = 15_000
@@ -119,20 +120,6 @@ export function takenOverOf(o: { history: Array<{ switchId: string; to: string }
   return { id: t.id, from: t.from, to: t.to, ledAt: t.ledAt, takenAt: t.takenAt, ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), byHand: !!t.acceptedBehind }
 }
 
-/**
- * This machine's own host row, when the config's hosts have one: its machine's host_key, else its id (machineOfHost the
- * other way). After a switch the new leader runs on the old one's config, where it is a host (cloud-box).
- */
-export function ownHostRow(settings: LeaderSwitchSettings | null, machine: string | null, hosts: Record<string, unknown> | undefined): string | null {
-  const m = machine ? settings?.machines.find((x) => x.id === machine) : undefined
-  if (!m) return null
-  return [m.hostKey, m.id].find((h): h is string => !!h && !!hosts?.[h]) ?? null
-}
-
-/** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */
-export function machineOfHost(settings: LeaderSwitchSettings | null, alias: string): string | undefined {
-  return settings?.machines.find((m) => m.id === alias || m.hostKey === alias)?.id
-}
 
 export function hostRoles(o: { aliases: readonly string[]; standbyHost: string | null; settings: LeaderSwitchSettings | null }): Record<string, HostRoleFacts> {
   const out: Record<string, HostRoleFacts> = {}

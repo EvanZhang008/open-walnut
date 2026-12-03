@@ -227,3 +227,88 @@ describe('a running switch keeps the links it needs', () => {
     expect((await request(app()).delete('/api/hosts/net/machines/cloud-box')).status).toBe(200)
   })
 })
+
+describe('this machine\'s own host row stays while leader_switch names this machine', () => {
+  const OWN = 'home-pc'
+  const WORDS = "home-pc is this machine's own row: the next main Walnut reaches this machine by it after a switch. It stays while leader_switch names this machine."
+
+  /** This machine is machine-a, kept under the host row home-pc (its host_key), as the leading machine's config has it. */
+  async function nameThisMachine(hostKey: string | null = OWN) {
+    fs.mkdirSync(path.join(WALNUT_HOME, 'machine'), { recursive: true })
+    fs.writeFileSync(path.join(WALNUT_HOME, 'machine', 'machine-id'), 'machine-a\n')
+    vi.stubEnv('WALNUT_MACHINE_ID_FILE', path.join(WALNUT_HOME, 'machine', 'machine-id'))
+    const cfg = await getConfig()
+    const ls = structuredClone(cfg.leader_switch) as { machines: Array<Record<string, unknown>> }
+    if (hostKey) ls.machines[0].host_key = hostKey
+    await updateConfig({ leader_switch: ls } as never)
+  }
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('removing it, or turning it off, is refused with its words and nothing is written', async () => {
+    await nameThisMachine()
+    for (const hosts of [
+      { 'cloud-box': HOSTS['cloud-box'], 'spare-box': HOSTS['spare-box'] },
+      { ...HOSTS, [OWN]: { hostname: 'home-pc.example.net', enabled: false } },
+    ]) {
+      const res = await putHosts(hosts)
+      expect([res.status, res.body.code, res.body.field, res.body.error], JSON.stringify(hosts)).toEqual([409, 'own_host_row', `hosts.${OWN}`, WORDS])
+    }
+    expect(Object.keys(await stored()).sort()).toEqual(['cloud-box', 'home-pc', 'spare-box'])
+    expect((await stored())[OWN].enabled).toBe(true)
+  })
+
+  it('its label names it in the words', async () => {
+    await updateConfig({ hosts: { ...structuredClone(HOSTS), [OWN]: { hostname: 'home-pc.example.net', enabled: true, label: 'Desk PC' } } } as never)
+    await nameThisMachine()
+    const res = await putHosts({ 'cloud-box': HOSTS['cloud-box'], 'spare-box': HOSTS['spare-box'] })
+    expect([res.status, res.body.error]).toEqual([409, WORDS.replace('home-pc is', 'Desk PC is')])
+  })
+
+  it('a machine with no host_key is kept under its id', async () => {
+    await updateConfig({ hosts: { ...structuredClone(HOSTS), 'machine-a': { hostname: 'a.example.net', enabled: true } } } as never)
+    await nameThisMachine(null)
+    const res = await putHosts({ ...HOSTS })
+    expect([res.status, res.body.code, res.body.field]).toEqual([409, 'own_host_row', 'hosts.machine-a'])
+  })
+
+  it('its hostname, user and port may be edited, and a row sent back as it is passes', async () => {
+    await nameThisMachine()
+    const edited = await putHosts({ ...HOSTS, [OWN]: { hostname: 'home-pc-2.example.net', user: 'sam', port: 2222, enabled: true } })
+    expect(edited.status).toBe(200)
+    expect((await stored())[OWN]).toMatchObject({ hostname: 'home-pc-2.example.net', enabled: true })
+    expect((await putHosts({ ...(await stored()) })).status).toBe(200)
+  })
+
+  it('an agent\'s merging write that drops the row (null) is refused too; a row already off may stay off', async () => {
+    await nameThisMachine()
+    const merged = await request(app()).put('/api/config').send({ hosts: { [OWN]: null } })
+    expect([merged.status, merged.body.code]).toEqual([409, 'own_host_row'])
+    expect(Object.keys(await stored())).toContain(OWN)
+    await updateConfig({ hosts: { ...structuredClone(HOSTS), [OWN]: { hostname: 'home-pc.example.net', enabled: false } } } as never)
+    expect((await putHosts({ ...HOSTS, [OWN]: { hostname: 'home-pc.example.net', enabled: false } })).status).toBe(200)
+  })
+
+  it('a row of another machine is still removable, and turning one off passes', async () => {
+    await nameThisMachine()
+    expect((await putHosts({ 'cloud-box': HOSTS['cloud-box'], [OWN]: HOSTS[OWN] })).status).toBe(200)
+    expect((await putHosts({ 'cloud-box': HOSTS['cloud-box'], [OWN]: HOSTS[OWN], 'spare-box': { hostname: 'spare-box.example.net', enabled: false } })).status).toBe(200)
+  })
+
+  it('the host network\'s Remove of that row is refused too', async () => {
+    await nameThisMachine()
+    const own = await request(app()).delete(`/api/hosts/net/machines/${OWN}`)
+    expect([own.status, own.body.code, own.body.field, own.body.error]).toEqual([409, 'own_host_row', `hosts.${OWN}`, WORDS])
+    expect((await request(app()).delete('/api/hosts/net/machines/spare-box')).status).toBe(200)
+    expect(h.removed).toEqual(['spare-box'])
+  })
+
+  it('nothing changes with the experiment off, or when leader_switch does not name this machine', async () => {
+    await nameThisMachine()
+    await updateConfig({ experimental: { switchable_leader: false } } as never)
+    expect((await putHosts({ 'cloud-box': HOSTS['cloud-box'], 'spare-box': HOSTS['spare-box'] })).status).toBe(200)
+    await updateConfig({ experimental: { switchable_leader: true }, hosts: structuredClone(HOSTS) } as never)
+    fs.writeFileSync(path.join(WALNUT_HOME, 'machine', 'machine-id'), 'machine-z\n')
+    expect((await putHosts({ 'cloud-box': HOSTS['cloud-box'], 'spare-box': HOSTS['spare-box'] })).status).toBe(200)
+  })
+})
+
