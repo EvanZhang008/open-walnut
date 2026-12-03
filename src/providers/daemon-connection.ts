@@ -21,7 +21,7 @@
  */
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
-import { HOOK_FILES_CAPABILITY } from './hook-files.js'
+import { HOOK_FILES_CAPABILITY, startParamsFor } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
 
@@ -3629,7 +3629,9 @@ export class DaemonConnection {
       once: (budget) => {
         const conn = current()
         const refs = !!withoutRefs && conn.hasCapability(START_ARG_REFS_CAPABILITY) && conn.hasCapability(HOOK_FILES_CAPABILITY)
-        return conn.sendOnce(cmd, withoutRefs && !refs ? withoutRefs : traced, budget)
+        const params = withoutRefs && !refs ? withoutRefs : traced
+        // A daemon that hands the CLI its settings inline gets the long hooks packed (hook-files.ts).
+        return conn.sendOnce(cmd, cmd === 'start' ? startParamsFor(conn, params) : params, budget)
       },
       failure: (err) => { const kind = linkFailureKind(err); return kind === 'no-link' || kind === 'lost' ? kind : null },
       swapUnderway: () => current().swapUnderway,

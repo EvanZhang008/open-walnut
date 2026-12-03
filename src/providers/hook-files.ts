@@ -15,7 +15,9 @@
  * An older daemon takes the settings as one string, hooks inline. There each long hook rides
  * gzipped and in base64, unpacked by the shell that runs it (packHookArgs): the scripts as they
  * are no longer fit that string (2026-12-03: 124 KB of 120), and a guard must not be left out of
- * a session because its daemon is old.
+ * a session because its daemon is old. A session start to such a daemon packs them the same way
+ * (startParamsFor): it hands the CLI the settings as one argv string, and Linux refuses one over
+ * 128 KB, so the session would not start at all.
  */
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
@@ -96,6 +98,17 @@ export function packHookArgs<T>(argv: ReadonlyArray<string | T>): Array<string |
   }
   if (packed === 0) return argv.slice()
   return [...argv.slice(0, at), '--settings', JSON.stringify(settings), ...argv.slice(at + 2)]
+}
+
+/**
+ * A session start's params for the daemon they go to. One that files a start's settings and hooks
+ * (hook-files-v1) gets them as they are. Any other passes the settings to the CLI as one argv
+ * string, and Linux refuses a string over 128 KB (E2BIG: the session never starts), so its long
+ * hooks go packed. A daemon whose capabilities are not known yet counts as one that does not.
+ */
+export function startParamsFor<P extends Record<string, unknown>>(daemon: { hasCapability(cap: string): boolean }, params: P): P {
+  if (!Array.isArray(params.args) || daemon.hasCapability(HOOK_FILES_CAPABILITY)) return params
+  return { ...params, args: packHookArgs(params.args as unknown[]) }
 }
 
 /** compactHookArgs when the daemon reads hook files, else the hooks inline and packed. */

@@ -112,10 +112,10 @@ function pushed<T extends { argv: unknown[] }>(t: T): T {
   return { ...t, argv: hookArgsFor({ hasCapability: (c: string) => (ADVERTISED_DAEMON_CAPABILITIES as readonly string[]).includes(c) }, t.argv) }
 }
 
-async function startPayload(sid: string): Promise<Record<string, unknown>> {
+async function startPayload(sid: string, from: MockDaemon = daemon): Promise<Record<string, unknown>> {
   const deadline = Date.now() + 15_000
   while (Date.now() < deadline) {
-    const hit = daemon.getCommandHistoryFor('start').find((c) => c.payload.sid === sid)
+    const hit = from.getCommandHistoryFor('start').find((c) => c.payload.sid === sid)
     if (hit) return hit.payload
     await new Promise((r) => setTimeout(r, 25))
   }
@@ -314,6 +314,33 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     // As they are, the hooks no longer fit (2026-12-03); packed, a third of the room is left for the next ones.
     for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(ROOM * 2 / 3)
     expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
+  })
+
+  // 2026-12-03: the screen gate's hooks took a session's settings past 128 KB, the most one argv
+  // string holds on Linux. A daemon that files a start's settings never notices; one that hands them
+  // to the CLI inline (an older daemon, the standalone mock daemon of the e2e tests) could start no
+  // session at all (E2BIG), and the start fell through to a real CLI.
+  it('a start to a daemon that hands the CLI its settings inline has the long hooks packed, each string well under one argv string of Linux; a daemon that files them gets them as they are', async () => {
+    const older = await createMockDaemon()
+    older.omitCapabilities(['hook-files-v1', 'start-arg-refs-v1'])
+    const startArgs = async (to: MockDaemon, sid: string, host: string) => {
+      const session = new ClaudeCodeSession('task-ask-9', 'Ask Walnut', MOCK_CLI)
+      ;(session as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${to.port}`
+      session.send('plan my week', dir, undefined, undefined, undefined, CONTEXT, host, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        { preassignedSessionId: sid, profile: { systemPrompt: PERSONA, systemPromptMode: 'append' } })
+      const args = (await startPayload(sid, to)).args as string[]
+      try { session.detach() } catch { /* the mock daemon reaps its CLIs at stop */ }
+      return args
+    }
+    try {
+      const filed = await startArgs(daemon, '11111111-2222-4333-8444-5555555555c1', 'marina')
+      const inline = await startArgs(older, '11111111-2222-4333-8444-5555555555c2', 'marina-older')
+      const plain = commands(settingsOf(filed))
+      expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
+      expect(plain.some((c) => c.startsWith('walnut_hook='))).toBe(false)
+      expect(commands(settingsOf(inline))).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
+      for (const a of inline) expect(a.length).toBeLessThan(ROOM * 2 / 3)
+    } finally { await older.stop() }
   })
 
   // 2026-12-03: the built template outgrew one string, and three test files that handed a daemon the
