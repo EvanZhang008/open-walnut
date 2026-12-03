@@ -150,9 +150,12 @@ describe('ratchets: every Org node count reads the one derivation', () => {
 })
 
 describe('the header counts in the user\'s words (2026-11-23: "xx working, yy waiting")', () => {
-  it('reads "N working", "N waiting", "N need you": no tab name, no "tasks"', () => {
-    expect(headerPillWords('working', 51)).toBe('51 working')
-    expect(headerPillWords('waiting', 22)).toBe('22 waiting')
+  it('reads "N tasks working", "N tasks waiting", "N need you": the unit on the two task counts, no tab name', () => {
+    expect(headerPillWords('working', 51)).toBe('51 tasks working')
+    expect(headerPillWords('waiting', 22)).toBe('22 tasks waiting')
+    expect(headerPillWords('working', 1)).toBe('1 task working')
+    expect(headerPillWords('waiting', 1)).toBe('1 task waiting')
+    expect(headerPillWords('working', 0)).toBe('0 tasks working')
     expect(headerPillWords('notstarted', 5)).toBe('5 not started')
     // A Needs you count reads in the state's own name (task-state-ratchet: no old "need you" count).
     expect(headerPillWords('needs', 2)).toBe('2 Needs you')

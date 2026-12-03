@@ -131,7 +131,7 @@ test('the sidebar opens Main and the leads; a lead\'s red is its threads, its ta
   // its Tasks, never a Needs you of the node.
   const counts = detail.getByTestId('org-detail-counts')
   await expect(counts.locator('> *').first()).toHaveAttribute('data-testid', 'org-pill-threads')
-  // In the user's short words (2026-11-23: "5 threads", "51 working"), no "for you", no "tasks".
+  // In the user's short words (2026-11-23: "5 threads", "51 tasks working"), no "for you".
   await expect(counts.getByTestId('org-pill-threads')).toHaveText('0 threads')
   await expect(counts).not.toContainText(/needs? you/i)
   // Working and waiting only (2026-11-23, design 4): the task nobody started is in its Tasks.

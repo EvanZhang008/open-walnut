@@ -136,12 +136,12 @@ test('one header: the name once, the chat\'s labels and kebab on its right, its 
   expect((await chat.locator('> .session-panel-header').boundingBox())?.height ?? 0).toBeLessThanOrEqual(1)
   await expect(detail.getByText(`${LED} VP`, { exact: true }).filter({ visible: true })).toHaveCount(1)
   await expect(detail.locator('[data-testid^="org-tab-"]')).toHaveCount(0)
-  // Its counts are round keys in the user's words ("5 threads", "51 working", "22 waiting"), its
-  // threads first, no "for you", no "tasks", and no dot on a task count.
+  // Its counts are round keys in the user's words ("5 threads", "51 tasks working", "22 tasks waiting"), its
+  // threads first, no "for you", the unit on a task count, and no dot on a task count.
   const counts = detail.getByTestId('org-detail-counts').locator('> button')
   await expect(counts.first()).toHaveAttribute('data-testid', 'org-pill-threads')
   await expect(counts.first()).toHaveText(/^\d+ threads?$/)
-  for (const text of await counts.allInnerTexts()) expect(text.trim()).toMatch(/^\d+ (threads?|working|waiting|not started|needs? you)$/)
+  for (const text of await counts.allInnerTexts()) expect(text.trim()).toMatch(/^\d+ (threads?|tasks? working|tasks? waiting|not started|needs? you)$/)
   await expect(counts.first()).toHaveClass(/\bbtn-round\b/)
   await expect(detail.locator('[data-testid="org-detail-counts"] button:not([data-testid="org-pill-threads"]):not([data-testid="org-pill-needs"]) i')).toHaveCount(0)
   // The chat's state pills (the wait, Cron, Trigger, Worker, Leader), its folded link tags and its

@@ -130,7 +130,7 @@ const COLUMN_DOT: Record<TeamColumn['key'], string> = {
  *  and no Needs you of its own (2026-11-03, the user: "the little red should be thread instead of need
  *  u ... even if no thread, show 0 thread"); its tasks' asks are in its Tasks. The threads pill counts
  *  the threads for him (Needs you and Done, thread-groups.ts threadsForHim), its red dot only while
- *  there is one; the pills after it count its tasks in his words ("51 working", "22 waiting":
+ *  there is one; the pills after it count its tasks in his words ("51 tasks working", "22 tasks waiting":
  *  headerPillWords), no dot or icon of their own, except the red of a Needs you. Round quiet keys
  *  (.btn-round), the user's pick of the header's layouts (2026-11-23, design 4). */
 function CountPills({ tabs, onOpen, approvals, keepsThreads, threads, onThreads }: { tabs: OrgTaskTabs; onOpen: (tab: OrgTaskTab) => void; approvals: number; keepsThreads: boolean; threads?: ThreadCounts; onThreads?: () => void }) {

@@ -203,7 +203,7 @@ test('a lead opens on Task with its Needs you cards; its Brief is the letter alo
     const res = await request.patch(`/api/tasks/${snoozed}`, { data })
     expect(res.ok(), await res.text()).toBe(true)
   }
-  await expect(detail.getByTestId('org-pill-waiting')).toHaveText('1 waiting', { timeout: 30_000 })
+  await expect(detail.getByTestId('org-pill-waiting')).toHaveText('1 task waiting', { timeout: 30_000 })
   await expect(taskSection(detail, 'waiting')).toHaveAttribute('data-open', '0')
   await detail.getByTestId('org-pill-waiting').click()
   await expect(detail.getByTestId('org-task-view')).toHaveAttribute('data-mode', 'all')

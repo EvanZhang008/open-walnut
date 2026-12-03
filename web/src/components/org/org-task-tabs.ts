@@ -122,11 +122,14 @@ export interface HeaderPill { tab: OrgTaskTab; n: number }
 
 /** A header count in the user's own short words (2026-11-23, the user: "reduce text 5 threads 51
  *  workng tasks, 22 waiting tasks", then "acutally cahnge it to xx working, yy waiting"): the number
- *  and what it counts in lower case, never a tab's long name, never "tasks". */
+ *  and what it counts in lower case, never a tab's long name. Working and waiting count TASKS and say
+ *  so (2026-12-03: the Threads groups beside them count threads, and "2 working" next to "Working 7"
+ *  read as a contradiction): "2 tasks working", "1 task waiting". */
 export function headerPillWords(tab: HeaderPill['tab'], n: number): string {
   // A Needs you count is a state's count: in the state's own name (user-status.ts).
   if (tab === 'needs') return stateCountLabel('needs', n);
-  return `${n} ${tab === 'notstarted' ? 'not started' : tab}`;
+  if (tab === 'notstarted') return `${n} not started`;
+  return `${n} ${n === 1 ? 'task' : 'tasks'} ${tab}`;
 }
 
 /**
