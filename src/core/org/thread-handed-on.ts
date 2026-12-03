@@ -23,9 +23,10 @@
  * held, unless the node itself set a result state (answered, needs) on the thread: a result state a
  * line wrote (`lineState`) after a hand-off is that line's reading of the hand-off. The upper end is
  * the turn's end on the server's clock, which the filing door knows (`upTo`, S3: never the
- * transcript's time against the server's). A reply's part is the line's word and is never held or
- * labelled here (review round 1, R4: a full answer with a follow-up handed on reads as the line said);
- * a holding part that takes a hand-off's place keeps its `handedTo` (thread-answer-write.ts fileAnswer).
+ * transcript's time against the server's). A reply's part is the line's word and is never held here;
+ * a part above a working or waiting line in the turn that handed the request on is the hand-off's
+ * row (handedThisTurn, filed with `handedTo` by reply-part-answers.ts, never the card's description),
+ * and a holding part that takes a hand-off's place keeps its `handedTo` (thread-answer-write.ts fileAnswer).
  *
  * The record is in memory, bounded: after a restart nothing holds an answer, which only files it as
  * before. With the switch off nothing here changes an answer.
@@ -83,6 +84,21 @@ export function handedByWrite(was: Pick<OrgThread, 'tasks'> | undefined, patch: 
 export function handedOnFor(id: string, upTo?: string): string[] | undefined {
   const hits = (notes.get(id) ?? []).filter((n) => !upTo || n.at <= upTo);
   return hits.length ? [...new Set(hits.flatMap((n) => n.tasks))] : undefined;
+}
+
+/**
+ * What this turn handed on of `his`, the messages of his on a thread the turn answered (reply-part.ts
+ * turnMessages): the tasks of the hand-offs noted under them within the turn, after its start
+ * (`after`) and by its end (`upTo`, the server's clock), an empty list when such a hand-off named none;
+ * undefined when the turn handed none of them on. The one reading of "this line's words are a
+ * hand-off's" (2026-12-03): a part above a working or waiting line in that turn is filed as the
+ * hand-off's row, with `handedTo` (reply-part-answers.ts), and is never the card's description,
+ * whatever its length: its line writes the state and the latest line (reply-card.ts cardLines). Pure but for the record.
+ */
+export function handedThisTurn(his: readonly Pick<ThreadMessage, 'id'>[], turn: { after?: string; upTo: string } | undefined): string[] | undefined {
+  if (!turn) return undefined;
+  const hits = his.flatMap((m) => (notes.get(m.id) ?? []).filter((n) => n.at <= turn.upTo && (!turn.after || n.at > turn.after)));
+  return hits.length ? [...new Set(hits.flatMap((n) => n.tasks))].slice(0, HANDED_TO_MAX) : undefined;
 }
 
 /** Tests only. */

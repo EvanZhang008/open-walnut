@@ -43,7 +43,8 @@ import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type Line
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { doneLines, hisInTurn, partWords, REPLY_PART_MAX } from './reply-part.js';
+import { doneLines, hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
+import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -147,7 +148,12 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).
-    const part = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;
+    const words = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;
+    // Words above a working or waiting line in the turn that handed his request on are the hand-off's row
+    // under his message (reply-part-answers.ts), never the card's description, whatever their length:
+    // the line writes its state and the latest line (thread-handed-on.ts handedThisTurn).
+    const handedNow = !!words?.part && (c.state === 'working' || c.state === 'waiting') && handedThisTurn(turnMessages(t, turn, (m) => sawMessage(t, m, saw)), turn) !== undefined;
+    const part: PartWords | null = handedNow ? { latest: words!.latest ?? replyPartText(c.part)! } : words;
     const progress = part ? part.progress ?? '' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : '';
     // threads_card_full: a summary over the store's cap is told what it lost (off: today's silent cut).
     if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? 'part' : 'summary'));

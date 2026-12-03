@@ -13,7 +13,8 @@
  * another thread". A message no line spoke for, a line with no words (the status path) and the
  * switch off: filed as before.
  *
- * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim): his
+ * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim), and in the
+ * turn that handed his request on the hand-off's row, with `handedTo` (thread-handed-on.ts handedThisTurn): his
  * question is still waiting, so the thread's next part takes its place under it, with every message
  * of his it answered since, as one exchange (2026-12-03: "on it" then the result in a later turn
  * read as q1 → "on it", then an update), but only while no newer message of his there still waits
@@ -32,6 +33,7 @@ import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadsFile, ThreadTextSou
 import { isInterim, mayFillHeld } from './thread-answer-facts.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow } from './reply-card-decision.js';
+import { HANDED_TO_MAX, handedThisTurn } from './thread-handed-on.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -57,12 +59,16 @@ export function partAnswers(
     if (!text || !t || t.closed || t.movedTo) continue;
     // His messages this turn answered, and every earlier one whose holding words these may fill
     // (mayFillHeld: never while a newer message of his there still waits, whatever this turn's window held): one exchange.
-    const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !isInterim(m)).map((m) => m.id));
+    const his = turnMessages(t, turn, (m) => saw(t, m));
+    const now = new Set(his.filter((m) => !isInterim(m)).map((m) => m.id));
     const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
     const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));
-    out.push({ thread: t.id, messages, answer: { text: kept, at, part: true, ...(HOLDING.has(c.state ?? '') ? { interim: true } : {}), ...(kept.length < text.length ? { clipped: true } : {}) } });
+    // A holding line in the turn that handed his request on: its words are the hand-off's row, with whom (thread-handed-on.ts handedThisTurn).
+    const holds = HOLDING.has(c.state ?? '');
+    const handed = holds ? handedThisTurn(his, turn) : undefined;
+    out.push({ thread: t.id, messages, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(kept.length < text.length ? { clipped: true } : {}) } });
   }
   return out;
 }
