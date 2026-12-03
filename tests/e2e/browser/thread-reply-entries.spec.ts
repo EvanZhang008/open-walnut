@@ -15,10 +15,16 @@
  *  5. Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above it
  *     moves, the thread stays answered (also after a reload). Acknowledge all: the card leaves.
  *  6. Dark, and 800 wide.
+ *  7. Ask, read, ask again (phase 2b): q1, a1, then q2 a minute after a1, a2, then q3, a3: three
+ *     entries, Acknowledge on a1 leaves a2 and a3; the same exchanges stored before the mark read as
+ *     before (only a3). A Follow up typed on a card with the switch on in the server's config is
+ *     filed with the mark and writes no receipt on the answer above it (a real send).
  *
  * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
  * answer under the messages it answered), written straight into the node's threads file before its
- * first read, until that side is merged. The switches are pinned on the page only (page-flags.ts).
+ * first read, until that side is merged. The switches are pinned on the page only (page-flags.ts),
+ * but for case 7's real send, which turns them on in the server's config and puts them back. The
+ * marked follow-ups of case 7's first thread are seeded in the shape that send writes.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -36,7 +42,10 @@ const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/re
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004' }
+const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007' }
+const R1 = 'The north gate and the barn gate need new hinges.'
+const R2 = 'The farm shop has them; it delivers on Thursdays.'
+const R3 = 'Ordered two hinges and a latch, for Thursday.'
 
 const ROWS = Array.from({ length: 16 }, (_, i) => `| Gate ${i + 1} | ${i % 3 ? 'hinges fine' : 'new hinges'} | ${i % 2 ? 'north field' : 'south field'} |`).join('\n')
 const A1 = 'Two gates need new hinges: the north gate and the gate by the barn. The others swing true.'
@@ -81,6 +90,22 @@ test.beforeAll(async ({ request }) => {
       options: [{ id: 'op-now', label: 'Repair now', recommended: true }, { id: 'op-later', label: 'After the harvest' }],
       messages: [m('tm-00000000e041', 150, 'How bad is the barn roof?', [EARLY, 140])],
     },
+    // Ask, read, ask again: each follow-up typed a minute or more after the answer above it, filed as reading nothing.
+    {
+      id: T.again, title: `Yard gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(120), updatedAt: at(112), reply: R3, replyAt: at(112), replyIs: 'reply',
+      messages: [
+        { ...m('tm-00000000e051', 120, 'Which yard gates need hinges?', [R1, 119]), readsNothing: true },
+        { ...m('tm-00000000e052', 117, 'Where do we get them?', [R2, 116]), readsNothing: true },
+        { ...m('tm-00000000e053', 113, 'Then order them, and a latch.', [R3, 112]), readsNothing: true },
+      ],
+    },
+    // The same, as stored before the mark existed: each follow-up reads the answer above it, as before.
+    {
+      id: T.before, title: `Orchard gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(110), updatedAt: at(102), reply: R3, replyAt: at(102), replyIs: 'reply',
+      messages: [m('tm-00000000e061', 110, 'Which orchard gates need hinges?', [R1, 109]), m('tm-00000000e062', 107, 'Where do we get them?', [R2, 106]), m('tm-00000000e063', 103, 'Then order them, and a latch.', [R3, 102])],
+    },
+    // One question answered; case 7 types the follow-up on it.
+    { id: T.real, title: `Field gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(89), reply: R1, replyAt: at(89), replyIs: 'reply', messages: [m('tm-00000000e071', 90, 'Which field gates need hinges?', [R1, 89])] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -182,6 +207,8 @@ test('a decision with an unread earlier answer: that answer is acknowledged alon
   await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
   // The question's own entry is answered by its choices, not acknowledged.
   await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  // Its head says it asks him (phase 2b, point 4), never "update".
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-head')).toHaveText(/ asks$/)
   await expect(card.getByRole('button', { name: /Repair now/ })).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'decision-before')
@@ -205,7 +232,7 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
   const top = panel.getByTestId('top-thread')
   await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
-  for (let i = 0; i < 6 && (await top.getAttribute('data-thread-id')) !== T.three; i++) await top.getByTestId('top-thread-next').click()
+  for (let i = 0; i < 10 && (await top.getAttribute('data-thread-id')) !== T.three; i++) await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', T.three)
   const card = top.getByTestId('org-thread')
   await expect(entriesOf(card)).toHaveCount(3)
@@ -249,4 +276,58 @@ test('Acknowledge on the middle entry: it goes under Earlier, the others stay, n
     const t = ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: { how: string }; ackedAt?: string }>).find((x) => x.id === T.three)
     return t ? (t.closed?.how ?? (t.ackedAt ? 'acked-at-work' : 'open')) : 'gone'
   }).not.toBe('open')
+})
+
+test('ask, read, ask again: every answer stays an entry until he acknowledges it; data from before the mark reads as before', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.again)
+  await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
+  expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e051', 'tm-00000000e052', 'tm-00000000e053'])
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-reply')).toHaveText(R1)
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-reply')).toHaveText(R2)
+  await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 3')
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'ask-read-ask-again')
+  // The same exchanges stored before the mark: each follow-up read the answer above it, so only a3.
+  const before = cardIn(rail, T.before)
+  await expect(entriesOf(before)).toHaveCount(1)
+  await expect(entriesOf(before).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e063')
+  await expect(before.getByTestId('org-thread-history')).toHaveText(/^Earlier · 2 messages$/)
+  await before.scrollIntoViewIfNeeded()
+  await shot(before, 'stored-before-the-mark')
+  // Acknowledge on a1: a2 and a3 stay.
+  await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
+  await expect(entriesOf(card)).toHaveCount(2)
+  expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e052', 'tm-00000000e053'])
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'ask-read-ask-again-after-a1')
+})
+
+test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {
+  const SERVER = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const
+  const was = ((await (await request.get('/api/config')).json()) as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
+  const setServer = async (values: Record<string, boolean>) => {
+    const res = await request.put('/api/config', { data: { experimental: values } })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  await setServer(Object.fromEntries(SERVER.map((id) => [id, true])))
+  try {
+    const rail = await openLead(page)
+    const card = cardIn(rail, T.real)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    const follow = `Which latch fits the field gate ${STAMP}?`
+    await card.getByTestId('org-thread-follow-input').fill(follow)
+    await card.getByTestId('org-thread-follow-send').click()
+    await expect(card.getByTestId('org-thread-follow-input')).toHaveValue('', { timeout: 20_000 })
+    type Stored = { id: string; reactedAt?: string; known?: unknown; messages: Array<{ id: string; text: string; via: string; readAt?: string; readsNothing?: boolean }> }
+    const stored = async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Stored[]).find((x) => x.id === T.real)!
+    await expect.poll(async () => (await stored()).messages.length, { timeout: 20_000 }).toBe(2)
+    const t = await stored()
+    expect(t.messages[1]).toMatchObject({ text: follow, via: 'follow-up', readsNothing: true })
+    expect(t.messages[0]!.readAt).toBeUndefined()
+    expect(t.reactedAt).toBeUndefined()
+    expect(t.known).toBeUndefined()
+  } finally {
+    await setServer(Object.fromEntries(SERVER.map((id) => [id, was[id] === true])))
+  }
 })

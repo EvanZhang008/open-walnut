@@ -8,7 +8,8 @@
  *                       out), then the answer in the reply box (thread-reply-card.tsx: about 12
  *                       lines, Show all), then one quiet line: who and when, and its own Acknowledge
  *   a node entry        the node's first post or a summary it wrote with no message of his: the same
- *                       box under a quiet head ("<node> opened this", "<node>'s update")
+ *                       box under a quiet head ("<node> opened this", "<node>'s update", and
+ *                       "<node> asks" over the question of a decision waiting on him)
  *
  * Each entry has its own quiet Acknowledge while more than one is drawn, or while the card waits on
  * his decision (whose own answer row has no Acknowledge): it reads that one answer (the thread's
@@ -57,6 +58,12 @@ const when = (at: string, now: number): string => {
   return words.startsWith('today ') ? clockTime(at) : words;
 };
 
+/** A node entry's quiet head: its first post, the question of a decision waiting on him, or an update. */
+function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, decision: boolean): string {
+  if (e.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
+  return decision ? `${name} asks` : `${name}'s update`;
+}
+
 /** The words of an entry, read from the machine of whoever wrote them (./thread-text-source.ts). */
 function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
   if (e.kind === 'opener' && t.opener) return threadOpenerSource(t.opener);
@@ -79,7 +86,7 @@ export function ThreadReplyEntries({ t, entries, name, now, state, leave, ackEac
           <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
-              : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{e.kind === 'opener' && t.opener ? `${name} opened this · ${fromLabel(t.opener)}` : `${name}'s update`}</div>}
+              : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision)}</div>}
             <ThreadReplyDescription text={e.text} earlier={e.earlier} source={sourceOf(e, t)} />
             <div className="org-thread-entry-meta">
               <span className="org-thread-entry-by" title={e.at ? fullTime(e.at) : undefined}>{name}{e.at ? ` · ${when(e.at, now)}` : ''}</span>

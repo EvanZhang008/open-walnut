@@ -18,6 +18,8 @@ export interface OrgThreadMessage {
    */
   answer?: { text: string; at: string; about?: string[]; clipped?: boolean; from?: 'letter'; sid?: string; host?: string; judged?: true };
   readAt?: string;
+  /** Filed as reading nothing before it: a follow-up is no receipt for the answers above it (src/core/org/thread-view.ts readsWhatCameBefore). */
+  readsNothing?: true;
   /** His reply from a card above the task that owns the thread, on its way there (src/core/org/thread-reply.ts). */
   delivery?: {
     state: 'pending' | 'claimed' | 'delivered' | 'dropped'; at: string; via?: string
