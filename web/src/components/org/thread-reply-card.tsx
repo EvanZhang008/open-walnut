@@ -26,7 +26,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { FOLD_LABELS, useHiddenLines, useTextFold } from '@/components/common/TextFold';
 import { DisclosureButton } from '@/components/controls';
 import { hidePeek } from '@/utils/truncation-peek';
-import { clockTime, dayDate, fullTime, pointInTime } from '@/utils/time';
+import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { CardWords } from './thread-card-text';
 import { earlierNote } from './thread-reply-card-model';
@@ -99,7 +99,7 @@ export function PreviousSummary({ main, previous, earlier, source, now }: {
       {open && previous && (
         <div className="org-thread-earlier" data-testid="org-thread-previous-text">
           <AgentText text={previous.text} compact shortLinks {...source} />
-          {previous.at && <span className="org-thread-previous-at" title={fullTime(previous.at)}>{pointInTime(previous.at, { now })}</span>}
+          {previous.at && <span className="org-thread-previous-at" title={fullTime(previous.at)}>{lineStart(pointInTime(previous.at, { now }))}</span>}
         </div>
       )}
       {open && note && (
