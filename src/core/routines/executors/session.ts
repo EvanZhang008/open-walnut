@@ -421,16 +421,18 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       return { status: 'error', error: refused };
     }
     clearHostGateNotices(job.id);
-    // A launch keeps no row of the message's id: recorded now, so a replay of the fire (a takeover that found the launched
-    // session, a restart) queues nothing into it. A failed record is logged, never a failed run (that would launch again).
-    if (ctx?.onceById && ctx.messageId && delivery.noteTakenOnce) {
-      await delivery.noteTakenOnce(ctx.messageId).catch((err) => log.cron.warn('trigger launch: its message id could not be recorded as taken once', { jobId: job.id, messageId: ctx.messageId, error: err instanceof Error ? err.message : String(err) }));
-    }
-    // The launch is accepted (queued or starting): the run's work is out (cron/sent-run.ts).
+    // The launch is accepted (queued or starting): the run's work is out (cron/sent-run.ts). First, so a slow record
+    // below never lets the delivery's deadline call a launched fire timed out.
     void ctx?.markSent?.({
       ...(started && started.sessionId ? { sessionId: started.sessionId } : {}),
       summary: started?.queued ? `task ${taskId} queued to start with the message` : `restarted session on task ${taskId}`,
     });
+    // A launch keeps no row of the message's id: recorded now, so a replay of the fire (a takeover that found the launched
+    // session, a restart) queues nothing into it. A failed record is an error in the log, never a failed run (that would
+    // launch again); a replay may then deliver the fire into the launched session once more.
+    if (ctx?.onceById && ctx.messageId && delivery.noteTakenOnce) {
+      await delivery.noteTakenOnce(ctx.messageId).catch((err) => log.cron.error('trigger launch: its message id could not be recorded as taken once, so a replay may deliver it again', { jobId: job.id, messageId: ctx.messageId, error: err instanceof Error ? err.message : String(err) }));
+    }
     if (started?.queued) return { status: 'ok', summary: `Task ${taskId} is waiting for a free slot; Walnut starts the original trigger message automatically when there is room` };
     // Held until the new session is visible on the task, so the delivery queued
     // behind this one sends to it instead of starting another.

@@ -3081,7 +3081,8 @@ beside them waits for the next try, under its next op id, so it may reach the se
 so the old leader's grouping is met again. Both machines must run a Walnut with this rule: an old leader from before
 it wrote no record for its fires, and a fire in doubt from it may be delivered twice. What this does not catch: a delivery the old leader made
 after the copy the new one started from (that queue file never reached it; a session the host itself judges still
-takes the id once there, on the host's own data), and a replay grouped otherwise than the old leader's try (a new
+takes the id once there, on the host's own data), a copy cut between a launch's session record and its record of the
+id (the new leader finds the session and not the id), and a replay grouped otherwise than the old leader's try (a new
 message id, so the fire is delivered once more; with the takeover off a replay grouped otherwise is delivered again
 the same way). An executor that launches work instead of queueing into a session (`claude-code`, `walnut-agent`,
 `watcher`, a `main-agent` fire for the agent's next turn, a `session` fire whose task has no session) keeps no id once:
