@@ -20,25 +20,31 @@
  *     description with Show all and Show less in place, nothing cut that no control reveals, and
  *     the chat under it never moving when the box opens or closes.
  *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
- *  9. The switch off: none of it (the card as before).
+ *  9. The switch off, or on without the card lines and one matter it needs: none of it (the card as before).
+ * 10. The earlier note (the result the reply replaced while he had not read it): under the box,
+ *     outside it, once, in sight while the box is cut; opening the box moves nothing above it.
  *
- * The switch is pinned on the page only (page-flags.ts); the threads are written into the node's
+ * The switches are pinned on the page only (page-flags.ts); the threads are written into the node's
  * file before its first read, so every field is the one under test.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { withCssColor } from './css-color'
 import { CHROMIUM_SILENT } from './pw-silence'
+import { actionsAt, contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
+import { EARLIER_LABEL, replyKeyOf } from '../../../src/core/org/thread-reply-view'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Gate works ${STAMP}`
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots`
 const FLAG = 'threads_reply_is_card'
+// The reply card is in force only with the card lines it is read from and one matter on too (replyIsCardIn).
+const ON = [FLAG, 'threads_reply_tag', 'threads_one_matter']
+const shot = shotTo(SHOTS)
 const made: string[] = []
 const lead = { task: '', sid: '' }
 const T = { long: 'th-00000000c001', short: 'th-00000000c002', opener: 'th-00000000c003' }
@@ -64,6 +70,10 @@ const LONG = [
 const LATEST = 'Needs you: send the hinge order today'
 const SHORT = 'The fence paint arrived this morning. Both tins are the green you picked, and the shop kept the receipt for the return of the third.'
 const SUBJECT_LONG = 'Hinges and latches for every gate in the north and south fields before the sheep move'
+// The result the long reply replaced while he had not read it: the store keeps it as one earlier note.
+const EARLIER = 'Two gates in the south field were found open on Monday; the hinges looked worn.'
+// As the store writes it: `reply` the part with the note (what an older client reads), the part whole beside it, tied by the key.
+const LONG_REPLY = `${LONG}\n\n${EARLIER_LABEL.en} ${EARLIER}`
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -71,22 +81,6 @@ test.setTimeout(240_000)
 test.use({ viewport: { width: 1440, height: 900 }, launchOptions: { args: CHROMIUM_SILENT, ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
-
-async function send<R>(request: APIRequestContext, method: 'post' | 'patch' | 'put', url: string, data: unknown): Promise<R> {
-  const res = await request[method](url, { data })
-  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
-  return (await res.json()) as R
-}
-
-async function removeTask(request: APIRequestContext, id: string): Promise<void> {
-  const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
-  if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })
-  for (let i = 0; i < 10; i++) {
-    const res = await request.delete(`/api/tasks/${id}?force=true`)
-    if (res.ok() || res.status() === 404) return
-    await new Promise((r) => setTimeout(r, 500))
-  }
-}
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -101,7 +95,7 @@ test.beforeAll(async ({ request }) => {
     {
       // His question, a follow-up, the node's long reply as the card (a line wrote it), and its latest line.
       id: T.long, title: SUBJECT_LONG, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(48),
-      reply: LONG, replyAt: at(48), replyIs: 'reply', latest: LATEST, latest_at: at(48),
+      reply: LONG_REPLY, replyAt: at(48), replyIs: 'reply', replyWhole: LONG, replyEarlier: EARLIER, replyKey: replyKeyOf(LONG_REPLY), latest: LATEST, latest_at: at(48),
       messages: [
         { id: 'tm-00000000c011', at: at(300), text: 'Which of the gates need new hinges before the sheep move, and can the order go out this week?', via: 'chat' },
         { id: 'tm-00000000c012', at: at(60), text: 'And the latch for the north gate too.', via: 'follow-up', answer: { at: at(50), text: LONG } },
@@ -142,48 +136,11 @@ async function openLead(page: Page): Promise<void> {
 
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 
-async function shot(target: Locator, name: string): Promise<void> {
-  fs.mkdirSync(SHOTS, { recursive: true })
-  const box = await target.boundingBox()
-  expect(box).toBeTruthy()
-  // At most 1280 wide (the user's rule for pictures).
-  await target.page().screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: box!.x, y: box!.y, width: Math.min(box!.width, 1280), height: Math.min(box!.height, 1400) } })
-}
-
-/** Where the card's answer row (its buttons) and its Follow up box sit, on the page and in the card. */
-async function actionsAt(card: Locator): Promise<{ y: number; inCard: number; box: number | null }> {
-  return card.evaluate((el) => {
-    const row = el.querySelector<HTMLElement>('.org-thread-actions')!
-    const box = row.querySelector<HTMLElement>('[data-testid="org-thread-follow"]')
-    const top = el.getBoundingClientRect().top
-    return { y: Math.round(row.getBoundingClientRect().top), inCard: Math.round(row.getBoundingClientRect().top - top), box: box ? Math.round(box.getBoundingClientRect().top - top) : null }
-  })
-}
-
-/** The contrast of an element's words over the first solid ground behind them (WCAG), read in the page (css-color.ts). */
-async function contrastOf(el: Locator): Promise<number> {
-  return el.evaluate(withCssColor((toRgba) => (node: Element) => {
-    const lum = ([r, g, b]: number[]) => {
-      const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
-      return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!)
-    }
-    const fg = toRgba(getComputedStyle(node).color)
-    let bg: number[] | null = null
-    for (let p: Element | null = node; p && !bg; p = p.parentElement) {
-      const c = toRgba(getComputedStyle(p).backgroundColor)
-      if (c[3] > 0.95) bg = c
-    }
-    bg ??= [255, 255, 255, 1]
-    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x)
-    return Math.round(((hi! + 0.05) / (lo! + 0.05)) * 100) / 100
-  }))
-}
-
 test('the card with the reply as its description: two titles, You asked, the clamp, Show all and Show less', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [FLAG])
+  await pinPageFlags(page, ON)
   await loadHome(page)
   await openLead(page)
   const rail = page.getByTestId('org-rail')
@@ -225,12 +182,23 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect(n).toBe(Math.ceil((cut.sh - cut.ch) / cut.line))
   // The answer that is the description is not listed again.
   await expect(card.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
+  // The earlier note: once, under the box and outside it, in sight while the box is cut.
+  const note = card.getByTestId('org-thread-earlier')
+  await expect(note).toHaveCount(1)
+  await expect(note).toHaveText(`Earlier on this card: ${EARLIER}`)
+  await expect(desc).not.toContainText(EARLIER)
+  await expect(card.getByText(EARLIER, { exact: false })).toHaveCount(1)
   await card.scrollIntoViewIfNeeded()
-  fs.mkdirSync(SHOTS, { recursive: true })
-  await shot(card, 'open-clamped')
+  await note.scrollIntoViewIfNeeded()
+  await expect(note).toBeInViewport({ ratio: 1 })
+  expect((await note.boundingBox())!.y).toBeGreaterThanOrEqual((await desc.boundingBox())!.y + (await desc.boundingBox())!.height)
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'open-clamped-earlier')
   await more.scrollIntoViewIfNeeded()
   const before = await actionsAt(card)
   expect(before.box, 'the card has its Follow up box').not.toBeNull()
+  const placed = () => Promise.all([title, asked, desc, note].map(async (el) => Math.round((await el.boundingBox())!.y)))
+  const placedBefore = await placed()
 
   // Show all: the same box at the same height, scrolling inside; nothing under it moves.
   await more.click()
@@ -243,6 +211,8 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect(whole.more).toBe('true')
   expect(Math.abs(whole.ch - cut.ch)).toBeLessThanOrEqual(1)
   expect(await actionsAt(card)).toEqual(before)
+  // Opening the box moves nothing: the head, You asked, the box and the note where they were.
+  expect(await placed()).toEqual(placedBefore)
   const dBox = (await desc.boundingBox())!
   await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
   await page.mouse.wheel(0, 240)
@@ -276,9 +246,11 @@ test('the card with the reply as its description: two titles, You asked, the cla
   console.log('dark contrast', JSON.stringify(dark))
   expect(dark.latest).toBeGreaterThanOrEqual(4.5)
   expect(dark.words).toBeGreaterThanOrEqual(7)
-  await shot(card, 'open-clamped-dark')
+  expect(await contrastOf(note)).toBeGreaterThanOrEqual(4.5)
+  await shot(card, 'open-clamped-earlier-dark')
   await page.emulateMedia({ colorScheme: 'light' })
   expect(await contrastOf(latest)).toBeGreaterThanOrEqual(4.5)
+  expect(await contrastOf(note)).toBeGreaterThanOrEqual(4.5)
 
   // You asked opens the conversation at that message; the answer that is the description is one line there.
   await asked.click()
@@ -307,7 +279,7 @@ test('folded to one row: the subject whole, the latest line giving way, at 1440 
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [FLAG])
+  await pinPageFlags(page, ON)
   await loadHome(page)
   await openLead(page)
   const rail = page.getByTestId('org-rail')
@@ -361,7 +333,7 @@ test('Threads only shows the same card', async ({ page, request }) => {
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
   try {
     await isolateUiPrefs(page)
-    await pinPageFlags(page, [FLAG, 'threads_modes'])
+    await pinPageFlags(page, [...ON, 'threads_modes'])
     await seedColumns(page, [lead.sid])
     await loadHome(page)
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
@@ -373,6 +345,7 @@ test('Threads only shows the same card', async ({ page, request }) => {
     await expect(card.getByTestId('org-thread-latest')).toHaveText(LATEST)
     await expect(card.getByTestId('org-thread-asked')).toContainText('You asked')
     await expect(card.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
+    await expect(card.getByTestId('org-thread-earlier')).toHaveText(`Earlier on this card: ${EARLIER}`)
     await card.getByTestId('org-thread-desc-more').scrollIntoViewIfNeeded()
     const before = await actionsAt(card)
     expect(before.box, 'the card has its Follow up box').not.toBeNull()
@@ -392,7 +365,7 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [FLAG, 'top_thread'])
+  await pinPageFlags(page, [...ON, 'top_thread'])
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
@@ -438,7 +411,11 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   expect(before.hidden).toEqual([])
   expect(before.topRunsOver).toBe(false)
   expect(before.box).toBeGreaterThan(40)
-  fs.mkdirSync(SHOTS, { recursive: true })
+  // The earlier note under the box, in sight in the top while the box is cut.
+  const note = card.getByTestId('org-thread-earlier')
+  await expect(note).toHaveText(`Earlier on this card: ${EARLIER}`)
+  await expect(note).toBeInViewport({ ratio: 1 })
+  const noteAt = Math.round((await note.boundingBox())!.y)
   await shot(panel.getByTestId('top-thread'), 'chat-top-clamped')
 
   // Show all: the same box, scrolling inside; the chat under it stays where it was.
@@ -447,6 +424,7 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   await expect(desc).toHaveClass(/is-whole/)
   const open = await look()
   expect(open).toMatchObject({ chat: before.chat, top: before.top, box: before.box, topRunsOver: false, hidden: [] })
+  expect(Math.round((await note.boundingBox())!.y)).toBe(noteAt)
   const dBox = (await desc.boundingBox())!
   await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400)
@@ -475,17 +453,24 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   expect(errors).toEqual([])
 })
 
-test('the switch off: the card as before', async ({ page }) => {
-  await isolateUiPrefs(page)
-  await pinPageFlags(page, [], [FLAG])
-  await loadHome(page)
-  await openLead(page)
-  const card = cardIn(page.getByTestId('org-rail'), T.long)
-  await expect(card.getByTestId('org-thread-reply')).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByTestId('org-thread-latest')).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-asked')).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-desc')).toHaveCount(0)
-  // The summary whole, never cut.
-  const r = await card.getByTestId('org-thread-reply').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }))
-  expect(r.sh).toBeLessThanOrEqual(r.ch + 1)
-})
+// Off, and on with only the experiment's own switch (no card lines, no one matter): the reply card is not in force.
+for (const [name, on, off] of [['the switch off', [], [FLAG]], ['only threads_reply_is_card on', [FLAG], ['threads_reply_tag', 'threads_one_matter']]] as const) {
+  test(`${name}: the card as before`, async ({ page }) => {
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, on, off)
+    await loadHome(page)
+    await openLead(page)
+    const card = cardIn(page.getByTestId('org-rail'), T.long)
+    await expect(card.getByTestId('org-thread-reply')).toBeVisible({ timeout: 30_000 })
+    await expect(card.getByTestId('org-thread-latest')).toHaveCount(0)
+    await expect(card.getByTestId('org-thread-asked')).toHaveCount(0)
+    await expect(card.getByTestId('org-thread-desc')).toHaveCount(0)
+    // The earlier note only inside the reply, once, as before.
+    await expect(card.getByTestId('org-thread-earlier')).toHaveCount(0)
+    await expect(card.getByTestId('org-thread-reply')).toContainText(EARLIER)
+    await expect(card.getByText(EARLIER, { exact: false })).toHaveCount(1)
+    // The summary whole, never cut.
+    const r = await card.getByTestId('org-thread-reply').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }))
+    expect(r.sh).toBeLessThanOrEqual(r.ch + 1)
+  })
+}
