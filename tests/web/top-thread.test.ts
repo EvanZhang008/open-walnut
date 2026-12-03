@@ -346,7 +346,7 @@ describe('the top also says how many threads are being worked on', () => {
   it('only with threads_each_question on, and the words are built in one place', () => {
     const top = fs.readFileSync('web/src/components/org/TopThread.tsx', 'utf8')
     expect(top).toContain("useExperimental('threads_each_question')")
-    expect(top).toContain('eachQuestion ? workingThreads(all, at, atWork) : []')
+    expect(top).toContain('eachQuestion ? workingThreads(all, at, atWork, node) : []')
     for (const f of ['web/src/components/org/TopThread.tsx', 'web/src/components/actions/SessionActionStrip.tsx']) {
       expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/\} (?:more )?working`/)
     }
