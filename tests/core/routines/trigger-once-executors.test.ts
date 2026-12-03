@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-trigger-once-executors'))
-vi.mock('../../../src/config-manager.js', () => ({ getConfig: async () => ({ hosts: {} }) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: {} }) }))
 
 import { createClaudeCodeExecutor } from '../../../src/core/routines/executors/claude-code.js'
 import { createMainAgentExecutor } from '../../../src/core/routines/executors/main-agent.js'

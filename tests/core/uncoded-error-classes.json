@@ -165,6 +165,7 @@
   "NoteConflictError",
   "NotesOpError",
   "OAuthTokenError",
+  "OnceRefusedError",
   "OrgNodeDirectorError",
   "PacedFrameTooSlowError",
   "PacedGateWaitError",
