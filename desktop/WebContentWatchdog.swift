@@ -8,10 +8,10 @@ import WebKit
 // the curve next to everything else), and asks WebContentPolicy whether to
 // replace the process. The replacement itself is the app delegate's job
 // (`recycle`): it tears the WKWebView down and builds a new one at the same
-// URL, which is the only way to get a NEW WebContent process. Most recycles
-// reload the page in its own process instead (WebContentPolicy.replacesProcess):
-// a process that dies while its page is on screen leaves that page's graphics
-// charged to kernel_task until the app quits.
+// URL, which is the only way to get a NEW WebContent process. A deploy, and the
+// first memory recycle of a process, reload the page in its own process instead
+// (WebContentPolicy.replacesProcess); a second memory recycle swaps the process,
+// since a reload stopped freeing the page's graphics (2026-12-03).
 
 final class WebContentWatchdog {
     /// Re-read every sample so `defaults write` tunes a running app: no relaunch
@@ -80,8 +80,8 @@ final class WebContentWatchdog {
     }
 
     /// The app loaded the page again in the process it has (a server found again after a
-    /// restart): the same process, so what was learnt about it stays (its age, whether a memory
-    /// reload helped); only what belongs to the page goes, and the page boots like after a reload.
+    /// restart): the same process, so what was learnt about it stays (its age, whether it had its
+    /// memory reload); only what belongs to the page goes, and the page boots like after a reload.
     func pageReloaded(webView: WKWebView, window: NSWindow) {
         guard self.webView === webView else { return attach(webView: webView, window: window) }
         self.window = window
@@ -206,7 +206,6 @@ final class WebContentWatchdog {
             postToServer(level: serverLevel, message: "page process footprint \(megabytes(bytes))MB (\(level.rawValue))", fields: fields)
         }
 
-        state.judgeReload(sample, policy: policy, now: now)
         lastSample = sample
         lastFields = fields
         if breakdowns.due(level: level, now: now) { logBreakdown(pid: pid, level: level, fields: fields) }

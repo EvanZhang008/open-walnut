@@ -134,7 +134,7 @@ struct WebContentHoldsTests {
 
         // Guard for the whole class. Plays the runtime's own loop (WebContentWatchdog.decide and
         // startRecycle, held to these calls by the source checks below) over every level, idle,
-        // answer, spent notice, visibility and failed reload: a sample a minute, the pause check
+        // answer, spent notice, visibility and spent memory reload: a sample a minute, the pause check
         // every pauseCheckInterval while armed, the page's answer for every recycle that goes ahead.
         /// When the page was first swapped and when the notice first came up, in seconds from the start.
         struct Outcome: Equatable {
@@ -145,13 +145,12 @@ struct WebContentHoldsTests {
             static let nothing = Outcome()
         }
         func play(mbValue: UInt64, idle: TimeInterval, visible: Bool, answer: UnsavedAnswer,
-                  spentAtCritical: Bool, failedReload: Bool, seconds: TimeInterval) -> Outcome {
+                  spentAtCritical: Bool, reloaded: Bool, seconds: TimeInterval) -> Outcome {
             var state = WebContentWatchdogState()
-            if failedReload {
-                // A reload that did not help, and the hour's swaps spent: the forced swap is rate limited.
+            if reloaded {
+                // The process's one memory reload used, and the hour's swaps spent: every memory
+                // recycle is a swap, and it is rate limited.
                 state.recordReload(.footprint, at: now.addingTimeInterval(-7_200))
-                state.judgeReload(WebContentSample(footprintBytes: 2_400 * mb, processAge: 9_000, userIdle: 0, windowVisible: true, bundleStale: false),
-                                  policy: policy, now: now.addingTimeInterval(-6_000))
                 for i in 0..<policy.maxRecyclesPerHour { state.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
             }
             var notice = MemoryNoticeState()
@@ -174,7 +173,6 @@ struct WebContentHoldsTests {
                 if isSample || armed {
                     let at = now.addingTimeInterval(t)
                     let s = WebContentSample(footprintBytes: bytes, processAge: 7_200 + t, userIdle: idle, windowVisible: visible, bundleStale: false)
-                    if isSample { state.judgeReload(s, policy: policy, now: at) }
                     let verdict = hold.gate(policy.verdict(for: s, state: state, now: at), now: at)
                     armed = policy.wantsPauseCheck(verdict)
                     let shown: Bool
@@ -203,11 +201,11 @@ struct WebContentHoldsTests {
                 for answer in [UnsavedAnswer.unsaved, .clean, .unknown] {
                     for spent in [false, true] {
                         for visible in [true, false] {
-                            for failedReload in [false, true] {
+                            for reloaded in [false, true] {
                                 cases += 1
-                                let label = "\(mbValue)MB idle \(idle) answer \(answer) spent \(spent) visible \(visible) failedReload \(failedReload)"
+                                let label = "\(mbValue)MB idle \(idle) answer \(answer) spent \(spent) visible \(visible) reloaded \(reloaded)"
                                 let out = play(mbValue: mbValue, idle: idle, visible: visible, answer: answer,
-                                               spentAtCritical: spent, failedReload: failedReload, seconds: 4 * 3_600)
+                                               spentAtCritical: spent, reloaded: reloaded, seconds: 4 * 3_600)
                                 let gateOpen = !visible || idle >= (forced ? policy.pauseForForce : policy.pauseForRecycle)
                                 // The safety rules hold at every size: text the page says a reload would lose is
                                 // never swapped by the watchdog, nor a page under someone's hands.
@@ -219,26 +217,31 @@ struct WebContentHoldsTests {
                                         preconditionFailure("a forced page left growing with no swap and no notice: \(label)")
                                     }
                                     precondition(at <= bound, "a forced page waited \(Int(at)) s for a swap or the notice: \(label)")
-                                    if gateOpen && answer == .clean && !failedReload {
+                                    if gateOpen && answer == .clean && !reloaded {
                                         precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "a clean page at a pause goes now: \(label) -> \(out)")
                                     }
                                     // Unanswered for the bound, the forced page is swapped (if the hour's budget allows a swap).
-                                    if gateOpen && answer == .unknown && !failedReload {
+                                    if gateOpen && answer == .unknown && !reloaded {
                                         guard let at = out.recycledAt else {
                                             preconditionFailure("an unanswered forced page was never swapped: \(label)")
                                         }
                                         precondition(at <= UnsavedHold.unansweredBound + 2 * policy.sampleInterval, "unanswered for \(Int(at)) s: \(label)")
                                     }
-                                } else if !failedReload {
-                                    // Critical, under forceBytes: a clean page goes at a pause; otherwise the notice,
-                                    // once per process (2026-11-29, "this keep showing": a notice already spent stays off).
-                                    if gateOpen && answer == .clean { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
-                                    else if spent { precondition(out == .nothing, "a spent notice came back under forceBytes: \(label) -> \(out)") }
-                                    else if let at = out.noticeAt, out.recycledAt == nil { precondition(at <= bound, "\(label): notice after \(Int(at)) s") }
-                                    else { preconditionFailure("a critical page with no notice spent got neither: \(label) -> \(out)") }
                                 } else {
-                                    // A page whose reload did not help is kept under forceBytes, with no notice (2026-11-23).
-                                    precondition(out == .nothing, "\(label) -> \(out)")
+                                    // Critical, under forceBytes: a clean page goes at a pause (its swap budget spent,
+                                    // it waits for the person); otherwise the notice, once per process (2026-11-29,
+                                    // "this keep showing": a notice already spent stays off). No page is kept as it
+                                    // is after its reload (2026-12-03).
+                                    if gateOpen && answer == .clean && !reloaded { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
+                                    // A spent budget's swap still goes, at a pause, once the hour frees it.
+                                    else if out.recycledAt != nil && !(reloaded && gateOpen && answer == .clean) {
+                                        preconditionFailure("swapped with neither a pause nor a clean page: \(label) -> \(out)")
+                                    }
+                                    else if spent { precondition(out.noticeAt == nil, "a spent notice came back under forceBytes: \(label) -> \(out)") }
+                                    else if let at = out.noticeAt, out.recycledAt.map({ $0 > at }) ?? true {
+                                        precondition(at <= bound, "\(label): notice after \(Int(at)) s")
+                                    }
+                                    else { preconditionFailure("a critical page with no notice spent got neither: \(label) -> \(out)") }
                                 }
                             }
                         }

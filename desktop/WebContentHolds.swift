@@ -150,7 +150,9 @@ struct MemoryNoticeState {
             criticalSince = nil
             return false
         }
-        if case .recycle = verdict { shown = false; return false }
+        // A reload or swap goes now: the page after it is a new wait, never the rest of this one
+        // (2026-12-03: a clock begun about 00:19, before a 00:23 reload, showed the notice at 00:32).
+        if case .recycle = verdict { shown = false; criticalSince = nil; return false }
         lastTier = tier
         if shown {
             spentTier = max(spentTier ?? tier, tier)
@@ -160,10 +162,10 @@ struct MemoryNoticeState {
         // the recycle level was not waiting, and a later spike starts it over (2026-11-29, the
         // notice showed 11 s into a one-minute spike, on a wait that began at an earlier one).
         guard level == .critical else { criticalSince = nil; return false }
+        // A page still booting after a reload or swap is not waiting for anything: its size says
+        // nothing yet, and its first grown-up sample starts the wait.
+        if case .suppressed(_, "process_too_young") = verdict { criticalSince = nil; return false }
         if let spentTier, tier <= spentTier { return false }
-        // Its Reload Page would not help either: the page already reloaded and stayed this large.
-        // The wait starts over, so a page that later passes forceBytes gets its full quiet window.
-        if case .suppressed(_, "reload_did_not_help") = verdict { criticalSince = nil; return false }
         if criticalSince == nil { criticalSince = now }
         var waitsOnPerson = false
         if case let .suppressed(_, why) = verdict { waitsOnPerson = Self.needsPerson.contains(why) }

@@ -182,18 +182,10 @@ struct WebContentPolicy {
         }
         // A page loaded again in its process spikes while it boots, like a new process.
         if state.pageAge(sample.processAge, now: now) < minProcessAge { return .suppressed(reason, why: "process_too_young") }
-        // Another reload would not help either, and a swap at this size costs more than it frees
-        // (replacesProcess): the page stays as it is until it reaches forceBytes. A newer bundle
-        // still loads, at the stale bundle's own break: that reload is not for memory.
-        // While the newer bundle waits for its break the hold stays this one, not the stale
-        // bundle's "user_active": that hold shows the memory notice after its quiet window, and
-        // here the notice's reload would not help (2026-11-29: shown at 2.3 to 2.6 GB this way).
-        if reason == .footprint && state.reloadDidNotHelp {
-            guard sample.bundleStale, hidden || sample.userIdle >= idleForStaleBundle else {
-                return .suppressed(reason, why: "reload_did_not_help")
-            }
-            return .recycle(.staleBundle)
-        }
+        // A page that already had its memory reload goes through this same gate to a new process
+        // (replacesProcess), which also loads the newest bundle: no hold of its own, and no
+        // stale-bundle case inside it (2026-12-03: such a hold only moved the problem to the next
+        // crossing).
         if !gateOpen { return .suppressed(reason, why: "user_active") }
         // The hourly budget is for process swaps; a reload in place is cheap.
         if replacesProcess(reason, state: state) && state.recyclesWithin(3600, of: now) >= maxRecyclesPerHour {
@@ -204,27 +196,20 @@ struct WebContentPolicy {
 
     /// Whether this recycle needs a new page process, or only the page loaded again.
     ///
-    /// 2026-11-19/21: each swap's old process died while the window still showed its page, and
-    /// macOS charged that page's graphics (0.6 to 1.6 GB) to kernel_task until the app quit, even
-    /// with the page closed and its web view released first. A page loaded again in its own process
-    /// frees its old graphics itself (2026-11-21: kernel_task flat across a reload on screen). So a
-    /// deploy only reloads, and so does memory pressure the first time: most of a bloated page is its
-    /// graphics (1650 of 2517 MB on 11-21), which the reload gives back. Only a page that is over the
-    /// threshold again once the reloaded page has booted (`judgeReload`) is a candidate for a new
-    /// process.
+    /// A deploy only reloads: the page loaded again in its own process is all a newer bundle needs.
+    /// Memory pressure reloads in place ONCE per page process (`memoryReloaded`), then swaps.
     ///
-    /// 2026-11-23: such a page does not die holding little. Its graphics are not its own any more:
-    /// the app process still maps them (1600 IOSurfaces, 6.1 GB in the app against 0.6 GB owned by
-    /// the live page), which is why neither a reload nor the blank page `emptyInPlace` loads gave
-    /// them back (1.5 GB of graphics before and after three reloads). Each of the day's three swaps,
-    /// at 2.6, 3.4 and 2.3 GB, raised kernel_task by 1.8, 2.3 and 1.3 GB, held until the app quits.
-    /// So a page under forceBytes keeps its process (the memory stays the page's, and is no more
-    /// than a swap would leak plus the new page growing again); only a page so large that it
-    /// freezes (forceBytes) gets the new process, after a reload did not help.
+    /// 2026-11-21: a reload in place gave the page's graphics back (1650 of 2517 MB), so memory
+    /// reloaded first. 2026-12-03 it no longer did: one page's graphics stayed or grew across each
+    /// reload (1414, 1466, 1522, 1669 MB), so the page passed 2200 MB again minutes later and was
+    /// reloaded in front of the user about every ten minutes (00:23, 00:32, 00:46, 00:57Z). Only a
+    /// new process freed it (a swap at 11:24Z gave back about 3.2 GB). The 11-23 finding that a swap
+    /// leaves the old graphics on kernel_task until the app quits is weighed the other way now
+    /// (a separate monitor measures kernel_task): one reload, then a new process, never a loop.
     func replacesProcess(_ reason: RecycleReason, state: WebContentWatchdogState) -> Bool {
         switch reason {
-        case .staleBundle, .footprint: return false
-        case .footprintForced: return state.reloadDidNotHelp
+        case .staleBundle: return false
+        case .footprint, .footprintForced: return state.memoryReloaded
         }
     }
 
@@ -242,12 +227,11 @@ struct WebContentWatchdogState {
     var samplesSinceReport = 0
     var lastSuppression: String?
     /// When the page was last loaded again in its own process. A new process forgets it
-    /// and the two below (`forgetReloads`).
+    /// and the flag below (`forgetReloads`).
     private(set) var lastReloadAt: Date?
-    /// A reload for memory whose result the first sample of the booted page has not judged yet.
-    private(set) var memoryReloadPending = false
-    /// That sample was still over the recycle threshold: in this process, memory needs a swap.
-    private(set) var reloadDidNotHelp = false
+    /// This page process already had its one memory reload in place: the next memory recycle
+    /// swaps the process (WebContentPolicy.replacesProcess). A deploy's reload does not count.
+    private(set) var memoryReloaded = false
 
     /// How long the page now shown has been loading and growing: since its process started,
     /// or since it was last loaded again in that process.
@@ -258,25 +242,12 @@ struct WebContentWatchdogState {
 
     mutating func recordReload(_ reason: RecycleReason, at now: Date) {
         lastReloadAt = now
-        if reason != .staleBundle { memoryReloadPending = true }
-    }
-
-    /// Judged by the result, not by a clock: the first sample after a memory reload whose page
-    /// is past booting says whether the reload brought the process under the recycle threshold.
-    /// However long a hold (input, unsaved text) keeps the next recycle back, it stays decided.
-    mutating func judgeReload(_ sample: WebContentSample, policy: WebContentPolicy, now: Date) {
-        // A page back at a normal size has shed what the reload could not: if it grows again,
-        // a reload is worth trying again.
-        if policy.level(for: sample.footprintBytes) == .normal { reloadDidNotHelp = false }
-        guard memoryReloadPending, pageAge(sample.processAge, now: now) >= policy.minProcessAge else { return }
-        memoryReloadPending = false
-        if sample.footprintBytes >= policy.recycleBytes { reloadDidNotHelp = true }
+        if reason != .staleBundle { memoryReloaded = true }
     }
 
     mutating func forgetReloads() {
         lastReloadAt = nil
-        memoryReloadPending = false
-        reloadDidNotHelp = false
+        memoryReloaded = false
     }
 
     func recyclesWithin(_ seconds: TimeInterval, of now: Date) -> Int {
