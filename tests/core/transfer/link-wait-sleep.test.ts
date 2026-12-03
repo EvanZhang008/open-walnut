@@ -34,14 +34,15 @@ afterEach(() => { __resetSleepLedgerForTest(null); __setLinkWaitClockForTesting(
 describe('a link wait across a sleep', () => {
   it('the stopwatch leaves out a sleep the ledger saw, and a jump far past a poll where the clock counts sleep', () => {
     const c = clocks()
-    // Only the awake time that really passed counts, none of the hour.
+    // Only the awake time that really passed counts, none of the hour: at most the wall time since
+    // t0 plus its 1 ms grain (the stopwatch reads finer, through the ledger's monotonic clock).
     const t0 = Date.now()
     const bun = awakeStopwatch(120_000)
     const node = awakeStopwatch(120_000)
     c.sleep(HOUR)
-    expect(bun.ms()).toBeLessThanOrEqual(Date.now() - t0)
+    expect(bun.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
     c.sleep(HOUR, true)
-    expect(node.ms()).toBeLessThanOrEqual(Date.now() - t0)
+    expect(node.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
     // Without a jump limit, a clock that counts sleep reads it as awake (only the ledger helps).
     const plain = awakeStopwatch()
     c.sleep(HOUR, true)
@@ -72,13 +73,16 @@ describe('a link wait across a sleep', () => {
     __setLinkWaitPollForTesting(10)
     let polls = 0
     let jumpedAt = 0
+    const t0 = performance.now()
     const conns = await awaitLink('b', 300, async () => {
-      if (++polls === 2) { c.sleep(HOUR); jumpedAt = performance.now() }
+      if (++polls === 1) { c.sleep(HOUR); jumpedAt = performance.now() }
       return []
     }, () => new Error('stopping'))
     expect(conns).toEqual([])
-    // Most of the bound was still left after the jump: it ran out on awake time.
-    expect(performance.now() - jumpedAt).toBeGreaterThanOrEqual(200)
+    // It ran out on awake time: the whole 300 ms bound, since the wait began, passed on this
+    // machine's own clock. Read off the hour, it would end at the first poll after the jump.
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(300)
+    expect(jumpedAt).toBeGreaterThan(0)
   })
 
   it('the stopwatch with no jump limit leaves out a sleep on a clock that stops in sleep (Bun)', () => {
@@ -86,7 +90,7 @@ describe('a link wait across a sleep', () => {
     const t0 = Date.now()
     const plain = awakeStopwatch()
     c.sleep(HOUR)
-    expect(plain.ms()).toBeLessThanOrEqual(Date.now() - t0)
+    expect(plain.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
   })
 
   it('awaitLink: a 90 s sleep, under the jump limit, is left out where the clock stops in sleep and counted where it does not', async () => {
@@ -130,7 +134,9 @@ describe('a link wait across a sleep', () => {
       },
     }
     __setTransferConnectionResolverForTesting(async () => [conn])
-    expect(await withLinkWait(300, () => probeHostFacts('b'))).toMatchObject({ facts: 'there' })
+    // A minute of awake time, which no busy machine uses up between two sends, and far under the hour
+    // the sleep would count as.
+    expect(await withLinkWait(60_000, () => probeHostFacts('b'))).toMatchObject({ facts: 'there' })
     expect(sent).toEqual(['host.facts', 'host.facts'])
   })
 
@@ -138,17 +144,18 @@ describe('a link wait across a sleep', () => {
     const c = clocks()
     __setLinkWaitPollForTesting(1)
     const lost = () => markLinkFailure(new Error('daemon command lost: fs.writePart'), 'lost')
+    const started = performance.now()
     await withLinkWait(300, async () => {
       const r = partRetry({ host: 'b', path: '/f', size: 1024 * 1024, tries: 1, delayMs: 0 })
       await r.next(lost(), 0)
       c.sleep(HOUR)
       await r.next(lost(), 0)
       await r.next(lost(), 0)
-      // And it still ends on awake time.
+      // And it still ends on awake time: only once the whole 300 ms bound passed on this machine's
+      // own clock since the retry began (read off the hour, the first part after the sleep ends it).
       let thrown: unknown
-      const t0 = performance.now()
       while (!thrown) { try { await r.next(lost(), 0) } catch (err) { thrown = err } }
-      expect(performance.now() - t0).toBeGreaterThanOrEqual(250)
+      expect(performance.now() - started).toBeGreaterThanOrEqual(300)
     })
   })
 })
