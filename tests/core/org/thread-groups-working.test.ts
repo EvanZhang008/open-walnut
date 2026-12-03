@@ -1,0 +1,164 @@
+/**
+ * A thread whose task is working is drawn In progress, not Waiting (experiment threads_working_by_task;
+ * src/core/org/thread-groups.ts threadGroupOf, thread-at-work.ts). Waiting is only for what really
+ * waits: his snooze, a decision asked in a task, something outside, a placement that says so.
+ * Invented data throughout.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import {
+  ARCHIVE_AFTER_MS, FOR_HIM_GROUPS, THREAD_GROUPS, groupThreads, setWorkingByTaskRead, threadCounts, threadGroupOf, threadStateOf, threadsForHim, workingTaskIds,
+} from '../../../src/core/org/thread-groups.js'
+import { listedForHim } from '../../../src/core/org/thread-view.js'
+import { NOW, ago, threadShapes } from './thread-shapes'
+
+const on = (v: boolean) => setWorkingByTaskRead(() => v)
+afterEach(() => on(false))
+
+const th = (over: Partial<OrgThread> = {}): OrgThread => ({
+  id: 'th-aaaaaaaaaaaa', title: 'Seed trays', state: 'pending', createdAt: ago(9e6), updatedAt: ago(1e6),
+  messages: [{ id: 'tm-aaaaaaaaaaaa', at: ago(9e6), text: 'Order seed trays', via: 'chat' as const }], tasks: ['t-1'], ...over,
+}) as OrgThread
+const below = (over: Partial<OrgThread> = {}) => th({ owner: { task_id: 't-1', title: 'Trays' }, ...over })
+const task = (id: string, state: 'working' | 'waiting' | 'needs', phase = 'IN_PROGRESS') => ({ id, phase, user_status: { state } }) as never
+
+const WORKING = new Set(['t-1'])
+const NONE = new Set<string>()
+
+describe('which tasks are working', () => {
+  it('reads the status he reads: only an open task in Working', () => {
+    const set = workingTaskIds([task('a', 'working'), task('b', 'waiting'), task('c', 'needs'), task('d', 'working', 'COMPLETE')])
+    expect([...set]).toEqual(['a'])
+  })
+})
+
+describe('a thread handed to a task (switch on)', () => {
+  it('is Working while the task works, Waiting once it parks, Waiting once it completes, Waiting with no task', () => {
+    on(true)
+    expect(threadGroupOf(th(), false, NOW, workingTaskIds([task('t-1', 'working')]))).toBe('working')
+    expect(threadGroupOf(th(), false, NOW, workingTaskIds([task('t-1', 'waiting')]))).toBe('waiting')
+    expect(threadGroupOf(th(), false, NOW, workingTaskIds([task('t-1', 'working', 'COMPLETE')]))).toBe('waiting')
+    expect(threadGroupOf(th({ tasks: [] }), false, NOW, WORKING)).toBe('waiting')
+    expect(threadGroupOf(th({ tasks: undefined }), false, NOW, WORKING)).toBe('waiting')
+  })
+
+  it('is Working when any one of its tasks works', () => {
+    on(true)
+    expect(threadGroupOf(th({ tasks: ['t-9', 't-1'] }), false, NOW, WORKING)).toBe('working')
+  })
+
+  it('a result he already read (answered, not listed) goes where its task is', () => {
+    on(true)
+    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, WORKING)).toBe('working')
+    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, NONE)).toBe('waiting')
+  })
+
+  it('an acknowledged one the node did not place in Waiting follows its task; placed in Waiting stays', () => {
+    on(true)
+    const acked = { ackedAt: ago(1e6) }
+    expect(threadGroupOf(th(acked), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'waiting', by: 'node', at: ago(9e5) } }), false, NOW, WORKING)).toBe('waiting')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'working', by: 'node', at: ago(9e5) } }), false, NOW, NONE)).toBe('working')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'closed', by: 'walnut', at: ago(9e5) } }), false, NOW, WORKING)).toBe('working')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'closed', by: 'walnut', at: ago(9e5) } }), false, NOW, NONE)).toBe('waiting')
+  })
+})
+
+describe('a thread of a task below, not listed for him (switch on)', () => {
+  it('goes by its own state, and a pending one by its task', () => {
+    on(true)
+    expect(threadGroupOf(below({ state: 'working' }), false, NOW, NONE)).toBe('working')
+    expect(threadGroupOf(below({ state: 'new' }), false, NOW, NONE)).toBe('working')
+    expect(threadGroupOf(below({ state: 'pending' }), false, NOW, WORKING)).toBe('working')
+    expect(threadGroupOf(below({ state: 'pending' }), false, NOW, NONE)).toBe('waiting')
+    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, WORKING)).toBe('working')
+    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, NONE)).toBe('waiting')
+  })
+
+  it('a decision he is not asked here (needs, not listed) waits', () => {
+    on(true)
+    expect(threadGroupOf(below({ state: 'needs' }), false, NOW, WORKING)).toBe('waiting')
+  })
+
+  it('listed for him it is his, as before', () => {
+    on(true)
+    expect(threadGroupOf(below({ state: 'needs' }), true, NOW, WORKING)).toBe('needs')
+    expect(threadGroupOf(below({ state: 'answered' }), true, NOW, WORKING)).toBe('read')
+  })
+})
+
+describe('what stays Waiting or unchanged even with a working task (switch on)', () => {
+  it('his snooze, a decision asked in a task, and a thread placed in Waiting after Acknowledge', () => {
+    on(true)
+    const snoozed = { until: new Date(NOW + 3_600_000).toISOString(), at: ago(6e4) }
+    expect(threadGroupOf(th({ snoozed }), false, NOW, WORKING)).toBe('waiting')
+    expect(threadGroupOf(below({ state: 'working', snoozed }), false, NOW, WORKING)).toBe('waiting')
+    const askedIn = { task: 't-1', title: 'Trays', ask: 'Which size?', via: 'owner' as const }
+    expect(threadGroupOf(th({ askedIn }), false, NOW, WORKING)).toBe('waiting')
+    expect(threadGroupOf(below({ state: 'working', askedIn }), false, NOW, WORKING)).toBe('waiting')
+    expect(threadGroupOf(th({ ackedAt: ago(1e6), ackPlaced: { to: 'waiting', by: 'node', at: ago(9e5) } }), false, NOW, WORKING)).toBe('waiting')
+  })
+
+  it('Needs you, Done, Closed and Archived', () => {
+    on(true)
+    expect(threadGroupOf(th({ state: 'needs' }), true, NOW, WORKING)).toBe('needs')
+    expect(threadGroupOf(th({ state: 'answered' }), true, NOW, WORKING)).toBe('read')
+    expect(threadGroupOf(th({ closed: { how: 'acked', at: ago(6e4), by: 'human' } as never }), false, NOW, WORKING)).toBe('done')
+    expect(threadGroupOf(th({ closed: { how: 'acked', at: ago(ARCHIVE_AFTER_MS), by: 'human' } as never }), false, NOW, WORKING)).toBe('archived')
+  })
+})
+
+describe('with the switch off, or no lookup given, every case reads as before', () => {
+  it('every thread shape, with and without an owner, gives the same group', () => {
+    for (const { t, listed, name } of threadShapes()) {
+      for (const shape of [t, { ...t, owner: { task_id: 't-1', title: 'Trays' } } as OrgThread, { ...t, tasks: ['t-1'] } as OrgThread]) {
+        on(false)
+        const before = threadGroupOf(shape, listed, NOW)
+        expect(threadGroupOf(shape, listed, NOW, WORKING), `${name}: switch off`).toBe(before)
+        on(true)
+        expect(threadGroupOf(shape, listed, NOW), `${name}: no lookup`).toBe(before)
+      }
+    }
+  })
+
+  it('with the switch on, no thread moves anywhere but between Waiting and Working', () => {
+    on(true)
+    for (const { t, listed, name } of threadShapes()) {
+      for (const shape of [t, { ...t, owner: { task_id: 't-1', title: 'Trays' } } as OrgThread, { ...t, tasks: ['t-1'] } as OrgThread]) {
+        const off = threadGroupOf(shape, listed, NOW)
+        for (const working of [WORKING, NONE]) {
+          const now = threadGroupOf(shape, listed, NOW, working)
+          expect(THREAD_GROUPS, name).toContain(now)
+          if (now !== off) {
+            expect(['waiting', 'working', 'known'], `${name}: ${off} -> ${now}`).toContain(off)
+            expect(['waiting', 'working'], `${name}: ${off} -> ${now}`).toContain(now)
+          }
+        }
+      }
+    }
+  })
+
+  it('no number that counts for him changes, whatever the tasks do', () => {
+    on(true)
+    const list = threadShapes().map((x) => ({ ...x.t, ...(x.listed ? {} : {}), owner: undefined }) as OrgThread)
+    const all = [...list, ...list.map((t, i) => ({ ...t, id: `th-${i.toString(16).padStart(11, 'f')}x`, owner: { task_id: 't-1', title: 'Trays' } }) as OrgThread)]
+    const lit = threadsForHim(all, NOW).map((t) => t.id)
+    expect(lit.length).toBeGreaterThan(0)
+    const groups = groupThreads(all, NOW, WORKING)
+    expect(groups.needs.length + groups.read.length).toBe(lit.length)
+    for (const g of FOR_HIM_GROUPS) expect(groupThreads(all, NOW, NONE)[g].map((t) => t.id)).toEqual(groups[g].map((t) => t.id))
+    expect(threadCounts(all, NOW).shown).toBe(lit.length)
+    expect(listedForHim(all, NOW).length).toBeGreaterThan(0)
+  })
+})
+
+describe('the task a thread lists, read by its Board chip', () => {
+  it('a task\'s own pending thread reads working while one of its tasks works', () => {
+    on(true)
+    expect(threadStateOf([th()], NOW, WORKING)?.state).toBe('working')
+    expect(threadStateOf([th()], NOW, NONE)?.state).toBe('waiting')
+    expect(threadStateOf([th()], NOW)?.state).toBe('waiting')
+    on(false)
+    expect(threadStateOf([th()], NOW, WORKING)?.state).toBe('waiting')
+  })
+})

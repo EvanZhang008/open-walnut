@@ -6,12 +6,14 @@
  *
  * The counts of a node's Threads come from the same groups (threadsForHim, threadCounts): every
  * number, badge and red line counts only the threads drawn in Needs you or Done (the result waits
- * on the card for him).
+ * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
+ * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
 import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
+import { atWork, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -19,6 +21,8 @@ export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js'
 export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, type AckPlaced, type AckWaits } from './thread-known.js';
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
 export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
+// A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
+export { atWork, setWorkingByTaskRead, threadTaskIds, workingByTaskOn, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
 // Threads under a parent (experiment threads_layers): the one rule every list draws its entries by (thread-layers-view.ts).
 export { branchesDrawn, LAYER_FLAT_ORDER, LAYER_GROUP_ORDER, layerFlatLists, layerLists, layerThreadGroups, moveTargets, plainLists, threadParents, type BranchVia, type CardEntry, type LayerEntry, type LayerParent, type LayerRow, type ParentEntry, type RowKind, type ThreadBranchOf, type UnderMark } from './thread-layers-view.js';
 
@@ -30,9 +34,12 @@ export { branchesDrawn, LAYER_FLAT_ORDER, LAYER_GROUP_ORDER, layerFlatLists, lay
  *   needs     Needs you: a question or a decision for him, a thread of a task below included (one
  *             listed above only because his reply is on its way there reads by its state)
  *   read      Done: the agent finished and the result waits on the card for him (listed for him)
- *   working   Working: the node's move (new, working), or placed in Working from Acknowledged
- *   waiting   Waiting / Snoozed: on someone or something or a time (pending, asked in a task, a
- *             result he already read, or placed in Waiting from Acknowledged), or he snoozed it
+ *   working   Working: the node's move (new, working), or placed in Working from Acknowledged;
+ *             with threads_working_by_task on and the callers' `working` lookup given, also a thread
+ *             one of whose tasks is working now (thread-at-work.ts)
+ *   waiting   Waiting / Snoozed: on something or someone or a time that is not at work now (pending,
+ *             asked in a task, a result he already read, or placed in Waiting from Acknowledged), or
+ *             he snoozed it. Every way in names what it waits on (WAIT_REASONS)
  *   known     Acknowledged: he acknowledged it and the node's AI is deciding where it goes, at most
  *             KNOWN_CLOSE_MS before Walnut's rule places it (thread-known.ts)
  *   finished  Done, folded: the node said done on it, nothing for him to review (thread-done-kind.ts,
@@ -70,32 +77,73 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
 }
 
 /** A thread as the groups read it. */
-export type GroupedThread = ViewThread & { state: string; closed?: { at?: string } };
+export type GroupedThread = ViewThread & { state: string; closed?: { at?: string }; tasks?: readonly string[] };
 
-export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = Date.now()): ThreadGroup {
+/**
+ * Why a thread is in Waiting: every `return` into the group goes through `waits`, which names one
+ * of these (tests/core/org/thread-wait-reasons-guard.test.ts reads the source for it), so a new
+ * reason cannot put a thread there without saying what it waits on.
+ */
+export const WAIT_REASONS = {
+  below_not_listed: 'a thread of a task below that is not his to answer: nothing of it is at work now',
+  snoozed: 'he put it aside until a time he chose',
+  asked_in_task: 'its decision is asked in a task: he answers it there',
+  below_needs: 'a thread of a task below that reads needs but is not listed for him: his reply is on its way',
+  result_read: 'a result he has already read, nothing at work now',
+  placed_waiting: 'the node placed it in Waiting after his Acknowledge and said what it waits on',
+  placed_closed: 'the node placed it out of Acknowledged to close it, nothing at work now',
+  pending: 'the node handed it to a team or something outside, and none of its tasks is working now',
+} as const;
+export type WaitReason = keyof typeof WAIT_REASONS;
+const waits = (_why: WaitReason): ThreadGroup => 'waiting';
+
+/**
+ * `working`: the tasks he reads as Working now (workingTaskIds). With threads_working_by_task on, a
+ * thread that one of them is with is Working where it would wait on that task (pending, a result of
+ * a task below, an acknowledged one the node did not place in Waiting). Left out, or the switch off,
+ * every thread reads as before.
+ */
+export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks): ThreadGroup {
   if (archivedNow(t, now)) return 'archived';
   if (t.closed) return 'done';
+  // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,
+  // goes by its own state and by whether its task is working.
+  const byTask = !!working && workingByTaskOn();
+  const live = atWork(t, working);
   // A thread of a task below is listed while it waits on him or while his reply is on its way
   // there (thread-view.ts aboveForHim): only the first is his to answer; the second is the task's
   // move (2026-11-20, the user: a card he had replied on stayed in Needs you).
-  if (t.owner && !listed) return 'waiting';
-  if (snoozedNow(t, now)) return 'waiting';
+  if (t.owner && !listed && !byTask) return waits('below_not_listed');
+  if (snoozedNow(t, now)) return waits('snoozed');
   // Its decision is asked in a task: he answers it there, so it waits here (thread-task-ask.ts).
-  if (t.askedIn && !t.askedIn.answered) return 'waiting';
+  if (t.askedIn && !t.askedIn.answered) return waits('asked_in_task');
+  if (t.owner && !listed) {
+    // Not his: the task's own state says (2026-12-03, the user: a thread being worked on is In progress).
+    if (t.state === 'new' || t.state === 'working') return 'working';
+    if (t.state === 'needs') return waits('below_needs');
+    if (isKnown(t) && placedSinceAck(t)?.to === 'waiting') return waits('placed_waiting');
+    if (isKnown(t) && placedSinceAck(t)?.to === 'working') return 'working';
+    return live ? 'working' : waits('below_not_listed');
+  }
   if (t.state === 'needs') return 'needs';
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
-  if (t.state === 'answered') return !listed ? 'waiting' : doneKindCounts() && doneKind(t) ? 'finished' : 'read';
+  if (t.state === 'answered') return !listed ? (live ? 'working' : waits('result_read')) : doneKindCounts() && doneKind(t) ? 'finished' : 'read';
   if (inAcknowledged(t)) return 'known';
-  if (isKnown(t)) return placedSinceAck(t)?.to === 'working' ? 'working' : 'waiting';
-  if (t.state === 'pending') return 'waiting';
+  if (isKnown(t)) {
+    const to = placedSinceAck(t)?.to;
+    if (to === 'working') return 'working';
+    if (to === 'waiting') return waits('placed_waiting');
+    return live ? 'working' : waits('placed_closed');
+  }
+  if (t.state === 'pending') return live ? 'working' : waits('pending');
   return 'working';
 }
 
 /** Every thread in its group, each group in his Threads' order (newest change first). A watched thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure. */
-export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now()): Record<ThreadGroup, T[]> {
+export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks): Record<ThreadGroup, T[]> {
   const listed = new Set(listedForHim(threads, now));
   const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
-  for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now)].push(t);
+  for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working)].push(t);
   return out;
 }
 
@@ -118,8 +166,8 @@ export interface TaskThreadState { state: 'needs' | 'read' | 'working' | 'waitin
  * thread; null with none open. A pointer a moved
  * thread left behind is the other node's, never this one's. Pure.
  */
-export function threadStateOf<T extends GroupedThread & { id: string; updatedAt: string; title: string; movedTo?: unknown }>(threads: readonly T[], now: number = Date.now()): TaskThreadState | null {
-  const groups = groupThreads(threads.filter((t) => !t.movedTo && !t.owner), now);
+export function threadStateOf<T extends GroupedThread & { id: string; updatedAt: string; title: string; movedTo?: unknown }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks): TaskThreadState | null {
+  const groups = groupThreads(threads.filter((t) => !t.movedTo && !t.owner), now, working);
   // Only open threads say where the task stands: a closed one is history, never its status now.
   for (const g of ['needs', 'read', 'working', 'waiting', 'known'] as const) {
     const t = groups[g][0];

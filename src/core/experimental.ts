@@ -438,6 +438,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_working_by_task',
+    name: 'A thread whose task is working is In progress',
+    description: 'A thread you handed to a task, and the thread of a task below, is drawn under In progress while that task is working now, instead of under Waiting. It stays under Waiting when the task is parked, waiting on something outside or finished, when you snoozed it, when its decision is asked in a task, or when it was placed in Waiting after you acknowledged it. Counts of what needs you do not change. Off: every thread that was handed to a task stays under Waiting, as before.',
+    summary: 'A thread whose task is working now is drawn under In progress; only what really waits stays under Waiting.',
+    default: false,
+  },
+  {
     id: 'threads_leave_at_once',
     name: 'A card you act on leaves at once',
     description: 'When you send a Follow up on a thread card (typed or spoken), type your answer on a card that waits on you, click one of its choices, answer the question or letter it holds, Acknowledge it or Snooze it, the card leaves your view in the same moment, everywhere it shows, without waiting for the server. It leaves no "Moved to" line, as your Acknowledge never did. If the server refuses, the card comes back where it was with your words still in its box and the reason. It comes back by itself when there is news on it after your action, such as the answer to your Follow up. Off: a Follow up or an answer leaves only once the server has filed it, as before.',
