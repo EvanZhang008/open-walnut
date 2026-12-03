@@ -1,5 +1,5 @@
 /**
- * A thread whose task is working is drawn In progress, not Waiting (experiment threads_working_by_task,
+ * A thread whose task is working is drawn Working, not Waiting (experiment threads_working_by_task,
  * src/core/org/thread-groups.ts threadGroupOf, web/src/components/org/at-work-hooks.ts).
  *
  * A lead keeps two threads it handed to a task each: one task is working, the other is parked.
@@ -150,7 +150,7 @@ test('switch off: both handed threads are under Waiting, as today', async ({ pag
   await shot(page, '1-switch-off')
 })
 
-test('switch on: the thread of the working task is In progress, the parked one stays under Waiting', async ({ page, request }) => {
+test('switch on: the thread of the working task is Working, the parked one stays under Waiting', async ({ page, request }) => {
   await flags.set(request, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
   await isolateUiPrefs(page)
   await loadHome(page)
