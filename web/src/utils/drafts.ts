@@ -152,6 +152,68 @@ export function isSentDraftCopy(key: string, text: string | null, mark?: number,
 
 const sentAt = new Map<string, { text: string; mark: number; at: number }>();
 
+/**
+ * The words a box shows for `key`: the stored draft, less a copy of words a send from this window
+ * took (on their way, or accepted) that nobody typed or wrote again since. The ONE reader of a
+ * draft into a box: a box mounting, turning to the key, or hearing of a change (subscribeDraft)
+ * reads through it (tests/web/draft-box-reader-guard.test.ts).
+ *
+ * 2026-12-03: a thread card left in the frame of its Follow up and was drawn again a frame later
+ * (in its in-progress list), while the send was on its way. The new box read the stored words raw
+ * (they stay stored during a send, so a reload keeps them) and took the caret back; when the send
+ * was accepted the gone box removed them, a focused box ignores a removal, and the sent words stayed
+ * in it. The stored copy itself is untouched here: a reloaded page has no send in memory and shows it.
+ */
+export function shownDraft(key: string | null | undefined): string {
+  const stored = readDraft(key);
+  return key && isSentDraftCopy(key, stored, revisions.get(key)?.mark ?? 0) ? '' : stored;
+}
+
+/**
+ * What every box of a key hears about a send from any box of it (the sender is often gone: a card
+ * that left in the frame of its send). `taken`: the send was accepted, so a box still showing
+ * exactly `text`, untouched since `since`, empties (`since` Infinity: a Retry of restored words,
+ * whatever the box owes). `back`: a refused send's words are the draft again, so a box untouched
+ * since `since` shows them. `from`: the box that sent, which settles itself.
+ */
+export interface DraftSendNews {
+  readonly kind: 'taken' | 'back'; readonly key: string; readonly text: string; readonly since: number; readonly from?: unknown;
+  /** `back` with no row of the send's own to keep the words: every box takes them, in front of what it holds. */
+  readonly force?: boolean;
+}
+/** A listener returns true when its box took words back (`back`). */
+type NewsListener = (n: DraftSendNews) => boolean | void;
+const newsListeners = new Set<NewsListener>();
+export function onDraftSendNews(cb: NewsListener): () => void {
+  newsListeners.add(cb);
+  return () => { newsListeners.delete(cb); };
+}
+function tell(n: DraftSendNews): boolean {
+  let took = false;
+  for (const cb of [...newsListeners]) { try { if (cb(n) === true) took = true; } catch { /* one box never stops another */ } }
+  return took;
+}
+
+/**
+ * The send of `text` from `key` (its mark, markDraftSent) was accepted. Its stored copy goes,
+ * unless the draft changed since (typed again, the same words included, or written by another
+ * window: kept, keeping words wins), and every box still showing the words empties.
+ */
+export function settleSentDraft(key: string, text: string, mark: number, from?: unknown): void {
+  const stored = storedDraft(key);
+  if (stored !== undefined && stored.trim() === text.trim() && (revisions.get(key)?.mark ?? 0) < mark) writeDraft(key, '');
+  tell({ kind: 'taken', key, text, since: mark, ...(from === undefined ? {} : { from }) });
+}
+
+/**
+ * A refused send's words are `key`'s draft again (claimFailedDraft took them): every box of it shows
+ * them. `force`: the draft was edited since and the send has no row of its own, so every box puts
+ * them in front of what it holds. Returns whether a box took them.
+ */
+export function draftSentBack(key: string, text: string, sent: number, from?: unknown, force = false): boolean {
+  return tell({ kind: 'back', key, text, since: sent, ...(from === undefined ? {} : { from }), ...(force ? { force } : {}) });
+}
+
 /** Local composer ownership, never sent to the server. */
 export interface DraftOrigin {
   readonly key: string; readonly text: string; readonly sent: number;
@@ -277,6 +339,7 @@ export function settleConfirmedDrafts(sid: string, rows: ReadonlyArray<RowWithSe
 }
 
 const settledListeners = new Set<(origin: DraftOrigin) => void>();
+/** A Retry settled `origin`'s words (what kept them goes: a draft row, a card's pictures). Boxes empty through onDraftSendNews. */
 export function onDraftSettled(cb: (origin: DraftOrigin) => void): () => void {
   settledListeners.add(cb);
   return () => { settledListeners.delete(cb); };
@@ -293,6 +356,8 @@ export function settleRetriedDraft(origin: DraftOrigin): boolean {
   const b = bound.get(origin);
   dropFailed((r) => r.key === origin.key || (r.sid === b?.sid && r.uuid === b?.uuid));
   markDraftSent(origin.key, origin.text);
+  // Every box showing the restored words empties, focused or not, whenever it was typed in.
+  tell({ kind: 'taken', key: origin.key, text: origin.text, since: Number.POSITIVE_INFINITY });
   for (const cb of [...settledListeners]) { try { cb(origin); } catch { /* one box never stops another */ } }
   writeDraft(origin.key, '');
   return true;
@@ -321,7 +386,8 @@ export function subscribeDraft(key: string, cb: DraftListener): () => void {
   return () => { set!.delete(cb); if (set!.size === 0) listeners.delete(key); };
 }
 function emit(key: string): void {
-  const text = readDraft(key);
+  // A send's own write of its words (they stay stored while it is on its way) is no draft to show.
+  const text = shownDraft(key);
   for (const cb of listeners.get(key) ?? []) { try { cb(text); } catch { /* one box never stops another */ } }
 }
 
