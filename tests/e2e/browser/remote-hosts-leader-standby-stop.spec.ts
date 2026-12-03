@@ -55,7 +55,7 @@ class LeaderStub {
         this.stops++
         this.stopHosts.push((req.postDataJSON() as { host?: unknown } | null)?.host)
         if (this.stops <= this.refuse) {
-          return route.fulfill(json(409, { stopped: false, host: 'devbox', at: Date.now(), code: 'standby_unconfirmed', readBack: 'no-note', why: WHY, takeoverTurnedOff: true, error: `Can't confirm it is safe to stop the standby copy: ${WHY}. Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet. The copy still runs.` }))
+          return route.fulfill(json(409, { stopped: false, host: 'devbox', at: Date.now(), code: 'standby_unconfirmed', readBack: 'no-note', why: WHY, takeoverTurnedOff: true, error: `Not stopped: devbox has not confirmed it won't take over (${WHY}). Your main Walnut turned the automatic takeover off for it. The copy still runs.` }))
         }
         this.stopped = true
         return route.fulfill(json(200, { stopped: true, host: 'devbox', at: Date.now(), readBack: new Date().toISOString() }))
