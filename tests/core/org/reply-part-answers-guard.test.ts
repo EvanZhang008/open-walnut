@@ -187,36 +187,74 @@ describe('every answer filed under a message goes through the rule that keeps a 
    * A reply that only handed his request on is holding words, not his answer (thread-handed-on.ts):
    * decided in one place, handOffHold, which setAnswers asks for every answer before the rule files
    * it. Every other way an answer lands is above: through setAnswers, or the summary that answers
-   * the thread (a result state, never a hand-off). A new door that files without setAnswers fails
-   * the lists above; one that calls handOffHold elsewhere, or files before it, fails here.
+   * the thread. What each door does with a hand-off is the behaviour tests'
+   * (tests/core/org/handed-on-answer.test.ts, tests/e2e/reply-handed-on.test.ts); here only that no
+   * new door files around it.
    */
   it('every answer setAnswers files goes through handOffHold first, the one place that decides a hand-off', () => {
     expect(sites(/\bhandOffHold\(/g, /function handOffHold\(/)).toEqual(['src/core/org/thread-answer-write.ts setAnswers'])
     const write = code('src/core/org/thread-answer-write.ts')
     const body = write.slice(write.indexOf('export function setAnswers('), write.indexOf('export function fileAnswer('))
-    expect(body).toMatch(/const a = given \? handOffHold\(file\.taskId, t, m, given\) : undefined;\s*const next = a \? fileAnswer\(m, a, /)
+    expect(body.indexOf('handOffHold(')).toBeGreaterThan(-1)
+    expect(body.indexOf('handOffHold(')).toBeLessThan(body.indexOf('fileAnswer('))
     expect(body.match(/fileAnswer\(/g)).toHaveLength(1)
-    // The summary that answers the thread files only in a result state, and a status line fills a hand-off only from a later turn.
-    const model = code('src/core/org/threads-model.ts')
-    expect(model).toMatch(/\(next\.state === 'answered' \|\| next\.state === 'needs'\) && next\.messages\.some\(isInterim\)/)
-    expect(model).toMatch(/const lineMayFill = \(m: ThreadMessage\) => !\(opts\.line && m\.answer\?\.handedTo && !\(patch\.line_since && patch\.line_since > handedOnAt\(file\.taskId, cur\.id, m\)\)\);/)
-    // The status answer gives its turn's start to the lines it writes.
-    expect(code('src/core/sessions/status-threads.ts')).toMatch(/const since = !from && op\?\.since && replyIsCardNow\(\) \? \{ line_since: op\.since \} : null;/)
-    // The answered check marks nothing a hand-off turn filed as holding words.
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/if \(filed\.length && filed\.every\(\(m\) => m\.answer\?\.handedTo !== undefined\)\) return null;/)
   })
 
-  /** Where a hand-off is noted: a new way to give a thread's work to a task must note it too. */
+  /**
+   * Where a hand-off is noted (review round 1, S2): only where the node gave the work away on
+   * purpose. Never the guessed link of a send that named no thread (thread-follow.ts linkAwaiting),
+   * a letter's tasks (letter-to-thread.ts) or Walnut's own writes: they write through patchThread,
+   * which notes nothing. A new door that gives a thread's work away must be listed here.
+   */
   const HANDED_ON: Record<string, string> = {
-    'src/core/org/thread-follow.ts handOffThread': 'task_create, task_send and task_start naming the thread, or listing it by itself',
-    'src/core/org/threads-store.ts patchThread': 'a node\'s write that added a task to the thread (thread_update add_tasks or tasks, ask_owner, a letter\'s tasks)',
+    'src/core/org/thread-follow.ts handOffThread': 'task_create, task_send and task_start naming the thread, or hands_on for the threads listing the task',
+    'src/web/routes/org-threads-v1.ts noteNodeHandOff': 'the node\'s own thread_update that adds or names a task, or sets the thread pending',
   }
   it('a hand-off is noted only in the listed places, and every task route that hands work on goes through handOffThread', () => {
     expect(sites(/\bnoteHandedOn\(/g, /function noteHandedOn\(/)).toEqual(Object.keys(HANDED_ON).sort())
     // By file: the routes are one long handler each (task_create, task_send, task_start).
     expect([...new Set(sites(/\bhandOffThread\(/g, /function handOffThread\(/).map((x) => x.split(' ')[0]))]).toEqual(['src/web/routes/api-v1.ts', 'src/web/routes/messages-v1.ts', 'src/web/routes/task-v1.ts'])
-    // A thread's task list grows only through updateThread's patch (tasks, add_tasks), which patchThread notes.
-    expect(sites(/\.tasks = taskList\(/g)).toEqual(['src/core/org/threads-model.ts updateThread'])
+  })
+
+  /**
+   * Every write of a thread's task list, found by what it writes (review round 1, S6): an assignment
+   * to `.tasks`, or a `tasks` key or shorthand in an object literal, in the code that keeps threads
+   * (types left out). Each is a hand-off noted at its door, or no hand-off, as said. A new one must
+   * be listed and say which; a route's handler is named by its file (it has no function name).
+   */
+  const TASK_LIST_WRITES: Record<string, string> = {
+    'src/core/org/threads-model.ts updateThread': 'the patch\'s tasks and add_tasks: noted at the node\'s door (HANDED_ON), never for his, Walnut\'s or a letter\'s write',
+    'src/core/org/threads-model.ts mergeThreads': 'the union of two threads\' lists: nothing handed on (the messages keep their notes)',
+    'src/core/org/threads-model.ts mergeMovedCopy': 'a moved copy meeting the one left behind: the lists as they were',
+    'src/core/org/threads-model.ts addMovedMessages': 'the same, for the messages added to a moved copy',
+    'src/core/org/threads-model.ts openThread': 'a thread opened with tasks: no message of his waits on it yet',
+    'src/core/org/choice-thread-model.ts openChoiceThread': 'a Board choice\'s thread, listing its task: no message of his yet',
+    'src/core/org/reflection/inputs.ts threadsFromRecords': 'a read copy for reflection, never stored',
+    'src/core/org/thread-ack-outcome.ts ackOutcome': 'what an acknowledged card waits on: not a thread\'s list',
+    'src/core/org/thread-ack.ts settleKnown': 'the steps a Known card takes: not a thread\'s list',
+    'src/core/org/thread-ack.ts withAwaits': 'the waits a read shows: not a thread\'s list',
+    'src/core/org/thread-audit.ts runThreadAuditPass': 'the audit\'s options (all tasks)',
+    'src/core/org/thread-audit.ts runThreadAuditSoon': 'the audit\'s options (all tasks)',
+    'src/core/org/thread-settle-run.ts closeDoneDays': 'the settle\'s options (tasks by id)',
+    'src/core/org/thread-settle-run.ts settleNode': 'the settle\'s options (tasks by id)',
+    'src/core/org/thread-handed-on.ts noteHandedOn': 'the hand-off record itself',
+    'src/core/org/thread-merged-ids.ts keepOldMergedIds': 'a count, not a list',
+    'src/ops/org-answer-shapes.ts threadRead': 'a read shape for a session, never stored',
+    'src/ops/org-answer-shapes.ts threadRow': 'a read shape for a session, never stored',
+    'src/ops/org-threads.ts': 'thread_update\'s input schema (the route checks and the door notes it)',
+    'src/web/routes/org-threads-v1.ts': 'the thread_update and thread_create routes read tasks off the body into the patch',
+  }
+  function taskListWrites(): string[] {
+    const out = new Set<string>()
+    const re = /\.tasks\s*=(?![=>])|(?<=[{,]\s*)tasks(?=\s*:(?!\s*(?:readonly\b|string\b|number\b|boolean\b|[A-Z])))|(?<=\{\s*)tasks(?=\s*[,}])|(?<=\.\.\.[\w.]+,\s*)tasks(?=\s*[,}])/g
+    for (const f of SRC.filter((x) => THREAD_CODE.test(x))) {
+      const src = bare(f)
+      for (const m of src.matchAll(re)) out.add(/^src\/(web\/routes|ops)\//.test(f) && !/^src\/ops\/org-answer-shapes/.test(f) ? f : `${f} ${fnAt(src, m.index!)}`)
+    }
+    return [...out].sort()
+  }
+  it('every write of a thread\'s task list is listed, and says whether it hands work on', () => {
+    expect(taskListWrites()).toEqual(Object.keys(TASK_LIST_WRITES).sort())
   })
 
   it('a part is never "shared with another thread" where the shared notion is read outside the view', () => {

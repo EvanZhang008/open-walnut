@@ -2,11 +2,14 @@
  * A reply that only handed his request on is no answer to it (threads_reply_is_card,
  * src/core/org/thread-handed-on.ts, web/src/components/org/thread-reply-entries.tsx):
  *
- *  1. His question on a lead's card, answered only by a reply that handed it to a task (stored as
- *     the write side stores it: `answer: { text, at, interim: true, handedTo: [task] }`, the thread
- *     pending and listing the task, in his "in progress" fold): the card draws his question as still waiting, with
- *     the hand-off words, "handed on", and "Waiting for the result, with" the task's title (its
- *     chip stays the card's own, once); no Acknowledge on the card.
+ *  1. His question on a lead's card, asked five hours ago and answered only by a reply that handed it
+ *     to a task that is at work now (stored as the write side stores it: `answer: { text, at,
+ *     interim: true, handedTo: [task] }`, the thread pending and listing the task, in his "in
+ *     progress" fold): the card draws his question as still waiting, with the hand-off words,
+ *     "handed on", and "Waiting for the result from" the task's own chip inline, named once (the
+ *     card's chip row leaves it out); no overdue line while the task works (the reply clock stands
+ *     still, review round 1, S5); no Acknowledge on the card. A question handed to a task not
+ *     loaded here shows its chip by id.
  *  2. The node's result (its thread_update with the result, as its next turn writes it): the hand-off
  *     words give way to the result under his question, and the card shows that answer with its
  *     Acknowledge; no waiting row is left.
@@ -32,6 +35,9 @@ const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
 const THREAD = 'th-00000000f001'
 const Q = 'tm-00000000f011'
+const THREAD2 = 'th-00000000f002'
+const Q2 = 'tm-00000000f021'
+const GONE = 'mx0000gone-0000'
 const HANDOFF = 'I gave your words to the gate task; it reports back once the latch is fitted.'
 const RESULT = 'The gate task fitted a spring latch on the orchard gate; it now closes by itself at night.'
 let releaseServer: RestoreServerFlags | undefined
@@ -52,6 +58,9 @@ test.beforeAll(async ({ request }) => {
   worker = { title: `Fit the orchard gate latch ${STAMP}`, id: '' }
   worker.id = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: worker.title, project: PROJECT, source: 'local' })).task.id
   made.push(worker.id)
+  // The task is at work: its session runs a long turn.
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${(await discoverBrowserFixture(TEST_PORT)).fixtureRoot}/projects/walnut`, message: 'slow:600000 Fitting the latch.', taskId: worker.id })
+  await expect.poll(async () => (await (await request.get(`/api/tasks/${worker.id}`)).json()).task?.user_status?.state, { timeout: 90_000 }).toBe('working')
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
@@ -62,6 +71,10 @@ test.beforeAll(async ({ request }) => {
     // His question, answered only by the lead's hand-off: pending, the task listed.
     id: THREAD, title: `Orchard gate open at night ${STAMP}`, titled: true, state: 'pending', createdAt: at(300), updatedAt: at(299), tasks: [worker.id],
     messages: [{ id: Q, at: at(300), text: 'Why is the orchard gate still open at night?', via: 'chat', answer: { text: HANDOFF, at: at(299), interim: true, handedTo: [worker.id] } }],
+  }, {
+    // Handed to a task this page has not loaded (deleted since): its chip by id.
+    id: THREAD2, title: `Hen house door ${STAMP}`, titled: true, state: 'pending', createdAt: at(20), updatedAt: at(19), tasks: [GONE],
+    messages: [{ id: Q2, at: at(20), text: 'Is the hen house door mended?', via: 'chat', answer: { text: 'I gave it to the door task.', at: at(19), interim: true, handedTo: [GONE] } }],
   }]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -103,10 +116,17 @@ test('a question handed on still waits, naming the task; the result then shows w
   await expect(row.getByTestId('org-thread-reply')).toHaveText(HANDOFF)
   await expect(row.locator('.org-thread-entry-by')).toContainText('handed on')
   const handed = row.getByTestId('org-thread-entry-handed')
-  await expect(handed).toHaveText(`Waiting for the result, with ${worker.title}`)
+  await expect(handed).toHaveText(`Waiting for the result from ${worker.title}`)
   await expect(handed).toHaveAttribute('data-task-ids', worker.id)
-  // The task's chip is the card's own, once: never a second one in the row.
+  // The task is named once, by its own chip in the row: the card's chip row leaves it out.
+  await expect(handed.locator(`[data-testid="org-thread-task"][data-task-id="${worker.id}"]`)).toHaveCount(1)
   await expect(card.locator(`[data-testid="org-thread-task"][data-task-id="${worker.id}"]`)).toHaveCount(1)
+  // Five hours old, but the task works on it: no overdue line, one voice on the card.
+  await expect(card.getByTestId('org-thread-overdue')).toHaveCount(0)
+  // A task not loaded here: its chip by id, never "a task".
+  const other = cardIn(rail, THREAD2).getByTestId('org-thread-entry-handed')
+  await expect(other.locator(`[data-testid="org-thread-task"][data-task-id="${GONE}"]`)).toHaveText(GONE)
+  await expect(other).not.toContainText('a task')
   // Nothing to acknowledge: the hand-off is no answer.
   await expect(card.getByTestId('org-thread-entry')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(0)

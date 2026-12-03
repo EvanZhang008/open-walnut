@@ -6,11 +6,18 @@
  *      line: the whole reply read from the chat is holding words, with the task; his question still
  *      waits on the card; the result in a turn he did not start fills it; a follow-up given to the
  *      same task again is holding words too;
- *   2. a hand-off turn whose reply has a working line: the part is holding words, with the task;
+ *   2. a turn that handed on with a working line: the part is holding words as the line said;
  *   3. a plain answer turn: the answer, as before;
- *   4. the status answer of the hand-off's own turn says answered with the task's progress: his
- *      question still waits; the status answer of a later turn with the result fills it;
- *   5. the switch off: the reply is the answer, stored as before.
+ *   4. the incident's turn-2 order (review round 1, M1): his new message opens its own thread, the
+ *      node hands it on with task_send naming that thread, and the turn's only line merges it into
+ *      the older thread; the chat's read files the reply on the older thread: still holding words,
+ *      and the next result fills that question;
+ *   5. progress never fills a hand-off (S4): the worker's "60% done" wakes the node, whose status
+ *      answer says answered with the progress: still held; once the worker finished, the status
+ *      answer of a later turn fills it;
+ *   6. no hand-off is noted for a guessed link, a letter's or Walnut's own write (S2): the reply is
+ *      his answer;
+ *   7. the switch off: the reply is the answer, stored as before.
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -22,11 +29,15 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
-import { addTask } from '../../src/core/task-manager.js'
+import { addTask, completeTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { WALNUT_HOME } from '../../src/constants.js'
+import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
+const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
 const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 const HANDOFF = 'I passed this to the fence task with your words; it reports back when the posts are in.'
 const RESULT = 'The fence task is done: two metres of welded mesh, posts set in concrete on Monday.'
@@ -37,6 +48,10 @@ beforeAll(async () => {
   await setTag(true, ON)
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   worker = (await addTask({ title: 'Build the orchard fence', project: 'Garden' })).task.id
+  // The worker has a session (idle), so a task_send to it is delivered.
+  await createSessionRecord(WORKER_SID, worker, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(WORKER_SID, { process_status: 'idle' })
+  await updateTaskRaw(worker, { phase: 'IN_PROGRESS', session_id: WORKER_SID }, { source: 'test' })
 }, 40_000)
 afterAll(stopFlow)
 
@@ -53,6 +68,16 @@ async function nodePatch(thread: string, body: Record<string, unknown>): Promise
   expect(res.status, await res.clone().text()).toBe(200)
 }
 const tick = () => new Promise((r) => setTimeout(r, 20))
+let sends = 0
+/** The node hands work to a task (task_send), naming `thread` or none; each send says something else (a repeat is refused). */
+async function nodeSends(to: string, thread?: string): Promise<void> {
+  sends += 1
+  const res = await fetch(`${flow.base}/api/v1/messages`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID },
+    body: JSON.stringify({ to, title: `His ask, part ${sends}`, text: `He asked for this: please look into part ${sends} of the garden list.`, ...(thread ? { thread } : {}) }),
+  })
+  expect(res.status, await res.clone().text()).toBe(202)
+}
 
 describe('a reply that hands his request on is no answer to it', () => {
   it('a hand-off turn with no line: holding words with the task, his question still waits; the result fills it', async () => {
@@ -98,7 +123,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await againAsked
   }, 120_000)
 
-  it('a hand-off turn with a working line: the part is holding words, with the task', async () => {
+  it('a turn that handed on, with a working line: the part is holding words as the line said', async () => {
     await say('Separately: can the gate hinges be ordered this week?')
     const rows = await cliTakes()
     const gate = filedUnder(rows[0])
@@ -108,8 +133,10 @@ describe('a reply that hands his request on is no answer to it', () => {
     const ended = await turnEnds(rows, `${HANDOFF}\n\n<walnut-card thread="${gate}" state="working" title="Gate hinges"/>`)
     const endedAsked = questionAfter(ended)
     await vi.waitFor(async () => {
-      expect(of(await threads(), gate)!.messages[0].answer).toMatchObject({ text: HANDOFF, part: true, interim: true, handedTo: [worker] })
+      expect(of(await threads(), gate)!.messages[0].answer).toMatchObject({ text: HANDOFF, part: true, interim: true })
     }, { timeout: 20_000, interval: 300 })
+    // A line's part is the line's word (review round 1, R4): no hand-off mark of its own.
+    expect(of(await threads(), gate)!.messages[0].answer!.handedTo).toBeUndefined()
     await endedAsked
   }, 60_000)
 
@@ -127,36 +154,107 @@ describe('a reply that hands his request on is no answer to it', () => {
     await endedAsked
   }, 60_000)
 
-  it('the status answer of the hand-off\'s own turn never fills it; the status answer of a later turn does', async () => {
+  it('the incident\'s turn-2 order: task_send names his new thread, the only line merges it, the read files the reply on the older one', async () => {
+    await say('Why is the orchard gate open again?')
+    const rows1 = await cliTakes()
+    const older = filedUnder(rows1[0])
+    await tick()
+    await nodePatch(older, { add_tasks: [worker] })
+    const ended1 = await turnEnds(rows1, `The fence task looks at the gate.\n\n<walnut-card thread="${older}" state="working" title="Orchard gate"/>`)
+    await questionAfter(ended1)
+    // His new message opens a thread of its own; the node gives it to the task naming that thread.
+    await say('The hens got out through it again last night.')
+    const rows2 = await cliTakes()
+    const prov = filedUnder(rows2[0])
+    expect(prov).not.toBe(older)
+    const q2 = of(await threads(), prov)!.messages[0].id
+    await tick()
+    await nodeSends(worker, prov)
+    await tick()
+    // The turn's only line merges it into the older thread.
+    const ended2 = await turnEnds(rows2, `${HANDOFF}\n\n<walnut-card thread="${prov}" merge="${older}"/>`)
+    const asked2 = questionAfter(ended2)
+    await vi.waitFor(async () => {
+      const m = (await threads()).flatMap((t) => t.messages).find((x) => x.id === q2)
+      expect(m?.answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [worker] })
+    }, { timeout: 20_000, interval: 300 })
+    const on = (await threads()).find((t) => t.messages.some((m) => m.id === q2))!
+    expect(on.id).toBe(older)
+    expect(cardView(on, undefined, { reply: true }).waiting.flatMap((x) => x.messages.map((m) => m.id))).toContain(q2)
+    await asked2
+    // The task reported; the node's next turn gives the result: it fills his newer question.
+    const done = await noticeTurnEnds('The fence task replied: the gate latch is fixed.', `${RESULT}\n\n<walnut-card thread="${older}" state="answered"/>`)
+    const doneAsked = questionAfter(done)
+    await vi.waitFor(async () => {
+      const m = (await threads()).flatMap((t) => t.messages).find((x) => x.id === q2)
+      expect(m?.answer).toMatchObject({ text: RESULT, part: true })
+      expect(m?.answer?.interim).toBeUndefined()
+    }, { timeout: 20_000, interval: 300 })
+    await doneAsked
+  }, 120_000)
+
+  it('progress never fills a hand-off; the status answer after the worker finished does', async () => {
+    const hensTask = (await addTask({ title: 'Mend the hen house door', project: 'Garden' })).task.id
     await say('Separately: why is the hen house door still loose?')
     const rows = await cliTakes()
     const hens = filedUnder(rows[0])
     await tick()
-    await nodePatch(hens, { add_tasks: [worker] })
+    await nodePatch(hens, { add_tasks: [hensTask] })
     await tick()
     const ref = (prompt: string) => new RegExp(`\\b(t\\d+) "[^"]*hen house[^"]*"`).exec(prompt)?.[1] ?? 'none'
-    const PROGRESS = 'The fence task took the hen house door too.'
+    const PROGRESS = 'The hen house task is 60% done: the hinge is off.'
     const BOLT = 'The hen house door has a new bolt and closes tight.'
-    flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: The door is with the fence task.\nFOR_USER_THREAD: ${ref(prompt)} | answered | ${PROGRESS}`
+    flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: The door is with the hen house task.\nFOR_USER_THREAD: ${ref(prompt)} | waiting | The hen house task has the door.`
     const ended = await turnEnds(rows, HANDOFF)
     const endedAsked = questionAfter(ended)
-    // Its status question may come before the chat's read files the reply (the order production saw).
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true }) }, { timeout: 20_000, interval: 300 })
-    const asked1 = await endedAsked
-    expect(ref(asked1.prompt)).not.toBe('none')
-    // That turn's own status line wrote its words, and his question still waits on the hand-off.
+    await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [hensTask] }) }, { timeout: 20_000, interval: 300 })
+    await endedAsked
+    // The worker's progress wakes the node; that turn's status answer says answered with it: still held.
+    flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: The door is with the hen house task.\nFOR_USER_THREAD: ${ref(prompt)} | answered | ${PROGRESS}`
+    const woke = await noticeTurnEnds('The hen house task wrote: 60% done, the hinge is off.', 'The hen house task is getting on.')
+    const wokeAsked = await questionAfter(woke)
+    expect(ref(wokeAsked.prompt), wokeAsked.prompt).not.toBe('none')
     await vi.waitFor(async () => { expect(of(await threads(), hens)!.reply).toBe(PROGRESS) }, { timeout: 20_000, interval: 300 })
-    expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [worker] })
-    // The task reported; the node's next turn says it with no line, its status answer gives the result.
+    expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [hensTask] })
+    // The worker finished; the node's next turn says it with no line, its status answer gives the result.
+    await completeTask(hensTask)
+    await new Promise((r) => setTimeout(r, 30))
     flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: Garden work goes on.\nFOR_USER_THREAD: ${ref(prompt)} | answered | ${BOLT}`
-    const done = await noticeTurnEnds('The fence task replied: the hen house door is fixed.', BOLT)
-    const doneAsked = questionAfter(done)
-    const asked2 = await doneAsked
-    expect(ref(asked2.prompt)).not.toBe('none')
+    const done = await noticeTurnEnds('The hen house task replied: the door is fixed.', BOLT)
+    const asked2 = await questionAfter(done)
+    expect(ref(asked2.prompt), asked2.prompt).not.toBe('none')
     await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer?.text).toBe(BOLT) }, { timeout: 20_000, interval: 300 })
     expect(of(await threads(), hens)!.messages[0].answer!.interim).toBeUndefined()
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'
-  }, 90_000)
+  }, 120_000)
+
+  it('a guessed link, a letter\'s write and Walnut\'s own write note no hand-off: the reply is his answer', async () => {
+    const cases: Array<[string, (thread: string) => Promise<void>]> = [
+      // A send that names no thread links the one his message waits on (linkAwaiting): a chip only.
+      ['Separately: is the compost turned?', async () => { await nodeSends(worker) }],
+      // A letter's tasks reach the thread through the store, written as the node (letter-to-thread.ts).
+      ['Separately: is the rain barrel full?', async (t) => { await patchThread(flow.taskId, t, { add_tasks: [worker] }, `task:${flow.taskId}`) }],
+      // Walnut's own write.
+      ['Separately: are the bean poles up?', async (t) => { await patchThread(flow.taskId, t, { add_tasks: [worker] }, 'agent') }],
+    ]
+    for (const [words, write] of cases) {
+      await say(words)
+      const rows = await cliTakes()
+      const t = filedUnder(rows[0])
+      await tick()
+      await write(t)
+      await tick()
+      const REPLY = `Yes: ${words.replace('Separately: ', '').replace('?', '')}, checked this morning.`
+      const ended = await turnEnds(rows, REPLY)
+      const endedAsked = questionAfter(ended)
+      await vi.waitFor(async () => { expect(of(await threads(), t)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })
+      const a = of(await threads(), t)!.messages[0].answer!
+      expect(of(await threads(), t)!.tasks).toContain(worker)
+      expect(a.interim, words).toBeUndefined()
+      expect(a.handedTo, words).toBeUndefined()
+      await endedAsked
+    }
+  }, 150_000)
 
   it('the switch off: a hand-off turn\'s reply is the answer, stored as before', async () => {
     await setTag(true, { ...ON, threads_reply_is_card: false })
