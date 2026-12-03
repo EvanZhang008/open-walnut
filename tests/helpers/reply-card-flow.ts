@@ -174,6 +174,25 @@ export async function followupTurnEnds(notice: string, reply: string, opts: { as
   return at
 }
 
+/**
+ * One message of a turn still running reaches Walnut as the CLI writes it: its transcript holds his
+ * lines it answers (`rows`) and the message, and the stream hands the message, with an id of its own,
+ * to the turn-end hook's record. resultEnds ends that turn.
+ */
+export async function streamMessage(reply: string, rows: QueuedMessage[] = []): Promise<void> {
+  await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant' as const, text: reply }])
+  bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+}
+
+/** The turn whose messages streamed (streamMessage) ends on its result, `reply` its last message; `rows` leave the queue first. Answers when it ended. */
+export async function resultEnds(rows: QueuedMessage[], reply: string): Promise<number> {
+  await cliAnswers(rows)
+  turnGen += 1
+  const at = Date.now()
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+  return at
+}
+
 async function turnEndsOn(lines: string[], reply: string, answered?: () => Promise<void>): Promise<number> {
   await writeChat([...lines.map((text) => ({ type: 'user' as const, text })), { type: 'assistant' as const, text: reply }])
   await answered?.()

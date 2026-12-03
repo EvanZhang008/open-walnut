@@ -234,9 +234,16 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const nowFile = await store.readThreads(task.id);
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = saidNow.cards;
-    // The turn's last message wins for a thread both name.
+    // threads_reply_is_card: every message of the turn is read, oldest first, the last one (the
+    // reply) included; a newer message wins for a thread two name, the check's held lines lose to
+    // all of them (2026-12-03: a turn of two messages for one thread read the second only).
+    const blocks = replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1
+      ? input.replies!.slice(0, -1).map((message) => readCardTags(message, { under: underNow(), reply: true }).cards) : [];
     const last = new Set(said.map((c) => c.thread));
-    cards = [...cardsNow(nowFile, mine.cards).filter((c) => !last.has(c.thread)), ...said];
+    const earlier = earlierLines(nowFile, blocks).filter((c) => !last.has(c.thread));
+    if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
+    const spoken = new Set([...last, ...earlier.map((c) => c.thread)]);
+    cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(c.thread)), ...earlier, ...said];
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread,
     // from the turn's messages its end hook carries (reply-card-earlier.ts).
     if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile);
@@ -254,7 +261,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     }
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
-    if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, unwritten, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
+    if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, unwritten, blocks: [...blocks, read.cards], ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
     // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
     // threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
@@ -273,6 +280,14 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     }
   }
   return { ...wrote, refused: answered };
+}
+
+/** The lines of the turn's earlier messages (`blocks`, oldest first), as they name threads now: the newest for a thread two name. Pure. */
+function earlierLines(file: ThreadsFile, blocks: readonly (readonly CardTag[])[]): CardTag[] {
+  const seen = new Set<string>();
+  const newest: CardTag[] = [];
+  for (const b of [...blocks].reverse()) for (const c of [...b].reverse()) if (!seen.has(c.thread)) { seen.add(c.thread); newest.unshift(c); }
+  return cardsNow(file, newest);
 }
 
 /** What a decision line repeated with other words is told (reply-card-told.ts unwrittenText, store_refused). */
@@ -294,7 +309,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * The writes of applyReplyCards for the lines it read: each line that is not written goes to
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it.
  */
-async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; unwritten: LineUnwritten[]; prevEndedAt?: string }): Promise<void> {
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; unwritten: LineUnwritten[]; blocks: readonly (readonly CardTag[])[]; prevEndedAt?: string }): Promise<void> {
   const { task, sessionId, cards, mine, refuse, stillWriting } = x;
   const { applied, opened } = x.out;
   const store = await import('./threads-store.js');
@@ -383,7 +398,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
-  if (replyIsCardNow()) await filePartAnswers(task.id, sessionId, nowFile, cards, x.saw, x.turn);
+  if (replyIsCardNow()) await filePartAnswers(task.id, sessionId, nowFile, cards, x.saw, x.turn, x.blocks);
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []));
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
@@ -397,9 +412,9 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
 }
 
 /** The parts of this turn's lines, filed under the messages of his they answered, with the session that wrote them. */
-async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, turn: ReplyTurn): Promise<void> {
+async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, turn: ReplyTurn, blocks: readonly (readonly CardTag[])[]): Promise<void> {
   const { partAnswers, byMessage } = await import('./reply-part-answers.js');
-  const parts = partAnswers(file, cards, (t, m) => sawMessage(t, m, saw), turn, turn.upTo);
+  const parts = partAnswers(file, cards, (t, m) => sawMessage(t, m, saw), turn, turn.upTo, blocks);
   if (!parts.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(parts, source), { upTo: turn.upTo });

@@ -25,14 +25,22 @@
  *
  * Only open threads that are here: a merge line moves its thread, a close line closes it, and a
  * closed thread is never opened again by an answer filed late.
+ *
+ * A turn of several messages (`blocks`, oldest first, the last one the reply): a message of his a
+ * message's merge line brought into the thread takes the part of that message or a later one, and one
+ * that was there before takes the part of the last message before that merge (partByMessage). With no
+ * merge into the thread in the turn, every message takes the thread's line, the turn's newest, as
+ * before (2026-12-03: a turn answered his first question in one message, then a second one, which
+ * reached it during the turn in a thread of its own, in another that merged that thread in; the
+ * second message's words were filed under both questions).
  * Guard: tests/core/org/reply-part-answers-guard.test.ts.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
-import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadsFile, ThreadTextSource } from './threads-model.js';
+import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { isInterim, mayFillHeld } from './thread-answer-facts.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
-import { closesNow } from './reply-card-decision.js';
+import { cardsNow, closesNow } from './reply-card-decision.js';
 import { HANDED_TO_MAX, handedThisTurn } from './thread-handed-on.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
@@ -41,14 +49,41 @@ const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
 /** A part filed under the messages of one thread. */
 export interface PartAnswer { thread: string; messages: string[]; answer: ThreadAnswer }
 
+type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>;
+
+/**
+ * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
+ * merged a thread into `t`; null when none did (then the thread's line speaks for all of them).
+ * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the last
+ * message from i on, before the next merge into `t`, that holds a line for `t` with words; one that
+ * was there already, by the last such message before the first merge. None there: the thread's line.
+ * `blocks`: each message's lines as read, oldest first. Pure.
+ */
+function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readonly CardTag[])[], ids: readonly string[]): Map<string, PartLine> | null {
+  const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id).map((c) => c.thread)));
+  const at = merges.flatMap((m, i) => (m.size ? [i] : []));
+  if (!at.length) return null;
+  const speaks = blocks.map((b) => cardsNow(file, b.filter((c) => !c.merge)).find((c) => c.thread === t.id && replyPartText(c.part)));
+  const out = new Map<string, PartLine>();
+  for (const id of ids) {
+    const from = t.messages.find((m) => m.id === id)?.mergedFrom;
+    const opened = from ? Math.max(0, merges.findIndex((m) => m.has(from))) : 0;
+    const close = at.find((i) => i > opened) ?? blocks.length;
+    for (let i = close - 1; i >= opened; i--) { const s = speaks[i]; if (s) { out.set(id, s); break; } }
+  }
+  return out;
+}
+
 /**
  * The parts of this turn's lines as answers. `saw`: the reply saw that message of his (reply-card.ts
  * sawMessage); `turn`: the turn that ends (thread-question.ts ReplyTurn); `at`: when it ended. A
- * thread spoken for by two lines takes the first line's words. Pure.
+ * thread spoken for by two lines takes the first line's words. `blocks`: the lines of each message
+ * of the turn, oldest first (see the header). Pure.
  */
 export function partAnswers(
-  file: ThreadsFile, cards: readonly Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>[],
+  file: ThreadsFile, cards: readonly PartLine[],
   saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string } | undefined, at: string,
+  blocks?: readonly (readonly CardTag[])[],
 ): PartAnswer[] {
   const out: PartAnswer[] = [];
   const done = new Set<string>();
@@ -64,11 +99,19 @@ export function partAnswers(
     const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
-    const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));
-    // A holding line in the turn that handed his request on: its words are the hand-off's row, with whom (thread-handed-on.ts handedThisTurn).
-    const holds = HOLDING.has(c.state ?? '');
-    const handed = holds ? handedThisTurn(his, turn) : undefined;
-    out.push({ thread: t.id, messages, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(kept.length < text.length ? { clipped: true } : {}) } });
+    const by = blocks && blocks.length > 1 ? partByMessage(file, t, blocks, messages) : null;
+    const groups = new Map<PartLine, string[]>();
+    for (const id of messages) { const s = by?.get(id) ?? c; groups.set(s, [...(groups.get(s) ?? []), id]); }
+    for (const [s, ids] of groups) {
+      const words = replyPartText(s.part);
+      const kept = words.slice(0, cutEnd(words, REPLY_PART_MAX));
+      // A holding line in the turn that handed his request on: its words are the hand-off's row, with
+      // whom (thread-handed-on.ts handedThisTurn), each part by its own line and its own messages: an
+      // earlier message's real answer is never a hand-off's.
+      const holds = HOLDING.has(s.state ?? '');
+      const handed = holds ? handedThisTurn(his.filter((m) => ids.includes(m.id)), turn) : undefined;
+      out.push({ thread: t.id, messages: ids, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
+    }
   }
   return out;
 }

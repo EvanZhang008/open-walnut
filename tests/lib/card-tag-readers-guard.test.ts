@@ -438,6 +438,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
+    ['src/core/org/reply-card.ts', 'readCardTags', 'message', 'each earlier whole message of the turn, as the stream gave it'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'reply', 'the turn\'s last whole message with words (are there lines?)'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'earlier', 'each whole message of the turn, as the stream gave it'],
