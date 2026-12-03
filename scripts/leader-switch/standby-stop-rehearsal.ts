@@ -45,16 +45,24 @@ export async function standbyStopScenario(k: StandbyStopKit, label: string): Pro
   const moved = await k.api(L, 'POST', '/api/leader-hosts/setup/stop', { host: `${alias}-elsewhere` })
   c.add(`${label}: a stop confirmed for another host than ${alias} answers 409 standby_moved and does nothing`,
     moved.status === 409 && moved.json?.code === 'standby_moved' && (await facts())?.standby?.host === alias, `${moved.status} ${JSON.stringify(moved.json)?.slice(0, 300)}`)
-  // No watch runs there yet: nothing shows a takeover will not start from the copy, so nothing stops.
+  // No watch of this scenario runs there yet: nothing shows a takeover will not start from the copy, so nothing stops.
+  // Run alone, the world holds no note of that watch (no-note); in a full run an earlier scenario may have left an old
+  // one (stale), or a watch still running there, whose fresh note says off: then the stop goes through at once.
   const blind = await k.api(L, 'POST', '/api/leader-hosts/setup/stop', { host: alias })
-  c.add(`${label}: with no watch on ${alias}, the stop answers 409 standby_unconfirmed (no-note) and stops nothing`,
-    blind.status === 409 && blind.json?.code === 'standby_unconfirmed' && blind.json?.readBack === 'no-note' && (await facts())?.standby?.host === alias, `${blind.status} ${JSON.stringify(blind.json)?.slice(0, 300)}`)
-
-  const watch = await k.startWatch()
-  try {
-    await stopWithWatch(k, label, watch, facts)
-  } finally {
-    await watch.end()
+  if (blind.status === 200) {
+    k.log(`${label}: a watch an earlier scenario left on ${alias} answered (off), so the stop went through at once; the check with no watch runs with --only hosts-view,standby-stop`)
+    c.add(`${label}: the stop reads back the watch an earlier scenario left on ${alias} (off) and stops the copies (200)`,
+      blind.json?.stopped === true && typeof blind.json?.readBack === 'string', `${blind.status} ${JSON.stringify(blind.json)?.slice(0, 300)}`)
+    await afterStop(k, label, facts)
+  } else {
+    c.add(`${label}: with nothing showing ${alias}'s watch is off (no note, or only an old one), the stop answers 409 standby_unconfirmed and stops nothing`,
+      blind.status === 409 && blind.json?.code === 'standby_unconfirmed' && ['no-note', 'stale'].includes(blind.json?.readBack) && (await facts())?.standby?.host === alias, `${blind.status} ${JSON.stringify(blind.json)?.slice(0, 300)}`)
+    const watch = await k.startWatch()
+    try {
+      await stopWithWatch(k, label, watch, facts)
+    } finally {
+      await watch.end()
+    }
   }
 
   const now = await hostsNow()
@@ -80,6 +88,14 @@ async function stopWithWatch(k: StandbyStopKit, label: string, watch: RehearsalW
   if (refusals.length) k.log(`${label}: the stop answered before it went through: ${refusals.join('; ')}`)
   c.add(`${label}: the stop reads back ${alias}'s watch (off) and stops the copies (200)`, r?.status === 200 && r.json?.stopped === true && typeof r.json?.readBack === 'string',
     `${r?.status} ${JSON.stringify(r?.json)}; before: ${refusals.join('; ') || 'none'}; the watch's last lines: ${(await watch.text()).trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`)
+  await afterStop(k, label, facts)
+}
+
+/** Once the stop went through: no standby in the config, the page says it stopped, a second stop finds no copy. */
+async function afterStop(k: StandbyStopKit, label: string, facts: () => Promise<any>): Promise<void> {
+  const { c } = k
+  const L = k.leader
+  const alias = k.otherHost
   const cfg = (await k.api(L, 'GET', '/api/config')).json?.config
   c.add(`${label}: the leader's config has no standby section, and keeps its witnesses`, cfg?.standby == null && Array.isArray(cfg?.leader_switch?.witnesses) && cfg.leader_switch.witnesses.length >= 3, JSON.stringify({ standby: cfg?.standby, witnesses: cfg?.leader_switch?.witnesses?.length }))
   const after = await facts()
