@@ -94,7 +94,7 @@ function untilSilent(unconfirmed: HandoverInput['unconfirmed']): string {
   const unasked = unconfirmed.filter((u) => u.held === 'unasked').map((u) => u.label)
   if (updating.length === 0 && linked.length === 0 && unasked.length === 0) return `about ${LEASE_WORDS} if it does not answer`
   return [
-    ...(unasked.length ? [`only ${unasked.length > 1 ? 'their answers end' : 'its answer ends'} the wait: Walnut on ${listOf(unasked)} may be an older one, which starts it again by itself when it comes back`] : []),
+    ...(unasked.length ? [`only ${unasked.length > 1 ? 'their answers, or removing those machines,' : 'its answer, or removing that machine,'} ends the wait: Walnut on ${listOf(unasked)} may be an older one, which starts it again by itself when it comes back`] : []),
     ...(updating.length ? [`Walnut on ${listOf(updating)} ${updating.length > 1 ? 'are' : 'is'} updating`] : []),
     ...(linked.length ? [linked.length > 1 ? `if ${listOf(linked)} do not answer, about ${AFTER_CLOSE_WORDS} after their links close` : `if ${linked[0]} does not answer, about ${AFTER_CLOSE_WORDS} after its link closes`] : []),
   ].join('; ')

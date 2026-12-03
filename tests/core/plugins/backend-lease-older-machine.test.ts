@@ -132,7 +132,7 @@ describe('an older machine the plugin moves away from, cut off before the spec t
     m.placed.delete('p')
     await run(m, 300)
     expect(m.leaderRuns.has('p')).toBe(false)
-    expect(m.runner.elsewhere('p')).toMatch(/only its answer ends the wait: Walnut on Home PC may be an older one, which starts it again by itself when it comes back/)
+    expect(m.runner.elsewhere('p')).toMatch(/only its answer, or removing that machine, ends the wait: Walnut on Home PC may be an older one, which starts it again by itself when it comes back/)
     expect(m.runner.handoverStage('p')).toMatchObject({ stage: 'confirming', unasked: ['Home PC'] })
     m.rejoin()
     await run(m, 200)

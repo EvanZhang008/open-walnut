@@ -295,7 +295,9 @@ export function createHandoverGate(d: HandoverGateDeps) {
           if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id) && !(d.now() - (nudgedAt.get(key) ?? -Infinity) < 60_000)) {
             asking.add(key)
             nudgedAt.set(key, d.now())
-            void d.respec(host).then(() => { if (d.delivered) noteDelivered(host, id); else droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
+            // Every row of the machine: only its keeper row sets the spec up there (the placed row may be turned off, or another name of it).
+            const respec = d.respec
+            void Promise.all(machineKeys(host).map((row) => respec(row))).then(() => { if (d.delivered) noteDelivered(host, id); else droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
           }
           const wait = heldFor(id, host)
           unconfirmed.push({ host, label: d.labelOf?.(host) ?? host, ...(wait ? { held: wait } : {}) })
