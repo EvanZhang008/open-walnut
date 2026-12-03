@@ -154,10 +154,13 @@ describe("a machine's book of op ids", () => {
     b.learn([{ id: 'x', state: 'registered', by: 'A', nonce: 'n1' }])
     expect(b.status('x')).toBe('unknown')
     expect(b.unresolved().map((e) => e.id)).toEqual(['x'])
-    // ...though it can tell that it was this machine's (a sender that dedups in its own data may go on under a new id).
-    expect(b.earlierRunOf('x')).toBe(true)
+    // ...though it can tell that it was this machine's, by a process that led this same data since another machine last
+    // did (a sender that dedups in its own data may go on under a new id); not one from before another machine led it.
+    expect(b.earlierRunOf('x', new Set(['n1']))).toBe(true)
+    expect(b.earlierRunOf('x', new Set(['n0']))).toBe(false)
     b.learn([{ id: 'y', state: 'registered', by: 'B', nonce: 'n1' }, { id: 'z', state: 'sent', by: 'A', nonce: 'n1' }])
-    expect([b.earlierRunOf('y'), b.earlierRunOf('z'), b.earlierRunOf('free')]).toEqual([false, false, false])
+    const runs = new Set(['n1'])
+    expect([b.earlierRunOf('y', runs), b.earlierRunOf('z', runs), b.earlierRunOf('free', runs)]).toEqual([false, false, false])
   })
 
   // A witness refuses a record with more than MAX_OPS_PER_RECORD op ids (opChangesError): a backlog of outcomes over it

@@ -124,6 +124,7 @@ async function lead(machine: string, more: Partial<Parameters<typeof startPermit
   runtimes.push(r)
   setRegisteredOpKinds(kinds)
   await until(`${machine} to lead`, () => r.mayAct() && r.status().state === 'leading', 40_000)
+    .catch((err: Error) => { throw new Error(`${err.message}: ${JSON.stringify(r.status())}`) })
   return r
 }
 
@@ -285,7 +286,7 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     expect(verdict.ok, verdict.detail).toBe(true)
   }, 90_000)
 
-  it('a plain restart of the same machine mid-delivery: the restarted server, whose store never recorded the fire, delivers the replay once under the next op id', async () => {
+  it('a plain restart of the same machine mid-delivery: the restarted server, whose store never recorded the fire, delivers the replay again under the next op id, with the same message id (its session queue keeps one row of it)', async () => {
     const id = await triggerOnAWithCopyOnB()
     // The store as the restarted server reads it: the old process died before it recorded the fire.
     await fsp.cp(path.dirname(cronStore('machine-a')), path.dirname(cronStore('machine-a-again')), { recursive: true })
@@ -312,6 +313,42 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     expect(lines.some((l) => l.opId === opIdOf(id, 1) && l.mayAct === false)).toBe(true)
     expect(lines.some((l) => l.opId === opIdOf(id, 1, 2) && l.why === 'send')).toBe(true)
     expect(again.mayAct()).toBe(true)
+  }, 90_000)
+
+  it('a takeover and a switch back: the op A\'s earlier process began is not passed as this data\'s, and the replay is set aside', async () => {
+    const id = await triggerOnAWithCopyOnB()
+    const a = await lead('machine-a')
+    acksLost = true
+    holdRuns = true
+    fireOn('machine-a', id, 1)
+    await until('A to deliver the fire', () => delivered['machine-a']!.length === 1)
+    witnessesOff()
+    await endKilledA(a)
+    holdRuns = false
+    release?.()
+    await until('A\'s lane to end', () => !fireLaneBusy(id))
+    witnessesOn()
+    forgetLocalWitnesses()
+    // B takes over from its copy and leads (its batches would carry its data back); the fire waits on B meanwhile.
+    const reader = openPermitClient('reader', settings.witnesses, settings.params)
+    let read: Awaited<ReturnType<typeof readStanding>> | null = null
+    await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 10_000)
+    const b = await lead('machine-b', { commitHandover: read!.standing!.number, commitKind: 'takeover' })
+    // The switch back: A's home takes B's data (its leader data, this record of who led it included), and B hands over.
+    fs.mkdirSync(path.join(home('machine-a'), 'cache'), { recursive: true })
+    fs.copyFileSync(path.join(home('machine-b'), 'cache', 'leader-op-runs.json'), path.join(home('machine-a'), 'cache', 'leader-op-runs.json'))
+    const handed = await b.handover('machine-a')
+    expect(handed.ok, handed.why).toBe(true)
+    await b.stop()
+    await lead('machine-a', { commitHandover: handed.record!.number })
+    acksLost = false
+    on = 'machine-a'
+    cron.service = service('machine-b')
+    handleTriggerEvent('clouddev', fire(id, 1, true))
+    await until('A to settle the replay', () => acks['machine-a']!.length > 0 && !fireLaneBusy(id), 30_000)
+    // Its first process's op is not this data's: delivered once only, by that first process.
+    expect(delivered['machine-a']).toHaveLength(1)
+    expect(acks['machine-a']).toEqual([1])
   }, 90_000)
 
   it('with the takeover off nothing registers: the fire asks the door as before, and B delivers the replay of its copy', async () => {

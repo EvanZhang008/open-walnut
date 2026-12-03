@@ -912,8 +912,9 @@ const fireKey = (e: { epoch?: string; seq: number }) => `${e.epoch ?? ''}:${e.se
  * Begin each fire's op (triggerFireOpId), from the try its kept copy names (OwedFire.opTry) or this process last
  * reported. A fire whose op ended 'not-sent' (a try that failed before its work was out) is tried under its next id,
  * and so is one an earlier process of this machine registered and never reported (it stopped or died with the try
- * under way): its work, if it went out, went out from this machine's data, where the session queue keeps one row of
- * the fire's message id. One whose op this process holds still ('sending': its try's work may be out) goes on under
+ * under way) since another machine last led this data: its work, if it went out, went out from this data, where the
+ * session queue keeps one row of the try's message id (the same fires give the same id; a replay grouped otherwise
+ * may deliver it again, as with the takeover off). One whose op this process holds still ('sending': its try's work may be out) goes on under
  * it, with the same message id, as before. Any other known op is set aside: another machine delivered it, or may have
  * ('unknown' is listed for the person). A refusal for any other reason ends the try: the fires it began are reported
  * 'not-sent' (nothing went out), and the daemon replays them. A fire its host delivered is only recorded: nothing is
@@ -1002,7 +1003,8 @@ async function settleUnbegun(
     const target = state.store?.jobs.find((j) => j.id === job.id) ?? job;
     if (!target.state) target.state = {};
     target.state.runningAtMs = undefined;
-    if (ops.setAside.length) setAsideFires(state, target, ops.setAside);
+    // The other fires of the try wait, so the trigger's retry clock stays as it was.
+    if (ops.setAside.length) setAsideFires(state, target, ops.setAside, { keepRetryClock: true });
     await persist(state);
     emit(state, { jobId: target.id, action: 'finished', status: 'skipped', summary: ops.refused ?? 'its fires wait for a later try', runAtMs: state.deps.nowMs() });
     return { found: true, duplicate: false, delivered: false, retry: true, waiting: true, jobName: target.name, ...(ops.refused ? { error: ops.refused } : {}), ...skipped };
@@ -1013,11 +1015,11 @@ async function settleUnbegun(
  * Fires set aside (their op is known: another holder delivered them, or may have): recorded as processed, so they are
  * acked and never delivered again here, and the trigger's retry clock goes as after a delivery that worked.
  */
-function setAsideFires(state: CronServiceState, target: CronJob, fires: readonly TriggerFiredEvent[]): void {
+function setAsideFires(state: CronServiceState, target: CronJob, fires: readonly TriggerFiredEvent[], o: { keepRetryClock?: boolean } = {}): void {
   for (const e of fires) recordFireSeq(target.state, e);
-  const left = (target.state.owedFires ?? []).filter((o) => !fires.some((e) => sameFire(o, e)));
+  const left = (target.state.owedFires ?? []).filter((x) => !fires.some((e) => sameFire(x, e)));
   target.state.owedFires = left.length > 0 ? left : undefined;
-  target.state.fireRetry = undefined;
+  if (!o.keepRetryClock) target.state.fireRetry = undefined;
   state.deps.log.info('trigger fires set aside: their op is known at the witnesses (another holder began them)', {
     jobId: target.id, seqs: fires.map((e) => e.seq),
   });

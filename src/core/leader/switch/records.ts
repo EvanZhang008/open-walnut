@@ -369,6 +369,32 @@ export function recordOpOutcomes(home: string, entries: OpEntry[]): boolean {
   return changed
 }
 
+/**
+ * The processes of one machine that led this data in a row, newest last (cache/leader-op-runs.json, leader data, so a
+ * copy carries it): another machine leading it starts the list over. An op such a process registered and never
+ * reported was begun from this very data (permit OpBook.earlierRunOf); one from before another machine led was not.
+ */
+export interface LedRuns { by: string; nonces: string[] }
+
+const LED_RUNS_KEPT = 64
+
+export function ledRunsFile(home: string): string {
+  return path.join(home, 'cache', 'leader-op-runs.json')
+}
+
+export function readLedRuns(home: string): LedRuns | null {
+  const r = readJson<LedRuns>(ledRunsFile(home))
+  return r && typeof r.by === 'string' && Array.isArray(r.nonces) && r.nonces.every((n) => typeof n === 'string') ? r : null
+}
+
+/** This process leads this data now: added to the machine's run, or the list starts over with it. */
+export function noteLedRun(home: string, by: string, nonce: string): void {
+  const r = readLedRuns(home)
+  if (r?.by === by && r.nonces.at(-1) === nonce) return
+  const nonces = r?.by === by ? [...r.nonces.filter((n) => n !== nonce), nonce].slice(-LED_RUNS_KEPT) : [nonce]
+  writeDurableJson(ledRunsFile(home), { by, nonces })
+}
+
 export function unresolvedOpsFile(home: string): string {
   return path.join(switchDir(home), 'unresolved-ops.json')
 }

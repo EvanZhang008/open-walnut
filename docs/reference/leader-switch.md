@@ -3063,8 +3063,10 @@ try that failed before its work was out is reported not sent, and the next try t
 leader. A try whose work may be out (its 2 minute deadline passed, its message still being stored) reports nothing:
 this server's retry goes on under the same op id and message id, and another machine sets it aside (listed as
 outcome unknown). An op an earlier process of the same machine began and never reported (a restart in the middle
-of a try) is passed for the next id: the fire went out, if at all, from this machine's own data, whose session queue
-keeps one row of the fire's message id. One try begins at most 50 fires (the rest wait, unacked or kept), and a
+of a try) is passed for the next id, when no other machine led this data since (`cache/leader-op-runs.json`, which a
+copy carries): the fire went out, if at all, from this very data, whose session queue keeps one row of the try's
+message id (the same fires give the same id; a replay grouped otherwise may deliver one again, as with the takeover
+off). After a takeover and a switch back that op is another machine's data's, and is set aside. One try begins at most 50 fires (the rest wait, unacked or kept), and a
 proposal carries at most 200 op ids (`permit/ops.ts changes`; the rest ride the next renews), so a backlog never
 makes a record the witnesses refuse. With the takeover on, the claim, the delivery's backstop, the
 owed fires' sweep and a Run of a check ask the doors' query, which writes no line, so the begin is the fire's one

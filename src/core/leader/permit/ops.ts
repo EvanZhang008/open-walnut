@@ -218,10 +218,13 @@ export class OpBook {
     return c.register || c.sent || c.notSent ? c : undefined
   }
 
-  /** Whether `id` was registered by an earlier process of this machine (its id, another nonce) and has no outcome. */
-  earlierRunOf(id: string): boolean {
+  /**
+   * Whether `id` was registered by an earlier process of this machine (its id, another nonce) and has no outcome, that
+   * process one of `runs` (the processes of this machine that led the same data since another machine last did).
+   */
+  earlierRunOf(id: string, runs: ReadonlySet<string>): boolean {
     const e = this.known.get(id)
-    return !!e && e.state === 'registered' && e.by === this.self.by && e.nonce !== this.self.nonce
+    return !!e && e.state === 'registered' && e.by === this.self.by && e.nonce !== this.self.nonce && runs.has(e.nonce)
   }
 
   /** A record of ours that carried `c` reached the majorities it needs. */
