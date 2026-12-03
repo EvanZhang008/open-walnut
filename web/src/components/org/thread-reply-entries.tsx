@@ -125,12 +125,14 @@ function HandedTo({ ids, tasks }: { ids: readonly string[]; tasks: readonly Task
   );
 }
 
-export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision, compact, tasks = [] }: {
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [] }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
   holding?: readonly ThreadExchange<OrgThreadMessage>[];
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
+  /** The card draws its own Acknowledge: a row's key is then the quiet one. */
+  cardAck?: boolean;
   /** The card waits on his decision: the entry holding its question is answered by its choices, not acknowledged. */
   decision: boolean;
   /** Drawn compact (the card above a chat): the newest entry alone, and a line that opens the card whole. */
@@ -141,6 +143,13 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   const newestOnly = !!compact && entries.length > 1;
   const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
   const others = entries.length - 1;
+  const entryAckOf = (e: CardEntry<OrgThreadMessage>) => ackEach && !!e.ackId && !(decision && e.described) && !t.closed;
+  // Holding words with words for him he has not read have their Acknowledge (unreadReplyOf).
+  const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => ackEach && unreadReplyOf(h) && !t.closed;
+  // A holding row's key that is the card's one way to say "read" (a card at work or waiting has no
+  // Acknowledge of its own) is drawn as the card's Acknowledge is, primary; one beside others is quiet.
+  const keys = rows.filter((r) => ('holding' in r ? holdAckOf(r.holding) : entryAckOf(r.entry))).length;
+  const holdPrimary = !cardAck && keys === 1;
   return (<>
     {newestOnly && (
       <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" onClick={compact!.onShowAll}>
@@ -152,9 +161,9 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         if ('holding' in row) {
           const h = row.holding;
           const handed = h.answer!.handedTo;
-          // Holding words with words for him he has not read have their Acknowledge (unreadReplyOf): it
-          // reads them and nothing else; the question still waits for its answer, and its row stays.
-          const holdAck = ackEach && unreadReplyOf(h) && !t.closed;
+          // Its Acknowledge reads those words and nothing else: the question still waits for its answer,
+          // and its row stays. On its own line, so the footer's time never wraps beside it.
+          const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
           return (
             <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} {...(handed ? { 'data-handed': '' } : {})}>
@@ -162,15 +171,20 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                {/* Handed on: who has it, in place of the generic waiting words, never both. */}
-                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it</>} · {when(h.answer!.at, now)}</span>
-                {holdAck && ackId && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] })}>Acknowledge</button>}
+                {/* One footer line for every held row: who has it (handed on) or that it still waits, "working on
+                    it" only on a card at work (a waiting card's word says who has it: U1), then the time. */}
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span>{t.state === 'working' ? ' · working on it' : ''}</>} · {when(h.answer!.at, now)}</span>
               </div>
+              {holdAck && ackId && (
+                <div className="org-thread-entry-ackline">
+                  {holdAck && ackId && <button type="button" className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'} {...(holdPrimary ? { 'data-primary': '' } : {})} data-testid="org-thread-entry-ack" title="Mark this reply as read. The question stays open until its answer comes." onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] })}>Acknowledge</button>}
+                </div>
+              )}
             </li>
           );
         }
         const e = row.entry;
-        const entryAck = ackEach && !!e.ackId && !(decision && e.described) && !t.closed;
+        const entryAck = entryAckOf(e);
         return (
           <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>
             {e.kind === 'exchange'

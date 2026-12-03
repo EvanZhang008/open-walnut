@@ -15,13 +15,15 @@ import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
-export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, decision, compact, tasks }: {
+export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; holding: readonly ThreadExchange<OrgThreadMessage>[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
   desc: SummaryLine<OrgThreadMessage> | null;
   name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
+  /** The card draws its own Acknowledge (thread-reply-entries.tsx: a row's key is then never the primary one). */
+  cardAck?: boolean;
   /** The card waits on his decision. */
   decision: boolean;
   /** Drawn compact (the card above a chat): the newest entry alone (thread-reply-entries.tsx). */
@@ -30,7 +32,7 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   tasks?: readonly Task[];
 }) {
   if (entries.length > 0 || holding.length > 0) {
-    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
+    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} cardAck={cardAck} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
   }
   if (!desc) return null;
   // A note the older writers left inside the description is its earlier note, folded under it (U3).

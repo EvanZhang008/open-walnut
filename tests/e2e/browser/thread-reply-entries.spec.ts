@@ -56,13 +56,14 @@ const PROJECT = `Gate entries ${STAMP}`
 const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/phase2`)
 const shot2 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/round2`)
 const shotUi = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/ui-fixes`)
+const shotR1 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/unread-reply/r1`)
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
 /** The switches the server reads for the marks and the Acknowledge, held on for the spec. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
 let releaseServer: RestoreServerFlags | undefined
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009', asked: 'th-00000000e014' }
+const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009', asked: 'th-00000000e014', ackedThen: 'th-00000000e015', workWords: 'th-00000000e016' }
 const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
@@ -86,6 +87,8 @@ const EARLIER_NOTE = 'The barn gate was rehung on Monday.'
 const HOLD2 = 'Asking the timber yard for a price now; back with it shortly.'
 /** Words for him above a waiting line: the node asks which gate he means (over the bare cut, BARE_HOLD_MAX). */
 const ASKED = 'There are two gates you might mean: the north gate by the barn, which needs new hinges, and the south gate by the road, which needs a latch. Which one first?'
+/** Words for him above a working line, on his question of the shed paint. */
+const SHED = 'The shed door takes two coats: the green from the farm shop covers in one if the old paint is sanded first. I am sanding it this afternoon and will paint tomorrow morning.'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -172,6 +175,17 @@ test.beforeAll(async ({ request }) => {
     {
       id: T.asked, title: `Gate parts ${STAMP}`, titled: true, state: 'pending', createdAt: at(58), updatedAt: at(56), reply: ASKED, replyAt: at(56), replyIs: 'reply',
       messages: [{ ...m('tm-00000000e501', 58, 'Order the parts for the gate'), readsNothing: true, answer: { text: ASKED, at: at(56), part: true, interim: true } }],
+    },
+    // He acknowledged the card while it waited; the reply with words for him came after (review r1, S1).
+    // Minutes ago, so the 10-minute rule (thread-ack.ts settleKnown) has not placed it by its test.
+    {
+      id: T.ackedThen, title: `Gate latch size ${STAMP}`, titled: true, state: 'pending', createdAt: at(3), updatedAt: at(1), reply: ASKED, replyAt: at(1), replyIs: 'reply', ackedAt: at(2),
+      messages: [{ ...m('tm-00000000e601', 3, 'Which latch fits the gate?'), readsNothing: true, answer: { text: ASKED, at: at(1), part: true, interim: true } }],
+    },
+    // Words for him above a working line: the card reads Working.
+    {
+      id: T.workWords, title: `Shed paint ${STAMP}`, titled: true, state: 'working', createdAt: at(53), updatedAt: at(52), reply: SHED, replyAt: at(52), replyIs: 'reply',
+      messages: [{ ...m('tm-00000000e701', 53, 'Paint the shed door green'), readsNothing: true, answer: { text: SHED, at: at(52), part: true, interim: true } }],
     },
     // Written before the switch: his question, a stored description written after it (unread), then
     // the whole answer, newer than the description (U3 a).
@@ -551,20 +565,51 @@ test('after the proof: every unread answer reads on its own, the node is named o
   await shotUi(note, 'earlier-note-opened')
 })
 
+/** The held row's footer and its Acknowledge, as he reads them (review r1, U1 and U2). */
+async function heldRowReads(card: Locator, word: 'Waiting' | 'Working') {
+  await expect(card.getByTestId('org-thread-state')).toContainText(word)
+  const held = card.getByTestId('org-thread-entry-holding')
+  await expect(held.getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
+  // The footer never says something the card's word does not: "working on it" only on a card at work.
+  if (word === 'Waiting') await expect(held.locator('.org-thread-entry-by')).not.toContainText('working on it')
+  else await expect(held.locator('.org-thread-entry-by')).toContainText('working on it')
+  // The card has no Acknowledge of its own (a card at work or waiting), so the row's is the primary one, with its title.
+  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
+  const ack = held.getByTestId('org-thread-entry-ack')
+  await expect(ack).toHaveText('Acknowledge')
+  await expect(ack).toHaveAttribute('data-primary', '')
+  await expect(ack).toHaveAttribute('title', 'Mark this reply as read. The question stays open until its answer comes.')
+  // On its own line, under the footer, which never wraps at any width.
+  const page = card.page()
+  for (const width of [1440, 1100, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    const by = held.locator('.org-thread-entry-by')
+    const line = await by.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || 16)
+    await expect.poll(async () => (await by.boundingBox())!.height, { message: `${width} wide: the footer wraps` }).toBeLessThan(line * 1.5)
+    expect((await ack.boundingBox())!.y, `${width} wide: the Acknowledge is under the footer`).toBeGreaterThanOrEqual((await by.boundingBox())!.y + (await by.boundingBox())!.height - 1)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+}
+
 test('a reply with words for him under a waiting line: in his sight, its word Waiting; his Acknowledge reads it and the question still waits', async ({ page }) => {
   const rail = await openLead(page)
   const card = cardIn(rail, T.asked)
   // Not in the folded Waiting line: drawn for him, still reading Waiting, never Needs you.
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByTestId('org-thread-state')).toContainText('Waiting')
   const held = card.getByTestId('org-thread-entry-holding')
   await expect(held.getByTestId('org-thread-reply')).toHaveText(ASKED)
-  await expect(held.getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
-  // Read is his Acknowledge on that entry; the card has none of its own.
-  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
-  await expect(held.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge')
+  await heldRowReads(card, 'Waiting')
   await card.scrollIntoViewIfNeeded()
   await shotUi(card, 'waiting-words-for-him')
+  await shotR1(card, 'waiting-card')
+  await shotR1(rail, 'waiting-rail')
+  await shotR1(page.getByTestId('org-detail'), 'waiting-pane')
+  for (const width of [1100, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    await card.scrollIntoViewIfNeeded()
+    await shotR1(card, `waiting-card-${width}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await held.getByTestId('org-thread-entry-ack').click()
   // Read only: the held question stays, the thread still waits, and the card leaves his sight.
   await expect.poll(async () => {
@@ -572,6 +617,29 @@ test('a reply with words for him under a waiting line: in his sight, its word Wa
     return x ? { state: x.state, shown: x.shown, read: !!x.messages[0]?.readAt, held: !!x.messages[0]?.answer?.interim } : null
   }, { timeout: 15_000 }).toEqual({ state: 'pending', shown: false, read: true, held: true })
   await expect(card).toBeHidden({ timeout: 15_000 })
+  await shotR1(rail, 'waiting-after-acknowledge-rail')
+})
+
+test('words for him under a working line: in his sight, its word Working, the footer says the node is on it', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.workWords)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-entry-holding').getByTestId('org-thread-reply')).toHaveText(SHED)
+  await heldRowReads(card, 'Working')
+  await card.scrollIntoViewIfNeeded()
+  await shotR1(card, 'working-card')
+})
+
+test('a reply after his Acknowledge of the card: drawn with its row and the row\'s Acknowledge, its word Waiting, never Acknowledged (review r1, S1)', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.ackedThen)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).not.toContainText('Acknowledged')
+  await expect(card.getByTestId('org-thread-ack-line')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-entry-holding').getByTestId('org-thread-reply')).toHaveText(ASKED)
+  await heldRowReads(card, 'Waiting')
+  await card.scrollIntoViewIfNeeded()
+  await shotR1(card, 'acknowledged-then-reply-card')
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {

@@ -11,6 +11,8 @@
 .org-thread-entry-by { min-width: 0; }
 /* Its Acknowledge at the line's end, so every entry's lines up on one edge whatever the time says (U4). */
 .org-thread-entry-ack { margin-left: auto; flex: none; }
+/* A holding row's Acknowledge on its own line, on the same edge as an entry's (nothing wraps beside it). */
+.org-thread-entry-ackline { display: flex; justify-content: flex-end; margin-top: 6px; }
 /* A question of his on holding words says on its own row that it still waits (U1). */
 .org-thread-entry-waits { color: var(--fg-secondary); }
 /* What the card said before the answer above: one folded line under the answer's footer (U3). */
