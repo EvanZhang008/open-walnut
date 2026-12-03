@@ -12,6 +12,8 @@
  *                     inside itself, with a thin scrollbar and its end fading while words remain
  *                     below, and "Show less" scrolls back to its top and cuts it again. The
  *                     buttons and the Follow up box under it never move. A short one shows whole.
+ *   the earlier note  the result the reply replaced while he had not seen it, in quiet type UNDER
+ *                     the box, outside it: in sight whatever the box hides, still when it opens
  *
  * Whether the description is open is read for one look, never kept (as every fold: TextFold.tsx):
  * a new description, or the card drawn again, starts cut.
@@ -24,6 +26,7 @@ import { hidePeek } from '@/utils/truncation-peek';
 import { clockTime, dayDate, fullTime, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { CardWords } from './thread-card-text';
+import { earlierNote } from './thread-reply-card-model';
 import '@/styles/thread-reply-card.css';
 
 /** The grey line under the subject, inside the card's head. */
@@ -42,8 +45,12 @@ export function ThreadYouAsked({ ask, now, onOpen }: { ask: { id: string; at: st
   );
 }
 
-/** The node's reply on the card, whole up to about 12 lines, the rest in the same box behind Show all. */
-export function ThreadReplyDescription({ text, source }: { text: string; source: AgentTextSource }) {
+/**
+ * The node's reply on the card, whole up to about 12 lines, the rest in the same box behind Show all;
+ * `earlier` (the view's summary.earlier) drawn under the box. Every mount gets the note through here.
+ */
+export function ThreadReplyDescription({ text, earlier, source }: { text: string; earlier?: string; source: AgentTextSource }) {
+  const note = earlierNote({ text, earlier });
   const fold = useTextFold({ slack: 2 });
   const lines = useHiddenLines(fold.ref, fold);
   const { setWhole } = fold;
@@ -69,6 +76,11 @@ export function ThreadReplyDescription({ text, source }: { text: string; source:
         <DisclosureButton expanded={fold.whole} className="org-thread-toggle" data-testid="org-thread-desc-more" onClick={toggle}>
           {fold.whole ? FOLD_LABELS.less : FOLD_LABELS.all(lines)}
         </DisclosureButton>
+      )}
+      {note && (
+        <div className="org-thread-earlier" data-testid="org-thread-earlier">
+          <AgentText text={`${note.head} ${note.text}`} compact shortLinks {...source} />
+        </div>
       )}
     </>
   );

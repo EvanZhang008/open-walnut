@@ -49,6 +49,12 @@
   mask-repeat: no-repeat;
 }
 
+/* The result the reply replaced while he had not seen it: quiet type under the box, outside it,
+   never cut (at most 400 characters), so Show all never hides it and opening the box moves it not. */
+.org-thread-earlier { font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; min-width: 0; }
+.org-thread-earlier p { margin: 0; }
+.org-thread-earlier strong { color: var(--fg-secondary); font-weight: 600; }
+
 /* In the conversation, the answer that is the description: one quiet line in its place. */
 .org-thread-answer-same { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 

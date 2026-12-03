@@ -388,7 +388,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {replyCard && desc && !asked && !held && !known ? (<>
         {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-        <ThreadReplyDescription text={desc.text} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />
+        <ThreadReplyDescription text={desc.text} earlier={desc.earlier} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />
         {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
       </>) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>

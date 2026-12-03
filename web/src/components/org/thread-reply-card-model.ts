@@ -9,8 +9,13 @@
  *    the folded row shows that fallback; the open card shows only a latest line of its own, since
  *    the description under it starts with the same sentence.
  *  - "You asked": the start of his first message on the thread and its date.
+ *  - The earlier note: the result the reply replaced while he had not seen it (the view's
+ *    `summary.earlier`), drawn under the description's box, never inside it, so a long description
+ *    never hides it behind Show all (review round 1, S2).
  */
 import { cardMessages, type ViewMessage, type ViewThread } from '@open-walnut/thread-view';
+// The note's head is the server's own (the phone's `reply` ends with the same words).
+import { earlierHeadFor } from '../../../../src/core/org/thread-reply-view';
 
 // The grey line's width and its cut are the server's own (a wide character 2, any other 1; LATEST_MAX 60).
 import { LATEST_MAX, cutToWidth, firstSentenceLatest, widthUnits } from '../../../../src/lib/thread-latest';
@@ -41,4 +46,10 @@ export function firstAsk<M extends ViewMessage & { images?: string[] }>(t: Pick<
   if (!words) return null;
   const points = Array.from(words);
   return { id: m.id, at: m.at, text: points.length > ASKED_MAX ? `${points.slice(0, ASKED_MAX).join('')}\u2026` : words };
+}
+
+/** The earlier note under the description: its head (EARLIER_LABEL, in the description's language) and its words; null with none. */
+export function earlierNote(d: { text: string; earlier?: string } | null): { head: string; text: string } | null {
+  const text = d?.earlier?.trim();
+  return d && text ? { head: earlierHeadFor(d.text, text), text } : null;
 }

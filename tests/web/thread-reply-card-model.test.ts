@@ -5,8 +5,9 @@
  * is his first message. The description the card shows is cardView's (`{ reply: true }`), whole.
  */
 import { describe, expect, it } from 'vitest'
-import { firstAsk, latestLine, openCardLatest, widthUnits } from '../../web/src/components/org/thread-reply-card-model'
+import { earlierNote, firstAsk, latestLine, openCardLatest, widthUnits } from '../../web/src/components/org/thread-reply-card-model'
 import { cardView } from '../../src/core/org/thread-view'
+import { EARLIER_LABEL, replyKeyOf } from '../../src/core/org/thread-reply-view'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 30, 9, min)).toISOString()
 const TABLE = 'Two cases remain.\n\n| Case | State |\n| --- | --- |\n| Gate | open |\n| Path | shut |\n\nThe gate one waits on the review.'
@@ -73,5 +74,37 @@ describe('what the card reads its head from (cardView with the switch on)', () =
     const v = cardView(thread({}, { text: TABLE, at: at(4) }))
     expect(v.summary.whole).toBeUndefined()
     expect(v.summary.by).toBe('walnut')
+  })
+})
+
+describe('the earlier note under the box', () => {
+  const part = 'The hinges are ordered and come Thursday.'
+  const note = 'Two gates were open on Monday.'
+  // As the store writes a part over a result he has not read: `reply` its head with the note, the whole beside it, tied by the key.
+  const stored = (extra: Record<string, unknown> = {}) => {
+    const reply = `${part}\n\n${EARLIER_LABEL.en} ${note}`
+    return thread({ reply, replyAt: at(5), replyIs: 'reply', replyWhole: part, replyEarlier: note, replyKey: replyKeyOf(reply), ...extra })
+  }
+  it('comes apart from the description: the box holds the part alone, the note its own head and words', () => {
+    const v = cardView(stored(), new Set(), { reply: true })
+    expect(v.summary).toMatchObject({ text: part, whole: true, earlier: note })
+    expect(v.summary.text).not.toContain(note)
+    expect(earlierNote(v.summary)).toEqual({ head: EARLIER_LABEL.en, text: note })
+  })
+  it('is in the description\'s language (a wide character: the Chinese head)', () => {
+    expect(earlierNote({ text: '\u94f0\u94fe\u5df2\u8ba2', earlier: note })?.head).toBe(EARLIER_LABEL.zh)
+  })
+  it('is none once he reacted, with none kept, or with a note written beside another reply', () => {
+    expect(earlierNote(cardView(stored({ reactedAt: at(6) }), new Set(), { reply: true }).summary)).toBeNull()
+    expect(earlierNote({ text: part })).toBeNull()
+    expect(earlierNote({ text: part, earlier: '  ' })).toBeNull()
+    expect(earlierNote(null)).toBeNull()
+    expect(cardView(stored({ replyKey: 'deadbeef' }), new Set(), { reply: true }).summary.earlier).toBeUndefined()
+  })
+  it('with the switch off the card is the reply as before, the note inside it once', () => {
+    const v = cardView(stored())
+    expect(v.summary.whole).toBeUndefined()
+    expect(v.summary.earlier).toBeUndefined()
+    expect(v.summary.text?.split(note).length).toBe(2)
   })
 })

@@ -16,7 +16,9 @@
  *     the experiment threads_reply_is_card on (2026-12-01, the user's pick of the two-titles card,
  *     whose description is the node's whole reply): that description sits in one box of about 12
  *     lines with Show all, drawn by ThreadReplyDescription (thread-reply-card.tsx) alone, styled by
- *     thread-reply-card.css alone, and mounted by OrgThreads.tsx only behind that switch.
+ *     thread-reply-card.css alone, and mounted by OrgThreads.tsx only behind that switch. The
+ *     earlier note the reply keeps (the view's summary.earlier) sits UNDER that box, outside it,
+ *     never cut, at every mount (review round 1b: inside the box a long part hid it behind Show all).
  *  3. One fold where folds exist (the ask card outside threads, a thread's answers and his own
  *     words): common/TextFold.tsx, Show more / Show less; nothing else measures a cut by hand.
  *  4. The ask card inside a thread card (a thread of a task below, a held ask) has no line clamp.
@@ -204,5 +206,40 @@ describe('thread card words', () => {
     expect(loose, 'mount the reply box only inside `{replyCard && ...}`, replyCard being the threads_reply_is_card switch in force').toEqual([])
     const unread = [...new Set(mountsIn.map((m) => m.file))].filter((f) => !/const replyCard = /.test(read(path.join(WEB, f))))
     expect(unread, 'a file that mounts the reply box reads the switch into replyCard').toEqual([])
+  })
+
+  it('the earlier note sits under the reply box, outside it, at every mount, never cut', () => {
+    const box = read(path.join(ORG, 'thread-reply-card.tsx'))
+    const fn = box.slice(box.indexOf('export function ThreadReplyDescription'), box.indexOf('\n}\n', box.indexOf('export function ThreadReplyDescription')))
+    // Drawn by the box's own component, after the box closes (its own block, not a child of it).
+    const opens = fn.indexOf('className={`org-thread-desc')
+    const note = fn.indexOf('className="org-thread-earlier"')
+    expect(opens).toBeGreaterThan(0)
+    expect(note, 'ThreadReplyDescription draws the earlier note').toBeGreaterThan(opens)
+    let depth = 0
+    let closed = -1
+    for (const m of fn.slice(opens).matchAll(/<div\b|<\/div>/g)) {
+      depth += m[0] === '</div>' ? -1 : 1
+      if (depth === 0) { closed = opens + m.index! ; break }
+    }
+    expect(closed, 'the box closes before the note opens').toBeGreaterThan(opens)
+    expect(note, 'the note is outside the box').toBeGreaterThan(closed)
+    // Its head is the server's own label (thread-reply-view.ts EARLIER_LABEL), never words of its own.
+    expect(read(path.join(ORG, 'thread-reply-card-model.ts'))).toMatch(/earlierHeadFor\(/)
+    expect(box).not.toMatch(/Earlier on this card/)
+    // Every mount hands it the note.
+    for (const file of walkTsx(WEB)) {
+      for (const t of tags(read(file), 'ThreadReplyDescription')) {
+        expect(t.text, `${path.relative(WEB, file)}:${t.line} mounts the reply box without its earlier note`).toMatch(/\bearlier=\{/)
+      }
+    }
+    // No stylesheet cuts it.
+    for (const f of fs.readdirSync(path.join(WEB, 'styles')).filter((x) => x.endsWith('.css'))) {
+      for (const rule of read(path.join(WEB, 'styles', f)).split('}')) {
+        const [sel, body = ''] = rule.split('{')
+        if (!/\.org-thread-earlier\b/.test(sel)) continue
+        expect(body, `${f}: ${sel.trim()} cuts the earlier note`).not.toMatch(/line-clamp:\s*\d|max-height|text-overflow:\s*ellipsis|overflow:\s*hidden/)
+      }
+    }
   })
 });
