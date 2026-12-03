@@ -5125,6 +5125,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       owedReplies()
     }, 60_000)
     sweep.unref?.()
+    // A turn that took the user's words never ends on the agent-ack line alone (src/core/sessions/ack-on-person.ts).
+    void import('../core/sessions/ack-on-person.js').then((m) => m.startAckOnPersonWatch()).catch(() => {})
   }
 
   // -- Lane orphan recovery (answers stranded by a mid-turn server death) --

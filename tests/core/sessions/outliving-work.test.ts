@@ -222,6 +222,7 @@ const RAW_READERS: Record<string, string> = {
   'src/core/sessions/model-restore.ts': 'a session:result: an intermediate result is no turn end, so the one-turn model stays until the work ends',
   'src/core/sessions/thread-takeaway.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/sessions/thread-title.ts': 'a session:result: an intermediate result is no turn end',
+  'src/core/sessions/ack-on-person.ts': 'a session:result: an intermediate result is no turn end, so it never asks for an answer mid-work',
   'src/core/time-tracking/agent-time.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/triage/runs.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/sessions/prompt-refresh-respawn.ts': 'a session:result: an intermediate result is no turn end to respawn at; at the respawn itself it reads outlivingWorkOf',

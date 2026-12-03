@@ -121,6 +121,8 @@ const CALL_SITES: Record<string, number> = {
   // The one wake of a session that owes the user an answer: a Walnut envelope, source wait-until like needs-recheck.
   'src/core/sessions/usage-limit-wait.ts': 1,     // the continue at the usage limit's reset (auto-continue's source)
   'src/core/sessions/user-asks.ts': 1,
+  // A turn that took his words and ended on the agent-ack line alone: one Walnut envelope asking it to answer him.
+  'src/core/sessions/ack-on-person.ts': 1,
   'src/core/sessions/worker-question.ts': 1,       // a worker's question: its own session is the caller
   'src/core/health-monitor/fix-task.ts': 3,         // a health alarm's fix task: quickStartSession frames Walnut's brief; the alarm's note to a task that has it (walnut message, source health-alarm), or a start with it
   'src/core/status-consistency.ts': 1,

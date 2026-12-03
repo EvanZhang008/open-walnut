@@ -339,6 +339,8 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
     lines: 3,
     fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
   },
+  // Read only to tell whether the turn's words are the agent-ack line alone; nothing shows them.
+  'src/core/sessions/ack-on-person.ts': { lines: 1, drops: 'stripInternalLines' },
   'src/core/sessions/context-full-recovery.ts': { lines: 3, fine: ERROR_TEXT },
   'src/core/sessions/endpoint-wait.ts': { lines: 1, fine: ERROR_TEXT },
   'src/core/sessions/lane-turn.ts': { lines: 2, fine: 'a Personal AI lane\'s answer: a lane is a conversation, not a task, so it keeps no Threads and is never told the line' },

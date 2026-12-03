@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_ACTION_TAG, noActionRows, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { replyProse } from '../../src/core/org/thread-answered-check.js'
 import { noticeWordsOf } from '../../src/core/sessions/session-request-notify.js'
+import { isAckOnly } from '../../src/core/sessions/ack-on-person.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const WORDS = 'The layout page is ready and one thing is left for you to decide: layout A or B. I recommend B.'
@@ -30,6 +31,7 @@ const READERS: Record<string, string> = {
   'src/core/org/reply-part.ts': 'a card line\'s part of the reply is the words, the line stripped (stripTurnMarker)',
   'src/core/sessions/session-find.ts': 'searches the text as the screen shows it (stripTurnMarker)',
   'src/providers/history-ready-core.ts': 'a reply counts when words remain after the line is read off',
+  'src/core/sessions/ack-on-person.ts': 'isAckOnly: a turn that took his words is held only for the line alone (readTurnMarker)',
   'web/src/utils/turn-shape.ts': 'hides a turn only through noActionRows (a line alone)',
   'web/src/utils/session-open-latency.ts': 'a reply counts when words remain after the line is read off',
   'web/src/utils/thread-card.ts': 'a card has an answer when words remain (stripTurnMarker)',
@@ -71,5 +73,7 @@ describe('words before the agent-ack line are kept (guard)', () => {
     expect(replyProse(NO_ACTION_TAG)).toBeNull()
     expect(noticeWordsOf(MARKED)?.text).toContain('one thing is left for you to decide')
     expect(noticeWordsOf(NO_ACTION_TAG)).toEqual({ text: '', ack: true })
+    expect(isAckOnly(MARKED)).toBe(false)
+    expect(isAckOnly(NO_ACTION_TAG)).toBe(true)
   })
 })

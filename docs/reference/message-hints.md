@@ -274,6 +274,20 @@ model received it and its output as it came back. History rows carry `hints` and
 label and text; hint items, sent from 2026-10-29 to 2026-11-01, are no longer) and
 `textWithoutContext`, and `/api/v1/config` carries `ui.show_walnut_additions`.
 
+## A person's words lead the line
+
+Walnut's notices that ride the next message (a status push, a place note, held and
+quiet notices, an org digest, a restart note) go in front of an agent's message but
+AFTER a person's words, in the same line; rows that go out as one line put his rows
+first (`src/core/sessions/person-words-first.ts`). Since 2026-12-03: a status notice
+in front of the user's words from his phone read as the whole line, and a lead
+answered only the agent-ack line, twice. Only the App brief, an engine switch's
+context and the changed default instructions still lead, each for a reason named
+there. The server also brakes: a turn that took his words and wrote only the
+agent-ack line goes back at the Stop hook, once, and one that still ends so gets one
+Walnut message asking it to answer him (`src/core/sessions/ack-on-person.ts`).
+Ratchet: `tests/core/sessions/person-words-first-ratchet.test.ts`.
+
 ## The repo rules for hints
 
 

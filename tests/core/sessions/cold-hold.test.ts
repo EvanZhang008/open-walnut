@@ -272,7 +272,7 @@ describe('a message a time brought never waits', () => {
 });
 
 describe('a cold session', () => {
-  it('holds what can wait, shows it held, and sends it all in ONE line in front of the message that cannot', async () => {
+  it('holds what can wait, shows it held, and sends it all in ONE line with the message that cannot, his words first', async () => {
     const a = await sendMessageToSession(SID, trouble(), TROUBLE);
     const b = await sendMessageToSession(SID, fyi(), { source: 'peer' });
     expect([a, b].every(isColdHold)).toBe(true);
@@ -285,7 +285,7 @@ describe('a cold session', () => {
     await sendMessageToSession(SID, 'what broke?', { source: 'ui' });
     expect(sends).toEqual([{ sessionId: SID, source: 'ui' }]);
     const batch = await markProcessing(SID);
-    expect(batch.map((m) => m.message.includes('build 42 failed') ? 'news' : m.message.includes('FYI') ? 'fyi' : 'words')).toEqual(['news', 'fyi', 'words']);
+    expect(batch.map((m) => m.message.includes('build 42 failed') ? 'news' : m.message.includes('FYI') ? 'fyi' : 'words')).toEqual(['words', 'news', 'fyi']);
     expect(new Set(batch.map((m) => m.lineUuid)).size).toBe(1);
   });
 

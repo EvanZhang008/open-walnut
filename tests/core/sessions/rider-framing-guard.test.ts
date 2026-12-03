@@ -150,14 +150,17 @@ describe('other places Walnut adds words beside an envelope', () => {
   })
 })
 
-describe('every note the queue puts in front of a message passes the net (source ratchet)', () => {
+describe('every note the queue puts in a line beside a message passes the net (source ratchet)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../../src/core/session-message-queue.ts'), 'utf8')
   it('the notes list and the switch context go through rider()', () => {
     const notes = src.match(/const notes = \[([^\]]*)\]([^\n]*)/)
     expect(notes, 'session-message-queue.ts builds its notes list in one place').toBeTruthy()
     expect(notes![2]).toMatch(/^\.map\(rider\)/)
-    expect(src).toMatch(/const lead = \[notes, rider\(switchContext\?\.text\)\]/)
-    // A second place that puts notes in front of the body would skip the net.
-    expect(src.match(/\$\{lead\}\\n\\n\$\{body\}/g)).toHaveLength(1)
+    // The App brief and the switch context lead every line, through the same net.
+    expect(src).toMatch(/const leads = \[appState\?\.text, switchContext\?\.text\]\.map\(rider\)/)
+    // One place builds the line around the body (sessions/person-words-first.ts composeLine); a second
+    // would skip the net.
+    expect(src.match(/composeLine\(/g)).toHaveLength(1)
+    expect(src).toMatch(/composeLine\(\{ appState: leads\[0\], notes, switchContext: leads\[1\], body, personFirst: personWords \}\)/)
   })
 })

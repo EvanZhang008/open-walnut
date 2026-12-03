@@ -3865,6 +3865,9 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // A held reply leaves the user's live chat before the hook hears it, so before its rewrite
       // streams (sessions/reply-sent-back.ts; in memory, quick).
       const { sendReplyBackLive, heldReplyCandidate } = await import('../../core/sessions/reply-sent-back.js')
+      // And a turn that took the user's own words and ends on the agent-ack line alone goes back to
+      // answer him (sessions/ack-on-person.ts).
+      const { ackOnPersonAtStop } = await import('../../core/sessions/ack-on-person.js')
       // The reply the checks judge, as the stream has it now: a late answer takes nothing newer.
       const candidate = await heldReplyCandidate(sid)
       // A stop that follows a hold (`again`, the hook's stop_hook_active): this check alone, so no
@@ -3880,7 +3883,7 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // Each within its deadline: a check still running then holds nothing this stop, so the hook gets
       // an answer before its own timeout loses all of them (core/sessions/hook-checks-within.ts).
       const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
-      const { values: { requests, asks, owed, summaries, cards, language } } = await checksWithin('open items at stop', {
+      const { values: { requests, asks, owed, summaries, cards, language, ack } } = await checksWithin('open items at stop', {
         requests: () => unansweredAtStop(sid),
         asks: () => askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
         owed: () => owedAtStop(sid),
@@ -3888,10 +3891,11 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         summaries: () => staleSummariesAtStop(sid),
         cards: () => cardLinesAtStop(sid, req.query.last_lines),
         language: () => replyLanguageAtStop(sid, req.query.reply_lang),
+        ack: () => ackOnPersonAtStop(sid),
       }, STOP_CHECKS_MS)
       if (language && sid) await sendReplyBackLive(sid, candidate)
       // The hidden note goes first: its mark keeps the whole line out of every chat.
-      const reason = [language?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
+      const reason = [language?.reason, ack?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]
       res.json({ stop: reason ? {
         reason, ...(requests ? { requests: requests.requests } : {}), ...(asks ? { asks: asks.asks } : {}), ...(owed ? { owedUser: owed.asks } : {}),

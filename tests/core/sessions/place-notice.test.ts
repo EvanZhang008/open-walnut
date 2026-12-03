@@ -144,10 +144,10 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
 
     await sendMessageToSession(sid, 'next step please', { source: 'ui' })
     const [first] = await rows(sid)
-    expect(first).toMatch(/^<walnut-message kind="notification"/)
+    // His words lead the line, the place note follows them (sessions/person-words-first.ts).
+    expect(first.startsWith('next step please\n\n<walnut-message kind="notification"')).toBe(true)
     expect(first).toContain('now stands in project "Signal Lab", folder "Rearchitecture".')
     expect(first).toContain('project "old-repo" became project "Signal Lab"')
-    expect(first.endsWith('\n\nnext step please')).toBe(true)
     expect((await getSessionByClaudeId(sid))?.placeNoted).toMatchObject({ project: 'Signal Lab', folderId: folder.group_id })
 
     // Told: the next message, a peer's, goes as written.

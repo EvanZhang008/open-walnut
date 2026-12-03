@@ -410,7 +410,8 @@ describe('quiet notes past the max hold', () => {
     expect((await getQueue(SENDER)).map((m) => m.id)).toEqual([quietRow.id]);
 
     const row = await sendMessageToSession(SENDER, 'next task step', { source: 'ui' });
-    expect(await drain(SENDER)).toEqual([quietRow.id, row.id]);
+    // In one line, his row first (sessions/person-words-first.ts).
+    expect(await drain(SENDER)).toEqual([row.id, quietRow.id]);
   });
 
   it('an old tell never makes a new quiet note due at once', async () => {
@@ -583,7 +584,8 @@ describe('quiet notes past the max hold', () => {
     const [quietRow] = await getQueue(TARGET);
     const row = await sendMessageToSession(TARGET, 'how is it going?', { source: 'ui' });
     expect(isQuietTurn(TARGET)).toBe(false);
-    expect(await drain()).toEqual([quietRow.id, row.id]);
+    // In one line, his row first (sessions/person-words-first.ts).
+    expect(await drain()).toEqual([row.id, quietRow.id]);
     expect(await heldNoteState('qm-o')).toMatchObject({ state: 'delivered', row: quietRow.id });
   });
 

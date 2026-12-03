@@ -105,6 +105,12 @@ export interface QueuedMessage {
    */
   lineInDoubt?: true;
   /**
+   * This row's place in its line, when the line's rows went out in another order than the queue's
+   * (sessions/person-words-first.ts: a person's rows first). A resend of the line sorts by it, so
+   * the line goes out again byte for byte. Absent on a line in queue order and on older versions'.
+   */
+  lineAt?: number;
+  /**
    * A CLI took this row's line and stopped before answering it (line-answer-v1,
    * line-fate-core.ts `unanswered`), so it was sent once more under a new uuid.
    * A second time it is parked instead, and the sender told.

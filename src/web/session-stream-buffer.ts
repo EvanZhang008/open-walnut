@@ -544,6 +544,24 @@ class SessionStreamBuffer {
     return entry && last >= 0 ? (entry.blocks[last] as StreamingTextBlock).msgId : undefined
   }
 
+  /**
+   * The main-lane text the buffered turn wrote after the line that carried one of `rowIds` (a
+   * `user_line` block: the CLI's word that it took that line). Undefined when the buffered turn
+   * holds no such line (it is another turn, or the CLI never said). For core/sessions/ack-on-person.ts.
+   */
+  replyTextAfterLine(sessionId: string, rowIds: readonly string[]): string | undefined {
+    const entry = this.buffers.get(sessionId)
+    if (!entry) return undefined
+    for (let i = entry.blocks.length - 1; i >= 0; i--) {
+      const b = entry.blocks[i]
+      if (b.type !== 'user_line' || !b.rowIds?.some((id) => rowIds.includes(id))) continue
+      return entry.blocks.slice(i + 1)
+        .flatMap((x) => (x.type === 'text' && !x.parentToolUseId ? [x.content] : []))
+        .join('\n')
+    }
+    return undefined
+  }
+
   private lastReplyIndex(entry: BufferEntry): number {
     let last = -1
     for (let i = entry.blocks.length - 1; i >= 0; i--) {

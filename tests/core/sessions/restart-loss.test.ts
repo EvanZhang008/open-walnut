@@ -179,10 +179,10 @@ describe('the notice rides on the first message into the session (real store and
     const sid = await lostSession({})
     await sendMessageToSession(sid, 'are you there?', { source: 'ui' })
     const [first] = await rows(sid)
-    expect(first).toMatch(/^<walnut-message kind="notification"/)
+    // His words lead the line, Walnut's notice follows them (sessions/person-words-first.ts).
+    expect(first.startsWith('are you there?\n\n<walnut-message kind="notification"')).toBe(true)
     expect(first).toContain('outcome="restarted"')
     expect(first).toContain('This computer rebooted')
-    expect(first.endsWith('\n\nare you there?')).toBe(true)
     expect((await getSessionByClaudeId(sid))?.restartLoss).toMatchObject({ told: true, state: 'queued' })
     await sendMessageToSession(sid, 'second', { source: 'peer' })
     // Nothing rides in front of it: the line is only the peer's own (framed as no person's, send-frame.ts).

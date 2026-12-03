@@ -35,6 +35,8 @@ const CHECKS: Record<string, { file: string; kind: Kind }> = {
   staleSummariesAtStop: { file: 'src/core/org/thread-summary-stop.ts', kind: 'off' },
   cardLinesAtStop: { file: 'src/core/org/reply-card-stop.ts', kind: 'lines' },
   replyLanguageAtStop: { file: 'src/core/sessions/reply-language-stop.ts', kind: 'answers' },
+  // His own words the turn took, answered with the agent-ack line alone (2026-12-03).
+  ackOnPersonAtStop: { file: 'src/core/sessions/ack-on-person.ts', kind: 'answers' },
 }
 
 /** A write on a thread, as an op or one of its arguments. */
@@ -76,7 +78,7 @@ describe('every check of the Stop hook is classified', () => {
 
   it('every reason the route sends back comes from one of them', () => {
     const joined = /const reason = \[([^\]]+)\]/.exec(stopBranch())?.[1] ?? ''
-    expect(joined.split(',').map((x) => x.trim())).toEqual(['language?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'summaries?.reason', 'cards?.reason'])
+    expect(joined.split(',').map((x) => x.trim())).toEqual(['language?.reason', 'ack?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'summaries?.reason', 'cards?.reason'])
   })
 })
 

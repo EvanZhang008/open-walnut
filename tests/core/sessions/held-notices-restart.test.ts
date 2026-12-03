@@ -105,7 +105,9 @@ describe('a held note survives a restart', () => {
     const row = await sendMessageToSession(TARGET, 'hello from the user', { source: 'ui' });
     expect(kicks).toEqual([TARGET]);
     expect(row.message.split('FYI: the build is green.')).toHaveLength(2);
-    expect(row.message.indexOf('FYI: the build is green.')).toBeLessThan(row.message.indexOf('hello from the user'));
+    // His words lead the line, the held note follows them (sessions/person-words-first.ts).
+    expect(row.message.startsWith('hello from the user')).toBe(true);
+    expect(row.message.indexOf('FYI: the build is green.')).toBeGreaterThan(row.message.indexOf('hello from the user'));
     expect(await heldNoteState('qm-quiet-0001')).toMatchObject({ state: 'delivered', session_id: TARGET, row: row.id });
 
     // Told once: another restart and another message carry nothing, and a late replay holds nothing.

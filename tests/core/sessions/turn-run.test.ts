@@ -93,6 +93,7 @@ describe('every retry kind is a reason with a row', () => {
       'src/providers/claude-code-session.ts': 'the runner itself: it delivers what others send',
       'src/core/sessions/lane-turn.ts': 'a side conversation redelivers its own question, not the task turn',
       'src/core/sessions/idle-compaction.ts': 'a quiet compaction of an idle session: no turn failed',
+      'src/core/sessions/ack-on-person.ts': 'a turn that ended fine but answered his words with the agent-ack line alone: one new message asking for the answer, never the turn again',
     };
     const mods = new Set([...Object.values(rowModules()), ...Object.values(ROW_SENDERS)]);
     const senders = SRC.filter((f) => {

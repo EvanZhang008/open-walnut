@@ -49,6 +49,8 @@ import type { PendingInstructionNotice } from './sessions/instruction-notice.js'
 import { leadsWithNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSentBy, sendSourceOf } from './sessions/send-sent-by.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
+import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
+import { notePersonRow } from './sessions/ack-on-person-rows.js';
 import { ambientTestRun } from './test-run.js';
 import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
 import { noteUserActivity } from './self-update/idle-gate.js';
@@ -507,14 +509,23 @@ export async function sendMessageToSession(
     // Every word of Walnut's notes sits inside an envelope: loose words in front of the body read as the
     // person's (sessions/send-frame.ts frameLooseText). A note with nothing loose is unchanged.
     const rider = (t: string | null | undefined): string | undefined => (t ? frameLooseText(t) : undefined);
-    const notes = [appState?.text, place?.text, folderMoved?.text, restart?.text, digest?.text, statusNote?.text, heldNotes?.text, withdrawn?.text, waitNote, retiredNote].map(rider).filter(Boolean).join('\n\n');
-    const lead = [notes, rider(switchContext?.text)].filter(Boolean).join('\n\n');
-    const enqueueText = lead && !bare ? `${lead}\n\n${body}` : body;
+    // A person's words, and a browser under automation's (an agent's now, still a message to act on).
+    const personWords = PERSON_SEND_SOURCES.has(opts?.source ?? '') || opts?.source === AUTOMATED_SEND_SOURCE
+      || queueSentBy(opts?.source) === 'person';
+    // Walnut's notices about other things. On a person's message they go AFTER his words, never in
+    // front (sessions/person-words-first.ts: 2026-12-03, a status notice in front of his words twice
+    // read as the whole line, and the lead answered only the agent-ack line).
+    const notes = [place?.text, folderMoved?.text, restart?.text, digest?.text, statusNote?.text, heldNotes?.text, withdrawn?.text, waitNote, retiredNote].map(rider).filter(Boolean) as string[];
+    // What leads every line, his too: the App brief (an AI-only flag counts only at a line's head) and
+    // the conversation an engine switch carried (history before the message, not a notice).
+    const leads = [appState?.text, switchContext?.text].map(rider) as (string | undefined)[];
+    const enqueueText = bare ? body : composeLine({ appState: leads[0], notes, switchContext: leads[1], body, personFirst: personWords });
     /** Mark told each note `carrier` (stored as row `rowId`) holds; App state and held notices it does not are put back. */
     const tellCarried = async (carrier: string, rowId?: string): Promise<void> => {
       // Each note as the row holds it (framed where it had loose words).
       const holds = (t: string): boolean => !!t && carrier.includes(rider(t)!);
-      if (place?.text && carrier.startsWith(rider(place.text)!)) await place.markTold();
+      // A place note leads a line that carries no person's words, and follows his words in one that does.
+      if (place?.text && (personWords ? holds(place.text) : carrier.startsWith(rider(place.text)!))) await place.markTold();
       if (digest && holds(digest.text)) await digest.markTold();
       if (restart && holds(restart.text)) await restart.markTold();
       if (folderMoved && holds(folderMoved.text)) await folderMoved.markTold();
@@ -537,10 +548,8 @@ export async function sendMessageToSession(
     // turn). It is held and rides in front of the session's next message (sessions/wake-policy.ts);
     // Walnut's other notes and hints wait, as they are, for that message.
     const { rowRides, holdRidingNotice } = await import('./sessions/wake-policy.js');
-    // A person's words, and a browser under automation's (an agent's now, still a message to act on),
-    // are never held for later: not as a riding notice, not for a cold session's next wake.
-    const personWords = PERSON_SEND_SOURCES.has(opts?.source ?? '') || opts?.source === AUTOMATED_SEND_SOURCE
-      || queueSentBy(opts?.source) === 'person';
+    // A person's words (personWords, above) are never held for later: not as a riding notice, not
+    // for a cold session's next wake.
     if (!opts?.wakeReason && !opts?.interrupt && !heldForMove && !heldForTurn && !personWords && rowRides(framedBody)) {
       await tellCarried('');
       if (opts?.stillWanted && !opts.stillWanted()) throw new SendNoLongerWantedError();
@@ -603,6 +612,8 @@ export async function sendMessageToSession(
     if (opts?.onStored) {
       try { opts.onStored(msg); } catch (err) { log.session.warn('onStored hook threw', { sessionId, messageId: msg.id, error: err instanceof Error ? err.message : String(err) }); }
     }
+    // His words: the turn that takes this row may not end on the agent-ack line alone (sessions/ack-on-person.ts).
+    if (msg.sentBy === 'person') notePersonRow(msg.id, message);
     const source = opts?.source ?? 'unknown';
     // An ask into a lead's team from outside it (the user, the main agent, another team) is the
     // lead's to know: its next team note lists it (org/team-asks.ts). Fire and forget.
@@ -796,11 +807,17 @@ export async function markProcessing(
       if (m.lineUuid !== head.lineUuid) break;
       run.push(m);
     }
-    const batch = head.lineUuid ? run : splitBatchAtUuid(run);
-    if (routing && isFreshRow(head)) {
-      const freshText = staleTriggerText(head.message, head.enqueuedAt, Date.now()) ?? head.message;
+    // A fresh line's rows go person's words first (sessions/person-words-first.ts): a notice held for
+    // this line (a cold hold put back, a quiet tell) never leads his message. A line that went out
+    // once keeps its order byte for byte.
+    const batch = head.lineUuid ? inLineOrder(run) : personRowsFirst(splitBatchAtUuid(run));
+    // A fresh line whose order is not the queue's keeps it on its rows, for a resend.
+    if (!head.lineUuid && batch.some((m, i) => m !== run[i])) batch.forEach((m, i) => { m.lineAt = i; });
+    const first = batch[0]!;
+    if (routing && isFreshRow(first)) {
+      const freshText = staleTriggerText(first.message, first.enqueuedAt, Date.now()) ?? first.message;
       // The whole line counts: Walnut's notes at its head may lead a person's message.
-      head.message = routing.apply(freshText, queue, batch.map((m) => (m === head ? freshText : m.message)));
+      first.message = routing.apply(freshText, queue, batch.map((m) => (m === first ? freshText : m.message)));
     }
     // A fresh line holds each hint once, however many rows it merges, the last copy kept (it is
     // the newest state), and one threads note: a cleanup joins the filing note, as in one row

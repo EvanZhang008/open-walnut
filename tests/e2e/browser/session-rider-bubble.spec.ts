@@ -323,11 +323,11 @@ test('the live send: one bubble from the optimistic one to the history row, and 
   // The optimistic bubble shows at once.
   await expect(panel.locator('.session-history .session-msg-user', { hasText: marker }).first()).toBeVisible({ timeout: 15_000 })
   await expect(panel.locator('.session-history')).toContainText('processed your message', { timeout: 90_000 })
-  // The server put a real place note ahead of the words.
+  // The server put a real place note after the words (sessions/person-words-first.ts: his words lead).
   await expect.poll(async () => {
     const { messages } = await (await request.get(`/api/sessions/${SESSION_ID}/history`)).json() as { messages: Array<{ role: string; text?: string }> }
     const row = messages.find((m) => m.role === 'user' && (m.text ?? '').includes(marker))
-    return row ? row.text!.startsWith('<walnut-message kind="notification"') && row.text!.includes('outcome="moved"') : false
+    return row ? row.text!.startsWith(marker) && /\n\n<walnut-message kind="notification"[^>]*outcome="moved"/.test(row.text!) : false
   }, { timeout: 30_000 }).toBe(true)
   const live = await bubble(panel, marker)
   expect(await live.innerText()).not.toContain('now stands in')
