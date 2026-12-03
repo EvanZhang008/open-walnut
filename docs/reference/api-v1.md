@@ -1863,6 +1863,29 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   absent. A new description, or a new state, with no `latest` of its own removes the old one. A
   read with `answer_max` (the phone's) leaves `replyWhole` out of every row it lists. An older
   client ignores all of them and shows `reply` as the summary it always was.
+  Additive, 2026-12-03 (the same experiment): a thread may carry `titleTaken`, when a session's own
+  title was taken (later titles from a session are not written; `PATCH` answers `title_kept` with
+  why, beside the thread). A message may carry `readsNothing: true`: a follow-up of his that is no
+  receipt for the answers, first post or summary before it. An answer may carry `part: true` (the
+  node's words in its chat reply for this thread, never "one reply to this and another thread")
+  and, beside it, `interim: true`: holding words from a line still at work, not the answer. His
+  message with only holding words still waits for its answer while the thread's `state` is `new`,
+  `working` or `pending`; on an `answered` thread they are an earlier exchange (no Acknowledge of
+  their own). An older client reads all of these as unknown fields and shows the words as an answer.
+- `PATCH /api/v1/tasks/:id/threads/:thread` reads an answer (additive, 2026-12-03, experiment
+  `threads_reply_is_card`): `ack_answer: "tm-..."` (his message whose answer he read; its whole
+  exchange leaves the card), with `ack_answer_at: "<iso>"`, the answer's time as the card drew it,
+  and `ack_answers: ["tm-...", { "id": "tm-...", "at": "<iso>" }, { "id": "description", "at":
+  "<iso>" }, ...]` (1 to 50), exactly the entries the card drew ("Acknowledge all"; `"opener"` and
+  `"description"` name the node's own entries by kind, with the time drawn). Exactly those are
+  read; when nothing else is left on an `answered` card it closes as acknowledged, as `close:
+  "acked"` does. An answer filed in place of the one drawn is refused (`409 thread_changed`; in
+  `ack_answers` it is skipped and stays on the card, the rest are read), as are a message with no
+  answer or only holding words (`409 no_answer`), one already read (`409 already_read`) and an id
+  not on the thread (`404 no_message`); `ack_answers` is refused only when none could be read. A
+  node's own call needs his reaction since, as `known` does (`409 not_reacted`). A malformed list
+  answers `400 bad_request`. An older server ignores `ack_answer_at`, and answers `ack_answers` sent
+  alone with `400 bad_request` (nothing to change): a client falls back to `close: "acked"` there.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
   Additive, 2026-11-27: a thread carries `was`, the ids of the threads merged into it (newest
