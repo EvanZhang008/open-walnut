@@ -61,6 +61,13 @@ function AddHostUnlessAway(props: Parameters<typeof AddHostButton>[0]) {
   return useLeaderAway() ? null : <AddHostButton {...props} />;
 }
 
+/** No row to show. While the main Walnut is away there is no Add host, and its list is what this page cannot read. */
+function NoHostsYet() {
+  return useLeaderAway()
+    ? <EmptyState title="No hosts read" hint="Your main Walnut keeps the host list; this page cannot read it while it is away." />
+    : <EmptyState title="No remote hosts yet" hint="Add host, at the top of the page, adds one." />;
+}
+
 export function RemoteHostsSection(props: Props) {
   const store = useMemo(createRowStore, []);
   return (
@@ -308,7 +315,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
             {others.map((h) => (
               <FleetHostRow key={h.host} card={h} now={fleet.now} {...detailsOf(`fleet:${h.host}`, h.host)} boot={fleet.boot[h.host]} onBootStart={() => fleet.bootStart(h.host)} />
             ))}
-            {empty && <EmptyState title="No remote hosts yet" hint="Add host, at the top of the page, adds one." />}
+            {empty && <NoHostsYet />}
             {network.loadError && !network.net && <SettingsRow state="warning" label="Could not read the machines that joined with a link" help={network.loadError} />}
             {network.net?.error && <SettingsRow state="warning" data-testid="host-network-sync-error" label="Machines that joined with a link" help={network.net.error} />}
           </LeaderHostsGroup>

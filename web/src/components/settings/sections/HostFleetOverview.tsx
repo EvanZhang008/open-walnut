@@ -25,6 +25,7 @@ import { listSummary } from './host-row-model';
 import { useRowReports } from './host-list-store';
 import { FleetNumber } from './FleetNumber';
 import { HostFleetCard, HostFleetOfflineRow } from './HostFleetCard';
+import { useLeaderAway } from './leader/LeaderHostsContext';
 import { HostFleetTopology } from './HostFleetTopology';
 import type { HostFleet } from './useHostFleet';
 import { EmptyState, LoadingState } from '../../common/EmptyState';
@@ -43,6 +44,8 @@ function Stat({ value, label, tone, testId, title, why }: { value: string | null
 
 /** `onPickRow`: a diagram node's host shown in the Hosts list, for a host with no card here (one switched off). */
 export function HostFleetOverview({ fleet, onPickRow }: { fleet: HostFleet; onPickRow?: (host: string) => boolean }) {
+  // The main Walnut away (leader/LeaderHostsContext.tsx): its cards read only, as the rows below do.
+  const readOnly = useLeaderAway();
   const [open, setOpen] = usePersistentState<boolean>('walnut-host-fleet-open', true, isBool);
   const rows = useRowReports();
   const { pending, refreshing, now, newest, error, refreshError, hosts } = fleet;
@@ -119,12 +122,12 @@ export function HostFleetOverview({ fleet, onPickRow }: { fleet: HostFleet; onPi
               )}
               {pending > 0 && <LoadingState size="row" title={`Reading ${pending === 1 ? '1 more host' : `${pending} more hosts`}...`} testId="host-fleet-reading" />}
               <div className="hf-grid">
-                {live.map((h) => <HostFleetCard key={h.host} host={h} now={now} action={fleet.boot[h.host]} onBootStart={fleet.bootStart} onDetails={(host) => fleet.refresh([host])} />)}
+                {live.map((h) => <HostFleetCard key={h.host} host={h} now={now} action={fleet.boot[h.host]} onBootStart={fleet.bootStart} onDetails={(host) => fleet.refresh([host])} readOnly={readOnly} />)}
               </div>
               {away.length > 0 && (
                 <div className="hf-panel hf-off-list" data-testid="host-fleet-offline-list">
                   <p className="hf-off-head">Not connected ({away.length})</p>
-                  {away.map((h) => <HostFleetOfflineRow key={h.host} host={h} now={now} onDetails={(host) => fleet.refresh([host])} />)}
+                  {away.map((h) => <HostFleetOfflineRow key={h.host} host={h} now={now} onDetails={(host) => fleet.refresh([host])} readOnly={readOnly} />)}
                 </div>
               )}
             </>

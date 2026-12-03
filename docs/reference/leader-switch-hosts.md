@@ -282,7 +282,8 @@ answers as before (`{ on: false }`).
   "Can't verify the leader" with the time of the last reading. A
   machine id (32 hex, what a setup from this page writes) names no one: the line says "the standby" and "your main
   Walnut". The one key is Check again ("No newer reading yet" when the same reading comes back, "Could not read again"
-  when the read failed). Read only: no row key, no Add host.
+  when the read failed). Read only: no row key, no Overview key (Connect, Set up), no Add host; an empty list says
+  the main Walnut keeps it. Tests: `tests/e2e/browser/remote-hosts-leader-away.spec.ts` (each word, by clicks).
 - **Taken over** (`hosts-view.ts takenOverOf`): on the new leader's own page, after an automatic takeover made it lead
   and while that is the last change of leader (a week at most): "This Mac took over from cloud-box at 10:04 AM.
   Changes after 10:02 AM may be missing." with View recovery details (Settings > Walnut Health).

@@ -77,7 +77,9 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
     await k.step('read only: no row key and no Add host while the leader is away', async () => {
       const keys = await p().getByTestId('rh-row-more').count()
       const add = await p().getByRole('button', { name: /^Add host/ }).count()
-      if (keys || add) throw new Error(`${keys} row menu key(s), ${add} Add host`)
+      // No word points at a key that is not there (the empty list's hint names Add host only where it is drawn).
+      const hint = await p().getByText(/Add host, at the top of the page/).count()
+      if (keys || add || hint) throw new Error(`${keys} row menu key(s), ${add} Add host, ${hint} hint naming Add host`)
       return 'none'
     })
     await k.step('"Check again" reads again and says whether a newer reading came (and No leader was seen on the way)', async () => {

@@ -55,8 +55,10 @@ function DetailsToggle({ open, onToggle, label }: { open: boolean; onToggle: () 
   );
 }
 
-export function HostFleetCard({ host, now, action, onBootStart, onDetails }: {
+export function HostFleetCard({ host, now, action, onBootStart, onDetails, readOnly }: {
   host: FleetHost; now: number; action?: ActionState; onBootStart: (host: string) => void; onDetails?: (host: string) => void;
+  /** No key that acts (the main Walnut away: the page reads only); what it would fix is still said. */
+  readOnly?: boolean;
 }) {
   useServerPlatform();
   const [open, toggle] = useDetails(host.host, onDetails);
@@ -94,7 +96,7 @@ export function HostFleetCard({ host, now, action, onBootStart, onDetails }: {
       {first && (
         <div className="hf-problem" data-testid="hf-dash-problem" data-problem={first.key} data-tone={first.tone} title={problemTitle(problems)}>
           <span className="hf-problem-text">{first.text}{problems.length > 1 ? ` (+${problems.length - 1})` : ''}</span>
-          {first.action && (
+          {first.action && !readOnly && (
             <SettingsButton busy={action?.busy} busyLabel="Setting up..." onClick={() => onBootStart(host.host)} data-testid="hf-dash-fix">
               {first.action.label}
             </SettingsButton>
@@ -123,7 +125,7 @@ export function offlineRowConnects(kind: FleetHost['connection']['kind'], notLin
 }
 
 /** Connect is the list's own Retry (useHostActions): one attempt per host, whichever surface asked. */
-export function HostFleetOfflineRow({ host, now, onDetails }: { host: FleetHost; now: number; onDetails?: (host: string) => void }) {
+export function HostFleetOfflineRow({ host, now, onDetails, readOnly }: { host: FleetHost; now: number; onDetails?: (host: string) => void; readOnly?: boolean }) {
   const [open, toggle] = useDetails(host.host, onDetails);
   const actions = useHostActions(host.host);
   const connecting = actions.pending === 'retry';
@@ -131,7 +133,7 @@ export function HostFleetOfflineRow({ host, now, onDetails }: { host: FleetHost;
   // A machine that is not Linux never connects over SSH: its row below offers the join link instead.
   const status = useHostStatus(host.host);
   const notLinux = (status?.kind ?? status?.lastKind) === 'not_linux';
-  const canConnect = offlineRowConnects(host.connection.kind, notLinux);
+  const canConnect = !readOnly && offlineRowConnects(host.connection.kind, notLinux);
   return (
     <div className="hf-off" data-testid="hf-dash-offline" data-host={host.host} id={`hf-card-${host.host}`} tabIndex={-1}>
       <div className="hf-off-line">

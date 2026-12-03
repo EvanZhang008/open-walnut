@@ -186,10 +186,11 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
         }
         help={<span className="rh-row-state" data-testid="rh-row-state">{state}{leader.state && <span data-testid="rh-row-leader-state">, {leader.state}</span>}</span>}
         children={shownLines?.length ? <span className="rh-row-lines">{shownLines}</span> : undefined}
-        control={
+        // Read only, no actions column: on a phone an empty one would hold a line of its own under the row.
+        control={readOnly ? undefined : (
           <span className="rh-row-actions" ref={anchor}>
             <span className="rh-row-primary">
-              {primary && !readOnly && (
+              {primary && (
                 <SettingsButton
                   disabled={primary.disabled}
                   // Busy (Retrying..., Installing...) it stays where it is and keeps the focus.
@@ -206,7 +207,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
                 </SettingsButton>
               )}
             </span>
-            {items.length > 0 && !readOnly ? (
+            {items.length > 0 ? (
               <button
                 ref={moreRef}
                 type="button"
@@ -230,7 +231,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
               <span className="rh-row-more rh-row-more-space" aria-hidden="true" />
             )}
           </span>
-        }
+        )}
       />
       {menuAt && !readOnly && (
         <ContextMenu
