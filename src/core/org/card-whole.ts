@@ -47,6 +47,8 @@ export interface CardFace {
   summary?: string;
   /** Its buttons, each with the line under it. */
   buttons?: readonly ChoiceShape[];
+  /** The older words a new summary replaced, still shown under it (card-full.ts answeredFace): read as such. */
+  earlier?: string;
 }
 
 /** At most this much of the card is read (a card shows far less). */
@@ -69,6 +71,8 @@ export function cardFaceText(face: CardFace): string {
   if (summary) parts.push(`Summary:\n${summary}`);
   const buttons = (face.buttons ?? []).filter((b) => one(b.label));
   if (buttons.length) parts.push(`Buttons:\n${buttons.map((b) => `- [${one(b.label)}]${one(b.detail) ? ` ${one(b.detail)}` : ''}`).join('\n')}`);
+  const earlier = (face.earlier ?? '').trim();
+  if (earlier) parts.push(`Earlier (older words the summary replaced):\n${earlier}`);
   return parts.join('\n').slice(0, FACE_MAX);
 }
 

@@ -77,6 +77,7 @@ import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.
 import { carryJoin, normalizeJoinAfter, type ThreadJoinAfter } from './thread-join-later.js';
 import { foldedMergeRefusal, normalizeFoldedUnder, type ThreadFoldedUnder } from './thread-fold-mark.js';
 import { heldResult, normalizeWordsOver, wordsOverMark, type ThreadWordsOver } from './thread-words-over.js';
+import { normalizeFullTold, type ThreadFullTold } from './card-full-told.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
@@ -453,6 +454,8 @@ export interface OrgThread extends ReplyCardThreadFields {
   watched?: ThreadWatched;
   /** When its last move into needs buzzed his phone (push/thread-push.ts): one buzz per absence. */
   needsBuzzedAt?: string;
+  /** The card-full tellings its node got (card-full-told.ts), kept so a restart never resets them. An older version keeps it unread. */
+  fullTold?: ThreadFullTold;
   /** When a node last put it in needs (thread-return.ts: his words after it bring it back only with an answer first). */
   needsAt?: string;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
@@ -707,6 +710,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.branchOf !== undefined) { const b = normalizeBranchOf(next.branchOf, next.id); if (b) next.branchOf = b; else delete next.branchOf; }
   if (next.branchRefused !== undefined) { const r = normalizeBranchRefused(next.branchRefused); if (r) next.branchRefused = r; else delete next.branchRefused; }
   if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
+  if (next.fullTold !== undefined) { const f = normalizeFullTold(next.fullTold); if (f) next.fullTold = f; else delete next.fullTold; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;

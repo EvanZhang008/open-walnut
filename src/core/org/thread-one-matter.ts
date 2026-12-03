@@ -148,6 +148,14 @@ export function withoutEarlier(summary: string): string {
   return summary.replace(EARLIER_NOTE, '').trim();
 }
 
+/** A summary's own words and its earlier note's words (heads taken off), apart. Pure. */
+export function splitEarlier(summary: string): { main: string; earlier?: string } {
+  const m = EARLIER_NOTE.exec(summary);
+  if (!m) return { main: summary.trim() };
+  const earlier = earlierInline(m[0]);
+  return { main: summary.slice(0, m.index).trim(), ...(earlier ? { earlier } : {}) };
+}
+
 /**
  * `summary` with `earlier` (the card's result before this write) kept under it as one short note,
  * so a decision asked on a card that held a result leaves that result readable there (2026-11-30:
