@@ -49,11 +49,17 @@ import '@/styles/remote-hosts.css';
 import { EmptyState } from '@/components/common/EmptyState';
 import { LeaderHostsProvider } from './leader/LeaderHostsContext';
 import { LeaderHostsGroup } from './leader/LeaderHostsLine';
+import { useLeaderAway } from './leader/LeaderHostsContext';
 import '@/styles/leader-hosts.css';
 
 interface Props {
   config: Config;
   onSave: (partial: Partial<Config>) => Promise<void>;
+}
+
+/** Add host, except while the main Walnut is away (the page then reads only: useLeaderAway). */
+function AddHostUnlessAway(props: Parameters<typeof AddHostButton>[0]) {
+  return useLeaderAway() ? null : <AddHostButton {...props} />;
 }
 
 export function RemoteHostsSection(props: Props) {
@@ -275,7 +281,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
           <span className="rh-header-actions">
             <HostNeedsLook look={look} onLook={setLook} onShow={land.showLook} />
             {/* The picker is the Mac's (the dialog that opens it renders nothing on the companion). */}
-            <AddHostButton onJoin={joinWithLink} onSsh={addSshHost} onPick={replica ? undefined : openFirstRunHosts} />
+            <AddHostUnlessAway onJoin={joinWithLink} onSsh={addSshHost} onPick={replica ? undefined : openFirstRunHosts} />
           </span>
         }
       >

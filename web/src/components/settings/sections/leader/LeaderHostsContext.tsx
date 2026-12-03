@@ -163,6 +163,14 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
 }
 
 /** The page's leader facts, or null outside Remote Hosts (or before its first read). */
+/**
+ * The page holds a follower's answer while the main Walnut is away (the cloud companion's, api/leader-hosts.ts
+ * `away`): it reads only, so Add host and every row's action and menu are not drawn (design section 11).
+ */
+export function useLeaderAway(): boolean {
+  return !!useLeaderHosts()?.facts?.away;
+}
+
 export function useLeaderHosts(): LeaderHostsValue | null {
   return useContext(Ctx);
 }

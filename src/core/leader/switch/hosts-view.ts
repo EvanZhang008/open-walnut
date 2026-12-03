@@ -76,6 +76,39 @@ export interface LeaderHostsFacts {
   switch?: (import('./window-switch.js').WindowSwitchFacts & { host: string | null }) | null
   switchOffer?: { host: string; refusal: { code: string; why: string } | null } | null
   switchResume?: { host: string; refusal: { code: string; why: string } | null } | null
+  /** A follower's answer while the leader is away: the standby watch's newest note at this server's witness (watch-view.ts). */
+  away?: import('./watch-view.js').AwayFacts
+  /** The automatic takeover that made this home the leader, while it is the last change of leader (takenOverOf). */
+  takenOver?: TakenOverFacts | null
+}
+
+/** An automatic takeover this home led after (takeover-job.ts TakeoverRecord), as the page says it. */
+export interface TakenOverFacts {
+  id: string
+  from: string
+  to: string
+  /** When this machine led (ISO), and the moment its copy stops at, by the old leader's clock (ISO, '' unknown). */
+  ledAt: string
+  takenAt: string
+  behindAtMostMs?: number
+  /** A person took over past the copy's proof (walnut leader takeover --accept-behind). */
+  byHand: boolean
+}
+
+/** How long the page says the takeover after it led: the old leader's tail may need the person for days. */
+export const TAKEN_OVER_SHOWN_MS = 7 * 86_400_000
+
+/**
+ * The takeover the page says, or null: the last switch this home committed (records.ts history) is a takeover that made
+ * `machine` the leader, it led, and it led under TAKEN_OVER_SHOWN_MS ago. A later switch (back, or to a third machine)
+ * ends it.
+ */
+export function takenOverOf(o: { history: Array<{ switchId: string; to: string }>; takeovers: Array<{ id: string; from: string; to: string; ledAt?: string; takenAt: string; behindAtMostMs?: number; acceptedBehind?: true }>; machine: string | null; now: number }): TakenOverFacts | null {
+  const last = o.history.at(-1)
+  if (!last || !o.machine || last.to !== o.machine) return null
+  const t = o.takeovers.find((r) => r.id === last.switchId && r.to === o.machine && r.ledAt)
+  if (!t?.ledAt || !(o.now - Date.parse(t.ledAt) < TAKEN_OVER_SHOWN_MS)) return null
+  return { id: t.id, from: t.from, to: t.to, ledAt: t.ledAt, takenAt: t.takenAt, ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), byHand: !!t.acceptedBehind }
 }
 
 /** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */

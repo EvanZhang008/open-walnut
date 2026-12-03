@@ -51,7 +51,8 @@ export class Walk {
   errors: string[] = []
   failedRequests: string[] = []
   failed: string[] = []
-  constructor(readonly w: Pick<HostsBrowserWalk, 'c' | 'url' | 'label'>, readonly dir: string, readonly phone: boolean, readonly engine: BrowserType = chromium) {}
+  /** `token`: a device token the page holds, as a browser signed in with a code does (a server off this computer). */
+  constructor(readonly w: Pick<HostsBrowserWalk, 'c' | 'url' | 'label'>, readonly dir: string, readonly phone: boolean, readonly engine: BrowserType = chromium, readonly token?: string) {}
 
   async open(): Promise<void> {
     fs.mkdirSync(this.dir, { recursive: true })
@@ -70,6 +71,8 @@ export class Walk {
       if (route.request().isNavigationRequest()) return route.fulfill({ path: path.join(STATIC, 'index.html') })
       return route.continue()
     })
+    // web/src/api/device-token.ts: the token in localStorage, one that does not renew.
+    if (this.token) await this.context.addInitScript((t) => { localStorage.setItem('walnut.deviceToken', t); localStorage.setItem('walnut.deviceTokenUntil', 'never') }, this.token)
     this.page = await this.context.newPage()
     this.page.on('pageerror', (e) => this.errors.push(e.message))
     this.page.on('response', (r) => { if (r.status() >= 500 && r.url().includes('/api/leader-hosts')) this.failedRequests.push(`${r.status()} ${r.url()}`) })
@@ -97,8 +100,11 @@ export class Walk {
     return this.phone ? l.tap() : l.click()
   }
 
-  /** Settings, then Remote Hosts, by clicks; the Overview folded so the Hosts list is in view. */
-  async toRemoteHosts(): Promise<void> {
+  /**
+   * Settings, then Remote Hosts, by clicks; the Overview folded so the Hosts list is in view. `ownRow` false: a server
+   * where the leader is away lists no row of the main Walnut (phone-away-browser.ts).
+   */
+  async toRemoteHosts(ownRow = true): Promise<void> {
     const p = this.page
     await p.locator('#root').waitFor({ state: 'attached', timeout: 120_000 })
     await p.waitForTimeout(2_000)
@@ -122,7 +128,7 @@ export class Walk {
     const fold = p.getByTestId('host-fleet-toggle')
     if (!this.phone && await fold.isVisible().catch(() => false)) { await fold.click(); await p.waitForTimeout(500) }
     // The list's own row for this machine comes with the fleet's first read.
-    await p.getByTestId('remote-hosts-list').getByText('Your main Walnut', { exact: true }).first().waitFor({ state: 'visible', timeout: 60_000 })
+    if (ownRow) await p.getByTestId('remote-hosts-list').getByText('Your main Walnut', { exact: true }).first().waitFor({ state: 'visible', timeout: 60_000 })
   }
 
   /** A notice the rehearsal world raises (its companion runs no sessions) closed, so the page shows whole. */

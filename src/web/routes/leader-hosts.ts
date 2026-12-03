@@ -12,6 +12,10 @@
  * Who may act (`canAct`, POST): a caller on this machine, the person at its window or a session it runs; a paired
  * device (a phone, a browser elsewhere) reads only. Mounted on every server: a follower's route table sends it to
  * the leader (replica/route-table.ts). The switch's modules load on a call only (flag-off-imports.test.ts).
+ *
+ * On a follower the GET runs only while the leader is away (its route-table row is an away read): with the experiment
+ * on, the standby watch's newest note at this server's witness (watch-view.ts), read only, `canAct` false; off, the
+ * row's needs_leader, as the dispatcher answers it.
  */
 import os from 'node:os'
 import { Router, type Request } from 'express'
@@ -71,7 +75,16 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     check: readinessCheck(),
     setup,
     ...await switchFacts(readinessCheck(), !!permit?.mayAct, settings),
+    takenOver: await takenOver(machine, now),
   }
+}
+
+/** The automatic takeover that made this home the leader, as the page says it (hosts-view.ts takenOverOf). */
+async function takenOver(machine: string | null, now: number): Promise<import('../../core/leader/switch/hosts-view.js').TakenOverFacts | null> {
+  const [{ takenOverOf }, { readHistory }, { readTakeovers }] = await Promise.all([
+    import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/records.js'), import('../../core/leader/switch/takeover-job.js'),
+  ])
+  return takenOverOf({ history: readHistory(WALNUT_HOME), takeovers: readTakeovers(WALNUT_HOME), machine, now })
 }
 
 /**
@@ -91,8 +104,25 @@ async function switchFacts(check: import('../../core/leader/switch/readiness.js'
 }
 
 leaderHostsRouter.get('/', async (req, res, next) => {
-  try { res.json(await gather(req)) } catch (err) { next(err) }
+  try {
+    const { isFollower } = await import('../../core/server-role.js')
+    if (isFollower()) { await whileLeaderAway(res); return }
+    res.json(await gather(req))
+  } catch (err) { next(err) }
 })
+
+/** A follower's answer while the leader is away: the watch's notes here with the leader's experiment on, else needs_leader. */
+async function whileLeaderAway(res: import('express').Response): Promise<void> {
+  // The switch as the user set it on the leader (its config copy here): a follower's own config.yaml is not the user's.
+  const { leaderExperimentOn } = await import('../../core/replica-takeover.js')
+  if (!await leaderExperimentOn('switchable_leader')) { (await import('../../replica/dispatch.js')).sendNeedsLeader(res, 'fleet_needs_mac'); return }
+  const [{ awayFacts }, { witnessRoot }] = await Promise.all([import('../../core/leader/switch/watch-view.js'), import('../../core/machine-id.js')])
+  // The Walnut a host replica serves (its env, as server.ts reads it). The companion names none (its own data dir's id
+  // is not the leader's): it reads the one Walnut whose witnesses it keeps, and none when it keeps several's.
+  const walnutId = (process.env.WALNUT_WALNUT_ID ?? '').trim() || null
+  const facts: import('../../core/leader/switch/hosts-view.js').LeaderHostsFacts = { on: true, canAct: false, at: Date.now(), away: await awayFacts({ root: witnessRoot(), walnutId }) }
+  res.json(facts)
+}
 
 leaderHostsRouter.use('/setup', leaderHostsSetupRouter)
 leaderHostsRouter.use('/switch', leaderHostsSwitchRouter)

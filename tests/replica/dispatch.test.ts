@@ -21,7 +21,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
-import { createDispatcher, closeFrame, ensureOpId, writeBudgetOf, WRITE_BUDGET_MS, MAX_WRITE_BUDGET_MS, OP_ID_HEADER, FORWARDED_AT_HEADER, OFFLINE_HEADER, WAIT_HEADER, type Dispatcher, type DispatchDeps, type ReplicaWriteResult } from '../../src/replica/dispatch.js'
+import { createDispatcher, closeFrame, ensureOpId, sendNeedsLeader, ANSWERED_VIA_HEADER, writeBudgetOf, WRITE_BUDGET_MS, MAX_WRITE_BUDGET_MS, OP_ID_HEADER, FORWARDED_AT_HEADER, OFFLINE_HEADER, WAIT_HEADER, type Dispatcher, type DispatchDeps, type ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import { classify, type RouteDecision } from '../../src/replica/route-table.js'
 import type { Route } from '../../src/host-server/route.js'
 import { notSent } from '../../src/host-server/daemon-link.js'
@@ -418,6 +418,16 @@ describe('the Mac away', () => {
     expect(r.status).toBe(503)
     expect(r.json.error).toMatchObject({ code: 'needs_leader', why: 'task_writes_need_mac', retryAfter: 5 })
     expect(r.headers[OFFLINE_HEADER]).toBe(String(AS_OF))
+  })
+
+  it('a route that answers needs_leader itself (sendNeedsLeader, routes/leader-hosts.ts) answers byte for byte as the dispatcher', async () => {
+    const r = await call('DELETE', '/api/v1/tasks/t1', { body: '{}' })
+    const got = { status: 0, headers: {} as Record<string, unknown>, text: '' }
+    const res = { headersSent: false, destroyed: false, writeHead: (s: number, h: Record<string, unknown>) => { got.status = s; got.headers = h }, end: (t: string) => { got.text = t } } as unknown as ServerResponse
+    sendNeedsLeader(res, 'task_writes_need_mac', { [OFFLINE_HEADER]: String(AS_OF) })
+    expect(got.status).toBe(r.status)
+    expect(got.text).toBe(r.text)
+    for (const h of ['retry-after', ANSWERED_VIA_HEADER, OFFLINE_HEADER, 'content-type']) expect(String(got.headers[h]), h).toBe(r.headers[h])
   })
 
   it('a refusal of the daemon reaches the route', async () => {

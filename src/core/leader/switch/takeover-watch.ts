@@ -17,7 +17,9 @@
  * re-check said "not now" is, up to three times, so a failing takeover never loops.
  *
  * It writes nothing in the home (the standby's rule): the ticket, the job's state and its log go to this machine's
- * standby folder, as a switch's do.
+ * standby folder, as a switch's do. After each round it leaves its verdict at the witnesses as a note (watch-note.ts),
+ * for a phone that reaches a server where the leader is away; with the takeover off it still reads every
+ * OFF_EVERY_MS, only for that note: never counted, never a takeover, the status's state stays `off`.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -34,6 +36,7 @@ import { permitHolderId } from './machine-id.js'
 import { readMarker } from './records.js'
 import { captureTails } from './takeover-tail.js'
 import { processAlive } from '../permit/instance-lock.js'
+import { createWatchNoter, type WatchSeen } from './watch-note.js'
 
 export type TakeoverWatchState = 'off' | 'watching' | 'gone' | 'waiting-for-person' | 'started' | 'given-up'
 
@@ -72,6 +75,8 @@ export interface TakeoverWatchOptions {
   read?: TakeoverRead
   start?: (o: { me: MachinePlace; standbyDir: string; switchId: string; env: NodeJS.ProcessEnv }) => Promise<{ ok: boolean; pid?: number; why?: string }>
   verify?: (standbyDir: string) => Promise<{ drift: number }>
+  /** Tests: where the round's note goes (watch-note.ts createWatchNoter). */
+  noter?: import('./watch-note.js').WatchNoter
 }
 
 const DEFAULT_EVERY_MS = 5_000
@@ -316,8 +321,18 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const set = (s: Omit<TakeoverWatchStatus, 'at'>) => { status = { ...s, at: new Date().toISOString() } }
   /** stop() ends the clock; a round already running checks this before it writes or starts anything. */
   const live = () => !stopped
+  // What this round read (for its note), and whether it read only for the note (the takeover off).
+  let seen: WatchSeen | null = null
+  let takeoverOff = false
+  const noter = o.noter ?? createWatchNoter({
+    me, log, live,
+    access: async () => (await import('./switch-notes.js')).notesAccessOf(copyHomeOf(standbyDir), env),
+    write: async (a, note) => (await import('./switch-notes.js')).writeSwitchNote(a, note),
+  })
 
   const round = async (): Promise<number> => {
+    seen = null
+    takeoverOff = false
     // A home another machine took over: what it wrote after the copy that machine started from is saved apart once
     // that copy's record reached this standby's copy (takeover-tail.ts), whatever the setting says now.
     if (o.home && readMarker(o.home)?.takeover) await captureTails({ home: o.home, standbyDir, me, log, live })
@@ -333,7 +348,19 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     const settings = copyCfg.flag ? copyCfg.settings : null
     const t = settings?.takeover
     const every = Math.max(250, Math.min(o.everyMs ?? DEFAULT_EVERY_MS, t ? Math.floor(t.afterMs / 4) : DEFAULT_EVERY_MS))
-    if (!settings || !t) { gone = null; set({ state: 'off', why: 'leader_switch.takeover is off in the leader\'s config (as the standby copy has it)' }); return o.everyMs ?? OFF_EVERY_MS }
+    if (!settings || !t) {
+      gone = null
+      set({ state: 'off', why: 'leader_switch.takeover is off in the leader\'s config (as the standby copy has it)' })
+      // The experiment on and the takeover off: one read a round, only for the note (read only; nothing counted or begun).
+      if (settings && live()) {
+        takeoverOff = true
+        try {
+          const reading = await (o.read ?? reader.readForTakeover)(settings, me, await copyWalnutId(standbyDir))
+          seen = { reading, verdict: judgeTakeover({ reading, me, settings, maxBehindMs: 0, copy: null }) }
+        } catch { seen = null }
+      }
+      return o.everyMs ?? OFF_EVERY_MS
+    }
     const target = machineById(settings, me)
     if (!target) { gone = null; set({ state: 'off', why: `this machine (${me}) is not one of leader_switch.machines in the leader's config` }); return every }
     if (path.resolve(target.standbyDir) !== standbyDir) { gone = null; set({ state: 'off', why: `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}` }); return every }
@@ -342,6 +369,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     // As the Walnut whose copy this is: a machine with no home of it has no id of its own.
     const reading = await (o.read ?? reader.readForTakeover)(settings, me, await copyWalnutId(standbyDir))
     const v = judgeTakeover({ reading, me, settings, maxBehindMs: t.maxBehindMs, copy: copyProgress(standbyDir) })
+    seen = { reading, verdict: v }
     if (!v.gone || !v.record) {
       if (gone) say('info', 'leader takeover: the leader answers again; the count starts over', { record: gone.record, why: v.why })
       gone = null
@@ -392,7 +420,12 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
       // wait, TAKEOVER_READ_WAIT_MS), and at least 250 ms after the last one ended.
       const began = Date.now()
       const ran = round().catch((err: unknown) => { log('warn', 'leader takeover: a round of the watch failed', { error: err instanceof Error ? err.message : String(err) }); return DEFAULT_EVERY_MS })
-        .then((next) => { running = null; schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next) })
+        .then((next) => {
+          running = null
+          // The round's verdict, for a phone where the leader is away; never awaited, never part of the judgement.
+          try { noter.leave(status, seen, takeoverOff) } catch { /* a note is never the watch's business */ }
+          schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next)
+        })
       running = ran
     }, ms)
     timer.unref?.()

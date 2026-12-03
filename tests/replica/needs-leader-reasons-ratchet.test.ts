@@ -10,6 +10,8 @@
  *     replica's error bodies, the daemon's `fail('needs_leader', ..., {detail:{why}})`)
  *   - the last argument of every `needsLeader(...)` call: a literal, or a
  *     `const NAME = '<code>'` it names (away-session-reads.ts)
+ *   - the second argument of every `sendNeedsLeader(...)` (dispatch.ts; a route that
+ *     answers the row's needs_leader itself, routes/leader-hosts.ts)
  *   - the first argument of every `new NeedsLeaderError(...)` (a host replica's
  *     own refusals of a copied store, core/replication/needs-leader.ts, answered
  *     503 needs_leader by the error handler), the same two ways
@@ -93,6 +95,8 @@ function collect(): Map<string, string[]> {
     }
     for (const args of callArgs(text, 'needsLeader')) addArg(args[args.length - 1] ?? '', 'needsLeader')
     for (const args of callArgs(text, 'NeedsLeaderError')) addArg(args[0] ?? '', 'NeedsLeaderError')
+    // A route that answers needs_leader itself, as the dispatcher does (dispatch.ts sendNeedsLeader: the why is second).
+    for (const args of callArgs(text, 'sendNeedsLeader')) addArg(args[1] ?? '', 'sendNeedsLeader')
     // The write port's own refusals (write-port.ts needsLeaderAnswer: the why is the first argument),
     // and the RPC refusals the replica throws as text (`needs_leader: <code>`, ws-writes.ts).
     for (const args of callArgs(text, 'needsLeaderAnswer')) {

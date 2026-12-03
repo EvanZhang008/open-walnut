@@ -37,7 +37,8 @@ The page reads `GET /api/leader-hosts` every 15 s while it is in view, and every
 no route refuses a session for being one). A paired device, a phone or a browser elsewhere, reads the same facts and
 gets no menu item; its help line names the machine to open ("To move it, open Remote Hosts in Walnut on <machine>").
 `POST /api/leader-hosts/check` from it is 403 `not_on_this_machine`. A follower sends these routes to the leader
-(`replica/route-table.ts`, `needs-leader`).
+(`replica/route-table.ts`, `needs-leader`); only `GET /api/leader-hosts` is answered by the follower itself while the
+leader is away ([On a phone, with the leader away](#on-a-phone-with-the-leader-away)).
 
 ## The readiness check
 
@@ -236,6 +237,43 @@ standby itself writes nothing in the home: the command writes what it writes. Ke
 `person_at_this_machine`); anyone else reads the same view with no key. "Which leads now" is said only of a home
 handed over.
 
+## On a phone, with the leader away
+
+A phone reaches the main Walnut through the cloud companion; when the main Walnut is away the companion answers the
+page itself. It holds no `leader_switch` (a replica's config copy drops it) and never judges who leads: it reads what
+the standby's automatic takeover watch left at the witness it keeps.
+
+- **The note** (`watch-note.ts`): after each round the watch (`takeover-watch.ts`) leaves its verdict at every
+  witness it reaches by ways a and b, as a switch note under the reserved id `watch` (`witness-wire.ts`
+  `WATCH_NOTE_ID`): its state, the machine the witnesses name, whether that machine's permission ran out at a
+  majority, how long the watch has counted it gone, how many witnesses answered of how many. Never a key, the config
+  or anything of the home. On a change, else every 5 minutes; one write at a time, never awaited by the round; a note
+  no witness took is said once in the log and tried again only at the next change or turn. Nothing while the copy's
+  config has the experiment off. With the experiment on and `leader_switch.takeover` off the watch still reads every
+  60 s, only for the note: read only (no proposal, grant or renew), nothing counted, its state stays `off`, and the note
+  says "the automatic takeover is off". A witness takes the watch's fields only under that id, and under it only a
+  watch's state, so no switch job writes as the watch; every switch reads its own id's notes only. An older witness
+  refuses a note with the new fields (its parser refuses unknown keys): the watch's write then counts 0 there, said
+  once, and nothing else changes.
+- **The answer** (`routes/leader-hosts.ts`, `watch-view.ts`): the route-table row of `GET /api/leader-hosts` is an
+  away read. With the experiment on as the leader set it (its config copy, `replica-takeover.ts leaderExperimentOn`)
+  the follower answers `{ on: true, canAct: false, away }`: the newest watch note at its witness root, of its Walnut
+  only (a host replica's `WALNUT_WALNUT_ID`; the companion, whose own id is not the leader's, reads the one Walnut whose
+  witnesses it keeps, and with several's reads none and cannot verify), read within 2 s, and whether it is stale (past 13 minutes: two
+  unchanged turns of the watch, one 60 s round, and two minutes for the two clocks). Off, the row's own 503
+  `needs_leader` (`fleet_needs_mac`), byte for byte the dispatcher's (`dispatch.ts sendNeedsLeader`). Its other routes
+  stay `needs-leader`.
+- **The line** (`away-model.ts`): "No leader" only from a fresh reading of a majority whose leader's permission ran
+  out, said as the watch's reading with its time ("No leader confirmed as of 10:02 AM, from cloud-box's standby watch:
+  home-mac's permission ran out; the automatic takeover is off."). "Not reached" when the witnesses still name a live
+  leader, "Switching" once the takeover started, else "Can't verify the leader" with the time of the last reading. A
+  machine id (32 hex, what a setup from this page writes) names no one: the line says "the standby" and "your main
+  Walnut". The one key is Check again ("No newer reading yet" when the same reading comes back). Read only: no row key,
+  no Add host.
+- **Taken over** (`hosts-view.ts takenOverOf`): on the new leader's own page, after an automatic takeover made it lead
+  and while that is the last change of leader (a week at most): "This Mac took over from cloud-box at 10:04 AM.
+  Changes after 10:02 AM may be missing." with View recovery details (Settings > Walnut Health).
+
 ## Main Walnut (More settings)
 
 With the experiment on, More settings starts with a "Main Walnut" group (`leader/MainWalnutGroup.tsx`, words in
@@ -303,6 +341,16 @@ numbers come later; with the way back there the row says so.
   a switch command started beside it refused, Request cancellation rolling it back; then a start that goes through (the
   roles turn round). With `LEADER_HOSTS_BROWSER=<dir>` the cancel once more and the switch that goes through are made
   by clicks (`window-switch-browser.ts`, the first engine), recorded, and the new leader's own page read after.
+- With the leader away: `tests/core/leader/switch/watch-note.test.ts` (each state's note, when it is left, one at a
+  time, a write none took, the wire's bounds, every reader of notes), `switch-notes.test.ts` (each state's note read
+  back through ways a and b, a job's step under `watch` refused), `takeover.test.ts` (the takeover off: reads only,
+  every witness file but the notes byte for byte, the state `off`; the experiment off: no read, no note),
+  `watch-view.test.ts` (newest, stale, unread), `tests/web/routes/leader-hosts.test.ts` (a follower: off 503 with its
+  headers, on the note), `tests/replica/dispatch.test.ts` (sendNeedsLeader byte for byte),
+  `tests/web/leader-away-model.test.ts` (every word). The rehearsal's kill takeover (`remote-takeover.ts`, `--remote
+  --only takeover-kill`) reads the page as a phone through the companion every second: once A is killed the companion
+  answers it itself, with what B's watch said; B's own page then says Taken over. With `LEADER_HOSTS_BROWSER=<dir>` a
+  phone walks it by taps (`phone-away-browser.ts`), recorded.
 - The standby's view (`tests/core/leader/switch/standby-switch.test.ts`: each stop's words and keys, the verdict's
   rules, the gates, the command's env and the home byte for byte around a key) and `scripts/leader-switch/
   standby-recovery-rehearsal.ts` (`--remote --only standby-recovery`): a switch stopped before its commit (kill points
@@ -312,7 +360,6 @@ numbers come later; with the way back there the row says so.
 
 ## Not built yet
 
-- The phone's read-only recovery mode (the phone reaches no standby: it reads the companion).
 - Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
-- The standby's own page after a takeover, the phone with no leader; the guards for a cut link during a
+- The standby's own page after a takeover; the guards for a cut link during a
   switch; the names after a switch.

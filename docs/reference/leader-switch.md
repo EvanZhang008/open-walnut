@@ -786,6 +786,10 @@ most) and never touches the permit record, so the permit's model check is unchan
 request is proved like a permit request (a single-use nonce, the witness's key): a replay or a
 wrong key writes nothing.
 
+The standby's takeover watch leaves its verdict the same way, under the reserved id `watch` (one note per standby
+machine, never read as a switch's), for a phone that reaches the companion while the leader is away
+([leader-switch-hosts.md](./leader-switch-hosts.md#on-a-phone-with-the-leader-away)).
+
 `walnut leader switch --status` works on either machine: this machine's jobs (step, running,
 last line), the witnesses' record as this machine reads it (its server's links, else its own ways),
 and each machine's newest note of the switch.

@@ -173,7 +173,9 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   //   who leads the hosts (this replica would call itself the primary)
   { method: 'GET', pattern: '/api/leader', away: 'needs-leader', why: 'fleet_needs_mac' },
   //   which machine is the main Walnut, its standby copy and the witnesses, and a readiness check (routes/leader-hosts.ts)
-  { method: 'GET', pattern: '/api/leader-hosts', away: 'needs-leader', why: 'fleet_needs_mac' },
+  // Away, the page's facts from the standby watch's notes at this server's witness (routes/leader-hosts.ts, watch-view.ts),
+  // with the experiment switchable_leader on; off, the route answers this row's needs_leader as before.
+  { method: 'GET', pattern: '/api/leader-hosts', away: 'read' },
   { method: 'GET', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
   { method: 'WRITE', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
   //   every host's connect state (this replica has no ssh pool: every host would read idle),

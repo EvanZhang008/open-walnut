@@ -4,7 +4,7 @@
  * each one's last confirmation kept).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { behindSeconds, hostRoles, machineOfHost, resetWitnessCacheForTests, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import { behindSeconds, hostRoles, machineOfHost, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
 import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const settings = {
@@ -119,5 +119,28 @@ describe('witness read for the page', () => {
   it('a server that does not lead confirms none', async () => {
     const r = await witnessFacts(async () => ({ answered: 3, of: 3, sightings: list.map((witness) => ({ witness })), leading: false }), list, Date.now())
     expect(r).toMatchObject({ naming: 0, unconfirmed: list.map((id) => ({ id })) })
+  })
+})
+
+describe('takenOverOf', () => {
+  const NOW = Date.parse('2026-12-03T10:00:00.000Z')
+  const LED = '2026-12-03T09:00:00.000Z'
+  const t = { id: 'takeover-1', from: 'm-a', to: 'm-b', ledAt: LED, takenAt: '2026-12-03T08:59:00.000Z', behindAtMostMs: 4_000 }
+  const h = (switchId: string, to: string) => ({ switchId, to })
+  it('the takeover that made this machine the leader, while it is the last change of leader and under a week old', () => {
+    expect(takenOverOf({ history: [h('sw-0', 'm-a'), h('takeover-1', 'm-b')], takeovers: [t], machine: 'm-b', now: NOW }))
+      .toEqual({ id: 'takeover-1', from: 'm-a', to: 'm-b', ledAt: LED, takenAt: t.takenAt, behindAtMostMs: 4_000, byHand: false })
+    expect(takenOverOf({ history: [h('takeover-1', 'm-b')], takeovers: [{ ...t, acceptedBehind: true }], machine: 'm-b', now: NOW })?.byHand).toBe(true)
+  })
+  it('none after a later switch, on another machine, before it led, a week after, or for a hand switch', () => {
+    const one = (o: Partial<Parameters<typeof takenOverOf>[0]>) => takenOverOf({ history: [h('takeover-1', 'm-b')], takeovers: [t], machine: 'm-b', now: NOW, ...o })
+    expect(one({ history: [h('takeover-1', 'm-b'), h('sw-2', 'm-a')] })).toBeNull()
+    expect(one({ history: [h('takeover-1', 'm-b'), h('sw-3', 'm-b')] })).toBeNull()
+    expect(one({ machine: 'm-a' })).toBeNull()
+    expect(one({ machine: null })).toBeNull()
+    expect(one({ takeovers: [{ ...t, ledAt: undefined }] })).toBeNull()
+    expect(one({ now: Date.parse(LED) + TAKEN_OVER_SHOWN_MS })).toBeNull()
+    expect(one({ now: Date.parse(LED) + TAKEN_OVER_SHOWN_MS - 1 })).not.toBeNull()
+    expect(one({ history: [] })).toBeNull()
   })
 })

@@ -9,7 +9,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { setUpLocalWitnesses, forgetLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { setUpLocalWitnesses, forgetLocalWitnesses, NOTES_FILE } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { TAKEOVER_OFF_WHY } from '../../../../src/core/leader/switch/watch-note.js'
+import { WATCH_NOTE_ID } from '../../../../src/core/leader/switch/witness-wire.js'
 import { startPermitRuntime, wantFor, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { currentLeaderPermit, leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/leader/switch/boot.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
@@ -494,6 +496,67 @@ describe('the standby\'s watch', () => {
     expect(watch.status().state).toBe('watching')
     expect(started).toEqual([])
     await watch.stop()
+  }, 30_000)
+
+  /** Every file in the witness dirs and its bytes, the switch notes aside (the one file a watch's note may change). */
+  const witnessFiles = () => Object.fromEntries(settings.witnesses.flatMap((w) => (fs.readdirSync(w.dir, { recursive: true }) as string[])
+    .filter((f) => !f.startsWith(NOTES_FILE) && fs.statSync(path.join(w.dir, f)).isFile()).map((f) => [`${w.id}/${f}`, fs.readFileSync(path.join(w.dir, f), 'utf8')])))
+  const watchNote = (w: string) => {
+    const f = path.join(settings.witnesses.find((x) => x.id === w)!.dir, NOTES_FILE)
+    return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).notes as Array<Record<string, unknown>>).find((n) => n.switchId === WATCH_NOTE_ID) ?? null : null
+  }
+  /** Rounds of the watch, counted by its status's time (a round sets it once). */
+  const rounds = async (watch: { status(): { at: string } }, n: number) => {
+    const seenAt = new Set<string>()
+    await until(`${n} rounds of the watch`, () => { seenAt.add(watch.status().at); return seenAt.size > n }, 20_000)
+  }
+
+  it('with the takeover off it reads only, for its note: nothing counted or begun, the state stays off, the witnesses change only in their notes', async () => {
+    // The Walnut id rides the copy (auth.json): the note goes to that Walnut's witnesses.
+    fs.writeFileSync(path.join(home('machine-b'), 'auth.json'), JSON.stringify({ devices: [], instanceId: '0123456789abcdef0123456789abcdef' }))
+    await leaderCopied(false)
+    await crashedLeader('machine-b')
+    const before = witnessFiles()
+    const started: string[] = []
+    const states = new Set<string>()
+    reads = 0
+    const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    // The record runs out (its hold, a few seconds): the note says so, and the takeover is off.
+    await until('the note to say the leader is gone', () => { states.add(watch.status().state); return watchNote('w1')?.gone === true }, 20_000, () => ({ status: watch.status(), note: watchNote('w1') }))
+    await moreRounds(4)
+    states.add(watch.status().state)
+    watch.stop()
+    expect([...states]).toEqual(['off'])
+    expect(watch.status().why).toMatch(/takeover is off/)
+    expect(reads).toBeGreaterThanOrEqual(4)
+    expect(started).toEqual([])
+    // Only reads reached the witnesses: every record and file there byte for byte as before, the notes aside.
+    expect(witnessFiles()).toEqual(before)
+    for (const w of ['w1', 'w2', 'w3']) {
+      expect(watchNote(w)).toMatchObject({ machine: 'machine-a', step: 'off', why: TAKEOVER_OFF_WHY, leader: 'machine-b', gone: true, answered: 3, of: 3, needed: 2 })
+      expect(watchNote(w)).not.toHaveProperty('goneForMs')
+    }
+    // No takeover state anywhere: no ticket or job state in the standby folder, nothing in the home.
+    const folder = switchFolder(standby('machine-a'))
+    expect(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.startsWith('takeover-')) : []).toEqual([])
+    expect(readTakeovers(home('machine-a'))).toEqual([])
+    expect(fs.existsSync(switchFolder(home('machine-a')))).toBe(false)
+  }, 30_000)
+
+  it('with the experiment off in the leader\'s data it neither reads nor leaves a note', async () => {
+    fs.writeFileSync(path.join(home('machine-b'), 'auth.json'), JSON.stringify({ devices: [], instanceId: '0123456789abcdef0123456789abcdef' }))
+    await leaderCopied(false)
+    const off = configText(false).replace('switchable_leader: true', 'switchable_leader: false')
+    fs.writeFileSync(path.join(home('machine-b'), 'config.yaml'), off)
+    expect((await snapshotTo(home('machine-b'), standby('machine-a'))).ok).toBe(true)
+    await crashedLeader('machine-b')
+    reads = 0
+    const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async () => ({ ok: true }) })!
+    await rounds(watch, 4)
+    watch.stop()
+    expect(watch.status().state).toBe('off')
+    expect(reads).toBe(0)
+    for (const w of settings.witnesses) expect(fs.existsSync(path.join(w.dir, NOTES_FILE))).toBe(false)
   }, 30_000)
 
   it('a watch stopped while its round runs writes no ticket and starts no job after the stop', async () => {

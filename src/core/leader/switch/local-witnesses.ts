@@ -28,7 +28,7 @@ import type { LocalWitnessPlace } from './settings.js'
 import { parseSwitchNote, type SwitchNote } from './witness-wire.js'
 
 import { registerMemoryHolder } from '../../observability/memory-ledger.js'
-import { WITNESS_RECORD_FILE } from '../../../lib/witness-record-files.js'
+import { WITNESS_NOTES_FILE, WITNESS_RECORD_FILE } from '../../../lib/witness-record-files.js'
 
 const RECORD = WITNESS_RECORD_FILE
 /** The witness's own key beside its record (witness-route.ts writes it at the setup). */
@@ -93,7 +93,7 @@ export function witnessHoldsRecord(dir: string): boolean {
 }
 
 /** Switch notes beside the record (witness-wire.ts SwitchNote): never read by the permit core. */
-export const NOTES_FILE = 'switch-notes.json'
+export const NOTES_FILE = WITNESS_NOTES_FILE
 /** The newest note of each machine in each switch, at most this many (the oldest go first). */
 const MAX_NOTES = 32
 
@@ -113,8 +113,11 @@ export function serveSwitchNote(dir: string, op: { op: 'write'; note: SwitchNote
   if (!fs.existsSync(path.join(dir, RECORD))) return Promise.resolve(null)
   const file = path.join(dir, NOTES_FILE)
   if (op.op === 'read') return Promise.resolve(readNotesFile(file).filter((n) => n.switchId === op.switchId))
+  // Way a's note is checked as the door checks way b's (witness-wire.ts parseSwitchNote): a watch's id with a job's step,
+  // or a field out of bounds, is kept by no witness.
+  const n = parseSwitchNote(op.note)
+  if (!n) return Promise.resolve(null)
   return withFileLock(file, async () => {
-    const n = op.note
     const kept = readNotesFile(file).filter((x) => !(x.switchId === n.switchId && x.machine === n.machine))
     const all = [...kept, n].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-MAX_NOTES)
     const tmp = `${file}.${process.pid}.tmp`

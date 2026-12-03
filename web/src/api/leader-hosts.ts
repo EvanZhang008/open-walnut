@@ -171,6 +171,44 @@ export interface LeaderHostsFacts {
   switch?: WindowSwitch | null;
   switchOffer?: SwitchGate | null;
   switchResume?: SwitchGate | null;
+  /** A server where the leader is away (the cloud companion): the standby watch's newest reading here (core/leader/switch/watch-view.ts). */
+  away?: AwayFacts;
+  /** The automatic takeover that made this home the leader, while it is the last change of leader (hosts-view.ts takenOverOf). */
+  takenOver?: TakenOverFacts | null;
+}
+
+/** The standby watch's newest note one server read (core/leader/switch/watch-view.ts AwayWatch); times in ms. */
+export interface AwayWatch {
+  machine: string;
+  state: 'off' | 'watching' | 'gone' | 'waiting-for-person' | 'started' | 'given-up' | string;
+  at: number;
+  why?: string;
+  leader?: string;
+  gone?: boolean;
+  goneForMs?: number;
+  answered?: number;
+  of?: number;
+  needed?: number;
+}
+
+export interface AwayFacts {
+  readAt: number;
+  /** This server keeps a witness of this Walnut: only then can a watch's note reach it. */
+  keeps: boolean;
+  watch: AwayWatch | null;
+  stale: boolean;
+  unread?: string;
+}
+
+export interface TakenOverFacts {
+  id: string;
+  from: string;
+  to: string;
+  ledAt: string;
+  /** The moment the copy stops at, by the old leader's clock ('' unknown). */
+  takenAt: string;
+  behindAtMostMs?: number;
+  byHand: boolean;
 }
 
 export function fetchLeaderHosts(): Promise<LeaderHostsFacts> {

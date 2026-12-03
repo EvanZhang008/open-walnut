@@ -252,6 +252,17 @@ const MESSAGES: Record<string, string> = {
   journal_unsure: 'This host did not answer, and it may have kept the change; check it before you try again.',
 }
 
+/**
+ * The 503 needs_leader answer, with the headers every one carries (and `headers`, the caller's copy age). A route this
+ * table lets run here while the leader is away answers it too when it has nothing of its own to say
+ * (routes/leader-hosts.ts with the experiment off): byte for byte the dispatcher's.
+ */
+export function sendNeedsLeader(res: ServerResponse, why: string, headers: Record<string, string> = {}, message = MESSAGES.needs_leader): void {
+  sendJson(res, 503, { error: { code: 'needs_leader', why, retryAfter: 5, message } }, {
+    ...headers, [ANSWERED_VIA_HEADER]: 'replica', 'retry-after': '5',
+  })
+}
+
 export { closeFrame }
 
 /** Read a request's whole body (bounded): over `max`, it stops reading and rejects 413 (the caller answers, then closes). */
@@ -451,16 +462,12 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
   }
 
   function needsLeader(req: IncomingMessage, res: ServerResponse, why: string): void {
-    sendJson(res, 503, { error: { code: 'needs_leader', why, retryAfter: 5, message: MESSAGES.needs_leader } }, {
-      ...offlineHeader(req), [ANSWERED_VIA_HEADER]: 'replica', 'retry-after': '5',
-    })
+    sendNeedsLeader(res, why, offlineHeader(req))
   }
 
   /** A read of a row this service keeps no copy of (copyless-reads.ts): the caller's final answer, at once. */
   function noCopy(req: IncomingMessage, res: ServerResponse): void {
-    sendJson(res, 503, { error: { code: 'needs_leader', why: 'no_copy', retryAfter: 5, message: NO_COPY_MESSAGE } }, {
-      ...offlineHeader(req), [ANSWERED_VIA_HEADER]: 'replica', 'retry-after': '5',
-    })
+    sendNeedsLeader(res, 'no_copy', offlineHeader(req), NO_COPY_MESSAGE)
   }
 
   /** A caller with no known token, before any byte of its body is read; the connection closes after. */

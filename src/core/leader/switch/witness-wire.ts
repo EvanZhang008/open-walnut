@@ -185,14 +185,37 @@ export function setupAllowed(setup: WitnessSetup): { ok: true } | { ok: false; e
 // with no link between them. A note is never trusted for safety and never touches the permit
 // record: a lost or false one only changes how soon a side gives up; the permit still picks one leader.
 
-/** One machine's newest step in one switch. */
+/**
+ * One machine's newest step in one switch; or, under the reserved id WATCH_NOTE_ID, a standby machine's automatic
+ * takeover watch's newest verdict (takeover-watch.ts), which a phone reads where the leader is away (watch-view.ts).
+ */
 export interface SwitchNote {
   switchId: string
   machine: string
   step: string
   why?: string
   at: string
+  /** A watch note only: the machine the witnesses name, whether its permission ran out at a majority, for how long the watch counted it, and how many witnesses answered of how many (`needed` a majority). */
+  leader?: string
+  gone?: boolean
+  goneForMs?: number
+  answered?: number
+  of?: number
+  needed?: number
 }
+
+/**
+ * The switch id a watch note is kept under, one per standby machine at each witness. A switch's id is never it
+ * (flow.ts newSwitchId writes `<date>T<time>-<hex>`), and a note under it must carry a watch's state (WATCH_NOTE_STEPS):
+ * every note reader asks for one switch's id, so a watch note is never read as a switch.
+ */
+export const WATCH_NOTE_ID = 'watch'
+/** The watch's states (takeover-watch.ts TakeoverWatchState), the only steps a watch note carries. */
+export const WATCH_NOTE_STEPS: readonly string[] = ['off', 'watching', 'gone', 'waiting-for-person', 'started', 'given-up']
+/** A watch note's reason is a line for a person on a phone. */
+export const WATCH_WHY_MAX = 300
+const WATCH_FIELDS = ['leader', 'gone', 'goneForMs', 'answered', 'of', 'needed']
+const isCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 64
 
 export interface NoteCall {
   v: 1
@@ -206,10 +229,25 @@ export const NOTE_WHY_MAX = 600
 
 export function parseSwitchNote(raw: unknown): SwitchNote | null {
   if (!isObj(raw)) return null
-  for (const k of Object.keys(raw)) if (!['switchId', 'machine', 'step', 'why', 'at'].includes(k)) return null
+  const watch = raw.switchId === WATCH_NOTE_ID
+  // The watch's fields only on a watch note; a note under the watch's id only with a watch's state (a switch job's
+  // step there is refused, so no job can write as the watch).
+  for (const k of Object.keys(raw)) if (!['switchId', 'machine', 'step', 'why', 'at', ...(watch ? WATCH_FIELDS : [])].includes(k)) return null
   if (!isWitnessName(raw.switchId) || !isWitnessName(raw.machine) || !isWitnessName(raw.step) || !isStr(raw.at, 40) || !raw.at) return null
-  if (raw.why !== undefined && !isStr(raw.why, NOTE_WHY_MAX)) return null
-  return { switchId: raw.switchId, machine: raw.machine, step: raw.step, ...(typeof raw.why === 'string' ? { why: raw.why } : {}), at: raw.at }
+  if (raw.why !== undefined && !isStr(raw.why, watch ? WATCH_WHY_MAX : NOTE_WHY_MAX)) return null
+  const base = { switchId: raw.switchId, machine: raw.machine, step: raw.step, ...(typeof raw.why === 'string' ? { why: raw.why } : {}), at: raw.at }
+  if (!watch) return base
+  if (!WATCH_NOTE_STEPS.includes(raw.step)) return null
+  if (raw.leader !== undefined && !isWitnessName(raw.leader)) return null
+  if (raw.gone !== undefined && typeof raw.gone !== 'boolean') return null
+  if (raw.goneForMs !== undefined && !(Number.isInteger(raw.goneForMs) && (raw.goneForMs as number) >= 0 && (raw.goneForMs as number) <= 365 * 86_400_000)) return null
+  for (const k of ['answered', 'of', 'needed'] as const) if (raw[k] !== undefined && !isCount(raw[k])) return null
+  return {
+    ...base,
+    ...(raw.leader !== undefined ? { leader: raw.leader as string } : {}), ...(raw.gone !== undefined ? { gone: raw.gone as boolean } : {}),
+    ...(raw.goneForMs !== undefined ? { goneForMs: raw.goneForMs as number } : {}), ...(raw.answered !== undefined ? { answered: raw.answered as number } : {}),
+    ...(raw.of !== undefined ? { of: raw.of as number } : {}), ...(raw.needed !== undefined ? { needed: raw.needed as number } : {}),
+  }
 }
 
 export function parseNoteCall(raw: unknown): NoteCall | null {

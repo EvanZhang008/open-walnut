@@ -27,6 +27,7 @@ import { useRowReport } from './host-list-store';
 import { useHostSettingsLook } from './host-settings-data';
 import type { RowReport } from './host-row-model';
 import { useLeaderRow } from './leader/useLeaderRow';
+import { useLeaderAway } from './leader/LeaderHostsContext';
 
 export interface RowPrimary {
   /** What the button says now (its busy words while it runs). */
@@ -118,6 +119,8 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   const look = (!!needsLook || !!settingsLook) && !!report?.counted && !off;
   // The main Walnut's part of a machine's row (leader/useLeaderRow.tsx): its tag, its standby copy, its menu's first item.
   const leader = useLeaderRow(report ? { alias, local: !!report.local, name } : null, () => requestAnimationFrame(() => focusLanded(moreRef.current)));
+  // The main Walnut away (a follower's answer): the row reads only, with no action and no menu.
+  const readOnly = useLeaderAway();
   useRowReport(report ? { ...report, key: rowKey, name, needsLook: look } : null);
   // Every row the count counts says what to look at, in one line: its own warning, else what its
   // settings need (2026-11-05 review: four status lines stacked on one row).
@@ -186,7 +189,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
         control={
           <span className="rh-row-actions" ref={anchor}>
             <span className="rh-row-primary">
-              {primary && (
+              {primary && !readOnly && (
                 <SettingsButton
                   disabled={primary.disabled}
                   // Busy (Retrying..., Installing...) it stays where it is and keeps the focus.
@@ -203,7 +206,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
                 </SettingsButton>
               )}
             </span>
-            {items.length > 0 ? (
+            {items.length > 0 && !readOnly ? (
               <button
                 ref={moreRef}
                 type="button"
@@ -229,7 +232,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           </span>
         }
       />
-      {menuAt && (
+      {menuAt && !readOnly && (
         <ContextMenu
           point={menuAt}
           anchorRef={anchor}

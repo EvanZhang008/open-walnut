@@ -32,6 +32,13 @@ vi.mock('../../../src/core/leader/switch/readiness-deps.js', () => ({
   }),
 }));
 
+// A follower reads the experiment as the leader set it: its config copy (replication/kinds/config.ts).
+let copyFlags: Record<string, boolean> | null = null;
+vi.mock('../../../src/core/replication/kinds/config.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readConfigCopy: async () => (copyFlags ? { experimental: copyFlags } : null),
+}));
+
 import express from 'express';
 import request from 'supertest';
 import { WALNUT_HOME } from '../../../src/constants.js';
@@ -146,5 +153,46 @@ describe('/api/leader-hosts', () => {
     for (let i = 0; i < 200 && !readinessCheck()?.finishedAt; i++) await new Promise((r) => setTimeout(r, 5));
     const ended = (await request(app()).get('/api/leader-hosts')).body.check;
     expect(ended).toMatchObject({ id: first.body.check.id, verdict: 'refused' });
+  });
+});
+
+describe('/api/leader-hosts on a follower, where the leader is away (its route-table row is an away read)', () => {
+  const WALNUT = 'walnut-away-route';
+  const root = () => path.join(WALNUT_HOME, 'machine', 'leader-witness');
+  beforeEach(() => {
+    vi.stubEnv('WALNUT_ROLE', 'replica');
+    vi.stubEnv('WALNUT_MACHINE_ID_FILE', path.join(WALNUT_HOME, 'machine', 'machine-id'));
+    vi.stubEnv('WALNUT_WALNUT_ID', WALNUT);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); copyFlags = null; });
+
+  it('off: the row\'s own needs_leader, its headers too, as the dispatcher answers it', async () => {
+    // This server's own config.yaml with the experiment on is not the user's switch: the leader's copy says off.
+    await updateConfig({ experimental: { switchable_leader: true } } as never);
+    copyFlags = { switchable_leader: false };
+    const r = await request(app()).get('/api/leader-hosts');
+    expect(r.status).toBe(503);
+    expect(r.body).toEqual({ error: { code: 'needs_leader', why: 'fleet_needs_mac', retryAfter: 5, message: expect.stringMatching(/\S/) } });
+    expect(r.headers['retry-after']).toBe('5');
+    expect(r.headers['x-walnut-answered-via']).toBe('replica');
+  });
+
+  it('on: the standby watch\'s newest note at this server\'s witness, read only, and no one may act from here', async () => {
+    copyFlags = { switchable_leader: true };
+    const empty = await request(app()).get('/api/leader-hosts');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toMatchObject({ on: true, canAct: false, away: { keeps: false, watch: null, stale: true } });
+    expect(empty.body).not.toHaveProperty('hosts');
+    const dir = path.join(root(), WALNUT, 'w-cloud');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'permit-record.json'), '{}');
+    const at = new Date(Date.now() - 30_000).toISOString();
+    fs.writeFileSync(path.join(dir, 'switch-notes.json'), JSON.stringify({ notes: [{ switchId: 'watch', machine: 'machine-b', step: 'off', why: 'the automatic takeover is off', at, leader: 'machine-a', gone: true, answered: 3, of: 3, needed: 2 }] }));
+    const before = fs.readFileSync(path.join(dir, 'switch-notes.json'), 'utf8');
+    const read = await request(app()).get('/api/leader-hosts').set(PHONE);
+    expect(read.body).toMatchObject({ on: true, canAct: false, away: { keeps: true, stale: false, watch: { machine: 'machine-b', state: 'off', leader: 'machine-a', gone: true, at: Date.parse(at) } } });
+    // The person at this server's own window cannot act from it either: a follower holds no switch.
+    expect((await request(app()).get('/api/leader-hosts')).body.canAct).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'switch-notes.json'), 'utf8')).toBe(before);
   });
 });

@@ -3,31 +3,69 @@
  * and one sentence (a switch under way or just ended first, switch-model.ts; else where the main Walnut runs, its
  * standby copy, the witnesses), and in calm states the help line
  * that ties "Your main Walnut" to the leader and says where to move it. Nothing with the experiment off.
+ *
+ * Where the leader is away (a follower's answer, away-model.ts) the line says what the standby watch read, with one
+ * read-only key, Check again; after an automatic takeover the main Walnut's line says from when changes may be missing,
+ * with View recovery details (Settings > Walnut Health).
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { SettingsGroup } from '../../SettingsSection';
-import { hostsLine } from './leader-hosts-model';
+import { SettingsButton } from '../../inputs/SettingsButton';
+import { HEALTH_PATH } from '../RealUseTables';
+import { awayLine, takenOverLine, type AwayLine } from './away-model';
+import { clock, hostsLine } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { switchShown, switchView } from './switch-model';
 
 export function LeaderHostsLine() {
   const ctx = useLeaderHosts();
+  // Check again: the reading's time when it was pressed, while it reads, then whether a newer one came.
+  const [checking, setChecking] = useState(false);
+  const [sameAs, setSameAs] = useState<number | null>(null);
   if (!ctx?.facts) return null;
-  // A switch under way (or just ended, until closed) says so first: its line is the switch's.
-  const view = switchView(ctx.facts, ctx.names, { failedSince: ctx.failedSince });
-  const sv = view && switchShown(view, ctx.facts.switch?.id, ctx.dismissedSwitch) ? view : null;
-  const line = sv ? { word: sv.word, tone: sv.tone, text: sv.text, help: null } : hostsLine(ctx.facts, ctx.names, { mainName: ctx.facts.here?.name || undefined });
+  const f = ctx.facts;
+  // Where the leader is away the follower's facts have nothing else; then a switch under way (or just ended, until
+  // closed) says so first; then a takeover that made this home the leader.
+  const away = awayLine(f, ctx.names);
+  const view = away ? null : switchView(f, ctx.names, { failedSince: ctx.failedSince });
+  const sv = view && switchShown(view, f.switch?.id, ctx.dismissedSwitch) ? view : null;
+  const line: AwayLine | null = away ?? (sv ? { word: sv.word, tone: sv.tone, text: sv.text, help: null }
+    : takenOverLine(f, ctx.names) ?? hostsLine(f, ctx.names, { mainName: f.here?.name || undefined }));
   if (!line) return null;
+  const readAt = f.away?.watch?.at ?? null;
+  const checkAgain = async () => {
+    const before = readAt;
+    setChecking(true);
+    setSameAs(null);
+    try { await ctx.refresh(); } finally { setChecking(false); }
+    setSameAs(before);
+  };
   return (
-    <span className="rh-leader-hosts" data-testid="rh-leader-hosts">
+    <span className={`rh-leader-hosts${line.block ? ' rh-leader-hosts--block' : ''}`} data-testid="rh-leader-hosts">
       <span className="rh-leader-hosts-state" role="status" data-testid="rh-leader-hosts-state">
         <NoticeStatus tone={line.tone} whole>{line.word}</NoticeStatus>
         <span className="rh-leader-hosts-text">{line.text}</span>
       </span>
       {line.help && <span className="rh-leader-hosts-help" data-testid="rh-leader-hosts-help">{line.help}</span>}
+      {line.action === 'check-again' && (
+        <span className="rh-leader-hosts-action">
+          <SettingsButton onClick={() => void checkAgain()} disabled={checking} data-testid="rh-leader-check-again">{checking ? 'Checking...' : 'Check again'}</SettingsButton>
+          {!checking && sameAs !== null && sameAs === readAt && (
+            <span className="rh-leader-hosts-help" role="status" data-testid="rh-leader-check-same">No newer reading yet: this is still the one from {clock(sameAs)}.</span>
+          )}
+        </span>
+      )}
+      {line.action === 'recovery' && <span className="rh-leader-hosts-action"><RecoveryKey /></span>}
     </span>
   );
+}
+
+/** Walnut Health keeps what the takeover left for the person (core/leader/switch/takeover-settle.ts). */
+function RecoveryKey() {
+  const navigate = useNavigate();
+  return <SettingsButton onClick={() => navigate(HEALTH_PATH)} data-testid="rh-leader-recovery">View recovery details</SettingsButton>;
 }
 
 /** The Hosts group, with that line as its description only while the experiment is on (off: the group as it was). */

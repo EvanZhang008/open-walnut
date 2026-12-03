@@ -9,6 +9,8 @@ import path from 'node:path'
 
 /** A witness's record file in its directory. */
 export const WITNESS_RECORD_FILE = 'permit-record.json'
+/** The switch notes kept beside it (core/leader/switch/local-witnesses.ts serveSwitchNote). */
+export const WITNESS_NOTES_FILE = 'switch-notes.json'
 
 /** The witnesses of `walnutId` whose record file is under `root` (a file check only: a record never taken counts too). */
 export function witnessRecordFilesHere(root: string, walnutId: string): string[] {

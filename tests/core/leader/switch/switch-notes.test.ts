@@ -1,7 +1,8 @@
 /**
  * Switch notes (switch-notes.ts, the note call of witness-wire.ts and witness-door.ts): written and read
  * through ways a and b with each witness's own key, beside the record and never in it. A replayed note
- * request and a wrong key are refused before anything is written.
+ * request and a wrong key are refused before anything is written. The standby watch's notes (watch-note.ts) ride
+ * the same calls under the reserved id WATCH_NOTE_ID: read back whole, refused with a job's step, never a switch's.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -12,7 +13,7 @@ import { directWitnessCall, type DoorPost } from '../../../../src/core/leader/sw
 import { setUpMachineWitness, witnessDir } from '../../../../src/core/leader/switch/witness-route.js'
 import { readSwitchNotes, writeSwitchNote, type NotesAccess } from '../../../../src/core/leader/switch/switch-notes.js'
 import { NOTES_FILE, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
-import { parseNoteCall, NOTE_WHY_MAX } from '../../../../src/core/leader/switch/witness-wire.js'
+import { parseNoteCall, NOTE_WHY_MAX, WATCH_NOTE_ID, WATCH_NOTE_STEPS } from '../../../../src/core/leader/switch/witness-wire.js'
 import type { RemoteWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { proofSecret } from '../../../../src/utils/hmac-proof.js'
 import { blankEvidence } from '../../../helpers/witness-machines.js'
@@ -94,6 +95,34 @@ describe('switch notes through ways a and b', () => {
     expect(await writeSwitchNote(stranger, { switchId: 'S4', machine: 'machine-b', step: 'x' })).toBe(0)
     expect(parseNoteCall({ v: 1, walnutId: WALNUT, witness: 'w-a', request: { type: 'read' }, note: { op: 'read', switchId: 'S' } })).toBeNull()
     expect(parseNoteCall({ v: 1, walnutId: WALNUT, witness: 'w-a', note: { op: 'write', note: { switchId: 'S', machine: 'm', step: 's', at: 'now', extra: 1 } } })).toBeNull()
+  })
+
+  it('a watch note of each state is read back whole through ways a and b, and no switch reads it as one of its notes', async () => {
+    const a = accessOf('machine-a', [{ ...place('w-a'), machine: 'machine-a' }, place('w-b'), place('w-k')])
+    const b = accessOf('machine-b', [place('w-a'), place('w-b'), place('w-k')])
+    expect(await writeSwitchNote(b, { switchId: 'S6', machine: 'machine-b', step: 'waiting-mark' })).toBe(3)
+    for (const [i, step] of WATCH_NOTE_STEPS.entries()) {
+      const note = { switchId: WATCH_NOTE_ID, machine: 'machine-a', step, why: `round ${i}`, leader: 'machine-b', gone: i % 2 === 0, goneForMs: 1_000 * i, answered: 2, of: 3, needed: 2, at: new Date(Date.now() + i).toISOString() }
+      // Written by way a at w-a and by way b at the others; read by way b only (machine-b keeps no witness).
+      expect(await writeSwitchNote(a, note)).toBe(3)
+      expect((await readSwitchNotes(b, WATCH_NOTE_ID)).get('machine-a')).toEqual(note)
+    }
+    // One watch note per machine at each witness: the newest replaced the others.
+    const kept = JSON.parse(fs.readFileSync(notesOf('w-b'), 'utf8')).notes.filter((n: { switchId: string }) => n.switchId === WATCH_NOTE_ID)
+    expect(kept).toHaveLength(1)
+    // A switch's readers ask for its own id: the watch's notes are not among them.
+    const s6 = await readSwitchNotes(a, 'S6')
+    expect([...s6.values()].map((n) => n.switchId)).toEqual(['S6'])
+  })
+
+  it('a job\'s step under the watch\'s id, a watch\'s field on a switch note, or a long reason is kept by no witness', async () => {
+    const a = accessOf('machine-a', [{ ...place('w-a'), machine: 'machine-a' }, place('w-b'), place('w-k')])
+    const before = LIST.map((id) => fs.readFileSync(notesOf(id), 'utf8'))
+    expect(await writeSwitchNote(a, { switchId: WATCH_NOTE_ID, machine: 'machine-a', step: 'handed-over' })).toBe(0)
+    expect(await writeSwitchNote(a, { switchId: 'S7', machine: 'machine-a', step: 'handed-over', leader: 'machine-b' })).toBe(0)
+    expect(await writeSwitchNote(a, { switchId: WATCH_NOTE_ID, machine: 'machine-a', step: 'watching', why: 'x'.repeat(301) })).toBe(0)
+    expect(await writeSwitchNote(a, { switchId: WATCH_NOTE_ID, machine: 'machine-a', step: 'watching', of: 65 })).toBe(0)
+    expect(LIST.map((id) => fs.readFileSync(notesOf(id), 'utf8'))).toEqual(before)
   })
 
   it('a dir witness (one computer) keeps notes beside its record, and a missing one answers none', async () => {
