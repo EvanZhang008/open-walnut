@@ -12,6 +12,12 @@
  *     writer, a snooze's end, the drawing of a held row whose key asks it). A new one fails here
  *     until it is one or the other.
  *  2. The readers that decide sight, the count, the group and the keys are named, and each asks it.
+ *  3. Every function on the server or the web that decides where a card is drawn or what word it
+ *     reads (the group's word or dot, the Acknowledged gate, a task's thread state, v1 `shown` and
+ *     `counted`) is found by what it reads, and asks the predicate itself or through a function that
+ *     does (found the same way, to a fixed point), or is listed with why (review r1, S4: the Board
+ *     chip and the Acknowledged gate decided without it). The Acknowledged gate must ask it directly:
+ *     a card that reads its word from the rule can still draw nothing under it (review r1, S1).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -27,8 +33,11 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 /** The code that keeps or draws threads and his messages. */
 const THREAD_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|web\/src\/components\/org\/)/
+/** Where a card's place or word is decided: the thread code, its v1 routes, the Board's thread chip, the web's status prediction. */
+const DECIDING_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|src\/core\/user-status|src\/web\/routes\/org-threads|web\/src\/components\/org\/|web\/src\/components\/board\/kanban\/|web\/src\/hooks\/status-prediction)/
 const FACTS = 'src/core/org/thread-answer-facts.ts'
-const FILES = [...walk('src'), ...walk('web/src')].filter((f) => THREAD_CODE.test(f) && f !== FACTS)
+const SOURCES = [...walk('src'), ...walk('web/src')]
+const FILES = SOURCES.filter((f) => THREAD_CODE.test(f) && f !== FACTS)
 /** Comments out, each column kept (a comment's end never pulls a brace to the line's start). */
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
@@ -36,8 +45,8 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 const HOLD = /\b(?:isInterim|heldOpen)\b/
 const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove)\b/
-const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/
-const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*=|interface\b|type\b)/
+const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
+const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
 
 /** `file > function` -> that function's code. */
 function functions(f: string): Map<string, string> {
@@ -54,6 +63,7 @@ function functions(f: string): Map<string, string> {
   return out
 }
 const ALL = new Map(FILES.flatMap((f) => [...functions(f)]))
+const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FACTS).flatMap((f) => [...functions(f)]))
 
 /** Readers of the holding fact whose decision is not his sight, each with why. */
 const NOT_SIGHT: Record<string, string> = {
@@ -122,5 +132,77 @@ describe('a reply for him he has not read: one predicate, every reader', () => {
     const own: string[] = []
     for (const f of FILES) if (/\.part\b[^\n]*\.interim\b|\.interim\b[^\n]*\.part\b/.test(code(f)) && /BARE_HOLD|\.length\s*[<>]=?\s*\d{2,}/.test(code(f))) own.push(f)
     expect(own).toEqual([])
+  })
+})
+
+/** Reading these decides where a card is drawn or what word it reads. */
+const PLACE = /\bgroupLabel\(|\bGROUP_DOT\[|\bthreadStateOf\(|^\s*(?:shown|counted):|\bshown_count\b/m
+/** Reading these decides whether the card draws what he has acknowledged (the Acknowledged gate). */
+const KNOWN_GATE = /\b(?:isKnown|knownHere|inAcknowledged)\(/
+/** The word a card drawn for an unread reply keeps (threadGroupWhy's `stands`): reading it is asking the rule. */
+const ASKS_DIRECTLY = new RegExp(`${UNREAD.source}|\\.stands\\b`)
+
+/** Every function that asks the predicate, directly or by calling one that does, to a fixed point. */
+function askers(): Set<string> {
+  const byName = new Map<string, string[]>()
+  for (const [key, body] of DECIDING) { const name = key.split(' > ')[1]!; byName.set(name, [...(byName.get(name) ?? []), body]) }
+  const asks = new Set<string>()
+  for (const [name, bodies] of byName) if (bodies.some((b) => ASKS_DIRECTLY.test(b))) asks.add(name)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [name, bodies] of byName) {
+      if (asks.has(name)) continue
+      if (bodies.some((b) => [...asks].some((a) => new RegExp(`\\b${a}\\(`).test(b)))) { asks.add(name); grew = true }
+    }
+  }
+  return asks
+}
+const ASKERS = askers()
+const asksRule = (body: string) => ASKS_DIRECTLY.test(body) || [...ASKERS].some((a) => new RegExp(`\\b${a}\\(`).test(body))
+
+/** Deciders of a card's place or word that rightly do not ask the predicate, each with why. */
+const NOT_DECIDING: Record<string, string> = {
+  'src/core/org/thread-groups.ts > groupLabel': 'the word of a group: its caller names the group (threadGroupWhy, or its `stands`)',
+  'web/src/components/org/hold-order.ts > usePointerHold': 'the rows held in place under the pointer: its `shown` is its own list, not his sight',
+  'web/src/components/org/OrgThreadsByState.tsx > MoveNote': 'the line "Moved to <group>": the group a card went to, from the groups it is given',
+  'web/src/components/org/OrgThreadsByState.tsx > OrgThreadsByState': 'the fold heads name the groups of the lists it is given (groupThreads, which asks the rule)',
+}
+/** Readers of the Acknowledged gate that rightly do not ask it, each with why. */
+const NOT_GATE: Record<string, string> = {
+  'src/core/org/thread-known.ts > isKnown': 'the Acknowledged fact itself',
+  'src/core/org/thread-known.ts > inAcknowledged': 'the Acknowledged fact itself: not placed yet',
+  'src/core/org/thread-known.ts > knownStep': 'the step his Acknowledge moves a card along: the writer',
+  'src/core/org/thread-known.ts > ackCardLine': 'the card\'s "Acknowledged" line; its card (OrgThreads.tsx ThreadCard) draws it only with no reply after his Acknowledge',
+  'src/core/org/thread-groups.ts > stateGroupWhy': 'the group by state alone, under threadGroupWhy, which asks the rule over it',
+  'src/core/org/thread-ended.ts > heldWhy': 'why a card stays open: an unread reply keeps it open too',
+  'src/core/org/thread-ack.ts > nodePlaced': 'the node placing a card after his Acknowledge: the node\'s move, not what he sees',
+  'src/core/org/thread-ack.ts > ackOpenTasks': 'the tasks a card he acknowledged waits on, for the node\'s placing',
+  'src/core/org/thread-ack.ts > withAwaits': 'what holds a card he acknowledged, written on it for its line',
+  'src/core/org/thread-ack.ts > dueAt': 'when the 10-minute rule places a card he acknowledged',
+  'src/core/org/threads-store.ts > patchThread': 'the writer of his and the node\'s moves',
+  'web/src/components/org/thread-triage.ts > ackAwaitsPlace': 'Pending triage takes only cards out of his view (OrgThreads.tsx: never one listed for him, so never one with an unread reply)',
+  'web/src/components/org/OrgThreads.tsx > knownHere': 'the gate\'s shape; its one caller (ThreadCard) qualifies it by hasUnreadReply',
+}
+
+describe('every decider of a card\'s place and word asks the one predicate (review r1, S4)', () => {
+  it('found from the source: each asks it, itself or through a function that does, or says why not', () => {
+    const loose: string[] = []
+    for (const [key, body] of DECIDING) if (PLACE.test(body) && !asksRule(body) && !NOT_DECIDING[key]) loose.push(key)
+    expect(loose, 'ask threadGroupWhy / threadBadge (or read `stands`), hasUnreadReply or unreadReplyOf, or list it in NOT_DECIDING with why').toEqual([])
+  })
+
+  it('the Acknowledged gate asks it directly: a reply after his Acknowledge is drawn with its own key', () => {
+    const loose: string[] = []
+    for (const [key, body] of DECIDING) if (KNOWN_GATE.test(body) && !ASKS_DIRECTLY.test(body) && !NOT_GATE[key]) loose.push(key)
+    expect(loose, 'ask hasUnreadReply (thread-view.ts) where the Acknowledged fact decides what a card draws, or list it in NOT_GATE with why').toEqual([])
+  })
+
+  it('each listed one still exists and still reads what put it on the list', () => {
+    for (const [key, why] of Object.entries(NOT_DECIDING)) { expect(DECIDING.has(key), `${key} is gone`).toBe(true); expect(PLACE.test(DECIDING.get(key)!), `${key}: ${why}`).toBe(true) }
+    for (const [key, why] of Object.entries(NOT_GATE)) { expect(DECIDING.has(key), `${key} is gone`).toBe(true); expect(KNOWN_GATE.test(DECIDING.get(key)!), `${key}: ${why}`).toBe(true) }
+  })
+
+  it('the rule\'s own entry points are found as asking it (so the fixed point is not empty)', () => {
+    for (const name of ['threadGroupWhy', 'threadGroupOf', 'groupThreads', 'threadsForHim', 'threadCounts', 'threadBadge', 'threadStateOf', 'shownToHim', 'listedForHim']) expect(ASKERS.has(name), name).toBe(true)
   })
 })
