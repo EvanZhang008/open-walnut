@@ -468,11 +468,30 @@ final class TasksDrawerUITests: XCTestCase {
         let window = app.windows.firstMatch
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 1, dy: 0))
+        // What a failure needs to tell "the finger never reached the page's edge gesture" from "the
+        // page was still moving" and "the page started back and returned" (2026-12-02, CI run
+        // 46841840074: the swipe was sent, the Calendar bar stayed at x 0 for all five looks, and
+        // neither the page went back nor the drawer opened). Read before the swipe, so it adds no wait.
+        let atSwipe = "page frame=\(page.frame) back hittable=\(app.buttons["BackButton"].isHittable) "
+            + "scrim exists=\(board(app).exists) window=\(window.frame) finger down at \(start.screenPoint)"
         start.press(
             forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 300, dy: 0)),
             withVelocity: 600, thenHoldForDuration: 0
         )
-        waitGone(page, "the edge swipe did not go back")
+        let looks = PageLooks()
+        let wentBack = waitToMatch(page, NSPredicate { _, _ in
+            looks.note(page.exists ? page.frame.minX : nil)
+            return !page.exists
+        }, timeout: 5)
+        XCTAssertTrue(wentBack, "the edge swipe did not go back; at the swipe: \(atSwipe); "
+            + "the page's left edge at each look (0 is at rest, a page going back leaves 0): \(looks.summary)")
         XCTAssertFalse(board(app).exists, "the edge swipe opened the drawer over a pushed page")
+    }
+
+    /// The pushed page's left edge at each look while its going back is awaited.
+    private final class PageLooks: @unchecked Sendable {
+        private var xs: [String] = []
+        func note(_ minX: CGFloat?) { xs.append(minX.map { String(format: "%.1f", $0) } ?? "gone") }
+        var summary: String { xs.isEmpty ? "no look" : xs.joined(separator: " ") }
     }
 }

@@ -15,6 +15,27 @@ func waitToMatch(_ element: XCUIElement, _ predicate: NSPredicate, timeout: Time
     return XCTWaiter().wait(for: [reads], timeout: timeout) == .completed
 }
 
+/// True once `read` is true, within `timeout`: it reads at once, then every quarter second, and
+/// reads one last time when the time is up.
+///
+/// A wait on an element's value must not go through `XCTNSPredicateExpectation` (`waitToMatch`):
+/// it first reads one second after it starts, and each read that finds the old value is followed
+/// by a capture of the element's debug description (four accessibility snapshots). On a busy CI
+/// runner the capture took 3 to 4 s of a 5 s wait, so the wait read the box ONCE, while the typed
+/// words were still arriving, and ended before it could read again (2026-12-02, CI run
+/// 46841840074: SessionChangesUITests' comment box read "Why import useS" at that one look, held
+/// the whole sentence a second after the wait ended). Each read here is one snapshot, and the
+/// reads fill the time they were given.
+func pollUntil(timeout: TimeInterval, _ read: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while true {
+        if read() { return true }
+        if Date() >= end { return false }
+        // A poll between two reads, not a wait for the work: the loop ends on the read.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+    }
+}
+
 /// True once `element` reads `value`, within `timeout`.
 ///
 /// A field's value follows what was typed into it a moment later: `typeText` returns once the keys
@@ -23,7 +44,13 @@ func waitToMatch(_ element: XCUIElement, _ predicate: NSPredicate, timeout: Time
 /// count or a fold state read after a tap lags the same way. Every such read waits here;
 /// `tests/web/ios-ui-test-typed-value-guard.test.ts` fails on a typed field read at once again.
 func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 15) -> Bool {
-    waitToMatch(element, NSPredicate(format: "value == %@", value), timeout: timeout)
+    pollUntil(timeout: timeout) { element.exists && (element.value as? String) == value }
+}
+
+/// True once `element`'s value contains `text`, within `timeout`: `waitForValue` for a box that
+/// holds more than what was typed (a comment box, an editor that already had words).
+func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 15) -> Bool {
+    pollUntil(timeout: timeout) { element.exists && (element.value as? String)?.contains(text) == true }
 }
 
 /// True once `element` is off the screen, within `timeout`: it no longer exists, or it has no frame.
@@ -61,9 +88,62 @@ func waitStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
     return false
 }
 
-/// A long press that holds still first (`waitStill`). Every long press on an element goes through
-/// here; `tests/web/ios-ui-test-long-press-guard.test.ts` fails on a bare one.
-func longPress(_ element: XCUIElement, _ duration: TimeInterval = 1.0) {
+/// How long a finger stays down in a long press, whatever the call site asks for.
+///
+/// A long press needs the app to see the touch begin, run its recognizer's half second, and only
+/// then see the touch end. The press XCUITest sends is timed by the runner; the app's main thread is
+/// timed by a loaded simulator. A 1.0 s press on a row that had held still for seconds still lost
+/// its menu on CI: it opened the row's chat, opened its session, or did nothing (2026-12-03, runs
+/// 46927952175 and 46885800347), with the runner's own timing normal (the event took 1.2 to 1.4 s
+/// for a 1.0 s press in three of four failures). The likely cause, not observed directly: a busy
+/// spell of the app's main thread about as long as the hold (a layout, a list diff, a menu host
+/// built for the first time) delivers the touch's begin and end together, so the press is a tap, or
+/// the menu host is torn down while it is being built. The app's freeze watchdog samples a stall
+/// only past 1.5 s at a 2 s tick, so a shorter spell leaves no line in the log. Holding the finger
+/// down longer than such a spell gives the recognizer its half second once the thread is free; a
+/// menu that is up stays up when the finger lifts, so a longer hold costs time and changes nothing
+/// a test asserts.
+enum LongPressHold {
+    /// The shortest a long press is held, in seconds. Every call site holds at least this long.
+    static let minimum: TimeInterval = 2.5
+
+    static func held(_ asked: TimeInterval) -> TimeInterval { max(asked, minimum) }
+}
+
+/// A long press that holds still first (`waitStill`) and keeps the finger down for
+/// `LongPressHold.held(duration)`. Every long press on an element goes through here;
+/// `tests/web/ios-ui-test-long-press-guard.test.ts` fails on a bare one.
+///
+/// Returns the time the press was sent (taken after the element held still, just before the press;
+/// XCTest's own wait for the app to idle comes after it), for a test that explains a press that
+/// brought nothing by what the app did from then on.
+@discardableResult
+func longPress(_ element: XCUIElement, _ duration: TimeInterval = 1.0) -> Date {
     waitStill(element)
+    let sentAt = Date()
+    element.press(forDuration: LongPressHold.held(duration))
+    return sentAt
+}
+
+/// A long press on SpringBoard (a Home Screen icon, the Dynamic Island): held exactly as long as
+/// asked, after the element holds still. The hold floor is for the app's own rows, whose main thread
+/// a loaded simulator slows; SpringBoard's own long press turns into Home Screen editing once the
+/// finger stays down about two seconds, so a 2.5 s hold on an icon brought no menu in three tries
+/// (2026-12-03, lane B: VoiceQuickActionUITests, "the long-press never produced an icon context
+/// menu").
+@discardableResult
+func springBoardLongPress(_ element: XCUIElement, _ duration: TimeInterval) -> Date {
+    waitStill(element)
+    let sentAt = Date()
     element.press(forDuration: duration)
+    return sentAt
+}
+
+/// The same for a point (a spot inside a text, a corner of a view): it has no frame to wait on, and
+/// the test that names the point has already put it where it should be.
+@discardableResult
+func longPress(_ point: XCUICoordinate, _ duration: TimeInterval = 1.0) -> Date {
+    let sentAt = Date()
+    point.press(forDuration: LongPressHold.held(duration))
+    return sentAt
 }

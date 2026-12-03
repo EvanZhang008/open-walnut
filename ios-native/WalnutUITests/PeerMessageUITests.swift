@@ -75,8 +75,7 @@ final class PeerMessageUITests: XCTestCase {
     @MainActor private func revealWalnutAdded(_ app: XCUIApplication, bubble words: String, count: Int) throws {
         let text = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", words)).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 10), words)
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6))
-            .press(forDuration: 1)
+        longPress(text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -6)), 1)
         let item = app.buttons["Show what Walnut added (\(count))"]
         XCTAssertTrue(item.waitForExistence(timeout: 10)); item.tap()
     }

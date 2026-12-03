@@ -453,7 +453,7 @@ extension AgentTextLinksUITests {
         // and goes with the tap: the count of elements named Copy, before, during and after.
         let copies = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'"))
         let copiesBefore = copies.count
-        start.press(forDuration: 1.2)
+        longPress(start, 1.2)
         let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in copies.count > copiesBefore }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [offered], timeout: 15), .completed, "a long press on the code offered no Copy")
         try capture(app, shot + "-selected")

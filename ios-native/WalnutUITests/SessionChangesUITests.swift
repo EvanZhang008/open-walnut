@@ -34,16 +34,27 @@ final class SessionChangesUITests: XCTestCase {
     /// acts on the words right after (Add, Save, Send Now) took the first letters only (CI run
     /// 45998577601: Add took "Wh" of "Why import useState here?", and the next step found no card with
     /// the words). The step ends once the box holds every word typed (`waitForValue`'s class).
+    ///
+    /// The wait is `pollUntil`, not `waitToMatch`: on CI (run 46841840074, iOS 26.5) the box took the
+    /// keys for 5 s or more, and `waitToMatch` read it once (one second in, "Why import useS"), then
+    /// spent the rest of its 5 s capturing the box's debug description. A failure says what each read
+    /// saw (seconds after the keys, characters held of the characters typed), so a box that is slow
+    /// reads differently from a box that stopped.
     private func type(_ app: XCUIApplication, _ field: XCUIElement, _ text: String) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no field to type into")
         if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "no keyboard: nothing typed")
         let before = field.value as? String ?? ""
         field.typeText(text)
-        let holds = waitToMatch(field, NSPredicate { object, _ in
-            ((object as? XCUIElement)?.value as? String)?.contains(text) == true
-        }, timeout: 5)
-        XCTAssertTrue(holds, "the box holds \"\((field.value as? String) ?? "")\" after typing \"\(text)\" into \"\(before)\"")
+        let typedAt = Date()
+        var reads: [String] = []
+        let holds = pollUntil(timeout: 5) {
+            let now = field.value as? String ?? ""
+            reads.append(String(format: "%.1fs:%ld", Date().timeIntervalSince(typedAt), now.count))
+            return now.contains(text)
+        }
+        XCTAssertTrue(holds, "the box holds \"\((field.value as? String) ?? "")\" after typing \"\(text)\" into \"\(before)\"; "
+            + "reads (seconds after the keys: characters held of \(text.count) typed): \(reads.joined(separator: " "))")
     }
 
     /// A beat between steps, so the screen recording shows each one.

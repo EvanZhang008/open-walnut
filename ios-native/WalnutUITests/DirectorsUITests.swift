@@ -66,12 +66,10 @@ final class DirectorsUITests: XCTestCase {
     /// When the last long press started (`pressRow`), for `afterPress`'s request list.
     private var pressedAt = Date.distantPast
 
-    /// A long press that `afterPress` can explain: its time is taken once the row holds still, just
-    /// before the press is sent (XCTest's own wait for the app to idle comes after it).
+    /// A long press that `afterPress` can explain: its time is the one `longPress` took just before
+    /// the press was sent (XCTest's own wait for the app to idle comes after it).
     private func pressRow(_ row: XCUIElement) {
-        waitStill(row)
-        pressedAt = Date()
-        longPress(row)
+        pressedAt = longPress(row)
     }
 
     /// Where a long press that brought no menu left the app: still on the drawer (the press was
