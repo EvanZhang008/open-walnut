@@ -259,6 +259,14 @@ export interface ThreadAnswer {
    */
   judged?: true;
   /**
+   * threads_reply_is_card: the words of the reply above this thread's line (its part), filed under
+   * each message of his its turn answered (reply-part-answers.ts), so each thread reads its own words,
+   * never the whole reply that spoke for several. A whole reply read from the chat never goes over it
+   * (setAnswers). An older build keeps the field (normalizeMessage spreads it) and reads the answer
+   * as before.
+   */
+  part?: true;
+  /**
    * The session whose words these are: the transcript they were read from, or the letter turn's
    * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
    * no writer on it): a path in it opens nowhere until the user picks a machine.
@@ -277,6 +285,15 @@ export interface ThreadTextSource {
   sid: string;
   /** '__local__' = the primary. */
   host?: string;
+}
+
+/**
+ * May this answer be "one reply to this and another thread" (thread-view.ts sharedAnswers, the
+ * settle rule's shared_answer)? A whole reply filed under messages in several threads may; a reply's
+ * part (ThreadAnswer.part) is its own thread's words, never shared, even where two lines shared them.
+ */
+export function answerShareable(a: Pick<ThreadAnswer, 'part'> | undefined): boolean {
+  return !!a && !a.part;
 }
 
 /** A letter note whose answer was not read from its letter (filed before 2026-11-03, taken from the chat). */
@@ -2291,7 +2308,8 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
  * id, wherever the message is now (a merge or split moved it). An answer already kept stays, unless
  * `replace`: the node's later reply that gave the answer to his question takes the place of an
  * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
- * never replaced from the chat.
+ * never replaced from the chat. The one rule for a reply's part (ThreadAnswer.part): a part takes
+ * the place of a whole reply filed first, and nothing that is not a part takes the place of a part.
  */
 export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
@@ -2301,7 +2319,8 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     const messages = t.messages.map((m) => {
       const a = answers.get(m.id);
       // A letter note's answer from its letter replaces one an older Walnut took from the chat.
-      const replaces = !!opts.replace && m.via !== 'letter' && !!m.answer && !(m.answer.at === a?.at && m.answer.text === a?.text);
+      // A part goes over the whole reply its turn filed first; the whole reply never over a part.
+      const replaces = (!!opts.replace || !!a?.part) && m.via !== 'letter' && !!m.answer && !m.answer.part && !(m.answer.at === a?.at && m.answer.text === a?.text);
       if (!a || (m.answer && !replaces && !(a.from === 'letter' && letterAnswerMissing(m)))) return m;
       // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
       if (!answerMayAttach(m, a)) return m;
