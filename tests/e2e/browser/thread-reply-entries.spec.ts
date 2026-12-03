@@ -36,6 +36,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { holdServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 
@@ -338,13 +339,8 @@ test('a holding part is no answer: the entry has its own Acknowledge, the waitin
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {
-  const SERVER = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const
-  const was = ((await (await request.get('/api/config')).json()) as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
-  const setServer = async (values: Record<string, boolean>) => {
-    const res = await request.put('/api/config', { data: { experimental: values } })
-    expect(res.ok(), await res.text()).toBe(true)
-  }
-  await setServer(Object.fromEntries(SERVER.map((id) => [id, true])))
+  // The server files his message by these (threads-store.ts fileThreadMessage): held, and put back as they were.
+  const release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true })
   try {
     const rail = await openLead(page)
     const card = cardIn(rail, T.real)
@@ -362,6 +358,6 @@ test('a Follow up typed on the card is filed as reading nothing: the answer abov
     expect(t.reactedAt).toBeUndefined()
     expect(t.known).toBeUndefined()
   } finally {
-    await setServer(Object.fromEntries(SERVER.map((id) => [id, was[id] === true])))
+    await release(request)
   }
 })
