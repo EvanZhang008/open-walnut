@@ -8,10 +8,11 @@
  *
  * It never answers a decision: a thread waiting on him keeps its ask and options. When it takes the
  * last unread entry of an answered thread, the store does what his Acknowledge of the card does
- * instead (`last`). A message that is not on the thread, has no answer yet, or whose answer he
- * already read is refused, with what to do. Pure.
+ * instead (`last`; never while a message of his has only holding words). A message that is not on
+ * the thread, has no answer yet or only holding words (thread-view.ts isInterim), or whose answer
+ * he already read is refused, with what to do. Pure.
  */
-import { cardView, exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
+import { cardView, exchangesOf, isInterim, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -29,11 +30,13 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
   const x = exchangesOf(t).find((e) => e.messages.some((m) => m.id === messageId));
   if (!x) return { ok: false, code: 'no_message', status: 404, message: `No message ${messageId}${where}: acknowledge an answer by a message of his it answers (tm-...), as the thread lists it now.` };
   if (!x.answer) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has no answer yet: there is nothing to acknowledge on it.` };
+  if (isInterim(x)) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has only holding words so far (the node is still on it): there is nothing to acknowledge on it yet.` };
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
   const own = new Set(x.messages.map((m) => m.id));
   const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= at) ? { ...m, readAt: at } : m));
   const after = cardView({ ...t, messages }, shared, { reply: true });
-  return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !after.entries?.length };
+  // Last only with nothing left for him on it: no entry, and no message of his still on holding words.
+  return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !after.entries?.length && !after.waiting.some(isInterim) };
 }
 
 /**

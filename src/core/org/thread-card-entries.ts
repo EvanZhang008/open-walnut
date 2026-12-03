@@ -15,7 +15,9 @@
  *    thread_update wrote): a node entry at the time it was written.
  * No entry hides another: no summary supersedes an earlier unread answer. A whole reply that spoke for
  * this and another thread (`shared`) stays off the card, as before, unless the description is its part.
- * His messages still waiting for an answer are the card view's `waiting`, as before.
+ * His messages still waiting for an answer are the card view's `waiting`, as before, and so is one
+ * whose answer is a holding part (thread-view.ts isInterim): no entry, and when the description is
+ * those holding words, no description entry either.
  *
  * Pure. thread-view.ts cardView calls it with the `reply` option and returns the entries beside its
  * summary, unread and waiting, whose meaning is unchanged.
@@ -57,6 +59,17 @@ export interface EntriesInput<M extends ViewMessage> {
   earlier?: string;
 }
 
+/**
+ * The exchange's answer is a holding part (`interim`): the node is still on his message, so it is no
+ * answer for him to read. Never news by itself (unreactedAnswers, hasThreadNews, a snooze), never an
+ * entry nor acknowledged (thread-answer-ack.ts); with the `reply` option the card draws it with his
+ * words as still waiting (thread-view.ts cardView `waiting`). Pure.
+ */
+export function isInterim(x: { answer?: { at: string; interim?: boolean } }): boolean {
+  return x.answer?.interim === true;
+}
+
+
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** The card's unread entries, oldest first. Pure. */
@@ -66,7 +79,7 @@ export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEn
   const host = description ? [...exchanges].reverse().find((e) => !!e.answer && answerIsDescription(e.answer.text, description, isReply)) : undefined;
   const out: CardEntry<M>[] = [];
   for (const e of exchanges) {
-    if (e.known || !(e.answer || e.opener)) continue;
+    if (e.known || !(e.answer || e.opener) || isInterim(e)) continue;
     if (e.opener) { out.push({ key: 'opener', kind: 'opener', exchange: e, text: e.opener.text, at: e.opener.at }); continue; }
     const answer = e.answer!;
     const isHost = e === host;

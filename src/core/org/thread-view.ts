@@ -20,9 +20,9 @@
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
-import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
+import { cardEntriesOf, isInterim, type CardEntry } from './thread-card-entries.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
-export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
+export { cardEntriesOf, isInterim, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -65,8 +65,10 @@ export interface ViewMessage {
   /**
    * `part`: a reply's part filed as the answer (threads_reply_is_card): this thread's own words, never
    * one reply shared with another thread (sharedAnswers), even when two threads got the same words.
+   * `interim`: a part from a line in state working or waiting, holding words until the thread's next
+   * part or its answering summary replaces it (isInterim).
    */
-  answer?: { text: string; at: string; about?: string[]; part?: boolean };
+  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
@@ -321,7 +323,7 @@ function sameAnswer(a: ViewMessage['answer'], b: ViewMessage['answer']): boolean
 
 /** The node's words that wait on his reaction: answered (or posted), and he has not written since. */
 export function unreactedAnswers(t: ViewThread): number {
-  return exchangesOf(t).filter((x) => (x.answer || x.opener) && !x.known).length;
+  return exchangesOf(t).filter((x) => (x.answer || x.opener) && !x.known && !isInterim(x)).length;
 }
 
 /**
@@ -381,14 +383,17 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const shown = cardMessages(whole);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
+  // With the reply option a holding part is no reply yet: his message still waits (isInterim).
+  const holds = (x: ThreadExchange<M>) => !!opts.reply && isInterim(x);
   let lastSaid = -1;
-  exchanges.forEach((x, i) => { if (x.answer || x.opener) lastSaid = i; });
+  exchanges.forEach((x, i) => { if ((x.answer && !holds(x)) || x.opener) lastSaid = i; });
   // threads_reply_is_card: the newer of the stored description and the newest answer, whole; the answer it is never shows twice.
   const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
-  const unread = described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared);
-  // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
+  const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !holds(x));
+  // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts),
+  // and with the reply option every message of his whose answer is only a holding part.
   const { repliedAt } = replyStanding(t);
-  const waiting = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
+  const waiting = exchanges.filter((x, i) => holds(x) || (i > lastSaid && !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt)));
   let summary: SummaryLine<M>;
   const at = described?.at ? { at: described.at } : {};
   if (described?.exchange) summary = { text: described.text, by: 'node', from: 'answer', exchange: described.exchange, whole: true, ...at };
@@ -563,9 +568,9 @@ export function watchingOf<T extends Pick<ViewThread, 'watched' | 'closed'> & { 
   return threads.filter(watchedNow).sort((a, b) => a.watched!.at.localeCompare(b.watched!.at) || a.id.localeCompare(b.id));
 }
 
-/** A message of his or an answer of the node's came after `at`. */
+/** A message of his or an answer of the node's came after `at` (a holding part is no answer: isInterim). */
 function newsSince(t: ViewThread, at: string): boolean {
-  return t.messages.some((m) => m.at > at || (!!m.answer && m.answer.at > at));
+  return t.messages.some((m) => m.at > at || (!!m.answer && !isInterim(m) && m.answer.at > at));
 }
 
 /**
@@ -619,7 +624,7 @@ export function summaryUnread(t: ViewThread): boolean {
 /** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */
 export function hasThreadNews(t: ViewThread, shared: ReadonlySet<string> = NONE): boolean {
   if (summaryUnread(t)) return true;
-  return exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known
+  return exchangesOf(t).some((x) => (x.answer || x.opener) && !x.known && !isInterim(x)
     && !x.messages.some((m) => shared.has(m.id)));
 }
 
