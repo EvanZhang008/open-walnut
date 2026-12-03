@@ -104,7 +104,7 @@ export default defineConfig({
       // toEqual on bytes compares bytes: see the file.
       'tests/setup/byte-equality.ts', 'tests/setup/outage-repeat-reset.ts', 'tests/setup/quiet-retry-off.ts', 'tests/setup/threads-freeze-reads.ts',
       // A test's starts never depend on this machine's size: see the file.
-      'tests/setup/host-slots-pin.ts',
+      'tests/setup/host-slots-pin.ts', 'tests/setup/load-timeout-scale.ts',
     ],
     include: ['tests/**/*.test.ts'],
     // notes-roundtrip runs under its own DOM-shimmed config (its deps live in

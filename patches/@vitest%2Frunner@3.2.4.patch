@@ -1,0 +1,17 @@
+diff --git a/dist/chunk-hooks.js b/dist/chunk-hooks.js
+index 59908e26ff1e58a646673c14c2114609a035f54c..c69e6dc1626720974e925c6aea7710b2db18ab4f 100644
+--- a/dist/chunk-hooks.js
++++ b/dist/chunk-hooks.js
+@@ -1853,6 +1853,12 @@ function withTimeout(fn, timeout, isHook = false, stackTraceError, onTimeout) {
+ 	if (timeout <= 0 || timeout === Number.POSITIVE_INFINITY) {
+ 		return fn;
+ 	}
++	// Walnut: a test's and a hook's whole-run timeout stretches by the share of a CPU this worker
++	// gets right now (tests/setup/load-timeout-scale.ts sets the factor; 1 on an idle machine).
++	const scale = globalThis.__walnutTimeoutScale;
++	if (typeof scale === "number" && Number.isFinite(scale) && scale > 1) {
++		timeout = Math.round(timeout * scale);
++	}
+ 	const { setTimeout, clearTimeout } = getSafeTimers();
+ 	// this function name is used to filter error in test/cli/test/fails.test.ts
+ 	return function runWithTimeout(...args) {
