@@ -2921,6 +2921,8 @@ export class DaemonConnection {
    * changeRoundWaitMs). Every other push (a session start, a connect, a drain) goes at once.
    */
   pushHostSliceOnChange(): void {
+    // A revoked host is given none of this Walnut's data, not even a timer for it (revoked-reach.ts).
+    if (this.revokedReach('copy:pushHostSliceOnChange')) return
     const wait = changeRoundWaitMs({
       local: this.hostKey === '__local__',
       holdsCopy: this.lastHostSlicePushHash !== null,

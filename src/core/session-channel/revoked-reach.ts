@@ -125,6 +125,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   ...rows(HELD, JOURNAL_KINDS, 'journal:'),
 
   'copy:pushHostSlice': refused('its copy of tasks, notes and memory (the host slice)', DC, '  pushHostSlice(): void {'),
+  'copy:pushHostSliceOnChange': refused('its copy of tasks, notes and memory, on task churn (the host slice)', DC, '  pushHostSliceOnChange(): void {'),
   'copy:pushHostReplica': refused('its replica\'s files and pictures', DC, '  pushHostReplica(): void {'),
   'copy:pushSkillSync': refused('this Walnut\'s skills', DC, '  pushSkillSync(): void {'),
   'copy:pushTriggers': refused('this Walnut\'s triggers (their checks and prompts)', DC, '  pushTriggersNow(): Promise<void> {'),

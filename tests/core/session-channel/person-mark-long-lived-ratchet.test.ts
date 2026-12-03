@@ -108,6 +108,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     'drainJournalForMove timer': 'call', 'relinkForServiceSet timer': 'call',
     'setConnected interval': 'no-send', 'pushBridgeConfig timer': 'no-send',
     'pushHostSlice timer': 'no-send', 'pushHostSlice timer #2': 'no-send', 'pushHostSlice timer #3': 'no-send',
+    // pushHostSliceOnChange: the churn round's wait, which only calls pushHostSlice (no person-only command).
+    'pushHostSliceOnChange timer': 'no-send',
     'startBridgeRepush interval': 'no-send', 'connect dial': 'outside',
     // sharedJobVerdict: only drops a kept verdict from its map. opReadsJobNamed: the scanner's name
     // for REAL_CLOCK.setTimeout just below it, a liveness check's own deadline (watchedDeadline).
