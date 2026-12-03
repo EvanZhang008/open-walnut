@@ -451,7 +451,7 @@ export const FRONT_CASES: Array<[string, 'open' | 'osa' | null]> = [
   [`bash -c 'open -a Xcode app.xcodeproj'`, 'open'],
   // Behind the person's window, a file or a link, another machine: not judged.
   ['open -g -a "iPhone Mirroring"', null],
-  ['open -ga Simulator', null],
+  ['open -ga Notes', null],
   ['open report.html', null],
   ['open https://example.com', null],
   ['ssh studio-mac open -a Notes', null],

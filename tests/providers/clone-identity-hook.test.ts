@@ -303,9 +303,12 @@ describe('cloneIdentityHooks', () => {
     // guard, the pattern-kill guard, the sound guard, the type check guard, the Codex provider guard and
     // the AskUserQuestion link note and reply-language gate.
     expect(all.PreToolUse.map((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toEqual([false, false, true, false, false, false, false, false, false, false])
-    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash'])
+    // After each Bash command, beside it: the /tmp write note and the screen gate's end stamp (sound-guard-hook.ts).
+    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', 'Bash'])
+    expect(all.PostToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toHaveLength(1)
     const off = sessionSettingsHooks({ WALNUT_CLONE_IDENTITY: '0' }) as Record<string, Groups>
     expect(off.PreToolUse).toHaveLength(9)
-    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash'])
+    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash'])
+    expect(off.PostToolUse.some((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toBe(false)
   })
 })
