@@ -113,6 +113,7 @@ const STOPS: Record<string, [Kind, string]> = {
   stopBoardReminders: ['none', 'its subscriber and timer; a reminder goes out through a door, which is closed'],
   stopBoardKanbanWatch: ['none', 'a watcher'],
   'routineWakeHandle.stop': ['none', 'a timer'],
+  'handedWorkHandle.stop': ['none', 'a bus subscriber and the task list it keeps in memory (core/org/handed-work-feed.ts)'],
   'triageConfigWatcher.stop': ['none', 'a file watcher'],
   'collector.stop': ['none', 'its flush was awaited just before'],
   'terminalReaperHandle.stop': ['none', 'local terminal ptys'],
