@@ -27,6 +27,7 @@ import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { backingNode } from '@open-walnut/thread-groups';
+import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -125,7 +126,7 @@ const MIN_SHARE = 0.6;
  * the summary sits in its reply box (org/thread-reply-card.tsx): the box is the block that gives way,
  * and with entries (org/thread-reply-entries.tsx) their list gives way too, each box inside it.
  */
-const WORDS = '.top-thread-list :is(.org-thread-summary, .org-thread-entries, .org-thread-desc, .org-thread-unread, .org-thread-conversation, .ask-card-detail)';
+const WORDS = `.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR})`;
 
 /** Each block of the card's words keeps `lines` lines, or all of it when shorter (0: no floor, the level hides them). */
 function floorWords(top: HTMLElement, lines: number): void {

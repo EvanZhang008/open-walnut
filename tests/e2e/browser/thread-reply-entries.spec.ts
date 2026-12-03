@@ -20,9 +20,13 @@
  *     before (only a3). A Follow up typed on a card with the switch on in the server's config is
  *     filed with the mark and writes no receipt on the answer above it (a real send).
  *  8. A holding part (phase 2b): q1 answered, q2 only on holding words (a part from a line still at
- *     work, `interim`): one entry with its own Acknowledge, q2 drawn as still waiting with the
- *     holding words and no Acknowledge, the card's button the plain Acknowledge. Seeded as the
- *     write side stores it (`answer: { text, at, part: true, interim: true }`).
+ *     work, `interim`) on a card the node still works on, shown as overdue: q2 drawn as still
+ *     waiting with the holding words, no Acknowledge on the card at work. On a card the node calls
+ *     answered (review round 2, M1) the holding words are an earlier exchange: muted under Earlier,
+ *     never waiting, the answered question the one entry. Seeded as the write side stores it
+ *     (`answer: { text, at, part: true, interim: true }`).
+ *  9. The card above the chat at 1440, 1100 and 800 wide (review round 2, S2): no button cut at an
+ *     edge, and a list with more below its end fades and offers Show all.
  *
  * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
  * answer under the messages it answered), written straight into the node's threads file before its
@@ -44,10 +48,11 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Gate entries ${STAMP}`
 const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/phase2`)
+const shot2 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/round2`)
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008' }
+const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009' }
 const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
@@ -113,10 +118,18 @@ test.beforeAll(async ({ request }) => {
     // One question answered; case 7 types the follow-up on it.
     // q1 answered by its part, q2 only on holding words: as the write side stores a part from a line at work.
     {
-      id: T.holding, title: `Latch for the north gate ${STAMP}`, titled: true, state: 'answered', createdAt: at(80), updatedAt: at(76), reply: HOLD, replyAt: at(76), replyIs: 'reply',
+      id: T.holding, title: `Latch for the north gate ${STAMP}`, titled: true, state: 'working', createdAt: at(80), updatedAt: at(76), reply: HOLD, replyAt: at(76), replyIs: 'reply',
       messages: [
         { ...m('tm-00000000e081', 80, 'Which gates need a latch?', [R1, 79]), readsNothing: true, answer: { text: R1, at: at(79), part: true } },
         { ...m('tm-00000000e082', 77, 'Does the shop have one?'), readsNothing: true, answer: { text: HOLD, at: at(76), part: true, interim: true } },
+      ],
+    },
+    // q1 held, then q2 answered and the card answered: q1's holding words are an earlier exchange (M1).
+    {
+      id: T.heldDone, title: `Hinge pins ${STAMP}`, titled: true, state: 'answered', createdAt: at(70), updatedAt: at(64), reply: R2, replyAt: at(64), replyIs: 'reply',
+      messages: [
+        { ...m('tm-00000000e091', 70, 'How long are the hinge pins?'), readsNothing: true, answer: { text: HOLD, at: at(69), part: true, interim: true } },
+        { ...m('tm-00000000e092', 66, 'Where do we get them?'), readsNothing: true, answer: { text: R2, at: at(64), part: true } },
       ],
     },
     { id: T.real, title: `Field gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(89), reply: R1, replyAt: at(89), replyIs: 'reply', messages: [m('tm-00000000e071', 90, 'Which field gates need hinges?', [R1, 89])] },
@@ -255,6 +268,38 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   expect(fit.runsOver).toBe(false)
   expect(['auto', 'scroll']).toContain(fit.list)
   await shot(top, 'chat-top-entries')
+  // Review round 2, S2: at each width no button is cut at an edge; a list with more below its end
+  // fades there and the bar offers Show all.
+  for (const width of [1440, 1100, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(entriesOf(card)).toHaveCount(3)
+    await expect.poll(() => top.evaluate((el) => {
+      const cut: string[] = []
+      for (const b of el.querySelectorAll<HTMLElement>('button')) {
+        const r = b.getBoundingClientRect()
+        if (!r.width || !r.height) continue
+        let clip: DOMRect | null = el.getBoundingClientRect()
+        for (let p = b.parentElement; p && p !== el; p = p.parentElement) {
+          if (!/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) continue
+          // A block with more below its end fades there (data-clipped): its words never end in a hard cut.
+          clip = p.dataset.clipped === 'true' ? null : p.getBoundingClientRect()
+          break
+        }
+        if (!clip) continue
+        const inside = r.top >= clip.top - 0.5 && r.bottom <= clip.bottom + 0.5 && r.left >= clip.left - 0.5 && r.right <= clip.right + 0.5
+        const outside = r.bottom <= clip.top + 0.5 || r.top >= clip.bottom - 0.5
+        if (!inside && !outside) cut.push(b.textContent?.trim() || b.getAttribute('aria-label') || b.className)
+      }
+      return cut
+    }), { message: `${width} wide: a button cut at an edge` }).toEqual([])
+    const list = card.getByTestId('org-thread-entries')
+    if (await list.evaluate((l) => l.scrollHeight - l.clientHeight > 1)) {
+      await expect(list).toHaveAttribute('data-clipped', 'true')
+      await expect(top.getByTestId('top-thread-whole')).toBeVisible()
+    }
+    await shot2(top, `chat-top-entries-${width}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
 })
 
 test('Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above moves; then Acknowledge all', async ({ page, request }) => {
@@ -317,25 +362,40 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await shot(card, 'ask-read-ask-again-after-a1')
 })
 
-test('a holding part is no answer: the entry has its own Acknowledge, the waiting row none, the card reads plain Acknowledge', async ({ page }) => {
+test('a holding part is no answer: on a card at work its question still waits; on an answered card it is an earlier exchange', async ({ page }) => {
   const rail = await openLead(page)
   const card = cardIn(rail, T.holding)
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(entriesOf(card)).toHaveCount(1)
   await expect(entriesOf(card).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e081')
-  await expect(entriesOf(card).nth(0).getByTestId('org-thread-entry-ack')).toHaveCount(1)
   const hold = card.getByTestId('org-thread-entry-holding')
   await expect(hold).toHaveCount(1)
   await expect(hold.getByTestId('org-thread-message')).toContainText('Does the shop have one?')
   await expect(hold.getByTestId('org-thread-reply')).toHaveText(HOLD)
   await expect(hold).toContainText('working on it')
-  await expect(hold.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(hold.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
-  await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+  // A card still at work has Follow up alone: no Acknowledge on it, its overdue line says what waits.
+  await expect(card.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-overdue')).toContainText('still waits')
   // Neither is folded under Earlier: both are drawn.
   await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
   await card.scrollIntoViewIfNeeded()
-  await shot(card, 'holding-part')
+  await shot2(card, 'holding-part-working')
+
+  // The node calls it answered: the holding words go under Earlier, muted, and nothing waits.
+  const done = cardIn(rail, T.heldDone)
+  await expect(done).toBeVisible()
+  await expect(entriesOf(done)).toHaveCount(1)
+  await expect(entriesOf(done).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e092')
+  await expect(done.getByTestId('org-thread-entry-holding')).toHaveCount(0)
+  await expect(done.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+  await done.getByTestId('org-thread-history').click()
+  const earlier = done.locator('[data-testid="org-thread-exchange"][data-held]')
+  await expect(earlier).toHaveCount(1)
+  await expect(earlier).toContainText('How long are the hinge pins?')
+  await expect(earlier.getByTestId('org-thread-answer')).toHaveAttribute('data-known', 'true')
+  await expect(earlier).toContainText('while on it')
+  await done.scrollIntoViewIfNeeded()
+  await shot2(done, 'holding-part-answered')
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {

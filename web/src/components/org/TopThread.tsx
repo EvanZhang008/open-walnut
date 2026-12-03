@@ -41,10 +41,11 @@ import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
 import '@/styles/top-thread.css';
 
-/** The card's blocks of words that scroll inside themselves in the top (top-thread.css). */
-const WORD_BLOCKS = '.org-thread-summary, .org-thread-unread, .org-thread-conversation, .ask-card-detail';
+/** The card's blocks of words that scroll inside themselves in the top (top-thread.css): the one list. */
+const WORD_BLOCKS = TOP_WORD_BLOCKS_SELECTOR;
 
 /**
  * Is any of the card's words cut off? Each block that has more below its end is marked
