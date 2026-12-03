@@ -26,6 +26,7 @@ const SRC = path.resolve(import.meta.dirname, '../../../src/core/org/threads-sto
 /** Each export of the store, and why it works on the one record where the thread lives. */
 const WRITERS: Record<string, string> = {
   markNeedsBuzzed: 'stamps the record on the node that holds it',
+  markFullTold: 'stamps the card-full tellings on the record of the node that holds it',
   fileThreadMessage: 'files on the node holding the thread, following a move, never a copy',
   openNodeThread: 'a new record on the node that opens it',
   patchThread: 'changes the record in place',
