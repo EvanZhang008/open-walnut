@@ -62,7 +62,7 @@ const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, thread
 let releaseServer: RestoreServerFlags | undefined
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009' }
+const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009', asked: 'th-00000000e014' }
 const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
@@ -84,6 +84,8 @@ const OLD_SUMMARY = 'Looked at the gates; the order comes next.'
 const NEWER = 'The hinges are ordered; the shop delivers Thursday morning.'
 const EARLIER_NOTE = 'The barn gate was rehung on Monday.'
 const HOLD2 = 'Asking the timber yard for a price now; back with it shortly.'
+/** Words for him above a waiting line: the node asks which gate he means (over the bare cut, BARE_HOLD_MAX). */
+const ASKED = 'There are two gates you might mean: the north gate by the barn, which needs new hinges, and the south gate by the road, which needs a latch. Which one first?'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -165,6 +167,11 @@ test.beforeAll(async ({ request }) => {
         { ...m('tm-00000000e202', 46, 'How far apart?'), readsNothing: true, answer: { text: R2, at: at(45), part: true } },
         { ...m('tm-00000000e203', 42, 'Where do we buy them?'), readsNothing: true, answer: { text: HOLD2, at: at(41), part: true, interim: true } },
       ],
+    },
+    // Answered with words for him under a waiting line: his question still waits, the card is his to read.
+    {
+      id: T.asked, title: `Gate parts ${STAMP}`, titled: true, state: 'pending', createdAt: at(58), updatedAt: at(56), reply: ASKED, replyAt: at(56), replyIs: 'reply',
+      messages: [{ ...m('tm-00000000e501', 58, 'Order the parts for the gate'), readsNothing: true, answer: { text: ASKED, at: at(56), part: true, interim: true } }],
     },
     // Written before the switch: his question, a stored description written after it (unread), then
     // the whole answer, newer than the description (U3 a).
@@ -486,10 +493,10 @@ test('after the proof: every unread answer reads on its own, the node is named o
   const rail = await openLead(page)
   // U1: a card at work with two unread answers and a held question.
   const work = cardIn(rail, T.work)
-  // A card at work sits in its own folded line until opened ("N in progress, nothing for you").
-  await expect(rail.getByRole('button', { name: /in progress/ })).toBeVisible({ timeout: 30_000 })
-  if (!(await work.isVisible())) await rail.getByRole('button', { name: /in progress/ }).click()
+  // A card at work with answers he has not read is in his sight, never in the folded "in progress"
+  // line, and its word stays Working (the unread-reply rule: thread-view.ts hasUnreadReply).
   await expect(work).toBeVisible({ timeout: 30_000 })
+  await expect(work.getByTestId('org-thread-state')).toContainText('Working')
   await expect(entriesOf(work)).toHaveCount(2)
   await expect(work.getByTestId('org-thread-entry-ack')).toHaveCount(2)
   await expect(work.getByTestId('org-thread-ack')).toHaveCount(0)
@@ -542,6 +549,29 @@ test('after the proof: every unread answer reads on its own, the node is named o
   await note.getByTestId('org-thread-previous-toggle').click()
   await expect(note.getByTestId('org-thread-earlier')).toHaveText(`Earlier on this card: ${EARLIER_NOTE}`)
   await shotUi(note, 'earlier-note-opened')
+})
+
+test('a reply with words for him under a waiting line: in his sight, its word Waiting; his Acknowledge reads it and the question still waits', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.asked)
+  // Not in the folded Waiting line: drawn for him, still reading Waiting, never Needs you.
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).toContainText('Waiting')
+  const held = card.getByTestId('org-thread-entry-holding')
+  await expect(held.getByTestId('org-thread-reply')).toHaveText(ASKED)
+  await expect(held.getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
+  // Read is his Acknowledge on that entry; the card has none of its own.
+  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
+  await expect(held.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge')
+  await card.scrollIntoViewIfNeeded()
+  await shotUi(card, 'waiting-words-for-him')
+  await held.getByTestId('org-thread-entry-ack').click()
+  // Read only: the held question stays, the thread still waits, and the card leaves his sight.
+  await expect.poll(async () => {
+    const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; shown: boolean; messages: Array<{ readAt?: string; answer?: { interim?: boolean } }> }>).find((y) => y.id === T.asked)
+    return x ? { state: x.state, shown: x.shown, read: !!x.messages[0]?.readAt, held: !!x.messages[0]?.answer?.interim } : null
+  }, { timeout: 15_000 }).toEqual({ state: 'pending', shown: false, read: true, held: true })
+  await expect(card).toBeHidden({ timeout: 15_000 })
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {
