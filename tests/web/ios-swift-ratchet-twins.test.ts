@@ -10,7 +10,8 @@
  *
  * Each twin reads its rule's data (the helper's name, the codes, the allowed counts) from the Swift
  * test itself, so the two never disagree. The guard: every WalnutTests file that walks a source
- * folder has a twin here or is on WITHOUT_TWIN, a list that only shrinks.
+ * folder has a twin here or is on WITHOUT_TWIN, a list that only shrinks, and in a twinned file every
+ * test that reads sources has its twin (COVERED).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -52,22 +53,110 @@ describe('the Swift ratchets that read sources as text have twins a land runs', 
   })
 })
 
+/** The tests of a twinned file that read sources, each with its twin above. A new one there needs its twin too. */
+const COVERED: Record<string, string[]> = {
+  'UITestLaunchRatchetTests.swift': ['testNoUITestConstructsItsOwnApp', 'testNoUITestSetsLaunchArgumentsByHand',
+    'testEveryAttachToTheAppUnderTestIsGatedOnTheSpringBoardOptIn', 'testTheOneSafariAttachOnlyWatchesSafari', 'testTheHelperStillPinsTheBlackhole'],
+  'LeaderUnreachableTests.swift': ['testNoRefusalPathNamesALeaderCodeByHand'],
+}
+
+describe('a twinned file has a twin for each of its tests that reads sources', () => {
+  it('every such test is covered here', () => {
+    // 2026-12-03, CI run 47011114591: UITestLaunchRatchetTests was twinned for two of its rules,
+    // and a third (an attach to the Shortcuts app) went red on main a run later.
+    expect(Object.keys(COVERED).sort()).toEqual([...TWINS].sort())
+    const missing: string[] = []
+    for (const f of TWINS) {
+      const text = cutComments(read(`WalnutTests/${f}`))
+      const funcs = [...text.matchAll(/func (test\w+)/g)]
+      funcs.forEach((m, i) => {
+        const body = text.slice(m.index!, funcs[i + 1]?.index ?? text.length)
+        if (/uiTestSources\(\)|contentsOf|enumerator\(at/.test(body) && !COVERED[f]!.includes(m[1]!)) missing.push(`${f} ${m[1]}`)
+      })
+      for (const name of COVERED[f]!) expect(text, `${f} has no ${name} any more`).toContain(`func ${name}(`)
+    }
+    expect(missing, 'a Swift test reads the sources and has no twin here: add one').toEqual([])
+  })
+})
+
 describe('UITestLaunchRatchetTests: no UI test launches the app by hand', () => {
   const swift = read('WalnutTests/UITestLaunchRatchetTests.swift')
+  const str = (name: string) => new RegExp(`static let ${name}(?:: [\\w<>]+)? = "([^"]+)"`).exec(swift)?.[1]
   const helper = /private static let helper = "([\w.]+)"/.exec(swift)?.[1]
+  const optIn = str('optInVariable')
+  const springBoard = str('springBoardID')
+  const safari = str('safariID')
+  const safariFile = str('safariWatchFile')
+  const safariFunction = str('safariWatchFunction')
+  const shortcuts = str('shortcutsID')
+  const shortcutsFiles = [...(/static let shortcutsRunFiles: Set<String> = \[([^\]]+)\]/.exec(swift)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]!)
   const sources = fs.readdirSync(path.join(IOS, 'WalnutUITests')).filter((f) => f.endsWith('.swift') && f !== helper)
     .map((f) => ({ f, text: cutComments(read(`WalnutUITests/${f}`)) }))
+
+  /** `attachSites(in:)`: each attach to an app other than SpringBoard, with the last `func` before it, running to the next one. */
+  const attachSites = (text: string) => {
+    const funcs = [...text.matchAll(/func /g)].map((m) => m.index!)
+    return [...text.matchAll(/XCUIApplication\(bundleIdentifier:[^"]*"([^"]+)"/g)].filter((m) => m[1] !== springBoard).map((m) => {
+      const start = funcs.filter((i) => i < m.index!).pop()
+      if (start === undefined) return { bundleID: m[1]!, enclosing: '<file scope>', body: text }
+      const end = funcs.find((i) => i > m.index!) ?? text.length
+      return { bundleID: m[1]!, enclosing: /^func (\w*)/.exec(text.slice(start))![1]!, body: text.slice(start, end) }
+    })
+  }
+  /** `shortcutsRunProblems(in:)`: Walnut launched through the helper before the Shortcuts attach, and checked running after it. */
+  const shortcutsRunProblems = (body: string) => {
+    const site = body.indexOf(`XCUIApplication(bundleIdentifier: "${shortcuts}")`)
+    if (site < 0) return ['no Shortcuts attach']
+    const launch = body.indexOf('UITestLaunch.launch(')
+    if (launch < 0 || launch > site) return ['Walnut is not launched through UITestLaunch.launch before the Shortcuts attach']
+    return body.slice(site).includes('XCTAssertNotEqual(app.state, .notRunning') ? [] : ['no check that Walnut still runs before the Shortcuts tile is tapped']
+  }
 
   it('reads the same rules as the Swift test', () => {
     expect(helper).toBe('UITestLaunch.swift')
     expect(swift).toContain('source.text.contains("XCUIApplication()")')
     expect(swift).toContain('source.text.contains("launchArguments")')
+    expect([optIn, springBoard, safari, safariFile, safariFunction, shortcuts]).not.toContain(undefined)
+    expect(shortcutsFiles.length).toBeGreaterThan(0)
     expect(sources.length).toBeGreaterThan(10)
   })
 
   it('no UI test source constructs its own app or names launchArguments', () => {
     expect(sources.filter((s) => s.text.includes('XCUIApplication()')).map((s) => s.f)).toEqual([])
     expect(sources.filter((s) => s.text.includes('launchArguments')).map((s) => `${s.f}: pass them to UITestLaunch.launch([...])`)).toEqual([])
+  })
+
+  it('every attach to an app the OS launched sits in a test gated on the SpringBoard opt-in', () => {
+    const bad: string[] = []
+    for (const { f, text } of sources) {
+      for (const use of attachSites(text)) {
+        if (use.bundleID === safari && f === safariFile && use.enclosing === safariFunction) continue
+        if (use.bundleID === shortcuts && shortcutsFiles.includes(f) && use.enclosing.startsWith('test') && shortcutsRunProblems(use.body).length === 0) continue
+        if (!use.enclosing.startsWith('test')) bad.push(`${f} attaches to ${use.bundleID} from ${use.enclosing}, not a test case: move the attach into the test that needs it`)
+        else if (!(use.body.includes(optIn!) && use.body.includes('XCTSkipUnless'))) {
+          bad.push(`${f}/${use.enclosing} attaches to ${use.bundleID}, which cannot be pointed at the discard port: gate it on XCTSkipUnless(...["${optIn}"] == "1", ...) or launch through UITestLaunch.launch`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('the one Safari attach is the privacy policy watch, and it only waits for Safari and ends it', () => {
+    const uses = sources.flatMap(({ f, text }) => attachSites(text).filter((u) => u.bundleID === safari).map((u) => ({ f, ...u })))
+    expect(uses.map((u) => `${u.f}/${u.enclosing}`)).toEqual([`${safariFile}/${safariFunction}`])
+    const body = uses[0]!.body
+    const name = new RegExp(`let (\\w+) = XCUIApplication\\(bundleIdentifier: "${safari!.replace(/\./g, '\\.')}"\\)`).exec(body)?.[1]
+    expect(name, 'the Safari attach is bound with let <name> = ...').toBeTruthy()
+    const misuse = [...body.matchAll(new RegExp(`(?<![\\w.])${name}(?!\\w)(.*)`, 'g'))]
+      .filter((m) => !m[1]!.startsWith(' = XCUIApplication') && !m[1]!.startsWith('.wait(for:') && !m[1]!.startsWith('.terminate()'))
+      .map((m) => `${name}${m[1]}`)
+    expect(misuse, 'only .wait(for:) and .terminate() are allowed on Safari').toEqual([])
+  })
+
+  it('the helper still points an unpinned launch at the discard port', () => {
+    const text = read(`WalnutUITests/${helper}`)
+    expect(text).toContain('http://127.0.0.1:9')
+    expect(text).toContain('-walnut.serverUrl')
   })
 })
 
