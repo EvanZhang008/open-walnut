@@ -4,9 +4,11 @@
  * in ~/.ssh/config for a machine he named under another row; core/hosts/known-host.ts).
  *
  * One machine, two config.yaml rows: `found-box`, found in ~/.ssh/config, whose hostname the
- * provider names as always on (so the tunnel is placed there), and `big-box`, the row the person
- * named "Big box". Their daemon said they are one (host profile `sameDaemon`). Real server; the
- * hosts never connect.
+ * provider names as always on, and `big-box`, the row the person named "Big box". Their daemon said
+ * they are one (host profile `sameDaemon`), so the tunnel is placed on the machine's own row,
+ * `big-box`, never on the found name of it (2026-12-03, expose/placement.ts machineKeyOf: the host
+ * server runs only under the machine's own name, so a tunnel placed on the other one was never
+ * carried; tests/core/expose/tunnel-on-machine.test.ts). Real server; the hosts never connect.
  *
  *   GET /api/expose        places and the status (moving there, its note) say "Big box", once
  *   GET /api/host-servers  the found row names the machine it is (`knownAs`), its view says "Big box"
@@ -101,9 +103,9 @@ afterAll(async () => {
 describe('the tunnel\'s host, by the name the person knows it by', () => {
   it('Runs on lists the machine once, as "Big box", picked where the tunnel is placed', async () => {
     const body = await expose()
-    expect(body.settings.placedOn).toBe('found-box')
+    expect(body.settings.placedOn).toBe('big-box')
     expect(body.places).toEqual([
-      { id: 'found-box', label: 'Big box', alwaysOn: true },
+      { id: 'big-box', label: 'Big box', alwaysOn: true },
       { id: 'here', label: 'This computer', alwaysOn: false },
     ])
     expect(JSON.stringify(body.places)).not.toContain('"label":"found-box"')
@@ -115,12 +117,15 @@ describe('the tunnel\'s host, by the name the person knows it by', () => {
     })
     expect(res.status).toBe(200)
     const status = await waitFor(async () => { const s = (await expose()).status; return s.movingTo?.note ? s : null })
-    expect(status.movingTo).toMatchObject({ hostKey: 'found-box', label: 'Big box', note: 'Waiting to connect to Big box.' })
+    expect(status.movingTo).toMatchObject({ hostKey: 'big-box', label: 'Big box', note: 'Waiting to connect to Big box.' })
     expect(JSON.stringify(status)).not.toMatch(/\bfound-box\b(?!")/)
   })
 
   it('Walnut servers: the found row names the machine it is, and its view speaks of "Big box"', async () => {
-    const found = await waitFor(async () => (await hosts()).find((h) => h.hostKey === 'found-box' && h.settings.carriesTunnel))
+    // The machine's own row carries the tunnel; the found name of it does not.
+    await waitFor(async () => (await hosts()).find((h) => h.hostKey === 'big-box' && h.settings.carriesTunnel))
+    const found = (await hosts()).find((h) => h.hostKey === 'found-box')!
+    expect(found.settings.carriesTunnel).toBeFalsy()
     expect(found.knownAs).toEqual({ hostKey: 'big-box', label: 'Big box' })
     expect(found.label).toBe('found-box')
     if (typeof found.view?.message === 'string') expect(found.view.message).not.toMatch(/\bfound-box\b/)
