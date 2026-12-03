@@ -428,7 +428,8 @@ final class OrgThreadModelTests: XCTestCase {
             (try t("b", state: "working", extra: g("waiting")), .waiting),
             (try t("c", state: "answered", extra: g("working")), .working),
             (try t("d", state: "pending"), .waiting),
-            (try t("e", state: "needs", extra: g("waiting")), .needs),
+            (try t("e", state: "needs", extra: g("waiting")), .waiting),
+            (try t("e2", state: "needs", extra: g("read")), .needs),
             (try t("f", state: "pending", extra: #","ackedAt":"2026-11-04T09:30:00Z""# + g("working")), .known),
             (try t("g", state: "pending", extra: g("finished")), .waiting),
             (try t("h", state: "pending", extra: g("bogus")), .waiting),
@@ -436,5 +437,27 @@ final class OrgThreadModelTests: XCTestCase {
         for (th, want) in cases {
             XCTAssertEqual(OrgThreadModel.group(th, inView: false, now: Self.now), want, th.id)
         }
+    }
+
+    /// A read of a real node's threads (saved outside the repo, never committed: it is the user's
+    /// data), when one is given: every folded thread the phone draws sits in the group the server
+    /// drew it in. Skipped without one (TEST_RUNNER_WALNUT_LIVE_THREADS=<path to the JSON>).
+    func testALiveReadFoldsEveryThreadWhereTheServerDrewIt() throws {
+        guard let path = ProcessInfo.processInfo.environment["WALNUT_LIVE_THREADS"] else {
+            throw XCTSkip("no live read given")
+        }
+        let reply = try JSONDecoder().decode(OrgThreadsReply.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        let now = Date()
+        let s = OrgThreadModel.sections(reply.threads, now: now)
+        var checked = 0
+        for (list, want) in [(s.working, "working"), (s.waiting, "waiting"), (s.known, "known")] {
+            for t in list {
+                guard let server = t.group else { continue }
+                checked += 1
+                XCTAssertEqual(server, want, "\(t.id) (\(t.state)) the phone folds under \(want), the server drew \(server)")
+            }
+        }
+        print("live read: \(reply.threads.count) threads, \(checked) folded ones checked against the server's group")
+        XCTAssertGreaterThan(reply.threads.count, 0)
     }
 }
