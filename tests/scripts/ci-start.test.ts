@@ -207,6 +207,8 @@ describe('scripts/ci-start.mjs against a fake gh', () => {
     jobs?: Record<string, unknown[]>
     /** what `actions/runs/<id>` answers once a leg of it was asked to run again */
     rerun?: Run
+    /** the run whose jobs list answers HTTP 502, every time */
+    jobsFail?: string
     /** a POST whose endpoint holds this is refused (HTTP 422) */
     refuse?: string
     /** the commit npm's last nightly was built from (no registry answer without it) */
@@ -233,7 +235,8 @@ if (args.includes('POST')) {
 }
 // The branch and status lists come from the stale index: the script must never need them.
 if (/[?&](branch|status|event)=/.test(ep)) { process.stderr.write('a list from the runs index: ' + ep); process.exit(1) }
-if (/commits\\/main$/.test(ep)) out({ sha: state.head })
+if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?/.exec(ep)) && state.jobsFail === m[1]) { process.stderr.write('gh: Server Error (HTTP 502)'); process.exit(1) }
+else if (/commits\\/main$/.test(ep)) out({ sha: state.head })
 else if (/commits\\?sha=main/.test(ep)) out(state.chain.map((sha, i) => ({ sha, parents: state.chain[i + 1] ? [{ sha: state.chain[i + 1] }] : [] })))
 else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(ep))) out({ workflow_runs: state.bySha[m[1]] ?? [] })
 else if ((m = /actions\\/workflows\\/([\\w.-]+)\\/runs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ workflow_runs: m[2] === '1' ? ((state.lists ?? {})[m[1]] ?? []) : [] })
@@ -254,7 +257,7 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       fakeGh(tmp)
       const run = (args: string[] = []) => {
         const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci-start.mjs'), ...args], {
-          encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5',
+          encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5', CI_START_RETRY_MS: '1',
           CI_START_NIGHTLY_URL: `file://${path.join(tmp, 'nightly.json')}` },
         })
         return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` }
@@ -407,6 +410,20 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       const r = go()
       expect(r.code).toBe(1)
       expect(r.out).toContain('::error::dispatching what follows the runs of main failed')
+      expect(dispatches(calls())).toHaveLength(1)
+      expect(r.out).toContain('started CI run 9')
+    })
+  })
+
+  it('a jobs list that never answers runs nothing again, and main still gets its next run', () => {
+    // CI run 47072312819 (2026-12-03): its jobs list answered HTTP 502 every time, and every ask
+    // stopped there, so main's new head got no run.
+    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobsFail: '1', dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code).toBe(1)
+      expect(r.out).toContain('::error::reading the legs of CI run 1 failed')
+      expect(posts(calls()).filter((c) => c.includes('/rerun'))).toEqual([])
       expect(dispatches(calls())).toHaveLength(1)
       expect(r.out).toContain('started CI run 9')
     })

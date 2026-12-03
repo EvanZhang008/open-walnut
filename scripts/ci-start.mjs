@@ -256,12 +256,10 @@ function follow(ended, dryRun, nightlySha) {
 /**
  * Runs again one leg of the newest run of main, ended, that GitHub never gave a machine
  * (scripts/ci-runner-retry.mjs). Returns true when a leg runs again: the run is going again, and
- * nothing new starts beside it.
+ * nothing new starts beside it. `plan` is `retryPlan(run)`'s.
  */
-function retry(run, dryRun) {
-  if (!run || run.conclusion === 'success') return false
-  const patterns = requiredLegPatterns(fs.readFileSync(path.join(ROOT, '.github/workflows', CI_WORKFLOW), 'utf8'))
-  const plan = planRetry(allJobs((n) => gh([jobsPage(run.id, n)])), patterns, run.run_attempt ?? 1)
+function retry(run, plan, dryRun) {
+  if (!plan) return false
   if (plan.action === 'none') { console.log(`CI run ${run.id} of main: nothing to run again (${plan.why})`); return false }
   if (dryRun) { console.log(`CI run ${run.id} of main: would run again ${plan.names.join(', ')} (${plan.why})`); return true }
   startRetry((args) => gh(args.slice(1)), run.id, plan)
@@ -277,6 +275,14 @@ function retry(run, dryRun) {
   console.log(`::error::CI run ${run.id} was asked to run a leg again, but GitHub did not read it as going within two minutes`)
   process.exitCode = 1
   return true
+}
+
+/** What `retry` would run again of `run`, read from its legs: null when it passed or there is none.
+ * It only reads: when it fails, nothing of the run was asked to run again. */
+function retryPlan(run) {
+  if (!run || run.conclusion === 'success') return null
+  const patterns = requiredLegPatterns(fs.readFileSync(path.join(ROOT, '.github/workflows', CI_WORKFLOW), 'utf8'))
+  return planRetry(allJobs((n) => gh([jobsPage(run.id, n)])), patterns, run.run_attempt ?? 1)
 }
 
 function main() {
@@ -295,7 +301,12 @@ function main() {
     }
   }
   own('dispatching what follows the runs of main', () => follow(ended, dryRun, lastNightlySha()), undefined)
-  if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, dryRun), true)) return
+  // Reading the ended run's legs asks GitHub nothing: when that fails, nothing runs again and the
+  // head is judged as on any ask. Only a failed ask to run a leg again starts nothing new, as the
+  // run may be going again all the same. (2026-12-03: the jobs list of CI run 47072312819 answered
+  // HTTP 502 every time, and every ask stopped here, so main's new head got no run.)
+  const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
+  if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
   const verdict = decide({ head, runs })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
