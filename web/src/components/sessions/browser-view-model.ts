@@ -19,8 +19,8 @@ export interface BrowserViewTab {
   liveGrant?: boolean;
   /** The person took the tab over (Take over): the agent waits until they hand it back. */
   driving?: boolean;
-  /** The agent asked the person to sign in here themselves (request_sign_in). */
-  signIn?: { id: string; at: string; site?: string; note?: string };
+  /** The agent asked the person to sign in here themselves (request_sign_in); `passkey`: the page asked for their passkey, and Walnut asked for them. */
+  signIn?: { id: string; at: string; site?: string; note?: string; kind?: 'passkey' };
 }
 
 export type BrowserEndWhy = 'closed' | 'given_back' | 'stopped' | 'gone' | 'browser_left' | 'tidied';
@@ -365,9 +365,16 @@ export const UNCHANGED_AGAIN_MS = 150;
 export const FRAME_RETRY_MS = 3000;
 
 /** The line over the picture while the person has the tab, or the agent waits for their sign-in; null when neither. */
-export function handLine(t: { driving?: boolean; signIn?: { site?: string; note?: string } }): string | null {
+export function handLine(t: { driving?: boolean; signIn?: { site?: string; note?: string; kind?: 'passkey' } }): string | null {
   const site = t.signIn?.site ? ` to ${t.signIn.site}` : '';
   const note = t.signIn?.note ? ` ${t.signIn.note.replace(/\s+$/, '')}` : '';
+  // A passkey shows only in a tab in front of the person: Take over is what brings its prompt up.
+  if (t.signIn?.kind === 'passkey') {
+    const on = t.signIn.site ? ` on ${t.signIn.site}` : '';
+    return t.driving
+      ? `You have this tab in your browser. Use your passkey${on} there (if the page shows an error, press its Try again), then press Done: the agent carries on.`
+      : `This page asks for your passkey${on} (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.`;
+  }
   if (t.driving) return t.signIn
     ? `You have this tab in your browser. Sign in${site} there, then press Done: the agent carries on.`
     : 'You have this tab in your browser. The agent waits until you hand it back.';

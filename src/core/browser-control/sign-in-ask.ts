@@ -14,6 +14,9 @@
  * hub's, in memory: the extension reports its tabs again when it reconnects, and an ask whose tab
  * that report does not give to its owner ends as gone (onTabsReported), as it would have had the
  * hub seen the tab go.
+ *
+ * `kind: 'passkey'`: the ask Walnut makes by itself when the page asks for a passkey in a tab the
+ * person is not looking at (passkey-ask.ts); the same ask, the same Take over and Done.
  */
 import crypto from 'node:crypto'
 import { keptMap } from '../kept-asks.js'
@@ -30,6 +33,10 @@ export interface SignInAsk {
   site?: string
   /** One line from the agent: what to sign in to, why. */
   note?: string
+  /** The page asked for a passkey, which the browser shows only in a tab in front of the person (passkey-ask.ts). */
+  kind?: 'passkey'
+  /** The site (registrable domain) the tab was on when a passkey ask was made: gone to another, the ask is over. */
+  page?: string
   at: number
   end?: { why: SignInEnd; at: number }
 }
@@ -60,17 +67,23 @@ export function openAsk(device: string, tab: number, owner?: string): SignInAsk 
 }
 
 /** A new ask on the tab (an open one there is the same ask, its words updated). */
-export function askSignIn(o: { owner: string; device: string; tab: number; site?: string; note?: string }): SignInAsk {
+export function askSignIn(o: { owner: string; device: string; tab: number; site?: string; note?: string; kind?: 'passkey'; page?: string }): SignInAsk {
   const had = openAsk(o.device, o.tab)
   if (had && had.owner === o.owner) {
     if (o.note) had.note = o.note
     if (o.site) had.site = o.site
-    if (o.note || o.site) asks.changed()
+    // The agent's own ask on a tab whose page then asked for a passkey is that passkey's ask.
+    if (o.kind) had.kind = o.kind
+    if (o.page) had.page = o.page
+    if (o.note || o.site || o.kind || o.page) asks.changed()
     return had
   }
   // Another owner's ask on a tab that changed hands is over.
   if (had) endSignIn(o.device, o.tab, 'gone')
-  const a: SignInAsk = { id: `si-${crypto.randomUUID()}`, owner: o.owner, device: o.device, tab: o.tab, at: Date.now(), ...(o.site ? { site: o.site } : {}), ...(o.note ? { note: o.note } : {}) }
+  const a: SignInAsk = {
+    id: `si-${crypto.randomUUID()}`, owner: o.owner, device: o.device, tab: o.tab, at: Date.now(),
+    ...(o.site ? { site: o.site } : {}), ...(o.note ? { note: o.note } : {}), ...(o.kind ? { kind: o.kind } : {}), ...(o.page ? { page: o.page } : {}),
+  }
   asks.set(a.id, a)
   return a
 }
@@ -88,7 +101,15 @@ export function endSignIn(device: string, tab: number, why: SignInEnd, owner?: s
   asks.changed()
   for (const fn of waiters.get(a.id) ?? []) fn()
   waiters.delete(a.id)
+  for (const fn of enders) { try { fn(a) } catch { /* a listener's trouble never keeps an ask open */ } }
   return a
+}
+
+const enders = new Set<(a: SignInAsk) => void>()
+/** Hears every ask as it ends: what was asked elsewhere for it is withdrawn (passkey-ask.ts). */
+export function onSignInEnded(fn: (a: SignInAsk) => void): () => void {
+  enders.add(fn)
+  return () => { enders.delete(fn) }
 }
 
 /** Wait up to `ms` for the ask to end; the ask as it is then. */

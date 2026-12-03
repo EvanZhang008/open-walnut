@@ -20,6 +20,7 @@ import { displayHost, matchItem } from '../../../src/core/vault/url-match'
 import { generate, DEFAULT_PASSWORD, type GeneratorOptions } from '../../../src/core/vault/generator'
 import { cursorUp, frameHelloBox } from './agent-cursor'
 import { pageOpen } from './agent-opened'
+import { pagePasskey } from './agent-takeover'
 import { adoptTab, agentMessage, agentOn, initAgent, isAgentTab, releaseAllTabs, releaseTab, relayState, tabOwnerOf } from './agent'
 import { initSelfUpdate } from './self-update'
 import { initProfileKeeper, type KeeperApi } from './profile-keeper'
@@ -128,6 +129,8 @@ const ALLOWED: Record<string, SenderKind | SenderKind[]> = {
   'site-count': 'sidepanel', 'unlock-for': 'sidepanel',
   // A window an agent's page asks for (agent-popups.ts, agent-opened.ts).
   'agent-page-open': 'content',
+  // A passkey request in an agent's tab (agent-passkey-page.ts, agent-takeover.ts pagePasskey).
+  'agent-passkey': 'content',
   'page-init': 'content', 'frame-ready': 'content', 'open-menu': 'content', 'menu-focus': 'content', 'seen-login': 'content', 'seen-username': 'content',
   'connect-hello': 'content', 'connect-code': 'content',
   'menu-data': 'menu', 'menu-codes': 'menu', 'menu-fill': 'menu', 'menu-generate': 'menu', 'menu-regenerate': 'menu', 'menu-copied': 'menu',
@@ -180,6 +183,7 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
   if (!kind || !(Array.isArray(may) ? may.includes(kind) : may === kind)) return { ok: false, error: `Not for this page: ${msg.type}` }
   // Before anything is awaited: a page's asks for one window keep their order (agent-opened.ts).
   if (msg.type === 'agent-page-open') return pageOpen(msg, sender)
+  if (msg.type === 'agent-passkey') return pagePasskey(msg, sender)
   // The chosen time passed with no use: locked before anything is answered.
   await lockIfIdle(lockNow).catch(() => false)
   if (USE.has(msg.type)) void touch()

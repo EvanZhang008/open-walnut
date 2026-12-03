@@ -66,7 +66,10 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
     if (body.code === 'sign_in_waiting') {
       return {
         outcome: String(body.error ?? 'Waiting for the person to sign in themselves.'),
-        next: `Tell the person in one line what to sign in to and that the Browser view of this task has Take over. Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
+        // A passkey shows only once they have the tab (passkey-ask.ts): never "press Touch ID" before that.
+        next: `${body.kind === 'passkey'
+          ? 'Tell the person in one line which site needs their passkey and that Take over (on Walnut\'s notification, or in the Browser view of this task) brings its prompt up; do not tell them to press Touch ID before they have taken the tab over.'
+          : 'Tell the person in one line what to sign in to and that the Browser view of this task has Take over.'} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
       }
     }
     if (body.code === 'fresh_sign_in_needs_ok') {
@@ -224,7 +227,7 @@ defineOp({
     + 'A site the person already has open in a tab of their own (person_tabs): ask them to hand that tab over, or take it, instead of signing in again. '
     + 'A site agents have not used yet may ask the user first (needs_ok): call the same action again with request (wait_ms up to 25000 holds for the answer). '
     + 'Passwords: sign in with fill_login, then fill_code where a one-time code is asked (you never see either); never type one you read from elsewhere. '
-    + 'A sign-in only the person can do (no saved login, a code sent to their phone, a check, a page that refuses this browser: hand_off): request_sign_in {tab, text: what to sign in to}, then call again with request and wait_ms until it answers done. '
+    + 'A sign-in only the person can do (no saved login, a code sent to their phone, a check, a page that refuses this browser or asks for a passkey: hand_off): request_sign_in {tab, text: what to sign in to}, then call again with request and wait_ms until it answers done. '
     + 'A step that sends a code to the person\'s phone or mail: first say in one line, where they read it, which task, which site and why; never between 22:00 and 08:00 their local time. '
     + 'While the person has a tab (Take over), every action there answers person_driving: work elsewhere or wait. '
     + 'A click, Enter or other key that buys or pays, sends or posts, or deletes (Place order, Pay, Send, Post, Publish, Delete, a form with card details or a message) waits for the user\'s approval: '
@@ -320,9 +323,14 @@ defineOp({
     // and a snapshot grew 11x). In place only for a program with no cap that prints the fields where it
     // always read them: the `walnut browser` command on any host, of any version.
     const frame = surface ?? answer?.surface ? framePageAnswer : framePageFields
-    // A page that refuses this browser's sign-in (sign-in-refusal.ts): the person signs in instead.
-    const off = b.hand_off as { note?: string } | undefined
-    if (off?.note) return frame(withOutcome(b, `${outcome} ${off.note}`, 'request_sign_in on this tab, with text saying what to sign in to.'))
+    // A page that refuses this browser's sign-in (sign-in-refusal.ts), or one that asks for the
+    // person's passkey (passkey-ask.ts, which made the ask already: `request`): the person signs in instead.
+    const off = b.hand_off as { note?: string; request?: string } | undefined
+    if (off?.note) {
+      return frame(withOutcome(b, `${outcome} ${off.note}`, off.request
+        ? `request_sign_in on this tab with request "${off.request}" and wait_ms 25000, again until it answers done.`
+        : 'request_sign_in on this tab, with text saying what to sign in to.'))
+    }
     return frame(withOutcome(b, outcome, next))
   },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },

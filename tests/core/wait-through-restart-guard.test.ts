@@ -60,9 +60,11 @@ const MEMORY_OK: Record<string, Record<string, string>> = {
     lastTab: 'which browser a next command goes to: the next call picks again',
     handed: 'a tab the person handed over in the side panel: lives on the hub\'s holding, which the extension reports again',
     shareWakers: 'in-process wakers of waiting calls, which end with the process',
+    lastRequester: 'who last acted for an owner, for the words of an ask Walnut makes by itself (a passkey): until the task\'s next step, its name stands in',
   },
   'src/core/browser-control/sign-in-ask.ts': {
     waiters: 'in-process wakers of waiting calls, which end with the process',
+    enders: 'listeners the code registers as it starts, again after a restart',
   },
   'src/core/browser-control/fill-login.ts': {
     fillTokens: 'the approval\'s wait token itself, never on disk: a restored fill waits by its hash',

@@ -1,0 +1,340 @@
+/**
+ * A page in an agent's tab asks for a passkey, with the real extension in Chromium and a real site
+ * that checks every answer itself (passkey-rp-site.ts). 2026-12-03, the user, after a task told him
+ * to press Touch ID while the sign-in page sat in the agent's window behind his: "I didn't get any
+ * prompt to do touch id". The browser shows a passkey prompt only in a tab in front of the person.
+ *
+ * A real task session (the mock CLI) opens the site in the agent window and clicks "Sign in with a
+ * passkey", as its agent would. Then, with no further step of the agent's:
+ *   - the request is held: the site hears nothing, and the page shows no error;
+ *   - the task's Browser view asks the person ("This page asks for your passkey"), and Walnut's
+ *     approval card asks them on every console page;
+ *   - the agent's next step in that tab answers with the hand-off and the ask to wait on;
+ *   - Approve on the card (the person's click) brings the tab up, the held request goes to the
+ *     browser, and the site signs them in; Done hands the tab back and the agent's wait ends;
+ *   - Take over in the Browser view does the same, and withdraws the card;
+ *   - Deny tells the agent the person did not sign in.
+ * The person's passkey is played by the browser's virtual authenticator in that tab (no real key,
+ * no real Touch ID). The site is pay.localhost (a secure context on http). Every click is real
+ * mouse input.
+ */
+import { expect, test, chromium, type BrowserContext, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { bunRuntime } from '../../helpers/bun-runtime'
+import { holdApprovalsLock } from './approvals-lock'
+import { loadHome, seedColumns } from './draft-helpers'
+import { startRpSite, type RpSite } from './passkey-rp-site'
+
+test.describe.configure({ mode: 'serial' })
+// The site setting (Allow any site) and the approval cards are the whole fixture server's.
+holdApprovalsLock('file')
+
+const SHOTS = path.join(process.env.WALNUT_TASK_DIR ?? os.tmpdir(), 'shots', 'agent-passkey')
+const RP = 'pay.localhost'
+
+let ctx: BrowserContext
+let extId = ''
+let base = ''
+let device = ''
+let taskId = ''
+let sid = ''
+let agentTab = 0
+let site: RpSite
+let userName = ''
+
+const sw = () => ctx.serviceWorkers()[0]
+
+/** What the task's agent sends (the `browser` op's route), as its session. */
+async function act(page: Page, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, any> }> {
+  const r = await page.request.post(`${base}/api/v1/browser/act`, { data: { device, ...body }, headers: { 'x-walnut-caller-sid': sid }, timeout: 80_000 })
+  return { status: r.status(), body: await r.json() }
+}
+
+/** A real mouse click in the middle of the element. */
+async function press(page: Page, loc: Locator): Promise<void> {
+  await expect(loc).toBeVisible()
+  const b = (await loc.boundingBox())!
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+}
+
+async function startSession(page: Page, message: string, task: string): Promise<void> {
+  await page.evaluate(async ({ message, task }) => {
+    const ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`)
+    await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = () => reject(new Error('ws failed')) })
+    ws.send(JSON.stringify({ type: 'req', id: 'pw-agent-passkey-start', method: 'session:start', payload: { taskId: task, message, project: 'Walnut' } }))
+    await new Promise<void>((resolve) => {
+      ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data as string); if (m.type === 'res' && m.id === 'pw-agent-passkey-start') resolve() } catch { /* not ours */ } }
+      setTimeout(resolve, 5000)
+    })
+    ws.close()
+  }, { message, task })
+}
+
+const chip = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"] [data-testid="session-browser-chip"]`)
+const popover = (page: Page) => page.getByTestId('session-browser-popover')
+const card = (page: Page) => popover(page).getByTestId('session-browser-card')
+const column = (page: Page) => page.locator('.main-page-session-column').filter({ has: page.locator(`.session-panel[data-session-id="${sid}"]`) })
+const hand = (page: Page) => card(page).getByTestId('session-browser-hand')
+
+/** The agent's tab as a Playwright page (its address is the site's). */
+const tabPage = (): Page => ctx.pages().filter((p) => p.url().startsWith(site.url())).at(-1)!
+
+/** Whether `tab` is in front of its window, and that window is the focused one (the person's view). */
+async function frontOf(tab: number): Promise<{ active: boolean; focused: boolean }> {
+  return sw().evaluate(async (id: number) => {
+    const t = await chrome.tabs.get(id)
+    const w = await chrome.windows.getLastFocused()
+    return { active: t.active, focused: w.id === t.windowId }
+  }, tab)
+}
+
+/** The person's passkey for the site, as the browser's own authenticator in that tab would hold it. */
+async function personPasskey(page: Page): Promise<CDPSession> {
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('WebAuthn.enable', { enableUI: false })
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+  } })
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const id = crypto.randomBytes(16)
+  userName = `evan-test-${Date.now().toString(36)}`
+  const userId = crypto.createHash('sha256').update(`user:${userName}`).digest().subarray(0, 16)
+  await cdp.send('WebAuthn.addCredential', { authenticatorId, credential: {
+    credentialId: id.toString('base64'), isResidentCredential: true, rpId: RP, userHandle: userId.toString('base64'),
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'), signCount: 0,
+  } })
+  // The site knows the key from an earlier registration.
+  site.creds.set(id.toString('base64url'), { id: id.toString('base64url'), key: publicKey, counter: 0, userId: userId.toString('base64url'), userName })
+  return cdp
+}
+
+const pending = async (page: Page): Promise<Array<{ id: string; what: string; status: string }>> => {
+  const r = await page.request.get(`${base}/api/v1/approvals?status=pending`)
+  const b = await r.json() as { approvals?: Array<{ id: string; what: string; status: string }> }
+  return (b.approvals ?? []).filter((a) => a.what.includes(`the ${RP} tab to use your passkey`))
+}
+const status = (p: Page) => p.locator('#status')
+/** What the site heard of a sign-in: a passkey it checked, or one it refused. */
+const authLog = () => site.log.filter((l) => /signed in|refused/.test(l))
+
+test.beforeAll(async ({ browser }, info) => {
+  test.setTimeout(240_000)
+  base = String(info.project.use.baseURL ?? 'http://localhost:3457')
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ext-'))
+  execFileSync(bunRuntime(), ['scripts/build-extension.mjs', '--out', dir, '--no-zip'], { stdio: 'pipe' })
+  site = await startRpSite(RP)
+  ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ext-agent-pk-')), {
+    channel: 'chromium',
+    headless: true,
+    viewport: { width: 1100, height: 760 },
+    args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.localhost 127.0.0.1'],
+  })
+  let worker = ctx.serviceWorkers()[0]
+  if (!worker) worker = await ctx.waitForEvent('serviceworker')
+  worker.on('console', (m) => { if (m.type() === 'error') console.log(`[background error] ${m.text()}`) })
+  extId = new URL(worker.url()).host
+  // Walnut's own passkeys are another matter (extension-passkeys.spec.ts): off here, so the site's
+  // request is the browser's alone once the person has the tab.
+  await worker.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings')
+    await chrome.storage.local.set({ settings: { ...(settings ?? {}), passkeys: false } })
+    // The person's passkey is played by a virtual authenticator, which Chrome keeps for a tab only
+    // until any debugger session leaves it: the extension stays off the debugger here (page events
+    // for input, no live pictures), as with both of its switches off.
+    await chrome.storage.local.set({ realInput: false, realInputBy: 'person', livePictures: false })
+  })
+
+  // Connect this browser to Walnut and turn agents on, in the popup (as the person does).
+  const api = await browser.newContext()
+  const before = new Set(((await (await api.request.get(`${base}/api/v1/browser/status`)).json()).browsers as Array<{ device: string }>).map((b) => b.device))
+  const p = await ctx.newPage()
+  await p.goto(`chrome-extension://${extId}/popup.html`)
+  await press(p, p.locator('#server'))
+  await p.keyboard.press('Control+a')
+  await p.keyboard.type(base)
+  const opened = ctx.waitForEvent('page')
+  await press(p, p.getByTestId('popup-connect'))
+  const connect = await opened
+  await connect.waitForLoadState('domcontentloaded')
+  await expect(connect.getByRole('heading', { name: 'Connect this browser to Walnut?' })).toBeVisible({ timeout: 60_000 })
+  await expect(connect.getByTestId('connect-extension-agents')).toBeChecked()
+  await press(connect, connect.getByTestId('connect-extension-go'))
+  await expect(connect.getByTestId('connect-extension-done')).toBeVisible({ timeout: 20_000 })
+  await connect.close()
+  await p.close()
+  await expect.poll(async () => {
+    const list = ((await (await api.request.get(`${base}/api/v1/browser/status`)).json()).browsers as Array<{ device: string }>).filter((b) => !before.has(b.device))
+    device = list[0]?.device ?? ''
+    return device
+  }, { timeout: 20_000 }).not.toBe('')
+  expect((await api.request.put(`${base}/api/v1/browser/settings`, { data: { mode: 'any' } })).ok()).toBe(true)
+  const created = await api.request.post(`${base}/api/tasks`, { data: { title: `Tidy the saved passwords (${info.project.name})`, source: 'local', project: 'Walnut' } })
+  const body = await created.json() as { task?: { id: string }; id?: string }
+  taskId = body.task?.id ?? body.id ?? ''
+  expect(taskId).not.toBe('')
+  await api.close()
+})
+
+test.afterAll(async () => {
+  await ctx?.close()
+  await site?.close()
+})
+
+/** The agent's click on the site's "Sign in with a passkey", and the ask Walnut makes for it. */
+async function agentAsksForPasskey(page: Page): Promise<string> {
+  const before = authLog().length
+  const clicked = await act(page, { action: 'click', tab: agentTab, text: 'Sign in with a passkey' })
+  expect(clicked.status, JSON.stringify(clicked.body)).toBe(200)
+  // The agent reads the page, as it does after a click: the answer hands the step to the person.
+  let off: Record<string, any> | undefined
+  await expect.poll(async () => {
+    const r = await act(page, { action: 'snapshot', tab: agentTab })
+    off = r.body.hand_off
+    return off?.why
+  }, { timeout: 20_000 }).toBe('passkey_needs_person')
+  expect(off).toMatchObject({ site: RP, next: 'request_sign_in', request: expect.stringMatching(/^si-/) })
+  expect(off!.note).toMatch(/do not tell them to press Touch ID now/)
+  // Held: the site heard no sign-in, and the page shows no error (behind the window the browser's own answer was an error at once).
+  expect(authLog().length).toBe(before)
+  await expect(status(tabPage())).toHaveText('Signed out.')
+  // Never brought forward by itself: the agent's tab is not the one the person looks at.
+  const front = await frontOf(agentTab)
+  expect(front.active && front.focused).toBe(false)
+  return off!.request as string
+}
+
+test('a passkey request in the agent\'s tab waits for the person: the Browser view and an approval ask, Approve brings the prompt up, Done lets the agent go on', async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await startSession(page, 'hello from the agent passkey spec', taskId)
+  await expect.poll(async () => {
+    const r = await page.request.get(`/api/sessions/task/${taskId}`)
+    const s = r.ok() ? ((await r.json()) as { sessions?: Array<{ claudeSessionId: string }> }).sessions ?? [] : []
+    sid = s[0]?.claudeSessionId ?? ''
+    return sid
+  }, { timeout: 60_000 }).not.toBe('')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  await expect(column(page)).toBeVisible({ timeout: 30_000 })
+
+  // The person is in a window of their own; the agent opens the site in its window behind it.
+  const mine = await ctx.newPage()
+  await mine.goto('about:blank')
+  const opened = await act(page, { action: 'open', url: site.url() })
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200)
+  agentTab = opened.body.tab
+  expect(opened.body.window).toBe('agent')
+  await mine.bringToFront()
+  await personPasskey(tabPage())
+  expect((await pending(page))).toHaveLength(0)
+
+  const request = await agentAsksForPasskey(page)
+
+  // The card asks on every console page, with no step of the agent's.
+  const asked = await pending(page)
+  expect(asked).toHaveLength(1)
+  const approve = page.getByTestId('approval-approve').first()
+  await expect(approve).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('approval-what').first()).toContainText(`Take over the ${RP} tab to use your passkey`)
+  await page.screenshot({ path: path.join(SHOTS, 'card-asks.png') })
+  // The agent waits on the same ask.
+  const waiting = await act(page, { action: 'request_sign_in', tab: agentTab, request })
+  expect(waiting.status).toBe(202)
+  expect(waiting.body).toMatchObject({ code: 'sign_in_waiting', kind: 'passkey', request })
+
+  // The person's yes: the tab comes up, the held request goes to the browser, the site signs them in.
+  // The card settles into the corner as it appears: Playwright's own click waits for it to stand still (a real mouse click).
+  await approve.click()
+  await expect(status(tabPage())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 20_000 })
+  expect(await frontOf(agentTab)).toEqual({ active: true, focused: true })
+  await tabPage().screenshot({ path: path.join(SHOTS, 'signed-in-tab.png') })
+  // The task's Browser view says who has the tab, and what is left to do.
+  await expect(chip(page)).toBeVisible({ timeout: 20_000 })
+  await press(page, chip(page))
+  await expect(hand(page)).toContainText(`You have this tab in your browser. Use your passkey on ${RP} there`, { timeout: 20_000 })
+  // The agent stays out while they have it.
+  expect((await act(page, { action: 'snapshot', tab: agentTab })).body.code).toBe('person_driving')
+  expect(await pending(page)).toHaveLength(0)
+
+  // Done: the agent's wait ends, and its next step reads the signed-in page with no hand-off.
+  const held = act(page, { action: 'request_sign_in', tab: agentTab, request, wait_ms: 20_000 })
+  await press(page, hand(page).getByRole('button', { name: 'Done' }))
+  expect((await held).body).toMatchObject({ done: true, signIn: 'done' })
+  const after = await act(page, { action: 'text', tab: agentTab })
+  expect(after.status, JSON.stringify(after.body)).toBe(200)
+  expect(after.body.hand_off).toBeUndefined()
+  expect(after.body.text).toContain(`Signed in as ${userName}`)
+  await page.screenshot({ path: path.join(SHOTS, 'done.png') })
+  await mine.close()
+})
+
+test('Take over in the Browser view does the same and withdraws the card; Deny tells the agent no', async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  await expect(column(page)).toBeVisible({ timeout: 30_000 })
+  const mine = await ctx.newPage()
+  await mine.goto('about:blank')
+  await mine.bringToFront()
+
+  // Signed out again; the agent asks for the passkey once more.
+  expect((await act(page, { action: 'click', tab: agentTab, text: 'Sign out' })).status).toBe(200)
+  await expect(status(tabPage())).toHaveText('Signed out.')
+  const request = await agentAsksForPasskey(page)
+  const [card1] = await pending(page)
+  expect(card1).toBeTruthy()
+
+  // The Browser view asks over the picture; Take over there is the same step, by the person's click.
+  await press(page, chip(page))
+  await expect(hand(page)).toContainText(`This page asks for your passkey on ${RP} (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.`, { timeout: 20_000 })
+  await page.screenshot({ path: path.join(SHOTS, 'view-asks.png') })
+  await press(page, hand(page).getByRole('button', { name: 'Take over to sign in' }))
+  await expect(status(tabPage())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 20_000 })
+  // The card asked for that very step: withdrawn, never left asking.
+  await expect.poll(async () => (await pending(page)).length, { timeout: 20_000 }).toBe(0)
+  const now = await (await page.request.get(`${base}/api/v1/approvals/${card1.id}`)).json() as { approval?: { status: string; canceledReason?: string } }
+  expect(now.approval).toMatchObject({ status: 'canceled', canceledReason: 'You took the tab over' })
+  await press(page, hand(page).getByRole('button', { name: 'Done' }))
+  expect((await act(page, { action: 'request_sign_in', tab: agentTab, request, wait_ms: 20_000 })).body).toMatchObject({ done: true, signIn: 'done' })
+
+  // The view is closed again (an open popover takes the first click outside it).
+  await press(page, card(page).getByTestId('session-browser-hide'))
+  await expect(popover(page)).toHaveCount(0)
+
+  // Once more, and this time the person says no.
+  await mine.bringToFront()
+  expect((await act(page, { action: 'click', tab: agentTab, text: 'Sign out' })).status).toBe(200)
+  const again = await agentAsksForPasskey(page)
+  const deny = page.getByRole('button', { name: 'Deny' }).first()
+  await deny.click()
+  await expect.poll(async () => (await act(page, { action: 'request_sign_in', tab: agentTab, request: again })).body.signIn, { timeout: 20_000 }).toBe('stopped')
+  expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
+  await mine.close()
+})
+
+test('what needs no person is left to the browser: the passive offer on page load asks nobody', async ({ page }) => {
+  test.setTimeout(120_000)
+  // The agent's step puts the watch into the page; the page then makes a sign-in field's passive
+  // passkey offer (conditional), as many sign-in pages do while loading.
+  expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
+  const made = await tabPage().evaluate((rp) => {
+    const w = window as unknown as Record<symbol, unknown>
+    const watched = w[Symbol.for('walnut.passkey-watch')] === true && Number(w[Symbol.for('walnut.passkey-live')]) > Date.now()
+    void navigator.credentials.get({ mediation: 'conditional', publicKey: { challenge: new Uint8Array(16), rpId: rp } }).catch(() => undefined)
+    return watched
+  }, RP)
+  expect(made, 'the watch is live in the agent\'s tab').toBe(true)
+  await page.waitForTimeout(2000)
+  expect(await pending(page)).toHaveLength(0)
+  expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
+})

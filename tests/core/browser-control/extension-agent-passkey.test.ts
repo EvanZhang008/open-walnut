@@ -1,0 +1,275 @@
+/**
+ * A passkey request in a tab an agent holds waits for the person (packages/browser-extension/src/
+ * agent-passkey-page.ts, agent-passkey.ts, agent-takeover.ts pagePasskey). 2026-12-03, the user,
+ * after a task told him to press Touch ID while the page sat in the agent's window behind his:
+ * "I didn't get any prompt to do touch id". The browser shows a passkey prompt only in a tab in
+ * front of the person; behind their window the request failed at once with nothing on screen.
+ * Guards:
+ *   - the page's passkey request asks the extension first, is held when told so, and goes to the
+ *     browser the moment the person takes the tab (or when the hold runs out, or no relay hears);
+ *   - what needs no person (the passive offer on page load, a silent ask, a saved password) and a
+ *     tab that is no agent's go to the browser untouched;
+ *   - every kind of credential request the browser's own types name is decided (handed or left,
+ *     with why): a new kind fails here until it is;
+ *   - the watch is in every tab an agent holds, before each step and as each page loads; a
+ *     take-over lets the held requests go; a release turns the watch off.
+ * The browser side (a real page, a real request, the person's Take over) is the Chromium spec
+ * tests/e2e/browser/extension-agent-passkey.spec.ts.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CREDENTIAL_KINDS, HOLD_MS, inBridge as _inBridgeForTesting, inPage as _inPageForTesting } from '../../../packages/browser-extension/src/agent-passkey-page'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const DIR = path.join(ROOT, 'packages/browser-extension/src')
+const src = (f: string) => fs.readFileSync(path.join(DIR, f), 'utf8')
+
+type Ask = { id: string; op: string; rpId?: string }
+
+/** A page's world: navigator.credentials with the browser's own get and create, and the asks it sends out. */
+function fakePage(o: { relay?: 'go' | 'hold' | 'none'; focused?: boolean } = {}) {
+  const native: Array<{ name: string; args: unknown[] }> = []
+  const asks: Ask[] = []
+  const doc = new EventTarget() as EventTarget & { visibilityState: string; hasFocus: () => boolean }
+  doc.visibilityState = 'visible'
+  doc.hasFocus = () => o.focused !== false
+  const state = (st: Record<string, unknown>) => doc.dispatchEvent(new CustomEvent('walnut-agent-passkey-state', { detail: JSON.stringify(st) }))
+  // The extension's relay (inBridge) answers each ask as the background told it.
+  doc.addEventListener('walnut-agent-passkey', (e) => {
+    const ask = JSON.parse(String((e as CustomEvent).detail)) as Ask
+    asks.push(ask)
+    if (o.relay === 'go') state({ id: ask.id, go: true })
+    if (o.relay === 'hold') state({ id: ask.id, hold: true, ms: HOLD_MS })
+  })
+  class Container {
+    get(...args: unknown[]) { native.push({ name: 'get', args }); return Promise.resolve('credential') }
+    create(...args: unknown[]) { native.push({ name: 'create', args }); return Promise.resolve('created') }
+  }
+  const credentials = new Container()
+  const w = new EventTarget() as EventTarget & Record<string | symbol, unknown>
+  return { w, doc, native, asks, state, credentials, Container }
+}
+
+function inPage<T>(p: ReturnType<typeof fakePage>, run: () => T): T {
+  const g = globalThis as Record<string, unknown>
+  const had = { window: g.window, document: g.document, navigator: Object.getOwnPropertyDescriptor(g, 'navigator') }
+  g.window = p.w; g.document = p.doc
+  Object.defineProperty(g, 'navigator', { value: { credentials: p.credentials }, configurable: true, writable: true })
+  try { return run() } finally {
+    g.window = had.window; g.document = had.document
+    if (had.navigator) Object.defineProperty(g, 'navigator', had.navigator); else delete g.navigator
+  }
+}
+
+const KEY = { publicKey: { challenge: new Uint8Array(8), rpId: 'shop.example.test' } }
+const tick = () => new Promise((r) => setTimeout(r, 0))
+
+afterEach(() => { vi.useRealTimers() })
+
+describe('a passkey request in an agent\'s tab', () => {
+  it('asks the extension first and goes to the browser at once when told the person sees the tab', async () => {
+    const p = fakePage({ relay: 'go' })
+    inPage(p, () => expect(_inPageForTesting(Date.now() + 60_000)).toBe(true))
+    const got = await (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
+    expect(got).toBe('credential')
+    expect(p.asks).toEqual([{ id: expect.any(String), op: 'get', rpId: 'shop.example.test' }])
+    expect(p.native).toEqual([{ name: 'get', args: [KEY] }])
+  })
+
+  it('is held when told so, with nothing sent to the browser, and goes the moment the person takes the tab', async () => {
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    let done = false
+    const wait = (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY).then((v) => { done = true; return v })
+    await tick()
+    expect(p.asks).toHaveLength(1)
+    expect(p.native).toEqual([])
+    expect(done).toBe(false)
+    // The take-over (agent-takeover.ts): every held request of the page goes.
+    p.state({ all: true, go: true, taken: true })
+    expect(await wait).toBe('credential')
+    expect(p.native).toEqual([{ name: 'get', args: [KEY] }])
+  })
+
+  it('a new passkey (create) is held the same way, named by the site\'s rp id', async () => {
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    const make = { publicKey: { challenge: new Uint8Array(8), rp: { id: 'shop.example.test', name: 'Shop' }, user: {} } }
+    const wait = (p.credentials.create as (o: unknown) => Promise<unknown>)(make)
+    await tick()
+    expect(p.asks).toEqual([{ id: expect.any(String), op: 'create', rpId: 'shop.example.test' }])
+    expect(p.native).toEqual([])
+    p.state({ id: p.asks[0].id, go: true })
+    expect(await wait).toBe('created')
+  })
+
+  it('the hold runs out: the browser answers as it would have, never a request lost', async () => {
+    vi.useFakeTimers()
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 10 * HOLD_MS))
+    const wait = (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1000)
+    expect(p.native).toEqual([])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await wait).toBe('credential')
+    expect(p.native).toHaveLength(1)
+  })
+
+  it('no relay hears (the extension reloaded): the browser is asked after a moment', async () => {
+    vi.useFakeTimers()
+    const p = fakePage({ relay: 'none' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    const wait = (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(p.native).toEqual([])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await wait).toBe('credential')
+  })
+
+  it('the page gives up (its AbortSignal): the browser\'s own function answers, with the page\'s options', async () => {
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    const ac = new AbortController()
+    const o = { ...KEY, signal: ac.signal }
+    const wait = (p.credentials.get as (o: unknown) => Promise<unknown>)(o)
+    await tick()
+    ac.abort()
+    await wait
+    expect(p.native).toEqual([{ name: 'get', args: [o] }])
+  })
+
+  it('what needs no person goes to the browser untouched, with no ask', async () => {
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    const get = p.credentials.get as (o?: unknown) => Promise<unknown>
+    const passive = [
+      { ...KEY, mediation: 'conditional' },
+      { ...KEY, mediation: 'silent' },
+      { password: true },
+      { identity: { providers: [] } },
+      { otp: { transport: ['sms'] } },
+      { digital: { requests: [] } },
+      undefined,
+    ]
+    for (const o of passive) await get(o)
+    expect(p.asks).toEqual([])
+    expect(p.native).toHaveLength(passive.length)
+  })
+
+  it('a tab the agent let go, or the person took, is the browser\'s own again', async () => {
+    const p = fakePage({ relay: 'hold' })
+    inPage(p, () => _inPageForTesting(Date.now() + 60_000))
+    // The release, or the take-over, sets the watch's time to 0 (agent-passkey.ts passkeysOff).
+    inPage(p, () => _inPageForTesting(0))
+    await (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
+    expect(p.asks).toEqual([])
+    expect(p.native).toHaveLength(1)
+  })
+
+  it('wraps once, where the page finds the functions, and they still read as the browser\'s own', () => {
+    const p = fakePage()
+    const before = p.Container.prototype.get
+    inPage(p, () => { _inPageForTesting(Date.now() + 60_000); _inPageForTesting(Date.now() + 60_000) })
+    expect(Object.prototype.hasOwnProperty.call(p.credentials, 'get')).toBe(false)
+    expect(p.Container.prototype.get).not.toBe(before)
+    // A Proxy over the browser's function: no source of Walnut's to read, and the function's own name.
+    expect(Function.prototype.toString.call(p.Container.prototype.get)).toMatch(/\[native code\]/)
+    expect(Function.prototype.toString.call(p.Container.prototype.get)).not.toMatch(/walnut|Reflect|ask\(/)
+    expect(p.Container.prototype.get.name).toBe('get')
+  })
+})
+
+describe('the relay', () => {
+  it('tells the page it was heard, then what the background answered; the take-over lets every request go', async () => {
+    const doc = new EventTarget()
+    const told: Array<Record<string, unknown>> = []
+    doc.addEventListener('walnut-agent-passkey-state', (e) => told.push(JSON.parse(String((e as CustomEvent).detail))))
+    const sent: unknown[] = []
+    let answer: Record<string, unknown> = { ok: true, hold: true, ms: 1234 }
+    const listeners: Array<(m: unknown) => void> = []
+    const g = globalThis as Record<string, unknown>
+    const had = { document: g.document, chrome: g.chrome }
+    g.document = doc
+    g.chrome = { runtime: { sendMessage: (m: unknown) => { sent.push(m); return Promise.resolve(answer) }, onMessage: { addListener: (f: (m: unknown) => void) => listeners.push(f) } } }
+    try {
+      delete g.__walnutAgentPasskey
+      expect(_inBridgeForTesting()).toBe(true)
+      doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a1', op: 'get', rpId: 'shop.example.test' }) }))
+      await tick()
+      expect(sent).toEqual([{ type: 'agent-passkey', id: 'a1', op: 'get', rpId: 'shop.example.test' }])
+      expect(told).toEqual([{ id: 'a1', hold: true, ms: 10_000 }, { id: 'a1', hold: true, ms: 1234 }])
+      answer = { ok: true }
+      doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a2', op: 'create' }) }))
+      await tick()
+      expect(told.at(-1)).toEqual({ id: 'a2', go: true })
+      // Not a passkey request: not sent on.
+      doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a3', op: 'steal' }) }))
+      expect(sent).toHaveLength(2)
+      for (const f of listeners) f({ type: 'agent-passkey-go' })
+      expect(told.at(-1)).toEqual({ all: true, go: true, taken: true })
+    } finally {
+      g.document = had.document; g.chrome = had.chrome
+      delete g.__walnutAgentPasskey
+    }
+  })
+})
+
+describe('every kind of credential request is decided', () => {
+  /** The members the browser's own types give a request's options (the TypeScript DOM library the repo builds with). */
+  function domMembers(iface: string): string[] {
+    const lib = fs.readFileSync(path.join(ROOT, 'node_modules/typescript/lib/lib.dom.d.ts'), 'utf8')
+    const body = new RegExp(`interface ${iface} \\{([^}]*)\\}`).exec(lib)?.[1] ?? ''
+    return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1])
+  }
+
+  it('each option the browser\'s types name is handed to the person or left, with why', () => {
+    const named = [...new Set([...domMembers('CredentialRequestOptions'), ...domMembers('CredentialCreationOptions')])]
+    expect(named).toEqual(expect.arrayContaining(['publicKey', 'mediation', 'signal']))
+    const undecided = named.filter((k) => !(k in CREDENTIAL_KINDS))
+    expect(undecided, `decide these in CREDENTIAL_KINDS (agent-passkey-page.ts): hand them to the person, or leave them with why`).toEqual([])
+    for (const [kind, what] of Object.entries(CREDENTIAL_KINDS)) expect(what === 'handed' || /^left: \S/.test(what), kind).toBe(true)
+  })
+
+  it('a passkey is the kind handed over, and the page function holds exactly that', () => {
+    expect(Object.entries(CREDENTIAL_KINDS).filter(([, what]) => what === 'handed').map(([k]) => k)).toEqual(['publicKey'])
+    const page = src('agent-passkey-page.ts')
+    expect(page).toMatch(/mediation === 'conditional'/)
+    expect(page).toMatch(/mediation === 'silent'/)
+  })
+})
+
+describe('the watch is where an agent holds a tab', () => {
+  it('before each step in any tab an agent holds, and as each of its pages starts loading', () => {
+    const step = /async function beforeStep\([\s\S]*?\n}\n/.exec(src('agent.ts'))?.[0] ?? ''
+    expect(step).toMatch(/watchPasskeys\(tabId\)/)
+    // Not only in the agent window: a tab the person handed over is watched too.
+    expect(step.indexOf('watchPasskeys(tabId)')).toBeLessThan(step.indexOf('agentsOwnHere(tabId)'))
+    const loading = /function watchPageOpened\(\)[\s\S]*?\n}\n/.exec(src('agent-opened.ts'))?.[0] ?? ''
+    expect(loading).toMatch(/change\.status === 'loading'\) void agentTabs\.get\(tabId\)\.then\(\(rec\) => rec && typeof rec\.driving !== 'number' \? watchPasskeys\(tabId\)/)
+  })
+
+  it('a take-over lets the held requests go, after the tab came up; a release turns the watch off', () => {
+    const take = /export async function takeOver\([\s\S]*?\n}\n/.exec(src('agent-takeover.ts'))?.[0] ?? ''
+    expect(take.indexOf('revealForPerson')).toBeGreaterThan(0)
+    expect(take.indexOf('releasePasskeys(tabId)')).toBeGreaterThan(take.indexOf('revealForPerson'))
+    expect(take).toMatch(/await passkeysOff\(tabId\)/)
+    expect(/async function letGo\([\s\S]*?\n}\n/.exec(src('agent-shared.ts'))?.[0]).toMatch(/await passkeysOff\(tabId\)/)
+  })
+
+  it('the page\'s ask is held only for an agent\'s tab the person neither has nor sees, and only once Walnut took the ask', () => {
+    const ask = /export async function pagePasskey\([\s\S]*?\n}\n/.exec(src('agent-takeover.ts'))?.[0] ?? ''
+    expect(ask).toMatch(/if \(!rec \|\| drivingSince\(rec\) !== undefined \|\| await inFrontOfPerson\(tabId\)\) return go/)
+    expect(ask).toMatch(/'\/browser\/passkey'/)
+    expect(ask).toMatch(/if \(told\?\.asked !== true\) return go/)
+    // A page's message reaches it only from a page (a content script's relay).
+    expect(src('background.ts')).toMatch(/'agent-passkey': 'content'/)
+    expect(src('background.ts')).toMatch(/if \(msg\.type === 'agent-passkey'\) return pagePasskey\(msg, sender\)/)
+  })
+
+  it('never brings a window forward: the person\'s Take over is still the only way a tab comes up', () => {
+    for (const f of ['agent-passkey.ts', 'agent-passkey-page.ts']) {
+      expect(src(f), f).not.toMatch(/focused: true|windows\.update|tabs\.update|windows\.create/)
+    }
+  })
+})

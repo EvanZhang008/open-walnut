@@ -16,6 +16,7 @@ import { ownAgentWindow, type OwnApi } from './agent-window-own'
 import { more } from './agent-api'
 import { endLinger } from './cdp'
 import { popupsLive } from './agent-popups'
+import { passkeysOff } from './agent-passkey'
 
 /** `allow.record`: Walnut keeps a picture of this step for the Browser replay; post it with this token (agent-replay.ts). */
 export interface WireCommand { id: string; action: string; args: Record<string, unknown>; allow: { any: boolean; sites: string[]; walnut?: string[]; record?: string } }
@@ -74,6 +75,8 @@ async function letGo(tabId: number): Promise<void> {
   // of the person's there would ask the extension, refused, and open nothing (review 2026-11-20).
   opening.delete(tabId)
   await popupsLive(tabId, 0)
+  // And its passkey requests (agent-passkey.ts): the person's own, in a tab that is theirs again.
+  await passkeysOff(tabId)
 }
 
 /**

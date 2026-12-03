@@ -52,6 +52,12 @@ frames, real input, dialogs, recording a tab's requests, uploads, taking a tab o
   `--item <id>`. `no_code`: ask the user. `page_tampered`: reload, then fill. Never type a
   password yourself. A sign-in only the user can do (no saved
   login, a code to their phone, a check): `request-sign-in "<what>"` and wait for it.
+- **A passkey (Touch ID, a security key) shows its prompt only once the user has the tab.** A
+  page that asks for one answers `hand_off` (`passkey_needs_person`): Walnut holds the request
+  and has asked them already (a notification, and Take over in the task's Browser view). Say in
+  one line which site needs their passkey and that Take over brings the prompt up, then
+  `request-sign-in "<site> passkey"` and wait. Never tell them to press Touch ID before they
+  took the tab over, and do not click the page's "Try again" meanwhile.
 - **A code to the user's phone or mail is announced first, and never at night.** Before a step
   that sends one (Send code, Text me, a sign-in that texts a code), say in one line where they
   read it (your chat, or a `request-sign-in`) which task, which site and why the code is needed;

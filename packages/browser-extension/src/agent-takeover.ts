@@ -11,10 +11,15 @@
  *   - Hand back, from the Browser view or the pill (the person's trusted click), gives the tab to
  *     the agent again; Walnut hears it at once (POST /browser/handback) and an agent waiting for
  *     the person (request_sign_in) carries on.
+ *   - A passkey request in an agent's tab is the person's too (pagePasskey): held, Walnut asks
+ *     them, and it goes to the browser as they take the tab over, so its prompt shows then.
  */
-import { ext } from './ext'
+import { ext, type Sender } from './ext'
 import { popupsLive } from './agent-popups'
+import { passkeysOff, releasePasskeys } from './agent-passkey'
+import { HOLD_MS } from './agent-passkey-page'
 import { more } from './agent-api'
+import { call } from './walnut-api'
 import { endLinger } from './cdp'
 import { AgentError, agentTabs, agentWindowId, mark, opening, personsTab, where, type AgentTab, type WireCommand } from './agent-shared'
 import { revealForPerson } from './agent-window'
@@ -73,7 +78,42 @@ export async function takeOver(c: WireCommand): Promise<Record<string, unknown>>
     await revealForPerson(ext, tab, 'takeover')
   }
   await mark(tabId, true, rec?.who, 'driving')
+  // A passkey request the page made while the agent had the tab was held for this moment
+  // (pagePasskey): the tab is in front of the person now, so the browser shows its prompt.
+  await passkeysOff(tabId)
+  releasePasskeys(tabId)
   return { ...(await where(tabId)), driving: true, since: new Date(drivingSince(rec) ?? since).toISOString() }
+}
+
+/** The tab is the front tab of the browser window the person is in: the browser shows a passkey prompt there. */
+async function inFrontOfPerson(tabId: number): Promise<boolean> {
+  const tab = await ext.tabs.get(tabId).catch(() => null)
+  if (!tab?.active || tab.windowId === undefined) return false
+  const win = await ext.windows.get(tab.windowId).catch(() => null)
+  return win?.focused === true && win.state !== 'minimized'
+}
+
+/**
+ * A page's passkey request, through its relay (agent-passkey-page.ts): `hold` when the person must
+ * take the tab first. Not an agent's tab, the person has it, or it is in front of them already:
+ * the browser's own, at once. Else Walnut is told (POST /browser/passkey: it asks the person in the
+ * task's Browser view and with a notification), and only when it took the ask is the request held;
+ * a Walnut that did not answer, or an older one, leaves the browser's own answer, as before.
+ */
+export async function pagePasskey(msg: { [k: string]: unknown; op?: unknown; rpId?: unknown }, sender: Sender): Promise<{ ok: true; hold?: true; ms?: number }> {
+  const go = { ok: true as const }
+  const tabId = sender.tab?.id
+  if (tabId === undefined) return go
+  const rec = await agentTabs.get(tabId).catch(() => undefined)
+  if (!rec || drivingSince(rec) !== undefined || await inFrontOfPerson(tabId)) return go
+  let host = ''
+  try { host = new URL(String(sender.url ?? sender.tab?.url ?? '')).hostname } catch { /* no address: the site is named by the page's rp id, or not at all */ }
+  const site = (typeof msg.rpId === 'string' && msg.rpId ? msg.rpId : host).slice(0, 200)
+  const told = await call<{ asked?: boolean }>('POST', '/browser/passkey', { tab: tabId, op: msg.op === 'create' ? 'create' : 'get', ...(site ? { site } : {}) }, { noSession: true, quiet: true, timeoutMs: 5000 }).catch(() => undefined)
+  if (told?.asked !== true) return go
+  // Taken over while Walnut was told: theirs already.
+  if (drivingSince(await agentTabs.get(tabId).catch(() => undefined)) !== undefined) return go
+  return { ok: true, hold: true, ms: HOLD_MS }
 }
 
 /**

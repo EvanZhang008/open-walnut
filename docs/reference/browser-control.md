@@ -196,6 +196,30 @@ extension's Settings, reached from the key's popover in the side panel or the to
   ask lives on the tab's holding: it ends (`gone`) when the tab is closed, released or given to
   another task, and only its own task's view shows or answers it. An extension older than Take
   over answers `request_sign_in` with `old_extension`, and the agent asks you in its chat instead.
+- **A passkey waits for you, and you are asked.** A passkey, a security key or your phone's key
+  (WebAuthn: Touch ID on a Mac) is given by your own hands, and the browser shows its prompt only
+  in a tab in front of you: in an agent's tab behind your window the request failed at once with
+  nothing on screen (2026-12-03: a task told the user to press Touch ID, and no prompt had shown).
+  So in every tab an agent holds, a page's passkey request first asks the extension
+  (`packages/browser-extension/src/agent-passkey-page.ts`, put into each page before every step
+  and as it starts loading). The tab in front of you in the window you are in: it goes to the
+  browser at once. Otherwise the extension holds it (4 minutes at most, then the browser's own
+  answer) and tells Walnut, which asks you by itself, with no step of the agent's
+  (`src/core/browser-control/passkey-ask.ts`): the task's Browser view says "This page asks for
+  your passkey", and one approval reaches you wherever Walnut is open (the card, the system
+  notification, the phone), whatever the Approvals switch says. **Approve**, or **Take over** in
+  the view, brings the tab up (your click, as ever), and the held request goes to the browser
+  that moment, so its prompt shows as the tab arrives; a page that already gave up shows its own
+  "Try again". **Done** hands the tab back and the agent carries on; **Deny** tells it you did
+  not sign in. Until then every answer of the agent's in that tab carries `hand_off`
+  (`passkey_needs_person`, with the ask's `request`), which tells it to wait for you with
+  `request_sign_in` and not to tell you to press a sensor that shows nothing. The approval is
+  withdrawn when the ask ends another way (you took the tab over in the view, Done, Stop, the tab
+  closed or went to another site), and a page that asks again and again rings you three times an
+  hour at most. Left to the browser, as before: the passive passkey offer a sign-in field makes
+  on page load (`mediation: conditional`), a silent request, and the other kinds of
+  `navigator.credentials` (`CREDENTIAL_KINDS` lists each with why). With "Save and use passkeys"
+  on, a passkey Walnut keeps is asked for in Walnut's own window once you have the tab.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
   sign-in on a site you have open, a saved login's fill) is kept in `WALNUT_HOME/kept-asks/`

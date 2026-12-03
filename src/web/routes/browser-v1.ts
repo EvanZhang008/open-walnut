@@ -16,6 +16,7 @@
  * after the person approved goes through. Walnut's own pages and the browser's are never an
  * agent's (the extension refuses them as well).
  */
+import os from 'node:os'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { sandboxUntrustedDoc } from '../untrusted-doc.js'
 import { isPersonCaller } from './person-caller.js'
@@ -375,6 +376,19 @@ const TIMEOUT: Partial<Record<Action, number>> = { open: 45_000, navigate: 45_00
 const FULL_SCREENSHOT_MS = 50_000
 /** The tab each owner used last: the browser its next command goes to (never which tab: tab-words.ts). */
 const lastTab = new Map<string, { device: string; tab: number }>()
+/** Who last acted for each owner: the asker of what Walnut asks the person for it by itself (a passkey: passkey-ask.ts). */
+const lastRequester = new Map<string, import('../../core/approvals/types.js').ApprovalRequester>()
+async function requesterFor(owner: string): Promise<import('../../core/approvals/types.js').ApprovalRequester> {
+  const known = lastRequester.get(owner)
+  if (known) return known
+  // After a restart, before the task's next step: its task, by name.
+  const out: import('../../core/approvals/types.js').ApprovalRequester = { host: os.hostname() || 'this computer', local: true }
+  if (owner.startsWith('task:')) {
+    out.taskId = owner.slice(5)
+    try { out.taskTitle = (await (await import('../../core/task-manager.js')).getTask(out.taskId)).title } catch { /* a task gone since: the id is enough */ }
+  } else if (owner.startsWith('session:')) out.sessionId = owner.slice(8)
+  return out
+}
 /**
  * The tabs the person handed over from the side panel, and the site each was on: an agent may go
  * on in that site in that tab with no ask (the extension allows it there alone too), while the
@@ -484,6 +498,7 @@ browserV1Router.post('/browser/act', (req, res, next) => {
     // task) shares one set of tabs apart from the person's own.
     const owner = requester.taskId ? `task:${requester.taskId}` : requester.sessionId ? `session:${requester.sessionId}`
       : isPersonCaller(req) ? 'person' : 'agent'
+    lastRequester.set(owner, requester)
     const s = await sites()
     const args = (await import('../../core/browser-control/act-args.js')).cleanArgs(b)
 
@@ -737,6 +752,11 @@ browserV1Router.post('/browser/act', (req, res, next) => {
     // A sign-in page that refuses this browser (Google's "may not be secure"): the person signs in, not a retry.
     const refusal = (await import('../../core/browser-control/sign-in-refusal.js')).signInRefusalOf(r as Record<string, unknown>)
     if (refusal) { extra.hand_off = refusal; log.web.info('browser act met a sign-in refusal', { action, device: c.device, owner, tab: used, why: refusal.why }) }
+    // The page asked for a passkey and waits for the person (passkey-ask.ts): every answer in that tab says so.
+    if (typeof used === 'number' && action !== 'close') {
+      const waits = (await import('../../core/browser-control/passkey-ask.js')).passkeyHandOffOf(c.device, used, owner, r.url)
+      if (waits) extra.hand_off = waits
+    }
     if (theirs?.length) { extra.person_tabs = theirs; extra.person_tabs_note = w.personTabsNoteFor({ owner, device: c.device }, w.siteOf(String(args.url)), theirs) }
     // `read_text`: the page's main text in the same call (a read takes 3 to 5 calls: open --read,
     // click --read, close). A tab the step opened is the one read; a page holding a dialog open
@@ -864,8 +884,10 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     return { browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}) }
   }
   res.status(202).json({
-    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, ...(now.site ? { site: now.site } : {}),
-    error: `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: the task's Browser view asks them (Take over, sign in, Done)`,
+    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
+    error: now.kind === 'passkey'
+      ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: Walnut asked them (a notification, and Take over in the task's Browser view), and the passkey prompt shows once they take it over`
+      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: the task's Browser view asks them (Take over, sign in, Done)`,
   })
   return undefined
 }
@@ -969,11 +991,12 @@ export const tidyDeps: TidyDeps = {
 }
 
 // The task's Browser view: its tabs, a live frame, Stop (browser-view-v1.ts).
-mountBrowserView(browserV1Router, { personCaller: isPersonCaller, run, walnutAddresses, extensionOf })
+mountBrowserView(browserV1Router, { personCaller: isPersonCaller, run, walnutAddresses, extensionOf, requesterFor })
 
 export function _resetBrowserRoutesForTesting(): void {
   ownCache = null
   lastTab.clear()
+  lastRequester.clear()
   siteAsks.clear()
   siteDenied.clear()
   handed.clear()

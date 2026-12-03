@@ -50,6 +50,8 @@ export interface ViewDeps {
   walnutAddresses: (req: Request) => Promise<string[]>
   /** The extension's own device from its token, else answered 403 (null). */
   extensionOf: (req: Request, res: Response) => string | null
+  /** Who holds the tab, as an asker the person reads (the session of its last step, else its task). */
+  requesterFor: (owner: string) => Promise<import('../../core/approvals/types.js').ApprovalRequester>
 }
 
 /** A frame shared by every viewer of the tab while it is taken and for this long after. */
@@ -105,7 +107,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       // A sign-in the agent waits for rides on its tab (sign-in-ask.ts).
       const tabs = view.tabs.map((t) => {
         const a = openAsk(t.device, t.tab, `task:${taskId}`)
-        return a ? { ...t, signIn: { id: a.id, at: new Date(a.at).toISOString(), ...(a.site ? { site: a.site } : {}), ...(a.note ? { note: a.note } : {}) } } : t
+        return a ? { ...t, signIn: { id: a.id, at: new Date(a.at).toISOString(), ...(a.site ? { site: a.site } : {}), ...(a.note ? { note: a.note } : {}), ...(a.kind ? { kind: a.kind } : {}) } } : t
       })
       // The task's recorded steps: the pill offers the replay after its tabs are gone too.
       const replay = await (await replays()).replaySummary(taskId).catch(() => undefined)
@@ -240,15 +242,62 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     return { owner, tab, known, allow: { ...s.allowOf(await s.readSites()), walnut: await d.walnutAddresses(req) } }
   }
 
+  /** The person takes the tab: from the view's Take over, or their yes on a passkey's approval (passkey-ask.ts). */
+  const takeOver = async (h: Hub, at: { device: string; tab: number; owner: string }, allow: import('../../core/browser-control/hub.js').WireCommand['allow'], from: 'view' | 'approval') => {
+    const out = (await h.send(at.device, 'view_takeover', { tab: at.tab, owner: at.owner }, allow, 15_000) ?? {}) as Record<string, unknown>
+    h.noteTab(at.device, at.tab, { driving: true })
+    h.noteActed(at.device, at.tab)
+    log.web.info('browser view take over', { device: at.device, owner: at.owner, tab: at.tab, by: 'person', from })
+    return out
+  }
+
   r.post('/browser/view/takeover', (req, res, next) => {
     void d.run(res, next, async () => {
       const h = await hub()
       const { owner, tab, known, allow } = await personTab(req, h, 'Take over')
-      const out = (await h.send(known.device, 'view_takeover', { tab, owner }, allow, 15_000) ?? {}) as Record<string, unknown>
-      h.noteTab(known.device, tab, { driving: true })
-      h.noteActed(known.device, tab)
-      log.web.info('browser view take over', { device: known.device, owner, tab, by: 'person' })
+      const out = await takeOver(h, { device: known.device, tab, owner }, allow, 'view')
+      // A passkey's approval asked for this very step: withdrawn, it was answered here.
+      ;(await import('../../core/browser-control/passkey-ask.js')).passkeyTaken(known.device, tab, owner)
       return { ok: true, ...out, tab, device: known.device, driving: true }
+    })
+  })
+
+  // A passkey's approval, answered yes, is the same Take over (the answer route takes a person's tap only).
+  void import('../../core/browser-control/passkey-ask.js').then((pk) => pk.initPasskeyAsks({
+    takeOver: async (at) => {
+      const h = await hub()
+      if (!h.hasCap(at.device, 'takeover') || !h.connected().some((c) => c.device === at.device)) return false
+      const s = await sites()
+      await takeOver(h, at, s.allowOf(await s.readSites()), 'approval')
+      return true
+    },
+  })).catch(() => undefined)
+
+  // The extension: a page in an agent's tab asked for a passkey while the person was not looking
+  // at it (agent-passkey-page.ts). Walnut asks them; `asked` tells the extension to hold the request.
+  r.post('/browser/passkey', (req, res, next) => {
+    const device = d.extensionOf(req, res)
+    if (!device) return
+    void d.run(res, next, async () => {
+      const h = await hub()
+      const b = (req.body ?? {}) as { tab?: unknown; site?: unknown }
+      const tab = tabOf(b.tab)
+      let owner = tab === undefined ? undefined : h.tabOwner(device, tab)
+      // A page that asks as it loads may be heard before its tab's `open` was answered: a moment for that answer.
+      for (let i = 0; tab !== undefined && !owner && i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 150))
+        owner = h.tabOwner(device, tab)
+      }
+      // No task's tab (let go meanwhile), or a browser too old to be taken over: the browser's own answer.
+      if (tab === undefined || !owner || !h.hasCap(device, 'takeover')) return { ok: true, asked: false }
+      const facts = h.viewOf(owner).tabs.find((t) => t.device === device && t.tab === tab)
+      if (facts?.driving) return { ok: true, asked: false }
+      const site = typeof b.site === 'string' && /^[\w.-]{1,200}$/.test(b.site) ? b.site.toLowerCase() : undefined
+      const pk = await import('../../core/browser-control/passkey-ask.js')
+      const ask = await pk.askPasskey({ owner, device, tab, ...(site ? { site } : {}), ...(facts?.url ? { url: facts.url } : {}), ...(facts?.browser ? { browser: facts.browser } : {}), requester: await d.requesterFor(owner) })
+      h.noteActed(device, tab)
+      h.ownerChanged(owner)
+      return { ok: true, asked: true, request: ask.id }
     })
   })
 

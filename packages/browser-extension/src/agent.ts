@@ -32,6 +32,7 @@ import { DEBUGGER_OPS, TRUSTED_OPS, defaultTrustedAct, trustedAct, trustedByDefa
 import { fileAccessOn } from './agent-upload'
 import { QUIET_WHYS, wakeForStep } from './agent-awake'
 import { AGENTS_TAB, openCalls, popupsAsTabs } from './agent-popups'
+import { watchPasskeys } from './agent-passkey'
 import { fillFrames } from './bg-fill'
 import { inHandedReach } from './agent-tab-kind'
 import { noteScreenShare, openInAgentWindow, resizeAgentWindow, windowOf } from './agent-window'
@@ -373,13 +374,16 @@ const NO_PATCH_ACTS = new Set(['close', 'dialog'])
  * Every step in a tab: a window its page opens while it runs, and ACTING_MS after (agent.ts run's
  * finally), is weighed as this tab's (agent-opened.ts openerOf); an agent's own tab in the agent
  * window asks the extension for its windows, opened as background tabs there (agent-popups.ts).
- * Never in a tab of the person's window.
+ * Never in a tab of the person's window. A passkey request waits for the person in either.
  */
 async function beforeStep(action: string, tabId: number, allow: WireCommand['allow']): Promise<void> {
   opening.set(tabId, Date.now() + STEP_MS + ACTING_MS)
   stepAllow.set(tabId, allow)
   if (NO_PATCH_ACTS.has(action)) return
+  // A passkey the page asks for from now on waits for the person (agent-passkey.ts): in any tab an agent holds.
+  const passkeys = watchPasskeys(tabId).catch(() => false)
   if (await agentsOwnHere(tabId) && await popupsAsTabs(tabId, AGENTS_TAB)) openCallsBefore.set(tabId, (await openCalls(tabId)) ?? 0)
+  await passkeys
 }
 
 async function run(c: WireCommand): Promise<void> {

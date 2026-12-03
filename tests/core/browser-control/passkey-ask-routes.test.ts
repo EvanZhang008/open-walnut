@@ -1,0 +1,326 @@
+/**
+ * A page in an agent's tab asks for a passkey (src/core/browser-control/passkey-ask.ts, the routes
+ * in src/web/routes/browser-view-v1.ts and browser-v1.ts), over the real routes, a real hub and a
+ * real approvals store in a temp dir, with the browser faked at the hub. 2026-12-03, the user,
+ * after a task told him to press Touch ID while the page sat behind his window: "I didn't get any
+ * prompt to do touch id".
+ *
+ * The class: a step only the person's hands can take, in a tab they cannot see, with nothing asked
+ * of them. Guards:
+ *   - the extension's word (POST /browser/passkey) makes the tab's sign-in ask and one approval,
+ *     with no step of the agent's, and tells the extension to hold the request (`asked`);
+ *   - every action an agent can send in that tab answers with the hand-off (a new action fails
+ *     here until it is placed), so no step goes on as if the person had been asked on screen;
+ *   - the person's yes on the approval is their Take over; their no ends the ask as stopped; the
+ *     approval is withdrawn when they take the tab over in the Browser view, or the ask ends;
+ *   - a page that asks again and again rings them a few times an hour at most;
+ *   - every reason an answer hands a sign-in to the person is listed, and documented.
+ * Fake data only.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-passkey-ask-routes'))
+
+import express from 'express'
+import { ACTIONS, browserV1Router, _resetBrowserRoutesForTesting } from '../../../src/web/routes/browser-v1.js'
+import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
+import * as h from '../../../src/core/browser-control/hub.js'
+import * as store from '../../../src/core/approvals/store.js'
+import { HAND_OFFS, PROMPTS_PER_HOUR, _resetPasskeyAsksForTesting, passkeyNote, passkeyWords } from '../../../src/core/browser-control/passkey-ask.js'
+import { _resetSignInAsksForTesting, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
+import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal.js'
+import { withTestRun } from '../../../src/core/test-run.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const A = { device: 'extension-aaaaaa', label: 'Browser A', browser: 'chrome', version: '9.9', caps: ['screenshot', 'takeover', 'input-v2', 'view-stream'] }
+const AGENT = { 'x-walnut-caller-kind': 'agent' }
+const EXT = { 'x-test-extension': A.device }
+const TAB = 43
+const PAGE = 'https://accounts.shop.example.test/signin/passkey'
+
+let server: Server
+let base = ''
+let timer: ReturnType<typeof setInterval> | undefined
+type Seen = { action: string; args: Record<string, unknown> }
+let seen: Seen[] = []
+/** Where the fake browser says the tab is, on every answer. */
+let tabUrl = PAGE
+
+async function request(method: string, route: string, body?: unknown, headers: Record<string, string> = {}) {
+  const r = await fetch(`${base}${route}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  return { status: r.status, body: await r.json() as Record<string, any> }
+}
+const act = (action: string, extra: Record<string, unknown> = {}) => request('POST', '/browser/act', { action, device: A.device, tab: TAB, ...extra }, AGENT)
+/** The extension: a page in the tab asked for a passkey while the person was not looking at it. */
+const pageAsks = (extra: Record<string, unknown> = {}) => request('POST', '/browser/passkey', { tab: TAB, op: 'get', site: 'shop.example.test', ...extra }, EXT)
+const pending = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /passkey/.test(a.what))
+async function answer(id: string, decision: 'approve' | 'deny') {
+  const approval = await store.getApproval(id)
+  await store.answerApproval(id, { decision, digest: approval!.digest, device: { kind: 'mac-app', name: 'Test Mac' } })
+}
+const until = async (ok: () => boolean | Promise<boolean>, ms = 3000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) { if (await ok()) return; await new Promise((r) => setTimeout(r, 20)) }
+  expect(await ok(), 'waited for it').toBe(true)
+}
+
+beforeAll(async () => {
+  const app = express()
+  app.use(express.json())
+  // The extension's token names its device; here a header stands in for the token.
+  app.use((req, _res, next) => { const d = req.headers['x-test-extension']; if (typeof d === 'string') (req as unknown as { deviceName: string }).deviceName = d; next() })
+  app.use((req, _res, next) => withTestRun(req.headers['x-walnut-test-run'] as string | undefined, next))
+  app.use('/api/v1', browserV1Router, approvalsV1Router)
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>((r) => server.once('listening', () => r()))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
+}, 60_000)
+
+afterAll(async () => {
+  if (timer) clearInterval(timer)
+  h._resetBrowserHubForTesting()
+  await new Promise<void>((r) => server.close(() => r()))
+})
+
+beforeEach(async () => {
+  if (timer) clearInterval(timer)
+  // The approvals of the test before: withdrawn, so each test counts its own.
+  for (const a of await store.listApprovals({ status: 'pending' })) await store.cancelInternal(a.id, 'test reset')
+  h._resetBrowserHubForTesting()
+  _resetBrowserRoutesForTesting()
+  _resetSignInAsksForTesting()
+  _resetPasskeyAsksForTesting()
+  seen = []
+  tabUrl = PAGE
+  await h.poll(A, 0)
+  h.ownTab(A.device, TAB, 'agent', { url: PAGE, title: 'Sign in' })
+  timer = setInterval(async () => {
+    for (const cmd of await h.poll(A, 0)) {
+      seen.push({ action: cmd.action, args: cmd.args })
+      if (cmd.action === 'tabs') h.answer(A.device, cmd.id, true, { tabs: [{ id: TAB, owner: 'agent', url: tabUrl }] })
+      else if (cmd.action === 'view_takeover') h.answer(A.device, cmd.id, true, { tab: cmd.args.tab, driving: true })
+      else h.answer(A.device, cmd.id, true, { tab: TAB, url: tabUrl, title: 'Sign in' })
+    }
+  }, 10)
+})
+
+describe('a page in an agent\'s tab asks for a passkey', () => {
+  it('Walnut asks the person by itself: the tab\'s sign-in ask and one approval, and the extension holds the request', async () => {
+    expect(openAsk(A.device, TAB, 'agent')).toBeUndefined()
+    const r = await pageAsks()
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, asked: true })
+    const ask = openAsk(A.device, TAB, 'agent')
+    expect(ask).toMatchObject({ id: r.body.request, kind: 'passkey', site: 'shop.example.test', page: 'example.test' })
+    const asked = await pending()
+    expect(asked).toHaveLength(1)
+    expect(asked[0].what).toBe('Take over the shop.example.test tab to use your passkey for a Walnut agent')
+    expect(asked[0].detail).toMatch(/nothing has shown yet/)
+    expect(asked[0].detail).toMatch(/Approve at the computer with Browser A: the tab comes up there and the passkey prompt shows/)
+    // Outside the Approvals switch (no "stop asking me"), its words shown whole. (A task's or a
+    // session's stays open until the person answers; this caller is neither, so it keeps its hour.)
+    expect(asked[0]).toMatchObject({ outsideSwitch: true, detailRole: 'summary' })
+    expect(Date.parse(asked[0].expiresAt) - Date.now()).toBeGreaterThan(50 * 60_000)
+    // The page asks again (a retry): the same ask, no second card.
+    expect((await pageAsks()).body.request).toBe(r.body.request)
+    expect(await pending()).toHaveLength(1)
+    // The task's Browser view carries it on the tab.
+    expect(h.viewOf('agent').tabs).toHaveLength(1)
+  })
+
+  it('only the extension says so, and only for a tab an agent holds that the person has not taken', async () => {
+    expect((await request('POST', '/browser/passkey', { tab: TAB, op: 'get' }, AGENT)).status).toBe(403)
+    expect((await pageAsks({ tab: 999 })).body).toEqual({ ok: true, asked: false })
+    h.noteTab(A.device, TAB, { driving: true })
+    expect((await pageAsks()).body).toEqual({ ok: true, asked: false })
+    expect(await pending()).toHaveLength(0)
+    expect(openAsk(A.device, TAB)).toBeUndefined()
+  })
+
+  it('a browser too old to be taken over is not told to hold: the browser answers as before', async () => {
+    h._resetBrowserHubForTesting()
+    await h.poll({ ...A, caps: ['screenshot'] }, 0)
+    h.ownTab(A.device, TAB, 'agent', { url: PAGE })
+    expect((await pageAsks()).body).toEqual({ ok: true, asked: false })
+    expect(await pending()).toHaveLength(0)
+  })
+
+  it('a site name that is no host is not shown to the person: the tab\'s own site is', async () => {
+    await pageAsks({ site: 'shop.example.test"><b>pay now' })
+    const [a] = await pending()
+    expect(a.what).toBe('Take over the example.test tab to use your passkey for a Walnut agent')
+    expect(openAsk(A.device, TAB)?.site).toBe('example.test')
+    expect(passkeyWords({}).what).toBe('Take over a tab to use your passkey for a Walnut agent')
+  })
+})
+
+/**
+ * How each action is answered while the tab waits for the person's passkey. `through`: the route's
+ * one answer path, which carries the hand-off (each is sent below). The rest say why not. A new
+ * action fails here until it is placed.
+ */
+const THROUGH: Record<string, Record<string, unknown>> = {
+  navigate: { url: `${PAGE}?again=1` }, back: {}, snapshot: {}, text: {}, find: { text: 'Try again' }, form_values: {},
+  click: { ref: 'e1' }, hover: { ref: 'e1' }, type: { ref: 'e1', text: 'x' }, fill_form: { fields: [{ ref: 'e1', value: 'x' }] }, select: { ref: 'e1', values: ['a'] },
+  press: { key: 'Tab' }, scroll: { dy: 100 }, wait: { text: 'Signed in', timeout_ms: 100 }, screenshot: {}, zoom: { region: [0, 0, 100, 100] },
+  upload: { ref: 'e1', files: [{ name: 'a.txt', base64: 'YQ==' }] }, dialog: { accept: true }, evaluate: { expression: '1' },
+  network: {}, network_body: { id: 'r1' }, network_request_body: { id: 'r1' }, console: {}, resize: { width: 900, height: 700 },
+  drag: { from: { x: 1, y: 1 }, to: { x: 5, y: 5 } }, click_label: { label: 1 },
+}
+const ELSEWHERE: Record<string, string> = {
+  tabs: 'names no tab: it lists the owner\'s tabs',
+  downloads: 'names no tab: the owner\'s downloads',
+  open: 'a new tab, which has no ask yet',
+  take: 'a tab of the person\'s, which they are looking at',
+  close: 'the tab goes, and its ask with it',
+  request_sign_in: 'waits for that very ask (its waiting answer names the passkey)',
+  fill_login: 'the vault\'s own answer; a saved login is not what the page asked for',
+  fill_code: 'the vault\'s own answer, as fill_login',
+}
+
+describe('the agent is told on every step in that tab', () => {
+  it('every action is placed: answered with the hand-off, or said why not', () => {
+    const placed = [...Object.keys(THROUGH), ...Object.keys(ELSEWHERE)]
+    expect([...ACTIONS].filter((a) => !placed.includes(a)), 'place these in THROUGH or ELSEWHERE').toEqual([])
+    expect(placed.filter((a) => !(ACTIONS as readonly string[]).includes(a)), 'no longer actions').toEqual([])
+  })
+
+  it('no hand-off before the page asked', async () => {
+    const r = await act('snapshot')
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body.hand_off).toBeUndefined()
+  })
+
+  it('each action that reaches the page answers with the hand-off and the ask to wait on', async () => {
+    const asked = await pageAsks()
+    const missed: string[] = []
+    for (const [action, args] of Object.entries(THROUGH)) {
+      const r = await act(action, args)
+      // An ask of the step's own (a file to upload) is not this guard's.
+      if (r.status === 202) continue
+      if (r.status !== 200) { missed.push(`${action}: ${r.status} ${r.body.code ?? ''} ${String(r.body.error ?? '').slice(0, 120)}`); continue }
+      if (r.body.hand_off?.why !== 'passkey_needs_person' || r.body.hand_off?.request !== asked.body.request) missed.push(`${action}: no hand_off`)
+    }
+    expect(missed).toEqual([])
+    const r = await act('snapshot')
+    expect(r.body.hand_off).toEqual({ why: 'passkey_needs_person', site: 'shop.example.test', next: 'request_sign_in', request: asked.body.request, note: passkeyNote('shop.example.test') })
+    expect(r.body.hand_off.note).toMatch(/do not tell them to press Touch ID now/)
+    expect(r.body.hand_off.note).toMatch(/Do not click the page's "Try again"/)
+  }, 60_000)
+
+  it('request_sign_in waits on the same ask, and its waiting answer names the passkey', async () => {
+    const asked = await pageAsks()
+    const r = await act('request_sign_in', { request: asked.body.request })
+    expect(r.status).toBe(202)
+    expect(r.body).toMatchObject({ code: 'sign_in_waiting', request: asked.body.request, kind: 'passkey', site: 'shop.example.test' })
+    expect(r.body.error).toMatch(/take the tab over and use their passkey on shop\.example\.test/)
+    // An agent that asks by itself on that tab finds the ask Walnut made: still one.
+    expect((await act('request_sign_in', { text: 'your passkey, please' })).body.request).toBe(asked.body.request)
+    expect(await pending()).toHaveLength(1)
+  })
+
+  it('a tab that went to another site is past that step: the ask and its approval end', async () => {
+    const asked = await pageAsks()
+    tabUrl = 'https://www.other.example.org/home'
+    const r = await act('snapshot')
+    expect(r.body.hand_off).toBeUndefined()
+    expect(getAsk(asked.body.request)?.end?.why).toBe('gone')
+    await until(async () => (await pending()).length === 0)
+    // Another page of the same site keeps it (a sign-in moves between its own pages).
+    tabUrl = PAGE
+    await act('navigate', { url: PAGE })
+    const again = await pageAsks()
+    tabUrl = 'https://www.shop.example.test/signin/error'
+    expect((await act('snapshot')).body.hand_off?.request).toBe(again.body.request)
+  })
+})
+
+describe('the person answers', () => {
+  it('yes on the approval is their Take over: the browser is told, and the ask waits for their Done', async () => {
+    const asked = await pageAsks()
+    const [a] = await pending()
+    await answer(a.id, 'approve')
+    await until(() => seen.some((c) => c.action === 'view_takeover'))
+    expect(seen.find((c) => c.action === 'view_takeover')?.args).toMatchObject({ tab: TAB, owner: 'agent' })
+    await until(() => h.viewOf('agent').tabs[0]?.driving === true)
+    // Still open: Done ends it.
+    expect(openAsk(A.device, TAB, 'agent')?.id).toBe(asked.body.request)
+    const done = await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    expect(done.body).toMatchObject({ handedBack: true })
+    const r = await act('request_sign_in', { request: asked.body.request })
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body).toMatchObject({ done: true, signIn: 'done' })
+    expect((await act('snapshot')).body.hand_off).toBeUndefined()
+  })
+
+  it('no on the approval ends the ask as stopped, and the agent is told', async () => {
+    const asked = await pageAsks()
+    const [a] = await pending()
+    await answer(a.id, 'deny')
+    await until(() => !!getAsk(asked.body.request)?.end)
+    expect(getAsk(asked.body.request)?.end?.why).toBe('stopped')
+    expect(seen.some((c) => c.action === 'view_takeover')).toBe(false)
+    expect((await act('request_sign_in', { request: asked.body.request })).body).toMatchObject({ signIn: 'stopped' })
+  })
+
+  it('Done withdraws an approval nobody answered: no card is left asking for a step already taken', async () => {
+    await pageAsks()
+    const [a] = await pending()
+    // They took the tab over in Chrome's own pill and pressed Done there.
+    await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    await until(async () => (await store.getApproval(a.id))?.status === 'canceled')
+    expect((await store.getApproval(a.id))?.canceledReason).toBe('You signed in')
+  })
+
+  it('the tab closing withdraws it too', async () => {
+    await pageAsks()
+    const [a] = await pending()
+    h.releaseTab(A.device, TAB, 'closed')
+    await until(async () => (await store.getApproval(a.id))?.status === 'canceled')
+  })
+
+  it('a page that asks again and again rings them a few times an hour at most; the Browser view still asks', async () => {
+    for (let i = 0; i < PROMPTS_PER_HOUR + 2; i++) {
+      const asked = await pageAsks()
+      expect(asked.body.asked).toBe(true)
+      const open = await pending()
+      expect(open.length, `round ${i}`).toBe(i < PROMPTS_PER_HOUR ? 1 : 0)
+      // The person says no (or, unasked, is done in the Browser view), and the agent tries the page again.
+      if (open[0]) await answer(open[0].id, 'deny')
+      else await request('POST', '/browser/handback', { tab: TAB }, EXT)
+      await until(() => !openAsk(A.device, TAB, 'agent'))
+    }
+  })
+})
+
+describe('the words', () => {
+  it('the person reads what it is, why nothing showed, and what each answer does', () => {
+    const w = passkeyWords({ site: 'accounts.example.test', taskTitle: 'Tidy the saved passwords', browser: 'Walnut extension (Chrome on Mac)' })
+    expect(w.what).toBe('Take over the accounts.example.test tab to use your passkey for "Tidy the saved passwords"')
+    expect(w.detail.split('\n')).toEqual([
+      'The task "Tidy the saved passwords" is at a step on accounts.example.test that asks for your passkey (Touch ID, a security key or your phone). Only you can give it, and the browser shows that prompt only in a tab in front of you, so nothing has shown yet.',
+      'Approve at the computer with Walnut extension (Chrome on Mac): the tab comes up there and the passkey prompt shows. If the page shows an error instead, press its "Try again". When you are signed in, press Done on the tab\'s pill or in the task\'s Browser view.',
+      'Deny, and the task is told you did not sign in.',
+    ])
+  })
+
+  it('every reason an answer hands a sign-in to the person is listed with its file, and documented', () => {
+    // The two makers, each naming a listed reason.
+    expect(signInRefusalOf({ url: 'https://accounts.google.com/v3/signin/rejected' })?.why).toBe('google_refused_browser')
+    const made = new Set<string>()
+    const dir = path.join(ROOT, 'src/core/browser-control')
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+      const text = fs.readFileSync(path.join(dir, f), 'utf8')
+      if (!/next: 'request_sign_in'/.test(text)) continue
+      for (const m of text.matchAll(/why: '([a-z_]+)'/g)) made.add(`${m[1]} ${f}`)
+    }
+    expect([...made].sort()).toEqual(Object.entries(HAND_OFFS).map(([why, f]) => `${why} ${f}`).sort())
+    const doc = fs.readFileSync(path.join(ROOT, 'docs/reference/browser-control.md'), 'utf8')
+    for (const f of Object.values(HAND_OFFS)) expect(doc, f).toContain(`src/core/browser-control/${f}`)
+  })
+})
