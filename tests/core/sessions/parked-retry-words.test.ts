@@ -112,7 +112,9 @@ describe('the chat reads the server\'s word', () => {
   })
 
   it('no web source says retrying stopped or gave up; a parked bubble\'s words come from parkedWords', () => {
-    const CLAIM = /(auto-?retry|retr(y|ying|ies)|trying)\W{0,3}(\w+\W+){0,3}(stopped|gave up|given up|ended)|stopped (auto-?)?retrying|no (more|longer) (auto-?)?retr/i
+    // Whole words only: an identifier such as `fo.stoppedAt` after "trying at ${clock(" is no claim
+    // (2026-12-02: the leader setup's "Walnut stopped trying at ${clock(fo.stoppedAt)}" read as one).
+    const CLAIM = /\b(auto-?retry|retr(y|ying|ies)|trying)\W{0,3}(\w+\W+){0,3}(stopped|gave up|given up|ended)\b|\bstopped (auto-?)?retrying\b|\bno (more|longer) (auto-?)?retr/i
     const hits: string[] = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -130,6 +132,8 @@ describe('the chat reads the server\'s word', () => {
     expect(hits).toEqual([])
     // The scan itself sees the old words (so an empty list means none, not a scan that reads nothing).
     expect(CLAIM.test('Not delivered. Auto-retry stopped (x)')).toBe(true)
+    expect(CLAIM.test('Walnut stopped retrying this message')).toBe(true)
+    expect(CLAIM.test('return `Walnut stopped trying at ${clock(fo.stoppedAt)}: Retry tries again.`')).toBe(false)
     const history = read('web/src/components/sessions/SessionChatHistory.tsx')
     expect(history).toMatch(/m\.parked\s*\n?\s*\? parkedWords\(m\.failedError, m\.autoRetryAt\)/)
   })
