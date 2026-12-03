@@ -1,9 +1,10 @@
 import XCTest
 @testable import Walnut
 
-/// Threads in layers on the phone (experiment threads_layers), the port of the server's
-/// thread-layers-view.ts, on the handoff's fixture: a parent with 20 branches (one waiting on him,
-/// three with a result, one moved to another lead's list, the rest in progress).
+/// Threads with parents on the phone (experiment threads_layers), the port of the server's
+/// thread-layers-view.ts reads, on the handoff's fixture: a parent with 20 branches (one waiting on
+/// him, three with a result, one moved to another lead's list, the rest in progress). Since
+/// 2026-12-03 every thread is its own card and a branch names its parent in one line.
 final class OrgThreadLayersTests: XCTestCase {
 
     private func thread(_ id: String, state: String = "working", title: String? = nil, extra: String = "", updated: String = "2026-12-02T10:00:00.000Z") throws -> OrgThread {
@@ -30,62 +31,37 @@ final class OrgThreadLayersTests: XCTestCase {
         return (all, lists)
     }
 
-    func testOneParentCardHoldsItsBranchesWhereItsMostUrgentLiveRowStood() throws {
-        let (all, lists) = try fixture()
-        let e = OrgThreadLayers.entries(lists, all: all)
-        // To review holds the first live row: the parent card sits there, once, before the loose thread.
-        guard case .parent(let card)? = e[.read]?.first else { return XCTFail("To review does not lead with the parent card") }
-        XCTAssertEqual(card.parent, .init(id: "th-p0", title: "Kitchen remodel", named: false))
-        XCTAssertEqual(card.counts, .init(needs: 1, results: 3, progress: 15, moved: 1, rows: 20))
-        XCTAssertEqual(card.rows.first?.kind, .needs, "the row waiting on him comes first")
-        XCTAssertEqual(card.rows.prefix(4).map(\.thread.id), ["th-b01", "th-b04", "th-b03", "th-b02"], "then the results, newest first")
-        XCTAssertEqual(card.rows.last?.kind, .moved)
-        XCTAssertEqual(card.ackable.map(\.id).sorted(), ["th-b02", "th-b03", "th-b04"], "Acknowledge all takes the results only")
-        XCTAssertEqual(e[.read]?.count, 2, "the parent card and the loose thread")
-        // Working: no branch card (its rows are in the card), the parent's own thread is in the card.
-        XCTAssertTrue(e[.working]?.isEmpty == true, "Working still drew its rows: \(e[.working]?.map(\.id) ?? [])")
-        XCTAssertEqual(card.ownThread?.thread.id, "th-p0")
-        XCTAssertEqual(card.ownThread?.inCard, true)
-        // Needs you: the branch alone there, marked, its Show jumping to the card.
-        guard case .card(let t, let under)? = e[.needs]?.first else { return XCTFail("no Needs you card") }
-        XCTAssertEqual(t.id, "th-b01")
-        XCTAssertEqual(under, .init(id: "th-p0", title: "Kitchen remodel", card: true))
-        // The moved one: a row in the card, and its closed pointer stays in Closed, marked (rule 9).
-        guard case .card(let m, let mu)? = e[.done]?.first else { return XCTFail("the moved pointer left Closed") }
-        XCTAssertEqual(m.id, "th-b05")
-        XCTAssertEqual(mu?.card, true)
-    }
-
-    func testCountsStayPerThread() throws {
-        let (all, lists) = try fixture()
-        let e = OrgThreadLayers.entries(lists, all: all)
-        // The groups' numbers are their threads (OrgThreadsView heads count the lists, not the entries).
-        XCTAssertEqual(lists[.read]?.count, 4)
-        XCTAssertLessThan(e[.read]?.count ?? 0, lists[.read]?.count ?? 0)
-        XCTAssertEqual(OrgThreadLayers.branchLine(.init(needs: 1, results: 3, progress: 15, moved: 1, rows: 20)),
-                       "20 branches: 1 waiting on you, 3 with results, 15 in progress, 1 in other lists")
-        XCTAssertEqual(OrgThreadLayers.headMark(.init(needs: 1, results: 2, progress: 0, moved: 0, rows: 3)), "1 waiting on you, 2 new results")
-    }
-
-    func testAParentWithOneLiveBranchLeftIsThatBranchsOwnCardMarked() throws {
-        let p = try thread("th-p0", title: "Kitchen remodel", extra: #","closed":{"how":"acked","at":"2026-12-02T09:00:00.000Z","by":"human"}"#)
-        let b = try thread("th-b1", state: "answered", extra: branch(of: "th-p0"))
-        let e = OrgThreadLayers.entries([.read: [b], .done: [p]], all: [p, b])
-        guard case .card(let t, let under)? = e[.read]?.first else { return XCTFail("no card") }
-        XCTAssertEqual(t.id, "th-b1")
-        XCTAssertEqual(under?.title, "Kitchen remodel")
-        XCTAssertEqual(under?.card, false)
+    func testEveryBranchNamesItsParentAndTheParentNamesNone() throws {
+        let (all, _) = try fixture()
+        let parents = OrgThreadLayers.threadParents(all)
+        // Each thread its own card: a branch's card names its parent (its one "Part of" line), the
+        // parent's own card and a loose thread name none (2026-12-03: no nested drawing).
+        for id in ["th-b01", "th-b02", "th-b05", "th-b20"] {
+            XCTAssertEqual(parents[id], .init(id: "th-p0", title: "Kitchen remodel", named: false), id)
+        }
+        XCTAssertNil(parents["th-p0"], "the parent's own card names no parent")
+        XCTAssertNil(parents["th-x1"], "a loose thread names no parent")
     }
 
     func testANamedParentReadsItsNewestNameAndNoThreadOfATaskBelowHangsHere() throws {
         let a = try thread("th-a", state: "answered", extra: #","branchOf":{"id":"tp-abc123","name":"Old name","by":"node","at":"2026-12-02T08:00:00.000Z"}"#)
         let b = try thread("th-b", extra: #","branchOf":{"id":"tp-abc123","name":"Trip to Kyoto","by":"node","at":"2026-12-02T09:00:00.000Z"}"#)
         let below = try thread("th-c", extra: #","branchOf":{"id":"tp-abc123","by":"node","at":"2026-12-02T09:00:00.000Z"},"owner":{"id":"t1"}"#)
-        let e = OrgThreadLayers.entries([.read: [a], .working: [b, below]], all: [a, b, below])
-        guard case .parent(let card)? = e[.read]?.first else { return XCTFail("no parent card") }
-        XCTAssertEqual(card.parent, .init(id: "tp-abc123", title: "Trip to Kyoto", named: true))
-        XCTAssertEqual(card.counts.rows, 2)
-        XCTAssertEqual(e[.working]?.map(\.id), ["th-c"], "a task below's thread stays its own card")
+        let parents = OrgThreadLayers.threadParents([a, b, below])
+        XCTAssertEqual(parents["th-a"], .init(id: "tp-abc123", title: "Trip to Kyoto", named: true), "the newest name, read from the whole node")
+        XCTAssertEqual(parents["th-b"]?.title, "Trip to Kyoto")
+        XCTAssertNil(parents["th-c"], "a task below's thread names no parent here")
+    }
+
+    func testAParentClosedOrFilteredOutStillNamesIt() throws {
+        // The parent's name is read from the whole node: a branch shown alone (its parent acknowledged,
+        // closed or filtered out of the list drawn) still says what it is part of.
+        let p = try thread("th-p0", title: "Kitchen remodel", extra: #","closed":{"how":"acked","at":"2026-12-02T09:00:00.000Z","by":"human"}"#)
+        let b = try thread("th-b1", state: "answered", extra: branch(of: "th-p0"))
+        XCTAssertEqual(OrgThreadLayers.threadParents([p, b])["th-b1"]?.title, "Kitchen remodel")
+        // A parent not on the node at all: the name the branch carries.
+        let away = try thread("th-b2", extra: branch(of: "th-zz9999", name: "Old kitchen"))
+        XCTAssertEqual(OrgThreadLayers.threadParents([away])["th-b2"]?.title, "Old kitchen")
     }
 
     func testAChainHangsUnderItsRootAndACycleReadEndsOnAMember() throws {

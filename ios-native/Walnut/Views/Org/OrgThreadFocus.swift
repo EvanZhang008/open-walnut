@@ -8,6 +8,10 @@ struct OrgThreadFocus: Hashable {
     /// The keyboard stays up: the Threads only page reveals the thread his message went to while
     /// he may go on typing in its box (a push or a link puts the keyboard away).
     var keepsKeyboard = false
+    /// Asked from the page itself (a card's parent line): the list on screen is the one to search,
+    /// so it needs no read started after it, as a push or a link does (which may name a thread the
+    /// list has not brought yet).
+    var fromPage = false
 }
 
 /// What an Org node's page does with an open request (a thread push, a link). A request can come
@@ -146,7 +150,7 @@ enum OrgThreadRevealModel {
         _ focus: OrgThreadFocus, threads: [OrgThread]?, sections: OrgThreadModel.Sections, lastRead: Read?,
         broughtNone: Bool = false, probe: Probe? = nil, byIdOnly: Set<String> = []
     ) -> Outcome {
-        guard threads != nil, let lastRead, lastRead.startedAt >= focus.at else { return .wait }
+        guard threads != nil, let lastRead, focus.fromPage || lastRead.startedAt >= focus.at else { return .wait }
         let id = focus.threadId
         if byIdOnly.contains(id), !(lastRead.failed || broughtNone) {
             guard let probe, probe.startedAt >= focus.at else { return .probe }
@@ -172,10 +176,13 @@ enum OrgThreadRevealModel {
         threads != nil && OrgThreadModel.unreadCount(serverCount: serverCount, nodeCount: nodeCount, read: sections.open.count + sections.triage.count) != nil
     }
 
-    /// The page still owes `focus` its reveal (each request once, a repeated tap again).
+    /// The page still owes `focus` its reveal (each request once, a repeated tap again). Ordered: a
+    /// request older than the last reveal is owed nothing (the page coming back with an old push
+    /// after a newer reveal of its own, a parent line's, never jumps back to the old one).
     static func owes(_ focus: OrgThreadFocus?, revealedAt: Date?) -> Bool {
         guard let focus else { return false }
-        return focus.at != revealedAt
+        guard let revealedAt else { return true }
+        return focus.at > revealedAt
     }
 
     /// Whether the cards stay out of sight for now. A page that has not shown its cards yet (it

@@ -33,7 +33,13 @@ struct OrgThreadsView: View {
     /// Each new time brings the list's top into view (where Pending triage is).
     var topAt: Date? = nil
 
-    private var focusThreadId: String? { focus?.threadId }
+    private var focusThreadId: String? { activeFocus?.threadId }
+    /// A card's parent line was tapped: the parent's card comes into view as a push brings one.
+    @State private var ownFocus: OrgThreadFocus?
+    /// The newer of the page's request (a push, a link) and a parent line's tap.
+    private var activeFocus: OrgThreadFocus? {
+        [focus, ownFocus].compactMap { $0 }.max { $0.at < $1.at }
+    }
 
     /// The folds he opened while on this page, per node ("<node>/<fold>"). Plain view state, never
     /// kept: coming back shows every fold folded again, Needs you and Done open above them, as the
@@ -78,7 +84,7 @@ struct OrgThreadsView: View {
     @State private var keepingEnd: Task<Void, Never>?
     /// The last move under a parent, for its Undo (thread, the parent it had, the words).
     @State private var lastMove: (threadId: String, previous: OrgThread.BranchOf?, text: String, at: Date)?
-    /// Threads in layers (experiment threads_layers): parent cards with their branches as rows.
+    /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -131,12 +137,12 @@ struct OrgThreadsView: View {
             threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(sections, broughtNone: broughtNone)
         let folded = approvalFolds(sections, all: all)
-        let layered = layersOn ? OrgThreadLayers.entries(layerLists(sections, now: now), all: all) : nil
+        let parents = layersOn ? OrgThreadLayers.threadParents(all) : [:]
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
         // brought none of his threads shows its retry at once, as a failed one shows its error.
         let hides = OrgThreadRevealModel.hidesCards(
-            owes: OrgThreadRevealModel.owes(focus, revealedAt: revealedAt.wrappedValue), outcome: key.outcome,
+            owes: OrgThreadRevealModel.owes(activeFocus, revealedAt: revealedAt.wrappedValue), outcome: key.outcome,
             lastReadFailed: (store.lastRead?.failed ?? false) || broughtNone, scrolling: scrolling, cardsShown: cardsShown,
             waitedTooLong: holdExpired)
         ScrollViewReader { proxy in
@@ -160,7 +166,7 @@ struct OrgThreadsView: View {
                     }
                     // Nothing read and no copy on the phone (offline on a first visit): the thread
                     // the notification named, in its own words.
-                    if store.threads == nil, store.error != nil, let focus,
+                    if store.threads == nil, store.error != nil, let focus = activeFocus,
                        let preview = OrgNodeLink.shared.preview(focus.threadId) {
                         pushPreview(title: preview.title, ask: preview.ask)
                     }
@@ -176,19 +182,19 @@ struct OrgThreadsView: View {
                         emptyText(sections, waiting: folded.count)
                     }
                     // Pending triage first: his messages not filed yet, then the threads not placed yet.
-                    triageGroup(sections, shared: shared, now: now)
+                    triageGroup(sections, shared: shared, now: now, parents: parents)
                     // Watching first: the ones he watches, each also in its own group below
                     // (2026-11-23, the user: a watch is its own category, like a task's).
                     watchingGroup(sections, shared: shared, now: now)
                     // Needs you, then Done: always open, each under its head with its count, as
                     // the web draws them (each in its own order). No row of tabs or chips.
                     ForEach(OrgThreadModel.openGroups, id: \.self) { g in
-                        openGroup(g, sections: sections, shared: shared, now: now, layered: layered, proxy: proxy)
+                        openGroup(g, sections: sections, shared: shared, now: now, parents: parents)
                     }
                     // The rest, each folded to its name and count until he taps its head, and
                     // folded again next time (`openFolds`).
                     ForEach(Fold.allCases, id: \.self) { f in
-                        foldGroup(f, sections: sections, shared: shared, now: now, proxy: proxy, layered: layered)
+                        foldGroup(f, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -288,7 +294,8 @@ struct OrgThreadsView: View {
         .accessibilityIdentifier("org.threads")
     }
 
-    private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false) -> some View {
+    private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false,
+                      parent: OrgThreadLayers.Parent? = nil) -> some View {
         let focused = t.id == focusThreadId
         return OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
@@ -299,6 +306,8 @@ struct OrgThreadsView: View {
             highlightFocus: highlight?.threadId == t.id ? highlight : nil,
             testMarked: testMark?.threadId == t.id,
             refused: store.refusedThreadId == t.id,
+            parent: parent,
+            onOpenParent: parent.flatMap { p in p.named ? nil : { openParent(p) } },
             onEdit: { edit in Task { await store.edit(t.id, edit) } },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
@@ -333,7 +342,7 @@ struct OrgThreadsView: View {
     }
 
     private func revealKey(_ sections: OrgThreadModel.Sections, broughtNone: Bool) -> RevealKey {
-        RevealKey(focus: focus, outcome: focus.map {
+        RevealKey(focus: activeFocus, outcome: activeFocus.map {
             OrgThreadRevealModel.outcome($0, threads: store.threads, sections: sections, lastRead: store.lastRead,
                                          broughtNone: broughtNone, probe: store.probes[$0.threadId],
                                          byIdOnly: store.byIdOnly)
@@ -575,7 +584,8 @@ struct OrgThreadsView: View {
     /// Pending triage (`OrgThreadTriage`), always open, first: his messages Walnut has not filed yet
     /// (the moment he sends), then the threads not placed yet, and a merged record for its minute.
     @ViewBuilder
-    private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date) -> some View {
+    private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
+                             parents: [String: OrgThreadLayers.Parent]) -> some View {
         let unfiled = pending.filter { $0.threadId == nil }.reversed()
         if !sections.triage.isEmpty || !unfiled.isEmpty {
             HStack(spacing: 6) {
@@ -598,7 +608,7 @@ struct OrgThreadsView: View {
                     .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: ThreadsOnlyPendingCard.placeKey(send.id)))
             }
             ForEach(sections.triage) { t in
-                card(t, shared: shared, now: now, snoozed: false).id(t.id)
+                card(t, shared: shared, now: now, snoozed: false, parent: parents[t.id]).id(t.id)
             }
         }
     }
@@ -606,48 +616,19 @@ struct OrgThreadsView: View {
     /// A group always open (Needs you, Done): its head, then its cards; nothing when it has none.
     @ViewBuilder
     private func openGroup(_ g: OrgThreadModel.Group, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
-                           layered: [OrgThreadModel.Group: [OrgThreadLayers.Entry]]?, proxy: ScrollViewProxy) -> some View {
+                           parents: [String: OrgThreadLayers.Parent]) -> some View {
         let list = OrgThreadModel.openCards(g, sections.open, now: now)
         if !list.isEmpty {
-            // Its count is its threads, never its cards (a parent card holds several).
             groupHead(g, count: list.count)
-            if let entries = layered?[g] {
-                ForEach(entries) { e in entryView(e, sections: sections, shared: shared, now: now, compact: false, proxy: proxy) }
-            } else {
-                ForEach(list) { t in card(t, shared: shared, now: now, snoozed: false).id(t.id) }
-            }
+            ForEach(list) { t in card(t, shared: shared, now: now, snoozed: false, parent: parents[t.id]).id(t.id) }
         }
     }
 
-    /// The phone's groups as the layers read them, in his order.
-    private func layerLists(_ s: OrgThreadModel.Sections, now: Date) -> [OrgThreadModel.Group: [OrgThread]] {
-        [.needs: OrgThreadModel.openCards(.needs, s.open, now: now), .read: OrgThreadModel.openCards(.read, s.open, now: now),
-         .working: s.working, .waiting: s.waiting + s.snoozed, .known: s.known, .done: s.closed, .archived: s.archived]
-    }
-
-    /// One entry of a layered group: a parent card, or a thread's own card (marked when it belongs to a parent).
-    @ViewBuilder
-    private func entryView(_ e: OrgThreadLayers.Entry, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
-                           compact: Bool, proxy: ScrollViewProxy) -> some View {
-        switch e {
-        case .parent(let p):
-            OrgThreadParentCard(
-                card: p, now: now, busy: store.busyThreadId != nil,
-                cardFor: { t in AnyView(card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id })) },
-                onShowNeeds: { id in withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .top) } },
-                onAcknowledgeAll: { list in for t in list { Task { await store.edit(t.id, .acknowledge) } } })
-            .id(p.key)
-        case .card(let t, let under):
-            VStack(alignment: .leading, spacing: 4) {
-                if let under {
-                    OrgThreadUnderMark(under: under, onShow: under.card ? {
-                        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("parent-\(under.id)", anchor: .top) }
-                    } : nil)
-                }
-                card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: compact)
-            }
-            .id(t.id)
-        }
+    /// A card's parent line, tapped: the parent's own card comes into view (its fold opens for the
+    /// visit, as a push opens one) and is marked a moment.
+    private func openParent(_ p: OrgThreadLayers.Parent) {
+        guard !p.named else { return }
+        ownFocus = OrgThreadFocus(threadId: p.id, at: Date(), fromPage: true)
     }
 
     /// Moves a thread under another (or out of its parent, ""), and offers its Undo.
@@ -666,19 +647,16 @@ struct OrgThreadsView: View {
     /// A folded group: its head, and its cards while he has it open.
     @ViewBuilder
     private func foldGroup(_ f: Fold, sections: OrgThreadModel.Sections, shared: Set<String>, now: Date, proxy: ScrollViewProxy,
-                           layered: [OrgThreadModel.Group: [OrgThreadLayers.Entry]]? = nil) -> some View {
+                           parents: [String: OrgThreadLayers.Parent] = [:]) -> some View {
         let list = f.threads(in: sections)
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
         let count = f == .archived ? archivedTotal(sections) : list.count
         let open = foldBinding(f)
         fold(f, count: count, open: open, proxy: proxy)
         if open.wrappedValue {
-            if let entries = layered?[f.group] {
-                ForEach(entries) { e in entryView(e, sections: sections, shared: shared, now: now, compact: true, proxy: proxy) }
-            } else {
-                ForEach(list) { t in
-                    card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true).id(t.id)
-                }
+            ForEach(list) { t in
+                card(t, shared: shared, now: now, snoozed: sections.snoozed.contains { $0.id == t.id }, compact: true,
+                     parent: parents[t.id]).id(t.id)
             }
             if f == .archived, count > list.count {
                 Text("The newest \(list.count) are here; all \(count) are on the web.")
@@ -818,6 +796,10 @@ struct OrgThreadCard: View {
     var testMarked = false
     /// Its last change was refused: back where it was, the card says why (`OrgThreadsStore.refusedThreadId`).
     var refused = false
+    /// The thread it hangs under (threads_layers): one line under its title, the parent's title,
+    /// tapped to bring the parent's card into view (nil for a named parent, which has no card).
+    var parent: OrgThreadLayers.Parent? = nil
+    var onOpenParent: (() -> Void)? = nil
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -1035,6 +1017,33 @@ struct OrgThreadCard: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("org.thread.title")
+            if let parent { parentLine(parent) }
+        }
+    }
+
+    /// "Part of <parent's title>", the title a link to the parent's card, as the web's thread card
+    /// writes it; no description (2026-12-03, the user: "add the parent ttiel in the card and can be
+    /// clciked. no description needed").
+    @ViewBuilder
+    private func parentLine(_ p: OrgThreadLayers.Parent) -> some View {
+        let words = HStack(spacing: 4) {
+            Text("Part of").foregroundStyle(.secondary)
+            Text(p.title)
+                .foregroundStyle(onOpenParent == nil ? Color.secondary : Theme.tint)
+                .fontWeight(onOpenParent == nil ? .regular : .medium)
+        }
+        .font(.footnote)
+        .lineLimit(1)
+        if let onOpenParent {
+            Button(action: onOpenParent) { words.walnutTouchTarget() }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Part of \(p.title)")
+                .accessibilityHint("Shows the parent thread")
+                .accessibilityIdentifier("org.thread.parent")
+        } else {
+            words
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("org.thread.parent")
         }
     }
 

@@ -86,6 +86,24 @@ final class OrgThreadFocusTests: XCTestCase {
             focus, threads: threads, sections: sections, lastRead: .init(startedAt: t0, failed: false)), .show(nil))
     }
 
+    /// A card's parent line asks from the page: the list on screen is searched at once, never held
+    /// for a read after the tap; and a request older than the last reveal is owed nothing, so the
+    /// page coming back with an old push never jumps back to it (2026-12-03 review).
+    func testAParentLineRevealsFromTheListOnScreenAndAnOlderRequestIsOwedNothing() throws {
+        let threads = [try thread("th-aaaaaa"), try thread("th-bbbbbb", state: "working")]
+        let sections = OrgThreadModel.sections(threads, now: Self.now)
+        let olderRead = OrgThreadRevealModel.Read(startedAt: t0 - 60, failed: false)
+        let tap = OrgThreadFocus(threadId: "th-bbbbbb", at: t0, fromPage: true)
+        XCTAssertEqual(OrgThreadRevealModel.outcome(tap, threads: threads, sections: sections, lastRead: olderRead), .show(.working),
+                       "a parent line's tap waited for a read")
+        let push = OrgThreadFocus(threadId: "th-bbbbbb", at: t0)
+        XCTAssertEqual(OrgThreadRevealModel.outcome(push, threads: threads, sections: sections, lastRead: olderRead), .wait,
+                       "a push still waits for a read after it")
+        XCTAssertFalse(OrgThreadRevealModel.owes(OrgThreadFocus(threadId: "th-aaaaaa", at: t0 - 10), revealedAt: t0),
+                       "an older push was owed again after a newer reveal")
+        XCTAssertTrue(OrgThreadRevealModel.owes(OrgThreadFocus(threadId: "th-aaaaaa", at: t0 + 1), revealedAt: t0))
+    }
+
     func testTheRevealOpensTheFoldTheThreadSitsIn() throws {
         let threads = [
             try thread("th-000001"),

@@ -270,14 +270,6 @@ final class ThreadsModesUITests: XCTestCase {
         return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
     }
 
-    /// The parent card's Acknowledge all reads `label` within a few seconds.
-    private func ackAllReads(_ app: XCUIApplication, _ label: String) -> Bool {
-        let button = element(app, "org.threads.parent.ackAll")
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline { if button.exists, button.label == label { return true }; Thread.sleep(forTimeInterval: 0.2) }
-        return false
-    }
-
     private func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -496,30 +488,39 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "12-follow-up-left-at-once")
     }
 
-    /// Threads in layers (2026-12-02, the user's pick "A: the parent thread one card, a branch one row
-    /// in it"): the parent's card holds its branches as rows, a row opens its thread in place, and a
-    /// thread moves under the parent from its card's menu, with Undo.
-    func testAParentCardHoldsItsBranchesAndAThreadMovesUnderItWithUndo() throws {
+    /// Threads with parents (2026-12-03, the user: "we jsut need to show the thread each one as
+    /// isolated, but we can add the parent ttiel in the card and can be clciked. no description
+    /// needed. So no more visuli nested as it is confusing"): every thread its own card, a branch's
+    /// card says "Part of <parent>" and the title brings the parent's card into view; a thread moves
+    /// under a parent from its card's menu, with Undo.
+    func testABranchNamesItsParentInOneTappableLineAndAThreadMovesUnderItWithUndo() throws {
         state.layers = true
         try startFixture(on: true, only: true)
         let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.hotelID)"])
-        let parent = element(app, "org.threads.parent.\(Self.parentID)")
-        XCTAssertTrue(parent.waitForExistence(timeout: 45), "no parent card")
-        XCTAssertTrue(app.staticTexts["2 branches: 1 with a result, 1 in progress"].exists, "the card does not count its branches")
-        shot(app, "13-parent-card")
-        // A row opens its thread's own card in place.
-        let row = element(app, "org.threads.parent.row.th-7c0000c1")
-        XCTAssertTrue(row.exists, "the result row is not shown folded")
-        XCTAssertTrue(bringIntoSight(app, row), "the result row is not in sight")
-        row.tap()
-        XCTAssertTrue(parent.descendants(matching: .any)["org.thread.th-7c0000c1"].waitForExistence(timeout: 5), "the row did not open its card in place")
-        shot(app, "14-row-opened")
+        let tiles = element(app, "org.thread.th-7c0000c1")
+        XCTAssertTrue(tiles.waitForExistence(timeout: 45), "the branch with a result has no card of its own")
+        // No nested drawing: no parent card, no row, no count of branches.
+        XCTAssertFalse(element(app, "org.threads.parent.\(Self.parentID)").exists, "a parent card is still drawn")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "branches")).firstMatch.exists, "a branch count is still drawn")
+        let line = tiles.descendants(matching: .any)["org.thread.parent"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "the branch's card does not name its parent")
+        XCTAssertEqual(line.label, "Part of Kitchen remodel")
+        XCTAssertTrue(bringIntoSight(app, line), "the parent line is not in sight")
+        shot(app, "13-branch-names-parent")
+        // The parent's title brings its own card into view (it is in a fold: the fold opens for the visit).
+        line.tap()
+        let parent = element(app, "org.thread.\(Self.parentID)")
+        XCTAssertTrue(parent.waitForExistence(timeout: 5), "the parent's card did not come")
+        let shown = Date().addingTimeInterval(5)
+        while Date() < shown, !parent.isHittable { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(parent.isHittable, "the parent's card is not in sight")
+        XCTAssertFalse(parent.descendants(matching: .any)["org.thread.parent"].exists, "the parent's own card names a parent")
+        shot(app, "14-parent-shown")
 
         // Move the seedling thread under the parent, then Undo.
         let light = element(app, "org.thread.\(Self.lightID)")
         let menu = light.buttons["org.thread.move"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5) && bringIntoSight(app, menu), "the card's Move menu is not in sight")
-        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the card has no Move menu")
         menu.tap()
         var under = app.buttons["org.thread.move.under"]
         if !under.waitForExistence(timeout: 3) { under = app.buttons["Move Under\u{2026}"] }
@@ -533,17 +534,17 @@ final class ThreadsModesUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }) { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }, "the move was not written")
-        // Moved: a row of the parent's card, and Acknowledge all now counts it (it has a result).
-        let movedRow = element(app, "org.threads.parent.row.\(Self.lightID)")
-        XCTAssertTrue(movedRow.waitForExistence(timeout: 5), "the moved thread is no row of the parent card")
-        XCTAssertTrue(ackAllReads(app, "Acknowledge all \u{00B7} 2"), "Acknowledge all does not count the moved thread")
+        // Moved: still its own card, now saying what it is part of.
+        let movedLine = light.descendants(matching: .any)["org.thread.parent"]
+        XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
+        XCTAssertEqual(movedLine.label, "Part of Kitchen remodel")
+        XCTAssertTrue(light.exists, "the moved thread lost its own card")
         shot(app, "15-moved-under")
         element(app, "org.threads.move.undo").tap()
         let undone = Date().addingTimeInterval(5)
         while Date() < undone, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == "" }) { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == "" }, "Undo did not take it out again")
-        XCTAssertTrue(movedRow.waitForNonExistence(timeout: 5), "after Undo the thread is still a row of the parent card")
-        XCTAssertTrue(ackAllReads(app, "Acknowledge all \u{00B7} 1"), "after Undo Acknowledge all still counts it")
+        XCTAssertTrue(movedLine.waitForNonExistence(timeout: 5), "after Undo the card still names a parent")
         shot(app, "16-undone")
     }
 }
