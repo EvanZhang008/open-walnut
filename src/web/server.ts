@@ -4310,8 +4310,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { reconcileSessions } = await import('../core/session-reconciler.js')
     const { listSessions } = await import('../core/session-tracker.js')
     for (const rec of await listSessions().catch(() => [])) beforeReconcile.set(rec.claudeSessionId, rec)
-    // What this process started itself (a health alarm's fix task at boot) is never a restart's loss.
-    const result = await reconcileSessions({ thisRunSince: new Date(Date.now() - process.uptime() * 1000).toISOString() })
+    // What this server started itself (a health alarm's fix task at boot) is never a restart's loss.
+    // Since this server's own start, not the process's: a server started in a process that ran
+    // before it (tests, a restart in place) would count the sessions left before it as its own.
+    const result = await reconcileSessions({ thisRunSince: new Date(bootStartedAt).toISOString() })
     reconnectable = result.reconnectable
     reconciledDead = result.dead
     // Restart recovery takes the dead on at once: from here their tasks'

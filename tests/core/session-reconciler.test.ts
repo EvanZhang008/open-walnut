@@ -320,3 +320,13 @@ describe('reconcileSessions at boot leaves what this server run started', () => 
     expect(byId['lost-to-restart'].process_status).toBe('stopped')
   })
 })
+
+describe('the server passes its own start as this run', () => {
+  it('counts this run from the start of startServer, never from the process start', async () => {
+    // A server started in a process that ran before it (tests, an in-place restart) would take the
+    // sessions it was handed as its own and never recover them (2026-12-03, session-auto-recover e2e).
+    const server = await fsp.readFile(path.join(__dirname, '../../src/web/server.ts'), 'utf8')
+    expect(server).toContain('reconcileSessions({ thisRunSince: new Date(bootStartedAt).toISOString() })')
+    expect(server).not.toMatch(/thisRunSince:[^)]*process\.uptime/)
+  })
+})
