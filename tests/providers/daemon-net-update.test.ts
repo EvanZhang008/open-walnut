@@ -1554,7 +1554,8 @@ describe('NetDaemonUpdater: what its update waits for, and since when', () => {
     expect(u.wait).toBeNull()
     u.schedule(0)
     await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-    expect(u.wait).toEqual({ kind: 'postponed', why: 'waiting: 1 host_exec run on the host would end with the daemon', since: 1_000_000, expected: NEW })
+    // behindSince: when the host first fell behind, across builds and kinds (daemon-update-wait.ts).
+    expect(u.wait).toEqual({ kind: 'postponed', why: 'waiting: 1 host_exec run on the host would end with the daemon', since: 1_000_000, expected: NEW, behindSince: 1_000_000 })
     clock += 120_000
     await vi.waitFor(() => expect(u.state.at).toBe(1_120_000))
     expect(u.wait?.since).toBe(1_000_000)
@@ -1564,6 +1565,7 @@ describe('NetDaemonUpdater: what its update waits for, and since when', () => {
     next.schedule(0)
     await vi.waitFor(() => expect(next.state.phase).toBe('postponed'))
     expect(next.wait?.since).toBe(1_000_000)
+    expect(next.wait?.behindSince).toBe(1_000_000)
     runs = []
     await vi.waitFor(() => expect(next.state.phase).toBe('updated'))
     expect(next.wait).toBeNull()
