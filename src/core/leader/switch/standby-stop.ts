@@ -11,6 +11,10 @@
  *
  * The removal of the standby host (its row, turning it or its Walnut off) waits for this (routes/switch-host-guard.ts,
  * 409 standby_host): while `standby.host` names it, it holds the copy.
+ *
+ * The takeover alone is turned off the same way (`turnTakeoverOff`, Settings > Remote Hosts > More settings): off,
+ * then the same read back, and the copies run on. Each read back, from either, is kept as the takeover's last one
+ * (`lastTakeoverOff`): the page says "Still active" until one shows the standby will not start a takeover.
  */
 import type { TakeoverWatchState } from './takeover-watch.js'
 import type { SwitchNote } from './witness-wire.js'
@@ -71,6 +75,10 @@ export type StandbyStopResult =
   | { stopped: true; host: string | null; at: number; readBack: string | null }
   | { stopped: false; host: string | null; at: number; code: Exclude<ReadBack, { ok: true }>['code']; why: string; step?: string; takeoverTurnedOff: boolean }
 
+export type TakeoverOffResult =
+  | { confirmed: true; host: string | null; at: number; readBack: string | null; turnedOff: boolean }
+  | { confirmed: false; host: string | null; at: number; code: Exclude<ReadBack, { ok: true }>['code']; why: string; step?: string; turnedOff: boolean }
+
 export class StandbyStopRefused extends Error {
   constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way' | 'standby_moved', message: string, public readonly status = 409) { super(message) }
 }
@@ -80,16 +88,63 @@ let takeoverOffAt: number | null = null
 let running = false
 /** The last stop asked in this process, for the page (GET /api/leader-hosts `standbyStop`); in memory only. */
 let lastStop: StandbyStopResult | null = null
+/** The takeover's last read back after this process turned it off (a stop's or a turn-off's), for the page; in memory. */
+let lastOff: TakeoverOffResult | null = null
 
 export function lastStandbyStop(): StandbyStopResult | null {
   return lastStop
 }
 
-/** Tests: forget the takeover-off moment and the last stop. */
+/** GET /api/leader-hosts `takeoverOff`: whether the standby confirmed the takeover off, as last read back here. */
+export function lastTakeoverOff(): TakeoverOffResult | null {
+  return lastOff
+}
+
+/** Tests: forget the takeover-off moment, the last stop and the last turn-off. */
 export function resetStandbyStopForTests(): void {
   takeoverOffAt = null
   running = false
   lastStop = null
+  lastOff = null
+}
+
+const RUNNING = 'A stop of the standby copy or of its automatic takeover is running now: wait for it to end.'
+
+/** The takeover off in config.yaml when on (the moment kept for the read back); whether this call turned it off. */
+async function offNow(d: StandbyStopDeps): Promise<boolean> {
+  if (!d.takeoverOn()) return false
+  await d.turnTakeoverOff()
+  takeoverOffAt = d.now()
+  return true
+}
+
+/** The standby's watch read back since the takeover went off (`s.host` a host: a folder here has no watch elsewhere). */
+async function readBackNow(d: StandbyStopDeps, s: { host: string; machine: string | null }): Promise<ReadBack> {
+  const notes = await d.readWatch()
+  return readBackVerdict({ machine: s.machine, name: d.name(s.host), notes, now: d.now(), since: takeoverOffAt, bounds: d.bounds })
+}
+
+/**
+ * The automatic takeover off, then the read back of the standby's watch; the copies run on. Pressed again it reads back
+ * again (nothing is written while the takeover is off). With no standby copy, or one in a folder on this machine, no
+ * other machine can take over from it: confirmed at once. `expect` as the stop's.
+ */
+export async function turnTakeoverOff(d: StandbyStopDeps, expect?: { host: string | null }): Promise<TakeoverOffResult> {
+  if (running) throw new StandbyStopRefused('stop_running', RUNNING)
+  const s = d.standby()
+  if (s && expect && expect.host !== s.host) throw new StandbyStopRefused('standby_moved', `The standby copy is kept on ${d.name(s.host)} now, not ${d.name(expect.host)}: nothing was done. Read the page again.`)
+  running = true
+  try {
+    const turnedOff = await offNow(d)
+    if (!s || s.host === null) return (lastOff = { confirmed: true, host: s?.host ?? null, at: d.now(), readBack: null, turnedOff })
+    const v = await readBackNow(d, { host: s.host, machine: s.machine })
+    lastOff = v.ok
+      ? { confirmed: true, host: s.host, at: d.now(), readBack: v.at, turnedOff }
+      : { confirmed: false, host: s.host, at: d.now(), code: v.code, why: v.why, ...(v.step ? { step: v.step } : {}), turnedOff }
+    return lastOff
+  } finally {
+    running = false
+  }
 }
 
 /**
@@ -105,7 +160,7 @@ export async function stopStandbyCopy(d: StandbyStopDeps, expect?: { host: strin
 }
 
 async function stopOnce(d: StandbyStopDeps, expect?: { host: string | null }): Promise<StandbyStopResult> {
-  if (running) throw new StandbyStopRefused('stop_running', 'A stop of the standby copy is running now: wait for it to end.')
+  if (running) throw new StandbyStopRefused('stop_running', RUNNING)
   const s = d.standby()
   if (!s) throw new StandbyStopRefused('no_standby', 'No standby copy is set up here.')
   if (expect && expect.host !== s.host) throw new StandbyStopRefused('standby_moved', `The standby copy is kept on ${d.name(s.host)} now, not ${d.name(expect.host)}: nothing was done. Read the page again.`)
@@ -113,23 +168,25 @@ async function stopOnce(d: StandbyStopDeps, expect?: { host: string | null }): P
   if (sw) throw new StandbyStopRefused('switch_under_way', `A switch needs the standby copy now: ${sw}.`)
   running = true
   try {
-    let turnedOff = false
-    if (d.takeoverOn()) {
-      await d.turnTakeoverOff()
-      takeoverOffAt = d.now()
-      turnedOff = true
-    }
+    const turnedOff = await offNow(d)
     // Only a machine's folder has no watch elsewhere to read: a copy kept on this machine is stopped at once.
     if (s.host === null) {
       await d.removeStandby()
       takeoverOffAt = null
+      lastOff = null
       return { stopped: true, host: null, at: d.now(), readBack: null }
     }
-    const notes = await d.readWatch()
-    const v = readBackVerdict({ machine: s.machine, name: d.name(s.host), notes, now: d.now(), since: takeoverOffAt, bounds: d.bounds })
-    if (!v.ok) return { stopped: false, host: s.host, at: d.now(), code: v.code, why: v.why, ...(v.step ? { step: v.step } : {}), takeoverTurnedOff: turnedOff || takeoverOffAt !== null }
+    const v = await readBackNow(d, { host: s.host, machine: s.machine })
+    if (!v.ok) {
+      const off = turnedOff || takeoverOffAt !== null
+      // The takeover's own state reads this read back too: off here, not confirmed there.
+      if (off) lastOff = { confirmed: false, host: s.host, at: d.now(), code: v.code, why: v.why, ...(v.step ? { step: v.step } : {}), turnedOff }
+      return { stopped: false, host: s.host, at: d.now(), code: v.code, why: v.why, ...(v.step ? { step: v.step } : {}), takeoverTurnedOff: off }
+    }
     await d.removeStandby()
     takeoverOffAt = null
+    // No copy: no takeover to wait on.
+    lastOff = null
     return { stopped: true, host: s.host, at: d.now(), readBack: v.at }
   } finally {
     running = false

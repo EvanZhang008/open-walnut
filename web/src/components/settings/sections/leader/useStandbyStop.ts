@@ -19,8 +19,8 @@ export interface StandbyStop {
   stop(): Promise<boolean>;
 }
 
-/** Why the stop did not go through, in the page's name of the host. */
-function refusalOf(err: unknown, name: string): StopRefusal {
+/** Why the stop (or the takeover's turn-off, useTakeoverOff.ts) did not go through, in the page's name of the host. */
+export function refusalOf(err: unknown, name: string): StopRefusal {
   // No answer (the network, a timeout): whether the server stopped anything is not known.
   if (!(err instanceof ApiError)) return { kind: 'unknown', why: err instanceof Error ? err.message : String(err) };
   const body = err.body && typeof err.body === 'object' ? err.body as { readBack?: unknown; step?: unknown; why?: unknown; takeoverTurnedOff?: unknown } : null;

@@ -72,6 +72,14 @@ export type StandbyStopResult =
   | { stopped: true; host: string | null; at: number; readBack: string | null }
   | { stopped: false; host: string | null; at: number; code: string; why: string; step?: string; takeoverTurnedOff: boolean };
 
+/**
+ * The automatic takeover's last read back after this server turned it off (core/leader/switch/standby-stop.ts): the
+ * standby's watch showed it will not start one (`readBack`: that check's time), or not yet, with why.
+ */
+export type TakeoverOffResult =
+  | { confirmed: true; host: string | null; at: number; readBack: string | null; turnedOff: boolean }
+  | { confirmed: false; host: string | null; at: number; code: string; why: string; step?: string; turnedOff: boolean };
+
 /** What a running switch needs of a host row: it goes there, and/or the host keeps these witnesses (ids). */
 export interface HostNeed { target?: true; witnesses: string[] }
 export interface HostRole { machine?: string; role: 'standby' | null; switchTarget: boolean }
@@ -186,6 +194,7 @@ export interface LeaderHostsFacts {
   switchNeeds?: Record<string, HostNeed> | null;
   /** The last stop of the standby copy asked of this server since it started (core/leader/switch/standby-stop.ts). */
   standbyStop?: StandbyStopResult | null;
+  takeoverOff?: TakeoverOffResult | null;
 }
 
 /** The standby watch's newest note one server read (core/leader/switch/watch-view.ts AwayWatch); times in ms. */
@@ -268,6 +277,11 @@ export function undoSetup(): Promise<{ undone: boolean; restart: 'now' | 'needed
  */
 export function stopStandbyCopy(host: string | null): Promise<StandbyStopResult> {
   return apiPost<StandbyStopResult>('/api/leader-hosts/setup/stop', { host });
+}
+
+/** Turn the automatic takeover off and read the standby back (409 takeover_unconfirmed until it confirms); again: read back again. */
+export function turnTakeoverOff(host: string | null): Promise<TakeoverOffResult> {
+  return apiPost<TakeoverOffResult>('/api/leader-hosts/setup/takeover-off', { host });
 }
 
 /** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */

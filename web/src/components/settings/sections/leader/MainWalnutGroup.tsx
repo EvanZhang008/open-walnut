@@ -5,21 +5,27 @@
  * switchable_leader on; off, More settings is as it was.
  *
  * The takeover switch is never turned on here while a main Walnut it moved could not move back: drawn off and
- * unavailable with the reason (the server refuses the write too, core/leader/switch/takeover-window.ts). The words are
- * main-walnut-model.ts's.
+ * unavailable with the reason (the server refuses the write too, core/leader/switch/takeover-window.ts). On, the window
+ * at the main Walnut turns it off (useTakeoverOff.ts): "Still active" under it until the standby reads back that it
+ * will not start one, with Check again. The words are main-walnut-model.ts's.
  */
 import { Link } from 'react-router-dom';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { SettingsGroup, SettingsRow } from '../../SettingsSection';
+import { SettingsButton } from '../../inputs/SettingsButton';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { WHEN_IT_ACTS, mainWitnesses, takeoverRow, whatEndsPermission } from './main-walnut-model';
+import { useTakeoverOff } from './useTakeoverOff';
 
 export function MainWalnutGroup() {
   const ctx = useLeaderHosts();
   const [details, setDetails] = usePageView('remote-hosts', 'main.witnessDetails', false, isBoolean);
+  const standbyHost = ctx?.facts?.standby?.host ?? null;
+  const standbyName = standbyHost ? ctx?.names.host(standbyHost) ?? standbyHost : 'the standby';
+  const off = useTakeoverOff(standbyHost, standbyName);
   if (!ctx?.facts?.on) return null;
   const { facts, names } = ctx;
   // The away answer carries the standby's last check only: these settings are the main Walnut's, read on it.
@@ -76,14 +82,43 @@ export function MainWalnutGroup() {
         data-takeover={t.on ? 'on' : 'off'}
         htmlFor="rh-main-takeover-switch"
         // Only the switch is dimmed: its reason is what this row is for, read at full contrast.
-        help={<span id="rh-main-takeover-help" data-testid="rh-main-takeover-help">{t.help}</span>}
+        help={<span id="rh-main-takeover-help" data-testid="rh-main-takeover-help">{off.busy ? `Turning it off, then reading it back from ${standbyName}...` : t.help}</span>}
+        error={off.error}
         control={
           <span className="rh-main-takeover-control">
-            <span className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{t.word}</span>
-            <ToggleSwitch id="rh-main-takeover-switch" checked={t.on} disabled aria-describedby="rh-main-takeover-help" data-testid="rh-main-takeover-switch" />
+            {off.busy || !t.tone
+              ? <span className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{off.busy ? 'Reading back' : t.word}</span>
+              : <NoticeStatus tone={t.tone} whole><span data-testid="rh-main-takeover-word">{t.word}</span></NoticeStatus>}
+            <ToggleSwitch
+              id="rh-main-takeover-switch"
+              checked={t.on && !off.busy}
+              disabled={!t.canTurnOff || off.busy}
+              busy={off.busy}
+              onChange={(v) => { if (!v) void off.turnOff(); }}
+              aria-describedby="rh-main-takeover-help"
+              data-testid="rh-main-takeover-switch"
+            />
           </span>
         }
       />
+      {t.standby && (
+        <SettingsRow
+          indent
+          label={t.standby.label}
+          data-testid="rh-main-takeover-standby"
+          help={<span data-testid="rh-main-takeover-standby-help">{t.standby.help}</span>}
+          control={
+            <span className="rh-main-takeover-control">
+              <NoticeStatus tone="warn" whole>{t.standby.word}</NoticeStatus>
+              {facts.canAct && facts.here?.leads && (
+                <SettingsButton data-testid="rh-main-takeover-check" disabled={off.busy} onClick={() => void off.turnOff()}>
+                  {off.busy ? 'Reading back...' : 'Check again'}
+                </SettingsButton>
+              )}
+            </span>
+          }
+        />
+      )}
       <SettingsRow label="When it would act" help={WHEN_IT_ACTS} data-testid="rh-main-when" />
       <SettingsRow label="What ends the permission" help={whatEndsPermission(names)} data-testid="rh-main-ends" />
     </SettingsGroup>

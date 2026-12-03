@@ -30,17 +30,6 @@ export function refusalLine(r: StopRefusal, name: string): string {
   return `Not stopped: ${name} has not confirmed it won't take over (${r.why}).${off} The copy still runs.`;
 }
 
-/**
- * The takeover row while a stop waits on the standby: this server turned the takeover off for it and the standby has
- * not confirmed (the hook's last refusal, or the server's last stop, which outlives a reload). Null otherwise.
- */
-export function takeoverOffUnconfirmed(f: LeaderHostsFacts, alias: string, name: string, refused: StopRefusal | null): string | null {
-  const s = f.standbyStop;
-  const server = !!s && !s.stopped && s.host === alias && s.takeoverTurnedOff;
-  const here = refused?.kind === 'read-back' && refused.takeoverOff;
-  return server || here ? `Turned off here for the stop. Not confirmed by ${name} yet.` : null;
-}
-
 /** This main Walnut keeps its standby copy on host `alias`, and this window may act on it. */
 export function holdsHere(f: LeaderHostsFacts | null | undefined, alias: string): boolean {
   return !!f?.on && !!f.canAct && !!f.here?.leads && f.standby?.host === alias;

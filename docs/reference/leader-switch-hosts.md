@@ -178,8 +178,9 @@ answers 409 `standby_moved` and nothing is done; an older page sends no host and
 A read back that cannot show it safe answers 409 `standby_unconfirmed` with why and `takeoverTurnedOff`, stops no copy,
 and the confirm says it in the row's shared error line, the outcome first ("Not stopped: Alpha box has not confirmed it
 won't take over (...). Your main Walnut turned the automatic takeover off for it. The copy still runs."): off here is
-not yet off there, and the takeover row says so too ("Turned off here for the stop. Not confirmed by Alpha box yet.",
-from the page's own refusal or the server's last stop). The same Stop the copy tries again; once it went through, the
+not yet off there, and the takeover rows say so too ("Turned off here. Still active until Alpha box reads back that it
+will not start a takeover.": the server keeps that read back as the takeover's last, `takeoverOff`, so a reload says
+the same). The same Stop the copy tries again; once it went through, the
 focus lands on the "Stopped at ..." words (in the Remove confirm, on Cancel, never the red Remove it unlocked). The
 Remove confirm unlocks only for a stop of that host's copy; a copy kept elsewhere by then reads "It no longer holds
 your standby copy: it is kept elsewhere now." No answer at all (the network) says it is not known whether
@@ -367,8 +368,24 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   A witness whose door is the paired companion's is marked `companion` in the facts (`setup-facts.ts
   companionDoorHost`), so a setup from Settings names it as the companion.
 - **The standby takes over by itself**: drawn off and disabled, "Not available: cloud-box would take over for good,
-  because the main Walnut could not move back to this Mac yet." A takeover set in config.yaml by hand reads "On in
-  config.yaml", with its two numbers, changed there.
+  because the main Walnut could not move back to this Mac yet." A takeover set in config.yaml by hand reads "On", with
+  its two numbers, and the window at the main Walnut (the person there, `canAct` and `here.leads`) turns it off with
+  its switch; any other window reads "On in config.yaml", changed there. Turning it on stays config.yaml's.
+- **Turning it off** (`useTakeoverOff.ts`, `POST /api/leader-hosts/setup/takeover-off`, `standby-stop.ts
+  turnTakeoverOff`): the person's (403 `person_at_this_machine` for a session, as the `leader_switch` rule of `PUT
+  /api/config`), with the host the page shows the copy on (409 `standby_moved` when it moved). The same order as the
+  stop's first two steps: `leader_switch.takeover.enabled` false in config.yaml, then the read back of the standby's
+  watch, an `off` note newer than that moment; the copies run on. While the read back cannot show it (409
+  `takeover_unconfirmed` with `readBack` and why) the row reads "Still active" (amber): "Turned off here. Still active
+  until cloud-box reads back that it will not start a takeover.", with an "On cloud-box" line under it ("Read back at
+  9:41 PM: cloud-box's watch has not checked since the takeover was turned off; it does once the next copy lands.")
+  and Check again, which reads back again and writes nothing. Once it confirms: "Off. cloud-box confirmed at 9:40 PM
+  that it won't take over automatically. Only config.yaml turns it on again." A standby copy in a folder here, or
+  none, has no other machine to take over: confirmed at once. Not confirmed is the row's state, not an error; a press
+  with no answer says so in the row's error line ("Couldn't confirm the change: ..."). The last read back, a stop's
+  too, is kept in memory (GET `takeoverOff`, for the copy kept now; a restart forgets it). This server's own takeover
+  safeguards (registered slots, no batch while its permission ran out, `boot.ts`) stay until its next start: they
+  cannot start a takeover, so the row does not wait on them.
 - **When it would act** and **What ends the permission**: the three conditions together, and quitting Walnut or
   shutting the machine down among the ways the permission ends.
 
@@ -382,8 +399,8 @@ off nothing changes. Turning the experiment on over a takeover config.yaml alrea
 so ("Turn it off there first"). A test run's flags are its own copy (`experimental-prefs.ts`) and are never refused.
 The command line and config.yaml are unchanged. The facts carry the reason (`section.takeoverRefusal`), and the row
 says it ("Not available until Check readiness on cloud-box finds a way back to this Mac."). This rule is the
-coordinator's, not yet the user's. Turning it on or off from the window, its read back from both machines and the two
-numbers come later; with the way back there the row says so.
+coordinator's, not yet the user's. Turning it on from the window and changing the two numbers come later; with the way
+back there the row says so.
 
 ## Tests
 
@@ -456,5 +473,5 @@ numbers come later; with the way back there the row says so.
 
 ## Not built yet
 
-- Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
+- Turning the automatic takeover on from the window (refused while the way back is one-way), and its two numbers.
 - The standby's own page after a takeover; the names after a switch.

@@ -2,10 +2,11 @@
  * Stopping the standby copy (core/leader/switch/standby-stop.ts): the takeover off first, then the read back of the
  * standby's watch, and only an `off` note that is fresh, not dated ahead, and newer than the moment the takeover was
  * turned off lets the copies stop. Anything else stops nothing and says why; pressing again reads back again. No
- * standby, a stop running, or a switch running refuse before anything is written.
+ * standby, a stop running, or a switch running refuse before anything is written. The takeover alone is turned off
+ * the same way (turnTakeoverOff): off, the same read back, the copies run on; either's read back is the takeover's last.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { readBackVerdict, resetStandbyStopForTests, stopStandbyCopy, lastStandbyStop, StandbyStopRefused, type StandbyStopDeps } from '../../../../src/core/leader/switch/standby-stop.js'
+import { readBackVerdict, resetStandbyStopForTests, stopStandbyCopy, lastStandbyStop, lastTakeoverOff, turnTakeoverOff, StandbyStopRefused, type StandbyStopDeps } from '../../../../src/core/leader/switch/standby-stop.js'
 import type { SwitchNote } from '../../../../src/core/leader/switch/witness-wire.js'
 
 const BOUNDS = { staleMs: 13 * 60_000, aheadMs: 2 * 60_000 }
@@ -38,23 +39,24 @@ describe('readBackVerdict', () => {
   })
 })
 
+let log: string[]
+let takeover: boolean
+let clock: number
+let watch: Map<string, SwitchNote> | null
+const deps = (over: Partial<StandbyStopDeps> = {}): StandbyStopDeps => ({
+  now: () => clock,
+  switchUnderWay: () => null,
+  standby: () => ({ host: 'cloud-box', machine: 'm-b' }),
+  name: (h) => h ?? 'this machine',
+  takeoverOn: () => takeover,
+  turnTakeoverOff: async () => { log.push('takeover off'); takeover = false },
+  readWatch: async () => { log.push('read back'); return watch },
+  bounds: BOUNDS,
+  removeStandby: async () => { log.push('copies stop') },
+  ...over,
+})
+
 describe('stopStandbyCopy', () => {
-  let log: string[]
-  let takeover: boolean
-  let clock: number
-  let watch: Map<string, SwitchNote> | null
-  const deps = (over: Partial<StandbyStopDeps> = {}): StandbyStopDeps => ({
-    now: () => clock,
-    switchUnderWay: () => null,
-    standby: () => ({ host: 'cloud-box', machine: 'm-b' }),
-    name: (h) => h ?? 'this machine',
-    takeoverOn: () => takeover,
-    turnTakeoverOff: async () => { log.push('takeover off'); takeover = false },
-    readWatch: async () => { log.push('read back'); return watch },
-    bounds: BOUNDS,
-    removeStandby: async () => { log.push('copies stop') },
-    ...over,
-  })
   beforeEach(() => { resetStandbyStopForTests(); log = []; takeover = false; clock = NOW; watch = notes(note('off', 60_000)) })
 
   it('a stop confirmed for another place than the one keeping the copy does nothing (standby_moved)', async () => {
@@ -116,5 +118,76 @@ describe('stopStandbyCopy', () => {
     await new Promise((r) => setTimeout(r, 0))
     release()
     expect(await first).toMatchObject({ stopped: true })
+  })
+})
+
+describe('turnTakeoverOff', () => {
+  beforeEach(() => { resetStandbyStopForTests(); log = []; takeover = true; clock = NOW; watch = notes(note('off', 60_000)) })
+
+  it('off first, then the read back; an off note from before it is not yet enough; the copies run on', async () => {
+    const first = await turnTakeoverOff(deps(), { host: 'cloud-box' })
+    expect(first).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet', turnedOff: true })
+    expect(lastTakeoverOff()).toEqual(first)
+    // Pressed again once the standby checked with the change: nothing written, read back again, confirmed.
+    clock = NOW + 90_000
+    watch = notes({ ...note('off', 0), at: new Date(NOW + 60_000).toISOString() })
+    const again = await turnTakeoverOff(deps())
+    expect(again).toEqual({ confirmed: true, host: 'cloud-box', at: NOW + 90_000, readBack: new Date(NOW + 60_000).toISOString(), turnedOff: false })
+    expect(lastTakeoverOff()).toEqual(again)
+    expect(log).toEqual(['takeover off', 'read back', 'read back'])
+  })
+
+  it('a watch that may take over, or no answer: still not confirmed, with why', async () => {
+    // Off already (by hand): any fresh note counts, and this one is not off.
+    takeover = false
+    watch = notes(note('gone', 5_000))
+    expect(await turnTakeoverOff(deps())).toMatchObject({ confirmed: false, code: 'active', step: 'gone' })
+    watch = null
+    expect(await turnTakeoverOff(deps())).toMatchObject({ confirmed: false, code: 'unreached' })
+    expect(log).not.toContain('copies stop')
+  })
+
+  it('no standby copy, or one in a folder here: no other machine can take over, confirmed at once', async () => {
+    expect(await turnTakeoverOff(deps({ standby: () => null }))).toMatchObject({ confirmed: true, host: null, readBack: null, turnedOff: true })
+    takeover = true
+    expect(await turnTakeoverOff(deps({ standby: () => ({ host: null, machine: null }) }))).toMatchObject({ confirmed: true, host: null, readBack: null })
+    expect(log).toEqual(['takeover off', 'takeover off'])
+  })
+
+  it('confirmed for another place than the one keeping the copy: nothing done (standby_moved)', async () => {
+    await expect(turnTakeoverOff(deps(), { host: 'spare-box' })).rejects.toMatchObject({ code: 'standby_moved' })
+    expect([log, takeover, lastTakeoverOff()]).toEqual([[], true, null])
+  })
+
+  it('one at a time with the stop, either way round', async () => {
+    let release!: () => void
+    const slow = deps({ readWatch: () => new Promise((r) => { release = () => r(watch) }) })
+    const off = turnTakeoverOff(slow)
+    await expect(stopStandbyCopy(deps())).rejects.toMatchObject({ code: 'stop_running' })
+    await new Promise((r) => setTimeout(r, 0))
+    release()
+    await off
+    const stop = stopStandbyCopy(slow)
+    await expect(turnTakeoverOff(deps())).rejects.toMatchObject({ code: 'stop_running' })
+    await new Promise((r) => setTimeout(r, 0))
+    release()
+    await stop
+  })
+
+  it('a stop that turned it off and could not read it back leaves it not confirmed; one that went through, no takeover to wait on', async () => {
+    const r = await stopStandbyCopy(deps())
+    expect(r).toMatchObject({ stopped: false, code: 'not-yet', takeoverTurnedOff: true })
+    expect(lastTakeoverOff()).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet', turnedOff: true })
+    clock = NOW + 90_000
+    watch = notes({ ...note('off', 0), at: new Date(NOW + 60_000).toISOString() })
+    expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: true })
+    expect(lastTakeoverOff()).toBeNull()
+  })
+
+  it('a stop with the takeover off by hand (not by this server) that cannot read back says nothing of the takeover', async () => {
+    takeover = false
+    watch = null
+    expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: false, takeoverTurnedOff: false })
+    expect(lastTakeoverOff()).toBeNull()
   })
 })

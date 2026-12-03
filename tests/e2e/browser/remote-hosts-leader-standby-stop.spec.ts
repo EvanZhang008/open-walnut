@@ -43,6 +43,8 @@ class LeaderStub {
       hosts: { devbox: { machine: 'm-b', role: this.stopped ? null : 'standby', switchTarget: !this.stopped } },
       check: null, switch: null, switchOffer: null, switchResume: null, switchNeeds: null,
       standbyStop: this.stopped ? { stopped: true, host: 'devbox', at: now - 1_000, readBack: new Date(now - 30_000).toISOString() } : null,
+      // A refused stop turned the takeover off here: the server keeps that read back as the takeover's last.
+      takeoverOff: !this.stopped && this.stops > 0 ? { confirmed: false, host: 'devbox', at: now - 1_000, code: 'no-note', why: WHY, turnedOff: true } : null,
     }
   }
   async install(page: Page) {
@@ -124,7 +126,7 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     // The row's shared error line, drawn under the confirm row (SettingsRow `error`, role alert).
     await expect(page.getByTestId('rh-standby-stop-confirm-devbox-error')).toHaveText(REFUSED)
     // The takeover row says the same: off here, not confirmed there.
-    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('Turned off here for the stop. Not confirmed by Alpha box yet.')
+    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('Turned off here. Still active until Alpha box reads back that it will not start a takeover.')
     await expect(page.getByTestId('rh-standby-stop-confirm-devbox-remove')).toHaveText('Stop the copy')
     // While the confirm asks, it says what stopping loses: the row below that says it too waits.
     await expect(page.getByTestId('rh-standby-loses-devbox')).toHaveCount(0)

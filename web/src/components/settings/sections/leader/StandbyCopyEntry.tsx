@@ -15,7 +15,7 @@ import { useLeaderHosts } from './LeaderHostsContext';
 import { takeoverRow } from './main-walnut-model';
 import { standbyEntry } from './setup-model';
 import { clock } from './leader-hosts-model';
-import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine, takeoverOffUnconfirmed } from './standby-part-model';
+import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine } from './standby-part-model';
 import { useStandbyStop } from './useStandbyStop';
 
 export function StandbyCopyEntry({ alias }: { alias: string }) {
@@ -31,7 +31,6 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
   if (!e && !stopped) return null;
   const here = holdsHere(f, alias);
   const t = here ? takeoverRow(f, ctx.names) : null;
-  const unconfirmed = here ? takeoverOffUnconfirmed(f, alias, name, stop.refused) : null;
   // Kept here: how far behind and where, and when it was set up from this page (the setup record).
   const rec = f.setup?.record;
   const kept = here ? `${keptLine(f)}${rec ? ` Set up from this page ${clock(rec.savedAt)}.` : ''}` : null;
@@ -51,8 +50,9 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
       />
       {here && t && (
         <>
-          {/* Its help starts with On or Off: no word beside it says it again. */}
-          <SettingsRow data-testid={`rh-standby-takeover-${alias}`} label="It can take over by itself" help={unconfirmed ?? t.help} />
+          {/* Its help starts with its state (On, Off, Turned off here ...): no word beside it says it again. The
+              server keeps the takeover's last read back, a stop's too, so "Still active" outlives a reload. */}
+          <SettingsRow data-testid={`rh-standby-takeover-${alias}`} label="It can take over by itself" help={t.help} />
           <SettingsRow
             data-testid={`rh-standby-stop-row-${alias}`}
             label="Stop the standby copy"

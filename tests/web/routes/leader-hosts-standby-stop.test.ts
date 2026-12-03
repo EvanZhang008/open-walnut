@@ -3,8 +3,9 @@
  * experiment off; a caller off this machine reads only and a session is refused (the person's, as the undo); no
  * standby copy 409. The takeover on is turned off in config.yaml first; a read back of the standby's watch that does
  * not show `off` after that answers 409 standby_unconfirmed and stops nothing; one that does removes `standby` from
- * config.yaml, and GET /api/leader-hosts says it stopped. The witnesses' notes are a stand-in (switch-notes.ts): their
- * real read is the rehearsal's.
+ * config.yaml, and GET /api/leader-hosts says it stopped. POST /setup/takeover-off turns the takeover alone off with
+ * the same read back (409 takeover_unconfirmed until it shows `off`; the copies run on). The witnesses' notes are a
+ * stand-in (switch-notes.ts): their real read is the rehearsal's.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -40,6 +41,8 @@ function app() {
 const PHONE = { 'x-walnut-origin': 'remote-http' }
 const SESSION = { 'x-walnut-caller-sid': 'sess-1' }
 const stop = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) => request(app()).post('/api/leader-hosts/setup/stop').set(headers).send(body)
+const takeoverOff = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) => request(app()).post('/api/leader-hosts/setup/takeover-off').set(headers).send(body)
+const TAKEOVER_ON = { enabled: true, after_s: 600, max_behind_s: 300 }
 const stored = () => YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')) as Record<string, any>
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 
@@ -118,5 +121,38 @@ describe('POST /api/leader-hosts/setup/stop', () => {
     const facts = await request(app()).get('/api/leader-hosts')
     expect([facts.body.standby, facts.body.standbyStop?.stopped, facts.body.standbyStop?.host]).toEqual([null, true, 'cloud-box'])
     expect([(await stop()).status, (await stop()).body.code]).toEqual([409, 'no_standby'])
+  })
+})
+
+describe('POST /api/leader-hosts/setup/takeover-off', () => {
+  beforeEach(async () => { await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: TAKEOVER_ON } } as never) })
+
+  it('not there with the experiment off; a phone and a session are refused; the takeover stays on', async () => {
+    await updateConfig({ experimental: { switchable_leader: false } } as never)
+    expect((await takeoverOff()).status).toBe(404)
+    await updateConfig({ experimental: { switchable_leader: true } } as never)
+    expect([(await takeoverOff(PHONE)).status, (await takeoverOff(PHONE)).body.code]).toEqual([403, 'not_on_this_machine'])
+    expect([(await takeoverOff(SESSION)).status, (await takeoverOff(SESSION)).body.code]).toEqual([403, 'person_at_this_machine'])
+    expect([h.reads, stored().leader_switch.takeover.enabled]).toEqual([0, true])
+  })
+
+  it('off in config.yaml, the copy kept; not confirmed until a newer off note; the page reads both states', async () => {
+    const first = await takeoverOff({}, { host: 'cloud-box' })
+    expect([first.status, first.body.code, first.body.readBack, first.body.turnedOff]).toEqual([409, 'takeover_unconfirmed', 'not-yet', true])
+    expect(first.body.error).toBe("Turned off here, not confirmed by cloud-box yet (cloud-box's watch has not checked since the takeover was turned off; it does once the next copy lands): until it reads the change it may still take over.")
+    expect([stored().leader_switch.takeover.enabled, stored().standby?.host]).toEqual([false, 'cloud-box'])
+    const pending = (await request(app()).get('/api/leader-hosts')).body
+    expect([pending.section.takeover, pending.takeoverOff?.confirmed, pending.takeoverOff?.host]).toEqual([null, false, 'cloud-box'])
+    // Its next check, with the change: pressed again, read back again, confirmed; the copy still kept.
+    h.notes = [{ step: 'off', at: new Date(Date.now() + 1_000).toISOString() }]
+    const again = await takeoverOff({}, { host: 'cloud-box' })
+    expect([again.status, again.body.confirmed, again.body.turnedOff]).toEqual([200, true, false])
+    expect(stored().standby?.host).toBe('cloud-box')
+    expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff?.confirmed).toBe(true)
+  })
+
+  it('confirmed for another host than the one keeping the copy: 409 standby_moved, nothing read or written', async () => {
+    const r = await takeoverOff({}, { host: 'spare-box' })
+    expect([r.status, r.body.code, h.reads, stored().leader_switch.takeover.enabled]).toEqual([409, 'standby_moved', 0, true])
   })
 })

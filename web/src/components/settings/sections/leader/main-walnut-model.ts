@@ -5,11 +5,14 @@
  * ends the permission). Pure: every name comes in `Names`.
  *
  * The takeover switch: no window turns it on while a main Walnut it moved could not move back (the server refuses the
- * write, core/leader/switch/takeover-window.ts); one turned on in config.yaml says so, and is changed there.
+ * write, core/leader/switch/takeover-window.ts). One turned on in config.yaml the window at the main Walnut turns off
+ * (POST /api/leader-hosts/setup/takeover-off): "Still active" until the standby's watch reads back that it will not
+ * start a takeover, then "Off" with when it confirmed.
  */
 import type { LeaderHostsFacts } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import { ago, clock, witnessWhere, type Names } from './leader-hosts-model';
+import { readBackWords } from './standby-part-model';
 
 /** A reason inside a sentence: as written, one full stop. */
 const reason = (s: string) => `${s.trim().replace(/[.]+$/, '')}.`;
@@ -63,16 +66,46 @@ export function mainWitnesses(f: LeaderHostsFacts, n: Names): MainWitnesses {
   return { line: `${w.naming} of ${w.of} confirm ${n.localWords}, as it reads them at ${clock(w.at)}; ${w.need} are needed.`, tone: w.naming < w.need ? 'warn' : null, details };
 }
 
-export interface TakeoverRow { help: string; on: boolean; word: string }
+export interface TakeoverRow {
+  help: string;
+  on: boolean;
+  word: string;
+  /** The word's dot: amber while the standby has not confirmed it off. */
+  tone?: 'warn' | null;
+  /** This window turns it off now: it is on, and this window acts at the main Walnut. */
+  canTurnOff?: boolean;
+  /** Turned off here and not confirmed: the standby's own line (Check again reads it back). */
+  standby?: { label: string; word: string; help: string } | null;
+}
 
-/** "The standby takes over by itself": its state and why this window does not change it. */
+/** "The standby takes over by itself": its state, and what this window may do with it. */
 export function takeoverRow(f: LeaderHostsFacts, n: Names): TakeoverRow {
-  const standby = f.standby?.host ? n.host(f.standby.host) : null;
+  const host = f.standby?.host ?? null;
+  const standby = host ? n.host(host) : null;
   const t = f.section?.takeover ?? null;
   if (t) {
+    const rule = `${standby ?? 'the standby'} takes over ${ago(t.afterS)} after your main Walnut is gone, from a copy at most ${ago(t.maxBehindS)} behind`;
+    // The window at the main Walnut turns it off; turning it on again stays config.yaml's.
+    if (f.canAct && f.here?.leads) return { on: true, word: 'On', canTurnOff: true, help: `On: ${rule}. Once off, only config.yaml turns it on again.` };
+    return { on: true, word: 'In config.yaml', help: `On in config.yaml: ${rule}. Change it there.` };
+  }
+  // Turned off from this server: the standby's last read back (for the standby kept now) says whether it took it.
+  const last = f.takeoverOff && f.takeoverOff.host === host ? f.takeoverOff : null;
+  if (last && !last.confirmed && standby) {
+    const why = readBackWords({ code: last.code, step: last.step, why: last.why }, standby);
     return {
-      on: true, word: 'In config.yaml',
-      help: `On in config.yaml: ${standby ?? 'the standby'} takes over ${ago(t.afterS)} after your main Walnut is gone, from a copy at most ${ago(t.maxBehindS)} behind. Change it there.`,
+      on: false, word: 'Still active', tone: 'warn',
+      help: `Turned off here. Still active until ${standby} reads back that it will not start a takeover.`,
+      standby: { label: `On ${standby}`, word: 'Still active', help: `Read back at ${clock(last.at)}: ${why}.` },
+    };
+  }
+  if (last?.confirmed) {
+    const at = last.readBack ? Date.parse(last.readBack) : NaN;
+    return {
+      on: false, word: 'Off',
+      help: standby && Number.isFinite(at)
+        ? `Off. ${standby} confirmed at ${clock(at)} that it won't take over automatically. Only config.yaml turns it on again.`
+        : 'Off. No other machine keeps a copy to take over with. Only config.yaml turns it on again.',
     };
   }
   const refusal = f.section?.takeoverRefusal;
