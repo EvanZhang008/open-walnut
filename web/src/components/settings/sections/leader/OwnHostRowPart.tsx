@@ -96,7 +96,7 @@ function SshAddressPart({ host, editing, onEdit, onField, onHostnameLeft }: Prop
       {() => (
         <div data-testid="own-host-row">
           <SettingsRow
-            label={<span className="settings-addons-mono" data-testid="own-host-row-address">{address || 'No address set'}</span>}
+            label={<span className={address ? 'settings-addons-mono' : undefined} data-testid="own-host-row-address">{address || problem}</span>}
             help={OWN_ROW_REASON}
             control={editing ? (
               <>

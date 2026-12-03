@@ -143,6 +143,8 @@ const EXACT: Record<string, Exact> = {
   'components/settings/sections/ProvidersSection.tsx|input id="main-model"': MACHINE,
   'components/settings/sections/ProvidersSection.tsx|input id="provider-add-model"': MACHINE,
   'components/settings/sections/RemoteHostSshRow.tsx|input id=`rh-${field}-${idx}`': MACHINE,
+  // The leader's own host row folded into This Mac: its hostname and user, as the SSH row's own fields.
+  'components/settings/sections/leader/OwnHostRowPart.tsx|input id=`own-row-${field}`': MACHINE,
   'components/settings/sections/SecretsGroup.tsx|input data-testid="secret-env"': MACHINE,
   'components/settings/sections/SecretsGroup.tsx|input data-testid="secret-name"': MACHINE,
   'components/settings/sections/SttDetectionPanel.tsx|input id="stt-openai-model"': MACHINE,
