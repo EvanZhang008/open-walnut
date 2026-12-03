@@ -183,7 +183,7 @@
   "web/src/components/settings/sections/cloud/PairPhoneCard.tsx": 1,
   "web/src/components/settings/sections/cloud/PairQrDialog.tsx": 1,
   "web/src/components/settings/sections/cloud/PairingQrBlock.tsx": 1,
-  "web/src/components/settings/sections/leader/LeaderHostsLine.tsx": 1,
+  "web/src/components/settings/sections/leader/LeaderHostsLine.tsx": 2,
   "web/src/components/settings/sections/leader/ReadinessPanel.tsx": 2,
   "web/src/components/settings/sections/leader/SetupForm.tsx": 1,
   "web/src/components/settings/sections/leader/SetupPanel.tsx": 1,

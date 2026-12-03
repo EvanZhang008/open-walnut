@@ -119,7 +119,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   const look = (!!needsLook || !!settingsLook) && !!report?.counted && !off;
   // The main Walnut's part of a machine's row (leader/useLeaderRow.tsx): its tag, its standby copy, its menu's first item.
   const leader = useLeaderRow(report ? { alias, local: !!report.local, name } : null, () => requestAnimationFrame(() => focusLanded(moreRef.current)));
-  // The main Walnut away (a follower's answer): the row reads only, with no action and no menu.
+  // The main Walnut away (a follower's answer): the row reads only, with no action, menu, confirm or panel.
   const readOnly = useLeaderAway();
   useRowReport(report ? { ...report, key: rowKey, name, needsLook: look } : null);
   // Every row the count counts says what to look at, in one line: its own warning, else what its
@@ -246,7 +246,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           items={items}
         />
       )}
-      {confirming && (
+      {confirming && !readOnly && (
         <RemoveConfirmRow
           question={`Remove ${name}?`}
           note={removeNote}
@@ -255,8 +255,9 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           onConfirm={() => void remove()}
         />
       )}
-      {leader.panel}
-      {panel}
+      {/* Read only: a panel left open (Details, Edit) is not drawn; the page closes it as the away answer comes. */}
+      {!readOnly && leader.panel}
+      {!readOnly && panel}
     </>
   );
 }

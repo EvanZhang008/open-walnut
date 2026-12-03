@@ -95,8 +95,9 @@ export function whatEndsPermission(n: Names): string {
 }
 
 /** More settings' summary: Main Walnut joins it while the experiment is on. */
-export function moreSummary(o: { main: boolean; relay: boolean }): string {
+export function moreSummary(o: { main: boolean; relay: boolean; away?: boolean }): string {
   const parts = [o.main && 'Main Walnut', o.relay && 'relay', 'secrets'].filter(Boolean) as string[];
   const head = andList(parts);
-  return `${head[0]!.toUpperCase()}${head.slice(1)}. A host's own settings are in its Details.`;
+  // While the main Walnut is away a host's Details do not open (the page reads only).
+  return `${head[0]!.toUpperCase()}${head.slice(1)}. ${o.away ? 'Read only while your main Walnut is away.' : 'A host\'s own settings are in its Details.'}`;
 }

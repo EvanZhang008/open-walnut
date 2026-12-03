@@ -14,12 +14,15 @@ import { ApiError } from '@/api/client';
 import { log } from '@/utils/log';
 import { SettingsGroup, SettingsRow } from '../SettingsSection';
 import { DisclosureButton, Radio } from '@/components/controls';
+import { useLeaderAway } from './leader/LeaderHostsContext';
 
 function relayHost(relays: string[]): string | null {
   try { return relays[0] ? new URL(relays[0]).host : null } catch { return null }
 }
 
 export function HostNetworkRelay({ net, onChanged }: { net: NetOverview; onChanged: () => void }) {
+  // The main Walnut away (leader/LeaderHostsContext.tsx): the pick is shown, not changed.
+  const readOnly = useLeaderAway();
   const [pending, setPending] = useState<NetRelay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [about, setAbout] = useState(false);
@@ -75,7 +78,7 @@ export function HostNetworkRelay({ net, onChanged }: { net: NetOverview; onChang
             <Radio
               name="host-network-relay"
               checked={current === c.id}
-              disabled={c.disabled || (!!pending && pending !== c.id)}
+              disabled={readOnly || c.disabled || (!!pending && pending !== c.id)}
               data-relay={c.id}
               rowClassName="rh-relay-pick"
               label={c.label}

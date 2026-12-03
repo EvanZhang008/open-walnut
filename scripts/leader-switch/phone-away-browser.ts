@@ -59,7 +59,7 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       while (Date.now() < end) {
         const text = await lineText(k)
         if (text && seen.at(-1) !== text) seen.push(text)
-        const word = /^(Not reached|No leader|Switching|Can't verify the leader)/.exec(text)?.[1]
+        const word = /^(Not reached|No leader|Takeover started|Can't verify the leader)/.exec(text)?.[1]
         if (word && !shots.has(word)) { shots.add(word); await k.shot(`02-${word.toLowerCase().replace(/[^a-z]+/g, '-')}`) }
         if (until.test(text)) return text
         const again = p().getByTestId('rh-leader-check-again')
@@ -68,10 +68,10 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       }
       return null
     }
-    await k.step('with A killed, the line says what B\'s standby watch read: No leader (A\'s permission ran out), then Switching', async () => {
-      const got = await watchLine(/^(No leader|Switching)/, 300_000)
-      if (!got) throw new Error(`no No leader or Switching in 300 s; seen: ${seen.join(' / ')}`)
-      if (!/^Switching/.test(got)) await watchLine(/^Switching/, 120_000)
+    await k.step('with A killed, the line says what B\'s standby watch read: No leader (A\'s permission ran out), then Takeover started', async () => {
+      const got = await watchLine(/^(No leader|Takeover started)/, 300_000)
+      if (!got) throw new Error(`no No leader or Takeover started in 300 s; seen: ${seen.join(' / ')}`)
+      if (!/^Takeover started/.test(got)) await watchLine(/^Takeover started/, 120_000)
       return seen.join(' / ')
     })
     await k.step('read only: no row key and no Add host while the leader is away', async () => {
@@ -91,11 +91,11 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       await k.shot('03-checked-again')
       return await lineText(k)
     })
-    await k.step(`once B takes over, the line ${w.carries ? 'moves on to B\'s own page through the companion' : 'keeps the watch\'s last word (Switching), never No leader again'}`, async () => {
+    await k.step(`once B takes over, the line ${w.carries ? 'moves on to B\'s own page through the companion' : 'keeps the watch\'s last word (Takeover started), never No leader again'}`, async () => {
       const first = await lineText(k)
       await Promise.race([w.bLeads, new Promise((r) => setTimeout(r, 300_000))])
       if (w.carries) {
-        await p().waitForFunction(() => !/^(Not reached|No leader|Switching|Can't verify the leader)/.test(document.querySelector('[data-testid="rh-leader-hosts"]')?.textContent ?? ''), null, { timeout: 120_000, polling: 1_000 }).catch(() => {})
+        await p().waitForFunction(() => !/^(Not reached|No leader|Takeover started|Can't verify the leader)/.test(document.querySelector('[data-testid="rh-leader-hosts"]')?.textContent ?? ''), null, { timeout: 120_000, polling: 1_000 }).catch(() => {})
       } else {
         // The watch ended with B's lead; its last note stays the companion's answer until it is stale (13 min).
         await p().waitForTimeout(20_000)
@@ -105,7 +105,7 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       }
       await k.shot('04-after')
       const last = await lineText(k)
-      if (w.carries ? /^(Not reached|No leader|Switching|Can't verify the leader)/.test(last) : !/^Switching\b/.test(last)) throw new Error(`${first} -> ${last}`)
+      if (w.carries ? /^(Not reached|No leader|Takeover started|Can't verify the leader)/.test(last) : !/^Takeover started\b/.test(last)) throw new Error(`${first} -> ${last}`)
       return `${first} -> ${last}`
     })
     // A read the companion forwarded to A as it died may fail (the page says it shows what it last heard): told, not judged.

@@ -31,6 +31,7 @@ import { mergeSecretHosts, tickSecretHost } from './secret-hosts';
 import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { dictationWaitProps, useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { EmptyState } from '@/components/common/EmptyState';
+import { useLeaderAway } from './leader/LeaderHostsContext';
 
 const LOCAL = '__local__';
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -94,6 +95,8 @@ export function secretRefusal(d: { name: string; value: string; sessions: boolea
 
 export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string> }) {
   useServerPlatform();
+  // The main Walnut away (leader/LeaderHostsContext.tsx): the list reads only, with no Add, Edit or Delete.
+  const readOnly = useLeaderAway();
   const ctx = useHostSettings();
   const data = ctx?.secrets;
   const state = data?.state ?? null;
@@ -285,7 +288,7 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
       <div ref={group} className="settings-rows-contents">
         {error && editing === null && <p className="hf-error" role="status">{error.text}</p>}
         {state.active && state.secrets.length === 0 && editing === null && (
-          <EmptyState title="No secret yet" hint="Add one (a read-only GitHub token, say) and pick the hosts that may use it." />
+          <EmptyState title="No secret yet" hint={readOnly ? undefined : 'Add one (a read-only GitHub token, say) and pick the hosts that may use it.'} />
         )}
         {state.secrets.map((s) => (
           <Fragment key={s.name}>
@@ -293,7 +296,7 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
               data-secret-name={s.name}
               label={s.description ? `${s.name}: ${s.description}` : s.name}
               help={`${copiesLine(s, label)}${s.env && s.sessions && s.hosts.length ? `; sessions there get $${s.env}` : ''}`}
-              control={
+              control={readOnly ? undefined : (
                 <>
                   {/* Open already: its form is right below. */}
                   {!s.deletedAt && editing !== s.name && (
@@ -301,9 +304,9 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
                   )}
                   <SettingsButton variant="danger" disabled={busy || !!deleting} onClick={() => setDeleting({ name: s.name, busy: false })} aria-label={`Delete ${s.name}`} data-secret-delete="">Delete</SettingsButton>
                 </>
-              }
+              )}
             />
-            {deleting?.name === s.name && (
+            {deleting?.name === s.name && !readOnly && (
               <RemoveConfirmRow
                 question={`Delete ${s.name}?`}
                 note={s.hosts.length ? 'Its copy on every host is removed too.' : `It is on ${localHostWords()} only.`}
@@ -314,14 +317,14 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
                 onConfirm={() => void remove(s.name)}
               />
             )}
-            {editing === s.name && editor}
+            {editing === s.name && !readOnly && editor}
           </Fragment>
         ))}
-        {state.active && editing === null && (
+        {state.active && editing === null && !readOnly && (
           <SettingsRow label="Add a secret" control={<SettingsButton onClick={() => open(null)} data-testid="secret-add">Add</SettingsButton>} />
         )}
         {/* A new one, or one whose row went meanwhile (deleted elsewhere): the form stays, with what was typed. */}
-        {(isNew || !state.secrets.some((s) => s.name === editing)) && editor}
+        {!readOnly && (isNew || !state.secrets.some((s) => s.name === editing)) && editor}
       </div>
     </SettingsGroup>
   );

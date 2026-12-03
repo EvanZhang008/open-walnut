@@ -5,7 +5,7 @@
  */
 
 /* Under the Hosts heading: the state word and its sentence on one line, the help line under it. */
-.rh-leader-hosts { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rh-leader-hosts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .rh-leader-hosts-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .rh-leader-hosts-state > .wn-notice-status { flex: none; color: var(--fg); }
 /* The sentence shares the word's line, and goes under it only when the pane is too narrow for 16em of it. */

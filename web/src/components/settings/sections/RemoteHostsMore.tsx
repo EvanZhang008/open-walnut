@@ -23,12 +23,13 @@ interface Props {
 }
 
 export function RemoteHostsMore({ hostLabels, net, onNetChanged }: Props) {
-  const main = !!useLeaderHosts()?.facts?.on;
+  const facts = useLeaderHosts()?.facts;
+  const main = !!facts?.on;
   return (
     <SettingsFold
       id="remote-hosts-more"
       label="More settings"
-      summary={moreSummary({ main, relay: !!net })}
+      summary={moreSummary({ main, relay: !!net, away: !!facts?.away })}
       data-testid="remote-hosts-more"
     >
       {main && <MainWalnutGroup />}

@@ -42,6 +42,22 @@ function away(watch: Json | null, ageMs = 60_000, more: Json = {}): Json {
   }
 }
 
+/**
+ * This machine's own facts as the main Walnut: it leads, and the old leader came back as the standby on Alpha box
+ * (devbox), its copy 2 s behind.
+ */
+function leading(now: number): Json {
+  return {
+    on: true, canAct: true, at: now,
+    section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal: null },
+    here: { machine: STANDBY, name: 'devbox', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
+    standby: { host: 'devbox', dir: '/srv/standby', held: { batch: 3, takenAt: new Date(now).toISOString() }, landedAt: now - 2_000, behindS: 2 },
+    witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: now },
+    witnessPlaces: [{ id: 'w1', here: true }, { id: 'w2', host: 'devbox' }, { id: 'w3', companion: true }],
+    hosts: { devbox: { machine: LEADER, role: 'standby', switchTarget: true } }, check: null, switch: null, switchOffer: null, switchResume: null,
+  }
+}
+
 const line = (page: Page) => page.getByTestId('rh-leader-hosts')
 const word = (page: Page) => page.getByTestId('rh-leader-hosts-state')
 const again = (page: Page) => page.getByTestId('rh-leader-check-again')
@@ -123,8 +139,8 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     // The takeover started.
     stub.facts = away({ state: 'started', gone: true }, 5_000)
     await checkAgain(page)
-    await expect(word(page)).toContainText('Switching')
-    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby said it is taking over from your main Walnut\\.`))
+    await expect(word(page)).toContainText('Takeover started')
+    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby had started taking over from your main Walnut\\.`))
     await shot(page, '04-switching')
 
     // No newer reading for a long while: Can't verify the leader, with the time of the last one.
@@ -137,18 +153,40 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     expect(errors).toEqual([])
   })
 
+  test('a panel open as the main Walnut goes away closes, and More settings reads only', async ({ page, request }) => {
+    await page.setViewportSize({ width: 1512, height: 920 })
+    const stub = new LeaderStub(leading(Date.now()))
+    await stub.install(page)
+    await openFixturePane(page, request)
+    // While it answers: a row's Details opens, and More settings offers its keys.
+    await page.locator('[data-host-alias="devbox"]').first().getByTestId('rh-row-more').click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    const details = page.locator('[data-testid="rh-details"]')
+    await expect(details.first()).toBeVisible()
+    await page.getByTestId('remote-hosts-more-toggle').click()
+    await expect(page.getByTestId('secret-add')).toBeVisible()
+    // It goes away: the page's next read (every 15 s) is the companion's answer.
+    stub.facts = away({ state: 'watching', gone: false })
+    await expect(word(page)).toContainText('Not reached', { timeout: 30_000 })
+    await expect(details).toHaveCount(0)
+    await expect(page.getByTestId('rh-row-more')).toHaveCount(0)
+    await expect(page.getByTestId('secret-add')).toHaveCount(0)
+    await expect(page.locator('[data-secret-edit], [data-secret-delete]')).toHaveCount(0)
+    await expect(page.getByTestId('remote-hosts-more')).toContainText('Read only while your main Walnut is away.')
+    for (const radio of await page.locator('input[name="host-network-relay"]').all()) await expect(radio).toBeDisabled()
+    // It answers again: the keys come back (nothing reopens by itself).
+    stub.facts = leading(Date.now())
+    await expect(word(page)).not.toContainText('Not reached', { timeout: 30_000 })
+    await expect(page.getByTestId('secret-add')).toBeVisible()
+    await expect(page.getByTestId('rh-row-more').first()).toBeVisible()
+    await expect(details).toHaveCount(0)
+  })
+
   test('the new leader says it took over and from when changes may be missing; the key opens Walnut Health', async ({ page, request }) => {
     await page.setViewportSize({ width: 1512, height: 920 })
     const now = Date.now()
     const stub = new LeaderStub({
-      on: true, canAct: true, at: now,
-      section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal: null },
-      here: { machine: STANDBY, name: 'devbox', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
-      // The old leader came back as the standby, on Alpha box (devbox), the copy it keeps 2 s behind.
-      standby: { host: 'devbox', dir: '/srv/standby', held: { batch: 3, takenAt: new Date(now).toISOString() }, landedAt: now - 2_000, behindS: 2 },
-      witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: now },
-      witnessPlaces: [{ id: 'w1', here: true }, { id: 'w2', host: 'devbox' }, { id: 'w3', companion: true }],
-      hosts: { devbox: { machine: LEADER, role: 'standby', switchTarget: true } }, check: null, switch: null, switchOffer: null, switchResume: null,
+      ...leading(now),
       takenOver: { id: 'takeover-1', from: LEADER, to: STANDBY, ledAt: new Date(now - 10 * 60_000).toISOString(), takenAt: new Date(now - 11 * 60_000).toISOString(), byHand: false },
     })
     await stub.install(page)

@@ -12,7 +12,7 @@
 import type { AwayFacts, AwayWatch, LeaderHostsFacts, TakenOverFacts } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import { dayDate, pointInTime, timeAgo } from '@/utils/time';
-import { cap, clock, sentence, type Names } from './leader-hosts-model';
+import { cap, clock, type Names } from './leader-hosts-model';
 
 export interface AwayLine {
   word: string;
@@ -70,7 +70,7 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
     // A takeover (or a switch to it) under way names no leader when the watch found it already running. A dated
     // report, so a still dot (the live one is the window's own switch).
     const from = w.leader ? ` from ${leader ?? 'your main Walnut'}` : '';
-    return { word: 'Switching', tone: 'muted', action: 'check-again', help: null, text: `${asOf} said it is taking over${from}.` };
+    return { word: 'Takeover started', tone: 'muted', action: 'check-again', help: null, text: `${asOf} had started taking over${from}.` };
   }
   if (short(w) || !w.leader) return cantVerify(a, n, now);
   if (!w.gone) {
@@ -85,9 +85,11 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
     const since = w.goneForMs !== undefined ? ` ${before(w.at, w.goneForMs)}` : '';
     return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is recent enough.' };
   }
+  // The watch's own reason is for the machine it runs on (it may name a command): the phone says where to look.
+  const there = standby === 'the standby' ? 'it' : standby;
   return {
-    word: 'No leader', tone: 'error', action: 'check-again', text: `${head}, and ${standby === 'the standby' ? 'it' : standby} did not take over.`,
-    help: `Automatic takeover did not start${w.why ? `: ${sentence(w.why).replace(/^./, (c) => c.toLowerCase())}` : '.'}`,
+    word: 'No leader', tone: 'error', action: 'check-again', text: `${head}, and ${there} did not take over.`,
+    help: `Automatic takeover did not start. Walnut on ${standby === 'the standby' ? 'the standby machine' : standby} says why.`,
   };
 }
 

@@ -32,15 +32,16 @@ describe('awayLine', () => {
     expect(line(away(watch({ goneForMs: 0 }))).text).toBe(`As of ${clock(AT)}, cloud-box found that home-mac's permission to lead ran out just now.`)
     const gaveUp = line(away(watch({ state: 'given-up', why: 'not tried again on this record; a person decides' })))
     expect(gaveUp.text).toMatch(/permission to lead ran out, and cloud-box did not take over\.$/)
-    expect(gaveUp.help).toBe('Automatic takeover did not start: not tried again on this record; a person decides.')
+    // The watch's own reason (it may name a command) stays on the standby: the phone says where to look.
+    expect(gaveUp.help).toBe('Automatic takeover did not start. Walnut on cloud-box says why.')
   })
 
-  it('a leader the witnesses still name reads Not reached; a takeover under way reads Switching, with or without its leader', () => {
+  it('a leader the witnesses still name reads Not reached; a takeover under way reads Takeover started, a dated report, with or without its leader', () => {
     expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `As of ${clock(AT)}, cloud-box found your main Walnut running on home-mac. This page cannot reach it right now.` })
-    expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box said it is taking over from home-mac.`)
+    expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box had started taking over from home-mac.`)
     const bare: AwayWatch = { machine: 'cloud-box', state: 'started', at: AT }
     // A dated report: a still dot, never the live one of a switch this window runs.
-    expect(line(away(bare))).toMatchObject({ word: 'Switching', tone: 'muted', text: `As of ${clock(AT)}, cloud-box said it is taking over.` })
+    expect(line(away(bare))).toMatchObject({ word: 'Takeover started', tone: 'muted', text: `As of ${clock(AT)}, cloud-box had started taking over.` })
   })
 
   it('Can\'t verify the leader, with the time of the last reading: stale, short of a majority, no leader named, nothing read', () => {
@@ -61,7 +62,7 @@ describe('awayLine', () => {
     const ids = { machine: 'a'.repeat(32), leader: 'b'.repeat(32) }
     expect(line(away(watch({ ...ids, state: 'off' }))).text).toBe(`As of ${clock(AT)}, the standby found that your main Walnut's permission to lead ran out; automatic takeover is off.`)
     expect(line(away(watch({ ...ids, state: 'watching', gone: false }))).text).toMatch(/^As of .+, the standby found your main Walnut still running\./)
-    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^As of .+, the standby said it is taking over from your main Walnut\.$/)
+    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^As of .+, the standby had started taking over from your main Walnut\.$/)
     expect(line(away(watch({ ...ids, state: 'given-up' }))).text).toMatch(/ran out, and it did not take over\.$/)
     expect(line(away(watch({ ...ids }), { stale: true })).text).toMatch(/^The standby last checked at /)
   })

@@ -154,6 +154,16 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
     void read();
   }, []);
 
+  // The main Walnut gone away while a panel was open (its Details, the check, the setup): the page reads only from
+  // then on, so each closes; nothing reopens it until the leader answers again (no row menu meanwhile).
+  const away = !!facts?.away;
+  useEffect(() => {
+    if (!away) return;
+    setOpenState(null);
+    setSetupOpen(null);
+    closeDetailsRef.current?.();
+  }, [away]);
+
   const elsewhere = facts?.canAct === false && facts.here?.name ? facts.here.name : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
