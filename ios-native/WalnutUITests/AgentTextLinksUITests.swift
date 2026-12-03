@@ -500,7 +500,7 @@ final class AgentTextLinksUITests: XCTestCase {
         let app = try openTeam()
         let line = teamNeedLine(app, containing: "readme.txt")
         // Team Status opens on Needs you (2026-11-23 default): its chip is the selected one, kept as a picture.
-        let needs = element(app, "task.team").buttons.matching(NSPredicate(format: "label BEGINSWITH 'Needs you'")).firstMatch
+        let needs = element(app, "task.team").buttons.matching(NSPredicate(format: "label ENDSWITH 'Needs you'")).firstMatch
         XCTAssertTrue(needs.waitForExistence(timeout: 10), "Team Status shows no Needs you chip")
         XCTAssertTrue(needs.isSelected, "Team Status did not open on Needs you")
         let shot = XCTAttachment(screenshot: app.screenshot())
