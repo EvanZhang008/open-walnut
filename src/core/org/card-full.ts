@@ -51,11 +51,12 @@ const COUNT_GAP = [
   'approvals, options, comments he must answer: "2 still wait for approval", "3 more to review", a review, ticket, cluster or task',
   'id), when the card says neither which ones they are nor what each one is in a few words ("CR-58123 waits" says nothing of what it',
   'changes). A count of finished detail ("8 changes merged", "fixed the 3 points the review found"), a count of things the card',
-  'lists, or a total beside its plain meaning ("all 12 tests pass") is not a gap;',
+  'lists or of some of them ("3 of the 4 came by mail"), or a total beside its plain meaning ("all 12 tests pass") is not a gap;',
   // 2026-12-02: "the version set lacks N dependencies" read as a gap on a card that said what follows from it.
-  'nor is a count of parts inside a build or package someone else works on (dependencies, libraries, files of a package, lines)',
-  'when the card says what follows from it and leaves him nothing to do or decide about them ("the build lacks 4 libraries, so',
-  'its first run fails; its author adds them");',
+  // 2026-12-03: the same read of the test plugins of a colleague's tests, consequence stated.
+  'nor is a count of parts inside work someone else owns (a build\'s dependencies or libraries, a package\'s files or lines, the',
+  'test items or plugins of another person\'s tests) when the card says what follows from it and leaves him nothing to do or',
+  'decide about each one ("the build lacks 4 libraries, so its first run fails; its author adds them");',
   // 2026-12-02: a card reporting that another card left its count unnamed was told to name them itself.
   'nor a count in a card that reports that another card or message left its count unnamed, that defect being its subject',
   '("that card said \\"3 left\\" without naming them; the check now catches it"). A count of things he tracks or must act on',
@@ -67,7 +68,19 @@ const REFERENT_GAP = [
   '("1, 2, 3", "the second one", "B") that the card does not write out. "You" is the reader. A pronoun whose person was named',
   'in the same or the previous sentence and can be only that person is not a gap, nor is a word that leans on the work\'s',
   'context ("the new build", "another task", "the draft") when what the card says stands without knowing which one, nor',
+  // 2026-12-03: a fact given as "the subtask in charge's word" was asked which subtask.
+  'who said a fact, given by role or as someone\'s word ("by the word of the task in charge", "the reviewer says so"), nor',
   'something the card says is not known yet or asks him to name.',
+];
+/**
+ * A card that asks him: a name his decision turns on that the card never explains (2026-12-03: two cards
+ * he asked "what is ...?" of named a role, a guard and a rule by its number, read whole every time).
+ */
+const UNEXPLAINED_GAP = [
+  'Also a gap: a name his decision turns on that the card uses and never explains, so he cannot tell what it is or does: a role',
+  'or permission name, a rule or item by its number ("rule 7"), a guard, script or tool of the work, another team\'s account kind,',
+  'an abbreviation, a bare ticket id. Not this gap: a well-known service or technical term, or a package, account, review or',
+  'system the card says what it is or does.',
 ];
 /** Never gaps on either kind of card. */
 const OWN_PARTS = 'the assistant\'s own parts and agents (Main, a lead, a VP, Threads, a task named by its title)';
@@ -85,6 +98,7 @@ export const FULL_ASK_RULES = [
   'On a card that asks him, a count of what his choice turns on (failures, problems, things found or down) is this gap too, even',
   'when the choices are written out: "2 tests fail on the new build. Ship it?" says neither which ones nor what each one is.',
   ...REFERENT_GAP,
+  ...UNEXPLAINED_GAP,
   `Never a gap either: ${OWN_PARTS}.`,
   ...WHOLE_RULE_LINES.slice(WHOLE_RULE_LINES.indexOf(neverAGapLine())),
 ].join(' ')
@@ -102,6 +116,8 @@ export const FULL_ANSWERED_RULES = [
   ...COUNT_GAP,
   ...REFERENT_GAP,
   'Things are on the card when any part shown writes them out. The card may be in any language.',
+  // 2026-12-02: the words read as gaps stood in the older note stacked under a complete new line.
+  'The part "Earlier" holds older words the summary replaced: what it writes out is on the card, and nothing in it is a gap.',
   'Never a gap: a card that is short or could say more, when what it names is plain; a person named by name (he knows the people',
   `he works with); something he knows without the card (his own apps, accounts and products, ${OWN_PARTS}, a well-known service`,
   'or tool); a path or link to evidence; an id beside the words that say what it is.',
