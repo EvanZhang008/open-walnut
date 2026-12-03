@@ -28,6 +28,8 @@ import {
 import { SessionControlError } from '../sessions/session-controls.js';
 import { thisMachine } from '../own-machine.js';
 import { fromHost } from '../hosts/session-host-origin.js';
+import { judgeLine, soundGuardOn } from '../../providers/sound-guard.js';
+import { INPUT_PREFIX, refusalAdvice } from '../../providers/sound-rules.js';
 
 const LOCAL_HOST = '__local__';
 const HOST_PREFIX = 'host:';
@@ -81,4 +83,22 @@ export function checkCommandChanged(next: CheckCommand, prev: CheckCommand | und
   return part(next.run) !== part(prev.run)
     || part(next.cwd) !== part(prev.cwd)
     || (part(next.host) || LOCAL_HOST) !== (part(prev.host) || LOCAL_HOST);
+}
+
+/**
+ * A check runs on a timer with nobody watching, so it never makes sound and never acts on a screen:
+ * the judge host_exec runs (providers/sound-guard.ts) reads its command, and here a reason on the
+ * line changes nothing (2026-12-02: tasks drove a Mac its person was using; a trigger is one more
+ * way to hand a host a command). Asked by the one-off test and by every save of a check's command.
+ * A script file the command names is not read.
+ */
+export function assertCheckLeavesScreenAlone(run: string): void {
+  if (!soundGuardOn()) return;
+  const { hit, gated } = judgeLine(run);
+  const what = hit ?? (gated ? INPUT_PREFIX + gated : null);
+  if (!what) return;
+  throw new SessionControlError(
+    `check.run was refused: ${refusalAdvice(what).split('. ')[0]}. A trigger's check runs on a timer with nobody watching, so it only reads.`,
+    400,
+  );
 }

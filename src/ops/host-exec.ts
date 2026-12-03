@@ -40,8 +40,10 @@ defineOp({
       + 'comes when they allow it. host_exec_pinned runs under one named grant and never asks. Refused before anything runs: 409 '
       + 'may_prompt, a command that would show a dialog on a Mac (a keychain read, administrator privileges, a place macOS guards such '
       + 'as Desktop, Documents or Downloads, or du, find or grep -r over ~): ask the user, then pass allow_prompts:true; 409 makes_sound '
-      + '(no override: render audio to a file); 409 foreground_input, real input to the front window (drive a window the test owns, or '
-      + 'name why on its own line: WALNUT_INPUT_REASON=\'<why, 10+ characters>\' <command>).',
+      + '(no override: render audio to a file); 409 foreground_input, real input to that screen (a click, keys, an accessibility '
+      + 'action, iPhone Mirroring): drive a window the test owns, or name why on its own line, '
+      + 'WALNUT_INPUT_REASON=\'<why, 10+ characters>\' <command>, which still runs only while nobody uses that machine (else exit '
+      + '97, refused:"screen_in_use", nothing ran).',
     'Bounds. timeout_ms is the run\'s deadline: 2 minutes by default and 10 at most (background:true: 2 hours); then its whole process '
       + 'group is stopped. Through a host\'s gateway (a session on another host) the call answers after about 12 s. A run still going '
       + 'comes back running:true with its job_id: host_exec_read waits on it; never run it again (host_exec_list finds a job whose answer '

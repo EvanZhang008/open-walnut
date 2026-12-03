@@ -70,6 +70,8 @@ export interface ApproveArgs {
   approvalId?: string
   /** The session this command runs in (WALNUT_SESSION_ID): a rerun picks up only its own session's saved ask. */
   askerSession?: string
+  /** `--screen-pass`: a yes writes the pass the screen gate on this machine reads (providers/screen-gate.ts). */
+  screenPass?: boolean
 }
 
 export interface ApproveIo {
@@ -84,10 +86,12 @@ export interface ApproveIo {
   onInterrupt?: (fn: (signal?: 'SIGINT' | 'SIGTERM') => void) => () => void
   /** Where saved asks live (tests); default cli-token.ts tokenDir(). */
   tokenDir?: string
+  /** Writes the screen pass after a yes to `--screen-pass` (tests); default screen-gate.ts writeScreenPass. */
+  writeScreenPass?: () => void
 }
 
 export const APPROVE_USAGE = 'usage: walnut approve "<what>" [--timeout 10m] [--detail <file>|-] [--why "<line>"] [--json]\n'
-  + '         [--single-use] [--request-only | --approval <id>]'
+  + '         [--single-use] [--request-only | --approval <id>] [--screen-pass]'
 
 /** The longest a single-use approval may stay open, and its default. */
 export const SINGLE_USE_MAX_MS = 5 * 60_000
@@ -114,7 +118,12 @@ export interface ParsedApprove {
   singleUse?: true
   requestOnly?: true
   approvalId?: string
+  /** `--screen-pass`: a yes lets this session's task act on this machine's screen while its person uses it (providers/screen-gate.ts); the caller writes the pass. */
+  screenPass?: true
 }
+
+/** What a `--screen-pass` ask starts with, so the person reads what their yes allows. */
+export const SCREEN_PASS_WHAT = 'Act on this screen while you use it (30 min, your typing may land in its window): '
 
 /** argv after the word `approve`. */
 export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok: false; error: string } {
@@ -127,6 +136,7 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
   let singleUse = false
   let signingKeys = 0
   let requestOnly = false
+  let screenPass = false
   let approvalId: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -141,6 +151,7 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
     if (a === '--json') { json = true; continue }
     if (a === '--single-use') { singleUse = true; continue }
     if (a === '--request-only') { requestOnly = true; continue }
+    if (a === '--screen-pass') { screenPass = true; continue }
     if (is('--timeout')) {
       const ms = parseApproveDuration(valueOf('--timeout'))
       if (ms === undefined || ms < 10_000 || ms > 86_400_000) return { ok: false, error: '--timeout is 10s to 24h, like 90s, 10m or 2h' }
@@ -176,8 +187,10 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
     if (a.startsWith('--')) return { ok: false, error: `unknown option ${a}` }
     words.push(a)
   }
-  const what = words.join(' ').trim()
-  if (!what) return { ok: false, error: 'say what is to be approved' }
+  if (screenPass && (singleUse || requestOnly || approvalId)) return { ok: false, error: '--screen-pass asks and waits in one run: no --single-use, --request-only or --approval' }
+  const said = words.join(' ').trim()
+  if (!said) return { ok: false, error: 'say what is to be approved' }
+  const what = screenPass ? SCREEN_PASS_WHAT + said : said
   if (what.length > 300) return { ok: false, error: 'what is at most 300 characters; put the rest in --detail' }
   if (requestOnly && approvalId) return { ok: false, error: '--request-only asks; --approval waits for an ask made before: use one of them' }
   if (signingKeys && !singleUse) return { ok: false, error: '--signing-key goes with --single-use' }
@@ -192,6 +205,7 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
     ...(singleUse ? { singleUse: true as const } : {}),
     ...(requestOnly ? { requestOnly: true as const } : {}),
     ...(approvalId ? { approvalId } : {}),
+    ...(screenPass ? { screenPass: true as const } : {}),
   }
 }
 
@@ -286,7 +300,21 @@ interface Ask {
 /** waitLoop's answer for an earlier run's ask found ended (expired, withdrawn, used): ask anew. */
 const ENDED = -1
 
+/**
+ * One `walnut approve` run. A yes to `--screen-pass` also writes the pass that lets this session's task act
+ * on this machine's screen while its person uses it: here, so every CLI that runs the loop writes it.
+ */
 export async function runApprove(args: ApproveArgs, io: ApproveIo): Promise<number> {
+  const code = await approveLoop(args, io)
+  if (code === APPROVE_EXIT.approved && args.screenPass === true) {
+    const wrote = io.writeScreenPass ? (io.writeScreenPass(), true) : (await import('../../providers/screen-gate.js')).writeScreenPass() !== null
+    io.say(wrote ? 'This task may act on this machine\'s screen for 30 minutes.'
+      : 'No pass was written: this command runs in no Walnut task or session (WALNUT_TASK_DIR, WALNUT_SESSION_ID), so the screen gate has nobody to let through.')
+  }
+  return code
+}
+
+async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
   const sleep = io.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const now = io.now ?? Date.now
   const dir = io.tokenDir ?? tokenDir()

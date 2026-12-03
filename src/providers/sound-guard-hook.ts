@@ -36,9 +36,14 @@ import {
   ALWAYS_PLAYS, AUDIO_FILE_RE, CODE_AUDIO_API_RE, CODE_SPAWN_RE, FFMPEG_AUDIO_OUT_RE, JXA_MUTE_ONLY_RE, MEDIA_APPS_RE,
   OSA_BEEP_RE, OSA_JXA_VOLUME_RE, OSA_MEDIA_TELL_RE, OSA_MUTE_ONLY_RE, OSA_PLAY_RE, OSA_SAVING_RE, OSA_SAY_RE,
   OSA_SET_VOLUME_RE, OSA_SHELL_RE, OSA_APP_VOLUME_RE, STRING_RE, soundAdvice,
-  CODE_INPUT_API_RE, INPUT_MODULES, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_MIN, INPUT_REASON_VAR, INPUT_SUBCOMMANDS, OSA_INPUT_RE, OSA_SYSTEM_EVENTS, inputAdvice,
+  CODE_INPUT_API_RE, INPUT_MODULES, INPUT_OVER_SSH, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_MIN, INPUT_REASON_VAR, INPUT_SUBCOMMANDS, INPUT_TOOL_NAMES, INPUT_VERB_HELP_RE, INPUT_VERB_TOOLS,
+  OPEN_APP_RE, OPEN_BEHIND_RE, OPEN_FRONT, OSA_ACTIVATE_RE, OSA_FRONT, OSA_INPUT_RE, OSA_PLIST_RE, OSA_SET_RE, OSA_SYSTEM_EVENTS, inputAdvice,
   PACKAGE_RUNNERS, PACKAGE_SUFFIX_RE, PACKAGE_VERSION_RE, PYTHON_FLAGS_RE, PYTHON_MODULE_RE, PYTHON_VALUE_FLAG_RE, RUNNER_GLOBAL_VALUE_RE,
 } from './sound-rules.js'
+import { SCREEN_GATE_DIR, SCREEN_OWNER_SH, screenAwaySeconds, screenGateFunction, screenGateOn, type ScreenGateOptions } from './screen-gate.js'
+
+/** What the awk program prints for a line whose input named its reason: the shell then asks the screen gate (screen-gate.ts). */
+export const GATED_MARK = 'Walnut gated: '
 
 /** A string as an awk string literal (a regex of sound-rules.ts is used as a dynamic regex) ("..."), its backslashes doubled. */
 // A \t or \n becomes the character itself first: busybox awk reads "\\t" inside a bracket as a t.
@@ -46,6 +51,7 @@ const s = (re: string) => '"' + re.replace(/\\t/g, '\t').replace(/\\n/g, '\n').r
 /** The refusal around what was found, which awk puts between. */
 const [ADVICE_PRE, ADVICE_POST] = soundAdvice('\u0000').split('\u0000')
 const [INPUT_PRE, INPUT_POST] = inputAdvice('\u0000').split('\u0000')
+const [SSH_PRE, SSH_POST] = inputAdvice(INPUT_OVER_SSH + '\u0000').split('\u0000')
 /** The package runners as awk arrays, each set of options written once for the runners sharing it (RV[a] = RV[b] = "..."). */
 function runnerInit(): string {
   const lines: string[] = []
@@ -64,8 +70,34 @@ const SOUND_AWK = JSON_AWK + String.raw`
 function base(w,   k) { k = w; sub(/^.*\//, "", k); return k }
 function isshell(w) { return w ~ /^(ba|z|da|k|mk|y|c|tc|a)?sh$/ || w == "fish" }
 function hit(what) { if (found == "") found = what }
-# IOFF: a command whose line named its reason is being judged (IOFFC says which): input checks are off, sound is not.
+# IOFF: a command whose line named its reason is being judged (IOFFC says which): its input is gated (GATED, the first), not a hit; sound is not touched.
 function isreason(w) { return index(w, "${INPUT_REASON_VAR}=") == 1 && length(w) >= ${REASON_LEN} }
+# SSH: what ssh runs on another machine is being judged: input there is a hit whatever the reason.
+function inp(what) { if (SSH) return ${s(INPUT_PREFIX + INPUT_OVER_SSH)} what; if (!IOFF) return ${s(INPUT_PREFIX)} what; if (GATED == "") GATED = what; return "" }
+# An app brought to the front: gated with or without a reason, never a hit; over ssh not judged.
+function front(what) { if (!SSH && GATED == "") GATED = what; return "" }
+# A wrapper named after an input tool (agent-desktop-local) is judged as the tool.
+function toolof(name,   k, l) { l = tolower(name); for (k = 1; k <= NTOOL; k++) if (l == TOOL[k] || index(l, TOOL[k] "-") == 1 || index(l, TOOL[k] ".") == 1) return TOOL[k]; return name }
+# A screen tool judged by its verbs: any acting one is input; else a read passes; an unknown verb or none is input.
+function verbtool(name, A, n, reads, acts, vals,   k, w, help, rd) {
+  help = 0; rd = 0
+  for (k = 1; k <= n; k++) {
+    w = tolower(A[k])
+    if (w ~ /^-/) { if (A[k] ~ ${s(INPUT_VERB_HELP_RE)}) help = 1; if (w ~ vals) k++; continue }
+    if (w ~ acts) return inp(name " " w)
+    if (w ~ reads) rd = 1
+  }
+  if (rd || n == 0 || help) return ""
+  return inp(name)
+}
+# A shell or an interpreter given a script file named after an input tool: judged as the tool.
+function scripttool(A, n,   k, j, b, M, nm) {
+  for (k = 1; k <= n; k++) if (A[k] !~ /^-/) break
+  if (k > n) return
+  b = base(A[k]); if (toolof(b) == b && !index(" ${INPUT_TOOL_NAMES.join(' ')} ", " " b " ")) return
+  nm = 0; for (j = k + 1; j <= n; j++) M[++nm] = A[j]
+  hit(prog(b, M, nm))
+}
 function closer(s, i,   n, lvl, c, q, hd, tab, rest, m, L, k, t) {
   n = length(s); lvl = 1; q = ""; hd = ""
   for (; i <= n; i++) {
@@ -235,8 +267,9 @@ function osahit(raw, d,   t, t0, off, r, at, j) {
     off += RSTART
     if (substr(t, off) !~ ${s(JXA_MUTE_ONLY_RE)}) return "setVolume"
   }
-  if (!IOFF && index(t, ${s(OSA_SYSTEM_EVENTS)}) && t0 ~ ${s(OSA_INPUT_RE)}) return ${s(INPUT_PREFIX + 'System Events clicks or keys')}
-  if (!IOFF && t0 ~ ${s(CODE_INPUT_API_RE)}) return ${s(INPUT_PREFIX + 'an input event API')}
+  if (index(t, ${s(OSA_SYSTEM_EVENTS)}) && (t0 ~ ${s(OSA_INPUT_RE)} || (t0 ~ ${s(OSA_SET_RE)} && t0 !~ ${s(OSA_PLIST_RE)}))) return inp("System Events clicks or keys")
+  if (t0 ~ ${s(CODE_INPUT_API_RE)}) return inp("an input event API")
+  if (t0 ~ ${s(OSA_ACTIVATE_RE)}) return front(${s(OSA_FRONT)})
   return ""
 }
 # Code: an audio API outside its strings, or a process it starts that would make sound.
@@ -244,7 +277,7 @@ function codehit(raw, d,   t2) {
   t2 = tolower(raw); gsub(${s(STRING_RE)}, "\"\"", t2)
   if (t2 ~ ${s(CODE_AUDIO_API_RE)}) return "an audio or speech API"
   spawned(raw, d)
-  if (found == "" && !IOFF && t2 ~ ${s(CODE_INPUT_API_RE)}) return ${s(INPUT_PREFIX + 'an input event API')}
+  if (found == "" && t2 ~ ${s(CODE_INPUT_API_RE)}) return inp("an input event API")
   return ""
 }
 # Inline code from flags F (" -c -e "), also attached (-c'code', --eval=code): sets CODE and returns 1, 2 for stdin, 0 for a file.
@@ -281,15 +314,21 @@ function lastsilent(name, A, n,   k, v, nullout, notrack) {
 }
 function prog(name, A, n,   k, v, first, dev, j, sub1) {
   if (index(" ${ALWAYS_PLAYS.join(' ')} ", " " name " ")) return name
-  if (!IOFF && index(" ${[...INPUT_PROGRAMS, ...INPUT_MODULES].join(' ')} ", " " name " ")) return ${s(INPUT_PREFIX)} name
-  if (name == "peekaboo") { if (!IOFF) for (k = 1; k <= n; k++) if (A[k] !~ /^-/ && tolower(A[k]) ~ ${s(INPUT_SUBCOMMANDS.peekaboo)}) return ${s(INPUT_PREFIX + 'peekaboo ')} A[k]; return "" }
+  name = toolof(name)
+  if (index(" ${[...INPUT_PROGRAMS, ...INPUT_MODULES].join(' ')} ", " " name " ")) return inp(name)
+  if (name == "peekaboo") { for (k = 1; k <= n; k++) if (A[k] !~ /^-/ && tolower(A[k]) ~ ${s(INPUT_SUBCOMMANDS.peekaboo)}) return inp("peekaboo " A[k]); return "" }
+${Object.entries(INPUT_VERB_TOOLS).map(([name, t]) => `  if (name == ${s(name)}) return verbtool(name, A, n, ${s(t.reads)}, ${s(t.acts)}, ${s(t.values)})`).join('\n')}
   # Options end at --: what follows is text, except open's files.
   k = has(A, n, "--")
   if (name == "open" || name == "xdg-open") {
     v = after(A, k ? k - 1 : n, "-a")
     if (v != "\001" && tolower(v) ~ ${s(MEDIA_APPS_RE)}) return "open -a " v
     for (j = 1; j <= n; j++) if (j != k && ((k && j > k) || A[j] !~ /^-/) && A[j] != v && tolower(A[j]) ~ ${s(AUDIO_FILE_RE)}) return name " " A[j]
-    return ""
+    # macOS open -a App brings the app to the front, as activate does; -g and -j keep it behind.
+    if (name != "open") return ""
+    first = 0
+    for (j = 1; j <= (k ? k - 1 : n); j++) { if (A[j] ~ ${s(OPEN_BEHIND_RE)}) return ""; if (A[j] ~ ${s(OPEN_APP_RE)}) first = 1 }
+    return first ? front(${s(OPEN_FRONT)}) : ""
   }
   if (k) n = k - 1
   if (name == "mpv" || name == "mplayer") return lastsilent(name, A, n) ? "" : name
@@ -445,7 +484,7 @@ function judge(d, ci, j, exec,   n, w, b, A, na, k, r, F, M, nm) {
       if (A[k] == "--") { if (k < na) return; break }
       if (A[k] ~ /^[-+][oO]$/) { k++; continue }
       if (A[k] ~ /^[-+]/) continue
-      return
+      scripttool(A, na); return
     }
     shellstdin(d, ci); return
   }
@@ -453,9 +492,10 @@ function judge(d, ci, j, exec,   n, w, b, A, na, k, r, F, M, nm) {
   if (b == "su") { r = after(A, na, "-c"); if (r != "\001") scan(r, d + 1); return }
   if (b == "ssh") {
     for (k = 1; k <= na && A[k] ~ /^-/; k++) if (A[k] ~ /^-[pioFlJLRDWbcEemOQSwB]$/) k++
-    if (k >= na) { shellstdin(d, ci); return }
+    SSH++
+    if (k >= na) { shellstdin(d, ci); SSH--; return }
     r = ""; for (k++; k <= na; k++) r = r " " A[k]
-    scan(r, d + 1); return
+    scan(r, d + 1); SSH--; return
   }
   if (b == "osascript") {
     r = 0; F = 0
@@ -469,14 +509,16 @@ function judge(d, ci, j, exec,   n, w, b, A, na, k, r, F, M, nm) {
   if (b ~ /^python[23]?$/) F = " -c "
   else if (b == "node" || b == "bun") F = " -e --eval -p --print "
   else if (b == "perl") F = " -e -E "
-  else if (b == "ruby" || b == "lua") F = " -e "
+  else if (b == "ruby" || b == "lua" || b == "swift") F = " -e "
+  else if (b == "hs") F = " -c "
   else if (b == "php") F = " -r "
   else if (b == "pwsh" || b == "powershell") F = " -c -Command -command "
-  else if (b == "deno" || b == "swift") F = " "
+  else if (b == "deno") F = " "
   if (F != "") {
     r = inline(A, na, F, b == "deno")
     if (r == 1) hit(codehit(CODE, d))
     else if (r == 2) hit(codehit(stdintext(d, ci), d))
+    else scripttool(A, na)
     return
   }
   hit(prog(b, A, na))
@@ -562,11 +604,13 @@ function scan(s, d,   n, i, c, q, w, qb, j, nh, HD, HT, HQ, HO, h, rest, m, L, k
   flush(d)
 }
 function deny(what) {
-  if (index(what, ${s(INPUT_PREFIX)}) == 1) printf "%s", jesc("Walnut refused this command: " ${s(INPUT_PRE)} substr(what, ${INPUT_PREFIX.length + 1}) ${s(INPUT_POST)})
+  if (index(what, ${s(INPUT_PREFIX + INPUT_OVER_SSH)}) == 1) printf "%s", jesc("Walnut refused this command: " ${s(SSH_PRE)} substr(what, ${(INPUT_PREFIX + INPUT_OVER_SSH).length + 1}) ${s(SSH_POST)})
+  else if (index(what, ${s(INPUT_PREFIX)}) == 1) printf "%s", jesc("Walnut refused this command: " ${s(INPUT_PRE)} substr(what, ${INPUT_PREFIX.length + 1}) ${s(INPUT_POST)})
   else printf "%s", jesc("Walnut refused this command: " ${s(ADVICE_PRE)} what ${s(ADVICE_POST)})
 }
 BEGIN {
   RS = "\001"
+  NTOOL = split(${s(INPUT_TOOL_NAMES.join(' '))}, TOOL, " ")
   OK["say"] = "^(-o.*|--output-file.*|--voice=[?])$"; OK["espeak"] = OK["espeak-ng"] = "^(--stdout|-q|-w.*)$"
   OK["aplay"] = "^(-l|-L|--list-devices|--list-pcms)$"; OK["pacat"] = "^(-r|--record)$"
   OK["ffplay"] = "^-an$"
@@ -578,11 +622,12 @@ ${runnerInit()}
   if (cmd == "") next
   scan(cmd, 0)
   if (found != "") deny(found)
+  else if (GATED != "") printf "%s", jesc(${s(GATED_MARK)} GATED)
 }`
 
 
 /** Names that may make sound, for the fast bail-out: anything else is allowed unparsed. */
-const TRIGGERS = [...INPUT_PROGRAMS, ...INPUT_MODULES, 'peekaboo', 'Peekaboo', 'keystroke', 'click', 'CGEvent', 'cgevent', 'CGWarp', 'CGDisplayMove', 'pyautogui', 'PyAutoGUI', 'pynput', 'robotjs', 'nut-tree', 'autopy', 'moveMouse', 'movemouse', 'mouseClick', 'mouseclick', 'keyTap', 'keytap', 'typeString', 'typestring', 'keyCode', 'keycode', 'EventTap', 'eventtap', 'say', 'play', 'afplay', 'aplay', 'paplay', 'pacat', 'pw-cat', 'espeak', 'mpv', 'mplayer', 'mpg', 'ogg123', 'vlc', 'sox', 'ffmpeg', 'festival', 'beep', 'speaker-test', 'canberra', 'open', 'volume', 'mute', 'amixer', 'pactl', 'pamixer', 'wpctl', 'osascript', 'Sound', 'Speech', 'sound', 'speech', 'pyttsx3', 'Volume', 'Say', 'Beep', 'Play', 'Audio', 'audio']
+const TRIGGERS = [...INPUT_PROGRAMS, ...INPUT_MODULES, ...Object.keys(INPUT_VERB_TOOLS), 'axuielement', 'activatewithoptions', 'activateignoringotherapps', 'peekaboo', 'Peekaboo', 'keystroke', 'click', 'CGEvent', 'cgevent', 'CGWarp', 'CGDisplayMove', 'pyautogui', 'PyAutoGUI', 'pynput', 'robotjs', 'nut-tree', 'autopy', 'moveMouse', 'movemouse', 'mouseClick', 'mouseclick', 'keyTap', 'keytap', 'typeString', 'typestring', 'keyCode', 'keycode', 'EventTap', 'eventtap', 'say', 'play', 'afplay', 'aplay', 'paplay', 'pacat', 'pw-cat', 'espeak', 'mpv', 'mplayer', 'mpg', 'ogg123', 'vlc', 'sox', 'ffmpeg', 'festival', 'beep', 'speaker-test', 'canberra', 'open', 'volume', 'mute', 'amixer', 'pactl', 'pamixer', 'wpctl', 'osascript', 'Sound', 'Speech', 'sound', 'speech', 'pyttsx3', 'Volume', 'Say', 'Beep', 'Play', 'Audio', 'audio']
 
 /** The bail-out's patterns, read on lowercased text: a trigger another one contains adds nothing (`afplay` has `play`). */
 const LOWER = [...new Set(TRIGGERS.map((t) => t.toLowerCase()))]
@@ -600,36 +645,88 @@ const PACKED = gzipSync(Buffer.from(SOUND_AWK_PROGRAM), { level: 9 }).toString('
 
 /** Too long to parse: refused when any of these names appears as a word at all. */
 const LONG_NAMES = [...ALWAYS_PLAYS, 'say', 'espeak', 'espeak-ng', 'aplay', 'pacat', 'pw-cat', 'mpv', 'mplayer', 'ffplay', 'ffmpeg', 'sox', 'festival',
-  'osascript', 'amixer', 'pactl', 'pamixer', 'wpctl', 'open', 'xdg-open', ...INPUT_PROGRAMS, ...INPUT_MODULES, 'peekaboo']
+  'osascript', 'amixer', 'pactl', 'pamixer', 'wpctl', 'open', 'xdg-open', ...INPUT_PROGRAMS, ...INPUT_MODULES, 'peekaboo', ...Object.keys(INPUT_VERB_TOOLS)]
 
-/** The hook command: a fast `case` bail-out, then the awk check. */
-export const SOUND_GUARD_COMMAND = [
-  '# Walnut sound guard: src/providers/sound-guard-hook.ts',
-  'in=$(cat 2>/dev/null)',
-  // Lowercased: a package runner's program is read lowercase (`uvx PyNput`), so the bail-out must not miss one.
-  `case $(printf '%s' "$in" | tr A-Z a-z) in ${BAIL_OUT.map((t) => `*${t}*`).join('|')}) ;; *) exit 0 ;; esac`,
-  'if [ ${#in} -gt 100000 ]; then',
-  `  printf '%s' "$in" | grep -Eiq '(^|[^A-Za-z0-9_-]|\\\\[nt])(${LONG_NAMES.join('|')})([^A-Za-z0-9_-]|$)|set volume' || exit 0`,
-  "  msg='Walnut refused this command: it is too long to check and names a program that makes sound or sends input. Write long text with the Write tool.'",
-  'else',
-  `  b='${PACKED}'`,
-  `  p=$( (printf '%s' "$b" | base64 -d 2>/dev/null || printf '%s' "$b" | base64 -D 2>/dev/null) | gzip -dc 2>/dev/null)`,
-  `  msg=$(printf '%s' "$in" | awk "$p" 2>/dev/null)`,
-  'fi',
-  // Only the refusal text refuses: an awk that fails prints nothing, and allows.
-  'case $msg in "Walnut refused"*) ;; *) exit 0 ;; esac',
-  'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',
-  'exit 0',
-].join('\n')
+/** This tool call's id, from the hook's payload in `$in`: the token that ties a command's end to its own begin. */
+const TOOL_CALL_SH = `wsg_tok=$(printf '%s' "$in" | sed -n 's/.*"tool_use_id"[ ]*:[ ]*"\\([A-Za-z0-9_-]*\\)".*/\\1/p' | head -n 1)`
+
+/**
+ * The hook command: a fast `case` bail-out, then the awk check. Input whose line named its reason
+ * comes back as GATED_MARK: the screen gate then decides on this machine (`gate`; null: the reason
+ * is enough, as before the gate).
+ */
+export function soundGuardCommand(gate: ScreenGateOptions | null = {}): string {
+  return [
+    '# Walnut sound guard: src/providers/sound-guard-hook.ts',
+    'in=$(cat 2>/dev/null)',
+    // Lowercased: a package runner's program is read lowercase (`uvx PyNput`), so the bail-out must not miss one.
+    `case $(printf '%s' "$in" | tr A-Z a-z) in ${BAIL_OUT.map((t) => `*${t}*`).join('|')}) ;; *) exit 0 ;; esac`,
+    'if [ ${#in} -gt 100000 ]; then',
+    `  printf '%s' "$in" | grep -Eiq '(^|[^A-Za-z0-9_-]|\\\\[nt])(${LONG_NAMES.join('|')})([^A-Za-z0-9_-]|$)|set volume' || exit 0`,
+    "  msg='Walnut refused this command: it is too long to check and names a program that makes sound or sends input. Write long text with the Write tool.'",
+    'else',
+    `  b='${PACKED}'`,
+    `  p=$( (printf '%s' "$b" | base64 -d 2>/dev/null || printf '%s' "$b" | base64 -D 2>/dev/null) | gzip -dc 2>/dev/null)`,
+    `  msg=$(printf '%s' "$in" | awk "$p" 2>/dev/null)`,
+    'fi',
+    // Only the refusal text refuses: an awk that fails prints nothing, and allows.
+    'case $msg in',
+    '"Walnut refused"*) ;;',
+    ...(gate ? [
+      // Input with its reason named: the screen gate's refusal, or allowed (and the screen is this owner's).
+      `"${GATED_MARK}"*)`,
+      screenGateFunction(gate),
+      `  ${SCREEN_OWNER_SH}`,
+      `  ${TOOL_CALL_SH}`,
+      `  msg=$(walnut_screen_gate begin "$wsg_owner" "\${msg#${GATED_MARK}}" "$wsg_tok") && exit 0`,
+      '  ;;',
+    ] : []),
+    '*) exit 0 ;;',
+    'esac',
+    'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',
+    'exit 0',
+  ].join('\n')
+}
+
+/** The hook command as every session gets it by default. */
+export const SOUND_GUARD_COMMAND = soundGuardCommand()
+
+/**
+ * After a Bash command, whether it succeeded (PostToolUse) or failed (PostToolUseFailure: a
+ * command that exits non-zero gets only that one; measured on Claude Code 2.1.322, 2026-12-03):
+ * when this session's task holds the screen and this is the command that took it (the same tool
+ * call), its end is now (screen-gate.ts). Input later than that is the person's. It runs after
+ * every Bash command of every session, so it leaves at once, with no process started, unless
+ * the lease is this task's and still open.
+ */
+export function screenGateEndCommand(gate: ScreenGateOptions = {}): string {
+  return [
+    '# Walnut screen gate, end of a command: src/providers/screen-gate.ts',
+    `wsg_f='${gate.dir ?? SCREEN_GATE_DIR}/lease'`,
+    '[ -r "$wsg_f" ] || exit 0',
+    SCREEN_OWNER_SH,
+    'wsg_lo=; wsg_ls=; wsg_le=',
+    'read -r wsg_lo wsg_ls wsg_le wsg_lt < "$wsg_f" || :',
+    '[ -n "$wsg_owner" ] && [ "$wsg_lo" = "$wsg_owner" ] && [ "$wsg_le" = 0 ] || exit 0',
+    'in=$(cat 2>/dev/null)',
+    screenGateFunction(gate),
+    TOOL_CALL_SH,
+    'walnut_screen_gate end "$wsg_owner" "$wsg_tok"',
+    'exit 0',
+  ].join('\n')
+}
 
 const HOOK_TIMEOUT_SECS = 10
+const end = (gate: ScreenGateOptions) => ({ matcher: 'Bash', hooks: [{ type: 'command', command: screenGateEndCommand(gate), timeout: HOOK_TIMEOUT_SECS }] })
 
 export function soundGuardHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
   if (env.WALNUT_SOUND_GUARD === '0') return null
+  const gate = screenGateOn(env) ? { away: screenAwaySeconds(env) } : null
   return {
     PreToolUse: [{
       matcher: 'Bash',
-      hooks: [{ type: 'command', command: SOUND_GUARD_COMMAND, timeout: HOOK_TIMEOUT_SECS }],
+      hooks: [{ type: 'command', command: soundGuardCommand(gate), timeout: HOOK_TIMEOUT_SECS }],
     }],
+    ...(gate ? { PostToolUse: [end(gate)], PostToolUseFailure: [end(gate)] } : {}),
   }
 }

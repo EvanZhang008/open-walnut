@@ -53,6 +53,7 @@ export async function runApproveCommand(argv: string[]): Promise<void> {
     ...(parsed.why ? { why: parsed.why } : {}),
     ...(parsed.singleUse ? { singleUse: true } : {}),
     ...(parsed.requestOnly ? { requestOnly: true } : {}),
+    ...(parsed.screenPass ? { screenPass: true } : {}),
     ...terminalSessionArg(process.env),
     ...(parsed.approvalId ? { approvalId: parsed.approvalId } : {}),
     ...(process.env.WALNUT_SESSION_ID ? { askerSession: process.env.WALNUT_SESSION_ID } : {}),

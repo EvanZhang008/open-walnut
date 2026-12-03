@@ -5,7 +5,7 @@
  * approved answer.
  */
 import { describe, it, expect } from 'vitest'
-import { APPROVE_EXIT, parseApproveArgv, parseApproveDuration, runApprove, type OpCallResult } from '../../../src/core/approvals/cli-core.js'
+import { APPROVE_EXIT, SCREEN_PASS_WHAT, parseApproveArgv, parseApproveDuration, runApprove, type OpCallResult } from '../../../src/core/approvals/cli-core.js'
 
 describe('parseApproveArgv', () => {
   it('reads the words, the flags and the durations', () => {
@@ -142,5 +142,43 @@ describe('a host CLI carries its test run', () => {
     expect(testRunArg({ WALNUT_TEST_RUN: 'demo-1' } as NodeJS.ProcessEnv)).toEqual({ testRun: 'demo-1' })
     expect(testRunArg({} as NodeJS.ProcessEnv)).toEqual({})
     expect(testRunArg({ WALNUT_TEST_RUN: '0' } as NodeJS.ProcessEnv)).toEqual({})
+  })
+})
+
+describe('--screen-pass: the person\'s yes to an agent acting on the screen they are using (screen-gate.ts)', () => {
+  const approved = { ok: true, result: { approval: { ...pending, status: 'approved', answer: { decision: 'approve', mode: 'tap', at: 'now' } }, used: true } } as OpCallResult
+
+  it('asks in words that say what the yes allows, in one run', () => {
+    expect(parseApproveArgv(['--screen-pass', 'tap', 'through', 'iPhone', 'Settings'])).toMatchObject({
+      ok: true, screenPass: true, what: `${SCREEN_PASS_WHAT}tap through iPhone Settings`,
+    })
+    expect(SCREEN_PASS_WHAT).toMatch(/screen while you use it/)
+    expect(parseApproveArgv(['x'])).not.toHaveProperty('screenPass')
+    for (const more of [['--request-only'], ['--approval', 'apr-Ab3_x'], ['--single-use', '--detail', 'c.json']]) {
+      expect(parseApproveArgv(['--screen-pass', 'x', ...more])).toMatchObject({ ok: false, error: expect.stringContaining('--screen-pass asks and waits in one run') })
+    }
+    expect(parseApproveArgv(['--screen-pass'])).toMatchObject({ ok: false, error: 'say what is to be approved' })
+  })
+
+  it('writes the pass only after a yes', async () => {
+    let wrote = 0
+    const said: string[] = []
+    const pass = (call: (n: string, a: Record<string, unknown>) => Promise<OpCallResult>) => io(call, { writeScreenPass: () => { wrote++ }, say: (l: string) => said.push(l) })
+    const yes = script([{ ok: true, result: { approval: pending } }, approved])
+    expect(await runApprove({ ...args, screenPass: true }, pass(yes.call))).toBe(APPROVE_EXIT.approved)
+    expect(wrote).toBe(1)
+    expect(said.at(-1)).toBe('This task may act on this machine\'s screen for 30 minutes.')
+    // Denied, unanswered, or an error: no pass.
+    for (const answer of [
+      { ok: true, result: { approval: { ...pending, status: 'denied' } } },
+      { ok: true, result: { approval: { ...pending, status: 'expired' } } },
+      { ok: false, status: 400, code: 'bad_token', message: 'no' },
+    ] as OpCallResult[]) {
+      expect(await runApprove({ ...args, screenPass: true }, pass(script([answer]).call))).not.toBe(APPROVE_EXIT.approved)
+    }
+    expect(wrote).toBe(1)
+    // A yes to any other ask writes none.
+    expect(await runApprove(args, pass(script([{ ok: true, result: { approval: pending } }, approved]).call))).toBe(APPROVE_EXIT.approved)
+    expect(wrote).toBe(1)
   })
 })

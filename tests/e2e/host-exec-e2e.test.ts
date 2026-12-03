@@ -33,6 +33,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -910,13 +911,75 @@ describe('host_exec', () => {
     const before = runs()
     for (const command of ['cliclick c:640,400', `osascript -e 'tell application "System Events" to keystroke "v" using command down'`, 'peekaboo click --on B1']) {
       const r = await api('POST', '/api/v1/hosts/macbox/exec', { command, allow_prompts: true }, OWN_SID)
-      expect(r).toMatchObject({ status: 409, body: { code: 'foreground_input', error: expect.stringMatching(/send real input( \([^)]+\))? to the front window/) } })
+      expect(r).toMatchObject({ status: 409, body: { code: 'foreground_input', error: expect.stringMatching(/send real input( \([^)]+\))? to the screen of this machine/) } })
     }
     expect(runs()).toBe(before)
     for (const command of [`WALNUT_INPUT_REASON='drives its own test window' cliclick c:1,1; true`, 'peekaboo see --app Safari; true']) {
       expect((await api('POST', '/api/v1/hosts/macbox/exec', { command }, OWN_SID)).status).toBe(200)
     }
   }, 30_000)
+
+  it('input with its reason runs there only while nobody uses that machine: the screen gate rides in front of the line (2026-12-02)', async () => {
+    const { setScreenGateForTest } = await import('../../src/core/hosts/host-exec.js')
+    const machine = fsSync.mkdtempSync(path.join(os.tmpdir(), 'hx-screen-'))
+    const idle = (secs: number) => fsSync.writeFileSync(path.join(machine, 'idle'), `${secs}\n`)
+    const lease = () => { try { return fsSync.readFileSync(path.join(machine, 'gate/lease'), 'utf8').trim().split(' ') } catch { return null } }
+    const ran = path.join(machine, 'ran')
+    const sentLine = () => String(sent.filter((m) => m.cmd === 'exec.run').at(-1)!.params.command)
+    // MACHINE SAFETY: the input program stands after an `exit`, so it never runs, whatever the gate does; the judge reads it all the same.
+    const CLICK = `WALNUT_INPUT_REASON='the phone job its person asked for' bash -c 'echo clicked >> ${ran}; exit 5; cliclick c:1,1'`
+    setScreenGateForTest({ platform: 'true', idleProbe: `cat '${machine}/idle'`, dir: path.join(machine, 'gate') })
+    try {
+      // Its person typed 3 s ago: none of the line runs, and the answer says why.
+      idle(3)
+      const refused = await api('POST', '/api/v1/hosts/macbox/exec', { command: CLICK }, OWN_SID)
+      expect(refused).toMatchObject({ status: 200, body: { exitCode: 97, refused: 'screen_in_use' } })
+      expect(refused.body.output).toMatch(/^Walnut refused this command: it would act on this machine's screen \(cliclick\) while its person is using it: the last keyboard or mouse input there was 3 s ago, and an agent acts on the screen only after 300 s with none\./)
+      expect(fsSync.existsSync(ran)).toBe(false)
+      expect(lease()).toBeNull()
+      // The command leads the line (what the host records of it), and the gate names the task and this one job.
+      expect(sentLine().startsWith(`wsg_line='WALNUT_INPUT_REASON='\\''the phone job`)).toBe(true)
+      expect(sentLine()).toMatch(new RegExp(`walnut_screen_gate begin '${ownTaskId}' 'cliclick' '[A-Za-z0-9_.-]+' >&2`))
+      // Nobody for a day: it runs, keeps its exit code, and the screen is this task's until its end, which is stamped.
+      idle(86_400)
+      const ok = await api('POST', '/api/v1/hosts/macbox/exec', { command: CLICK }, OWN_SID)
+      expect(ok).toMatchObject({ status: 200, body: { exitCode: 5 } })
+      expect(ok.body.refused).toBeUndefined()
+      expect(fsSync.readFileSync(ran, 'utf8')).toBe('clicked\n')
+      expect(lease()).toEqual([ownTaskId, expect.stringMatching(/^\d+$/), expect.stringMatching(/^[1-9]\d+$/), expect.stringMatching(/^[A-Za-z0-9_.-]{4,}$/)])
+      // A strict run keeps its own shell (its traps name the failing step): the gate in front, no end stamped.
+      fsSync.rmSync(path.join(machine, 'gate'), { recursive: true })
+      const strict = await api('POST', '/api/v1/hosts/macbox/exec', { command: `true\nfalse\nexit 0; WALNUT_INPUT_REASON='the phone job its person asked for' cliclick c:1,1`, strict: true }, OWN_SID)
+      expect(strict).toMatchObject({ status: 200, body: { exitCode: 1, failedStep: { line: 2 } } })
+      expect(sentLine()).not.toContain('wsg_line=')
+      expect(lease()?.[2]).toBe('0')
+      // argv with its reason: the same gate, as a line.
+      idle(3)
+      fsSync.rmSync(path.join(machine, 'gate'), { recursive: true })
+      const argv = await api('POST', '/api/v1/hosts/macbox/exec', { argv: ['env', 'WALNUT_INPUT_REASON=the phone job', 'bash', '-c', 'exit 4; cliclick c:1,1'] }, OWN_SID)
+      expect(argv).toMatchObject({ status: 200, body: { exitCode: 97, refused: 'screen_in_use' } })
+      // A line that drives nothing goes as it is, with or without a reason.
+      for (const command of ['echo plain', `WALNUT_INPUT_REASON='nothing here drives a screen' echo plain`]) {
+        expect(await api('POST', '/api/v1/hosts/macbox/exec', { command }, OWN_SID)).toMatchObject({ status: 200, body: { exitCode: 0, output: 'plain\n' } })
+        expect(sentLine()).toBe(command)
+      }
+      // The lease and the passes hold the person's yes: a line that writes them is refused, one that reads them is not.
+      // MACHINE SAFETY: each stands after `false &&`, so it writes nothing even where it is not refused.
+      for (const command of [`false && echo 9999999999 > /tmp/open-walnut/screen-gate/pass-${ownTaskId}`, 'false && rm -rf /tmp/open-walnut/screen-gate', 'cd /tmp/open-walnut 2>/dev/null; false && echo 1 > screen-gate/pass-x', `false && python3 -c 'open("/tmp/open-walnut/screen-gate/lease","w")'`]) {
+        expect(await api('POST', '/api/v1/hosts/macbox/exec', { command }, OWN_SID)).toMatchObject({ status: 409, body: { code: 'screen_gate_files' } })
+      }
+      expect((await api('POST', '/api/v1/hosts/macbox/exec', { command: 'cat /tmp/open-walnut/screen-gate/lease 2>/dev/null; true' }, OWN_SID)).status).toBe(200)
+      // The gate off on the server: a reason is the whole rule, and the line goes as it is.
+      process.env.WALNUT_SCREEN_GATE = '0'
+      const off = `WALNUT_INPUT_REASON='the phone job its person asked for' bash -c 'exit 6; cliclick c:1,1'`
+      expect(await api('POST', '/api/v1/hosts/macbox/exec', { command: off }, OWN_SID)).toMatchObject({ status: 200, body: { exitCode: 6 } })
+      expect(sentLine()).toBe(off)
+    } finally {
+      delete process.env.WALNUT_SCREEN_GATE
+      setScreenGateForTest(null)
+      fsSync.rmSync(machine, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it('the line runs in bash with WALNUT_TASK_DIR set to the task\'s directory on that host', async () => {
     const taskDir = path.join(hostRoot, 'tasks', ownTaskId)

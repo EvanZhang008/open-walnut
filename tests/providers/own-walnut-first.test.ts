@@ -287,22 +287,34 @@ const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'd
  * `person`: a person's own terminal on the host, which, like ssh, gets the account's own login.
  * `fixed`: Walnut's own probe or installer script, which never calls `walnut`. `flag`: a `-c` that
  * is another program's flag (git, codex), no shell. A new one fails here until it takes a side.
+ *
+ * An `own` site runs a line an agent can write, on a machine a person may be using, so it also says
+ * how the screen rule reaches that line (docs/reference/agent-guards.md, "No agent acts on a screen
+ * its person is using"; 2026-12-02: three tasks drove a Mac while its person used it). `hook`: an
+ * engine session, whose Bash tool runs the guard hook. `judged`: the server judges the line before
+ * it sends it (`judge` names the call). `wrapper`: it wraps a line of another site. `open`: nothing
+ * judges it, and the doc says so in the words of `doc`.
  */
-const SHELL_SITES: Array<{ file: string; has: string; side: 'own' | 'person' | 'fixed' | 'flag' }> = [
-  { file: 'src/providers/daemon-session-start.ts', has: "(userShell, ['-c', shellCmd]", side: 'own' },
-  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', line]", side: 'own' },
-  { file: 'src/providers/host-exec-line.ts', has: "['-l', '-c', hop] : ['-c', hop]", side: 'own' },
-  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', `exec ${shellQuote(inner)} -c ${shellQuote(line)}`]", side: 'own' },
-  { file: 'src/providers/host-mcp-core.ts', has: "['-l', '-c', execLineWithPathFirst(", side: 'own' },
-  { file: 'src/providers/trigger-check-core.ts', has: "('/bin/sh', ['-c', spec.run]", side: 'own' },
-  { file: 'src/providers/workspace-core.ts', has: "['-l', '-c', line.command]", side: 'own' },
+type ScreenRule = { screen: 'hook' | 'wrapper' } | { screen: 'judged'; judge: { file: string; has: string } } | { screen: 'open'; doc: string }
+type ShellSite = { file: string; has: string } & ({ side: 'person' | 'fixed' | 'flag' } | ({ side: 'own' } & ScreenRule))
+const HOST_EXEC_JUDGE = { screen: 'judged', judge: { file: 'src/core/hosts/host-exec.ts', has: 'const gated = refuseSound(line)' } } as const
+const SHELL_SITES: ShellSite[] = [
+  { file: 'src/providers/daemon-session-start.ts', has: "(userShell, ['-c', shellCmd]", side: 'own', screen: 'hook' },
+  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', line]", side: 'own', ...HOST_EXEC_JUDGE },
+  { file: 'src/providers/host-exec-line.ts', has: "['-l', '-c', hop] : ['-c', hop]", side: 'own', ...HOST_EXEC_JUDGE },
+  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', `exec ${shellQuote(inner)} -c ${shellQuote(line)}`]", side: 'own', ...HOST_EXEC_JUDGE },
+  { file: 'src/providers/host-mcp-core.ts', has: "['-l', '-c', execLineWithPathFirst(", side: 'own', screen: 'open', doc: 'a tool of an MCP server' },
+  { file: 'src/providers/trigger-check-core.ts', has: "('/bin/sh', ['-c', spec.run]", side: 'own', screen: 'judged', judge: { file: 'src/core/routines/routines-core.ts', has: 'assertCheckLeavesScreenAlone(check.run)' } },
+  { file: 'src/providers/workspace-core.ts', has: "['-l', '-c', line.command]", side: 'own', screen: 'open', doc: "a project's setup script" },
   // Wrappers around a line planned above: a detached host_exec run, a session's spawn barrier and umask.
-  { file: 'src/providers/detached-run.ts', has: "args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own' },
-  { file: 'src/providers/daemon-spawn-barrier.ts', has: "('/bin/sh', ['-c', SCRIPT, 'walnut-start', executable, ...args]", side: 'own' },
-  { file: 'src/providers/spawn-pool.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own' },
+  { file: 'src/providers/detached-run.ts', has: "args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own', screen: 'wrapper' },
+  { file: 'src/providers/daemon-spawn-barrier.ts', has: "('/bin/sh', ['-c', SCRIPT, 'walnut-start', executable, ...args]", side: 'own', screen: 'wrapper' },
+  { file: 'src/providers/spawn-pool.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/pty-stream-core.ts', has: "spawn([user.shell, '-c', command]", side: 'person' },
   { file: 'src/providers/acp-engine-install.ts', has: "deps.spawn(bash, ['-c', SCRIPT, 'walnut-install'", side: 'fixed' },
   { file: 'src/providers/daemon-service-launchd.ts', has: "run('/bin/sh', ['-c', script]", side: 'fixed' },
+  // The screen gate's own rule (walnut screen-gate): ioreg and coreutils by their names, no `walnut`.
+  { file: 'src/providers/screen-gate.ts', has: "execFile('/bin/sh', ['-c', script, 'sh', phase", side: 'fixed' },
   { file: 'src/providers/daemon-service-cron.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
   { file: 'src/providers/daemon-service-scope.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
   { file: 'src/providers/daemon-service-system.ts', has: "'-I', '-c', SYSTEM_CONFIG_SCRIPT", side: 'fixed' },
@@ -359,6 +371,19 @@ describe('every PATH a daemon hands a process is classified', () => {
     expect(mcps).toHaveLength(1)
     expect(mcps[0].slice(0, 500)).toContain('...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {})')
     expect(read('src/providers/daemon-host-services.ts')).toContain('...(ownWalnutFirst(SET_ID) ? { scriptLine: (command: string) => pathFirstScript(command, GATEWAY_SHIM_DIR) } : {})')
+  })
+
+  // The class guard of 2026-12-02 for the daemon: a new way to run an agent's line on a machine must
+  // say how the screen rule reaches it (the type refuses an `own` site without one).
+  it('every shell that runs an agent\'s own line says how the screen rule reaches it', () => {
+    const doc = read('docs/reference/agent-guards.md')
+    const own = SHELL_SITES.filter((s) => s.side === 'own')
+    expect(own.length).toBeGreaterThanOrEqual(10)
+    for (const s of own) {
+      if (s.side !== 'own') continue
+      if (s.screen === 'judged') expect(read(s.judge.file), `${s.file}: its judge`).toContain(s.judge.has)
+      if (s.screen === 'open') expect(doc, `${s.file}: an open path the doc must name`).toContain(s.doc)
+    }
   })
 
   it('every check run, host_exec run and plugin script takes the rule from the daemon', () => {

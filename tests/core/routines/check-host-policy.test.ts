@@ -19,7 +19,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 }))
 
 import {
-  assertCheckHostAllowed, checkCallerOrigin, checkCommandChanged, checkHostRefusal,
+  assertCheckHostAllowed, assertCheckLeavesScreenAlone, checkCallerOrigin, checkCommandChanged, checkHostRefusal,
 } from '../../../src/core/routines/check-host-policy.js'
 import {
   LOCAL_ORIGIN, REMOTE_HTTP_ORIGIN, UNKNOWN_ORIGIN, hostOrigin, withCallerOrigin,
@@ -102,5 +102,22 @@ describe('what counts as handing a daemon a new command', () => {
     expect(checkCommandChanged({ ...saved, timeoutSeconds: 90, maxFiresPerDay: 3 } as never, saved)).toBe(false)
     // An omitted host and `__local__` are the same host.
     expect(checkCommandChanged({ run: 'x' }, { run: 'x', host: '__local__' })).toBe(false)
+  })
+})
+
+describe('a check never acts on a screen or makes sound (2026-12-02)', () => {
+  it('refuses a command that would, with or without a reason on its line; a check that reads passes', () => {
+    for (const run of [
+      'cliclick c:10,10',
+      "WALNUT_INPUT_REASON='the phone job its person asked for' cliclick c:10,10",
+      "WALNUT_INPUT_REASON='the phone job its person asked for' iphone-control tap 1 1",
+      `osascript -e 'tell application "System Events" to keystroke "a"'`,
+      'afplay /tmp/x.wav',
+    ]) {
+      expect(() => assertCheckLeavesScreenAlone(run), run).toThrow(/check\.run was refused: it would (send real input|make sound).*A trigger's check runs on a timer with nobody watching, so it only reads\.$/)
+    }
+    for (const run of ['bash /home/me/tasks/t1/triggers/pr/check.sh', 'curl -s https://example.com/health | jq .ok', 'iphone-control idle']) {
+      expect(() => assertCheckLeavesScreenAlone(run), run).not.toThrow()
+    }
   })
 })

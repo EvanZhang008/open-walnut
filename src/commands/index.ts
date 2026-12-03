@@ -100,12 +100,21 @@ export function registerCommands(program: Command): void {
     .option('--signing-key <path>', 'No effect (an older script\'s pinned device; any device you are signed in on approves)')
     .option('--request-only', 'Ask and exit at once with 4 (pending), printing the id; rerun with --approval <id>')
     .option('--approval <id>', 'Rerun after an approval asked with --request-only: waits for it, then uses it')
+    .option('--screen-pass', 'A yes lets this task act on this machine\'s screen for 30 minutes while its person uses it')
     .allowUnknownOption(false)
     .action(async () => {
       const { runApproveCommand } = await import('./approve.js');
       // The shared parser reads the raw words, the same ones the remote hosts' CLI gets.
       const at = process.argv.indexOf('approve');
       await runApproveCommand(at >= 0 ? process.argv.slice(at + 1) : []);
+    });
+
+  program
+    .command('screen-gate [args...]')
+    .description('For a script that clicks, types or drives a window on this machine by itself: `begin "<what>"` before it acts (exit 3: its person is using the machine, do nothing), `end` when done')
+    .action(async (args: string[]) => {
+      const { runScreenGateCli } = await import('../providers/screen-gate.js');
+      process.exitCode = await runScreenGateCli(args ?? []);
     });
 
   program

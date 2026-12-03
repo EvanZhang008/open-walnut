@@ -38,7 +38,7 @@ import { CLONE_IDENTITY_COMMAND } from '../../src/providers/clone-identity-hook.
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../src/providers/stop-unanswered-hook.js'
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../src/providers/shell-dollar-guard-hook.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
-import { SOUND_GUARD_COMMAND } from '../../src/providers/sound-guard-hook.js'
+import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/sound-guard-hook.js'
 import { CODEX_PROVIDER_GUARD_COMMAND } from '../../src/providers/codex-provider-guard-hook.js'
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
 
@@ -96,6 +96,8 @@ const DOLLAR_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: SHEL
 const KILL_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: PATTERN_KILL_GUARD_COMMAND, timeout: 10 }] }
 // Then the guard refusing a command that makes sound on the machine (sound-guard-hook.ts).
 const SOUND_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: SOUND_GUARD_COMMAND, timeout: 10 }] }
+// The screen gate's end stamp, after a Bash command (screen-gate.ts).
+const SCREEN_END = { matcher: 'Bash', hooks: [{ type: 'command', command: screenGateEndCommand({ away: 300 }), timeout: 10 }] }
 // Then the guard refusing a second type check of the session's own, or one past the machine's count (typecheck-guard-hook.ts).
 const TYPECHECK_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: TYPECHECK_GUARD_COMMAND, timeout: 10 }] }
 // Then the guard refusing a Codex model run with no provider override (codex-provider-guard-hook.ts).
@@ -107,7 +109,7 @@ const SUBAGENT_WAIT = { SubagentStop: [{ hooks: [{ type: 'command', command: SUB
 // And the note on a question to the user that names an id with no link (ask-links-hook.ts).
 const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: ASK_LINKS_HOOK_COMMAND, timeout: 5 }] }
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE], PostToolUse: [WRITE_NOTE, CLONE_IDENTITY], ...STOP, ...SUBAGENT_WAIT }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE], PostToolUse: [WRITE_NOTE, CLONE_IDENTITY, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

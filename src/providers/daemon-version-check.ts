@@ -95,6 +95,8 @@ export const DAEMON_SOURCE_FILES = [
   // the two hashes disagree and the version guard can never converge.)
   'src/providers/gateway-core.ts',
   'src/providers/wn-cli.ts',
+  // The screen gate its `screen-gate` verb runs and the pass its `approve --screen-pass` writes (bundled into the CLI above).
+  'src/providers/screen-gate.ts',
   // Every gateway line the CLI and its MCP server write, with its wait (bundled into the CLI above).
   'src/providers/gateway-request.ts',
   // How `walnut tools call` reads its args (inline / @file / stdin). Bundled

@@ -19,7 +19,8 @@ import {
   ALWAYS_PLAYS, AUDIO_FILE_RE, CODE_AUDIO_API_RE, CODE_SPAWN_RE, FFMPEG_AUDIO_OUT_RE, JXA_MUTE_ONLY_RE, MEDIA_APPS_RE,
   OSA_BEEP_RE, OSA_JXA_VOLUME_RE, OSA_MEDIA_TELL_RE, OSA_MUTE_ONLY_RE, OSA_PLAY_RE, OSA_SAVING_RE, OSA_SAY_RE,
   OSA_SET_VOLUME_RE, OSA_SHELL_RE, OSA_APP_VOLUME_RE, STRING_RE,
-  CODE_INPUT_API_RE, INPUT_MODULES, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_MIN, INPUT_REASON_VAR, INPUT_SUBCOMMANDS, OSA_INPUT_RE, OSA_SYSTEM_EVENTS,
+  CODE_INPUT_API_RE, INPUT_MODULES, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_MIN, INPUT_REASON_VAR, INPUT_SUBCOMMANDS, INPUT_VERB_HELP_RE, INPUT_VERB_TOOLS,
+  INPUT_OVER_SSH, INPUT_TOOL_NAMES, OPEN_APP_RE, OPEN_BEHIND_RE, OPEN_FRONT, OSA_ACTIVATE_RE, OSA_FRONT, OSA_INPUT_RE, OSA_PLIST_RE, OSA_SET_RE, OSA_SYSTEM_EVENTS,
   PACKAGE_RUNNERS, PACKAGE_SUFFIX_RE, PACKAGE_VERSION_RE, PYTHON_FLAGS_RE, PYTHON_MODULE_RE, PYTHON_VALUE_FLAG_RE, RUNNER_GLOBAL_VALUE_RE,
 } from './sound-rules.js'
 
@@ -31,13 +32,36 @@ const R = {
   osaTell: re(OSA_MEDIA_TELL_RE), osaPlay: re(OSA_PLAY_RE), osaShell: all(OSA_SHELL_RE),
   muteOnly: re(OSA_MUTE_ONLY_RE), appVolume: re(OSA_APP_VOLUME_RE), jxaVol: all(OSA_JXA_VOLUME_RE), jxaMuteOnly: re(JXA_MUTE_ONLY_RE),
   codeApi: re(CODE_AUDIO_API_RE), spawn: all(CODE_SPAWN_RE), string: all(STRING_RE),
-  osaInput: re(OSA_INPUT_RE), codeInput: re(CODE_INPUT_API_RE), peekaboo: re(INPUT_SUBCOMMANDS.peekaboo),
+  osaInput: re(OSA_INPUT_RE), osaSet: re(OSA_SET_RE), osaPlist: re(OSA_PLIST_RE), osaActivate: re(OSA_ACTIVATE_RE), codeInput: re(CODE_INPUT_API_RE), peekaboo: re(INPUT_SUBCOMMANDS.peekaboo),
+  verbHelp: re(INPUT_VERB_HELP_RE), openApp: re(OPEN_APP_RE), openBehind: re(OPEN_BEHIND_RE),
 }
+const VERB_TOOLS = new Map(Object.entries(INPUT_VERB_TOOLS).map(([name, t]) => [name, { reads: re(t.reads), acts: re(t.acts), values: re(t.values) }]))
 const INPUTS = new Set<string>([...INPUT_PROGRAMS, ...INPUT_MODULES])
-/** `WALNUT_INPUT_REASON=<10+ characters>` in front of the command lets its foreground input through. */
-/** Above 0 while judging a command whose line named its reason: input checks are off, sound checks are not. */
+/** Above 0 while judging a command whose line named its reason (`WALNUT_INPUT_REASON=<10+ characters>`): its input is gated, not refused; sound checks are not touched. */
 let inputOff = 0
-const isInputReason = (w: string) => w.startsWith(`${INPUT_REASON_VAR}=`) && w.length >= INPUT_REASON_VAR.length + 1 + INPUT_REASON_MIN
+/** The first input a command with a reason would send, while a line is judged: what the screen gate is asked about (screen-gate.ts). */
+let gatedInput: string | null = null
+/** Above 0 while judging what `ssh host ...` runs on another machine. */
+let overSsh = 0
+/** Input found: a hit, or with a reason on its command's line, noted as gated and no hit. Over ssh it is a hit whatever the reason. */
+function input(what: string): string | null {
+  if (overSsh) return INPUT_PREFIX + INPUT_OVER_SSH + what
+  if (!inputOff) return INPUT_PREFIX + what
+  gatedInput ??= what
+  return null
+}
+/** A command substitution in the reason counts as one character, as the hook reads it. */
+/** An app brought to the front (sound-rules.ts OPEN_FRONT, OSA_FRONT): gated with or without a reason, never a hit; over ssh not judged. */
+function front(what: string): null {
+  if (!overSsh) gatedInput ??= what
+  return null
+}
+const isInputReason = (w: string) => w.startsWith(`${INPUT_REASON_VAR}=`) && w.replace(/\$\([^)]*\)|`[^`]*`/g, 'x').length >= INPUT_REASON_VAR.length + 1 + INPUT_REASON_MIN
+/** The input tool a program is, by its name: the tool itself, or a wrapper named after it (`agent-desktop-local`, `iphone-control.sh`), in any case (a Mac's file names are case-blind). */
+function toolOf(program: string): string | undefined {
+  const p = program.toLowerCase()
+  return INPUT_TOOL_NAMES.find((t) => p === t || p.startsWith(`${t}-`) || p.startsWith(`${t}.`))
+}
 const PLAYS = new Set<string>(ALWAYS_PLAYS)
 const MAX_DEPTH = 8
 const MAX_WRAPPER_HOPS = 16
@@ -47,7 +71,7 @@ const NO_INPUT: CommandInput = { text: '', heredocs: [], pipedFrom: [] }
 const CODE_FLAGS: Record<string, string[]> = {
   python: ['-c'], python2: ['-c'], python3: ['-c'],
   node: ['-e', '--eval', '-p', '--print'], bun: ['-e', '--eval', '-p', '--print'], deno: [],
-  perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], lua: ['-e'], swift: [],
+  perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], lua: ['-e'], swift: ['-e'], hs: ['-c'],
   pwsh: ['-c', '-Command', '-command'], powershell: ['-c', '-Command', '-command'],
 }
 
@@ -140,10 +164,10 @@ export function osaHit(raw: string, depth = 0): string | null {
     if (!R.muteOnly.test(t0.slice(at).split(/[\n;]/)[0].replace(/(--|#).*$/, ''))) return 'set volume'
   }
   for (const m of t.matchAll(R.jxaVol)) if (!R.jxaMuteOnly.test(t.slice(m.index!))) return 'setVolume'
-  if (!inputOff && t.includes(OSA_SYSTEM_EVENTS) && R.osaInput.test(t0)) return INPUT_PREFIX + 'System Events clicks or keys'
+  if (t.includes(OSA_SYSTEM_EVENTS) && (R.osaInput.test(t0) || (R.osaSet.test(t0) && !R.osaPlist.test(t0)))) return input('System Events clicks or keys')
   // JXA's ObjC bridge ($.CGEventPost).
-  if (!inputOff && R.codeInput.test(t0)) return INPUT_PREFIX + 'an input event API'
-  return null
+  if (R.codeInput.test(t0)) return input('an input event API')
+  return R.osaActivate.test(t0) ? front(OSA_FRONT) : null
 }
 
 /** What a script's code does that makes sound: an audio API outside its strings, or a process it starts that would. */
@@ -151,8 +175,7 @@ export function codeHit(raw: string, depth = 0): string | null {
   const t2 = raw.toLowerCase().replace(R.string, '""')
   if (R.codeApi.test(t2)) return 'an audio or speech API'
   for (const line of spawnedLines(raw)) { const h = lineHit(line, depth + 1); if (h) return h }
-  if (!inputOff && R.codeInput.test(t2)) return INPUT_PREFIX + 'an input event API'
-  return null
+  return R.codeInput.test(t2) ? input('an input event API') : null
 }
 
 const has = (args: string[], ...flags: string[]) => args.some((a) => flags.includes(a))
@@ -176,11 +199,34 @@ function lastAudioSilent(name: string, args: string[]): boolean {
   return nullOut || noTrack
 }
 
+/** What a screen tool judged by its verbs would do (sound-rules.ts INPUT_VERB_TOOLS): null for a read, its help, or no arguments. */
+function verbToolInput(name: string, args: string[], tool: { reads: RegExp; acts: RegExp; values: RegExp }): string | null {
+  let help = false
+  let read = false
+  for (let k = 0; k < args.length; k++) {
+    const w = args[k].toLowerCase()
+    if (w.startsWith('-')) { if (R.verbHelp.test(args[k])) help = true; if (tool.values.test(w)) k++; continue }
+    if (tool.acts.test(w)) return `${name} ${w}`
+    if (tool.reads.test(w)) read = true
+  }
+  return read || args.length === 0 || help ? null : name
+}
+
+/** A shell or an interpreter given a script file named after an input tool (`bash .../iphone-control tap 1 1`): judged as the tool. */
+function scriptToolHit(args: string[]): string | null {
+  const k = args.findIndex((a) => !a.startsWith('-'))
+  return k >= 0 && toolOf(path.posix.basename(args[k])) ? programHit(path.posix.basename(args[k]), args.slice(k + 1)) : null
+}
+
 /** A player or mixer program's own verdict on its arguments, or null. */
-function programHit(name: string, all: string[]): string | null {
-  if (PLAYS.has(name)) return name
-  if (!inputOff && INPUTS.has(name)) return INPUT_PREFIX + name
-  if (name === 'peekaboo') { const sub = inputOff ? undefined : all.find((a) => !a.startsWith('-') && R.peekaboo.test(a.toLowerCase())); return sub === undefined ? null : `${INPUT_PREFIX}peekaboo ${sub}` }
+function programHit(program: string, all: string[]): string | null {
+  if (PLAYS.has(program)) return program
+  // A wrapper named after an input tool (`agent-desktop-local`) is judged as the tool.
+  const name = toolOf(program) ?? program
+  if (INPUTS.has(name)) return input(name)
+  if (name === 'peekaboo') { const sub = all.find((a) => !a.startsWith('-') && R.peekaboo.test(a.toLowerCase())); return sub === undefined ? null : input(`peekaboo ${sub}`) }
+  const tool = VERB_TOOLS.get(name)
+  if (tool) { const what = verbToolInput(name, all, tool); return what === null ? null : input(what) }
   // Options end at `--`: what follows is text (`espeak -- hello -q` speaks "-q").
   const end = all.indexOf('--')
   const args = end >= 0 ? all.slice(0, end) : all
@@ -225,7 +271,9 @@ function programHit(name: string, all: string[]): string | null {
       if (app !== undefined && R.mediaApp.test(app.toLowerCase())) return `open -a ${app}`
       // Its files include those after `--`.
       const file = [...args, ...all.slice(args.length + 1)].find((a, k) => (k >= args.length || !a.startsWith('-')) && a !== app && R.audioFile.test(a.toLowerCase()))
-      return file ? `${name} ${file}` : null
+      if (file) return `${name} ${file}`
+      // macOS `open -a App` brings the app to the front, as `activate` does; `-g` and `-j` keep it behind.
+      return name === 'open' && args.some((a) => R.openApp.test(a)) && !args.some((a) => R.openBehind.test(a)) ? front(OPEN_FRONT) : null
     }
     // Mixers: muting alone passes; any level (0 too), an unmute or a toggle does not.
     case 'amixer': {
@@ -308,7 +356,12 @@ function commandHit(words: string[], start: number, input: CommandInput, depth: 
     if (!wrapper) break
     // env -S 'cmd args': the string is the command line.
     const split = name === 'env' ? envSplit(words.slice(i + 1)) : null
-    if (split !== null) return lineHit(split, depth + 1)
+    if (split !== null) {
+      // A reason before or on env covers the line it splits.
+      const reason = !inputOff && words.slice(start).some(isInputReason)
+      if (reason) inputOff++
+      try { return lineHit(split, depth + 1) } finally { if (reason) inputOff-- }
+    }
     const at = wrapper(words.slice(i + 1))
     if (at === null) return null
     i = i + 1 + at
@@ -333,7 +386,7 @@ function commandHit(words: string[], start: number, input: CommandInput, depth: 
   if (/^python[23]?$/.test(name)) { const mod = pythonModule(args); if (mod) return programHit(mod.name, mod.args) }
   if (ANY_SHELL.has(name)) {
     const script = shellInput(args)
-    if (script === null) return null
+    if (script === null) return scriptToolHit(args)
     return script === 'stdin' ? shellStdinHit(input, depth) : lineHit(script, depth + 1)
   }
   if (name === 'eval') return lineHit(args.join(' '), depth + 1)
@@ -342,7 +395,9 @@ function commandHit(words: string[], start: number, input: CommandInput, depth: 
     let k = 0
     while (k < args.length && args[k].startsWith('-')) k += SSH_ARG.test(args[k]) ? 2 : 1
     const remote = args.slice(k + 1)
-    return remote.length ? lineHit(remote.join(' '), depth + 1) : shellStdinHit(input, depth)
+    // Input there is refused whatever reason this line names: the gate here reads this machine, not that one.
+    overSsh++
+    try { return remote.length ? lineHit(remote.join(' '), depth + 1) : shellStdinHit(input, depth) } finally { overSsh-- }
   }
   if (name === 'osascript') {
     const script = inlineCode(['-e'], name, args.filter((a, k) => !(a === '-l' || a === '-s' || args[k - 1] === '-l' || args[k - 1] === '-s')))
@@ -352,7 +407,7 @@ function commandHit(words: string[], start: number, input: CommandInput, depth: 
   const flags = Object.hasOwn(CODE_FLAGS, name) ? CODE_FLAGS[name] : undefined
   if (flags) {
     const code = inlineCode(flags, name, args)
-    if (code === null) return null
+    if (code === null) return scriptToolHit(args)
     return codeHit((code === 'stdin' ? stdinOf(input) : code).join('\n'), depth)
   }
   const prog = programHit(name, args)
@@ -477,9 +532,22 @@ function lineHit(line: string, depth: number): string | null {
   return null
 }
 
+/**
+ * A shell line judged: `hit`, what in it would make sound, or send real input with no reason named
+ * (INPUT_PREFIX), on the machine that runs it; else `gated`, the first input a command of it would
+ * send with its reason named, which the screen gate on that machine then decides (screen-gate.ts).
+ */
+export function judgeLine(line: string): { hit: string | null; gated: string | null } {
+  gatedInput = null
+  try {
+    const hit = lineHit(line, 0)
+    return { hit, gated: hit ? null : gatedInput }
+  } finally { gatedInput = null }
+}
+
 /** What in `line` (a shell line) would make sound, or send real foreground input (INPUT_PREFIX), on the machine that runs it, or null. */
 export function soundRisk(line: string): string | null {
-  return lineHit(line, 0)
+  return judgeLine(line).hit
 }
 
 /** Off only with WALNUT_SOUND_GUARD=0 on the Walnut server. */

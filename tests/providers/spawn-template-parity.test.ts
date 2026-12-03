@@ -20,16 +20,19 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
+import { execFile } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { createHostStart } from '../../src/providers/host-start-core.js'
 import { buildHostSpawnTemplate, buildRoutineSpawnTemplate, hostEffortRules } from '../../src/providers/spawn-template.js'
-import { hookArgsFor } from '../../src/providers/hook-files.js'
+import { HOOK_PACK_MIN_CHARS, compactHookArgs, hookArgsFor, packHookArgs, packedHookCommand } from '../../src/providers/hook-files.js'
+import type { SpawnTemplate } from '../../src/providers/host-start-core.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import crypto from 'node:crypto'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
@@ -184,6 +187,8 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
         ])
         expect(settings.hooks?.PostToolUse?.map((g) => g.matcher)).toEqual([
           ...(c.env.WALNUT_TMP_WRITE_NOTE === '0' ? [] : ['Write|Bash']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
+          // The screen gate's end stamp rides with the sound guard (screen-gate.ts).
+          ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
         ])
         expect(((settings.hooks as { Stop?: unknown[] } | undefined)?.Stop ?? []).length).toBe(c.env.WALNUT_STOP_UNANSWERED === '0' ? 0 : 1)
         expect(((settings.hooks as { SubagentStop?: unknown[] } | undefined)?.SubagentStop ?? []).length).toBe(c.env.WALNUT_SUBAGENT_WAIT === '0' ? 0 : 1)
@@ -233,7 +238,7 @@ describe('the template\'s effort rules decide as the Mac does', () => {
       ...rules.overrides.map((o) => `claude-${o.match}`), ...rules.families.map((f) => `x.${f.match}-9`),
     ]
     const t = buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
-    hs.setTemplate(HOME, { ...t, models: {} })
+    hs.setTemplate(HOME, pushed({ ...t, models: {} }))
     for (const [i, v] of values.entries()) {
       const r = hs.plan(HOME, {
         sid: `11111111-2222-4333-8444-${(700000000000 + i).toString().padStart(12, '0')}`, taskId: 'task-ask-9', title: 'x',
@@ -282,4 +287,76 @@ describe('a filled routine template equals what claude-code-session.ts builds fo
       try { session.detach() } catch { /* the mock daemon reaps its CLIs at stop */ }
     })
   }
+})
+
+describe('the hooks of a template, for either kind of daemon (hook-files.ts)', () => {
+  const settingsOf = (argv: SpawnTemplate['argv']) => argv[argv.indexOf('--settings') + 1] as string
+  const ROOM = 120 * 1024 // host-start-core.ts MAX_TEMPLATE_STRING
+  type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
+  const commands = (settings: string) => Object.values(JSON.parse(settings).hooks as Hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
+  const template = () => buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
+
+  it('carries the screen gate (screen-gate.ts), and every string fits a daemon that takes each hook script as its own string', () => {
+    const t = template()
+    const hooks = JSON.parse(settingsOf(t.argv)).hooks as Hooks
+    expect(hooks.PreToolUse.some((g) => g.hooks.some((h) => h.command.includes('walnut_screen_gate begin')))).toBe(true)
+    expect(hooks.PostToolUse.some((g) => g.hooks.some((h) => h.command.includes('walnut_screen_gate end')))).toBe(true)
+    for (const a of compactHookArgs(t.argv)) if (typeof a === 'string') expect(a.length).toBeLessThan(ROOM)
+  })
+
+  it('an older daemon gets the same hooks packed in its one settings string, with room to spare: no guard is left out', () => {
+    const t = template()
+    const plain = commands(settingsOf(t.argv))
+    const sent = hookArgsFor({ hasCapability: () => false }, t.argv)
+    const packed = commands(settingsOf(sent as SpawnTemplate['argv']))
+    expect(packed).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
+    expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
+    // As they are, the hooks no longer fit (2026-12-03); packed, a third of the room is left for the next ones.
+    for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(ROOM * 2 / 3)
+    expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
+  })
+
+  // The packed form must be the same hook: each long hook of a template, run plain and packed under
+  // every shell here, on a call it lets through and on calls a guard refuses. MACHINE SAFETY: a hook
+  // only reads its stdin; the commands below are data in that JSON, and the PATH holds no real tools
+  // but the ones a hook needs.
+  const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+  const payload = (tool: string, input: Record<string, unknown>) => JSON.stringify({
+    session_id: 's', transcript_path: '/x.jsonl', cwd: '/home/u', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't',
+  })
+  const PAYLOADS = [
+    payload('Bash', { command: 'ls -la' }),
+    payload('Bash', { command: 'afplay /tmp/x.wav' }),
+    payload('Bash', { command: 'cliclick c:1,1' }),
+    payload('Bash', { command: 'cd /tmp && git clone https://example.com/r.git' }),
+    payload('Write', { file_path: '/tmp/notes/plan.md', content: 'x' }),
+  ]
+  // Never synchronously: a few hundred synchronous spawns in a row hold the worker's event loop past
+  // vitest's own worker RPC timeout on a loaded machine (2026-11-11, sound-guard.test.ts).
+  it.each(SHELLS)('under %s a packed hook answers as the plain one does', async (shell) => {
+    const env = { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u' }
+    const run = (command: string, input: string) => new Promise<{ status: number; stdout: string }>((resolve) => {
+      const c = execFile(shell, ['-c', command], { encoding: 'utf8', env, timeout: 30_000, maxBuffer: 1 << 20 }, (err, stdout) => {
+        resolve({ status: err ? Number((err as { code?: unknown }).code ?? -1) : 0, stdout })
+      })
+      // A hook that leaves before it reads its input closes the pipe: that is its answer, not an error.
+      c.stdin!.on('error', () => {})
+      c.stdin!.end(input)
+    })
+    const long = [...new Set(commands(settingsOf(template().argv)).filter((c) => c.length >= HOOK_PACK_MIN_CHARS))]
+    const pairs = long.flatMap((command) => PAYLOADS.map((input) => ({ command, input })))
+    let refusals = 0
+    let next = 0
+    const worker = async () => {
+      for (let k = next++; k < pairs.length; k = next++) {
+        const { command, input } = pairs[k]
+        const plain = await run(command, input)
+        expect(await run(packedHookCommand(command), input), command.split('\n')[0]).toEqual(plain)
+        if (plain.stdout.includes('"deny"')) refusals++
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()])
+    // The comparison is of real answers: some of these calls are refused.
+    expect(refusals).toBeGreaterThanOrEqual(2)
+  }, 180_000)
 })

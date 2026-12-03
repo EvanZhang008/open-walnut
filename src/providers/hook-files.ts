@@ -9,10 +9,16 @@
  * it writes the settings file); the template pushes (spawn-template.ts) send each long hook
  * command as a token (`@walnut-hook-file:<sha256-32>`) with its text beside the settings as
  * `--walnut-hook-file <text>`, one template string per script, to a daemon that advertises
- * hook-files-v1 (an older one gets the inline template). The daemon puts the texts back before
- * a start records its args (inlineArgs), so its registry never holds this form.
+ * hook-files-v1. The daemon puts the texts back before a start records its args (inlineArgs),
+ * so its registry never holds this form.
+ *
+ * An older daemon takes the settings as one string, hooks inline. There each long hook rides
+ * gzipped and in base64, unpacked by the shell that runs it (packHookArgs): the scripts as they
+ * are no longer fit that string (2026-12-03: 124 KB of 120), and a guard must not be left out of
+ * a session because its daemon is old.
  */
 import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 
 export const HOOK_FILES_CAPABILITY = 'hook-files-v1'
 /** Mirrored inside createCliArgvFiles (it can reference nothing at module scope); a test pins both. */
@@ -55,7 +61,44 @@ export function compactHookArgs<T>(argv: ReadonlyArray<string | T>): Array<strin
   return [...argv.slice(0, at), '--settings', JSON.stringify(settings), ...pairs, ...argv.slice(at + 2)]
 }
 
-/** compactHookArgs when the daemon reads hook files, else argv as it is. */
+/** A command this long or longer is packed for a daemon that takes hooks inline: under it, packing saves little. */
+export const HOOK_PACK_MIN_CHARS = 2048
+
+/**
+ * A hook command gzipped and in base64, as a command that unpacks and runs it in the same shell:
+ * the script reads the hook's stdin and exits as it would alone. macOS before 13 decodes with -D,
+ * every other base64 with -d. A shell that cannot unpack it (no gzip, no base64) runs nothing and
+ * exits 0, as a hook that fails does.
+ */
+export function packedHookCommand(command: string): string {
+  const b = gzipSync(Buffer.from(command, 'utf8'), { level: 9 }).toString('base64')
+  return `walnut_hook='${b}'\neval "$( (printf '%s' "$walnut_hook" | base64 -d 2>/dev/null || printf '%s' "$walnut_hook" | base64 -D 2>/dev/null) | gzip -dc 2>/dev/null)"`
+}
+
+/** argv with the long hook commands of its `--settings <json>` packed in place (packedHookCommand). */
+export function packHookArgs<T>(argv: ReadonlyArray<string | T>): Array<string | T> {
+  const at = argv.findIndex((a, i) => a === '--settings' && typeof argv[i + 1] === 'string')
+  if (at < 0) return argv.slice()
+  let settings: { hooks?: Record<string, unknown> }
+  try { settings = JSON.parse(argv[at + 1] as string) } catch { return argv.slice() }
+  const hooks = settings && typeof settings === 'object' ? settings.hooks : undefined
+  if (!hooks || typeof hooks !== 'object') return argv.slice()
+  let packed = 0
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue
+    for (const group of groups as Group[]) {
+      for (const hook of Array.isArray(group?.hooks) ? group.hooks : []) {
+        if (typeof hook?.command !== 'string' || hook.command.length < HOOK_PACK_MIN_CHARS) continue
+        hook.command = packedHookCommand(hook.command)
+        packed++
+      }
+    }
+  }
+  if (packed === 0) return argv.slice()
+  return [...argv.slice(0, at), '--settings', JSON.stringify(settings), ...argv.slice(at + 2)]
+}
+
+/** compactHookArgs when the daemon reads hook files, else the hooks inline and packed. */
 export function hookArgsFor<T>(daemon: { hasCapability(cap: string): boolean } | null | undefined, argv: ReadonlyArray<string | T>): Array<string | T> {
-  return daemon?.hasCapability(HOOK_FILES_CAPABILITY) ? compactHookArgs(argv) : argv.slice()
+  return daemon?.hasCapability(HOOK_FILES_CAPABILITY) ? compactHookArgs(argv) : packHookArgs(argv)
 }

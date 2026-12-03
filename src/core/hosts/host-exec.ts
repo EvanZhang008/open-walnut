@@ -43,7 +43,8 @@ import { JOB_ID_RE, shellQuote } from '../../providers/host-exec-core.js'
 import type { RunShape } from './host-exec-legacy.js'
 import { redact } from './host-exec-redact.js'
 import { HOST_EXEC_DETACH_CAPABILITY, workSurvives } from './work-survives.js'
-import { soundGuardOn, soundRisk } from '../../providers/sound-guard.js'
+import { judgeLine, soundGuardOn } from '../../providers/sound-guard.js'
+import { SCREEN_REFUSED, SCREEN_REFUSED_EXIT, gatedLine, screenAwaySeconds, screenGateOn, type ScreenGateOptions } from '../../providers/screen-gate.js'
 import { INPUT_PREFIX, refusalAdvice } from '../../providers/sound-rules.js'
 
 export { redact }
@@ -441,6 +442,8 @@ export async function jobAnswer(host: string, jobId: string, reply: Record<strin
   return {
     host, jobId, running: reply.running === true, exitCode: reply.exitCode ?? null, signal: reply.signal ?? null,
     timedOut: reply.timedOut === true, ms: reply.ms, cwd: reply.cwd, ...shapeOf(reply, opts.known), output: shown,
+    // The screen gate on that host refused the line before any of it ran (providers/screen-gate.ts): its output says why.
+    ...(reply.exitCode === SCREEN_REFUSED_EXIT && raw.startsWith(SCREEN_REFUSED) ? { refused: 'screen_in_use' } : {}),
     truncated: opts.fromOffset === true ? false : offset !== undefined ? offset > 0 : reply.truncated === true,
     ...(more ? { more: true } : {}),
     offset: reply.offset, nextOffset: reply.nextOffset,
@@ -476,18 +479,36 @@ export async function jobAnswer(host: string, jobId: string, reply: Record<strin
 /**
  * A command that would make sound on that machine (speech, a player, a volume change or an unmute) never
  * runs, with no override: the same rule the Bash hook holds every session to (src/providers/sound-guard.ts).
- * Nor one that sends real input to its front window (cliclick, System Events keys), unless its own line
- * names why (WALNUT_INPUT_REASON).
+ * Nor one that sends real input to its screen (cliclick, System Events keys, an accessibility action),
+ * unless its own line names why (WALNUT_INPUT_REASON): then the answer is that input, which the screen
+ * gate on that host decides when the line runs there (providers/screen-gate.ts), or null where the gate is off.
  */
-function refuseSound(line: string): void {
-  if (!soundGuardOn()) return
-  const what = soundRisk(line)
-  if (!what) return
+function refuseSound(line: string): string | null {
+  if (!soundGuardOn()) return null
+  if (screenGateOn() && writesScreenGateFiles(line)) {
+    throw new HostExecError("Walnut refused this command: it would write the screen gate's files, which hold the person's yes to an agent acting on the screen they are using. Only their own yes writes one (walnut approve --screen-pass). Nothing ran.", 409, 'screen_gate_files')
+  }
+  const { hit: what, gated } = judgeLine(line)
+  if (!what) return screenGateOn() ? gated : null
   if (what.startsWith(INPUT_PREFIX)) {
     throw new HostExecError(`Walnut refused this command: ${refusalAdvice(what)} Nothing ran.`, 409, 'foreground_input', { input: what.slice(INPUT_PREFIX.length) })
   }
   throw new HostExecError(`Walnut refused this command: ${refusalAdvice(what)} Nothing ran.`, 409, 'makes_sound', { sound: what })
 }
+
+/**
+ * A line that names the screen gate's folder and writes: the rule of every session's own hook
+ * (approvals-guard-hook.ts), held here for a command sent to another machine. Reading stays open.
+ */
+function writesScreenGateFiles(line: string): boolean {
+  if (!/open-walnut\/screen-gate|cd [^;&|]*tmp\/open-walnut[\s\S]*screen-gate/i.test(line)) return false
+  const c = line.replace(/[0-9]?>(&[0-9]|\/dev\/null)/g, '')
+  return />|(sed|perl|ruby|yq)[^;&|]* -[a-z]*i|(^|[ ;&|("':])(tee|mv|cp|rm|truncate|dd|ln|install|rsync|chmod|chown|python3?|node|bun|deno|osascript) /i.test(c)
+}
+
+/** A test's machine for the screen gate (its idle time and lease directory as files): the real gate reads the host's own keyboard and mouse. */
+let screenGateForTesting: ScreenGateOptions = {}
+export function setScreenGateForTest(o: ScreenGateOptions | null): void { screenGateForTesting = o ?? {} }
 
 /** A command that can show a dialog on a Mac's screen runs only with `allow_prompts` (host-exec-prompts.ts). */
 async function screenForPrompts(host: string, line: string, allowed: boolean, cwd: string | undefined, taskId: string): Promise<void> {
@@ -527,7 +548,7 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   // The line the host runs (host-exec-core.ts commandLine): argv too may start a dialog.
   const line = hasCommand ? params.command! : 'exec ' + params.argv!.map(shellQuote).join(' ')
   // Before the grant: a command it would refuse asks nothing of the user.
-  refuseSound(line)
+  const gated = refuseSound(line)
   await screenForPrompts(host, line, params.allow_prompts === true, params.cwd, caller.taskId)
   const grantId = pinned !== null ? await pinnedGrant(caller, host, pinned) : await grantFor(caller, host, preview)
   const jobId = asked ?? `hx-${randomUUID()}`
@@ -583,8 +604,14 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
     }
     // Strict and keep shape the line here, after the dialog guards read the user's own text.
     const shaped = keepMod.shapedLine(params, jobId, kept && 'gen' in kept ? { gen: kept.gen } : { shellCd: kept !== null })
-    const runParams = shaped !== null ? { ...params, command: shaped } : params
-    ;({ send, known: shape, before } = await (await import('./host-exec-legacy.js')).runRequest(conn, host, caller, runParams, shaped ?? line))
+    // Input whose line named its reason: the screen gate goes in front, on the host whose screen it is.
+    // A kept shell and a strict run go as they are, in the gate's shell (a subshell would lose what keep
+    // carries, and hide strict's failing step): their end is guessed there.
+    const behindGate = gated === null ? null
+      : gatedLine(shaped ?? (hasCommand ? params.command! : params.argv!.map(shellQuote).join(' ')), caller.taskId, gated, { away: screenAwaySeconds(), ...screenGateForTesting, stampEnd: !keep && params.strict !== true, token: jobId })
+    const sent = behindGate ?? shaped
+    const runParams = sent !== null ? { ...params, argv: undefined, command: sent } : params
+    ;({ send, known: shape, before } = await (await import('./host-exec-legacy.js')).runRequest(conn, host, caller, runParams, sent ?? line))
     // Last look before anything reaches the host: from here to the send nothing waits.
     used = await assertStillGranted(caller.taskId, host, grantId, pinned !== null)
     if (kept && budgetLeft(caller, t0) < START_MIN_LEFT_MS) throw await tooLate()

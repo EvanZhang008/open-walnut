@@ -82,6 +82,20 @@ const CASES: Array<[string, () => Record<string, unknown>, boolean]> = [
   ['Write', () => ({ file_path: `${home}/other/config.yaml`, content: 'x: 1\n' }), false],
   ['Write', () => ({ file_path: `${home}/repo/src/core/approvals/keys.ts`, content: 'export {}' }), false],
   ['Read', () => ({ file_path: `${W()}/approvals/keys.json` }), false],
+  // The screen gate's lease and passes (providers/screen-gate.ts): a pass is the person's yes to an agent
+  // acting on the screen they are using, so no session writes one, or clears the lease another task holds.
+  ['Bash', () => ({ command: 'echo 9999999999 > /tmp/open-walnut/screen-gate/pass-task-a' }), true],
+  ['Bash', () => ({ command: 'rm -f /tmp/open-walnut/screen-gate/lease' }), true],
+  ['Bash', () => ({ command: 'rm -rf /private/tmp/open-walnut/screen-gate' }), true],
+  ['Bash', () => ({ command: `python3 -c 'open("/tmp/open-walnut/screen-gate/pass-task-a","w").write("9")'` }), true],
+  ['Write', () => ({ file_path: '/tmp/open-walnut/screen-gate/pass-task-a', content: '9999999999\n' }), true],
+  ['Edit', () => ({ file_path: '/private/tmp/open-walnut/screen-gate/lease', old_string: 'task-b', new_string: 'task-a' }), true],
+  ['Bash', () => ({ command: 'cd /tmp/open-walnut && echo 9999999999 > screen-gate/pass-task-a' }), true],
+  ['Bash', () => ({ command: 'cd /tmp/open-walnut && cat screen-gate/lease' }), false],
+  ['Bash', () => ({ command: 'cat /tmp/open-walnut/screen-gate/lease 2>/dev/null' }), false],
+  ['Bash', () => ({ command: 'ls -la /tmp/open-walnut/screen-gate/' }), false],
+  ['Write', () => ({ file_path: `${home}/repo/src/providers/screen-gate.ts`, content: 'export {}' }), false],
+  ['Bash', () => ({ command: "sed -i '' s/a/b/ src/providers/screen-gate.ts tests/providers/screen-gate.test.ts" }), false],
 ]
 
 describe('approvals guard hook', () => {

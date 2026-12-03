@@ -24,7 +24,7 @@ import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
-import { compactHookArgs, hookArgsFor, HOOK_FILE_FLAG, HOOK_FILE_TOKEN, HOOK_FILE_MIN_CHARS, HOOK_FILES_CAPABILITY } from '../../src/providers/hook-files.js'
+import { compactHookArgs, hookArgsFor, packHookArgs, HOOK_FILE_FLAG, HOOK_FILE_TOKEN, HOOK_FILE_MIN_CHARS, HOOK_FILES_CAPABILITY } from '../../src/providers/hook-files.js'
 import { createCliArgvFiles as createBeforeHookFiles } from '../fixtures/argv-files/cli-argv-files-core-before-hooks.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { guardedPath } from '../setup/exec-guard.js'
@@ -77,9 +77,12 @@ describe('hook files: the server half', () => {
     expect(JSON.parse(settings).env).toEqual({ OPEN_WALNUT_API_URL: 'http://127.0.0.1:1' })
   })
 
-  it('an older daemon gets the inline form; a template keeps its slots', () => {
-    expect(hookArgsFor({ hasCapability: () => false }, ARGS)).toEqual(ARGS)
-    expect(hookArgsFor(null, ARGS)).toEqual(ARGS)
+  it('an older daemon gets the inline form, its long hooks packed (spawn-template-parity.test.ts runs them); a template keeps its slots', () => {
+    const inline = hookArgsFor({ hasCapability: () => false }, ARGS)
+    expect(inline).toEqual(packHookArgs(ARGS))
+    expect(inline).toHaveLength(ARGS.length)
+    expect(commands(valueOf(inline as string[], '--settings')).map((c) => c.event + c.matcher)).toEqual(commands(SETTINGS).map((c) => c.event + c.matcher))
+    expect(hookArgsFor(null, ARGS)).toEqual(packHookArgs(ARGS))
     expect(hookArgsFor({ hasCapability: (c) => c === HOOK_FILES_CAPABILITY }, ARGS)).toEqual(compactHookArgs(ARGS))
     expect(ADVERTISED_DAEMON_CAPABILITIES).toContain(HOOK_FILES_CAPABILITY)
     const slot = { slot: 'sid' }

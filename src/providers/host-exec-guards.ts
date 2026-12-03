@@ -50,6 +50,7 @@ export const WRAPPERS: Record<string, Wrapper> = {
   command: (a) => (a.some((w) => w === '-v' || w === '-V') ? null : skipOptions(a, [])),
   builtin: () => 0,
   nohup: () => 0,
+  setsid: (a) => skipOptions(a, []),
   unbuffer: () => 0,
   time: (a) => skipOptions(a, ['-o', '-f']),
   nice: (a) => skipOptions(a, ['-n', '--adjustment']),

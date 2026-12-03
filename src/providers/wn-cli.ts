@@ -259,6 +259,8 @@ USAGE
   walnut approve "<what>" [--timeout 10m] [--detail file|-] [--why "<line>"]   wait for a person's yes (any device they are signed in on): exit 0 approve, 1 deny, 2 no answer, 3 error, 4 held until they are back (you are told when to ask again)
     [--single-use]   strict: bound to this run's --detail, checked here, used once (5m at most)
     [--request-only | --approval <id>]   ask, print the id and exit 4; later rerun the same command with --approval <id> to wait and go on
+    [--screen-pass]   their yes lets this task act on this machine's screen for 30 minutes while they use it
+  walnut screen-gate begin "<what>" | end   for a script that clicks or types on this machine by itself: begin exits 3 while its person uses it
   walnut pass list | get <item> --purpose "<why>" | run --purpose "<why>" --env NAME=<item> -- <cmd> | sync-bitwarden (Walnut runs bw)   passwords from the vault (run masks them in output)
   walnut browser open <url> | snapshot | click <ref> | type [<ref>] <text> | screenshot [<file>] | ...   the user's own browser (walnut browser for all actions)
   walnut --help | walnut tools --help
@@ -907,6 +909,8 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   // `walnut guide | head` closes the pipe early: EPIPE on stdout is the reader
   // saying "enough", not an error — without this Node prints an uncaught stack.
   process.stdout.on('error', (e: NodeJS.ErrnoException) => { if (e?.code === 'EPIPE') process.exit(0) })
+  // The screen gate for a helper script on this host: decided here, no Walnut asked (screen-gate.ts).
+  if (argv[0] === 'screen-gate') return (await import('./screen-gate.js')).runScreenGateCli(argv.slice(1))
   if (argv[0] === 'mcp') return runMcpCli(argv.slice(1))
   if (argv[0] === 'mcp-server') return runMcpServer(argv.slice(1))
   const parsed = parseWalnutCliArgs(argv)
@@ -1621,12 +1625,13 @@ async function runApproveViaGateway(socketPath: string, sid: string, argv: strin
       return APPROVE_EXIT.error
     }
   }
-  return runApprove({
+  const code = await runApprove({
     what: parsed.what, detail, timeoutMs: parsed.timeoutMs, json: parsed.json,
     cwd: process.cwd(), ...(parsed.command ? { command: parsed.command } : {}),
     ...(parsed.why ? { why: parsed.why } : {}),
     ...(parsed.singleUse ? { singleUse: true } : {}),
     ...(parsed.requestOnly ? { requestOnly: true } : {}),
+    ...(parsed.screenPass ? { screenPass: true } : {}),
     ...terminalSessionArg(process.env),
     ...(parsed.approvalId ? { approvalId: parsed.approvalId } : {}),
     askerSession: sid,
@@ -1636,6 +1641,7 @@ async function runApproveViaGateway(socketPath: string, sid: string, argv: strin
     out: (line) => { process.stdout.write(line + '\n') },
     onInterrupt: onProcessInterrupt,
   })
+  return code
 }
 
 async function runWait(

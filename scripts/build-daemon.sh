@@ -94,6 +94,7 @@ SOURCES=(
   src/providers/daemon-capabilities.ts
   src/providers/gateway-core.ts
   src/providers/wn-cli.ts
+  src/providers/screen-gate.ts
   src/providers/gateway-request.ts
   src/providers/tool-args-source.ts
   src/ops/op-help.ts

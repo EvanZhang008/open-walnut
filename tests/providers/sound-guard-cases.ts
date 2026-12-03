@@ -67,7 +67,7 @@ export const SOUND_CASES: Array<[string, boolean]> = [
   ['pacat -r > rec.raw', false],
   ['open .', false],
   ['open report.html', false],
-  ['open -a Safari https://example.com', false],
+  ['open -g -a Safari https://example.com', false],
   // Volume and unmute.
   [`osascript -e 'set volume output volume 70'`, true],
   [`osascript -e 'set volume output muted false'`, true],
@@ -87,7 +87,6 @@ export const SOUND_CASES: Array<[string, boolean]> = [
   [`osascript -e 'get volume settings'`, false],
   [`osascript -e 'output volume of (get volume settings)'`, false],
   [`osascript -e 'say "hi" saving to "/tmp/hi.aiff"'`, false],
-  [`osascript -e 'tell application "Finder" to activate'`, false],
   ['amixer set Master unmute', true],
   ['amixer sset Master 80%', true],
   ['amixer set Master mute', false],
@@ -372,4 +371,90 @@ export const INPUT_CASES: Array<[string, boolean]> = [
   ['echo "never run cliclick on his Mac"', false],
   ['brew info cliclick', false],
   ['git commit -m "refuse cliclick and System Events keystrokes"', false],
+  // 2026-12-02: three tasks drove a Mac and its iPhone Mirroring window; none of these was seen as input.
+  [`osascript -e 'tell application "System Events" to tell process "iPhone Mirroring" to perform action "AXPress" of button "Connect" of group 1 of window 1'`, true],
+  [`osascript -e 'tell application "System Events" to set value of text field 1 of window 1 of process "Notes" to "hi"'`, true],
+  [`osascript -e 'tell application "System Events" to set frontmost of process "iPhone Mirroring" to true'`, true],
+  ["swift - <<'EOF'\nAXUIElementPerformAction(button, kAXPressAction as CFString)\nEOF", true],
+  ['agent-desktop click @s1:e12', true],
+  ['~/tools/agent-desktop --session t1 type @s1:e3 "hello"', true],
+  ['agent-desktop double-click @s1:e4 --app Finder', true],
+  ['agent-desktop batch steps.json', true],
+  // A verb the list does not know is input: a new one acts until it is listed as a read.
+  ['agent-desktop frobnicate @s1:e1', true],
+  ['iphone-control tap 150 492', true],
+  ['~/bin/iphone-control key home', true],
+  ['iphone-control secret-digits walnut pass get item-1 --purpose unlock', true],
+  ['cua-driver click 10 10', true],
+  // Looking and reading stay free.
+  ['agent-desktop snapshot --app Finder -i --compact', false],
+  ['agent-desktop --session t1 get @s1:e3 value', false],
+  ['agent-desktop --help', false],
+  ['agent-desktop', false],
+  ['iphone-control look /tmp/s.png', false],
+  ['iphone-control idle', false],
+  [`osascript -e 'tell application "System Events" to tell process "iPhone Mirroring" to get entire contents of window 1'`, false],
+  [`osascript -e 'tell application "Notes" to set body of note 1 to "activate later"'`, false],
+  ['open -g -a "iPhone Mirroring"', false],
+  // The review of the first gate (2026-12-03): ways around the names, the verb and the reason.
+  [`osascript -e 'tell application "System Events" to tell process "Notes" to set the value of text field 1 of window 1 to "a"'`, true],
+  [`osascript -l JavaScript -e 'Application("System Events").processes.byName("Notes").frontmost = true'`, true],
+  [`osascript -e 'tell application "System Events" to tell process "Notes" to increment slider 1 of window 1'`, true],
+  [`osascript -e 'tell application "System Events" to set value of property list item "k" of property list file "~/x.plist" to 1'`, false],
+  ["python3 -c 'from AppKit import NSWorkspace; app.activateWithOptions_(0)'", true],
+  // A wrapper named after a tool, a tool in capitals (a Mac's file names are case-blind), a tool run as a script.
+  ['agent-desktop-local click @s1:e2', true],
+  ['~/skills/computer-use/bin/peekaboo-local click --on B1', true],
+  ['AGENT-DESKTOP click @s1:e2', true],
+  ['CLICLICK c:1,1', true],
+  ['bash ~/skills/iphone-mirroring/bin/iphone-control tap 1 1', true],
+  ['python3 tools/iphone-control.py tap 1 1', true],
+  ['./iphone-control.sh look out.png', false],
+  ['bash tools/iphone-control look out.png', false],
+  ['setsid cliclick c:1,1', true],
+  // An option's value is never the verb, and no option hides an acting verb after it.
+  ['agent-desktop --session snapshot click @e1', true],
+  ['agent-desktop -- snapshot click', true],
+  ['agent-desktop --new-option snapshot click @e1', true],
+  ['agent-desktop --app Press snapshot', false],
+  ['agent-desktop find --text click', false],
+  // Window and app commands of Peekaboo, Hammerspoon's event taps, inline Swift.
+  ['peekaboo window focus --app Notes', true],
+  ['peekaboo app switch --to Notes', true],
+  ['peekaboo image --mode window --path /tmp/s.png', false],
+  ['peekaboo list apps', false],
+  [`hs -c 'hs.eventtap.keyStroke({}, "a")'`, true],
+  [`hs -c 'print(hs.host.idleTime())'`, false],
+  [`swift -e 'import CoreGraphics; CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)?.post(tap: .cghidEventTap)'`, true],
+  // The reason: before env -S it covers the line; one that is a command's output is none.
+  [`WALNUT_INPUT_REASON='the person asked for this job' env -S 'cliclick c:1,1'`, false],
+  ['WALNUT_INPUT_REASON=$(echo aaaaaaaaaaaaaaaa) cliclick c:1,1', true],
+  // Over ssh no reason counts: the gate here reads this machine, not that one.
+  [`WALNUT_INPUT_REASON='a reason does not cross to that machine' ssh studio-mac cliclick c:1,1`, true],
+  [`ssh studio-mac "WALNUT_INPUT_REASON='nor one named over there' cliclick c:1,1"`, true],
+  [`WALNUT_INPUT_REASON='the person asked for this phone job' iphone-control tap 150 492`, false],
+]
+
+/**
+ * An app brought to the front (sound-rules.ts OPEN_FRONT, OSA_FRONT), for both twins: [command, what
+ * the screen gate is asked about, or null]. No reason is asked for it and it is never a hit: it runs
+ * when nobody is using the machine, and is refused by the gate while its person is.
+ */
+export const FRONT_CASES: Array<[string, 'open' | 'osa' | null]> = [
+  [`osascript -e 'tell application "Finder" to activate'`, 'osa'],
+  [`osascript -l JavaScript -e 'Application("Safari").activate()'`, 'osa'],
+  [`osascript -e 'tell application "Notes" to reopen'`, 'osa'],
+  ['open -a "iPhone Mirroring"', 'open'],
+  ['open -a Safari https://example.com', 'open'],
+  ['open -a "Google Chrome" http://localhost:3000', 'open'],
+  ['open -b com.apple.Notes', 'open'],
+  [`bash -c 'open -a Xcode app.xcodeproj'`, 'open'],
+  // Behind the person's window, a file or a link, another machine: not judged.
+  ['open -g -a "iPhone Mirroring"', null],
+  ['open -ga Simulator', null],
+  ['open report.html', null],
+  ['open https://example.com', null],
+  ['ssh studio-mac open -a Notes', null],
+  [`osascript -e 'tell application "Notes" to set body of note 1 to "activate later"'`, null],
+  [`osascript -e 'tell application "Finder" to get name of every window'`, null],
 ]

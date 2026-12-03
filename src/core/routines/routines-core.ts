@@ -21,7 +21,7 @@ import type { CronService } from '../cron/index.js';
 import type { CronJob, CronJobPatch, TriggerCheck } from '../cron/types.js';
 import { missedRuns } from '../cron/run-log.js';
 import { requireTriggerDaemon } from './trigger-daemon.js';
-import { assertCheckHostAllowed, checkCallerOrigin, checkCommandChanged } from './check-host-policy.js';
+import { assertCheckHostAllowed, assertCheckLeavesScreenAlone, checkCallerOrigin, checkCommandChanged } from './check-host-policy.js';
 import { exemptTemplateRun } from './trigger-templates.js';
 import { REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js';
 import { isCompanion, isFollower, isHostReplicaProgram } from '../server-role.js';
@@ -134,6 +134,8 @@ export function checkShapeForSave(input: { schedule?: unknown; check?: unknown }
   if (!check.run || !check.run.trim()) {
     throw new SessionControlError('check.run is required: a trigger needs a command to run', 400);
   }
+  // A command already saved is not judged again by a change to its interval or host.
+  if (check.run !== existing?.check?.run) assertCheckLeavesScreenAlone(check.run);
   return check;
 }
 

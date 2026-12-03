@@ -81,15 +81,66 @@ export function soundAdvice(what: string): string {
  * presses keys into whatever window is in front (2026-11-09: a task session drove cliclick on a Mac
  * while its person watched a video there; telling the session was not enough). A test drives its own
  * window without it: Playwright's page.click and XCUITest send their events inside the app, and a
- * simulator takes `xcrun simctl io` / idb. A command that truly must drive its own window this way names
+ * simulator takes `xcrun simctl io` / idb. A command that truly must drive the screen this way names
  * why on its own line: `WALNUT_INPUT_REASON='<why, 10+ characters>' cliclick ...`. The reason covers everything that
  * command runs (its inline code, a shell line it starts) and only input: sound stays refused.
+ *
+ * A reason is not enough while the machine's person is using it (2026-12-02: three tasks drove a Mac
+ * and its iPhone Mirroring window with a reason of their own, one while its person typed, whose keys
+ * landed in the task's search field; two of them drove the same window at once). A command with a
+ * reason is "gated": it runs only once the screen gate on that machine lets it (screen-gate.ts: nobody
+ * at the keyboard or mouse for a while, or their own yes, and no other task on the screen).
  */
 
 /** Programs that send real input to the front app whatever their arguments. */
-export const INPUT_PROGRAMS = ['cliclick', 'xdotool', 'ydotool', 'wtype', 'xte', 'dotool'] as const
+export const INPUT_PROGRAMS = ['cliclick', 'xdotool', 'ydotool', 'wtype', 'xte', 'dotool', 'cua-driver'] as const
 /** Programs whose subcommand (any word that is no option) sends real input or drives the UI. */
-export const INPUT_SUBCOMMANDS = { peekaboo: '^(click|type|press|hotkey|scroll|swipe|drag|move|paste|menu|dialog|agent|run)$' } as const
+export const INPUT_SUBCOMMANDS = { peekaboo: '^(click|type|press|hotkey|scroll|swipe|drag|move|paste|menu|dialog|agent|run|focus|switch|launch|quit|relaunch|hide|unhide|minimize|maximize|resize|set-bounds|move-window|close|open)$' } as const
+/**
+ * Screen tools judged by their verbs (every word that is no option and no option's value): input when
+ * one of them is in `acts`; else a read when one is in `reads`; else input (a verb this list does not
+ * know, or none at all). Any acting word counts, wherever it stands: an option this list does not know
+ * to take a value must not hide the verb after it (`--new-option snapshot click`).
+ * agent-desktop acts through the accessibility tree, headless or not: the window it changes is one the
+ * person sees. iphone-control drives the phone through the iPhone Mirroring window, which takes the front.
+ */
+export const INPUT_VERB_TOOLS: Record<string, { reads: string; acts: string; values: string }> = {
+  'agent-desktop': {
+    // Its options that take a value (every command's --help of 1.0.2): a value is never the verb.
+    values: '^(-w|--(accent|action|agent-id|amount|app|arg|bow|button|count|cwd|description|direction|drop-delay|duration|dwell-ms|dx|dy|element|env|event|expected-app|expected-title|file-url|fill|format|from|from-xy|height|hotspot|image|label|limit|max-depth|max-words|modifiers|motion-seed|name|native-id|nth|older-than|out|overshoot|pointer-hotspot|pointer-image|predicate|property|rim|role|root|screen|screenshot|session|size|state|surface|text|timeout|timeout-ms|title|to|to-xy|trace|travel-ms|tremor|value|wait-for|wait-for-gone|wait-for-scope|wait-timeout|width|window|window-id|x|xy|y))$',
+    reads: '^(snapshot|find|screenshot|get|is|list-windows|list-displays|list-apps|list-surfaces|list-notifications|wait|status|permissions|version|skills|session|trace|cursor-overlay|clipboard-get|help)$',
+    acts: '^(click|double-click|triple-click|right-click|type|press|key-down|key-up|set-value|toggle|check|uncheck|select|expand|collapse|scroll|scroll-to|focus|focus-window|hover|drag|mouse-move|mouse-click|mouse-down|mouse-up|mouse-wheel|open-system-surface|clipboard-set|clipboard-clear|notification-action|dismiss-notification|dismiss-all-notifications|launch|batch)$',
+  },
+  'iphone-control': { values: '^$', reads: '^(show|look|idle|help)$', acts: '^(tap|swipe|scroll|text|digits|secret-digits|key)$' },
+}
+/** A screen tool asked only for its help or version: no verb, and nothing acts. */
+export const INPUT_VERB_HELP_RE = '^(-h|--help|-V|--version)$'
+/**
+ * Every input tool the guard knows by name. A program named after one, `<tool>-<anything>` or
+ * `<tool>.<anything>` (a wrapper beside it: `agent-desktop-local`, `peekaboo-local`), is judged as that
+ * tool: 2026-12-02 the first click of the incident went through such a wrapper, whose own check an
+ * agent's variable switched off.
+ */
+export const INPUT_TOOL_NAMES = [...INPUT_PROGRAMS, 'peekaboo', ...Object.keys(INPUT_VERB_TOOLS)] as const
+/** Flags of macOS `open` that keep what it opens behind the person's window: -g (background), -j (hidden). */
+export const OPEN_BEHIND_RE = '^(-[a-zA-Z]*[gj][a-zA-Z]*|--background|--hide)$'
+/** Flags of macOS `open` that name an app to open (and bring to the front): -a, -b. */
+export const OPEN_APP_RE = '^-[a-zA-Z]*[ab]$'
+/**
+ * An app brought to the front (`open -a`, AppleScript `activate`): the person's next keys land in it.
+ * It sends no input itself, so no reason is asked for it: it goes to the screen gate as it is, and
+ * runs when nobody is using the machine. Over ssh it is not judged.
+ */
+/** What the guards call it, with the way that needs no gate. */
+export const OPEN_FRONT = 'open -a, which brings the app to the front: open -g -a keeps it behind'
+/** What the guards call an AppleScript `activate` or `reopen`. */
+export const OSA_FRONT = 'an app brought to the front'
+/**
+ * Input found in what `ssh host ...` runs starts with this: no reason on this line reaches the other
+ * machine, and the screen gate here reads this machine's keyboard, not that one's. It is refused;
+ * host_exec is the way there (the gate rides with the line).
+ */
+export const INPUT_OVER_SSH = 'over ssh: '
 /** Python modules that send real input: `python3 -m <one>` and a package runner of one are refused as the programs are. */
 export const INPUT_MODULES = ['pyautogui', 'pynput', 'autopy'] as const
 /**
@@ -127,11 +178,17 @@ export const PACKAGE_SUFFIX_RE = '\\.(git|tgz|tar\\.gz|zip|whl)$'
 export const PYTHON_FLAGS_RE = '^-[bBdEhiIOPqRsSuvVx]+$'
 export const PYTHON_VALUE_FLAG_RE = '^-[bBdEhiIOPqRsSuvVx]*[WX]'
 export const PYTHON_MODULE_RE = '^-[bBdEhiIOPqRsSuvVx]*m'
-/** AppleScript / JXA through System Events (matched on the text as written) clicking or pressing keys (strings emptied). */
+/** AppleScript / JXA through System Events (matched on the text as written) clicking, pressing keys, or acting on an element (`perform action "AXPress"`, `set value`) (strings emptied). */
 export const OSA_SYSTEM_EVENTS = 'system events'
-export const OSA_INPUT_RE = word('keystroke|key[ \t]+code|keycode|key[ \t]+down|keydown|key[ \t]+up|keyup|click')
-/** Code that posts input events or moves the pointer, outside its strings. */
-export const CODE_INPUT_API_RE = 'cgeventpost|cgeventcreatemouseevent|cgeventcreatekeyboardevent|cgwarpmousecursorposition|cgdisplaymovecursortopoint|\\.post[ \t]*\\([ \t]*tap[ \t]*:|pyautogui|pynput|robotjs|nut-tree|autopy|(movemouse|movemousesmooth|mouseclick|keytap|typestring)[ \t]*\\('
+export const OSA_INPUT_RE = word('keystroke|key[ \t]+code|keycode|key[ \t]+down|keydown|key[ \t]+up|keyup|click|perform|increment|decrement|confirm|pick|select')
+/** The same, setting what an element shows or holds: `set value of ...`, `set the frontmost of ...`, JXA `.value = ...`. */
+export const OSA_SET_RE = `${word('set[ \t]+(the[ \t]+)?(value|focused|selected|frontmost)')}|\\.(value|focused|selected|frontmost)[ \t]*=([^=]|$)`
+/** System Events also edits property list files (`set value of property list item ...`): that sets no element. */
+export const OSA_PLIST_RE = 'property list (item|file)'
+/** AppleScript / JXA that brings an app to the front (strings emptied): what its person types next lands there. */
+export const OSA_ACTIVATE_RE = word('activate|reopen')
+/** Code that posts input events, moves the pointer or acts on an accessibility element, outside its strings. */
+export const CODE_INPUT_API_RE = 'cgeventpost|cgeventcreatemouseevent|cgeventcreatekeyboardevent|cgwarpmousecursorposition|cgdisplaymovecursortopoint|axuielementperformaction|axuielementsetattributevalue|activatewithoptions|activateignoringotherapps|hs\\.eventtap|\\.post[ \t]*\\([ \t]*tap[ \t]*:|pyautogui|pynput|robotjs|nut-tree|autopy|(movemouse|movemousesmooth|mouseclick|keytap|typestring)[ \t]*\\('
 /** What a hit of this kind starts with; the rest names what was found. */
 export const INPUT_PREFIX = 'foreground input: '
 /** The assignment, on the command's own line, that lets one through: its value at least 10 characters. */
@@ -139,10 +196,16 @@ export const INPUT_REASON_VAR = 'WALNUT_INPUT_REASON'
 export const INPUT_REASON_MIN = 10
 
 export function inputAdvice(what: string): string {
-  return `it would send real input (${what}) to the front window of this machine, where a person may be working. `
+  if (what.startsWith(INPUT_OVER_SSH)) {
+    return `it would send real input (${what.slice(INPUT_OVER_SSH.length)}) to the screen of another machine over ssh, where a person may be working. `
+      + 'No reason on this line reaches that machine, and Walnut cannot tell from here whether its person is using it. '
+      + 'Run the command on that machine with host_exec: the screen gate goes with the line and decides there.'
+  }
+  return `it would send real input (${what}) to the screen of this machine, where a person may be working. `
     + 'Drive only a window the test owns, from inside it: Playwright (page.click, keyboard.type), '
-    + 'XCUITest, `xcrun simctl io` or idb. If this command truly must drive its own window this way, '
-    + `put ${INPUT_REASON_VAR}='<why, ${INPUT_REASON_MIN}+ characters>' in front of it on the same line.`
+    + 'XCUITest, `xcrun simctl io` or idb. If this command truly must drive the screen this way, '
+    + `put ${INPUT_REASON_VAR}='<why, ${INPUT_REASON_MIN}+ characters>' in front of it on the same line: `
+    + 'it then runs only while nobody is using that machine.'
 }
 
 /** The refusal both guards give for a hit, after "Walnut refused this command: ". */

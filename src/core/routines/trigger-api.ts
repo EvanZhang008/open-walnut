@@ -29,7 +29,7 @@ import {
   createLimitWarning, isTimeLimitError, killedAtLimitText, limitUse, limitUseLine, limitWarning, recentTestRun,
   rememberTestRun, TEST_RETRY_RELINK_MS, testRunDeadlineMs, timeLimitSeconds,
 } from '../cron/trigger-time-limit.js';
-import { assertCheckHostAllowed, checkCallerOrigin } from './check-host-policy.js';
+import { assertCheckHostAllowed, assertCheckLeavesScreenAlone, checkCallerOrigin } from './check-host-policy.js';
 import {
   TriggerTemplateError, exemptTemplateRun, parseTemplateRun, templateOriginRefusal, prepareTemplate, requireTriggerTemplate, templateRun,
 } from './trigger-templates.js';
@@ -130,6 +130,7 @@ export async function testRoutineCheck(
   const run = str(rawCheck.run);
   if (!run) throw new SessionControlError('check.run is required', 400);
   const templateCheck = parseTemplateRun(run) !== null;
+  assertCheckLeavesScreenAlone(run);
   const caller = await callerSessionPlace(callerSid);
   const host = templateCheck ? triggerHost(str(rawCheck.host) || LOCAL_HOST) : triggerHost(str(rawCheck.host) || caller.host);
   // The directory trigger_create would arm it in (the calling session's, when it names none), so the

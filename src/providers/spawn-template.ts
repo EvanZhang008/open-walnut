@@ -212,7 +212,7 @@ export async function pushRoutineSpawnTemplate(
     defaultMode, implicitModeCli: choice.cli ?? null, home: o.home, hostKey: o.hostKey,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
   })
-  // Long hook scripts ride files on a daemon that reads them (hook-files.ts); the hash covers that form.
+  // Long hook scripts ride files on a daemon that reads them, and packed inline on an older one (hook-files.ts); the hash covers that form.
   template.argv = hookArgsFor(host, template.argv)
   const { builtAt: _at, ...content } = template
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
@@ -246,7 +246,7 @@ export async function pushHostSpawnTemplate(
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
     agents: await hostAgentTools(),
   })
-  // Long hook scripts ride files on a daemon that reads them (hook-files.ts); the hash covers that form.
+  // Long hook scripts ride files on a daemon that reads them, and packed inline on an older one (hook-files.ts); the hash covers that form.
   template.argv = hookArgsFor(host, template.argv)
   const { builtAt: _at, ...content } = template
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
