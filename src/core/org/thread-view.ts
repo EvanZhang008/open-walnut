@@ -393,7 +393,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts),
   // and with the reply option every message of his whose answer is only a holding part.
   const { repliedAt } = replyStanding(t);
-  const waiting = exchanges.filter((x, i) => holds(x) || (i > lastSaid && !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt)));
+  const after = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
+  const waiting = opts.reply ? exchanges.filter((x) => holds(x) || after.includes(x)) : after;
   let summary: SummaryLine<M>;
   const at = described?.at ? { at: described.at } : {};
   if (described?.exchange) summary = { text: described.text, by: 'node', from: 'answer', exchange: described.exchange, whole: true, ...at };
