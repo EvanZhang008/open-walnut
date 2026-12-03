@@ -56,6 +56,11 @@ export interface OrgThread {
   /** One line under the subject of what is newest, and when it was written (threads_reply_is_card; components/org/thread-reply-card-model.ts). */
   latest?: string;
   latest_at?: string;
+  /** With replyIs: the part whole when `reply` holds only its head, the result it replaced while he had
+   *  not seen it, and the digest of the `reply` both were written beside (read through the shared view's cardView). */
+  replyWhole?: string;
+  replyEarlier?: string;
+  replyKey?: string;
   tasks?: string[];
   messages: OrgThreadMessage[];
   /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */

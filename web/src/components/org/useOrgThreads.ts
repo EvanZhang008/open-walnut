@@ -14,6 +14,7 @@ import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { leftByHimAt } from './leave-motion-parts';
+import { withRecord } from './thread-row-merge';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 
 export interface OrgThreadsState {
@@ -59,10 +60,10 @@ export type LeaveSettle = (ok: boolean, saved?: OrgThread, why?: string) => void
  * answered, his words on it until the next read brings the filed message. Pure.
  */
 export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString()): OrgThread {
-  if (t.closed) return saved ? { ...t, ...saved } : t;
+  if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
-  // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays.
-  const merged = saved ? { ...rest, ...saved }
+  // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
+  const merged = saved ? withRecord(rest, saved)
     : words?.trim() ? { ...rest, messages: [...rest.messages, { id: `local-${at}`, at, text: words, via: 'follow-up' as const }] } : rest;
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }
@@ -95,7 +96,7 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
 /** The server's answer to an Acknowledge it kept open, over the listed row: no snooze of his holds it any more (his watch does, as the server keeps it). */
 function keptOpen(t: OrgThread, saved: OrgThread): OrgThread {
   const { watched: _w, snoozed: _s, ...rest } = t;
-  return { ...rest, ...saved };
+  return withRecord(rest, saved);
 }
 
 /** The soonest snooze still to end (ms), so the view reads again when that thread comes back. */
