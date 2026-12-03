@@ -159,4 +159,25 @@ describe('a replica takes the leader\'s order without rewriting its whole store'
     expect(at).toBeGreaterThan(0)
     expect(src.slice(at, end)).not.toMatch(/\bwriteStore\(|\breadStore\(/)
   })
+
+  it('the copy\'s order is read from the id index, never a walk of the whole table', async () => {
+    // 2026-12-03 13:20Z on a dev host: `SELECT id FROM tasks ORDER BY rowid` walked all ~12,500 pages
+    // of a 50 MB copy cold and held the service's loop 2.3 s inside the apply.
+    primary = Array.from({ length: 30 }, (_, i) => row(`t${String(i).padStart(3, '0')}`))
+    await syncTaskReplica(deps)
+    leaderEditMovesToEnd('t004', { summary: 'moved' })
+    await syncTaskReplica(deps)
+    const src = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../../src/core/task-manager.ts'), 'utf8') as string
+    const at = src.indexOf('function taskRowOrder(')
+    const sql = /prepare\('([^']+)'\)/.exec(src.slice(at, src.indexOf('\n}\n', at)))?.[1]
+    expect(sql).toBeTruthy()
+    const plan = (getDb()!.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((x) => x.detail).join(' | ')
+    expect(plan).toMatch(/COVERING INDEX/)
+    expect(tm.taskRowOrder(getDb()! as never)).toEqual(copyOrder())
+    expect(copyOrder()).toEqual(primary.map((t) => t.id))
+    // Every order read in the apply goes through it.
+    const apply = src.slice(src.indexOf('async function applyTaskReplicaNow('), src.indexOf('\n}\n', src.indexOf('async function applyTaskReplicaNow(')))
+    expect(apply).not.toMatch(/FROM tasks[^']*ORDER BY rowid/)
+    expect(apply).toMatch(/taskRowOrder\(handle\)/)
+  })
 })

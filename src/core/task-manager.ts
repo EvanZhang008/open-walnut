@@ -8393,7 +8393,7 @@ async function applyTaskReplicaNow(change: Parameters<typeof applyTaskReplica>[0
       writeReplicaRows(handle, rows, removeIds, out);
       // The leader's order: only the rows out of place move (task-replica-order.ts), never the whole store.
       if (change.order) {
-        const current = handle.prepare('SELECT id FROM tasks ORDER BY rowid').pluck().all() as string[];
+        const current = taskRowOrder(handle);
         moved = reappendRows(handle, rowsToReappend(current, change.order));
         // A leader permutation (or a row this side moved first) moves most rows: rare, and worth seeing.
         if (moved.length > 100) log.task.info('applyTaskReplica: the order moved many rows', { moved: moved.length, rows: current.length });
@@ -8413,6 +8413,18 @@ async function applyTaskReplicaNow(change: Parameters<typeof applyTaskReplica>[0
     patchStoreCacheRows([...rows.map((r) => r.id), ...removeIds], { moveToEnd: moved, registry: !!change.registry });
     return out;
   });
+}
+
+/**
+ * The copy's task ids in store order (rowid order), read from the id index alone. `SELECT id ...
+ * ORDER BY rowid` walks the whole table (about 12,500 pages, 50 MB on a real copy) and, with the
+ * pages cold, held a host service's loop 2.3 s inside the apply (2026-12-03 13:20Z, 630k page-ins);
+ * the id index holds every (id, rowid) pair in a few hundred KB, so the read costs that instead.
+ */
+export function taskRowOrder(handle: Parameters<Parameters<typeof dbTransaction>[0]>[0]): string[] {
+  const rows = handle.prepare('SELECT rowid AS r, id FROM tasks').all() as Array<{ r: number; id: string }>;
+  rows.sort((a, b) => a.r - b.r);
+  return rows.map((x) => x.id);
 }
 
 /** A replica's row copies, inside the caller's transaction: O(rows sent), every column bound (an absent field is a clear). */
