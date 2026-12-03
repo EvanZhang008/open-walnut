@@ -55,6 +55,24 @@ describe('health sync ingest', () => {
     expect(night.asleepMin).toBe(470)
   })
 
+  // 2026-12-03, the Mac: a phone's resync sent 498k stored heart-rate samples in an hour, and each
+  // built its row (two time-zone formats) before its insert was ignored: the memory burst of that
+  // hour. The class: no sample the store holds is formatted again on its way to being ignored.
+  it('a batch posted again builds no row for a sample the store holds (no time-zone format per sample)', () => {
+    const samples = watchNight('2026-09-20', '2026-09-21')
+    const batch = rawBatch('sleep', samples)
+    const formats = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
+    try {
+      ok(batch)
+      formats.mockClear()
+      const again = ok(batch)
+      expect(again).toMatchObject({ accepted: samples.length, inserted: 0 })
+      // Before: two formats per sample (11 for these 5); now none per sample.
+      expect(formats.mock.calls.length).toBeLessThan(samples.length)
+    } finally { formats.mockRestore() }
+    expect(count('samples')).toBe(samples.length)
+  })
+
   it('a deleted uuid removes its row and the night is recomputed', async () => {
     const samples = watchNight('2026-09-20', '2026-09-21')
     ok(rawBatch('sleep', samples))

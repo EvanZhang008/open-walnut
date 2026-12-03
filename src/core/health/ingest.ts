@@ -172,6 +172,29 @@ function applyDeletes(uuids: readonly string[], touched: Touched): number {
   return removed
 }
 
+/** The uuids of these that the store holds, read in slices of SQLite's bound-parameter limit. */
+const UUIDS_PER_READ = 500
+function storedUuids(db: ReturnType<typeof getHealthDb>, uuids: readonly string[]): Set<string> {
+  const out = new Set<string>()
+  for (let i = 0; i < uuids.length; i += UUIDS_PER_READ) {
+    const part = uuids.slice(i, i + UUIDS_PER_READ)
+    const rows = db.prepare(`SELECT uuid FROM samples WHERE uuid IN (${part.map(() => '?').join(',')})`).all(...part) as Array<{ uuid: string }>
+    for (const r of rows) out.add(r.uuid)
+  }
+  return out
+}
+
+/** A sample's source, for the sources table (its first sample, whether an Apple device made it). */
+function noteSource(sources: Map<string, { name: string; firstSampleMs: number; apple: boolean }>, s: CleanBatch['samples'][number]): void {
+  const src = sources.get(s.source.bundleId)
+  const apple = isAppleDeviceSource(s.source.bundleId, s.device)
+  if (!src) sources.set(s.source.bundleId, { name: s.source.name, firstSampleMs: s.start, apple })
+  else {
+    src.firstSampleMs = Math.min(src.firstSampleMs, s.start)
+    src.apple ||= apple
+  }
+}
+
 /** Insert new raw rows; returns how many were new. Re-sent rows only clear their resync mark. */
 function applySamples(batch: CleanBatch, touched: Touched, now: number): number {
   const db = getHealthDb()
@@ -186,8 +209,19 @@ function applySamples(batch: CleanBatch, touched: Touched, now: number): number 
         night_date = @nightDate, user_entered = @userEntered, meta = @meta, gen = NULL WHERE uuid = @uuid AND type = @type`)
     : null
   const sources = new Map<string, { name: string; firstSampleMs: number; apple: boolean }>()
+  // Samples already stored, read once for the batch: a phone's resync sends every sample again
+  // (2026-12-03, the Mac: 498k heart-rate samples in an hour, 3,249 of them new), and each one
+  // built its row first (two time-zone formats and its meta's JSON) only for the insert to be
+  // ignored: about a million Intl formats an hour, the memory burst of that hour. One stored
+  // already is what the ignored insert made it: its resync mark cleared, and nothing else.
+  const known = replace ? new Set<string>() : storedUuids(db, batch.samples.map((s) => s.uuid))
   let inserted = 0
   for (const s of batch.samples) {
+    if (known.has(s.uuid)) {
+      unmark.run(s.uuid)
+      noteSource(sources, s)
+      continue
+    }
     const at = sampleLastInstant(s.start, s.end)
     const row = {
       uuid: s.uuid, type: batch.type, start: s.start, end: s.end, value: s.value ?? null, code: s.code ?? null,
@@ -202,13 +236,7 @@ function applySamples(batch: CleanBatch, touched: Touched, now: number): number 
     } else if (replace) {
       if (replace.run(row).changes === 1) touchSample(touched, batch.type, s.start, s.end, s.tz)
     } else unmark.run(s.uuid)
-    const src = sources.get(s.source.bundleId)
-    const apple = isAppleDeviceSource(s.source.bundleId, s.device)
-    if (!src) sources.set(s.source.bundleId, { name: s.source.name, firstSampleMs: s.start, apple })
-    else {
-      src.firstSampleMs = Math.min(src.firstSampleMs, s.start)
-      src.apple ||= apple
-    }
+    noteSource(sources, s)
   }
   const read = db.prepare('SELECT first_sample_ms FROM sources WHERE bundle = ?')
   const upsert = db.prepare(`INSERT INTO sources (bundle, name, first_sample_ms, first_seen_ms, last_seen_ms, apple)
