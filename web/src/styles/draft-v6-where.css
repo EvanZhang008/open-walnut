@@ -122,6 +122,10 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: calc(100% / var(--cols, 3));
+  /* One row as tall as the box: a column scrolls its own list. An auto row grew to the longest
+     list, and scrolling a folder into view then slid the whole grid up under its labels, its
+     "matching" line out of sight (2026-12-03). */
+  grid-template-rows: minmax(0, 1fr);
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
@@ -178,13 +182,24 @@ html .wn-menu-foot.draft-v6-wp-foot { flex-wrap: nowrap; gap: 12px; min-height: 
   color: var(--fg);
 }
 
-/* A narrow picker (a narrow draft): the side becomes one row over the list. */
+/* A picker under 760 px: a narrower side. Before the narrow rule, which sets the side's width again. */
+@container where-picker (max-width: 760px) {
+  .draft-v6-wp-foot .wn-key-hint { display: none; }
+  .draft-v6-ws { width: 168px; }
+}
+
+/* A narrow picker (a window under 644 px): the side becomes one row over the list. */
 @container where-picker (max-width: 620px) {
   .draft-v6-wp-body { flex-direction: column; }
-  .draft-v6-ws { width: auto; display: flex; align-items: center; gap: 4px; padding: 6px; border-right: none; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
-  .draft-v6-ws-sec { flex-direction: row; }
+  /* The items wrap onto a second line rather than scroll out of sight (review: the last machine
+     read "Th"). */
+  .draft-v6-ws { flex: none; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 6px; border-right: none; border-bottom: 1px solid var(--border); overflow: visible; }
+  .draft-v6-ws-sec { flex: none; flex-direction: row; flex-wrap: wrap; }
   .draft-v6-ws-group { display: none; }
-  .draft-v6-ws-item { width: auto; white-space: nowrap; }
+  /* Each item as wide as its words, on one line: squeezed, a name broke one letter a line and the
+     row grew over the list and the footer (2026-12-03). */
+  .draft-v6-ws-item { flex: none; width: auto; white-space: nowrap; }
+  .draft-v6-ws-name { white-space: nowrap; }
   .draft-v6-wp-line:not(.is-status) { display: none; }
   .draft-v6-wp-foot .wn-key-hint { display: none; }
 }
@@ -198,10 +213,6 @@ html .wn-menu-foot.draft-v6-wp-foot { flex-wrap: nowrap; gap: 12px; min-height: 
   .draft-v6-wp-row .draft-v6-wm-time { display: none; }
   /* A search still reading, or read in part, keeps its one line: "not done" never reads as "none". */
   .draft-v6-wp-line:not(.is-status) { display: none; }
-}
-@container where-picker (max-width: 760px) {
-  .draft-v6-wp-foot .wn-key-hint { display: none; }
-  .draft-v6-ws { width: 168px; }
 }
 
 /* Recent / Most used keeps its place at the top row's end, whatever the line says. */

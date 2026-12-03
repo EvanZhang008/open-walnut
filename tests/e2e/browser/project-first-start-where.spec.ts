@@ -16,7 +16,7 @@ import { APP, DEVBOX, LIFE_REPO, PLAIN, SERVICE, SYNCED, fx, setupFixture } from
 import {
   LOCAL_NAME, countStarts, expectSameGeometry, geometry, line, openHome, openMore, openWhere, pickHost,
   makeProject, pickProject, pickTypedPath, projectField, projectMenu, sendArrow, setFlag, shot, start, v6, waitWorkspace,
-  watchErrors, whereField, whereMenu, withDirs,
+  watchErrors, whereField, whereMenu, withDirs, expectPickerReadsWhole,
 } from './project-first-start-helpers'
 
 test.skip(process.env.PW_WORKSPACE_FIXTURE !== '1', 'needs PW_WORKSPACE_FIXTURE=1 on its own PW_TEST_PORT')
@@ -180,10 +180,14 @@ test('a narrow draft: the host and the folder name only, the whole field opens W
   const foot = menu.locator('.draft-v6-wm-foot')
   expect(await foot.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(foot).not.toContainText(/\b1 folders\b/)
+  // As wide as in a wide draft, reaching past the narrow one over the panels beside it, inside the
+  // window (Evan, 2026-12-03: "if narrow I think it can even go out the pannel to have this width").
   const box = (await menu.boundingBox())!
-  const panelBox = (await panel.boundingBox())!
-  expect(box.x + box.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1)
-  expect(box.width).toBeGreaterThanOrEqual(Math.min(420, panelBox.width - 24) - 1)
+  const view = page.viewportSize()!
+  expect(box.width).toBeGreaterThanOrEqual(Math.min(820, view.width - 24) - 1)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width)
+  await expectPickerReadsWhole(menu, 'a narrow draft')
   // Auto's title is read whole (it wraps, standard.md "Text that does not fit"), clear of the check.
   const auto = menu.getByTestId('draft-v6-auto-row')
   const title = auto.locator('.draft-v6-wm-title')
@@ -192,6 +196,14 @@ test('a narrow draft: the host and the folder name only, the whole field opens W
   const right = (await auto.locator('.draft-v6-wm-right').boundingBox())!
   expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(right.x + 1)
   await shot(page, 'v6-narrow')
+  // A window too narrow for it: the side is one row over the list, each item whole on one line.
+  await page.setViewportSize({ width: 520, height: 900 })
+  await expect.poll(async () => menu.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return r.left >= 0 && r.right <= window.innerWidth && r.width >= window.innerWidth - 25
+  }), { message: 'the picker follows the window to its new width' }).toBe(true)
+  await expectPickerReadsWhole(menu, 'a 520 px window')
+  await shot(page, 'v6-narrow-window')
   await page.keyboard.press('Escape')
   // The places used before stay a list of whole rows in a narrow draft (no chip row to cut).
   await expect(panel.getByTestId('draft-v6-start-chip')).toHaveCount(0)
@@ -485,5 +497,61 @@ test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it
   await whereField(panel).getByTestId('draft-v6-where-open').focus()
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
   await expect(whereField(panel).getByTestId('draft-v6-host')).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+test('one machine\'s own recent folders under it, a typed piece keeps the names starting with it, the columns stay put', async ({ page, request }) => {
+  await setFlag(request, true)
+  const errors = watchErrors(page)
+  await openHome(page)
+  const panel = await openDraft(page)
+  const menu = await openWhere(page, panel)
+  // Recent, whatever the page kept from an earlier test (Recent | Most used is a page view).
+  await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
+  // Every machine's recent folders first (the fixture's include one on its remote host)...
+  const rows = menu.getByTestId('draft-v6-folder-row')
+  await expect(rows.first()).toBeVisible()
+  const everyHost = new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))
+  expect(everyHost.size).toBeGreaterThan(1)
+  // ...then "Used on This Mac", first under its places, lists that machine's only, Recent and Most used.
+  const here = menu.getByTestId('draft-v6-side-recent-here')
+  await expect(here).toHaveText(`Used on ${LOCAL_NAME}`)
+  await here.click()
+  await expect(here).toHaveAttribute('aria-selected', 'true')
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Last used on ${LOCAL_NAME}`)
+  await expect.poll(async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]).toEqual(['__local__'])
+  await menu.getByTestId('draft-v6-where-list').getByText('Most used').click()
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Most tasks started on ${LOCAL_NAME}`)
+  await expect.poll(async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]).toEqual(['__local__'])
+  await menu.getByTestId('draft-v6-side-recent').click()
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText('Most tasks started, every machine')
+  await shot(page, 'v6-where-used-here')
+
+  // `~/p`: the home's folders that start with "p", none that only hold it (2026-12-03: `~/work`
+  // still listed every name with "work" in it, and the columns had slid up over "matching").
+  const search = menu.getByTestId('draft-v6-where-search')
+  await search.fill('~/')
+  const folders = menu.getByTestId('draft-v6-column-folder')
+  await expect(folders.first()).toBeVisible()
+  const all = await folders.allTextContents()
+  // Enough folders to scroll the column, and one that holds "p" without starting with it.
+  expect(all.length).toBeGreaterThan(20)
+  await search.pressSequentially('p')
+  await expect(menu.locator('.draft-v6-wc-filter')).toBeVisible()
+  await expect(menu.locator('.draft-v6-wc-filter')).toHaveText('matching “p”')
+  const kept = await folders.allTextContents()
+  expect(kept.length).toBeGreaterThan(0)
+  expect(kept).toEqual(all.filter((n) => n.toLowerCase().startsWith('p')))
+  expect(all.some((n) => !n.toLowerCase().startsWith('p') && n.toLowerCase().includes('p'))).toBe(true)
+  // Down the whole home column by keyboard: the column scrolls its own list, its label stays.
+  await search.fill('~/')
+  await expect(folders.first()).toBeVisible()
+  for (let i = 0; i < all.length; i++) await page.keyboard.press('ArrowDown')
+  await expectPickerReadsWhole(menu, 'the last folder of the home keyed')
+  const label = (await menu.locator('.draft-v6-wc-label').first().boundingBox())!
+  const cols = (await menu.getByTestId('draft-v6-where-columns').boundingBox())!
+  expect(label.y).toBeGreaterThanOrEqual(cols.y - 1)
+  await shot(page, 'v6-where-filter')
+  await page.keyboard.press('Escape')
   expect(errors).toEqual([])
 })

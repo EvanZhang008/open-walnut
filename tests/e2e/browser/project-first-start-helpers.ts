@@ -168,6 +168,30 @@ export async function expectSameGeometry(panel: Locator, base: Geometry, step: s
   expect(round(now), `the composer moved: ${step}`).toBe(round(base))
 }
 
+/** The Where picker reads whole at its width: every name on its side is a line or two of whole
+ *  words (squeezed into a row, one broke a letter a line and grew over the list and the footer,
+ *  2026-12-03), the side, the list and the footer do not overlap, and the Finder columns never
+ *  slide up under their labels. */
+export async function expectPickerReadsWhole(menu: Locator, step: string): Promise<void> {
+  await expect.poll(async () => menu.evaluate((el) => {
+    const bad: string[] = []
+    const box = (q: string) => el.querySelector(q)?.getBoundingClientRect()
+    for (const n of el.querySelectorAll<HTMLElement>('.draft-v6-ws-name')) {
+      const line = parseFloat(getComputedStyle(n).lineHeight) || 18
+      const r = n.getBoundingClientRect()
+      if (r.height > line * 2 + 1) bad.push(`side "${n.textContent}" ${Math.round(r.width)}x${Math.round(r.height)}`)
+    }
+    const side = box('.draft-v6-ws'), main = box('.draft-v6-wp-main'), foot = box('.draft-v6-wp-foot')
+    if (side && main && foot) {
+      if (main.width < 200 || main.height < 120) bad.push(`list ${Math.round(main.width)}x${Math.round(main.height)}`)
+      if (Math.max(side.bottom, main.bottom) > foot.top + 1) bad.push('the body runs under the footer')
+    }
+    const cols = el.querySelector<HTMLElement>('.draft-v6-wc')
+    if (cols && cols.scrollTop > 0) bad.push(`the columns slid up ${cols.scrollTop} px`)
+    return bad
+  }), { message: `the Where picker reads whole: ${step}` }).toEqual([])
+}
+
 /** The whole window (the user's size) once animations settle: every state is reviewed in its page. */
 export async function shot(page: Page, name: string): Promise<void> {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), undefined, { timeout: 5_000 }).catch(() => {})

@@ -1,7 +1,7 @@
 /** The Where picker's data rules (design A): used folders, Recent / Most used, search order, levels. */
 import { describe, expect, it } from 'vitest'
 import {
-  foldLevels, matchFolder, mostUsedFolders, parentLevel, pathLevels, placesOn, recentFolders, searchFolders, typedBrowse, usedFolders,
+  foldLevels, matchFolder, matchingNames, mostUsedFolders, parentLevel, pathLevels, placesOn, recentFolders, searchFolders, typedBrowse, usedFolders,
 } from '../../web/src/components/sessions/draft-where-find'
 
 const NOW = Date.parse('2026-11-24T12:00:00Z')
@@ -75,6 +75,16 @@ describe('levels', () => {
     expect(typedBrowse('/srv')).toEqual({ dir: '/', filter: 'srv' })
     expect(typedBrowse('~')).toEqual({ dir: '~', filter: '' })
     expect(typedBrowse('marina')).toBeNull()
+  })
+
+  it('the piece typed after the last / keeps the names starting with it, else those holding it', () => {
+    const home = ['.open-walnut-worktrees', '_scratch-worktree', 'ops-review-work', 'work', 'Workplace', 'workspace', 'notes']
+    // `~/work`: only what starts with it (2026-12-03: every name holding "work" stayed listed).
+    expect(matchingNames(home, 'work')).toEqual(['work', 'Workplace', 'workspace'])
+    // Nothing starts with it: the names that hold it, any case.
+    expect(matchingNames(home, 'REVIEW')).toEqual(['ops-review-work'])
+    expect(matchingNames(home, 'zzz')).toEqual([])
+    expect(matchingNames(home, '')).toEqual(home)
   })
 
   it('places outside the home come from the used folders, most used first', () => {

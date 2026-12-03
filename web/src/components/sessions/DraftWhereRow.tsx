@@ -58,7 +58,14 @@ export function DraftWhereRow({ draft, where, boundsRef, narrow, menu, setMenu, 
   // Measured when the menu opens, never during a render.
   const [menuWidth, setMenuWidth] = useState(WHERE_MENU_PX);
   const whereOpen = menu?.kind === 'where';
-  useLayoutEffect(() => { if (whereOpen) setMenuWidth(whereMenuWidth(whereRef, boundsRef, narrow)); }, [whereOpen, narrow, boundsRef]);
+  useLayoutEffect(() => {
+    if (!whereOpen) return;
+    // The window's width sets it, so it follows a window resized while it is open.
+    const fit = () => setMenuWidth(whereMenuWidth());
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [whereOpen]);
   return (
     <div className={`draft-v6-row-slot${menu ? ' has-menu' : ''}`}>
       {/* The line sits over the row, so the row rests right on the composer ("put these 2 down",
@@ -92,15 +99,17 @@ export function DraftWhereRow({ draft, where, boundsRef, narrow, menu, setMenu, 
   );
 }
 
-/** The Where picker (design A): 820 x 488 where the draft has the room, never wider than the draft. */
+/** The Where picker (design A): 820 x 488, as wide in a narrow draft as in a wide one, reaching
+ *  past the draft over the panels beside it (Evan, 2026-12-03: "if narrow I think it can even go
+ *  out the pannel to have this width"); only a window narrower than that makes it narrower. */
 const WHERE_MENU_PX = 820;
 const WHERE_MENU_HEIGHT = 488;
 const WHERE_MENU_MIN_PX = 300;
+/** Its room to the window's edges. */
+const WHERE_MENU_EDGE_PX = 24;
 
-function whereMenuWidth(_fieldRef: RefObject<HTMLElement | null>, boundsRef: RefObject<HTMLElement | null>, _narrow: boolean): number {
-  const bounds = boundsRef.current?.getBoundingClientRect();
-  if (!bounds || bounds.width === 0) return WHERE_MENU_PX;
-  return Math.max(WHERE_MENU_MIN_PX, Math.min(WHERE_MENU_PX, bounds.width - 24));
+function whereMenuWidth(): number {
+  return Math.max(WHERE_MENU_MIN_PX, Math.min(WHERE_MENU_PX, window.innerWidth - WHERE_MENU_EDGE_PX));
 }
 
 function ProjectField({ draft, where, fieldRef, open, onOpen }: {

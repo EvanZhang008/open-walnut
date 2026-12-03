@@ -65,6 +65,16 @@ export function mostUsedFolders(used: readonly UsedFolder[]): UsedFolder[] {
   return [...used].sort((a, b) => b.count - a.count || timeOf(b.last) - timeOf(a.last)).slice(0, LIST_SIZE);
 }
 
+/** The folder names a typed piece keeps (the last column under `~/wo`): those that start with it,
+ *  and only when none does, those that hold it (Evan, 2026-12-03: `~/work` still listed every
+ *  folder with "work" anywhere in its name). Any case; an empty piece keeps every name. */
+export function matchingNames(names: readonly string[], typed: string): string[] {
+  const f = typed.toLowerCase();
+  if (!f) return [...names];
+  const starting = names.filter((n) => n.toLowerCase().startsWith(f));
+  return starting.length ? starting : names.filter((n) => n.toLowerCase().includes(f));
+}
+
 export interface FolderMatch { tier: number; score: number; hits: number[] }
 
 const range = (a: number, n: number): number[] => Array.from({ length: n }, (_, i) => a + i);

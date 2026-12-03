@@ -17,7 +17,7 @@ import { EmptyState, LoadingState, UnavailableState } from '@/components/common/
 import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { WhereIcon } from './DraftWhereIcons';
 import { draftHostFor } from './draft-work-in';
-import { childOf, nameOfPath, pathLevels, type UsedFolder } from './draft-where-find';
+import { childOf, matchingNames, nameOfPath, pathLevels, type UsedFolder } from './draft-where-find';
 
 export interface FolderListing {
   status: 'loading' | 'done' | 'error';
@@ -119,8 +119,7 @@ export const columnChain = (dir: string): string[] => pathLevels(dir).map((l) =>
 
 /** The last column's folders as shown (the typed filter applied). */
 export function lastColumnFolders(dir: string, listing: FolderListing | undefined, filter: string): string[] {
-  const f = filter.toLowerCase();
-  return (listing?.names ?? []).filter((n) => !f || n.toLowerCase().includes(f)).map((n) => childOf(dir, n));
+  return matchingNames(listing?.names ?? [], filter).map((n) => childOf(dir, n));
 }
 
 export function DraftWhereColumns({ host, hostName, dir, filter, listings, keyed, usedAt, onOpen, onUse }: {
