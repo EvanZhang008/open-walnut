@@ -45,6 +45,12 @@ import { stepClock, type StepClock } from '../../lib/step-clock.js'
 
 /** A send that takes this long logs where it waited (`session:send slow`). */
 const SLOW_SEND_MS = 1000
+/**
+ * A send over its share of the 200 ms send budget (the client's own paint takes about 80 ms of it)
+ * logs its steps at info (`session:send steps`): 2026-12-03, 38% of the Mac's sends were over the
+ * budget with the server's part 50 to 130 ms, and no line said where those went.
+ */
+const SEND_STEPS_MS = 100
 
 /**
  * v4 uuid, and ONLY v4. The value becomes the CLI's own transcript-line uuid
@@ -150,8 +156,10 @@ export function registerSessionChatRpc(): void {
       return answer
     })
       .finally(() => {
-        const slow = clock.slow(SLOW_SEND_MS)
-        if (slow) log.web.warn('session:send slow', { sessionId: (payload as { sessionId?: unknown } | null)?.sessionId, ...slow })
+        const slow = clock.slow(SEND_STEPS_MS)
+        const sessionId = (payload as { sessionId?: unknown } | null)?.sessionId
+        if (slow && slow.totalMs >= SLOW_SEND_MS) log.web.warn('session:send slow', { sessionId, ...slow })
+        else if (slow) log.web.info('session:send steps', { sessionId, ...slow })
       })
   }))
   async function sendRpc(payload: unknown, clock: StepClock): Promise<unknown> {
