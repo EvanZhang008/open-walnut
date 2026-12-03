@@ -197,20 +197,25 @@ extension's Settings, reached from the key's popover in the side panel or the to
   another task, and only its own task's view shows or answers it. An extension older than Take
   over answers `request_sign_in` with `old_extension`, and the agent asks you in its chat instead.
 - **A passkey waits for you, and you are asked.** A passkey, a security key or your phone's key
-  (WebAuthn: Touch ID on a Mac) is given by your own hands, and the browser shows its prompt only
-  in a tab in front of you: in an agent's tab behind your window the request failed at once with
-  nothing on screen (2026-12-03: a task told the user to press Touch ID, and no prompt had shown).
+  (WebAuthn: Touch ID on a Mac) is given by your own hands, and the browser puts its prompt on
+  the tab that asked, in that tab's window. In an agent's tab behind your window nothing shows in
+  front of you: Chromium refuses a new passkey at once ("the page does not have focus"), and a
+  sign-in's dialog stays unopened while the tab is hidden, or opens in the window behind yours
+  (2026-12-03: a task told the user to press Touch ID, and no prompt had shown).
   So in every tab an agent holds, a page's passkey request first asks the extension
   (`packages/browser-extension/src/agent-passkey-page.ts`, put into each page before every step
-  and as it starts loading). The tab in front of you in the window you are in: it goes to the
+  and as it starts loading, from the tab's first page on; a page whose script asks before the
+  watch is in is the one case left to the browser). The tab in front of you in the window you are in: it goes to the
   browser at once. Otherwise the extension holds it (4 minutes at most, then the browser's own
   answer) and tells Walnut, which asks you by itself, with no step of the agent's
   (`src/core/browser-control/passkey-ask.ts`): the task's Browser view says "This page asks for
   your passkey", and one approval reaches you wherever Walnut is open (the card, the system
-  notification, the phone), whatever the Approvals switch says. **Approve**, or **Take over** in
+  notification, the phone), whatever the Approvals switch says. The site it names is the
+  tab's own address as the browser reads it when the page asks, never a name from the page (a
+  page can fire the ask itself, so nothing you read comes from it). **Approve**, or **Take over** in
   the view, brings the tab up (your click, as ever), and the held request goes to the browser
-  that moment, so its prompt shows as the tab arrives; a page that already gave up shows its own
-  "Try again". **Done** hands the tab back and the agent carries on; **Deny** tells it you did
+  that moment, so its prompt shows as the tab arrives; coming to the agent's tab yourself (a click
+  on its window) lets it go the same way. A page that already gave up shows its own "Try again". **Done** hands the tab back and the agent carries on; **Deny** tells it you did
   not sign in. Until then every answer of the agent's in that tab carries `hand_off`
   (`passkey_needs_person`, with the ask's `request`), which tells it to wait for you with
   `request_sign_in` and not to tell you to press a sensor that shows nothing. The approval is

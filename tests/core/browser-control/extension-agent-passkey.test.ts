@@ -2,8 +2,8 @@
  * A passkey request in a tab an agent holds waits for the person (packages/browser-extension/src/
  * agent-passkey-page.ts, agent-passkey.ts, agent-takeover.ts pagePasskey). 2026-12-03, the user,
  * after a task told him to press Touch ID while the page sat in the agent's window behind his:
- * "I didn't get any prompt to do touch id". The browser shows a passkey prompt only in a tab in
- * front of the person; behind their window the request failed at once with nothing on screen.
+ * "I didn't get any prompt to do touch id". The browser puts a passkey prompt on the tab that
+ * asked; in a tab behind the person's window nothing shows in front of them.
  * Guards:
  *   - the page's passkey request asks the extension first, is held when told so, and goes to the
  *     browser the moment the person takes the tab (or when the hold runs out, or no relay hears);
@@ -25,7 +25,7 @@ const ROOT = path.resolve(__dirname, '../../..')
 const DIR = path.join(ROOT, 'packages/browser-extension/src')
 const src = (f: string) => fs.readFileSync(path.join(DIR, f), 'utf8')
 
-type Ask = { id: string; op: string; rpId?: string }
+type Ask = { id: string; op: string }
 
 /** A page's world: navigator.credentials with the browser's own get and create, and the asks it sends out. */
 function fakePage(o: { relay?: 'go' | 'hold' | 'none'; focused?: boolean } = {}) {
@@ -73,7 +73,8 @@ describe('a passkey request in an agent\'s tab', () => {
     inPage(p, () => expect(_inPageForTesting(Date.now() + 60_000)).toBe(true))
     const got = await (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
     expect(got).toBe('credential')
-    expect(p.asks).toEqual([{ id: expect.any(String), op: 'get', rpId: 'shop.example.test' }])
+    // The ask says only that the page asks: no name of the page's goes to the person (the site is the tab's own address).
+    expect(p.asks).toEqual([{ id: expect.any(String), op: 'get' }])
     expect(p.native).toEqual([{ name: 'get', args: [KEY] }])
   })
 
@@ -92,13 +93,13 @@ describe('a passkey request in an agent\'s tab', () => {
     expect(p.native).toEqual([{ name: 'get', args: [KEY] }])
   })
 
-  it('a new passkey (create) is held the same way, named by the site\'s rp id', async () => {
+  it('a new passkey (create) is held the same way', async () => {
     const p = fakePage({ relay: 'hold' })
     inPage(p, () => _inPageForTesting(Date.now() + 60_000))
     const make = { publicKey: { challenge: new Uint8Array(8), rp: { id: 'shop.example.test', name: 'Shop' }, user: {} } }
     const wait = (p.credentials.create as (o: unknown) => Promise<unknown>)(make)
     await tick()
-    expect(p.asks).toEqual([{ id: expect.any(String), op: 'create', rpId: 'shop.example.test' }])
+    expect(p.asks).toEqual([{ id: expect.any(String), op: 'create' }])
     expect(p.native).toEqual([])
     p.state({ id: p.asks[0].id, go: true })
     expect(await wait).toBe('created')
@@ -173,10 +174,15 @@ describe('a passkey request in an agent\'s tab', () => {
     inPage(p, () => { _inPageForTesting(Date.now() + 60_000); _inPageForTesting(Date.now() + 60_000) })
     expect(Object.prototype.hasOwnProperty.call(p.credentials, 'get')).toBe(false)
     expect(p.Container.prototype.get).not.toBe(before)
-    // A Proxy over the browser's function: no source of Walnut's to read, and the function's own name.
-    expect(Function.prototype.toString.call(p.Container.prototype.get)).toMatch(/\[native code\]/)
+    // Printed as a page (or its bot check) prints a function, it reads as the browser's own did, name and all.
+    const own = Function.prototype.toString.call(before)
+    expect(String(p.Container.prototype.get)).toBe(own)
+    expect(p.Container.prototype.get.toString()).toBe(own)
+    expect(`${p.Container.prototype.get}`).toBe(own)
+    // And no source of Walnut's is there to read.
     expect(Function.prototype.toString.call(p.Container.prototype.get)).not.toMatch(/walnut|Reflect|ask\(/)
     expect(p.Container.prototype.get.name).toBe('get')
+    expect(p.Container.prototype.get.length).toBe(before.length)
   })
 })
 
@@ -195,9 +201,10 @@ describe('the relay', () => {
     try {
       delete g.__walnutAgentPasskey
       expect(_inBridgeForTesting()).toBe(true)
-      doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a1', op: 'get', rpId: 'shop.example.test' }) }))
+      doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a1', op: 'get', rpId: 'accounts.example.test', site: 'accounts.example.test' }) }))
       await tick()
-      expect(sent).toEqual([{ type: 'agent-passkey', id: 'a1', op: 'get', rpId: 'shop.example.test' }])
+      // A page can fire the ask itself, with any name in it: none is passed on.
+      expect(sent).toEqual([{ type: 'agent-passkey', id: 'a1', op: 'get' }])
       expect(told).toEqual([{ id: 'a1', hold: true, ms: 10_000 }, { id: 'a1', hold: true, ms: 1234 }])
       answer = { ok: true }
       doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a2', op: 'create' }) }))
@@ -246,7 +253,7 @@ describe('the watch is where an agent holds a tab', () => {
     // Not only in the agent window: a tab the person handed over is watched too.
     expect(step.indexOf('watchPasskeys(tabId)')).toBeLessThan(step.indexOf('agentsOwnHere(tabId)'))
     const loading = /function watchPageOpened\(\)[\s\S]*?\n}\n/.exec(src('agent-opened.ts'))?.[0] ?? ''
-    expect(loading).toMatch(/change\.status === 'loading'\) void agentTabs\.get\(tabId\)\.then\(\(rec\) => rec && typeof rec\.driving !== 'number' \? watchPasskeys\(tabId\)/)
+    expect(loading).toMatch(/change\.status === 'loading' \|\| change\.url\) void agentTabs\.get\(tabId\)\.then\(\(rec\) => rec && typeof rec\.driving !== 'number' \? watchPasskeys\(tabId\)/)
   })
 
   it('a take-over lets the held requests go, after the tab came up; a release turns the watch off', () => {
@@ -254,13 +261,38 @@ describe('the watch is where an agent holds a tab', () => {
     expect(take.indexOf('revealForPerson')).toBeGreaterThan(0)
     expect(take.indexOf('releasePasskeys(tabId)')).toBeGreaterThan(take.indexOf('revealForPerson'))
     expect(take).toMatch(/await passkeysOff\(tabId\)/)
-    expect(/async function letGo\([\s\S]*?\n}\n/.exec(src('agent-shared.ts'))?.[0]).toMatch(/await passkeysOff\(tabId\)/)
+    expect(/async function letGo\([\s\S]*?\n}\n/.exec(src('agent-shared.ts'))?.[0]).toMatch(/await Promise\.all\(\[popupsLive\(tabId, 0\), passkeysOff\(tabId\)\]\)/)
+  })
+
+  it('a tab the agent opens is watched from its first load, before the open is answered', () => {
+    const open = src('agent.ts')
+    const at = open.indexOf('void watchPasskeys(t.id)')
+    expect(at).toBeGreaterThan(0)
+    // After the tab is this task's, before its page is waited for.
+    expect(at).toBeGreaterThan(open.indexOf('const ours = await agentTabs.setIf(t.id'))
+    expect(at).toBeLessThan(open.indexOf('await loaded(t.id)', at))
+  })
+
+  it('the person coming to the agent\'s tab themselves lets a held request go: its prompt shows where they look', () => {
+    const came = /export async function personCameTo\([\s\S]*?\n}\n/.exec(src('agent-takeover.ts'))?.[0] ?? ''
+    expect(came).toMatch(/!\(await agentTabs\.get\(tabId\)[^\n]*\|\| !\(await inFrontOfPerson\(tabId\)\)\) return/)
+    expect(came).toMatch(/releasePasskeys\(tabId\)/)
+    // The browser's own events of the person's click, never a step of Walnut's.
+    expect(came).not.toMatch(/focused: true|windows\.update|tabs\.update/)
+    const bg = src('background.ts')
+    expect(bg).toMatch(/ext\.tabs\.onActivated\.addListener\(\(info\) => \{ void personCameTo\(\{ tabId: info\.tabId \}\)/)
+    expect(bg).toMatch(/ext\.windows\.onFocusChanged\?\.addListener\(\(windowId\) => \{ void personCameTo\(\{ windowId \}\)/)
   })
 
   it('the page\'s ask is held only for an agent\'s tab the person neither has nor sees, and only once Walnut took the ask', () => {
     const ask = /export async function pagePasskey\([\s\S]*?\n}\n/.exec(src('agent-takeover.ts'))?.[0] ?? ''
     expect(ask).toMatch(/if \(!rec \|\| drivingSince\(rec\) !== undefined \|\| await inFrontOfPerson\(tabId\)\) return go/)
     expect(ask).toMatch(/'\/browser\/passkey'/)
+    // The site the person reads is the tab's own address from the browser, and the task is the one
+    // the browser holds the tab for: nothing of the page's message but get or create goes to Walnut.
+    expect(ask).toMatch(/ext\.tabs\.get\(tabId\)/)
+    expect(ask).toMatch(/owner: rec\.owner/)
+    expect(ask.replace(/msg\.op === 'create'/, '')).not.toMatch(/msg\.|sender\.url/)
     expect(ask).toMatch(/if \(told\?\.asked !== true\) return go/)
     // A page's message reaches it only from a page (a content script's relay).
     expect(src('background.ts')).toMatch(/'agent-passkey': 'content'/)

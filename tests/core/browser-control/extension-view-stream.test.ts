@@ -215,7 +215,10 @@ describe('Take over', () => {
     expect(out).toMatchObject({ tab: 7, driving: true })
     expect(fake.tabUpdates).toContainEqual({ id: 7, o: { active: true } })
     expect(fake.windowUpdates).toEqual([{ id: 3, o: { focused: true } }])
-    expect(fake.messages.at(-1)!.msg).toMatchObject({ type: 'agent-mark', on: true, mode: 'driving' })
+    expect(fake.messages.filter((m) => (m.msg as { type?: string }).type === 'agent-mark').at(-1)!.msg).toMatchObject({ type: 'agent-mark', on: true, mode: 'driving' })
+    // And a passkey request held in the tab goes to the browser now that it is in front of them (agent-passkey.ts).
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fake.messages.at(-1)!.msg).toEqual({ type: 'agent-passkey-go' })
     expect(drivingRefusal(await agentTabs.get(7))).toMatchObject({ code: 'person_driving' })
     expect(await handBack(7, OWNER)).toBe(true)
     expect(drivingRefusal(await agentTabs.get(7))).toBeNull()

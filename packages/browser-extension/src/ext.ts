@@ -50,6 +50,7 @@ export interface ExtApi {
     /** focused only for the person's own click (background.ts openWalnutTab); agent code sets a size alone (agent-window.ts resizeAgentWindow). */
     update?(windowId: number, o: { focused?: boolean; width?: number; height?: number; state?: 'normal' | 'minimized' }): Promise<Win>
     onRemoved: Event<(windowId: number) => void>
+    onFocusChanged?: Event<(windowId: number) => void>
   }
   permissions: {
     request(p: { origins?: string[]; permissions?: string[] }): Promise<boolean>

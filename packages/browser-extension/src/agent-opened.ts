@@ -358,7 +358,8 @@ function watchPageOpened(): void {
     if (change.status === 'loading') void agentsOwnHere(tabId).then((here) => here ? popupsAsTabs(tabId, AGENTS_TAB) : false).catch(() => false)
     // And the passkey watch, in any tab an agent holds and the person has not taken: a sign-in
     // page that asks for a passkey as it loads is caught too (agent-passkey.ts).
-    if (change.status === 'loading') void agentTabs.get(tabId).then((rec) => rec && typeof rec.driving !== 'number' ? watchPasskeys(tabId) : false).catch(() => false)
+    // (`url`: the new page is in the tab now; `loading` alone can still be the page it leaves.)
+    if (change.status === 'loading' || change.url) void agentTabs.get(tabId).then((rec) => rec && typeof rec.driving !== 'number' ? watchPasskeys(tabId) : false).catch(() => false)
     const k = ofTab.get(tabId)
     if (k && change.url) tell(k, seen(k, change.url))
     // The opener's page went to another site: its windows are not that site's to hear of.

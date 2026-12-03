@@ -36,6 +36,7 @@ import { bus, EventNames } from '../../core/event-bus.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { endStream, streamFrame, streamPush, _resetBrowserStreamsForTesting } from './browser-view-stream.js'
 import { endSignIn, openAsk } from '../../core/browser-control/sign-in-ask.js'
+import { siteKey } from '../../core/vault/url-match.js'
 
 const hub = () => import('../../core/browser-control/hub.js')
 const replays = () => import('../../core/browser-control/replay-store.js')
@@ -53,6 +54,13 @@ export interface ViewDeps {
   /** Who holds the tab, as an asker the person reads (the session of its last step, else its task). */
   requesterFor: (owner: string) => Promise<import('../../core/approvals/types.js').ApprovalRequester>
 }
+
+/** Who a tab is held for, as browser-v1.ts names it (a task, a session, an agent outside both). */
+const OWNER = /^(?:task:[\w.-]{1,120}|session:[\w.-]{1,120}|agent)$/
+/** A host name as a browser reports it (a name or an address, no port). */
+const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^\[[0-9a-f:.]{2,45}\]$/i
+/** How long the passkey report waits for the approval before it answers (the extension gives it 5 s). */
+const RING_MS = 3000
 
 /** A frame shared by every viewer of the tab while it is taken and for this long after. */
 const FRAME_SHARE_MS = 900
@@ -280,23 +288,26 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     if (!device) return
     void d.run(res, next, async () => {
       const h = await hub()
-      const b = (req.body ?? {}) as { tab?: unknown; site?: unknown }
+      const b = (req.body ?? {}) as { tab?: unknown; host?: unknown; owner?: unknown }
       const tab = tabOf(b.tab)
-      let owner = tab === undefined ? undefined : h.tabOwner(device, tab)
-      // A page that asks as it loads may be heard before its tab's `open` was answered: a moment for that answer.
-      for (let i = 0; tab !== undefined && !owner && i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 150))
-        owner = h.tabOwner(device, tab)
-      }
+      // The tab's task as Walnut has it; a page that asks as it loads is heard before the answer of
+      // its tab's `open` was read here, so then the task is the one the browser itself holds the tab for.
+      const owner = tab === undefined ? undefined : h.tabOwner(device, tab) ?? (typeof b.owner === 'string' && OWNER.test(b.owner) ? b.owner : undefined)
       // No task's tab (let go meanwhile), or a browser too old to be taken over: the browser's own answer.
       if (tab === undefined || !owner || !h.hasCap(device, 'takeover')) return { ok: true, asked: false }
       const facts = h.viewOf(owner).tabs.find((t) => t.device === device && t.tab === tab)
       if (facts?.driving) return { ok: true, asked: false }
-      const site = typeof b.site === 'string' && /^[\w.-]{1,200}$/.test(b.site) ? b.site.toLowerCase() : undefined
+      // The tab's own address, read by the browser as the page asked: what the person is told, and
+      // what a later step is compared with. Never a name from the page.
+      const host = typeof b.host === 'string' && HOST.test(b.host) ? b.host.toLowerCase() : facts?.url ? siteKey(facts.url)?.host : undefined
       const pk = await import('../../core/browser-control/passkey-ask.js')
-      const ask = await pk.askPasskey({ owner, device, tab, ...(site ? { site } : {}), ...(facts?.url ? { url: facts.url } : {}), ...(facts?.browser ? { browser: facts.browser } : {}), requester: await d.requesterFor(owner) })
+      const { ask, rang } = pk.askPasskey({ owner, device, tab, ...(host ? { host } : {}), ...(facts?.browser ? { browser: facts.browser } : {}), requester: () => d.requesterFor(owner) })
       h.noteActed(device, tab)
       h.ownerChanged(owner)
+      // The extension holds the page's request on this answer and waits a few seconds for it: the
+      // ask is made already, so a slow approval store never turns the answer into "not asked".
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([rang, new Promise((resolve) => { timer = setTimeout(resolve, RING_MS) })]).finally(() => clearTimeout(timer))
       return { ok: true, asked: true, request: ask.id }
     })
   })

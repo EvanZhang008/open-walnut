@@ -20,7 +20,7 @@ import { displayHost, matchItem } from '../../../src/core/vault/url-match'
 import { generate, DEFAULT_PASSWORD, type GeneratorOptions } from '../../../src/core/vault/generator'
 import { cursorUp, frameHelloBox } from './agent-cursor'
 import { pageOpen } from './agent-opened'
-import { pagePasskey } from './agent-takeover'
+import { pagePasskey, personCameTo } from './agent-takeover'
 import { adoptTab, agentMessage, agentOn, initAgent, isAgentTab, releaseAllTabs, releaseTab, relayState, tabOwnerOf } from './agent'
 import { initSelfUpdate } from './self-update'
 import { initProfileKeeper, type KeeperApi } from './profile-keeper'
@@ -474,6 +474,9 @@ ext.tabs.onRemoved.addListener((tabId) => {
 
 // The toolbar count follows the tab the person is on.
 ext.tabs.onActivated.addListener((info) => { void ext.tabs.get(info.tabId).then((t) => badgeFor(info.tabId, t.url), () => undefined) })
+// The person came to an agent's tab by themselves: a passkey request held there shows its prompt now (agent-takeover.ts).
+ext.tabs.onActivated.addListener((info) => { void personCameTo({ tabId: info.tabId }).catch(() => undefined) })
+ext.windows.onFocusChanged?.addListener((windowId) => { void personCameTo({ windowId }).catch(() => undefined) })
 ext.tabs.onUpdated.addListener((tabId, change, tab) => { if (change.url || change.status === 'complete') void badgeFor(tabId, tab.url) })
 
 // After an unlock, the save bar waiting on it in the tab the person is on can save now; a lock clears the counts.

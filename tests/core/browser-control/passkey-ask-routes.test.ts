@@ -31,8 +31,8 @@ import { ACTIONS, browserV1Router, _resetBrowserRoutesForTesting } from '../../.
 import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
-import { HAND_OFFS, PROMPTS_PER_HOUR, _resetPasskeyAsksForTesting, passkeyNote, passkeyWords } from '../../../src/core/browser-control/passkey-ask.js'
-import { _resetSignInAsksForTesting, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
+import { HAND_OFFS, PROMPTS_PER_HOUR, _resetPasskeyAsksForTesting, askPasskey, passkeyNote, passkeyWords } from '../../../src/core/browser-control/passkey-ask.js'
+import { _resetSignInAsksForTesting, endSignIn, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal.js'
 import { withTestRun } from '../../../src/core/test-run.js'
 
@@ -56,8 +56,9 @@ async function request(method: string, route: string, body?: unknown, headers: R
   return { status: r.status, body: await r.json() as Record<string, any> }
 }
 const act = (action: string, extra: Record<string, unknown> = {}) => request('POST', '/browser/act', { action, device: A.device, tab: TAB, ...extra }, AGENT)
-/** The extension: a page in the tab asked for a passkey while the person was not looking at it. */
-const pageAsks = (extra: Record<string, unknown> = {}) => request('POST', '/browser/passkey', { tab: TAB, op: 'get', site: 'shop.example.test', ...extra }, EXT)
+const HOST = 'accounts.shop.example.test'
+/** The extension: a page in the tab asked for a passkey while the person was not looking at it. `host`: the tab's own address, as the browser reads it. */
+const pageAsks = (extra: Record<string, unknown> = {}) => request('POST', '/browser/passkey', { tab: TAB, op: 'get', host: HOST, owner: 'agent', ...extra }, EXT)
 const pending = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /passkey/.test(a.what))
 async function answer(id: string, decision: 'approve' | 'deny') {
   const approval = await store.getApproval(id)
@@ -116,10 +117,10 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200)
     expect(r.body).toMatchObject({ ok: true, asked: true })
     const ask = openAsk(A.device, TAB, 'agent')
-    expect(ask).toMatchObject({ id: r.body.request, kind: 'passkey', site: 'shop.example.test', page: 'example.test' })
+    expect(ask).toMatchObject({ id: r.body.request, kind: 'passkey', site: HOST, page: 'example.test' })
     const asked = await pending()
     expect(asked).toHaveLength(1)
-    expect(asked[0].what).toBe('Take over the shop.example.test tab to use your passkey for a Walnut agent')
+    expect(asked[0].what).toBe(`Take over the ${HOST} tab to use your passkey for a Walnut agent`)
     expect(asked[0].detail).toMatch(/nothing has shown yet/)
     expect(asked[0].detail).toMatch(/Approve at the computer with Browser A: the tab comes up there and the passkey prompt shows/)
     // Outside the Approvals switch (no "stop asking me"), its words shown whole. (A task's or a
@@ -135,7 +136,8 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
 
   it('only the extension says so, and only for a tab an agent holds that the person has not taken', async () => {
     expect((await request('POST', '/browser/passkey', { tab: TAB, op: 'get' }, AGENT)).status).toBe(403)
-    expect((await pageAsks({ tab: 999 })).body).toEqual({ ok: true, asked: false })
+    // A tab in no task's list that the browser holds for nobody either.
+    expect((await pageAsks({ tab: 999, owner: undefined })).body).toEqual({ ok: true, asked: false })
     h.noteTab(A.device, TAB, { driving: true })
     expect((await pageAsks()).body).toEqual({ ok: true, asked: false })
     expect(await pending()).toHaveLength(0)
@@ -150,12 +152,63 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
     expect(await pending()).toHaveLength(0)
   })
 
-  it('a site name that is no host is not shown to the person: the tab\'s own site is', async () => {
-    await pageAsks({ site: 'shop.example.test"><b>pay now' })
+  it('the site the person reads is the tab\'s own address, never a name from the page (a page can fire the ask itself)', async () => {
+    // What a page could put in its own event, were it passed on: a well-known site's name.
+    await pageAsks({ site: 'accounts.google.com', rpId: 'accounts.google.com', rp: 'accounts.google.com' })
     const [a] = await pending()
-    expect(a.what).toBe('Take over the example.test tab to use your passkey for a Walnut agent')
-    expect(openAsk(A.device, TAB)?.site).toBe('example.test')
+    expect(a.what).toBe(`Take over the ${HOST} tab to use your passkey for a Walnut agent`)
+    expect(`${a.what}\n${a.detail}`).not.toMatch(/google/)
+    expect(openAsk(A.device, TAB)).toMatchObject({ site: HOST, page: 'example.test' })
+  })
+
+  it('an address that is no host name is not shown: the tab\'s site as Walnut last read it is, or none', async () => {
+    await pageAsks({ host: 'shop.example.test"><b>pay now' })
+    expect((await pending())[0].what).toBe(`Take over the ${HOST} tab to use your passkey for a Walnut agent`)
     expect(passkeyWords({}).what).toBe('Take over a tab to use your passkey for a Walnut agent')
+  })
+
+  it('a page that asks as it loads is heard before Walnut read the answer of its tab\'s open: the browser says whose tab it is', async () => {
+    // Tab 77 is in no task's list here yet (the open's answer waits for the page to load).
+    expect(h.tabOwner(A.device, 77)).toBeUndefined()
+    const r = await pageAsks({ tab: 77, owner: 'task:t-open-1', host: 'signin.example.test' })
+    expect(r.body).toMatchObject({ ok: true, asked: true })
+    expect(openAsk(A.device, 77, 'task:t-open-1')).toMatchObject({ id: r.body.request, kind: 'passkey', site: 'signin.example.test' })
+    await until(async () => (await pending()).length === 1)
+    // Not a name Walnut gives a tab's holder (the person's own tabs are never an agent's): not asked.
+    for (const owner of ['person', 'task:', 'task:a b', '../x', 7, undefined]) {
+      expect((await pageAsks({ tab: 78, owner })).body, String(owner)).toEqual({ ok: true, asked: false })
+    }
+    // Where Walnut knows the tab, its own record wins over what the browser says.
+    await pageAsks({ owner: 'task:someone-else' })
+    expect(openAsk(A.device, TAB, 'agent')).toBeTruthy()
+    expect(openAsk(A.device, TAB, 'task:someone-else')).toBeUndefined()
+  })
+
+  it('a page that moved on to its sign-in site since Walnut last read the tab keeps its ask on the agent\'s next step', async () => {
+    // Walnut last read the tab on shop.example.test; the page then went to the site that signs in, which asked.
+    const asked = await pageAsks({ host: 'idp.other.test' })
+    expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ site: 'idp.other.test', page: 'other.test' })
+    tabUrl = 'https://idp.other.test/challenge'
+    const r = await act('snapshot')
+    expect(r.body.hand_off).toMatchObject({ why: 'passkey_needs_person', site: 'idp.other.test', request: asked.body.request })
+    expect(await pending()).toHaveLength(1)
+  })
+
+  it('the ask is made before anything is waited for, so a slow approval never turns the answer into "not asked"; an ask that ended meanwhile rings nobody', async () => {
+    let read: (r: { host: string; local: true }) => void = () => undefined
+    const slow = () => new Promise<{ host: string; local: true }>((resolve) => { read = resolve })
+    const { ask, rang } = askPasskey({ owner: 'agent', device: A.device, tab: TAB, host: HOST, requester: slow })
+    expect(openAsk(A.device, TAB, 'agent')?.id).toBe(ask.id)
+    // Asked again in the same moment: the same ask, and one ring under way.
+    const second = askPasskey({ owner: 'agent', device: A.device, tab: TAB, host: HOST, requester: slow })
+    expect(second.ask.id).toBe(ask.id)
+    await second.rang
+    // The person took the tab over and pressed Done before the approval was made.
+    endSignIn(A.device, TAB, 'done', 'agent')
+    await new Promise((r) => setTimeout(r, 20))
+    read({ host: 'test', local: true })
+    await rang
+    expect(await pending()).toHaveLength(0)
   })
 })
 
@@ -208,7 +261,7 @@ describe('the agent is told on every step in that tab', () => {
     }
     expect(missed).toEqual([])
     const r = await act('snapshot')
-    expect(r.body.hand_off).toEqual({ why: 'passkey_needs_person', site: 'shop.example.test', next: 'request_sign_in', request: asked.body.request, note: passkeyNote('shop.example.test') })
+    expect(r.body.hand_off).toEqual({ why: 'passkey_needs_person', site: HOST, next: 'request_sign_in', request: asked.body.request, note: passkeyNote(HOST) })
     expect(r.body.hand_off.note).toMatch(/do not tell them to press Touch ID now/)
     expect(r.body.hand_off.note).toMatch(/Do not click the page's "Try again"/)
   }, 60_000)
@@ -217,8 +270,8 @@ describe('the agent is told on every step in that tab', () => {
     const asked = await pageAsks()
     const r = await act('request_sign_in', { request: asked.body.request })
     expect(r.status).toBe(202)
-    expect(r.body).toMatchObject({ code: 'sign_in_waiting', request: asked.body.request, kind: 'passkey', site: 'shop.example.test' })
-    expect(r.body.error).toMatch(/take the tab over and use their passkey on shop\.example\.test/)
+    expect(r.body).toMatchObject({ code: 'sign_in_waiting', request: asked.body.request, kind: 'passkey', site: HOST })
+    expect(r.body.error).toMatch(/take the tab over and use their passkey on accounts\.shop\.example\.test/)
     // An agent that asks by itself on that tab finds the ask Walnut made: still one.
     expect((await act('request_sign_in', { text: 'your passkey, please' })).body.request).toBe(asked.body.request)
     expect(await pending()).toHaveLength(1)

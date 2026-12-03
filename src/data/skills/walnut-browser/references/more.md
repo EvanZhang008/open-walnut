@@ -139,6 +139,15 @@ Passwords unlocked): only then ask the user to unlock Passwords, once, saying th
 Never copy a password from `bw`, a file or a chat into a page yourself: typed text stays in the
 tab's replay.
 
+A passkey (Touch ID, a security key, the user's phone) shows its prompt only once the user has
+the tab in front of them. A page that asks for one in your tab makes every answer there carry
+`hand_off` (`passkey_needs_person`, with the `request` to wait on): Walnut holds the page's
+request for a few minutes and has asked the user already (a notification, and Take over in the
+task's Browser view), with no step of yours. Say in one line which site needs their passkey and
+that Take over brings the prompt up, then `request-sign-in` with that request and wait. Never
+tell them to press Touch ID before they took the tab over, and do not click the page's "Try
+again" meanwhile.
+
 When the site then asks for a one-time code (two-step verification from an authenticator app),
 use `fill-code` (`action: "fill_code"`): Walnut computes the current code of the saved login's
 two-step setup and fills it into the page's code field; you never see the code. The same rules

@@ -4,16 +4,23 @@
  * page as its source, so nothing outside it is reached.
  *
  * A passkey, a security key or a phone's key (WebAuthn) is given by the person's own hands, and the
- * browser shows its prompt only for a tab in front of them: in an agent's tab behind their window
- * the request fails at once, with nothing on screen (2026-12-03, the user, after a task told him to
- * press Touch ID: "I didn't get any prompt to do touch id"). So in a tab an agent holds, a page's
+ * browser puts its prompt on the tab that asked, in that tab's own window. In an agent's tab behind
+ * the person's window nothing shows in front of them: Chromium refuses a new passkey at once ("the
+ * page does not have focus": its delegate asks for a visible tab), and a sign-in's dialog stays
+ * unopened while the tab is hidden or opens in the window behind theirs (2026-12-03, the user, after
+ * a task told him to press Touch ID: "I didn't get any prompt to do touch id"). So in a tab an agent holds, a page's
  * passkey request first asks the extension (agent-passkey.ts pagePasskey). In front of the person
  * already: it goes to the browser at once. Else it is held, Walnut asks the person (the task's
  * Browser view and a notification), and it goes to the browser the moment they take the tab over,
  * so the prompt shows as the tab comes up. Held at most HOLD_MS, then the browser's own answer.
  *
- * Proxies over the browser's functions, so a page still reads native ones. A tab the agent let go,
- * or one the person has, is left alone (`live`).
+ * Proxies over the browser's functions, which print as the browser's own do (a page that prints
+ * them, as a bot check does, reads the same words). A tab the agent let go, or one the person has,
+ * is left alone (`live`).
+ *
+ * The page's event says only that it asks (get or create): a page can fire that event itself, so
+ * nothing the person reads comes from it. The site named to them is the tab's own address, which
+ * the background reads from the browser (agent-takeover.ts pagePasskey).
  */
 
 /**
@@ -55,7 +62,7 @@ export function inPage(until: number): boolean {
   const ACK_MS = 1500
   let seq = 0
   /** Resolves when the browser may be asked; true when the person just took the tab for it. */
-  const ask = (op: string, rpId: string | undefined, signal: AbortSignal | undefined) => new Promise<boolean>((resolve) => {
+  const ask = (op: string, signal: AbortSignal | undefined) => new Promise<boolean>((resolve) => {
     const id = `${Date.now().toString(36)}.${++seq}.${Math.random().toString(36).slice(2)}`
     let held: ReturnType<typeof setTimeout> | undefined
     const done = (taken: boolean) => {
@@ -76,7 +83,7 @@ export function inPage(until: number): boolean {
     const ack = setTimeout(() => done(false), ACK_MS)
     doc.addEventListener('walnut-agent-passkey-state', onState)
     signal?.addEventListener('abort', onAbort)
-    doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id, op, ...(rpId ? { rpId } : {}) }) }))
+    doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id, op }) }))
   })
   /** The tab just came up for the person: the browser takes the request once the page has the focus (at most a second). */
   const inFront = () => new Promise<void>((resolve) => {
@@ -90,13 +97,17 @@ export function inPage(until: number): boolean {
     const home = Object.prototype.hasOwnProperty.call(cc, name) ? cc : Object.getPrototypeOf(cc) as Record<string, unknown>
     const d = Object.getOwnPropertyDescriptor(home, name)
     if (!d || typeof d.value !== 'function') continue
-    const wrapped = new Proxy(d.value as (...a: unknown[]) => Promise<unknown>, {
+    const own = d.value as (...a: unknown[]) => Promise<unknown>
+    // Printed, it reads as the browser's own function does (a Proxy alone prints with no name).
+    const printed = Function.prototype.toString.call(own)
+    const print = new Proxy(Function.prototype.toString, { apply: () => printed })
+    const wrapped = new Proxy(own, {
+      get(target, key, self) { return key === 'toString' ? print : Reflect.get(target, key, self) },
       apply(target, self, args) {
-        const o = args[0] as { publicKey?: { rpId?: unknown; rp?: { id?: unknown } }; mediation?: unknown; signal?: AbortSignal } | undefined
+        const o = args[0] as { publicKey?: unknown; mediation?: unknown; signal?: AbortSignal } | undefined
         const pk = o && typeof o === 'object' ? o.publicKey : undefined
         if (!isLive() || !pk || typeof pk !== 'object' || o?.mediation === 'conditional' || o?.mediation === 'silent' || o?.signal?.aborted) return Reflect.apply(target, self, args)
-        const rp = name === 'get' ? pk.rpId : pk.rp?.id
-        return ask(name, typeof rp === 'string' ? rp.slice(0, 200) : undefined, o?.signal)
+        return ask(name, o?.signal)
           .then((taken) => (taken ? inFront() : undefined))
           .then(() => Reflect.apply(target, self, args))
       },
@@ -114,14 +125,14 @@ export function inBridge(): boolean {
   const rt = (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown>; onMessage: { addListener(f: (m: unknown) => void): void } } } }).chrome.runtime
   const tell = (st: unknown) => document.dispatchEvent(new CustomEvent('walnut-agent-passkey-state', { detail: JSON.stringify(st) }))
   const onAsk = (e: Event) => {
-    let d: { id?: unknown; op?: unknown; rpId?: unknown } = {}
+    let d: { id?: unknown; op?: unknown } = {}
     try { d = JSON.parse(String((e as CustomEvent).detail)) } catch { return }
     if (typeof d.id !== 'string' || (d.op !== 'get' && d.op !== 'create')) return
     const id = d.id
     let asked: Promise<unknown>
     // The extension reloaded or went (this relay's link is dead): silent from now on, and the page,
     // hearing nothing, asks the browser itself.
-    try { asked = rt.sendMessage({ type: 'agent-passkey', id, op: d.op, ...(typeof d.rpId === 'string' ? { rpId: d.rpId } : {}) }) } catch { document.removeEventListener('walnut-agent-passkey', onAsk); g.__walnutAgentPasskey = false; tell({ id, go: true }); return }
+    try { asked = rt.sendMessage({ type: 'agent-passkey', id, op: d.op }) } catch { document.removeEventListener('walnut-agent-passkey', onAsk); g.__walnutAgentPasskey = false; tell({ id, go: true }); return }
     // Heard: the page waits for the background's word (it asks Walnut first), not for ACK_MS.
     tell({ id, hold: true, ms: 10_000 })
     asked.then((r) => {
@@ -132,7 +143,7 @@ export function inBridge(): boolean {
   }
   document.addEventListener('walnut-agent-passkey', onAsk)
   rt.onMessage.addListener((m) => {
-    // The person took the tab over (agent-takeover.ts): every request held here goes to the browser now.
+    // The person took the tab over, or came to it themselves (agent-takeover.ts): every request held here goes to the browser now.
     if ((m as { type?: string } | undefined)?.type === 'agent-passkey-go') tell({ all: true, go: true, taken: true })
   })
   return true

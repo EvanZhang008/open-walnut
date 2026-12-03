@@ -1,8 +1,9 @@
 /**
  * A page in an agent's tab asks for a passkey (WebAuthn: Touch ID, a security key, the person's
- * phone). Only the person can give one, and the browser shows its prompt only in a tab in front of
- * them: behind their window the request failed at once with nothing on screen, while the task told
- * them to press Touch ID (2026-12-03, the user: "I didn't get any prompt to do touch id").
+ * phone). Only the person can give one, and the browser puts its prompt on the tab that asked: in
+ * a tab behind their window nothing showed in front of them (a new passkey is refused at once, a
+ * sign-in's dialog is unopened or behind their window), while the task told them to press Touch ID
+ * (2026-12-03, the user: "I didn't get any prompt to do touch id").
  *
  * The extension holds such a request and tells Walnut (packages/browser-extension/src/
  * agent-passkey-page.ts, POST /browser/passkey). Here that becomes, with no step of the agent's:
@@ -48,6 +49,8 @@ interface Prompt { owner: string; device: string; tab: number; site?: string; at
 const prompts = keptMap<Prompt>('browser-passkey-prompts')
 /** A tab's page that asks again and again rings the person this often at most; its ask still shows in the Browser view. */
 export const PROMPTS_PER_HOUR = 3
+/** The tabs whose approval is being made right now (a moment each; nothing to keep across a restart). */
+const ringing = new Set<string>()
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 
@@ -75,43 +78,59 @@ export function passkeyWords(o: { site?: string; taskTitle?: string; browser?: s
 export function passkeyNote(site: string | undefined): string {
   const at = site ? ` (${site})` : ''
   return `This page${at} asks for a passkey (Touch ID, a security key or the person's phone). Only the person can give it, and the browser shows that prompt only in a tab in front of them: nothing has shown to them yet, so do not tell them to press Touch ID now. `
-    + 'Walnut holds the page\'s request and has asked them already (a notification, and Take over in this task\'s Browser view): the prompt shows the moment they take the tab over. '
+    + 'Walnut has asked them already (a notification, and Take over in this task\'s Browser view) and holds the page\'s request for a few minutes: the prompt shows the moment they take the tab over, and later than that they press the page\'s own "Try again" once they have the tab. '
     + 'Do not click the page\'s "Try again" and do not act in this tab meanwhile. Tell them in one line which site needs their passkey and that Take over brings the prompt up, then wait for them.'
 }
 
 /**
- * The page in this tab asked for a passkey while the person was not looking at it: its sign-in ask,
- * and the approval that rings them (once per ask; a page that asks again finds both).
+ * The page in this tab asked for a passkey while the person was not looking at it: its sign-in ask
+ * (made before this returns), and the approval that rings them (once per ask; a page that asks
+ * again finds both). `host`: the tab's own address as its browser reads it, never a name the page
+ * gave. `rang` settles when the approval is made, or was not.
  */
-export async function askPasskey(input: { owner: string; device: string; tab: number; site?: string; url?: string; browser?: string; requester: ApprovalRequester; testRun?: string }): Promise<SignInAsk> {
+export function askPasskey(input: { owner: string; device: string; tab: number; host?: string; browser?: string; requester: () => Promise<ApprovalRequester>; testRun?: string }): { ask: SignInAsk; rang: Promise<void> } {
   sweep()
-  const page = input.url ? siteKey(input.url)?.domain : undefined
-  // The site the page named for its passkey, else the one the tab is on.
-  const site = input.site ?? page
-  const a = askSignIn({ owner: input.owner, device: input.device, tab: input.tab, kind: 'passkey', ...(site ? { site } : {}), ...(page ? { page } : {}) })
+  const site = input.host
+  // The site a later step is compared with (its registrable name: a sign-in moves between its own hosts).
+  const page = site ? siteKey(`https://${site}`)?.domain : undefined
+  const ask = askSignIn({ owner: input.owner, device: input.device, tab: input.tab, kind: 'passkey', ...(site ? { site } : {}), ...(page ? { page } : {}) })
+  return { ask, rang: ring(input, site) }
+}
+
+async function ring(input: { owner: string; device: string; tab: number; browser?: string; requester: () => Promise<ApprovalRequester>; testRun?: string }, site: string | undefined): Promise<void> {
   const mine = [...prompts.values()].filter((p) => sameTab(p, input))
-  if (mine.some((p) => !p.ended)) return a
+  if (mine.some((p) => !p.ended)) return
   if (mine.filter((p) => Date.now() - p.at < HOUR).length >= PROMPTS_PER_HOUR) {
     log.web.info('browser passkey ask: rang this tab often enough, the Browser view still asks', { device: input.device, owner: input.owner, tab: input.tab })
-    return a
+    return
   }
+  // A page asking twice in a moment rings once.
+  const slot = `${input.device}:${input.tab}:${input.owner}`
+  if (ringing.has(slot)) return
+  ringing.add(slot)
   try {
     const store = await import('../approvals/store.js')
-    const words = passkeyWords({ site, taskTitle: input.requester.taskTitle, browser: input.browser })
+    const requester = await input.requester()
+    // The ask ended while that was read (they took the tab over): nothing to ring for.
+    if (!openAsk(input.device, input.tab, input.owner)) return
+    const words = passkeyWords({ site, taskTitle: requester.taskTitle, browser: input.browser })
     const made = await store.createApproval({
       what: words.what, detail: words.detail, detailRole: 'summary',
       // A step only the person's hands can take, whatever the Approvals switch says: no "stop asking me".
       outsideSwitch: true,
       // Open until they answer; it is withdrawn when the ask ends another way.
-      timeoutMs: HOUR, untilBack: true, requester: input.requester, ...(input.testRun ? { testRun: input.testRun } : {}),
+      timeoutMs: HOUR, untilBack: true, requester, ...(input.testRun ? { testRun: input.testRun } : {}),
     })
     prompts.set(made.approval.id, { owner: input.owner, device: input.device, tab: input.tab, at: Date.now(), ...(site ? { site } : {}) })
     log.web.info('browser passkey ask: the person is asked', { device: input.device, owner: input.owner, tab: input.tab, site, approvalId: made.approval.id })
+    // The ask ended while the approval was made: withdrawn like any other.
+    if (!openAsk(input.device, input.tab, input.owner)) withdraw(input, 'The tab is past that step')
   } catch (err) {
     // Too many asks open, or the store in trouble: the Browser view still asks.
     log.web.warn('browser passkey ask: the approval was not made', { device: input.device, owner: input.owner, tab: input.tab, error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    ringing.delete(slot)
   }
-  return a
 }
 
 /**
@@ -193,4 +212,5 @@ export function initPasskeyAsks(deps: PasskeyDeps): void {
 /** The asks made so far are forgotten; what hears the answers stays. */
 export function _resetPasskeyAsksForTesting(): void {
   prompts.clear()
+  ringing.clear()
 }

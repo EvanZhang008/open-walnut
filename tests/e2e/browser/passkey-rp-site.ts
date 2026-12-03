@@ -76,6 +76,8 @@ document.getElementById('signin').onclick = async () => {
   } catch (e) { status(e.name + ': ' + e.message, 'bad') }
 }
 document.getElementById('signout').onclick = async () => { await post('/signout'); status('Signed out.') }
+// ?auto: the page asks for the passkey as it loads, as a sign-in's passkey step does on many sites.
+if (new URLSearchParams(location.search).has('auto')) document.getElementById('signin').onclick()
 </script></body></html>`
 
 /** Start the site. `rpId` is the relying party id (its hosts must be it or under it). */

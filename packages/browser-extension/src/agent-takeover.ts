@@ -100,20 +100,35 @@ async function inFrontOfPerson(tabId: number): Promise<boolean> {
  * task's Browser view and with a notification), and only when it took the ask is the request held;
  * a Walnut that did not answer, or an older one, leaves the browser's own answer, as before.
  */
-export async function pagePasskey(msg: { [k: string]: unknown; op?: unknown; rpId?: unknown }, sender: Sender): Promise<{ ok: true; hold?: true; ms?: number }> {
+export async function pagePasskey(msg: { [k: string]: unknown; op?: unknown }, sender: Sender): Promise<{ ok: true; hold?: true; ms?: number }> {
   const go = { ok: true as const }
   const tabId = sender.tab?.id
   if (tabId === undefined) return go
   const rec = await agentTabs.get(tabId).catch(() => undefined)
   if (!rec || drivingSince(rec) !== undefined || await inFrontOfPerson(tabId)) return go
+  // The site the person reads is the tab's own address, as the browser has it now: never a name
+  // the page gave (it can fire the ask itself, from any frame), and never an address Walnut read
+  // before the page moved on.
   let host = ''
-  try { host = new URL(String(sender.url ?? sender.tab?.url ?? '')).hostname } catch { /* no address: the site is named by the page's rp id, or not at all */ }
-  const site = (typeof msg.rpId === 'string' && msg.rpId ? msg.rpId : host).slice(0, 200)
-  const told = await call<{ asked?: boolean }>('POST', '/browser/passkey', { tab: tabId, op: msg.op === 'create' ? 'create' : 'get', ...(site ? { site } : {}) }, { noSession: true, quiet: true, timeoutMs: 5000 }).catch(() => undefined)
+  try { const u = new URL(String((await ext.tabs.get(tabId).catch(() => sender.tab))?.url ?? '')); if (u.protocol === 'https:' || u.protocol === 'http:') host = u.hostname } catch { /* no address: the ask names no site */ }
+  // `owner`: a page that asks as it loads may be heard before Walnut read the answer of its tab's `open`.
+  const told = await call<{ asked?: boolean }>('POST', '/browser/passkey', { tab: tabId, op: msg.op === 'create' ? 'create' : 'get', owner: rec.owner, ...(host ? { host } : {}) }, { noSession: true, quiet: true, timeoutMs: 5000 }).catch(() => undefined)
   if (told?.asked !== true) return go
   // Taken over while Walnut was told: theirs already.
   if (drivingSince(await agentTabs.get(tabId).catch(() => undefined)) !== undefined) return go
   return { ok: true, hold: true, ms: HOLD_MS }
+}
+
+/**
+ * The person came to a tab or a window themselves (a click on the agent's window, on its tab): a
+ * passkey request held in an agent's tab now in front of them goes to the browser, whose prompt
+ * shows there. `windowId`: the window that got the focus, when no tab is named.
+ */
+export async function personCameTo(at: { tabId?: number; windowId?: number }): Promise<void> {
+  let tabId = at.tabId
+  if (tabId === undefined && at.windowId !== undefined && at.windowId >= 0) tabId = (await ext.tabs.query({ active: true, windowId: at.windowId }).catch(() => []))[0]?.id
+  if (tabId === undefined || !(await agentTabs.get(tabId).catch(() => undefined)) || !(await inFrontOfPerson(tabId))) return
+  releasePasskeys(tabId)
 }
 
 /**

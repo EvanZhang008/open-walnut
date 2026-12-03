@@ -2,7 +2,7 @@
  * A page in an agent's tab asks for a passkey, with the real extension in Chromium and a real site
  * that checks every answer itself (passkey-rp-site.ts). 2026-12-03, the user, after a task told him
  * to press Touch ID while the sign-in page sat in the agent's window behind his: "I didn't get any
- * prompt to do touch id". The browser shows a passkey prompt only in a tab in front of the person.
+ * prompt to do touch id". The browser puts a passkey prompt on the tab that asked, behind his window.
  *
  * A real task session (the mock CLI) opens the site in the agent window and clicks "Sign in with a
  * passkey", as its agent would. Then, with no further step of the agent's:
@@ -28,6 +28,7 @@ import { bunRuntime } from '../../helpers/bun-runtime'
 import { holdApprovalsLock } from './approvals-lock'
 import { loadHome, seedColumns } from './draft-helpers'
 import { startRpSite, type RpSite } from './passkey-rp-site'
+import { startProofVideo } from './proof-video'
 
 test.describe.configure({ mode: 'serial' })
 // The site setting (Allow any site) and the approval cards are the whole fixture server's.
@@ -199,7 +200,7 @@ async function agentAsksForPasskey(page: Page): Promise<string> {
   }, { timeout: 20_000 }).toBe('passkey_needs_person')
   expect(off).toMatchObject({ site: RP, next: 'request_sign_in', request: expect.stringMatching(/^si-/) })
   expect(off!.note).toMatch(/do not tell them to press Touch ID now/)
-  // Held: the site heard no sign-in, and the page shows no error (behind the window the browser's own answer was an error at once).
+  // Held: the site heard no sign-in, and the page shows no error.
   expect(authLog().length).toBe(before)
   await expect(status(tabPage())).toHaveText('Signed out.')
   // Never brought forward by itself: the agent's tab is not the one the person looks at.
@@ -234,8 +235,19 @@ test('a passkey request in the agent\'s tab waits for the person: the Browser vi
   await mine.bringToFront()
   await personPasskey(tabPage())
   expect((await pending(page))).toHaveLength(0)
+  // With PROOF_VIDEO_DIR: Walnut as the person sees it, and the agent's tab, each as a video.
+  const proof = await startProofVideo(page)
+  const tabProof = await startProofVideo(tabPage())
+  // The caption sits clear of what the video is about: Walnut's card (bottom left) and the tab's pill (bottom right).
+  for (const [p, top] of [[page, 96], [tabPage(), 300]] as const) {
+    if (proof.on) await p.evaluate((t) => { const c = document.getElementById('proof-caption'); if (c) { c.style.bottom = 'auto'; c.style.top = `${t}px` } }, top).catch(() => undefined)
+  }
+  await proof.caption('Walnut. A task\'s agent has a sign-in page open in a tab behind your window')
+  await tabProof.caption('The agent\'s tab, behind your window')
+  await proof.hold(1500)
 
   const request = await agentAsksForPasskey(page)
+  await tabProof.caption('The agent clicked "Sign in with a passkey". The request is held: no error, no prompt you cannot see')
 
   // The card asks on every console page, with no step of the agent's.
   const asked = await pending(page)
@@ -244,6 +256,8 @@ test('a passkey request in the agent\'s tab waits for the person: the Browser vi
   await expect(approve).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('approval-what').first()).toContainText(`Take over the ${RP} tab to use your passkey`)
   await page.screenshot({ path: path.join(SHOTS, 'card-asks.png') })
+  await proof.caption('Walnut asks you by itself: this card (and a notification). The agent did nothing for it')
+  await proof.hold(3000)
   // The agent waits on the same ask.
   const waiting = await act(page, { action: 'request_sign_in', tab: agentTab, request })
   expect(waiting.status).toBe(202)
@@ -251,14 +265,20 @@ test('a passkey request in the agent\'s tab waits for the person: the Browser vi
 
   // The person's yes: the tab comes up, the held request goes to the browser, the site signs them in.
   // The card settles into the corner as it appears: Playwright's own click waits for it to stand still (a real mouse click).
+  await proof.caption('You press Approve')
   await approve.click()
   await expect(status(tabPage())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 20_000 })
   expect(await frontOf(agentTab)).toEqual({ active: true, focused: true })
+  await tabProof.caption('The tab came up in front, the held request went to the browser, and the passkey signed you in (a test key stands in for Touch ID)')
+  await proof.caption('The tab is yours now, in front of you')
+  await proof.hold(3000)
   await tabPage().screenshot({ path: path.join(SHOTS, 'signed-in-tab.png') })
   // The task's Browser view says who has the tab, and what is left to do.
   await expect(chip(page)).toBeVisible({ timeout: 20_000 })
   await press(page, chip(page))
   await expect(hand(page)).toContainText(`You have this tab in your browser. Use your passkey on ${RP} there`, { timeout: 20_000 })
+  await proof.caption('The task\'s Browser view says the same. Done hands the tab back')
+  await proof.hold(2500)
   // The agent stays out while they have it.
   expect((await act(page, { action: 'snapshot', tab: agentTab })).body.code).toBe('person_driving')
   expect(await pending(page)).toHaveLength(0)
@@ -272,6 +292,11 @@ test('a passkey request in the agent\'s tab waits for the person: the Browser vi
   expect(after.body.hand_off).toBeUndefined()
   expect(after.body.text).toContain(`Signed in as ${userName}`)
   await page.screenshot({ path: path.join(SHOTS, 'done.png') })
+  await proof.caption('Done: the agent goes on, signed in')
+  await tabProof.caption('The agent has the tab again')
+  await proof.hold(2500)
+  await proof.stop('agent-passkey-walnut')
+  await tabProof.stop('agent-passkey-tab')
   await mine.close()
 })
 
@@ -337,4 +362,42 @@ test('what needs no person is left to the browser: the passive offer on page loa
   await page.waitForTimeout(2000)
   expect(await pending(page)).toHaveLength(0)
   expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
+})
+
+test('a page that asks for its passkey as it loads is held from the agent\'s open on: the person is asked before Walnut read the open\'s answer', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  const mine = await ctx.newPage()
+  await mine.goto('about:blank')
+  await mine.bringToFront()
+  expect(await pending(page)).toHaveLength(0)
+  const before = authLog().length
+
+  // The agent opens the sign-in address itself; its page asks at once, while the open still waits for the load.
+  const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1` })
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200)
+  const tab = opened.body.tab as number
+  expect(tab).not.toBe(agentTab)
+  const autoPage = ctx.pages().filter((p) => p.url().includes('auto=1')).at(-1)!
+  let off: Record<string, any> | undefined
+  await expect.poll(async () => {
+    off = (await act(page, { action: 'snapshot', tab })).body.hand_off
+    return off?.why
+  }, { timeout: 20_000 }).toBe('passkey_needs_person')
+  expect(off).toMatchObject({ site: RP, next: 'request_sign_in' })
+  // Held: the site heard no sign-in, the page shows no error, and the person has their card.
+  expect(authLog().length).toBe(before)
+  await expect(status(autoPage)).toHaveText('Signed out.')
+  await expect.poll(async () => (await pending(page)).length, { timeout: 20_000 }).toBe(1)
+
+  // Their yes: the tab comes up and the held request signs them in.
+  await personPasskey(autoPage)
+  await page.getByTestId('approval-approve').first().click()
+  await expect(status(autoPage)).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 20_000 })
+  expect(await frontOf(tab)).toEqual({ active: true, focused: true })
+  // The tab is theirs now: they close it themselves.
+  await autoPage.close()
+  await mine.close()
 })
