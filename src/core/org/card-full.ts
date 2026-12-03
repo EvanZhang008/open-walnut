@@ -45,6 +45,13 @@ export { cardFullOn, summaryLengthHint } from './card-full-switch.js';
  * count) read WHOLE 5 of 5, the user's own count cases still MISSING 5 of 5, and six invented controls (a
  * count he must act on inside someone's words, behind a "so ...", or that a choice turns on) MISSING 5 of
  * 5; two of those, on cards that ask him, read WHOLE 5 of 5 before the ask-only line below.
+ * 2026-12-03, round 3 (10 of 33 judged tellings had been wrong; the answered half was switched off): on a
+ * private replay of 85 real and invented cards, 10 runs each before and after, the wrong telling still
+ * reproduced (a colleague's test plugins counted, consequence stated) went from 9 to 1 in 10; the two
+ * cards that ask him he asked "what is ...?" of went from 0 and 1 to 10 and 9 refusals in 10; three
+ * cards read worse by 2 or 3 in 10 (a pointer to another card by letters, a word misread, a term of his
+ * own tooling). The invented set (tests/helpers/card-full-cases.ts, 34 cards) reads as expected in at
+ * least 4 of 5 runs per card, 32 of them 5 of 5.
  */
 const COUNT_GAP = [
   'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
