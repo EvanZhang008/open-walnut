@@ -23,6 +23,6 @@
    so a second scrollbar stood beside the list's (2026-12-03). */
 .top-thread-list > .org-thread > .org-thread-entries { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
 
-/* A question of his handed on (core/org/thread-handed-on.ts): who has it, in the quiet line's words; the task's name a step stronger. */
-.org-thread-entry-handed { font-size: var(--font-size-xs); color: var(--fg-muted); min-width: 0; }
-.org-thread-entry-handed-to { color: var(--fg-secondary); }
+/* A question of his handed on (core/org/thread-handed-on.ts): the quiet line's words, then each task's own chip inline, as a Known card's "Waiting on". */
+.org-thread-entry-handed { font-size: var(--font-size-xs); color: var(--fg-muted); min-width: 0; overflow-wrap: anywhere; }
+.org-thread-entry-handed .org-thread-task { display: inline-flex; vertical-align: middle; max-width: 100%; margin-left: 4px; }

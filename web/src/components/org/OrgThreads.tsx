@@ -94,7 +94,7 @@ import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { FOLDED_GROUPS, backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
@@ -310,16 +310,20 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const quietAck = doneKindCounts() && doneKind(t);
-  const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now));
+  // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
+  const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
+  const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
   // The tasks the summary already shows as pills get no second chip (the renderer resolves them
   // from the task labels, so it is read again when one arrives, with the summary itself).
   const labels = useEntityLabelsVersion();
   const chips = useMemo(() => {
     if (!t.tasks?.length) return [];
     const named = new Set([...renderMarkdownWithRefs((desc ? desc.text : t.reply) ?? '').matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
+    // A task a handed-on row shows as its chip is named there, once (thread-reply-entries.tsx HandedTo).
+    for (const x of holding) for (const id of x.answer?.handedTo ?? []) named.add(id);
     return t.tasks.filter((id) => !named.has(id) && id !== t.askedIn?.task);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `labels` is the renderer's own input
-  }, [t.tasks, t.reply, desc, t.askedIn?.task, labels]);
+  }, [t.tasks, t.reply, desc, t.askedIn?.task, labels, holding]);
   const everyExchange = useMemo(() => exchangesOf(t), [t]);
   // With entries drawn the conversation folds only what they do not show (Earlier).
   const exchanges = useMemo(() => (drawn ? everyExchange.filter((x) => (x.opener ? !entries.some((e) => e.kind === 'opener') : !x.messages.some((m) => onEntries.has(m.id)))) : everyExchange), [everyExchange, drawn, entries, onEntries]);

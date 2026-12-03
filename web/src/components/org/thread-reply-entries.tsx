@@ -17,7 +17,8 @@
  *                       "Still waiting for its answer · working on it"; no Acknowledge of its own
  *                       and not counted in "Acknowledge all · N". A reply that handed his request
  *                       on (handedTo, core/org/thread-handed-on.ts) shows who has it in place of
- *                       that line, never both: "Waiting for the result, with" the tasks' titles
+ *                       that line, never both: "Waiting for the result from" and the chips of the
+ *                       tasks that have it (HandedTo)
  *
  * Each entry has its own quiet Acknowledge whenever the card is open and the card's own key does not
  * already read it alone (`ackEach`, thread-card-actions.ts entryAcks): with more than one drawn,
@@ -33,11 +34,14 @@
  * carries the chevron of the card's other opening lines, and the card's Earlier fold gives way to it
  * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
  */
+import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
+import { userStateOf } from '@open-walnut/org-tree';
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { clockTime, fullTime, pointInTime } from '@/utils/time';
+import { TaskChip } from './ThreadTaskChips';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
@@ -104,14 +108,19 @@ function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readon
 }
 
 /**
- * His message handed on: who has it, by the titles the card's own task chips show (the chips stay
- * the card's, under it: never drawn twice). A task not loaded here reads "a task".
+ * His message handed on: the row's words, then each task that has it as its own chip, inline (the
+ * card's chip row leaves these out, OrgThreads.tsx: each task is named once). A task not loaded
+ * here shows its chip by id. While one works, or none is known: "Waiting for the result from";
+ * once none works, "Handed to ..., no longer working" (the reply clock runs again then, and the
+ * card's overdue line says the node owes the answer: core/org/thread-view.ts threadOverdue).
  */
 function HandedTo({ ids, tasks }: { ids: readonly string[]; tasks: readonly Task[] }) {
-  const names = ids.map((id) => tasks.find((x) => x.id === id)?.title ?? 'a task');
+  const byId = useMemo(() => new Map(tasks.map((x) => [x.id, x] as const)), [tasks]);
+  const known = ids.map((id) => byId.get(id)).filter((x): x is Task => !!x);
+  const stopped = ids.length > 0 && known.length === ids.length && !known.some((x) => userStateOf(x) === 'working');
   return (
-    <span className="org-thread-entry-handed" data-testid="org-thread-entry-handed" data-task-ids={ids.join(' ')}>
-      Waiting for the result{names.length ? <>, with <span className="org-thread-entry-handed-to">{[...new Set(names)].join(', ')}</span></> : null}
+    <span className="org-thread-entry-handed" data-testid="org-thread-entry-handed" data-task-ids={ids.join(' ')} {...(stopped ? { 'data-stopped': '' } : {})}>
+      {!ids.length ? 'Waiting for the result' : <>{stopped ? 'Handed to' : 'Waiting for the result from'} {ids.map((id) => <TaskChip key={id} id={id} task={byId.get(id)} />)}{stopped ? ', no longer working' : null}</>}
     </span>
   );
 }
@@ -126,7 +135,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   decision: boolean;
   /** Drawn compact (the card above a chat): the newest entry alone, and a line that opens the card whole. */
   compact?: { onShowAll: () => void };
-  /** The tasks loaded here, for the titles of who has a question handed on. */
+  /** The tasks loaded here, for the chips of who has a question handed on. */
   tasks?: readonly Task[];
 }) {
   const newestOnly = !!compact && entries.length > 1;
