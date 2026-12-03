@@ -65,8 +65,13 @@ export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'par
  * no answer filed yet (the answer to this turn's message is filed after it ends). Pure.
  */
 export function hisInTurn(t: Pick<OrgThread, 'messages'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): boolean {
-  if (!turn) return false;
-  return t.messages.some((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo && (turn.after ? m.at > turn.after : !m.answer));
+  return turnMessages(t, turn, saw).length > 0;
+}
+
+/** Those messages of his (hisInTurn), oldest first: the ones a part is filed under (reply-part-answers.ts). Pure. */
+export function turnMessages(t: Pick<OrgThread, 'messages'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+  if (!turn) return [];
+  return t.messages.filter((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo && (turn.after ? m.at > turn.after : !m.answer));
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */

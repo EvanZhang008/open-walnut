@@ -51,7 +51,7 @@ import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
 import { titledForAll } from './thread-one-reply.js';
-import { mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -331,7 +331,7 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   }
   for (const c of named) if (!group.includes(c)) left.push(c.thread.id);
   // Never one reply under two threads (thread-view.ts sharedAnswers reads that as misfiled and hides both).
-  const carried = next.threads.some((t) => t.id !== into.thread.id && t.messages.some((m) => m.answer?.at === answer.at && m.answer.text === answer.text));
+  const carried = next.threads.some((t) => t.id !== into.thread.id && t.messages.some((m) => answerShareable(m.answer) && m.answer!.at === answer.at && m.answer!.text === answer.text));
   if (carried) return { file, out: { ...none, left: named.map((c) => c.thread.id) } };
   const done = answerOne(next, into.thread.id, new Set([into, ...merged].map((c) => c.question.id)), answer, at);
   return done ? { file: titledForAll(done, [into.thread, ...merged.map((c) => c.thread)]), out: { marked: into.thread.id, merged: merged.map((c) => c.thread.id), left } } : { file, out: none };
@@ -355,8 +355,8 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   const first = t?.messages.find((m) => questions.has(m.id));
   if (!t || !first) return null;
   const followed = (a: ThreadAnswer) => t.messages.some((x) => x.at > a.at && x.at < answer.at && !questions.has(x.id));
-  // Never under a message the node took this reply off (thread-answer-off.ts).
-  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || !followed(m.answer)) && answerMayAttach(m, answer));
+  // Never under a message the node took this reply off (thread-answer-off.ts), nor over a reply's part (threads-model.ts setAnswers).
+  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;

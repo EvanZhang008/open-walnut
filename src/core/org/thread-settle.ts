@@ -37,7 +37,7 @@ import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
-import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
+import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 
@@ -169,7 +169,8 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
   if (open.length) {
     // The record of a thread merged into this one, or one moved out, holds the same messages: not another subject.
     const others = file.threads.filter((o) => o.id !== t.id && !o.mergedInto && !o.movedTo && !(t.was ?? []).includes(o.id));
-    if (others.some((o) => o.messages.some((m) => m.answer && open.some((a) => sameAnswer(a, m.answer!))))) return 'shared_answer';
+    // A reply's part is its own thread's words: never shared (threads-model.ts answerShareable).
+    if (others.some((o) => o.messages.some((m) => answerShareable(m.answer) && open.some((a) => answerShareable(a) && sameAnswer(a, m.answer!))))) return 'shared_answer';
   }
   const s = summaryAt(t);
   const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: t.reply! }, threadReactionAt(t)) && !(t.known?.by === 'human' && !!t.known.at && t.known.at >= s);

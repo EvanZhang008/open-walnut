@@ -394,7 +394,8 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
       applied.push(c.thread);
     } catch (err) { refuse(refusal.close(c, err)); }
   }
-  const lines = cardLines(await store.readThreads(task.id), cards, x.saw, bound, await (await import('./card-full.js')).lineSummaryMax(), x.turn);
+  const nowFile = await store.readThreads(task.id);
+  const lines = cardLines(nowFile, cards, x.saw, bound, await (await import('./card-full.js')).lineSummaryMax(), x.turn);
   refuse(...lines.refused);
   x.unwritten.push(...lines.unwritten);
   if (lines.opWon.length) log.task.info('reply card lines: lines that say what the turn\'s own thread_update wrote', { taskId: task.id, sessionId, threads: lines.opWon });
@@ -404,6 +405,8 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const said: { outcomes?: LineOutcome[] } = {};
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
+  // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
+  if (replyIsCardNow()) await filePartAnswers(task.id, sessionId, nowFile, cards, x.saw, x.turn);
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []));
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
@@ -414,6 +417,16 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
   const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
   noteCarded(task.id, lines.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
+}
+
+/** The parts of this turn's lines, filed under the messages of his they answered, with the session that wrote them. */
+async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, turn: ReplyTurn): Promise<void> {
+  const { partAnswers, byMessage } = await import('./reply-part-answers.js');
+  const parts = partAnswers(file, cards, (t, m) => sawMessage(t, m, saw), turn, turn.upTo);
+  if (!parts.length) return;
+  const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(parts, source));
+  log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: parts.map((p) => p.thread), kept });
 }
 
 /**
