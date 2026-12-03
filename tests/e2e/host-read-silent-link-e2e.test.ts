@@ -44,7 +44,7 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { CLOUD_BOX_HOST_ALIAS as A } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
-import { getDaemonConnectState } from '../../src/providers/daemon-connection.js'
+import { getDaemonConnectState, linkBusySending } from '../../src/providers/daemon-connection.js'
 import { exportSessionProjection, exportSessionTranscripts, _resetTranscriptSweepForTesting } from '../../src/core/session-projection.js'
 import { log } from '../../src/logging/index.js'
 
@@ -290,6 +290,17 @@ async function reconnect(): Promise<void> {
   await waitFor(cloudConnected, Infinity, 'Cloud connected')
 }
 
+/**
+ * Waits until this Mac no longer counts as sending on the cloud link (linkBusySending). Each case
+ * below proves which closer drops a silent link, and both stand back for a Mac still sending on it:
+ * a session's start or a copy pushed to the host just before the blackhole made the read's probe keep
+ * the link and the ping loop drop it 24 s later (2026-12-03, CI and clouddev: `stillSending: true`).
+ * Waited for as long as the test runs: its own timeout catches a link that never goes quiet.
+ */
+async function untilLinkIdle(): Promise<void> {
+  await waitFor(async () => !linkBusySending(A), Infinity, 'this Mac to stop sending on the cloud link')
+}
+
 describe('a real companion that goes silent while connected', () => {
   it('connects, runs a turn on Cloud, and lists its files', async () => {
     await refreshCloudBoxHost()
@@ -315,6 +326,7 @@ describe('a real companion that goes silent while connected', () => {
   }, 400_000)
 
   it('every bounded route answers within the quiet point plus one probe, and the pool notices with them', async () => {
+    await untilLinkIdle()
     proxy.setMode('blackhole')
     const t0 = Date.now()
     const dropped = untilDropped(t0)
@@ -335,6 +347,7 @@ describe('a real companion that goes silent while connected', () => {
   it('one read alone: the quiet point, then the probe, then degraded; the probe drops the link', async () => {
     await reconnect()
     await sleep(1_000)
+    await untilLinkIdle()
     proxy.setMode('blackhole')
     const t0 = Date.now()
     const dropped = untilDropped(t0)
@@ -355,6 +368,7 @@ describe('a real companion that goes silent while connected', () => {
   it('with no reads at all, the cloud keepalive drops a silent link within 24 to 32s', async () => {
     await reconnect()
     await sleep(1_000)
+    await untilLinkIdle()
     proxy.setMode('blackhole')
     const t0 = Date.now()
     const at = await untilDropped(t0)

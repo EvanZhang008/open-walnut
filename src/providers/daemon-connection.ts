@@ -3931,6 +3931,8 @@ export class DaemonConnection {
    * pong has confirmed count too (link-backlog.ts), within the same CROSS_LINK_BUSY_MAX_MS bound
    * (2026-12-02: ten of clouddev's 27 counted drops closed a link 3 s after the window passed).
    */
+  /** busySending as a read's probe asks it: true while a probe on this link would keep it up for this Mac's own sending. */
+  isBusySending(): boolean { return this.busySending('read') }
   private busySending(kind: 'read' | 'check' | 'ping'): boolean {
     if (kind === 'check' && !this.provenSinceSignal()) return false
     const lookback = DaemonConnection.PROBE_SENDING_LOOKBACK_MS
@@ -11928,6 +11930,16 @@ export interface DaemonConnectState {
   noPtyStream?: true
   /** The name the host's machine calls itself, from its daemon's hello (DaemonConnection.daemonHostname). */
   machineName?: string
+}
+
+/**
+ * Whether this Mac counts as still sending on the host's link (busySending), so a read's probe keeps
+ * the link up however silent the far side is. A test that proves the probe closes a silent link first
+ * waits for false: bytes the server sent just before (a session's start, a copy pushed to the host)
+ * otherwise turn the case into the one where the ping loop closes it (2026-12-03, flaky on CI).
+ */
+export function linkBusySending(hostKey: string): boolean {
+  return connectionPool.get(hostKey)?.isBusySending() ?? false
 }
 
 export function getDaemonConnectState(hostKey: string): DaemonConnectState {
