@@ -4,7 +4,7 @@
  * when a task's status changes, with no reload: the lookup is rebuilt from the live tasks. With the
  * switch off there is no lookup, and every thread reads as before.
  */
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useContext, useMemo, type Provider } from 'react';
 import { workingTaskIds, type WorkingTasks } from '@open-walnut/thread-groups';
 import type { Task } from '@open-walnut/core';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -25,14 +25,25 @@ export function useWorkingTasksOf(tasks: readonly Task[]): WorkingTasks | undefi
   return useLookup(key, on);
 }
 
-/** The same from the task store, for a view that holds no list of tasks (the top of a chat). */
-export function useWorkingTasks(): WorkingTasks | undefined {
+/** The same from the task store, for a view that holds no list of tasks (the top of a chat). `skip`: a lookup is given above, so the tasks are not scanned. */
+export function useWorkingTasks(skip = false): WorkingTasks | undefined {
   const on = useExperimental('threads_working_by_task');
-  const key = useTaskListSelect(({ tasks }) => (on ? keyOf(tasks) : null));
-  return useLookup(key, on);
+  const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks) : null));
+  return useLookup(key, on && !skip);
 }
 
-/** The lookup the Threads list above a card hands down, so a badge reads the group its list draws it in. */
-const AtWorkContext = createContext<WorkingTasks | undefined>(undefined);
-export const AtWorkProvider = AtWorkContext.Provider;
-export const useAtWork = (): WorkingTasks | undefined => useContext(AtWorkContext);
+/** No list above a card hands it a lookup (nothing was provided, which is not the same as the switch being off). */
+const NO_LIST = Symbol('no list above');
+const AtWorkContext = createContext<WorkingTasks | undefined | typeof NO_LIST>(NO_LIST);
+/** The Threads list hands its lookup down, so a badge reads the group its list draws it in. */
+export const AtWorkProvider = AtWorkContext.Provider as Provider<WorkingTasks | undefined>;
+
+/**
+ * The lookup a card's badge reads: its list's, or, for a card drawn outside a list (the top of a
+ * chat, an ask card), the live tasks' own, so a badge and the group it names always agree.
+ */
+export function useAtWork(): WorkingTasks | undefined {
+  const above = useContext(AtWorkContext);
+  const own = useWorkingTasks(above !== NO_LIST);
+  return above === NO_LIST ? own : above;
+}
