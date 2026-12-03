@@ -31,7 +31,7 @@ const CJK_SET = Array.from({ length: 90 }, (_, k) => String.fromCharCode(0x4e00 
  * this much per state and step, so a busy machine slows both alike; a backtracking engine on these
  * shapes does thousands of times more.
  */
-async function capWorkMs(): Promise<number> {
+async function timeCapWork(): Promise<number> {
   const from = new Uint16Array(DEFAULT_MAX_STATES)
   const to = new Uint16Array(DEFAULT_MAX_STATES)
   for (let s = 0; s < DEFAULT_MAX_STATES; s += 1) from[s] = (s * 7) % DEFAULT_MAX_STATES
@@ -172,7 +172,7 @@ describe('linear-regex timing', () => {
   for (const [name, patterns, options] of runs) {
     it(`${name}: every test() stays fast (${patterns.length} patterns)`, async () => {
       const worst = worstOf(patterns, options)
-      const cap = await capWorkMs()
+      const cap = await timeCapWork()
       console.log(`[linear-regex timing] ${name}: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}; refused ${worst.refused}; cap work ${cap.toFixed(2)} ms`)
       expect(worst.refused).toBe(0)
       expect(worst.ms).toBeLessThan(CAP_WORK_FACTOR * cap)
@@ -200,7 +200,7 @@ describe('linear-regex timing', () => {
       }).sort((a, b) => a - b)[1]!
       if (ms > worst.ms) worst = { ms, source }
     }
-    const cap = await capWorkMs()
+    const cap = await timeCapWork()
     console.log(`[linear-regex timing] compile: worst ${worst.ms.toFixed(2)} ms ${worst.source.slice(0, 80)}; cap work ${cap.toFixed(2)} ms`)
     expect(worst.ms).toBeLessThan(CAP_WORK_FACTOR * cap)
   })

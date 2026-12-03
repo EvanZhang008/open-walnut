@@ -22,7 +22,7 @@ describe('text merge off the event loop', () => {
     // timedOut: the deadline ended the merge, not a diff that ran to its end.
     expect(value).toEqual({ clean: false, conflicts: 1, overBudget: true, timedOut: true })
     // Judged on the loop thread's CPU, so a loaded runner's scheduling delay is no hold.
-    expect(holdMs, `loop held ${Math.round(holdMs)} ms of CPU (longest wall gap ${Math.round(gapMs)} ms)`).toBeLessThan(100)
+    expect(holdMs, `loop held ${Math.round(holdMs)} ms of CPU (longest wall gap ${Math.round(gapMs)} ms)`).toBeLessThan(100) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
     // The resolver turns that answer into the over-budget row (section 6): one conflict over
     // the whole text, the newer side kept, by the times alone (never the machine's speed).
     const fields = { description: { base, value: away } }

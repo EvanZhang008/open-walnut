@@ -78,7 +78,7 @@ describe('changes compute keeps the event loop free', () => {
     expect(out!.computeStats.gitSpawns).toBeLessThanOrEqual(8)
     // Judged on the loop thread's CPU (tests/helpers/loop-hold.ts), so a loaded runner
     // does not count. Wall gap measured 47 ms under vitest at load ~100; the old code 2,001 ms.
-    expect(holdMs, `longest wall gap ${gapMs} ms`).toBeLessThan(300)
+    expect(holdMs, `longest wall gap ${gapMs} ms`).toBeLessThan(300) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
   }, 120_000)
 })
 

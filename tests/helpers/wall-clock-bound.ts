@@ -19,7 +19,8 @@
  *
  * A line whose clock is fake (vi.useFakeTimers, a clock the test drives), whose "span" is no
  * clock at all (a duration in a fixture, positions in an audio clip), or whose bound is another
- * reading of the same event (two timings of one late tick) says so on the same line:
+ * reading of the same event (two timings of one late tick), or that holds a thread's CPU time
+ * rather than wall clock (tests/helpers/loop-hold.ts holdMs), says so on the same line:
  * `// wall-clock-ok: <why, 10+ characters>`.
  *
  * Read by tests/core/wall-clock-bound-ratchet.test.ts.
@@ -28,6 +29,12 @@
 /** A clock read: what a span of real time is made from. */
 const CLOCK_READ = String.raw`(?:Date\.now\(\)|performance\.now\(\)|process\.hrtime(?:\.bigint)?\([^)]*\)|new Date\(\)\.getTime\(\))`
 const CLOCK_READ_RE = new RegExp(CLOCK_READ)
+const CLOCK_READ_ALL = new RegExp(CLOCK_READ, 'g')
+const STAMP_EXPR = new RegExp(String.raw`^(?:await\s+)?${CLOCK_READ}(?:\s*[+-]\s*[\w.]+)*$`)
+/** `printedAt = performance.now()`: a stamp set by assignment alone. */
+const STAMP_SET = new RegExp(String.raw`(?<![\w.$])([A-Za-z_$][\w$]*)\s*=\s*${CLOCK_READ}`, 'g')
+/** A file with none of these holds no bound: most test files skip the line-by-line read. */
+const ANY_BOUND = /toBeLessThan|\b(?:expect(?:\.soft)?|assert(?:\.ok)?)\([^\n]*</
 const CLOCK_READ_ONLY = new RegExp(`^${CLOCK_READ}$`)
 /** A clock read minus a start: the elapsed time itself. */
 const CLOCK_DELTA = new RegExp(String.raw`${CLOCK_READ}\s*-\s*[\w.[\]]+`)
@@ -35,7 +42,7 @@ const CLOCK_DELTA = new RegExp(String.raw`${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 const STAMP = String.raw`[\w.[\]]*(?:[a-z]At|[a-z]AtMs|\bt\d|\bstarted|\bsince|\bend|\bended|\bstart)\]?`
 const STAMP_DELTA = new RegExp(String.raw`(?:^|[\s(])${STAMP}\s*-\s*${STAMP}\b`)
 /** A name the code under test or the test gives a measured span. */
-const SPAN_FIELD = /^(?:ms|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt)$/
+const SPAN_FIELD = /^(?:ms|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt|holdMs|maxLateMs|lateMs|openMs|maxGap|gapMs|ageMs|lagMs|roundTripMs|worstPingMs)$/
 /** `const took = Date.now() - t0`, `took = Math.round(performance.now() - t0)`. */
 const MEASURED_ASSIGN = new RegExp(String.raw`(?:\b(?:const|let|var)\s+|^\s*)(\w+)\s*=\s*[^;=]*?${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 /** `const base = await timeBase(...)`: a pass timed on this machine, which a bound may name. */
@@ -48,6 +55,7 @@ const WALL_CLOCK_OK = /\/\/\s*wall-clock-ok:\s*(.{10,})$/
 const UPPER = /\.toBeLessThan(?:OrEqual)?\(/
 /** An expect, soft or not. */
 const EXPECT = /\bexpect(?:\.soft)?\(/
+const EXPECT_ALL = new RegExp(EXPECT.source, 'g')
 /** `expect(<subject> < <bound>).toBe(true)`, `assert.ok(<subject> < <bound>)`: the same bound written as a boolean. */
 const BOOLEAN_BOUND = /(?:\bexpect(?:\.soft)?|\bassert(?:\.ok)?)\(\s*([^<>]+?)\s*<=?\s*([^,<>]+?)\s*\)/
 
@@ -68,12 +76,13 @@ function argAt(s: string, open: number): string | null {
 /** The subject of the last `expect(<subject>, <message>?)` that opens before `at`, or ''. */
 function subjectBefore(s: string, at: number): string {
   const head = s.slice(0, at)
-  const m = [...head.matchAll(new RegExp(EXPECT.source, 'g'))].at(-1)
+  const m = [...head.matchAll(EXPECT_ALL)].at(-1)
   return m ? (argAt(head, m.index + m[0].length) ?? '') : ''
 }
 
 /** Every line of `src` that holds elapsed wall clock under a fixed number. */
 export function wallClockBounds(src: string): WallClockBound[] {
+  if (!ANY_BOUND.test(src)) return []
   const lines = src.split('\n')
   const measured = new Set<string>()
   const bases = new Set<string>()
@@ -92,16 +101,20 @@ export function wallClockBounds(src: string): WallClockBound[] {
   // pass timed on this machine; a clock read, Math and Number are not such a run.
   // Only a call whose name says it times something counts (`capWorkMs()`, `timeIt()`, `measure()`):
   // `const cap = routes(name).length * 500` is still a fixed number.
-  const RUN_CALL = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$]*(?:[Tt]ime|Ms\b|[Bb]ase|[Mm]easure|[Tt]ook|[Ee]lapsed|[Bb]ench|[Gg]rowth|[Ss]lower)[\w$]*\(/
+  // Only the cures' own timers and a call named for timing (`timeIt()`, `measureWork()`) count:
+  // `witnessHoldMs(...)` or `routes(name).length * 500` is a fixed number by another name.
+  const RUN_CALL = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*(?:timeBase|timePerCall|slowerBy|growth|(?:time|timed|measure|bench|reference)[A-Z_$][\w$]*)\(/
   // A stamp: a clock read kept by name (`const t0 = Date.now()`). Two stamps subtracted are a span.
   const stamps = new Set<string>()
   for (const [name, expr] of assigns) {
     // A run: a call, or an async block the test times (`const aloneMs = (async () => { ... })()`).
-    if (RUN_CALL.test(expr.replace(new RegExp(CLOCK_READ, 'g'), '')) || /^\(\s*async\b/.test(expr)) bases.add(name)
-    else if (CLOCK_READ_RE.test(expr)) stamps.add(name)
+    if (RUN_CALL.test(expr.replace(CLOCK_READ_ALL, '')) || /^\(\s*async\b/.test(expr)) bases.add(name)
+    // A stamp is a clock read alone, or moved by an offset (`Date.now() + 5_000`); a value worked out
+    // from one (`(endsAt - Date.now()) / span`, a fraction) is not.
+    else if (STAMP_EXPR.test(expr.trim().replace(/;$/, ''))) stamps.add(name)
   }
   // A stamp set later by assignment alone (`printedAt = performance.now()` in a callback).
-  for (const line of lines) for (const m of line.matchAll(new RegExp(String.raw`(?<![\w.$])([A-Za-z_$][\w$]*)\s*=\s*${CLOCK_READ}`, 'g'))) stamps.add(m[1])
+  for (const line of lines) for (const m of line.matchAll(STAMP_SET)) stamps.add(m[1])
   // Two stamps subtracted make a span timed here (`const work = printedAt - startedAt`).
   for (const [name, expr] of assigns) {
     if ([...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) bases.add(name)
@@ -118,7 +131,10 @@ export function wallClockBounds(src: string): WallClockBound[] {
   const isElapsed = (subject: string) => {
     // The last name of the subject, a call's empty parentheses aside (`lag.ms()`).
     const last = /([A-Za-z_$][\w$]*)\s*(?:\(\))?\s*(?:\)|!)*\s*$/.exec(subject)?.[1] ?? ''
-    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last)
+    // `at[0] - t0`, `fire.atMs - slot`: a stamp this file kept, or an `at` field, on either side.
+    const stampSides = [...subject.matchAll(/([\w$.[\]]+)\s*-\s*([\w$.[\]]+)/g)].some(([, x, y]) =>
+      [x, y].some((side) => stamps.has(side.replace(/\[.*$|\..*$/, '')) || /\.(?:at|atMs)$/.test(side)))
+    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last)
   }
   /** A deadline read off the clock (`expect(Date.now()).toBeLessThan(by)`) is a span too. */
   const isSpan = (subject: string) => !!subject && (isElapsed(subject) || CLOCK_READ_ONLY.test(subject))

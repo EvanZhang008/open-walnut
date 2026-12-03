@@ -64,7 +64,7 @@ describe('the matcher process', () => {
     // `slow` names the stop: the line itself (cubic on 20 000 a's) would run far longer than the test.
     expect(value).toEqual({ slow: true })
     expect(Date.now() - t0).toBeGreaterThanOrEqual(LINE_LIMIT_MS * 0.8)
-    expect(holdMs).toBeLessThan(200)
+    expect(holdMs).toBeLessThan(200) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
     expect(m.pid).toBeNull()
     // The process is gone; the next test starts another.
     expect(await m.test(patternOf('again'), [line('once again')])).toMatchObject({ hit: 0 })

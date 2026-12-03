@@ -410,7 +410,7 @@ describe('a long text both sides rewrote is merged off the event loop', () => {
     // (2026-11-07: a 149 ms wall gap on a GitHub runner where the drain itself held ~40 ms).
     const { gapMs, holdMs } = await measureLoopHold(() =>
       drain([fieldsRec(id, { description: { base, value: lines('away') } }, { actor: NOT_SESSION, at: Date.now() + 1000 })]))
-    expect(holdMs, `loop held ${Math.round(holdMs)} ms of CPU (longest wall gap ${Math.round(gapMs)} ms)`).toBeLessThan(100)
+    expect(holdMs, `loop held ${Math.round(holdMs)} ms of CPU (longest wall gap ${Math.round(gapMs)} ms)`).toBeLessThan(100) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
     // Over budget is one conflict over the whole text, the newer side kept (section 6): the
     // away write is newer here, so it wins and the Mac's text is in the conflict log.
     expect((await getTask(id)).description).toBe(lines('away'))

@@ -89,7 +89,7 @@ describe('measureLoopHold', () => {
     )
     try {
       const { holdMs } = await measureLoopHold(() => new Promise((resolve) => worker.once('message', resolve)))
-      expect(holdMs).toBeLessThan(100)
+      expect(holdMs).toBeLessThan(100) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
     } finally {
       await worker.terminate()
     }

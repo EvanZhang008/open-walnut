@@ -559,7 +559,7 @@ describe('the wait on a log', () => {
     // The tested offset stays before the line that ran away (its batch is not counted).
     expect(w.scanned).toBeLessThanOrEqual('first\n'.length)
     // `tooSlow` names the matcher's stop: a wait that ran to its 10 s bound would have none.
-    expect(holdMs).toBeLessThan(200)
+    expect(holdMs).toBeLessThan(200) // wall-clock-ok: holdMs is the loop thread's CPU time (loop-hold.ts), not wall clock
   }, 20_000)
 
   it('waits take turns in the matcher: a wait whose match is at the start answers while another tests a long log', async () => {
