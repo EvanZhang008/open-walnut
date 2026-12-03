@@ -5,9 +5,10 @@
  *  1. His question on a lead's card, asked five hours ago and answered only by a reply that handed it
  *     to a task that is at work now (stored as the write side stores it: `answer: { text, at,
  *     interim: true, handedTo: [task] }`, the thread pending and listing the task, in his "in
- *     progress" fold): the card draws his question as still waiting, with the hand-off words,
- *     "handed on", and "Waiting for the result from" the task's own chip inline, named once (the
- *     card's chip row leaves it out); no overdue line while the task works (the reply clock stands
+ *     progress" fold): the card draws his question as still waiting, with the hand-off words and,
+ *     in place of the generic "Still waiting for its answer · working on it" line (never both),
+ *     "Waiting for the result from" the task's own chip inline, named once (the card's chip row
+ *     leaves it out); no overdue line while the task works (the reply clock stands
  *     still, review round 1, S5); no Acknowledge on the card. A question handed to a task not
  *     loaded here shows its chip by id.
  *  2. The node's result (its thread_update with the result, as its next turn writes it): the hand-off
@@ -114,7 +115,10 @@ test('a question handed on still waits, naming the task; the result then shows w
   await expect(row).toHaveAttribute('data-handed', '')
   await expect(row.getByTestId('org-thread-message')).toContainText('Why is the orchard gate still open at night?')
   await expect(row.getByTestId('org-thread-reply')).toHaveText(HANDOFF)
-  await expect(row.locator('.org-thread-entry-by')).toContainText('handed on')
+  // His row in place of the generic waiting row, never both.
+  await expect(row.getByTestId('org-thread-entry-waits')).toHaveCount(0)
+  await expect(row).not.toContainText('working on it')
+  await expect(row.locator('.org-thread-entry-by')).toHaveCount(1)
   const handed = row.getByTestId('org-thread-entry-handed')
   await expect(handed).toHaveText(`Waiting for the result from ${worker.title}`)
   await expect(handed).toHaveAttribute('data-task-ids', worker.id)
