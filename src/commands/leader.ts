@@ -222,10 +222,10 @@ export async function runLeaderWatch(options: Record<string, unknown>): Promise<
         if (st.state !== 'started' || !st.switchId) continue
         id = st.switchId
         const job = readTargetState(place.standbyDir, id)
-        if (job?.step === 'done') { watch.stop(); say(`takeover ${id} is done: this machine leads`); return }
+        if (job?.step === 'done') { await watch.stop(); say(`takeover ${id} is done: this machine leads`); return }
         if (job?.step === 'rolled-back') break
       }
-      watch.stop()
+      await watch.stop()
       say(`takeover ${id} rolled back: watching again`)
     }
   } catch (err) {

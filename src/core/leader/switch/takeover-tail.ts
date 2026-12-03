@@ -153,9 +153,10 @@ export async function captureTail(o: { home: string; standbyDir: string; me: str
  * Every takeover from this machine whose record reached its standby copy and whose tail is not captured yet,
  * captured now (the standby's watch calls it each round). Only for a home a takeover marked.
  */
-export async function captureTails(o: { home: string; standbyDir: string; me: string; log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void }): Promise<TakeoverTail[]> {
+export async function captureTails(o: { home: string; standbyDir: string; me: string; log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void; /** False once the caller (the watch) stopped: no further record is captured. */ live?: () => boolean }): Promise<TakeoverTail[]> {
   const out: TakeoverTail[] = []
   for (const r of readTakeovers(copyHomeOf(o.standbyDir))) {
+    if (o.live && !o.live()) break
     if (r.from !== o.me || readSwitchFile(o.standbyDir, tailName(r.id))) continue
     try {
       const t = await captureTail({ ...o, id: r.id })

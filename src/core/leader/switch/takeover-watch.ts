@@ -52,7 +52,8 @@ export interface TakeoverWatchStatus {
 
 export interface TakeoverWatch {
   status(): TakeoverWatchStatus
-  stop(): void
+  /** Ends the clock now; a round in flight does nothing more. The promise settles once that round has ended (never rejects). */
+  stop(): Promise<void>
 }
 
 export interface TakeoverWatchOptions {
@@ -252,6 +253,9 @@ export async function beginTakeover(o: {
   /** False once the caller stopped (the watch): nothing is written or started after that. */
   live?: () => boolean
 }): Promise<{ ok: true; switchId: string; pid?: number; drift?: number; resumed?: true } | { ok: false; why: string }> {
+  // A watch stopped while its round ran begins nothing: no claim in the standby folder, no verify of the copy (which opens
+  // and closes the copy's dirs while whoever stopped the watch may be removing or promoting them).
+  if (o.live && !o.live()) return { ok: false, why: 'the watch stopped' }
   const release = claimTakeoverBegin(o.standbyDir)
   if (!release) return { ok: false, why: `another takeover begins on ${o.standbyDir} now (${BEGIN_CLAIM_NAME})` }
   try {
@@ -267,6 +271,7 @@ async function beginClaimed(o: Parameters<typeof beginTakeover>[0]): ReturnType<
   if (under) return under.alive ? { ok: true, switchId: under.id, ...(under.resumed ? { resumed: true as const } : {}) } : { ok: false, why: under.why ?? `takeover ${under.id} is under way` }
   const starting = startingOn(o.standbyDir, o.info.record)
   if (starting) return { ok: true, switchId: starting }
+  if (o.live && !o.live()) return { ok: false, why: 'the watch stopped' }
   const v = await (o.verify ?? (async (d: string) => ({ drift: (await (await import('../../standby/index.js')).verifyStandby(d)).drift.length })))(o.standbyDir)
   const { standbyStatus } = await import('../../standby/index.js')
   const st = await standbyStatus(o.standbyDir).catch(() => null)
@@ -296,6 +301,8 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   let started = ''
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | null = null
+  /** The round running now, if any: stop() waits for it, so nothing of this watch touches the standby folder after that. */
+  let running: Promise<unknown> | null = null
   // One client for every round's read: a way that answered is asked first next round (takeover.ts keptTakeoverReader).
   const reader = keptTakeoverReader()
   const said = new Set<string>()
@@ -313,7 +320,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const round = async (): Promise<number> => {
     // A home another machine took over: what it wrote after the copy that machine started from is saved apart once
     // that copy's record reached this standby's copy (takeover-tail.ts), whatever the setting says now.
-    if (o.home && readMarker(o.home)?.takeover) await captureTails({ home: o.home, standbyDir, me, log })
+    if (o.home && readMarker(o.home)?.takeover) await captureTails({ home: o.home, standbyDir, me, log, live })
     // A takeover under way first: after its promotion the copy (and its config) is the home.
     const under = await takeoverUnderWay({ standbyDir, me, env, ...(o.start ? { start: o.start } : {}), log, live })
     if (under) {
@@ -330,6 +337,8 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     const target = machineById(settings, me)
     if (!target) { gone = null; set({ state: 'off', why: `this machine (${me}) is not one of leader_switch.machines in the leader's config` }); return every }
     if (path.resolve(target.standbyDir) !== standbyDir) { gone = null; set({ state: 'off', why: `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}` }); return every }
+    // A watch stopped while this round ran reads nothing more (the read opens a client the stop closed).
+    if (!live()) return 0
     // As the Walnut whose copy this is: a machine with no home of it has no id of its own.
     const reading = await (o.read ?? reader.readForTakeover)(settings, me, await copyWalnutId(standbyDir))
     const v = judgeTakeover({ reading, me, settings, maxBehindMs: t.maxBehindMs, copy: copyProgress(standbyDir) })
@@ -382,14 +391,20 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
       // Rounds begin `every` apart, the round's own read counted in it (a gone leader's witness costs a read its whole
       // wait, TAKEOVER_READ_WAIT_MS), and at least 250 ms after the last one ended.
       const began = Date.now()
-      void round().catch((err: unknown) => { log('warn', 'leader takeover: a round of the watch failed', { error: err instanceof Error ? err.message : String(err) }); return DEFAULT_EVERY_MS })
-        .then((next) => schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next))
+      const ran = round().catch((err: unknown) => { log('warn', 'leader takeover: a round of the watch failed', { error: err instanceof Error ? err.message : String(err) }); return DEFAULT_EVERY_MS })
+        .then((next) => { running = null; schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next) })
+      running = ran
     }, ms)
     timer.unref?.()
   }
   schedule(1)
   return {
     status: () => status,
-    stop: () => { stopped = true; if (timer) clearTimeout(timer); reader.close() },
+    stop: async () => {
+      stopped = true
+      if (timer) clearTimeout(timer)
+      reader.close()
+      await running
+    },
   }
 }

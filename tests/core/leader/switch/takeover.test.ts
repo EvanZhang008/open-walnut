@@ -469,7 +469,7 @@ describe('the standby\'s watch', () => {
     await until('the takeover to begin', () => { seen.push(watch.status().state); return watch.status().state === 'started' }, 20_000, () => watch.status())
     expect(seen).toContain('gone')
     await moreRounds()
-    watch.stop()
+    await watch.stop()
     expect(started).toHaveLength(1)
     const ticket = JSON.parse(fs.readFileSync(path.join(switchFolder(standby('machine-a')), ticketName(started[0]!)), 'utf8'))
     expect(ticket).toMatchObject({ from: 'machine-b', to: 'machine-a', handover: 1, sourceHome: home('machine-b'), targetHome: home('machine-a'), reverseStandbyDir: standby('machine-b'), takeover: { record: 1, from: 'machine-b', by: 'watch', batch: 1 } })
@@ -493,7 +493,7 @@ describe('the standby\'s watch', () => {
     await moreRounds()
     expect(watch.status().state).toBe('watching')
     expect(started).toEqual([])
-    watch.stop()
+    await watch.stop()
   }, 30_000)
 
   it('a watch stopped while its round runs writes no ticket and starts no job after the stop', async () => {
@@ -512,9 +512,55 @@ describe('the standby\'s watch', () => {
       start: async ({ switchId }) => { started.push(switchId); return { ok: true } },
     })!
     await until('the round to verify the copy', () => entered, 20_000, () => watch.status())
-    watch.stop()
+    const stopping = watch.stop()
     release()
-    await until('the round to end', () => watch.status().why === 'the watch stopped', 20_000, () => watch.status())
+    await stopping
+    expect(watch.status().why).toBe('the watch stopped')
+    expect(started).toEqual([])
+    const folder = switchFolder(standby('machine-a'))
+    expect(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.startsWith('takeover-')) : []).toEqual([])
+  }, 30_000)
+
+  it('a watch stopped while its round reads begins nothing after the stop (no begin claim, no verify of the copy), and its stop() waits for that round', async () => {
+    // Found as an EACCES in a test's cleanup: a round in flight at stop() read on, found the home's claim gone (the
+    // cleanup removed it), began a takeover and verified the copy, which puts the copy's dirs read-only again while the
+    // cleanup removes them. The class: a stopped watch's round does nothing more, and stop() says when it ended.
+    const t0 = Date.now()
+    await leaderCopied(true, { seq: 9, writtenAt: t0 })
+    await crashedLeader('machine-b', { seq: 9, writtenAt: t0 })
+    let clock = 0
+    let armed = false
+    let inRead = false
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    const gated = async (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => {
+      if (armed) { armed = false; inRead = true; await held }
+      return readForTakeover(s, me, walnutId)
+    }
+    let verified = 0
+    const started: string[] = []
+    const watch = startTakeoverWatch({
+      home: home('machine-a'), env: idEnv(), everyMs: 250, now: () => clock, read: gated,
+      verify: async () => { verified++; return { drift: 0 } },
+      start: async ({ switchId }) => { started.push(switchId); return { ok: true } },
+    })!
+    // The leader's record ran out: the watch counts (the clock stands at 0, so after_s is never reached yet).
+    await until('the watch to count the gone leader', () => watch.status().state === 'gone', 20_000, () => watch.status())
+    armed = true
+    await until('a round to be in its read', () => inRead, 20_000, () => watch.status())
+    const stopping = watch.stop()
+    let stopped = false
+    void stopping.then(() => { stopped = true })
+    // after_s has passed by the time the round goes on, and no claim of the home holds it back.
+    clock = 1e9
+    // The round is held in its read: stop() cannot have settled before it ends.
+    await Promise.resolve()
+    expect(stopped).toBe(false)
+    release()
+    await stopping
+    expect(stopped).toBe(true)
+    // stop() settled with the round: nothing of it can come after.
+    expect(verified).toBe(0)
     expect(started).toEqual([])
     const folder = switchFolder(standby('machine-a'))
     expect(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.startsWith('takeover-')) : []).toEqual([])
@@ -530,7 +576,7 @@ describe('the standby\'s watch', () => {
     const asWho = async (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => { asked.push(walnutId); return readForTakeover(s, me, walnutId) }
     const watch = startTakeoverWatch({ standbyDir: standby('machine-a'), env: idEnv(), everyMs: 250, now: fast, read: asWho, start: async () => ({ ok: true }) })!
     await until('a read of the witnesses', () => asked.length > 0, 15_000, () => watch.status())
-    watch.stop()
+    await watch.stop()
     expect(new Set(asked)).toEqual(new Set([COPY_ID]))
     // The takeover job's own re-check asks as the same Walnut.
     const st = { id: 'takeover-w1', from: 'machine-b', to: 'machine-a', handover: 1, step: 'wait-mark', takeover: { record: 1, from: 'machine-b', batch: 1, takenAt: null, goneForMs: 12_000, by: 'watch' } } as unknown as TargetState
@@ -566,7 +612,7 @@ describe('the standby\'s watch', () => {
     fs.writeFileSync(path.join(switchFolder(standby('machine-a')), 'takeover-x.state.json'), JSON.stringify({ id: 'takeover-x', from: 'machine-b', to: 'machine-a', handover: 1, step: 'rolled-back', rollbackWhy: 'trial failed', takeover: { record: 1 } }))
     await until('the watch to give up', () => watch.status().state === 'given-up', 20_000, () => watch.status())
     expect(started).toEqual([])
-    watch.stop()
+    await watch.stop()
   }, 30_000)
 
   it('a takeover whose re-check said "not now" is tried again (three times at most); one whose job ended part way goes on', async () => {
@@ -583,7 +629,7 @@ describe('the standby\'s watch', () => {
     let watch = watchFor(first)
     await until('a new takeover', () => first.length > 0, 20_000, () => watch.status())
     await moreRounds()
-    watch.stop()
+    await watch.stop()
     expect(first).toHaveLength(1)
     expect(first[0]).not.toBe('takeover-n1')
     // Its job ended part way (no process holds its lock): the watch starts it again on its state, no second takeover.
@@ -591,7 +637,7 @@ describe('the standby\'s watch', () => {
     const resumed: string[] = []
     watch = watchFor(resumed)
     await until('the job started again', () => resumed.length > 0, 20_000, () => watch.status())
-    watch.stop()
+    await watch.stop()
     expect(resumed[0]).toBe(first[0])
     // Three "not now" on the record: the watch gives up, a person decides.
     state(first[0]!, 'rolled-back', 'no takeover: machine-b still holds the write permission')
@@ -599,7 +645,7 @@ describe('the standby\'s watch', () => {
     const after: string[] = []
     watch = watchFor(after)
     await until('the watch to give up', () => watch.status().state === 'given-up', 20_000, () => watch.status())
-    watch.stop()
+    await watch.stop()
     expect(after).toEqual([])
     expect(watch.status().why).toMatch(/3 takeovers of record 1 rolled back on their re-check/)
     // A rollback of another kind (the trial failed) is final at once.
@@ -608,7 +654,7 @@ describe('the standby\'s watch', () => {
     const final: string[] = []
     watch = watchFor(final)
     await until('the watch to give up on the trial', () => /trial server/.test(watch.status().why ?? ''), 20_000, () => watch.status())
-    watch.stop()
+    await watch.stop()
     expect(final).toEqual([])
   }, 40_000)
 
@@ -629,7 +675,7 @@ describe('the standby\'s watch', () => {
     expect(st.resumes).toBeUndefined()
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start })!
     await until('the watch to leave it to a person', () => watch.status().state === 'given-up', 20_000, () => watch.status())
-    watch.stop()
+    await watch.stop()
     expect(watch.status()).toMatchObject({ switchId: 'takeover-h1', why: expect.stringMatching(/stopped with its new home in place/) })
     expect(started).toEqual([])
   }, 30_000)
@@ -667,7 +713,7 @@ describe('the standby\'s watch', () => {
     const watch = startTakeoverWatch({ home: home('machine-a'), env, everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     await until('the watch to see the claim', () => watch.status().switchId === 'takeover-old', 20_000, () => watch.status())
     await moreRounds()
-    watch.stop()
+    await watch.stop()
     expect(started).toEqual([])
   }, 30_000)
 })
