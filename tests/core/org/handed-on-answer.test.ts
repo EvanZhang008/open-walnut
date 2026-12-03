@@ -11,6 +11,7 @@ import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, move
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { markAnswered, markAnsweredGroup } from '../../../src/core/org/thread-answered-check.js'
+import { cardLines } from '../../../src/core/org/reply-card.js'
 import { isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -174,13 +175,34 @@ describe('S1: pending alone is no hand-off', () => {
 })
 
 describe('door 2: a reply\'s part at the turn\'s end (reply-part-answers.ts)', () => {
-  // R4: a full answer and a follow-up handed on, with a working line: reads as the line said, not "handed on".
-  it('a working line in a turn that also handed on: holding words as the line said, no hand-off mark', () => {
+  // 2026-12-03 (replaces R4's reading): words above a working or waiting line in the turn that handed his
+  // request on are the hand-off's row, with whom, whatever their length; a turn that did not hand it on gives none.
+  it('a working line in the turn that handed it on: the hand-off\'s row, with whom', () => {
     const { f, id } = asked('working')
     handOff(f, id, 2)
-    const a = thread(fileParts(f, `${RESULT} I asked the fence task to also paint it.\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(3) }), id).messages[0].answer!
-    expect(a).toMatchObject({ part: true, interim: true })
-    expect(a.handedTo).toBeUndefined()
+    const long = `${RESULT} I asked the fence task to also paint it, and to check every post on the north side before Monday.`
+    const a = thread(fileParts(f, `${long}\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(3) }), id).messages[0].answer!
+    expect(a).toMatchObject({ part: true, interim: true, handedTo: [WORKER] })
+    // A turn that ended before the hand-off (a later turn's op): holding words, no row of its own.
+    const later = thread(fileParts(f, `${long}\n<walnut-card thread="${id}" state="working"/>`, { after: at(0), upTo: at(1, 30) }), id).messages[0].answer!
+    expect(later).toMatchObject({ part: true, interim: true })
+    expect(later.handedTo).toBeUndefined()
+  })
+
+  it('that line writes the state and the latest line, never the card\'s description, whatever its length', () => {
+    const { f, id } = asked('working')
+    handOff(f, id, 2)
+    const long = `I gave this to the fence task: it measures the line, orders the mesh, sets the posts and reports back once the gate hangs straight.`
+    expect(Array.from(long).length).toBeGreaterThanOrEqual(120)
+    const turn = { sid: 'S1', after: at(0), upTo: at(3) }
+    const cards = readCardTags(`${long}\n<walnut-card thread="${id}" state="working"/>`, { reply: true }).cards
+    const line = cardLines(f, cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]!
+    expect(line).toMatchObject({ id, state: 'working', latest: long })
+    expect(line.progress).toBeUndefined()
+    expect((line as { part?: true }).part).toBeUndefined()
+    // With no hand-off in the turn, the same words are the description, as before.
+    resetHandedOn()
+    expect(cardLines(f, cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]).toMatchObject({ progress: long, part: true })
   })
 
   it('an answered line in a hand-off turn: the node\'s real answer, untouched', () => {

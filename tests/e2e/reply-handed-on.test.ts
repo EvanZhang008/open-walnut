@@ -6,7 +6,8 @@
  *      line: the whole reply read from the chat is holding words, with the task; his question still
  *      waits on the card; the result in a turn he did not start fills it; a follow-up given to the
  *      same task again is holding words too;
- *   2. a turn that handed on with a working line: the part is holding words as the line said;
+ *   2. a turn that handed on with a working line: the part is the hand-off's row, with the task, and
+ *      never the card's description (its line writes the state and the latest line);
  *   3. a plain answer turn: the answer, as before;
  *   4. the incident's turn-2 order (review round 1, M1): his new message opens its own thread, the
  *      node hands it on with task_send naming that thread, and the turn's only line merges it into
@@ -126,7 +127,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await againAsked
   }, 120_000)
 
-  it('a turn that handed on, with a working line: the part is holding words as the line said', async () => {
+  it('a turn that handed on, with a working line: the part is the hand-off\'s row, never the description', async () => {
     await say('Separately: can the gate hinges be ordered this week?')
     const rows = await cliTakes()
     const gate = filedUnder(rows[0])
@@ -136,10 +137,12 @@ describe('a reply that hands his request on is no answer to it', () => {
     const ended = await turnEnds(rows, `${HANDOFF}\n\n<walnut-card thread="${gate}" state="working" title="Gate hinges"/>`)
     const endedAsked = questionAfter(ended)
     await vi.waitFor(async () => {
-      expect(of(await threads(), gate)!.messages[0].answer).toMatchObject({ text: HANDOFF, part: true, interim: true })
+      expect(of(await threads(), gate)!.messages[0].answer).toMatchObject({ text: HANDOFF, part: true, interim: true, handedTo: [worker] })
     }, { timeout: 20_000, interval: 300 })
-    // A line's part is the line's word (review round 1, R4): no hand-off mark of its own.
-    expect(of(await threads(), gate)!.messages[0].answer!.handedTo).toBeUndefined()
+    // The hand-off's words are its row under his message, never the card's description: the line wrote its state and latest line.
+    const t = of(await threads(), gate)!
+    expect(t.reply ?? '').not.toContain('fence task')
+    expect(t.latest).toContain('fence task')
     await endedAsked
   }, 60_000)
 
