@@ -40,8 +40,15 @@ export interface SessionState {
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
-const REPLIES_MAX = 12;
-const REPLY_MAX_CHARS = 4000;
+export const REPLIES_MAX = 12;
+/**
+ * One message whole: a reply's part (org/reply-part.ts REPLY_PART_MAX, 16,000) and the card lines
+ * under it (experiment threads_reply_is_card: a card with no words of its own takes its thread's
+ * part from these messages, org/reply-card-earlier.ts). A longer message keeps its head and loses
+ * its tail, so its lines, and its card gets no part: the safe side. At most about 12 x 18,000
+ * characters per session, only for the turn in flight (tests/core/session-hooks/turn-replies.test.ts).
+ */
+export const REPLY_MAX_CHARS = 18_000;
 
 /** Keep one main-lane text delta of the turn (subagent lanes and replays are not the user's reading). */
 function noteReply(state: SessionState, data: Record<string, unknown>): void {
@@ -55,6 +62,12 @@ function noteReply(state: SessionState, data: Record<string, unknown>): void {
   } else if (cur.length < REPLY_MAX_CHARS) {
     replies.set(key, (cur + data.delta).slice(0, REPLY_MAX_CHARS));
   }
+}
+
+/** Messages the reply-language check sent back (sessions/reply-sent-back.ts): never what the user saw. */
+function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
+  if (!state?.replies || !Array.isArray(msgIds)) return;
+  for (const id of msgIds) if (typeof id === 'string') state.replies.delete(id);
 }
 
 /** The turn's visible messages, handed to its turn-end hooks once, then forgotten. */
@@ -127,6 +140,11 @@ export function deriveSessionHookPoints(
           } satisfies Partial<OnMessageSendPayload>,
         });
       }
+      break;
+    }
+
+    case EventNames.SESSION_REPLY_SENT_BACK: {
+      dropSentBack(states.get(sessionId), data.msgIds);
       break;
     }
 

@@ -230,7 +230,7 @@ export function resetHeldCards(): void {
  * refusals are told (status-thread-carded.ts queueCardWrite). Never throws; answers what was written and what was not,
  * with why.
  */
-export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn; prevEndedAt?: string; questionWentOn?: () => boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
+export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; replies?: readonly string[]; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn; prevEndedAt?: string; questionWentOn?: () => boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
   const refused: LineRefusal[] = [];
   const refuse = (...rs: LineRefusal[]): void => { refused.push(...rs); };
@@ -264,14 +264,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // The turn's last message wins for a thread both name.
     const last = new Set(said.map((c) => c.thread));
     cards = [...cardsNow(nowFile, mine.cards).filter((c) => !last.has(c.thread)), ...said];
-    // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread (reply-card-earlier.ts);
-    // a turn with no words lets its kept messages go.
-    if (replyIsCardNow()) {
-      const earlier = await import('./reply-card-earlier.js');
-      const at = { sessionId, file: nowFile, endedAt: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), ...(input.prevEndedAt ? { since: input.prevEndedAt } : {}) };
-      if (input.wordless) earlier.turnWords(sessionId, at.endedAt, at.since);
-      else cards = earlier.withEarlierParts(cards, at);
-    }
+    // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread,
+    // from the turn's messages its end hook carries (reply-card-earlier.ts).
+    if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile);
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
     // What this turn's end saw of his messages: its lines are written from it, and the next
@@ -448,7 +443,7 @@ export function turnEndWords<T extends { reply: string | undefined; settledOnly?
  * so the answered check reads that very turn (review 2026-11-30: looked up by time, two short turns
  * under a minute apart gave the first one's check the second's bounds).
  */
-export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedOnError?: boolean; endedAt?: string; prevEndedAt?: string }): Promise<ReplyTurn | undefined> {
+export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; replies?: readonly string[]; settledOnly?: boolean; endedOnError?: boolean; endedAt?: string; prevEndedAt?: string }): Promise<ReplyTurn | undefined> {
   const input = turnEndWords(given);
   const { task, sessionId } = input;
   if (!task || !sessionId) return Promise.resolve(undefined);
@@ -468,7 +463,7 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     const turn = notes ? replyTurnOf(sessionId, task, Date.parse(endedAt)) : undefined;
     noted(turn);
     try {
-      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), questionWentOn });
+      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), questionWentOn });
     } finally {
       if (asks) await settle();
     }
