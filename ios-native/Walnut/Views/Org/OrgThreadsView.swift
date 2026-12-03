@@ -86,6 +86,7 @@ struct OrgThreadsView: View {
     @State private var lastMove: (threadId: String, previous: OrgThread.BranchOf?, text: String, at: Date)?
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
+    private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias Fold = OrgThreadRevealModel.Fold
@@ -137,7 +138,7 @@ struct OrgThreadsView: View {
             threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(sections, broughtNone: broughtNone)
         let folded = approvalFolds(sections, all: all)
-        let parents = layersOn ? OrgThreadLayers.threadParents(all) : [:]
+        let parents = layersOn ? OrgThreadLayers.parentLines(all, walnutOn: layersAutoOn) : [:]
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
         // brought none of his threads shows its retry at once, as a failed one shows its error.
@@ -307,7 +308,8 @@ struct OrgThreadsView: View {
             testMarked: testMark?.threadId == t.id,
             refused: store.refusedThreadId == t.id,
             parent: parent,
-            onOpenParent: parent.flatMap { p in p.named ? nil : { openParent(p) } },
+            onOpenParent: parent.flatMap { p in p.linkable ? { openParent(p) } : nil },
+            onTakeOut: parent.flatMap { p in p.walnut ? { move(t, under: nil) } : nil },
             onEdit: { edit in Task { await store.edit(t.id, edit) } },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images in
@@ -627,7 +629,7 @@ struct OrgThreadsView: View {
     /// A card's parent line, tapped: the parent's own card comes into view (its fold opens for the
     /// visit, as a push opens one) and is marked a moment.
     private func openParent(_ p: OrgThreadLayers.Parent) {
-        guard !p.named else { return }
+        guard p.linkable else { return }
         ownFocus = OrgThreadFocus(threadId: p.id, at: Date(), fromPage: true)
     }
 
@@ -800,6 +802,8 @@ struct OrgThreadCard: View {
     /// tapped to bring the parent's card into view (nil for a named parent, which has no card).
     var parent: OrgThreadLayers.Parent? = nil
     var onOpenParent: (() -> Void)? = nil
+    /// Walnut put it under its parent by itself: " · put here by Walnut · Take out" on the line.
+    var onTakeOut: (() -> Void)? = nil
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -1026,16 +1030,25 @@ struct OrgThreadCard: View {
     /// clciked. no description needed").
     @ViewBuilder
     private func parentLine(_ p: OrgThreadLayers.Parent) -> some View {
-        let words = HStack(spacing: 4) {
-            Text("Part of").foregroundStyle(.secondary)
-            Text(p.title)
+        // The parent's title is never cut (it is the only name of where the link goes): a long one
+        // wraps inside the card, as the web's line does.
+        let words = (Text("Part of ").foregroundStyle(.secondary)
+            + Text(p.title)
                 .foregroundStyle(onOpenParent == nil ? Color.secondary : Theme.tint)
-                .fontWeight(onOpenParent == nil ? .regular : .medium)
+                .fontWeight(onOpenParent == nil ? .regular : .medium))
+            .font(.footnote)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) { parentLink(words, p); takeOut }
+            VStack(alignment: .leading, spacing: 0) { parentLink(words, p); takeOut }
         }
-        .font(.footnote)
-        .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func parentLink(_ words: some View, _ p: OrgThreadLayers.Parent) -> some View {
         if let onOpenParent {
-            Button(action: onOpenParent) { words.walnutTouchTarget() }
+            Button(action: onOpenParent) { words.frame(maxWidth: .infinity, alignment: .leading).walnutTouchTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Part of \(p.title)")
                 .accessibilityHint("Shows the parent thread")
@@ -1044,6 +1057,25 @@ struct OrgThreadCard: View {
             words
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("org.thread.parent")
+        }
+    }
+
+    /// Walnut read it as part of that matter by itself: one tap takes it out (with the list's Undo).
+    @ViewBuilder
+    private var takeOut: some View {
+        if let onTakeOut {
+            HStack(spacing: 0) {
+                Text(" \u{00B7} put here by Walnut \u{00B7} ").foregroundStyle(.secondary)
+                Button("Take out", action: onTakeOut)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.tint)
+                    .fontWeight(.medium)
+                    .walnutTouchTarget()
+                    .accessibilityHint("Walnut put it under this parent: takes it out")
+                    .accessibilityIdentifier("org.thread.parent.takeOut")
+            }
+            .font(.footnote)
+            .fixedSize()
         }
     }
 

@@ -9,6 +9,12 @@ import Foundation
 /// `moveTargets`): one level, a parent's name read from the whole node.
 enum OrgThreadLayers {
     static let experimentID = "threads_layers"
+    /// Walnut puts a thread under its parent by itself (server thread-layers-auto.ts); off, a thread
+    /// it placed carries no parent line (`drawn`).
+    static let autoExperimentID = "threads_layers_auto"
+    /// Walnut's own writer (server threads-model.ts ThreadWriter 'agent').
+    static let walnutWriter = "agent"
+    static let vias: Set<String> = ["said", "moved", "split", "walnut"]
     /// How far a read follows a chain of parents (older or hand-edited data only).
     static let chainMax = 20
 
@@ -21,6 +27,45 @@ enum OrgThreadLayers {
         /// The real thread's title, or the named parent's name.
         let title: String
         let named: Bool
+        /// The parent is drawn as a card of this list (not a thread of a task below, not a merged
+        /// record), so its title can take him there: a link never ends nowhere.
+        var linkable = true
+        /// Walnut put the thread there by itself: the line offers a one-tap Take out.
+        var walnut = false
+    }
+
+    /// Who put it there as this version reads it (the server's `branchViaOf`): an older version
+    /// that wrote Walnut's placement back lost its `via` and kept `by`.
+    static func viaOf(_ b: OrgThread.BranchOf) -> String? {
+        if let v = b.via, vias.contains(v) { return v }
+        return b.via == nil && b.by == walnutWriter ? "walnut" : nil
+    }
+
+    /// The threads as the lines read them (the server's `branchesDrawn`): with Walnut's own placing
+    /// off, what it placed hangs under nothing.
+    static func drawn(_ all: [OrgThread], walnutOn: Bool) -> [OrgThread] {
+        if walnutOn || !all.contains(where: { $0.branchOf.map(viaOf) == "walnut" }) { return all }
+        return all.map { t in
+            guard let b = t.branchOf, viaOf(b) == "walnut" else { return t }
+            var out = t
+            out.branchOf = nil
+            return out
+        }
+    }
+
+    /// The line each card carries, by thread id (the server's `parentLines`): its parent, whether
+    /// the title links to a card here, and whether Walnut put it there.
+    static func parentLines(_ all: [OrgThread], walnutOn: Bool) -> [String: Parent] {
+        let shown = drawn(all, walnutOn: walnutOn)
+        let cards = Set(shown.filter { $0.owner == nil && !($0.closed != nil && $0.mergedInto != nil) }.map(\.id))
+        var out = threadParents(shown)
+        for t in shown {
+            guard var p = out[t.id] else { continue }
+            p.linkable = !p.named && cards.contains(p.id)
+            p.walnut = t.branchOf.map(viaOf) == "walnut"
+            out[t.id] = p
+        }
+        return out
     }
 
     /// The root a thread hangs under (one level): its parent's parent and so on. Nil with none, or

@@ -64,6 +64,36 @@ final class OrgThreadLayersTests: XCTestCase {
         XCTAssertEqual(OrgThreadLayers.threadParents([away])["th-b2"]?.title, "Old kitchen")
     }
 
+    /// The web's `parentLines`: a parent that is no card here (a thread of a task below, a merged
+    /// record) or a named one is plain text; Walnut's own placing offers Take out, and with its
+    /// switch off what it placed hangs under nothing (an older version's write kept only `by`).
+    func testAParentLineLinksOnlyToACardHereAndWalnutsOwnPlacingOffersTakeOut() throws {
+        let walnut = #","branchOf":{"id":"th-p0","by":"agent","at":"2026-12-02T09:00:00.000Z","via":"walnut"}"#
+        let legacy = #","branchOf":{"id":"th-p0","by":"agent","at":"2026-12-02T09:00:00.000Z"}"#
+        let all = [
+            try thread("th-p0", title: "Kitchen remodel"),
+            try thread("th-o0", title: "Below", extra: #","owner":{"task_id":"t1"}"#),
+            try thread("th-m0", title: "Merged", extra: #","closed":{"how":"merged","at":"2026-12-02T09:30:00.000Z","by":"node"},"mergedInto":{"id":"th-p0","at":"2026-12-02T09:30:00.000Z"}"#),
+            try thread("th-a", extra: branch(of: "th-p0")),
+            try thread("th-b", extra: branch(of: "th-o0")),
+            try thread("th-c", extra: branch(of: "th-m0")),
+            try thread("th-d", extra: branch(of: "tp-1234567", name: "Garden")),
+            try thread("th-e", extra: walnut),
+            try thread("th-f", extra: legacy),
+        ]
+        let on = OrgThreadLayers.parentLines(all, walnutOn: true)
+        XCTAssertEqual(on["th-a"], .init(id: "th-p0", title: "Kitchen remodel", named: false, linkable: true, walnut: false))
+        XCTAssertEqual(on["th-b"]?.linkable, false)
+        XCTAssertEqual(on["th-c"]?.linkable, false)
+        XCTAssertEqual(on["th-d"], .init(id: "tp-1234567", title: "Garden", named: true, linkable: false, walnut: false))
+        XCTAssertEqual(on["th-e"]?.walnut, true)
+        XCTAssertEqual(on["th-f"]?.walnut, true)
+        let off = OrgThreadLayers.parentLines(all, walnutOn: false)
+        XCTAssertNil(off["th-e"])
+        XCTAssertNil(off["th-f"])
+        XCTAssertEqual(off["th-a"]?.linkable, true)
+    }
+
     func testAChainHangsUnderItsRootAndACycleReadEndsOnAMember() throws {
         let root = try thread("th-r")
         let mid = try thread("th-m", extra: branch(of: "th-r"))
