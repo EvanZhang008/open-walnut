@@ -17,7 +17,8 @@
  *      answer of a later turn fills it;
  *   6. no hand-off is noted for a guessed link, a letter's or Walnut's own write (S2): the reply is
  *      his answer;
- *   7. the switch off: the reply is the answer, stored as before.
+ *   7. the server's reader of the handed work follows the task store (review round 2, F1);
+ *   8. the switch off: the reply is the answer, stored as before.
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -28,6 +29,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-handed
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { handedWorkNow } from '../../src/core/org/thread-at-work.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { addTask, completeTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -255,6 +257,13 @@ describe('a reply that hands his request on is no answer to it', () => {
       await endedAsked
     }
   }, 150_000)
+
+  it('the server keeps every reader\'s handed work from its live tasks (review round 2, F1)', async () => {
+    const latch = (await addTask({ title: 'Oil the gate latch', project: 'Garden' })).task.id
+    await vi.waitFor(() => { expect(handedWorkNow()?.(latch)).toMatchObject({ working: false }) }, { timeout: 10_000, interval: 100 })
+    const done = (await completeTask(latch)).task
+    await vi.waitFor(() => { expect(handedWorkNow()?.(latch)).toEqual({ working: false, at: done.completed_at }) }, { timeout: 10_000, interval: 100 })
+  }, 30_000)
 
   it('the switch off: a hand-off turn\'s reply is the answer, stored as before', async () => {
     await setTag(true, { ...ON, threads_reply_is_card: false })

@@ -251,7 +251,7 @@ describe('door 4 and 5: a summary that answers the thread (threads-model.ts upda
   // S4: hand-off in turn 1; the worker's "60% done" wakes the node; turn 2's status answer says answered.
   it('S4: progress never fills it; the result in does', () => {
     const { f, id, q } = held()
-    const working = { id: WORKER, phase: 'IN_PROGRESS' as const, updated_at: at(8) }
+    const working = { id: WORKER, phase: 'IN_PROGRESS' as const }
     const resultIn = (t: Parameters<typeof resultSince>[0]) => (x: string, after: string) => x === WORKER && resultSince(t, after)
     // The hand-off's own turn began before it: nothing.
     expect(lineFills(thread(f, id), at(0), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(9) }))).toEqual([])
@@ -264,7 +264,7 @@ describe('door 4 and 5: a summary that answers the thread (threads-model.ts upda
     expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(9) }))).toEqual([q])
     expect(lineFills(thread(f, id), at(9), resultIn({ ...working, user_status: { state: 'read', at: at(9) } as never }))).toEqual([q])
     // Finished before the hand-off: no result of it.
-    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(1), updated_at: at(1) }))).toEqual([])
+    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(1) }))).toEqual([])
   })
 
   it('a status line still fills holding words that are no hand-off, as before', () => {
@@ -331,7 +331,7 @@ describe('S5: no reply clock while a task it was handed to works', () => {
 
   it('the worker works: not overdue, and the card has no overdue line', () => {
     const t = heldAt()
-    const work = handedWorkOf([{ id: WORKER, phase: 'IN_PROGRESS', updated_at: at(4) }])
+    const work = handedWorkOf([{ id: WORKER, phase: 'IN_PROGRESS' }])
     expect(threadOverdue(t, late, undefined, work)).toBeNull()
     expect(overdueLine(t, 'Garden lead', late, undefined, undefined, work)).toBeNull()
     // Without the lookup (a reader that knows no tasks): his message's clock, as before.
@@ -340,7 +340,7 @@ describe('S5: no reply clock while a task it was handed to works', () => {
 
   it('no task works any more and no result came: the clock runs from when the last of them changed, and the line names the node', () => {
     const t = heldAt()
-    const stopped = handedWorkOf([{ id: WORKER, phase: 'TODO', updated_at: at(40) }])
+    const stopped = handedWorkOf([{ id: WORKER, phase: 'TODO', user_status: { state: 'waiting', at: at(40) } as never }])
     expect(threadOverdue(t, Date.parse(at(40)) + REPLY_DUE_MS - 1, undefined, stopped)).toBeNull()
     const o = threadOverdue(t, Date.parse(at(40)) + REPLY_DUE_MS + 1, undefined, stopped)!
     expect(o).toMatchObject({ why: 'reply', since: at(40), holding: true })
@@ -350,7 +350,7 @@ describe('S5: no reply clock while a task it was handed to works', () => {
   it('a question of his with no answer at all keeps its own clock beside a handed one', () => {
     const t0 = heldAt()
     const f = fileMessage({ ...emptyThreads(NODE), threads: [t0] }, { text: 'and the gate?', via: 'chat', sid: 'S1', at: at(5), threadId: t0.id }).file
-    const work = handedWorkOf([{ id: WORKER, phase: 'IN_PROGRESS', updated_at: at(4) }])
+    const work = handedWorkOf([{ id: WORKER, phase: 'IN_PROGRESS' }])
     expect(threadOverdue(thread(f, t0.id), Date.parse(at(5)) + 2 * REPLY_DUE_MS, undefined, work)).not.toBeNull()
   })
 })
