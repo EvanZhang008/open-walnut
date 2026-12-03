@@ -1,6 +1,6 @@
 /**
- * His reply on a card reaches a BUSY owner as his own message, after its running turn, even when
- * the owner reads its Threads meanwhile (2026-11-30).
+ * His reply on a card reaches a BUSY owner as his own message, written into its running turn, even
+ * when the owner reads its Threads meanwhile (2026-11-30), and counts as read only once the CLI took it.
  *
  * The report: he answered two cards of one task within 22 seconds while its turn ran. The first
  * started that turn; the second ("re-cut the video ending") was held for the turn's end. Eleven
@@ -11,7 +11,8 @@
  *
  * Here the owner runs a long turn (the mock CLI's `slow:`); he replies on the card of one of its two
  * threads; the owner reads its Threads list and the OTHER thread whole while the turn runs. His
- * words still wait in its queue, unseen, and go into the CLI as their own line once that turn ended.
+ * words are written into the turn at once as their own line, stay unread until the CLI takes them,
+ * and reach it once.
  *
  * What's real: server, bus, task store, threads store, the queue, the after-turn hold, the session
  * runner. Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -146,7 +147,18 @@ describe('his reply to a busy owner', () => {
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.id}`, undefined, trays.sid)).status).toBe(200)
 
-    // Once, as a line of its own, and the reply is delivered.
+    // Written, not yet taken (the CLI queued it behind its turn): unread, so the owner cannot mark that
+    // thread answered in this turn before the model has his words (2026-12-03 review: the write alone
+    // marked it delivered and let the reply_pending gate pass).
+    expect(await busy(trays.sid)).toBe(true)
+    const midTurn = await deliveryOf(trays.taskId, message)
+    expect(midTurn?.state).toBe('claimed')
+    expect(midTurn?.seen).toBeFalsy()
+    const early = await api<{ error?: string; code?: string }>('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { state: 'answered', summary: 'Re-cut it' }, trays.sid)
+    expect(early.status).toBe(409)
+    expect(JSON.stringify(early.json)).toContain('reply_pending')
+
+    // Once, as a line of its own, and the reply is delivered once the CLI took it.
     const lines = linesTo(trays.sid).filter((l) => l.includes(words))
     expect(lines).toHaveLength(1)
     expect(lines[0]).not.toContain('slow:6000')

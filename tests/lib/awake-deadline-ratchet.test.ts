@@ -221,7 +221,9 @@ describe('timeouts count awake time, not sleep', () => {
     expect(follower).toMatch(/setTimer: \(fn, ms\) => setAwakeTimeout\(fn, ms, /)
     expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.finish\(null\), ORPHAN_RELEASE_MS\)/)
     expect(read('src/core/hosts/host-exec.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\('dial timeout'\)\)/)
-    expect(read('src/ops/executor.ts')).toMatch(/signal: awakeTimeoutSignal\(timeoutMs, \{ graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS \}\)/)
+    // The fetch's signal is that awake one (named, so a cut by the client's own limit is told apart).
+    expect(read('src/ops/executor.ts')).toMatch(/const signal = awakeTimeoutSignal\(timeoutMs, \{ graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS \}\)/)
+    expect(read('src/ops/executor.ts')).toMatch(/\n\s+signal,\n\s+\}\)/)
     for (const loop of POLL_LOOPS) {
       const text = read(loop.file)
       const from = text.indexOf(loop.from)

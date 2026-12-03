@@ -90,4 +90,11 @@ describe('what the executor sends and says', () => {
     expect(message).toMatch(/^Walnut request timed out after \d+ms, cut by the HTTP client's own limit before its \d+ms deadline/)
     expect(message).not.toMatch(/after 5\d{5}ms/)
   })
+
+  it('Node\'s own cut (undici\'s headers timeout, a "fetch failed") reads the same way', async () => {
+    const cut = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) })
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(cut)
+    const out = await executeOp('trigger_test', { run: 'bash x.sh', timeoutSeconds: 280 }, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
+    expect((out as { message: string }).message).toMatch(/^Walnut request timed out after \d+ms, cut by the HTTP client's own limit/)
+  })
 })

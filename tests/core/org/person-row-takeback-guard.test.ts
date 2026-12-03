@@ -210,7 +210,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
     // markWithdrawn runs only on his own take-back: a Stop, or his own Delete of that row.
     const listener = reply.slice(reply.indexOf('bus.subscribe(\'org-thread-replies\''))
-    expect(listener).toMatch(/if \(event\.name !== EventNames\.SESSION_QUEUED_CANCELLED && !discardedByPerson\(exits\?\.\[id\]\?\.why\)\) continue;[\s\S]{0,200}void markWithdrawn/)
+    expect(listener).toMatch(/const byPerson = event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(exits\?\.\[id\]\?\.why\);\n\s+if \(!byPerson\) \{[^}]*\{[^}]*\}[^}]*continue;\n\s+\}\n\s+writtenRows\.delete\(id\);[\s\S]{0,200}void markWithdrawn/)
     expect(reply.match(/markWithdrawn\(/g)).toHaveLength(3) // its definition, the listener, the sweep's taken-back
   })
 

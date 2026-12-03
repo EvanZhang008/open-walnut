@@ -319,9 +319,11 @@ async function rawRequest(
       prov.unreachedAny = true
       return { ok: false, unreachable: true, lost: true, message: notRunningMessage(base) }
     }
-    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    // Node's fetch (undici) ends a request with no headers after 300 s as a "fetch failed" with this code.
+    const clientCut = code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT'
+    if (clientCut || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))) {
       // Not our signal: the HTTP client's own limit cut it. Say how long it really ran.
-      if (!signal.aborted) return { ok: false, lost: true, message: `Walnut request timed out after ${Date.now() - sentAt}ms, cut by the HTTP client's own limit before its ${timeoutMs}ms deadline: ${method} ${path}` }
+      if (clientCut || !signal.aborted) return { ok: false, lost: true, message: `Walnut request timed out after ${Date.now() - sentAt}ms, cut by the HTTP client's own limit before its ${timeoutMs}ms deadline: ${method} ${path}` }
       return { ok: false, lost: true, message: `Walnut request timed out after ${timeoutMs}ms: ${method} ${path}` }
     }
     return { ok: false, lost: true, message: `Walnut request failed: ${err instanceof Error ? err.message : String(err)}` }

@@ -337,6 +337,49 @@ function noteOwnerChanged(owner: string): void {
   viewersTimer.unref?.();
 }
 
+/**
+ * Rows written to a CLI that still holds them in its queue (written into a running turn): his words
+ * reach the model only when the CLI takes the line (SESSION_USER_LINE) or the row leaves the queue
+ * answered. Until then the reply stays unread, so the reply_pending gate still stops the owner from
+ * closing or answering that thread in the very turn his "wait, not done" was written into.
+ * 2026-12-03 review of the at-once card reply: the write alone marked it delivered.
+ */
+const writtenRows = new Set<string>();
+/** Rows the CLI took before their write's delivered event was handled (the two race). */
+const takenRows = new Set<string>();
+
+function noteTaken(id: string): void {
+  const waited = writtenRows.delete(id);
+  if (!waited) {
+    if (takenRows.size >= 2_000) takenRows.clear();
+    takenRows.add(id);
+    return;
+  }
+  settleDelivered(id);
+}
+
+function settleDelivered(id: string): void {
+  const owners = ownersOfRow(id);
+  movedRows.delete(id);
+  for (const owner of owners) void markDelivered(owner, id).catch(() => {});
+}
+
+/** A delivered event: a row the session's queue no longer holds was read; one it still holds waits for its take. */
+async function deliveredOrWritten(sessionId: string | undefined, ids: string[]): Promise<void> {
+  let held = new Set<string>();
+  if (sessionId) {
+    try {
+      const { getQueue } = await import('../session-message-queue.js');
+      held = new Set((await getQueue(sessionId)).map((r) => r.id));
+    } catch { /* unknown: count it read, as before */ }
+  }
+  for (const id of ids) {
+    if (takenRows.delete(id) || !held.has(id)) { settleDelivered(id); continue; }
+    if (writtenRows.size >= 2_000) writtenRows.clear();
+    writtenRows.add(id);
+  }
+}
+
 /** The owner's session read the replies in row `qm` (or an earlier row of theirs): delivered, then the leaders above hear it once. */
 export async function markDelivered(owner: string, qm: string): Promise<void> {
   const done = await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'delivered', at }));
@@ -447,21 +490,31 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
     const { bus, EventNames } = await import('../event-bus.js');
     if (stopped) return;
     bus.subscribe('org-thread-replies', (event) => {
-      const d = (event.data ?? {}) as { messageIds?: string[]; taskId?: string; kind?: string };
+      const d = (event.data ?? {}) as { messageIds?: string[]; rowIds?: string[]; taskId?: string; kind?: string; sessionId?: string };
       if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) {
-        for (const id of d.messageIds ?? []) {
-          const owners = ownersOfRow(id);
-          movedRows.delete(id);
-          for (const owner of owners) void markDelivered(owner, id).catch(() => {});
-        }
+        const ids = (d.messageIds ?? []).filter((id) => ownersOfRow(id).length > 0);
+        if (ids.length) void deliveredOrWritten(d.sessionId, ids).catch(() => {});
+        return;
+      }
+      if (event.name === EventNames.SESSION_USER_LINE) {
+        // The CLI took the line that carries these rows: the model has his words now.
+        for (const id of d.rowIds ?? []) noteTaken(id);
         return;
       }
       if (event.name === EventNames.SESSION_QUEUED_CANCELLED || event.name === EventNames.SESSION_QUEUE_LEFT) {
         // He took his reply back from the queue (a Stop, or his own Delete of that row: person-row-guard.ts):
         // it stays in the thread, and is not sent again. Any other way a row left is not his (the sweep places it).
-        const exits = (event.data as { exits?: Record<string, { why?: string }> } | undefined)?.exits;
+        const exits = (event.data as { exits?: Record<string, { step?: string; why?: string }> } | undefined)?.exits;
         for (const id of d.messageIds ?? []) {
-          if (event.name !== EventNames.SESSION_QUEUED_CANCELLED && !discardedByPerson(exits?.[id]?.why)) continue;
+          const byPerson = event.name === EventNames.SESSION_QUEUED_CANCELLED || discardedByPerson(exits?.[id]?.why);
+          if (!byPerson) {
+            // A row written into a running turn that the CLI read (or that rode another line) has reached the
+            // model; one that left unsent is the sweep's to place again.
+            const step = exits?.[id]?.step;
+            if (step === 'read' || step === 'written') { if (writtenRows.has(id)) noteTaken(id); } else if (step === 'removed' || step === 'dropped') writtenRows.delete(id);
+            continue;
+          }
+          writtenRows.delete(id);
           const owners = ownersOfRow(id);
           movedRows.delete(id);
           for (const owner of owners) void markWithdrawn(owner, id).catch(() => {});
@@ -473,7 +526,7 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
         return;
       }
       if (d.taskId && pendingOwners.has(d.taskId)) scheduleWake(d.taskId);
-    }, { global: true, interest: [EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_QUEUE_LEFT, EventNames.SESSION_STARTED, EventNames.ORG_THREADS_CHANGED] });
+    }, { global: true, interest: [EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_USER_LINE, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_QUEUE_LEFT, EventNames.SESSION_STARTED, EventNames.ORG_THREADS_CHANGED] });
   })();
   const sweep = () => { void sweepThreadReplies().catch((err) => log.task.warn('org thread replies: sweep failed', { error: err instanceof Error ? err.message : String(err) })); };
   const first = setTimeout(sweep, opts.firstMs ?? 20_000);

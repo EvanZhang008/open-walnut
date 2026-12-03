@@ -120,7 +120,7 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
   })
 
   it('the executor sends its own deadline on every call, and the reads honour it', () => {
-    expect(code('src/ops/executor.ts')).toMatch(/\.\.\.answerByHeader\(Date\.now\(\) \+ timeoutMs\)/)
+    expect(code('src/ops/executor.ts')).toMatch(/\.\.\.answerByHeader\(Date\.now\(\) \+ Math\.min\(timeoutMs, CLIENT_HOLD_MAX_MS\)\)/)
     const fast = code('src/core/fast-model-call.ts')
     expect(fast).toMatch(/const budget = c\.capMs && !c\.outlivesCaller \? fitToCaller\(channel\) : channel;\s*if \(budget === null\) throw new FastCallTimeoutError\(\);/)
     expect(code('src/core/org/thread-audit-call.ts')).toMatch(/const cap = c\.capMs \? fitToCaller\(c\.capMs\) : Infinity;\s*if \(cap === null\)/)
