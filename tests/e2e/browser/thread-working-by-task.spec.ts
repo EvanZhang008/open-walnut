@@ -8,15 +8,17 @@
  *     the page header still counts the team's tasks.
  *  3. The working task parks (a real write): its card moves to Waiting with no reload.
  *  4. The parked task starts working again: its card moves back with no reload.
- * Pictured at 1440x900. The fixture is shared: this file makes its own project and tasks, and puts the
- * switch back.
+ * Pictured at 1440x900. The fixture server is shared with specs running in other workers: this file makes
+ * its own project and tasks, and pins its three switches on its own pages (page-flags.ts), because they
+ * only choose what the page draws. Written to the server, brief_off and threads_one_card took the flat
+ * Threads list away from top-thread's first test running beside it (2026-12-03).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { serverFlags } from './server-flags'
+import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -24,7 +26,6 @@ const PROJECT = `At work ${STAMP}`
 const made: string[] = []
 const ids = { lead: '', busy: '', parked: '' }
 const SHOTS = process.env.WORKING_BY_TASK_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/working-by-task`
-const flags = serverFlags()
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(180_000)
@@ -133,13 +134,12 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await flags.restore(request)
   for (const sid of Object.values(sessions)) await request.post(`/api/sessions/${sid}/interrupt`).catch(() => undefined)
   for (const id of made.reverse()) await removeTask(request, id)
 })
 
 test('switch off: both handed threads are under Waiting, as today', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_working_by_task: false })
+  await pinPageFlags(page, { brief_off: true, threads_one_card: true, threads_working_by_task: false })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -151,7 +151,7 @@ test('switch off: both handed threads are under Waiting, as today', async ({ pag
 })
 
 test('switch on: the thread of the working task is Working, the parked one stays under Waiting', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
+  await pinPageFlags(page, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -170,7 +170,7 @@ test('switch on: the thread of the working task is Working, the parked one stays
 })
 
 test('a task that parks or starts moves its card with no reload', async ({ page, request }) => {
-  await flags.set(request, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
+  await pinPageFlags(page, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
