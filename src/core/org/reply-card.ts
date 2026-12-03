@@ -407,12 +407,22 @@ async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsF
 }
 
 /**
- * A turn that ended on the engine's own error (`endedOnError`: its error mark, derive/session.ts,
- * never its text) said nothing: it ends as a wordless one, so no line is read off the error and no
- * message of his reads seen by it (engine-error-row.ts). Pure.
+ * The words a turn end is read with (sessions/turn-end-announcers.ts). A result's own text, else the
+ * last message the turn streamed (the same messages it hands as `replies`): a settle (`settledBy`, a
+ * turn end no result announced: a snapshot, a reconcile, the CLI's own follow-up turn) has words
+ * too, and only one with none at all is wordless (`settledOnly`). A turn that ended on the engine's
+ * own error (`endedOnError`: its error mark, derive/session.ts, never its text) said nothing: it ends
+ * as a wordless one, so no line is read off the error and no message of his reads seen by it
+ * (engine-error-row.ts). So does the same end heard again after a settle handed its words
+ * (`wordsHeard`): its lines are read once. Pure.
  */
-export function turnEndWords<T extends { reply: string | undefined; settledOnly?: boolean; endedOnError?: boolean }>(input: T): T {
-  return input.endedOnError && !input.settledOnly ? { ...input, reply: undefined, settledOnly: true } : input;
+export function turnEndWords<T extends { reply: string | undefined; replies?: readonly string[]; settledBy?: string; settledOnly?: boolean; endedOnError?: boolean; wordsHeard?: boolean }>(input: T): T {
+  if (input.settledOnly) return input;
+  if (input.endedOnError || input.wordsHeard) return { ...input, reply: undefined, settledOnly: true };
+  if (input.reply?.trim()) return input;
+  // The turn's last message (not a description written: the words the lines are read from).
+  if (input.replies?.at(-1)?.trim()) return { ...input, reply: input.replies.at(-1) };
+  return input.settledBy ? { ...input, reply: undefined, settledOnly: true } : input;
 }
 
 /**
@@ -421,11 +431,11 @@ export function turnEndWords<T extends { reply: string | undefined; settledOnly?
  * write before it lists the threads (status-thread-carded.ts cardsWritten), so the order holds by
  * the code's own sequence. Nothing slower is waited for: the lines are in the words themselves.
  *
- * `settledOnly`: the turn end was announced with no words (a snapshot saw it end, or the sweep
- * after a restart announces again a turn whose report is not in: session-hooks/derive/session.ts,
- * sessions/report-phase.ts). Nothing is known of that turn's lines, and it is often the turn just
- * written, so what its lines spoke for stands; only lines the check before its end held are
- * written (a result that came while background work still ran fires no hook of its own).
+ * `settledBy`: no result announced the end, this did (sessions/turn-end-announcers.ts); it is read with the
+ * words this server holds of the turn (turnEndWords). With none (`settledOnly`: the sweep after a
+ * restart, a settle heard after the result that already read them), nothing is known of that turn's
+ * lines, and it is often the turn just written, so what its lines spoke for stands; only lines the
+ * check before its end held are written.
  * `endedAt`: when the turn ended, for one heard late. `prevEndedAt`: when the session's turn before
  * this one ended (session-hooks/builtins.ts), so a line yields to the turn's own thread_update. Returns
  * at once: its promise is that turn as its end saw it (thread-question.ts ReplyTurn; undefined for a
@@ -433,7 +443,7 @@ export function turnEndWords<T extends { reply: string | undefined; settledOnly?
  * so the answered check reads that very turn (review 2026-11-30: looked up by time, two short turns
  * under a minute apart gave the first one's check the second's bounds).
  */
-export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; replies?: readonly string[]; settledOnly?: boolean; endedOnError?: boolean; endedAt?: string; prevEndedAt?: string; record?: ReadMarkRecord | null }): Promise<ReplyTurn | undefined> {
+export function turnEndedWith(given: { task: Task | null | undefined; sessionId: string; reply: string | undefined; replies?: readonly string[]; settledBy?: string; settledOnly?: boolean; endedOnError?: boolean; wordsHeard?: boolean; endedAt?: string; prevEndedAt?: string; record?: ReadMarkRecord | null }): Promise<ReplyTurn | undefined> {
   const input = turnEndWords(given);
   const { task, sessionId } = input;
   if (!task || !sessionId) return Promise.resolve(undefined);
@@ -442,6 +452,8 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   const asks = asksThreads(task);
   const cards = asks && (!input.settledOnly || holdsCards(sessionId));
   if (!notes && !asks) return Promise.resolve(undefined);
+  // One row per turn end no result announced that is read with its words (a follow-up turn, a snapshot's settle).
+  if (input.settledBy && !input.settledOnly) log.task.info('reply card lines: a turn end with no result read with its words', { taskId: task.id, sessionId, settledBy: input.settledBy, chars: input.reply?.length ?? 0 });
   const endedAt = input.endedAt ?? new Date().toISOString();
   // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, a cut-off or failed one too with no judge (thread-for-now.ts).
   const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record), judge: !input.settledOnly };

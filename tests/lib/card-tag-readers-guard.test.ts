@@ -336,8 +336,8 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   // lines and shows nothing), and the last message a notice quotes, through noticeText.
   'src/core/session-hooks/builtins.ts': { lines: 2, drops: 'noticeText' },
   'src/core/session-hooks/derive/session.ts': {
-    lines: 3,
-    fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
+    lines: 4,
+    fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
   },
   // Read only to tell whether the turn's words are the agent-ack line alone; nothing shows them.
   'src/core/sessions/ack-on-person.ts': { lines: 1, drops: 'stripInternalLines' },

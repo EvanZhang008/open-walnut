@@ -37,6 +37,11 @@ export interface SessionState {
   replies?: Map<string, string>;
   /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
   endedOnError?: boolean;
+  /**
+   * A settle handed this turn's words to its turn-end hooks, and nothing of the session came since:
+   * a result heard after it is the same turn's end heard again and carries no words (turnEndHeard).
+   */
+  wordsHanded?: boolean;
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
@@ -75,6 +80,11 @@ function takeReplies(state: SessionState): string[] {
   const out = [...(state.replies?.values() ?? [])].filter((t) => t.trim());
   state.replies = undefined;
   return out;
+}
+
+/** The text a settle carries of its own (a follow-up turn's result, providers/claude-code-session.ts), within the cap of one message. */
+function settledResult(data: Record<string, unknown>): string {
+  return typeof data.result === 'string' ? data.result.slice(0, REPLY_MAX_CHARS) : '';
 }
 
 export function getOrCreateSessionState(states: Map<string, SessionState>, sessionId: string): SessionState {
@@ -127,6 +137,7 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_SEND: {
       const state = getOrCreateSessionState(states, sessionId);
       state.awaitingFirstResponse = true;
+      state.wordsHanded = undefined;
       // Skip onMessageSend for automated sources (triage session_send, subagent-runner,
       // peer-session gateway sends, a program's own message into its run). User-initiated sources
       // (web-ui, cli, web-api) fire hooks normally.
@@ -153,8 +164,8 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
       state.lastActivityAt = Date.now();
       if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
-      // The turn went on after an error line: it no longer ends on it.
-      if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
+      // The turn went on after an error line: it no longer ends on it. Nor are its words the ones a settle handed.
+      if (!data.parentToolUseId && data.replayed !== true) { state.endedOnError = false; state.wordsHanded = undefined; }
 
       // Derived: onTurnStart fires on first response after send
       if (state.awaitingFirstResponse && isQuietTurn(sessionId)) state.awaitingFirstResponse = false;
@@ -235,23 +246,37 @@ export function deriveSessionHookPoints(
     }
 
     case EventNames.SESSION_TURN_SETTLED: {
-      // A quiet turn (sessions/quiet-turn.ts) runs no turn-end hook.
-      if (isQuietTurn(sessionId)) break;
-      // A snapshot saw the turn end while no live runner did (server restart or
-      // detach at the moment the CLI finished): the turn-end hooks would
-      // otherwise never run for that turn. Same hook point as a real result;
-      // the payload carries no text because the snapshot has none. Every
-      // builtin on this point tolerates a repeat (the triage debounce collapses
-      // a later real result into the same run, the title hook is placeholder-
-      // guarded, the cwd check is idempotent), so a rare double fire is fine.
+      // A quiet turn (sessions/quiet-turn.ts) runs no turn-end hook; its lines are not the next turn's.
+      if (isQuietTurn(sessionId)) {
+        const quiet = states.get(sessionId);
+        if (quiet) { takeReplies(quiet); quiet.endedOnError = undefined; }
+        break;
+      }
+      // A turn end no result announced: a snapshot or a reconcile saw the session go idle while no
+      // live runner reported it (server restart, detach at the moment the CLI finished, an idle the
+      // snapshot gate dropped), the CLI's own follow-up turn ended (a background task's notification
+      // woke it: its runner sends no result, providers/claude-code-session.ts), or the sweep after a
+      // restart. Same hook point as a real result, with the words this server holds of the turn: its
+      // messages as they streamed, and the follow-up's own result text when it carries one. The
+      // words are handed once (takeReplies), so a result of the same turn heard after this settle
+      // carries none (wordsHanded). Every builtin on this point tolerates a repeat (the triage
+      // debounce collapses a later real result into the same run, the title hook is
+      // placeholder-guarded, the cwd check is idempotent), so a rare double fire is fine.
       const state = getOrCreateSessionState(states, sessionId);
+      const replies = takeReplies(state);
+      const result = settledResult(data);
+      const endedOnError = state.endedOnError === true;
+      state.endedOnError = undefined;
+      if (replies.length || result.trim()) state.wordsHanded = true;
       results.push({
         hookPoint: 'onTurnComplete',
         extraPayload: {
-          result: '',
-          replies: takeReplies(state),
+          result,
+          replies,
           turnIndex: state.turnIndex,
           isPlanSession: state.lastMode === 'plan',
+          ...(endedOnError ? { endedOnError: true as const } : {}),
+          ...(typeof data.source === 'string' ? { settledBy: data.source } : {}),
         } satisfies Partial<OnTurnCompletePayload>,
       });
       break;
@@ -293,6 +318,9 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
 
       const replies = takeReplies(state);
+      // A settle already handed this turn's words, and nothing came since: this is its end heard again.
+      const wordsHeard = state.wordsHanded === true;
+      state.wordsHanded = undefined;
       if (isError) {
         results.push({
           hookPoint: 'onTurnError',
@@ -312,6 +340,7 @@ export function deriveSessionHookPoints(
             turnIndex: state.turnIndex,
             isPlanSession: state.lastMode === 'plan',
             ...(endedOnError ? { endedOnError: true as const } : {}),
+            ...(wordsHeard ? { wordsHeard: true as const } : {}),
           } satisfies Partial<OnTurnCompletePayload>,
         });
       }

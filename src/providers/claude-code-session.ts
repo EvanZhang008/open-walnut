@@ -2115,6 +2115,23 @@ export class ClaudeCodeSession {
     })
   }
 
+  /**
+   * A follow-up turn of the CLI's own (a background task's notification woke it) ended on `text`:
+   * say its end with those words (session:turn-settled, source 'followup-result'), for the turn-end
+   * hooks here or, for a session a host runs, on its leader (a fact). Not for a follow-up that ended
+   * while a line written between turns waits for its own turn (that turn's result follows), and not
+   * for one with no words. Its lifecycle is untouched: no status, phase or watermark moves here.
+   */
+  private announceFollowupEnd(text: string): void {
+    const sid = this.claudeSessionId
+    if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return
+    log.session.info('followup result: its turn end said with its words', { sessionId: sid, taskId: this.taskId, chars: text.length })
+    bus.emit(EventNames.SESSION_TURN_SETTLED, {
+      sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: 'followup-result', result: text,
+      ...(this._currentEventV !== undefined ? { v: this._currentEventV } : {}),
+    }, ['*'], { source: 'session-runner' })
+  }
+
   /** Emit the withheld turn-over (NEED_ACTION + SESSION_RESULT) exactly once. Called by
    *  the idle handler when the CLI goes idle with no background work left.
    *  `_turnResultEmitted` guards against the CLI's trailing idles re-firing it.
@@ -9244,8 +9261,14 @@ export class ClaudeCodeSession {
           // result was the LAST event a flaky stream delivered. Guarded on the same
           // drain predicate as the idle lane so a followup that lands while OTHER
           // spawned tasks still run keeps the hold.
-          if (this._deferredOutcome && this._runningBgCount() === 0
-            && !this.resultEmitted && !this._turnResultEmitted) {
+          const completesWithheld = !!this._deferredOutcome && this._runningBgCount() === 0
+            && !this.resultEmitted && !this._turnResultEmitted
+          // The CLI's own follow-up turn ended, and no result event will say so (only a withheld
+          // turn completed just below sends one, with this text): its end goes to the turn-end hooks
+          // with its words, so its card lines are read like any reply's (sessions/turn-end-announcers.ts).
+          // 2026-12-03: three such replies with card lines were never read.
+          if (!completesWithheld && !result.is_error && typeof result.result === 'string') this.announceFollowupEnd(result.result)
+          if (completesWithheld) {
             log.session.info('followup result with all background work drained — completing withheld turn', {
               sessionId: this.claudeSessionId, taskId: this.taskId,
             })

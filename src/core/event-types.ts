@@ -833,10 +833,12 @@ export interface SessionControlsChangedEvent {
 export interface SessionTurnSettledEvent {
   sessionId: string;
   taskId?: string;
-  /** Snapshot source that observed the settle (daemon-push, pull-30s, ...). */
+  /** Who announced the settle: a snapshot's source (daemon-push, pull-30s, ...), or another announcer (sessions/turn-end-announcers.ts). */
   source: string;
   /** Stream watermark the settle was observed at. */
-  v: number;
+  v?: number;
+  /** The turn's own result text, when the announcer has it (a follow-up turn's result). */
+  result?: string;
 }
 
 /**

@@ -152,6 +152,28 @@ export async function noticeTurnEnds(notice: string, reply: string): Promise<num
   return turnEndsOn([notice], reply)
 }
 
+/**
+ * A turn the CLI started itself (a background task's notification woke it) ends with no result event,
+ * as production saw it on 2026-12-03 (src/providers/claude-code-session.ts, the task-notification
+ * result branch): the reply streams, the session goes idle, and the end reaches the hooks as a
+ * settle. `as`: 'snapshot', the settle a snapshot makes when it sees the idle (no text of its own,
+ * the streamed messages only); 'followup', the settle the runner says with the follow-up's result
+ * text (a host's session whose streamed messages never reached this leader: `streamed` false).
+ * Answers when it ended.
+ */
+export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean }): Promise<number> {
+  await writeChat([{ type: 'user', text: notice }, { type: 'assistant', text: reply }])
+  if (opts.streamed !== false) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+  const at = Date.now()
+  if (opts.as === 'followup') {
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply }, ['*'], { source: 'session-runner' })
+  } else {
+    await updateSessionRecord(flow.sid, { process_status: 'idle' })
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq }, ['*'], { source: 'snapshot:daemon-push' })
+  }
+  return at
+}
+
 async function turnEndsOn(lines: string[], reply: string, answered?: () => Promise<void>): Promise<number> {
   await writeChat([...lines.map((text) => ({ type: 'user' as const, text })), { type: 'assistant' as const, text: reply }])
   await answered?.()

@@ -174,6 +174,10 @@ export interface OnTurnCompletePayload extends SessionHookContext {
   isPlanSession: boolean;
   /** The turn ended on the engine's own error reply or a safeguards refusal (derive/session.ts): its result is no words of the node. */
   endedOnError?: true;
+  /** A settle announced this end (session:turn-settled): its `source` (sessions/turn-end-announcers.ts). */
+  settledBy?: string;
+  /** A settle already handed this turn's words: this result is the same end heard again (derive/session.ts wordsHanded). */
+  wordsHeard?: true;
 }
 
 /** onTurnError payload */

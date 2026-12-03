@@ -1,0 +1,105 @@
+/**
+ * The CLI's own follow-up turn (a background task's notification woke it) ends with no result event
+ * (src/providers/claude-code-session.ts, the task-notification result branch), so the runner says
+ * its end with its words: session:turn-settled, source 'followup-result', its result text
+ * (sessions/turn-end-announcers.ts). 2026-12-03: three such replies with card lines were never read;
+ * one ended while a detached command still ran (no idle, no settle at all), two ended the cycle to
+ * idle (a settle with no words). A follow-up that completes a withheld turn sends that turn's
+ * result instead, and says nothing more. Invented data.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants())
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import type { BusEvent } from '../../src/core/event-bus.js'
+import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+
+const SID = '5e55104a-0000-4000-8000-00000000f011'
+const LINE = '<walnut-card thread="th-0000000000f1" state="answered"/>'
+const FOLLOWUP = `The soil test came back: pH 6.4, so the beds need no lime this year.\n\n${LINE}`
+
+const init = () => JSON.stringify({ type: 'system', subtype: 'init', session_id: SID, cwd: '/tmp', model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
+const said = (text: string) => JSON.stringify({ type: 'assistant', message: { id: `msg_${text.length}`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }, session_id: SID })
+const result = (text: string, more: Record<string, unknown> = {}) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, duration_ms: 900, num_turns: 1, result: text, session_id: SID, total_cost_usd: 0.01, usage: { input_tokens: 1, output_tokens: 1 }, ...more })
+const followup = (text: string, more: Record<string, unknown> = {}) => result(text, { origin: { kind: 'task-notification' }, ...more })
+const state = (s: 'running' | 'idle') => JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: SID, state: s })
+const started = (id: string, backgrounded: boolean) => JSON.stringify({ type: 'system', subtype: 'task_started', session_id: SID, task_id: id, task_type: backgrounded ? 'local_bash' : 'local_agent', ...(backgrounded ? { is_backgrounded: true } : {}) })
+const finished = (id: string) => JSON.stringify({ type: 'system', subtype: 'task_notification', session_id: SID, task_id: id, status: 'completed' })
+
+function running(): ClaudeCodeSession {
+  const s = new ClaudeCodeSession('task-followup', 'test-project')
+  ;(s as unknown as { _transport: unknown })._transport = { isRemote: true, hasPipe: true, processName: 'claude', pid: null, outputFile: null, host: null, fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0 }
+  ;(s as unknown as { _active: boolean })._active = true
+  ;(s as unknown as { _processStatus: string })._processStatus = 'running'
+  ;(s as unknown as { claudeSessionId: string }).claudeSessionId = SID
+  return s
+}
+const feed = (s: ClaudeCodeSession, lines: string[]) => { for (const l of lines) (s as unknown as { handleStreamLine(line: string): void }).handleStreamLine(l) }
+
+let ends: Array<{ name: string; data: Record<string, unknown> }> = []
+beforeEach(async () => {
+  bus.clear()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
+  ends = []
+  bus.subscribe('turn-end-probe', (e: BusEvent) => {
+    if (e.name === EventNames.SESSION_RESULT || e.name === EventNames.SESSION_TURN_SETTLED) ends.push({ name: e.name, data: e.data as Record<string, unknown> })
+  }, { global: true })
+})
+afterEach(async () => {
+  bus.clear()
+  await new Promise((r) => setImmediate(r))
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
+})
+
+const settles = () => ends.filter((e) => e.name === EventNames.SESSION_TURN_SETTLED)
+const results = () => ends.filter((e) => e.name === EventNames.SESSION_RESULT)
+
+describe('a follow-up turn of the CLI\'s own ends with its words', () => {
+  it('after a settled turn with nothing left running (the cycle closes to idle): one settle with its text, no second result', () => {
+    const s = running()
+    feed(s, [init(), said('I asked a helper to run the soil test.'), result('I asked a helper to run the soil test.')])
+    expect(results()).toHaveLength(1)
+    feed(s, [state('running'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(results()).toHaveLength(1)
+    expect(settles()).toEqual([{ name: EventNames.SESSION_TURN_SETTLED, data: expect.objectContaining({ sessionId: SID, source: 'followup-result', result: FOLLOWUP }) }])
+    expect(s.processStatus).toBe('idle')
+  })
+
+  it('while a detached command still runs (the session stays running, no idle comes): its end is said all the same', () => {
+    const s = running()
+    feed(s, [init(), started('bg-cmd', true), said('Started the long soak in the background.'), result('Started the long soak in the background.')])
+    expect(results()).toHaveLength(1)
+    feed(s, [state('running'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(s.processStatus).toBe('running')
+    expect(settles().map((e) => e.data.result)).toEqual([FOLLOWUP])
+    expect(results()).toHaveLength(1)
+  })
+
+  it('while the user turn is withheld for a subagent still running: said; the follow-up that completes it sends the result only', () => {
+    const s = running()
+    feed(s, [init(), started('agent-a', false), started('agent-b', false), said('Two helpers are on it.'), result('Two helpers are on it.')])
+    expect(results()).toHaveLength(0)
+    feed(s, [finished('agent-a'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(settles().map((e) => e.data.result)).toEqual([FOLLOWUP])
+    const LAST = `Both helpers are done: the beds are ready.\n\n${LINE}`
+    feed(s, [finished('agent-b'), said(LAST), followup(LAST)])
+    expect(results()).toHaveLength(1)
+    expect(results()[0].data.result).toBe(LAST)
+    expect(settles()).toHaveLength(1)
+  })
+
+  it('a follow-up that failed, or said nothing, says no end', () => {
+    const s = running()
+    feed(s, [init(), said('Done.'), result('Done.')])
+    feed(s, [state('running'), followup('Please run /login', { is_error: true })])
+    feed(s, [state('running'), followup('')])
+    expect(settles()).toEqual([])
+  })
+})

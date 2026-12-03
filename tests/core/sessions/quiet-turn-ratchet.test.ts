@@ -68,6 +68,7 @@ const SEES_QUIET_TURNS: Record<string, string> = {
   'src/core/sessions/report-phase.ts': 'emits the settle edge after a restart; its readers are gated',
   'src/providers/host-judged-runner.ts': 'the leader\'s runner gate of a session its host runs: it leaves the result and error to the host\'s runner (which settles the turn, quiet or not) and reads no turn end itself',
   'src/core/session-channel/event-classes.ts': 'classes each session event for the host-to-leader channel; reads no turn end',
+  'src/core/sessions/turn-end-announcers.ts': 'names each announcer of a turn end and where its words come from; reads no turn end',
   'src/core/sessions/prompt-refresh-respawn.ts': 'moves a compacted session onto its current prompt with no turn and no message; the end of an idle compaction is its cheapest moment (nothing read the context yet), so it waits only while a quiet turn still runs (quietTurnRunning)',
 };
 

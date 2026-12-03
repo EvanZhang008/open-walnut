@@ -1,0 +1,122 @@
+/**
+ * Every announcer of a turn's end says where its words come from (src/core/sessions/turn-end-announcers.ts).
+ * Read from the source: each `session:turn-settled` emit (and the `source` it names), each event the
+ * hook derivation turns into onTurnComplete (session-hooks/derive/session.ts), and each caller of
+ * turnEndedWith and of armStatusQuestion. A new one fails here until it is named, and each named one
+ * is walked through the derivation and the card reader: words present where it holds them, read once.
+ * 2026-12-03: a follow-up turn's end reached the hooks as a settle that carried no words.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { EventNames } from '../../../src/core/event-bus.js'
+import { deriveSessionHookPoints } from '../../../src/core/session-hooks/derive/session.js'
+import { turnEndWords } from '../../../src/core/org/reply-card.js'
+import { settleAnnouncer, TURN_END_ANNOUNCERS } from '../../../src/core/sessions/turn-end-announcers.js'
+import type { OnTurnCompletePayload } from '../../../src/core/session-hooks/types.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const SRC = path.join(ROOT, 'src')
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) out.push(...sourceFiles(p))
+    else if (/\.(ts|tsx)$/.test(e.name) && !/\.d\.ts$/.test(e.name)) out.push(p)
+  }
+  return out
+}
+const FILES = sourceFiles(SRC).map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') }))
+
+/** Each `bus.emit(EventNames.SESSION_TURN_SETTLED, {...})` call: its file and the literal `source` it names, if any. */
+function settleEmits(): Array<{ file: string; source: string | null }> {
+  const out: Array<{ file: string; source: string | null }> = []
+  for (const f of FILES) {
+    const re = /\.emit\(\s*EventNames\.SESSION_TURN_SETTLED\s*,/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(f.text))) {
+      const call = f.text.slice(m.index, m.index + 600)
+      // The data object ends where the destinations begin (`}, ['*']`): the emit's own options name a source too.
+      const lit = /\bsource:\s*'([^']+)'/.exec(call.slice(0, call.search(/\}\s*,\s*\[/)))
+      out.push({ file: f.rel, source: lit ? lit[1] : null })
+    }
+  }
+  return out
+}
+
+describe('every announcer of a turn end is named, with where its words come from', () => {
+  it('each settle emitted in src is in the table, under the source it names', () => {
+    const emits = settleEmits()
+    expect(emits.length).toBeGreaterThanOrEqual(4)
+    for (const e of emits) {
+      // A settle whose source is a variable is the snapshot's own (its sources: daemon-push, pull-30s ...).
+      const named = e.source ? TURN_END_ANNOUNCERS[e.source] : TURN_END_ANNOUNCERS.snapshot
+      expect(named, `${e.file} emits session:turn-settled with source ${e.source ?? '(a variable)'}: name it in src/core/sessions/turn-end-announcers.ts, with where its words come from`).toBeDefined()
+      expect(named.event).toBe('session:turn-settled')
+      expect(named.file, `${e.file}: the table names another file for this source`).toBe(e.file)
+    }
+    // And no entry names a settle that is not emitted any more.
+    for (const [key, a] of Object.entries(TURN_END_ANNOUNCERS)) {
+      if (a.event !== 'session:turn-settled') continue
+      expect(emits.some((e) => e.file === a.file && (e.source === key || (key === 'snapshot' && e.source === null))), `${key} is in the table but ${a.file} emits no such settle`).toBe(true)
+    }
+  })
+
+  it('the hook derivation turns exactly the result and the settle into onTurnComplete', () => {
+    const text = FILES.find((f) => f.rel === 'src/core/session-hooks/derive/session.ts')!.text
+    const cases = text.split(/\n\s*case EventNames\./).slice(1).map((c) => ({ name: c.slice(0, c.indexOf(':')), body: c }))
+    const firing = cases.filter((c) => c.body.split(/\n\s*case EventNames\./)[0].includes("hookPoint: 'onTurnComplete'")).map((c) => c.name)
+    expect(firing.sort()).toEqual(['SESSION_RESULT', 'SESSION_TURN_SETTLED'])
+    const events = new Set(Object.values(TURN_END_ANNOUNCERS).map((a) => a.event))
+    expect([...events].sort()).toEqual([EventNames.SESSION_RESULT, EventNames.SESSION_TURN_SETTLED].sort())
+  })
+
+  it('only the turn-end hook reads a turn\'s lines and arms its status question', () => {
+    const callers = (fn: string) => FILES.filter((f) => new RegExp(`\\b${fn}\\(`).test(f.text.replace(new RegExp(`export (async )?function ${fn}\\(`, 'g'), ''))).map((f) => f.rel)
+    expect(callers('turnEndedWith')).toEqual(['src/core/session-hooks/builtins.ts'])
+    expect(callers('armStatusQuestion')).toEqual(['src/core/session-hooks/builtins.ts'])
+  })
+})
+
+const SID = '5e55104a-0000-4000-8000-00000000e0a1'
+const REPLY = 'The rain barrel is in place.\n\n<walnut-card thread="th-0000000000a1" state="answered"/>'
+
+/** One turn walked through the derivation, then read as the turn-end hook reads it (session-hooks/builtins.ts). */
+function walk(announce: (run: (name: string, data?: Record<string, unknown>) => Partial<OnTurnCompletePayload> | undefined) => Array<Partial<OnTurnCompletePayload> & { event: string } | undefined>, opts: { streamed: boolean }) {
+  const states = new Map()
+  const run = (name: string, data: Record<string, unknown> = {}) => deriveSessionHookPoints({ name, data: { sessionId: SID, ...data } } as never, states, vi.fn()).find((p) => p.hookPoint === 'onTurnComplete')?.extraPayload as Partial<OnTurnCompletePayload> | undefined
+  if (opts.streamed) run(EventNames.SESSION_TEXT_DELTA, { delta: REPLY, msgId: 'm1' })
+  return announce(run).map((p) => p && turnEndWords({
+    reply: p.result, replies: p.replies, ...(p.event !== EventNames.SESSION_RESULT ? { settledBy: p.settledBy ?? 'settle' } : {}),
+    ...(p.wordsHeard ? { wordsHeard: true } : {}),
+  }))
+}
+
+describe('each announcer: words present where it holds them, read once', () => {
+  for (const [key, a] of Object.entries(TURN_END_ANNOUNCERS)) {
+    const announce = (run: (name: string, data?: Record<string, unknown>) => Partial<OnTurnCompletePayload> | undefined) => {
+      const p = a.event === EventNames.SESSION_RESULT
+        ? run(EventNames.SESSION_RESULT, { result: REPLY, isError: false, turnGen: 1 })
+        : run(EventNames.SESSION_TURN_SETTLED, { source: key === 'snapshot' ? 'daemon-push' : key, ...(a.words === 'result' ? { result: REPLY } : {}) })
+      return { ...p, event: a.event }
+    }
+    it(`${key}: ${a.words === 'none' ? 'wordless (it holds none)' : 'read with the turn\'s words'}, and a second hearing reads none`, () => {
+      // As it happens: the turn streamed on this server (none after a restart).
+      const [first, second] = walk((run) => [announce(run), { ...run(a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT, a.event === EventNames.SESSION_RESULT ? { source: 'daemon-push' } : { result: REPLY, isError: false, turnGen: 1 }), event: a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT }], { streamed: a.words !== 'none' })
+      if (a.words === 'none') {
+        expect(first).toMatchObject({ reply: undefined, settledOnly: true })
+        return
+      }
+      expect(first?.reply).toBe(REPLY)
+      expect(first?.settledOnly).toBeUndefined()
+      expect(second).toMatchObject({ reply: undefined, settledOnly: true })
+    })
+  }
+
+  it('a settle is dated when the session went idle only where its announcer heard an idle', () => {
+    expect(settleAnnouncer('pull-30s')).toBe(TURN_END_ANNOUNCERS.snapshot)
+    expect(settleAnnouncer('followup-result').datedAtIdle).toBe(false)
+    expect(settleAnnouncer('result')).toBe(TURN_END_ANNOUNCERS.snapshot)
+  })
+})
