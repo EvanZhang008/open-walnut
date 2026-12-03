@@ -74,8 +74,9 @@ async function letGo(tabId: number): Promise<void> {
   // Its page's new windows are the browser's own again (agent-popups.ts `live`): else a later click
   // of the person's there would ask the extension, refused, and open nothing (review 2026-11-20).
   opening.delete(tabId)
+  await popupsLive(tabId, 0)
   // And its passkey requests (agent-passkey.ts): the person's own, in a tab that is theirs again.
-  await Promise.all([popupsLive(tabId, 0), passkeysOff(tabId)])
+  await passkeysOff(tabId)
 }
 
 /**

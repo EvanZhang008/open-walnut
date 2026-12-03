@@ -265,7 +265,7 @@ describe('the watch is where an agent holds a tab', () => {
     expect(take.indexOf('revealForPerson')).toBeGreaterThan(0)
     expect(take.indexOf('releasePasskeys(tabId)')).toBeGreaterThan(take.indexOf('revealForPerson'))
     expect(take).toMatch(/await passkeysOff\(tabId\)/)
-    expect(/async function letGo\([\s\S]*?\n}\n/.exec(src('agent-shared.ts'))?.[0]).toMatch(/await Promise\.all\(\[popupsLive\(tabId, 0\), passkeysOff\(tabId\)\]\)/)
+    expect(/async function letGo\([\s\S]*?\n}\n/.exec(src('agent-shared.ts'))?.[0]).toMatch(/await passkeysOff\(tabId\)/)
   })
 
   it('a tab the agent opens is watched from its first load, before the open is answered', () => {
