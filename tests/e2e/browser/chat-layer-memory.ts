@@ -444,7 +444,7 @@ export function chatLayerMemoryReport(): void {
         }, out);
         expect(Object.keys(out).length).toBe(3);
       } finally {
-        for (const id of ids) await page.request.delete(`/api/tasks/${id}`).catch(() => {});
+        for (const id of ids) await page.request.delete(`/api/tasks/${id}?force=true`).catch(() => {});
       }
     });
 
