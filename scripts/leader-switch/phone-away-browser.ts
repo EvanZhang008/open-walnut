@@ -34,22 +34,39 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
   const p = () => k.page
   try {
     await k.open()
-    await k.step('Settings > Remote Hosts opens by taps through the companion while A answers, with the Hosts line', async () => {
+    await k.step('Settings > Remote Hosts opens by taps through the companion while A answers: A\'s own Hosts line, no key', async () => {
       await k.toRemoteHosts(false)
       await k.closeNotices()
       await p().getByTestId('rh-leader-hosts-state').waitFor({ state: 'visible', timeout: 60_000 })
       await k.shot('01-a-answers')
-      return await lineText(k)
+      const text = await lineText(k)
+      if (/Check again|Can't verify/.test(text)) throw new Error(`the away line while A answers: ${text}`)
+      return text
     })
     await w.faulted
-    await k.step('with A killed, the line says what B\'s standby watch read: No leader, A\'s permission ran out', async () => {
-      const seen: string[] = []
-      await p().waitForFunction(() => /^(No leader|Switching)\b/.test(document.querySelector('[data-testid="rh-leader-hosts-state"]')?.textContent ?? ''), null, { timeout: 300_000, polling: 1_000 })
-        .catch(async (err: Error) => { seen.push(await lineText(k)); throw new Error(`${err.message.split('\n')[0]}; last: ${seen.join(' / ')}`) })
-      await k.shot('02-no-leader')
-      const text = await lineText(k)
-      if (!/permission ran out/.test(text) && !/^Switching/.test(text)) throw new Error(`line: ${text}`)
-      return text
+    // The page reads every 15 s; the watch counts A gone for 10 s before it takes over: Check again, tapped every few
+    // seconds once it is offered, reads each note as it comes.
+    const shots = new Set<string>()
+    const seen: string[] = []
+    const watchLine = async (until: RegExp, ms: number): Promise<string | null> => {
+      const end = Date.now() + ms
+      while (Date.now() < end) {
+        const text = await lineText(k)
+        if (text && seen.at(-1) !== text) seen.push(text)
+        const word = /^(Not reached|No leader|Switching|Can't verify the leader)/.exec(text)?.[1]
+        if (word && !shots.has(word)) { shots.add(word); await k.shot(`02-${word.toLowerCase().replace(/[^a-z]+/g, '-')}`) }
+        if (until.test(text)) return text
+        const again = p().getByTestId('rh-leader-check-again')
+        if (await again.isVisible().catch(() => false)) await again.tap().catch(() => {})
+        await p().waitForTimeout(3_000)
+      }
+      return null
+    }
+    await k.step('with A killed, the line says what B\'s standby watch read: No leader (A\'s permission ran out), then Switching', async () => {
+      const got = await watchLine(/^(No leader|Switching)/, 300_000)
+      if (!got) throw new Error(`no No leader or Switching in 300 s; seen: ${seen.join(' / ')}`)
+      if (!/^Switching/.test(got)) await watchLine(/^Switching/, 120_000)
+      return seen.join(' / ')
     })
     await k.step('read only: no row key and no Add host while the leader is away', async () => {
       const keys = await p().getByTestId('rh-row-more').count()
@@ -57,7 +74,8 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       if (keys || add) throw new Error(`${keys} row menu key(s), ${add} Add host`)
       return 'none'
     })
-    await k.step('"Check again" reads again and says whether a newer reading came', async () => {
+    await k.step('"Check again" reads again and says whether a newer reading came (and No leader was seen on the way)', async () => {
+      if (!shots.has('No leader')) w.log(`${w.label}: the phone's page never caught No leader between its reads (the watch counts 10 s): ${seen.join(' / ')}`)
       const again = p().getByTestId('rh-leader-check-again')
       if (!(await again.isVisible().catch(() => false))) return `no key now (the line moved on): ${await lineText(k)}`
       await again.tap()

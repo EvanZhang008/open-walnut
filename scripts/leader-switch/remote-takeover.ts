@@ -165,13 +165,14 @@ async function takenOverOnB(c: Checks, label: string, w: RemoteWorld): Promise<v
 }
 
 /** One answer of the companion to a phone's read of the Hosts page (GET /api/leader-hosts), as it came. */
-interface PhoneRead { t: number; status: number; via: string | null; away: boolean; state?: string; leader?: string; gone?: boolean; stale?: boolean; keeps?: boolean }
+interface PhoneRead { t: number; status: number; on?: boolean; canAct?: boolean; away: boolean; state?: string; leader?: string; gone?: boolean; stale?: boolean; keeps?: boolean }
 
 /**
  * A phone's view while A is gone (docs/reference/leader-switch-hosts.md, "On a phone, with the leader away"): from
- * before the fault until B leads, a phone's read of the Hosts page through the companion, every second. Once A is gone
- * the companion answers it itself (x-walnut-answered-via: replica) from the notes B's watch left at its witness (w-k):
- * what it says must be what the watch said, and with A killed it says A's permission ran out while B's watch counted.
+ * before the fault until B leads, a phone's read of the Hosts page through the companion, every second. While A answers
+ * the companion carries it to A (A's own facts, read as a caller off it); once A is gone the companion answers it
+ * itself from the notes B's watch left at its witness (w-k): what it says must be what the watch said, and with A killed
+ * it says A's permission ran out while B's watch counted.
  */
 function phoneAway(w: RemoteWorld): { stop(): Promise<PhoneRead[]> } {
   const reads: PhoneRead[] = []
@@ -180,10 +181,10 @@ function phoneAway(w: RemoteWorld): { stop(): Promise<PhoneRead[]> } {
     while (on) {
       const t = Date.now()
       const r = await fetch(`http://127.0.0.1:${w.companion.port}/api/leader-hosts`, { headers: { authorization: `Bearer ${w.companion.tokens.phone}` }, signal: AbortSignal.timeout(10_000) })
-        .then(async (x) => ({ status: x.status, via: x.headers.get('x-walnut-answered-via'), json: await x.json().catch(() => null) as any }))
+        .then(async (x) => ({ status: x.status, json: await x.json().catch(() => null) as any }))
         .catch(() => null)
       const a = r?.json?.away
-      if (r) reads.push({ t, status: r.status, via: r.via, away: !!a, ...(a ? { state: a.watch?.state, leader: a.watch?.leader, gone: a.watch?.gone, stale: a.stale, keeps: a.keeps } : {}) })
+      if (r) reads.push({ t, status: r.status, on: r.json?.on, canAct: r.json?.canAct, away: !!a, ...(a ? { state: a.watch?.state, leader: a.watch?.leader, gone: a.watch?.gone, stale: a.stale, keeps: a.keeps } : {}) })
       await sleep(1_000)
     }
   })()
@@ -195,11 +196,15 @@ function watchStates(text: string): string[] {
   return text.split('\n').map((l) => /^\S+\s+(off|watching|gone|waiting-for-person|started|given-up)\b/.exec(l)?.[1]).filter((x): x is string => !!x)
 }
 
-function phoneChecks(c: Checks, label: string, fault: TakeoverFault, w: RemoteWorld, reads: PhoneRead[], watchText: string): void {
+function phoneChecks(c: Checks, label: string, fault: TakeoverFault, w: RemoteWorld, reads: PhoneRead[], watchText: string, faultAt: number): void {
   const said = watchStates(watchText)
-  const away = reads.filter((r) => r.away && r.via === 'replica')
+  const away = reads.filter((r) => r.away)
+  const before = reads.filter((r) => r.t < faultAt)
   const shown = [...new Set(away.filter((r) => !r.stale).map((r) => `${r.state} ${r.leader ?? '-'} ${r.gone ?? '-'}`))]
-  const summary = `${reads.length} reads, ${away.length} answered by the companion while A was away; fresh ones: [${shown.join('; ')}]; the watch said: [${[...new Set(said)].join(', ')}]; statuses ${[...new Set(reads.map((r) => `${r.status}${r.via ? `/${r.via}` : ''}`))].join(', ')}`
+  const summary = `${reads.length} reads (${before.length} before the fault), ${away.length} answered by the companion from the watch's notes; fresh ones: [${shown.join('; ')}]; the watch said: [${[...new Set(said)].join(', ')}]; statuses ${[...new Set(reads.map((r) => r.status))].join(', ')}`
+  // While A answered, the companion carried each read to A: its own facts, as a caller off it (no key).
+  c.add(`${label}: while A answers, a phone's read of the Hosts page through the companion is A's own page, read only`,
+    before.length > 0 && before.every((r) => r.status === 200 && r.on === true && !r.away && r.canAct === false), summary)
   // Each fresh reading the phone got is a state B's watch said, with A as the leader it names.
   const unknown = away.filter((r) => !r.stale && (!r.state || !said.includes(r.state) || (r.leader !== undefined && r.leader !== w.a.id)))
   if (fault !== 'kill') {
@@ -254,6 +259,7 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
     let watchOnB: WatchOnB | null = null
     // With LEADER_HOSTS_BROWSER=<dir>, a phone walks the Hosts page through the companion across the kill (phone-away-browser.ts).
     let faulted = () => {}
+    let faultAt = Infinity
     let bLeads = () => {}
     let walk: Promise<string | null> | null = null
     const startWalk = async () => {
@@ -269,12 +275,12 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
       a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
       watchB: async () => { watchOnB = await watch.watch(); phone = phoneAway(w); await startWalk(); return watchOnB },
       beforeFault: session.before,
-      afterFault: () => faulted(),
+      afterFault: () => { faultAt = Date.now(); faulted() },
       whileGone: async (f) => {
         bLeads()
         if (walk) await walk
         const reads = phone ? await phone.stop() : []
-        phoneChecks(c, label, f, w, reads, watchOnB ? await watchOnB.text() : '')
+        phoneChecks(c, label, f, w, reads, watchOnB ? await watchOnB.text() : '', faultAt)
         await takenOverOnB(c, label, w)
         await whoAnsweredB(c, w, f, validMs)
         await watch.ended()

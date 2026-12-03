@@ -326,6 +326,9 @@ const CONSOLE_COPY_READS: ReadonlyArray<{ re: RegExp; kind?: string }> = [
   { re: /^\/api\/sessions\/ask-walnut-launch$/, kind: 'personas' },
   { re: /^\/api\/chat\/history$/, kind: 'conversation-bodies' },
   { re: /^\/api\/sessions\/host-model-catalogs$/, kind: 'model-catalogs' },
+  // The main Walnut on Settings > Remote Hosts (routes/leader-hosts.ts): the leader's own facts, read as a caller off
+  // it; away, the box answers from the standby watch's notes at its witness.
+  { re: /^\/api\/leader-hosts$/ },
 ]
 
 /** The copy kind a console read reads (CONSOLE_COPY_READS), or null: what the companion's forward checks is off. */

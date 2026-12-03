@@ -13,8 +13,9 @@
  * device (a phone, a browser elsewhere) reads only. Mounted on every server: a follower's route table sends it to
  * the leader (replica/route-table.ts). The switch's modules load on a call only (flag-off-imports.test.ts).
  *
- * On a follower the GET runs only while the leader is away (its route-table row is an away read): with the experiment
- * on, the standby watch's newest note at this server's witness (watch-view.ts), read only, `canAct` false; off, the
+ * On a follower the GET is the leader's own while it answers (a host replica's dispatcher sends it there, its route-table
+ * row an away read; the companion carries it by its console forward), else, with the experiment on as the leader set
+ * it, the standby watch's newest note at this server's witness (watch-view.ts), read only, `canAct` false; off, the
  * row's needs_leader, as the dispatcher answers it.
  */
 import os from 'node:os'
@@ -105,7 +106,19 @@ async function switchFacts(check: import('../../core/leader/switch/readiness.js'
 
 leaderHostsRouter.get('/', async (req, res, next) => {
   try {
-    const { isFollower } = await import('../../core/server-role.js')
+    const [{ isFollower }, { bootPolicy }] = await Promise.all([import('../../core/server-role.js'), import('../../core/boot-policy.js')])
+    if (isFollower() && bootPolicy('v1-forward')) {
+      // A follower that serves the console itself, its console forward in this process (the companion today). With the
+      // leader's experiment off, as before it (its own config's facts, `{ on: false }`). On: the leader's own page while
+      // it answers, carried by the forward the console's reads of what this box keeps no copy of take (policy.ts
+      // CONSOLE_COPY_READS; the leader runs it as a caller off its machine, so it reads only), else the watch's reading.
+      const { leaderExperimentOn } = await import('../../core/replica-takeover.js')
+      if (!await leaderExperimentOn('switchable_leader')) { res.json(await gather(req)); return }
+      const { forwardUnkept } = await import('../../core/companion-forward.js')
+      forwardUnkept(req, res, () => { whileLeaderAway(res).catch(next) })
+      return
+    }
+    // A follower whose front forwards (a host replica's dispatcher) sends this read to the leader while it answers: here, it is away.
     if (isFollower()) { await whileLeaderAway(res); return }
     res.json(await gather(req))
   } catch (err) { next(err) }

@@ -231,6 +231,17 @@ describe('the Mac\'s door for them (target.ts)', () => {
     }
     expect(hits).toEqual([])
   })
+
+  it('the Hosts page\'s read of the main Walnut runs (routes/leader-hosts.ts); none of its checks, switches or setups do', async () => {
+    await choose(undefined)
+    expect((await runForwardedCall({ method: 'GET', url: '/api/leader-hosts' }, 'remote-http')).status).toBe(200)
+    expect(hits).toEqual(['GET /api/leader-hosts'])
+    hits.length = 0
+    for (const params of [{ method: 'GET', url: '/api/leader-hosts/check' }, { method: 'POST', url: '/api/leader-hosts/check' }, { method: 'POST', url: '/api/leader-hosts/switch/start' }, { method: 'POST', url: '/api/leader-hosts/setup' }, { method: 'POST', url: '/api/leader-hosts' }]) {
+      expect(await refused(params), JSON.stringify(params)).toMatchObject({ code: 'forward_refused' })
+    }
+    expect(hits).toEqual([])
+  })
 })
 
 describe('the Mac\'s two doors run one check (target.ts checkForwardTarget; stream-door.ts)', () => {

@@ -239,9 +239,13 @@ handed over.
 
 ## On a phone, with the leader away
 
-A phone reaches the main Walnut through the cloud companion; when the main Walnut is away the companion answers the
-page itself. It holds no `leader_switch` (a replica's config copy drops it) and never judges who leads: it reads what
-the standby's automatic takeover watch left at the witness it keeps.
+A phone's browser on the cloud companion is served by the companion itself. With the leader's experiment on, its read
+of the Hosts page goes to the main Walnut while it answers (the companion's console forward, `companion-forward.ts`
+`forwardUnkept`, listed in `v1-forward/policy.ts` `CONSOLE_COPY_READS`; the leader runs it as a caller off its machine,
+so the phone reads only, and none of the check, switch or setup routes is carried); when it does not answer, the
+companion answers the page itself. It holds no `leader_switch` (a replica's config copy drops it) and never judges who
+leads: it reads what the standby's automatic takeover watch left at the witness it keeps. With the experiment off it
+answers as before (`{ on: false }`).
 
 - **The note** (`watch-note.ts`): after each round the watch (`takeover-watch.ts`) leaves its verdict at every
   witness it reaches by ways a and b, as a switch note under the reserved id `watch` (`witness-wire.ts`
@@ -255,14 +259,14 @@ the standby's automatic takeover watch left at the witness it keeps.
   watch's state, so no switch job writes as the watch; every switch reads its own id's notes only. An older witness
   refuses a note with the new fields (its parser refuses unknown keys): the watch's write then counts 0 there, said
   once, and nothing else changes.
-- **The answer** (`routes/leader-hosts.ts`, `watch-view.ts`): the route-table row of `GET /api/leader-hosts` is an
-  away read. With the experiment on as the leader set it (its config copy, `replica-takeover.ts leaderExperimentOn`)
+- **The answer** (`routes/leader-hosts.ts`, `watch-view.ts`): on a host replica the route-table row of
+  `GET /api/leader-hosts` is an away read (its dispatcher sends it to the leader while it answers). With the experiment on as the leader set it (its config copy, `replica-takeover.ts leaderExperimentOn`)
   the follower answers `{ on: true, canAct: false, away }`: the newest watch note at its witness root, of its Walnut
   only (a host replica's `WALNUT_WALNUT_ID`; the companion, whose own id is not the leader's, reads the one Walnut whose
   witnesses it keeps, and with several's reads none and cannot verify), read within 2 s, and whether it is stale (past 13 minutes: two
-  unchanged turns of the watch, one 60 s round, and two minutes for the two clocks). Off, the row's own 503
-  `needs_leader` (`fleet_needs_mac`), byte for byte the dispatcher's (`dispatch.ts sendNeedsLeader`). Its other routes
-  stay `needs-leader`.
+  unchanged turns of the watch, one 60 s round, and two minutes for the two clocks). Off, a host replica answers the
+  row's own 503 `needs_leader` (`fleet_needs_mac`), byte for byte the dispatcher's (`dispatch.ts sendNeedsLeader`).
+  Its other routes stay `needs-leader`.
 - **The line** (`away-model.ts`): "No leader" only from a fresh reading of a majority whose leader's permission ran
   out, said as the watch's reading with its time ("No leader confirmed as of 10:02 AM, from cloud-box's standby watch:
   home-mac's permission ran out; the automatic takeover is off."). "Not reached" when the witnesses still name a live
@@ -345,11 +349,13 @@ numbers come later; with the way back there the row says so.
   time, a write none took, the wire's bounds, every reader of notes), `switch-notes.test.ts` (each state's note read
   back through ways a and b, a job's step under `watch` refused), `takeover.test.ts` (the takeover off: reads only,
   every witness file but the notes byte for byte, the state `off`; the experiment off: no read, no note),
-  `watch-view.test.ts` (newest, stale, unread), `tests/web/routes/leader-hosts.test.ts` (a follower: off 503 with its
-  headers, on the note), `tests/replica/dispatch.test.ts` (sendNeedsLeader byte for byte),
+  `watch-view.test.ts` (newest, stale, unread, one Walnut only), `tests/web/routes/leader-hosts.test.ts` (a host
+  replica: off 503 with its headers, on the note), `leader-hosts-companion.test.ts` (the companion: carried while the
+  Mac answers, the note when not, `{ on: false }` off), `v1-forward-not-kept.test.ts` (the Mac's door runs only the
+  page's read), `tests/replica/dispatch.test.ts` (sendNeedsLeader byte for byte),
   `tests/web/leader-away-model.test.ts` (every word). The rehearsal's kill takeover (`remote-takeover.ts`, `--remote
-  --only takeover-kill`) reads the page as a phone through the companion every second: once A is killed the companion
-  answers it itself, with what B's watch said; B's own page then says Taken over. With `LEADER_HOSTS_BROWSER=<dir>` a
+  --only takeover-kill`) reads the page as a phone through the companion every second: A's own page while it answers,
+  then, once A is killed, the companion's own answer with what B's watch said; B's own page then says Taken over. With `LEADER_HOSTS_BROWSER=<dir>` a
   phone walks it by taps (`phone-away-browser.ts`), recorded.
 - The standby's view (`tests/core/leader/switch/standby-switch.test.ts`: each stop's words and keys, the verdict's
   rules, the gates, the command's env and the home byte for byte around a key) and `scripts/leader-switch/

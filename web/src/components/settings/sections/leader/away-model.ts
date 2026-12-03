@@ -65,7 +65,7 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
   if (w.state === 'started') {
     // A takeover (or a switch to it) under way names no leader when the watch found it already running.
     const from = w.leader ? ` from ${leader ?? 'your main Walnut'}` : '';
-    return { word: 'Switching', tone: 'live', action: 'check-again', help: null, text: `${cap(standby)} is taking over${from}, as of ${clock(w.at)}, from ${standbyWatch}.` };
+    return { word: 'Switching', tone: 'live', action: 'check-again', help: null, text: `As of ${clock(w.at)}, ${standbyWatch} says it is taking over${from}.` };
   }
   if (short(w) || !w.leader) return cantVerify(a, n, now);
   const source = `as of ${clock(w.at)}, from ${standbyWatch}`;
@@ -78,7 +78,7 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
   if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; the automatic takeover is off.` };
   if (w.state === 'gone') {
     const since = w.goneForMs !== undefined ? ` ${ago(w.goneForMs / 1000)} ago` : '';
-    return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: `${cap(standby)} takes over once the leader has been gone long enough, if its copy is close enough.` };
+    return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is close enough.' };
   }
   return {
     word: 'No leader', tone: 'error', action: 'check-again', text: `${head} and ${standby} did not take over.`,
