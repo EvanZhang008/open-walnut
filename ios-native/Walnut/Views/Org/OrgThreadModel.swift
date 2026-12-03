@@ -299,6 +299,17 @@ enum OrgThreadModel {
 
     /// The group of one thread (server thread-groups.ts threadGroupOf); `inView`: his view lists it.
     static func group(_ t: OrgThread, inView: Bool, now: Date) -> Group {
+        let own = ownGroup(t, inView: inView, now: now)
+        // Working or Waiting turns on whether its task is at work now, which only the server sees
+        // (threads_working_by_task, 2026-12-03, the user: "thread also has satsu fo working or
+        // inprogress right? it is acutally working"). His own moves (Acknowledge, a reply, Close)
+        // still read here at once: the server's word is taken only between those two groups.
+        guard own == .working || own == .waiting, let word = t.group,
+              let drawn = Group(rawValue: word), drawn == .working || drawn == .waiting else { return own }
+        return drawn
+    }
+
+    private static func ownGroup(_ t: OrgThread, inView: Bool, now: Date) -> Group {
         if archivedNow(t, now: now) { return .archived }
         if t.closed != nil { return .done }
         if snoozedNow(t, now: now) { return .waiting }

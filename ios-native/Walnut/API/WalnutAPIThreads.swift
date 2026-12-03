@@ -142,6 +142,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// It went to another lead's list (a closed pointer here): that list's name.
     struct MovedTo: Codable, Equatable { let title: String }
     var movedTo: MovedTo? = nil
+    /// The group the server drew it in (additive, experiment threads_working_by_task; server
+    /// core/org/thread-groups.ts threadGroupOf with the tasks working now): written only while that
+    /// switch is on. The phone cannot see which tasks are working, so between Working and Waiting
+    /// it takes this word (`OrgThreadModel.group`).
+    var group: String? = nil
 }
 
 /// A field read only for whether the server sent it (its shape is the server's own business).
