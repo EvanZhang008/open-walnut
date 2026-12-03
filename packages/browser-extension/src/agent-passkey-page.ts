@@ -98,10 +98,14 @@ export function inPage(until: number): boolean {
     const d = Object.getOwnPropertyDescriptor(home, name)
     if (!d || typeof d.value !== 'function') continue
     const own = d.value as (...a: unknown[]) => Promise<unknown>
-    // Printed, it reads as the browser's own function does (a Proxy alone prints with no name).
+    // Printed by its own toString (`fn.toString()`, `String(fn)`, in a template) it reads as the
+    // browser's function does; any other function printed through it prints as itself. What is
+    // left: Function.prototype.toString.call(fn) prints a Proxy, native code with no name.
     const printed = Function.prototype.toString.call(own)
-    const print = new Proxy(Function.prototype.toString, { apply: () => printed })
-    const wrapped = new Proxy(own, {
+    const print: typeof Function.prototype.toString = new Proxy(Function.prototype.toString, {
+      apply: (target, self, args) => (self === wrapped ? printed : Reflect.apply(target, self, args)),
+    })
+    const wrapped: (...a: unknown[]) => Promise<unknown> = new Proxy(own, {
       get(target, key, self) { return key === 'toString' ? print : Reflect.get(target, key, self) },
       apply(target, self, args) {
         const o = args[0] as { publicKey?: unknown; mediation?: unknown; signal?: AbortSignal } | undefined

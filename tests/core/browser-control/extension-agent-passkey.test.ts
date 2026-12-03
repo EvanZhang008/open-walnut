@@ -179,7 +179,11 @@ describe('a passkey request in an agent\'s tab', () => {
     expect(String(p.Container.prototype.get)).toBe(own)
     expect(p.Container.prototype.get.toString()).toBe(own)
     expect(`${p.Container.prototype.get}`).toBe(own)
-    // And no source of Walnut's is there to read.
+    // Another function printed through it prints as itself, not as the passkey function.
+    const other = function elsewhere() { return 1 }
+    expect(p.Container.prototype.get.toString.call(other)).toBe(Function.prototype.toString.call(other))
+    // And no source of Walnut's is there to read, however it is printed (a Proxy prints as native code).
+    expect(Function.prototype.toString.call(p.Container.prototype.get)).toMatch(/\[native code\]/)
     expect(Function.prototype.toString.call(p.Container.prototype.get)).not.toMatch(/walnut|Reflect|ask\(/)
     expect(p.Container.prototype.get.name).toBe('get')
     expect(p.Container.prototype.get.length).toBe(before.length)
