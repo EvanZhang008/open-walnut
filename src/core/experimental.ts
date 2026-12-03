@@ -361,7 +361,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_merge_lossless',
     name: 'Walnut merges without a second read when nothing is lost',
-    description: 'With Walnut merging cards on, a pair the thread check reads as one matter is merged without the second read when the merge loses nothing of yours: every message has its answer, the moving card asks you nothing, and every summary and unread answer of both cards is still on the merged card (the moving card\'s summary is carried under the kept one). Any other pair still needs the second read. Off: every merge asks the second read, as before. "Every experiment on" does not turn this on: a model\'s verdict alone then merges your cards, so it keeps its own switch.',
+    description: 'With Walnut merging cards on, a pair the thread check reads as one matter on the Threads of one agent is merged without the second read when the merge loses nothing of yours: every message has its answer, the moving card asks you nothing, and every summary and unread answer of both cards is still on the merged card (the moving card\'s summary is carried under the kept one). Any other pair, and every pair across two agents, still needs the second read, which is told that both summaries stay. Off: every merge asks the second read, as before. "Every experiment on" does not turn this on: a model\'s verdict alone then merges your cards, so it keeps its own switch.',
     summary: 'A merge of two cards on one matter that loses nothing of yours goes through without the second read.',
     default: false,
     ownSwitchOnly: true,

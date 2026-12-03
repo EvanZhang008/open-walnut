@@ -4,7 +4,7 @@
  * the line each node hears after a merge. Invented orchard data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardRefusal, mergedLine, mergeReadInput, pairRefusal, readMergeRead, sightRefusal } from '../../../src/core/org/thread-audit-merge.js'
+import { CARRY_NOTE, cardRefusal, mergedLine, mergeReadInput, pairRefusal, readMergeRead, sightRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { repeatFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { DUP_REASONS } from '../../../src/core/org/thread-dup-words.js'
@@ -84,6 +84,19 @@ describe('the second read', () => {
     expect(input.split('<<k>>')).toHaveLength(3)
     expect(input).toContain('1. A: Title: Pump stop')
     expect(input).not.toContain('The pump stopped at noon.')
+  })
+  it('a merge that carries the summary tells the read so, and only then; the rules stay short', () => {
+    const pairs = [pair(thread('th-d3'), thread('th-d4'))]
+    const plain = mergeReadInput(pairs, '<<k>>')
+    const carried = mergeReadInput(pairs, '<<k>>', { carry: true })
+    expect(plain).not.toContain(CARRY_NOTE)
+    expect(carried).toContain(CARRY_NOTE)
+    // The note is the one difference: the question and the answer format are word for word the same.
+    expect(carried.replace(`${CARRY_NOTE} `, '')).toBe(plain)
+    // Size pin: the rules above the pairs, each read pays them once per call.
+    const rules = (s: string) => s.slice(0, s.indexOf('<<k>> pairs'))
+    expect(rules(plain).length).toBeLessThanOrEqual(640)
+    expect(rules(carried).length).toBeLessThanOrEqual(780)
   })
   it('reads MERGE or KEEP per pair; anything else is no answer', () => {
     expect(readMergeRead('1 MERGE: one relay\n2. keep - two decisions\n3 SAME: wrong word', 3)).toEqual([

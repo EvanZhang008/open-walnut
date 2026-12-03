@@ -96,7 +96,7 @@ describe('a merge that carries a composed card', () => {
     expect(t.reply).toBe(`${RESULT}\n\n${HEAD} Clay pots with a drain hole.`)
     expect(t.wordsOver).toBeUndefined()
     // Walnut's own lossless merge never takes the line's words off unread: it asks its second read.
-    expect(losesNothing(of(f, plain), of(f, composed), Date.parse(at(20)))).toBe(false)
+    expect(losesNothing(of(f, plain), of(f, composed), Date.parse(at(20)), false)).toBe(false)
   })
 
   it('the switch turned off after the card was composed: the merge carries its result, never its line\'s words (review r1)', () => {

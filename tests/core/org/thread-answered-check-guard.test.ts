@@ -174,9 +174,30 @@ describe('a small model\'s word alone never changes what his card shows', () => 
     expect(merge).toMatch(/if \(!byRule && second!\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
     // threads_one_matter: the one exception, a merge that loses nothing of his by rule, checked again on the cards as they are at the write.
     // ...never over a second read's KEEP stored for cards that read the same since.
-    expect(merge).toMatch(/const lossless = new Set\(carry \? mergeable\.filter\(\(p\) => !keptBySecond\(p\) && losesNothing\(/)
-    expect(merge).toMatch(/if \(how\.byRule && !losesNothing\(a, b, now\)\) return \{ refused: 'second_unread' \};/)
+    expect(merge).toMatch(/const lossless = new Set\(carry \? mergeable\.filter\(\(p\) => !keptBySecond\(p\) && losesNothing\(\.\.\.sides\(p\), input\.now, p\.c\.a\.taskId !== p\.c\.b\.taskId\)/)
+    // ...and never across two nodes: there the second read always decides (2026-12-03).
+    expect(merge).toMatch(/if \(how\.byRule && !losesNothing\(a, b, now, from\.taskId !== into\.taskId\)\) return \{ refused: 'second_unread' \};/)
     expect(merge).toContain("experimentalEnabled((await getConfig()).experimental, 'threads_auto_merge')")
+  })
+
+  it('every merge Walnut writes itself goes through the refusals, the cards read again as they are now', () => {
+    const merge = read('src/core/org/thread-audit-merge.ts').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+    const writes = /\b(?:store\.mergeThread|mergeAcrossTree)\(/g
+    const at = merge.indexOf('async function mergePair(')
+    expect(at).toBeGreaterThan(-1)
+    const end = merge.indexOf('\n}\n', at)
+    const body = merge.slice(at, end)
+    // A merge written anywhere else in the file is a path past the refusals.
+    expect((merge.match(writes) ?? []).length, 'a merge write outside mergePair').toBe((body.match(writes) ?? []).length)
+    const first = body.search(writes)
+    expect(first).toBeGreaterThan(-1)
+    for (const check of ['pairRefusal(a, b, now) ?? sightRefusal(a, b, now)', 'oneLayer(', 'losesNothing(a, b, now, from.taskId !== into.taskId)']) {
+      const i = body.indexOf(check)
+      expect(i, check).toBeGreaterThan(-1)
+      expect(i, `${check} before the write`).toBeLessThan(first)
+    }
+    // mergePair runs only in the one loop that held every second_unread and second_keep first.
+    expect([...merge.matchAll(/\bmergePair\(/g)].length).toBe(2)
   })
 
   it('a judge whose word writes a card reads the model\'s quote against the text', () => {
