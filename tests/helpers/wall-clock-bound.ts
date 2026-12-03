@@ -119,7 +119,19 @@ export function wallClockBounds(src: string): WallClockBound[] {
   for (const [name, expr] of assigns) {
     if ([...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) bases.add(name)
   }
-  const timed = (n: string) => measured.has(n) || bases.has(n)
+  // Spans gathered in a list (`batchMs.push(performance.now() - batchStart)`) and bounded later
+  // (`Math.max(...batchMs)`, `pct(times, 0.99)`); and an event-loop delay histogram
+  // (`monitorEventLoopDelay`), whose max or mean is wall clock between two turns of the loop.
+  for (const line of lines) {
+    for (const m of line.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\.push\(/g)) {
+      const arg = argAt(line, m.index + m[0].length) ?? ''
+      if (CLOCK_DELTA.test(arg) || [...arg.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) measured.add(m[1])
+    }
+  }
+  const loopDelays = new Set<string>()
+  for (const [name, expr] of assigns) if (/\bmonitorEventLoopDelay\(/.test(expr)) loopDelays.add(name)
+  // A loop delay histogram measured here (an idle control) is a pass timed on this machine too.
+  const timed = (n: string) => measured.has(n) || bases.has(n) || loopDelays.has(n)
   // A name made from a timed span is timed too (`const limit = 40 * base`), to a fixpoint. A bare
   // clock read is a stamp, not a span: `const by = Date.now() + 5_000` is a fixed deadline.
   for (let grew = true; grew;) {
@@ -134,7 +146,9 @@ export function wallClockBounds(src: string): WallClockBound[] {
     // `at[0] - t0`, `fire.atMs - slot`: a stamp this file kept, or an `at` field, on either side.
     const stampSides = [...subject.matchAll(/([\w$.[\]]+)\s*-\s*([\w$.[\]]+)/g)].some(([, x, y]) =>
       [x, y].some((side) => stamps.has(side.replace(/\[.*$|\..*$/, '')) || /\.(?:at|atMs)$/.test(side)))
-    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last)
+    const loopDelay = [...subject.matchAll(/([A-Za-z_$][\w$]*)\.(?:max|mean|percentile)\b/g)].some(([, n]) => loopDelays.has(n))
+    const listed = [...subject.matchAll(/\.\.\.([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*\[/g)].some(([, x, y]) => measured.has(x ?? y))
+    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last) || loopDelay || listed
   }
   /** A deadline read off the clock (`expect(Date.now()).toBeLessThan(by)`) is a span too. */
   const isSpan = (subject: string) => !!subject && (isElapsed(subject) || CLOCK_READ_ONLY.test(subject))

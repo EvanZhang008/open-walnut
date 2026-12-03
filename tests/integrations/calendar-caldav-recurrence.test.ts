@@ -18,7 +18,7 @@ import { editTimes, removeOccurrence } from '../../src/integrations/calendar/cal
 import { parseIcs, prop, serializeIcs } from '../../src/integrations/calendar/caldav/ics.js';
 import { wallAt, wallToEpoch } from '../../src/integrations/calendar/caldav/tz.js';
 import { ics } from '../helpers/fake-caldav-server.js';
-import { timeBase } from '../helpers/wall-clock-cures.js';
+import { timePerCall } from '../helpers/wall-clock-cures.js';
 
 function ctx(localZone: string): ResourceContext {
   return {
@@ -49,8 +49,10 @@ const ENDLESS = ics(['UID:c6', 'DTSTART:16000103T090000Z', 'DURATION:PT1H', 'RRU
  */
 async function againstBudget(read: () => unknown): Promise<{ took: number; budget: number }> {
   const endless = root(ENDLESS);
-  const budget = await timeBase(() => eventsOfResource(endless, { ...ctx('UTC'), noteTruncated: () => {} }, range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z')));
-  return { took: await timeBase(read), budget };
+  // Both per call on this thread's CPU clock (timePerCall): a busy machine takes the thread off its
+  // core, which wall time counts and neither read cost.
+  const budget = await timePerCall(() => eventsOfResource(endless, { ...ctx('UTC'), noteTruncated: () => {} }, range('2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z')));
+  return { took: await timePerCall(read), budget };
 }
 
 describe('expansion is bounded by the range asked', () => {

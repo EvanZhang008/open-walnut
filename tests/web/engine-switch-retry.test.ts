@@ -106,7 +106,7 @@ describe('an engine switch across a server restart', () => {
     expect('err' in r && r.err).toBeInstanceOf(TypeError)
     expect(at.length).toBeGreaterThan(5)
     // One deadline for the whole switch: no attempt starts after it.
-    expect(Math.max(...at)).toBeLessThan(SWITCH_RETRY_TOTAL_MS)
+    expect(Math.max(...at)).toBeLessThan(SWITCH_RETRY_TOTAL_MS) // wall-clock-ok: vi.useFakeTimers: the attempt times are the fake clock's
     expect(SWITCH_RETRY_TOTAL_MS).toBe(90_000)
   })
 })

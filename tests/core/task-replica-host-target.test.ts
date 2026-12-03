@@ -243,12 +243,21 @@ describe('at the real store size (src/core/host-slice.ts: 6,500 tasks)', () => {
         return { ok: true, reply: { ok: true, stored: body.rows?.length ?? 1, held: 0 } }
       },
     }
+    // The loop's worst delay over the round, against the same loop idle right after over as long a
+    // span (a worst delay grows with the span it is the worst of): a busy machine makes the loop late
+    // with nothing to do, and that lateness is not the round's (2026-12-03: 89 ms with 48 spinners).
     const h = monitorEventLoopDelay({ resolution: 5 })
     h.enable()
+    const t0 = performance.now()
     const results = await syncTaskReplica({ view: deps.view, targets: () => [sink] })
+    const roundMs = performance.now() - t0
     h.disable()
+    const idle = monitorEventLoopDelay({ resolution: 5 })
+    idle.enable()
+    await new Promise((r) => setTimeout(r, Math.max(500, roundMs)))
+    idle.disable()
     expect(results[0]).toMatchObject({ action: 'synced', sent: 6_500 })
-    expect(h.max / 1e6).toBeLessThan(50)
+    expect(h.max / 1e6).toBeLessThan(idle.max / 1e6 + 50)
   }, 60_000)
 })
 

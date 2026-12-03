@@ -55,7 +55,7 @@ describe('N5: held work on a replica is tried again on its own, bounded', () => 
     await vi.advanceTimersByTimeAsync(40 * 60_000)
     // 15 s, 30 s, 60 s, 120 s, then the cap, every time the work was refused again.
     expect(waits.slice(0, 5)).toEqual([15_000, 30_000, 60_000, 120_000, 240_000])
-    expect(Math.max(...waits)).toBeLessThanOrEqual(5 * 60_000)
+    expect(Math.max(...waits)).toBeLessThanOrEqual(5 * 60_000) // wall-clock-ok: vi.useFakeTimers: the waits are the fake clock's
     expect(waits.length).toBeGreaterThan(5)
     // The leader answers: it opens at once, and the work, passing now, is not held again.
     stillRefused = false

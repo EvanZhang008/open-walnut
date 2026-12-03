@@ -21,7 +21,7 @@
  * - The password reaches the transport and nothing else, least of all a log line.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { timeBase } from '../helpers/wall-clock-cures.js';
+import { timePerCall } from '../helpers/wall-clock-cures.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -2053,8 +2053,9 @@ describe('a 2 MB body', () => {
     await parseMime(big);
     const coldMs = performance.now() - coldAt;
     const parsed = await parseMime(big);
-    const tookMs = await timeBase(() => parseMime(big));
-    const tenthMs = await timeBase(() => parseMime(tenth));
+    // Per call on this thread's CPU clock (timePerCall): a busy machine takes the thread off its core.
+    const tookMs = await timePerCall(() => parseMime(big));
+    const tenthMs = await timePerCall(() => parseMime(tenth));
     // eslint-disable-next-line no-console -- the measurement IS the point of this test
     console.log(
       `[mail-imap] parsed ${big.byteLength} bytes of multipart MIME:`
@@ -2078,9 +2079,9 @@ describe('a 2 MB body', () => {
     ), 'utf8');
     const attached = withAttachment(1_500_000);
     const withFile = await parseMime(attached);
-    const attachedMs = await timeBase(() => parseMime(attached));
+    const attachedMs = await timePerCall(() => parseMime(attached));
     const attachedTenth = withAttachment(150_000);
-    const attachedTenthMs = await timeBase(() => parseMime(attachedTenth));
+    const attachedTenthMs = await timePerCall(() => parseMime(attachedTenth));
     // eslint-disable-next-line no-console -- the measurement IS the point of this test
     console.log(
       `[mail-imap] parsed ${attached.byteLength} bytes dominated by one base64 attachment`

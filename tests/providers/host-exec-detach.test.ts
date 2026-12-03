@@ -187,14 +187,19 @@ describe('a detached host_exec run across daemon restarts', () => {
     groups.add(started.pid)
     await until(() => fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').includes('"listed"'), (v) => v, 5_000)
     await a.kill()
-    // ps takes 3 s and has no answer, every time.
-    const b = core(stateDir, { processStart: async () => { await new Promise((r) => setTimeout(r, 3_000)); return null } })
+    // ps takes 3 s and has no answer; once the first adoption was deferred, it never answers at all,
+    // so a read that waited on it would outlast the test, however fast or busy the machine.
+    let psHangs = false
+    const b = core(stateDir, { processStart: async () => {
+      if (psHangs) return new Promise<null>(() => {})
+      await new Promise((r) => setTimeout(r, 3_000))
+      return null
+    } })
     await b.run({ jobId: 'hx-slow-other-01', taskId: TASK, command: 'echo hi', background: true })
     // Its first adoption has found no start and is left for the timer.
     await until(() => fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').includes('"adopt-deferred"'), (v) => v, 10_000)
-    const times: number[] = []
-    for (let i = 0; i < 3; i++) { const t0 = Date.now(); await b.read({ jobId: 'hx-slow-other-01', taskId: TASK }); times.push(Date.now() - t0) }
-    expect(Math.max(...times)).toBeLessThan(1_000)
+    psHangs = true
+    for (let i = 0; i < 3; i++) expect(await b.read({ jobId: 'hx-slow-other-01', taskId: TASK })).toMatchObject({ jobId: 'hx-slow-other-01' })
     // The run itself still reads running, never ended, and a stop cannot reach it yet.
     const during = await b.read({ jobId: 'hx-slow-ps-01', taskId: TASK })
     expect(during).toMatchObject({ running: true, unsignalled: true })

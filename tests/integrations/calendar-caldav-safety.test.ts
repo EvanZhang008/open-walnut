@@ -16,7 +16,7 @@ import { discoverCalendars, type MailAccountForCalendar } from '../../src/integr
 import { createCalDavSource } from '../../src/integrations/calendar/caldav/source.js';
 import { isPrivateAddress, sameSite } from '../../src/integrations/calendar/caldav/net-policy.js';
 import { calendarErrorCode } from '../../src/integrations/calendar/api.js';
-import { timeBase } from '../helpers/wall-clock-cures.js';
+import { loopHoldMs, timePerCall } from '../helpers/wall-clock-cures.js';
 
 
 interface Seen { url: string; method: string; auth: boolean }
@@ -246,17 +246,15 @@ describe('round three: a read of many costly series shares one budget and yields
     // The whole read of ONE such series, timed here and now: it spends one series budget. The 40 share
     // one budget and yield, so no block of the 40's read grows past a few of these; 40 budgets in one
     // block (no shared budget) or a walk from DTSTART (1.2 to 13 s) does. A busy machine slows both alike.
-    const oneRead = await timeBase(async () => { const s1 = sourceOf(1); await s1.listCalendars(); await s1.listEvents('2026-11-01', '2026-11-30'); });
+    // Both on this thread's CPU clock: the one read per call (timePerCall), the 40's longest hold of the
+    // loop between two of its turns (loopHoldMs, the stretch after the last turn included). A busy
+    // machine takes the thread off its core, which wall time counts and the work never cost.
+    const oneRead = await timePerCall(async () => { const s1 = sourceOf(1); await s1.listCalendars(); await s1.listEvents('2026-11-01', '2026-11-30'); });
     const source = sourceOf(40);
     await source.listCalendars();
-    let last = performance.now();
-    let worst = 0;
-    let ticking = true;
-    const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (ticking) setImmediate(tick); };
-    setImmediate(tick);
+    const hold = loopHoldMs();
     await source.listEvents('2026-11-01', '2026-11-30');
-    ticking = false;
-    worst = Math.max(worst, performance.now() - last); // the stretch since the last tick counts too
+    const worst = hold.stop();
     expect(worst).toBeLessThan(10 * oneRead);
     expect(source.degraded?.()).toMatch(/too costly/);
   });

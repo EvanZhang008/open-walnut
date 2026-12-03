@@ -55,6 +55,12 @@ describe('no test holds wall clock under a fixed number', () => {
     // Through TypeScript's `!` and `as T`.
     expect(seen('expect(link.flows[0].daemonEndedAt! - gaveUpAt).toBeLessThan(2_000)')).toBe(1)
     expect(seen('expect(errored.durationMs as number).toBeLessThan(5_000)')).toBe(1)
+    // Spans gathered in a list, and an event-loop delay histogram (wall clock between two turns).
+    expect(seen('const t0 = performance.now()\ntimes.push(performance.now() - t0)\nexpect(Math.max(...times)).toBeLessThan(1_000)')).toBe(1)
+    expect(seen('runs.push(performance.now() - t0)\nexpect(runs[2]).toBeLessThan(8)')).toBe(1)
+    expect(seen('const h = monitorEventLoopDelay({ resolution: 5 })\nexpect(h.max / 1e6).toBeLessThan(50)')).toBe(1)
+    expect(seen('const dials = (k) => calls.length\nexpect(dials(k)).toBeLessThanOrEqual(4)')).toBe(0)
+    expect(seen('const h = monitorEventLoopDelay({})\nconst idle = monitorEventLoopDelay({})\nexpect(h.max / 1e6).toBeLessThan(idle.max / 1e6 + 50)')).toBe(0)
     // A pass timed on the same machine, a lower bound, a count, and a fake clock are fine.
     expect(seen('const base = await timeBase(work)\nconst found = performance.now() - t0\nexpect(found).toBeLessThan(40 * base)')).toBe(0)
     expect(seen('const base = await timeBase(work)\nconst limit = 40 * base\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(limit)')).toBe(0)

@@ -197,6 +197,28 @@ function processCpuMs(pid: number): number | undefined {
   }
 }
 
+/**
+ * A beat on every turn of the event loop (setImmediate) until `stop()`, which answers the most of
+ * this thread's CPU time spent between two turns: how long one piece of work held the loop. A loop
+ * delay histogram (monitorEventLoopDelay) reads the wall clock between turns instead, which a machine
+ * with every CPU busy fills with time the thread spent off its core (2026-12-03: a 6,500-task replica
+ * round read 89 ms of loop delay with 48 spinners on 48 CPUs). The wall clock where the runtime has no
+ * thread CPU clock.
+ */
+export function loopHoldMs(): { stop: () => number } {
+  let running = true
+  let last = workClockMs()
+  let worst = 0
+  const beat = (): void => {
+    const now = workClockMs()
+    worst = Math.max(worst, now - last)
+    last = now
+    if (running) setImmediate(beat)
+  }
+  setImmediate(beat)
+  return { stop: () => { running = false; beat(); return worst } }
+}
+
 /** This thread's CPU clock in ms (process.threadCpuUsage), or undefined where the runtime lacks it. */
 function threadCpuMs(): number | undefined {
   const threadCpu = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage

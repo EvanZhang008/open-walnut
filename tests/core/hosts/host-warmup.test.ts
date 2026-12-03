@@ -566,7 +566,7 @@ describe('HostWarmup credential waits', () => {
     expect(calls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(26 * 60 * MIN);
     const afterADay = calls.length;
-    expect(calls[afterADay - 1]).toBeLessThanOrEqual(25 * 60 * MIN);
+    expect(calls[afterADay - 1]).toBeLessThanOrEqual(25 * 60 * MIN); // wall-clock-ok: vi.useFakeTimers: the dial times are the fake clock's
     expect(warmup!.credentialRetryAt('devbox')).toBeUndefined();
     await vi.advanceTimersByTimeAsync(10 * 60 * MIN);
     expect(calls).toHaveLength(afterADay);
@@ -807,7 +807,7 @@ describe('HostWarmup: a failed connect is dialled again soon', () => {
     // One failure's backoff (10 min from the first failure), not four failures' hour.
     await vi.advanceTimersByTimeAsync(9 * 60_000);
     expect(calls.length).toBe(5);
-    expect(calls[4]).toBeLessThanOrEqual(10 * 60_000 + 1_000);
+    expect(calls[4]).toBeLessThanOrEqual(10 * 60_000 + 1_000); // wall-clock-ok: vi.useFakeTimers: the dial times are the fake clock's
   });
 
   it('a host already queued by another sweep is dialled once, counted as that dial', async () => {
