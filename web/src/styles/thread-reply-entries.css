@@ -9,8 +9,6 @@
 /* Who answered and when, and its own Acknowledge: one quiet line under the answer. */
 .org-thread-entry-meta { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .org-thread-entry-by { min-width: 0; }
-/* His message on holding words only: the same row, its box quieter, for nothing in it is for him yet. */
-.org-thread-entry.is-holding .org-thread-desc { color: var(--fg-secondary); }
 
 /* The top of a chat: the list gives way like the card's other words, one scroll of its own
    (top-thread.css); each entry inside it as anywhere else, its box clamped with Show all. A box that
