@@ -49,6 +49,10 @@ describe('ownRowAddress', () => {
     expect(ownRowAddress({ hostname: ' desk.example.net ', user: 'sam' })).toBe('sam@desk.example.net');
     expect(ownRowAddress({ hostname: 'desk.example.net', port: 22 })).toBe('desk.example.net:22');
     expect(ownRowAddress({ hostname: '', user: 'sam', port: 22 })).toBe('');
+    // An IPv6 address with a port is bracketed, so the port is not read as part of it.
+    expect(ownRowAddress({ hostname: '2001:db8::1', user: 'sam', port: 2222 })).toBe('sam@[2001:db8::1]:2222');
+    expect(ownRowAddress({ hostname: '2001:db8::1', user: '' })).toBe('2001:db8::1');
+    expect(ownRowAddress({ hostname: '[2001:db8::1]', port: 2222 })).toBe('[2001:db8::1]:2222');
   });
 });
 

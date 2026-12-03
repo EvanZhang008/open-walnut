@@ -10,6 +10,10 @@ import type { LeaderHostsFacts } from '@/api/leader-hosts';
 
 export const OWN_ROW_PART_TITLE = 'Reached from other machines';
 export const OWN_ROW_REASON = 'Kept for a switch: the next main Walnut reaches this machine by it.';
+/** A machine that joined with a link: no address of its own to show or edit here. */
+export const OWN_ROW_JOINED = 'Joined with a link';
+/** The part with the Walnut that row runs and its tunnel. */
+export const OWN_ROW_SERVER_TITLE = 'Walnut and tunnel';
 
 /** The key of the row to fold, or null: the experiment off, a server where the main Walnut is away, no row, or an older server. */
 export function ownRowKeyOf(facts: LeaderHostsFacts | null): string | null {
@@ -46,13 +50,14 @@ export function foldOwnRow<S extends { alias: string }, M extends { host: string
   };
 }
 
-/** `user@hostname:port`, the parts the row has; empty when it has no hostname. */
+/** `user@hostname:port`, the parts the row has; empty when it has no hostname. An IPv6 address with a port is bracketed. */
 export function ownRowAddress(h: { hostname: string; user?: string; port?: number | string }): string {
   const host = h.hostname.trim();
   if (!host) return '';
   const user = h.user?.trim();
   const port = h.port === undefined || h.port === '' ? '' : String(h.port);
-  return `${user ? `${user}@` : ''}${host}${port ? `:${port}` : ''}`;
+  const shown = port && host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${user ? `${user}@` : ''}${shown}${port ? `:${port}` : ''}`;
 }
 
 /** The row a request for host `alias` lands on (an Open Settings, a map node): the row it is folded into, if it is. */

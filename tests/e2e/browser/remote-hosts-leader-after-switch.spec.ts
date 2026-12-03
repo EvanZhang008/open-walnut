@@ -135,16 +135,18 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await own.scrollIntoViewIfNeeded()
     await shot(page, '01c-own-row', own)
     await hold(page)
-    const puts = routes.callsTo('PUT', '/api/config').length
     await own.getByTestId('own-host-row-edit').click()
     await expect(own.getByTestId('own-host-row-edit')).toHaveText('Done')
-    // A blank hostname holds every host save of the page: Done waits, and the field says why.
+    // A blank hostname holds every host save of the page: Done waits, the field says why, Cancel puts it back.
     const hostname = own.locator('#own-row-hostname')
     await hostname.fill('')
     await expect(own.getByTestId('own-host-row-edit')).toHaveAttribute('aria-disabled', 'true')
     await expect(own).toContainText('Type the hostname other machines reach this machine by.')
-    await hostname.fill('alpha.example.com')
-    await expect(own.getByTestId('own-host-row-edit')).not.toHaveAttribute('aria-disabled', 'true')
+    await own.getByTestId('own-host-row-cancel').click()
+    await expect(own.getByTestId('own-host-row-fields')).toHaveCount(0)
+    await expect(own.getByTestId('own-host-row-address')).toHaveText('dev@alpha.example.com')
+    const puts = routes.callsTo('PUT', '/api/config').length
+    await own.getByTestId('own-host-row-edit').click()
     const port = own.locator('#own-row-port')
     await port.fill('2222')
     await port.press('Tab')
@@ -154,6 +156,13 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await own.getByTestId('own-host-row-edit').click()
     await expect(own.getByTestId('own-host-row-address')).toHaveText('dev@alpha.example.com:2222')
     await shot(page, '01d-own-row-edited', own)
+    await hold(page)
+    // The Walnut that row runs and its tunnel: a part of its own, under the address.
+    await page.getByTestId('rh-details-part-reached-walnut').click()
+    await expect(page.locator('[data-part="reached-walnut"]')).toContainText('Walnut on this host')
+    await expect(page.locator('[data-part="reached-walnut"]')).toContainText('alpha-tunnel.example.dev')
+    await page.locator('[data-part="reached"]').scrollIntoViewIfNeeded()
+    await shot(page, '01e-own-row-walnut', page.locator('[data-part="reached"]'))
     await hold(page)
     await more.click()
     await page.getByRole('menuitem', { name: /details/i }).click()

@@ -313,7 +313,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
             {local && (
               <FleetHostRow
                 card={local} now={fleet.now} {...detailsOf(`fleet:${local.host}`, local.host)} boot={fleet.boot[local.host]} onBootStart={() => fleet.bootStart(local.host)}
-                ownRow={ownEntry && <OwnHostRowPart host={ownEntry} editing={editor.editing === ownEntry._key} onEdit={(open) => editor.setEditing(open ? ownEntry._key : null)} onField={(field, value) => editor.updateHost(ownEntry._key, field, value)} onHostnameLeft={() => editor.hostnameLeft(ownEntry._key)} />}
+                ownRow={foldKey && <OwnHostRowPart hostKey={foldKey} host={ownEntry ?? null} editing={!!ownEntry && editor.editing === ownEntry._key} onEdit={(open) => { if (ownEntry) editor.setEditing(open ? ownEntry._key : null); }} onField={(field, value) => { if (ownEntry) editor.updateHost(ownEntry._key, field, value); }} onHostnameLeft={() => { if (ownEntry) editor.hostnameLeft(ownEntry._key); }} />}
               />
             )}
             {savedRows.map(sshRow)}
