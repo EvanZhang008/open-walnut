@@ -22,6 +22,7 @@ import { ensureHelper, type HelperSpec } from './helper-build.js'
 import { log } from '../logging/index.js'
 import {
   getAttachmentMeta,
+  setAttachmentStat,
   upsertAttachmentText,
   deleteAttachmentText,
   listAttachmentMeta,
@@ -97,6 +98,22 @@ export function scheduleAttachmentExtract(relPath: string): Promise<void> {
   return run
 }
 
+/**
+ * The file's content hash, read in 1 MB pieces: the extractor reads the file itself, so the
+ * server never needs it whole (a 50 MB scan read whole stayed as external memory until a
+ * collection, and the boot backfill read hundreds of them back to back).
+ */
+async function hashFile(abs: string): Promise<string> {
+  const h = createHash('sha256')
+  for await (const chunk of fs.createReadStream(abs, { highWaterMark: 1 << 20 })) h.update(chunk as Buffer)
+  return h.digest('hex').slice(0, 12)
+}
+
+/** The extraction queue has run everything scheduled so far (tests). */
+export function attachmentQueueIdle(): Promise<void> {
+  return queueTail
+}
+
 async function extractOne(relPath: string): Promise<void> {
   const abs = noteAbs(relPath)
   let stat: fs.Stats
@@ -108,20 +125,26 @@ async function extractOne(relPath: string): Promise<void> {
   }
   if (stat.size > MAX_BYTES) return
 
-  const bytes = await fsp.readFile(abs)
-  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+  const hash = await hashFile(abs)
   const existing = getAttachmentMeta(relPath)
+  const mtime = stat.mtime.toISOString()
   // Same bytes → done ('ok'/'empty') or known-bad input ('failed'). 'unavailable'
   // means the EXTRACTOR was missing, not that the file is bad — retry those, so
   // rows written before the helper compiled (or on a machine without swiftc)
   // heal once it exists.
-  if (existing && existing.content_hash === hash && existing.status !== 'unavailable') return
+  if (existing && existing.content_hash === hash && existing.status !== 'unavailable') {
+    // The row takes the file's stat, so the next backfill skips it on stat alone. Without this a
+    // file touched with the same bytes (its mtime moved) was hashed again on every boot: 866 of
+    // 3,659 files, 722 MB read on each of about 50 restarts a day (2026-12-03).
+    if (existing.mtime !== mtime || existing.size !== stat.size) setAttachmentStat(relPath, mtime, stat.size)
+    return
+  }
 
   const bin = await ensureHelper(HELPER_SPEC, 'walnut-extract.swift')
   if (!bin) {
     upsertAttachmentText({
       path: relPath, content_hash: hash, text: '', method: 'none',
-      status: 'unavailable', mtime: stat.mtime.toISOString(), size: stat.size,
+      status: 'unavailable', mtime, size: stat.size,
     })
     return
   }
@@ -134,7 +157,7 @@ async function extractOne(relPath: string): Promise<void> {
     text: ok ? text.slice(0, 500_000) : '',
     method,
     status: ok ? (text ? 'ok' : 'empty') : 'failed',
-    mtime: stat.mtime.toISOString(),
+    mtime,
     size: stat.size,
   })
   log.memory.debug('attachment-text: extracted', {

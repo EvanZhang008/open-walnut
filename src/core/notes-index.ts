@@ -543,12 +543,19 @@ export interface AttachmentTextRow {
   size: number
 }
 
-export function getAttachmentMeta(relPath: string): Pick<AttachmentTextRow, 'content_hash' | 'status'> | undefined {
+export function getAttachmentMeta(relPath: string): Pick<AttachmentTextRow, 'content_hash' | 'status' | 'mtime' | 'size'> | undefined {
   const d = getNotesIndexDb()
   if (!d) return undefined
-  return d.prepare(`SELECT content_hash, status FROM attachment_text WHERE path=?`).get(relPath) as
-    | Pick<AttachmentTextRow, 'content_hash' | 'status'>
+  return d.prepare(`SELECT content_hash, status, mtime, size FROM attachment_text WHERE path=?`).get(relPath) as
+    | Pick<AttachmentTextRow, 'content_hash' | 'status' | 'mtime' | 'size'>
     | undefined
+}
+
+/** A file whose bytes are unchanged moved its stat (mtime or size): the row takes the new stat and keeps its text. */
+export function setAttachmentStat(relPath: string, mtime: string, size: number): void {
+  const d = getNotesIndexDb()
+  if (!d) return
+  d.prepare(`UPDATE attachment_text SET mtime=?, size=? WHERE path=?`).run(mtime, size, relPath)
 }
 
 export function listAttachmentMeta(): Array<Pick<AttachmentTextRow, 'path' | 'mtime' | 'size' | 'status'>> {
