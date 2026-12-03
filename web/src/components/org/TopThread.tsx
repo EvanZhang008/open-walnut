@@ -33,6 +33,7 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { askThreadFocus, setTopThreads, useFocusedThread } from './thread-focus';
 import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import type { OrgThreadsState } from './useOrgThreads';
+import { useWorkingTasks } from './at-work-hooks';
 import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topIndex, topThreads, workingLabel, workingThreads } from './top-thread-model';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from './open-thread';
@@ -90,11 +91,12 @@ export function useTopThreads(threads: OrgThreadsState): { at: number; list: Org
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
   const all = threads.threads;
   const eachQuestion = useExperimental('threads_each_question');
+  const atWork = useWorkingTasks();
   // A re-read at a snooze's end must not wait for the clock's next tick (as OrgThreads).
   return useMemo(() => {
     const at = Math.max(now, Date.now());
-    return { at, list: topThreads(all, at), working: eachQuestion ? workingThreads(all, at) : [] };
-  }, [all, now, eachQuestion]);
+    return { at, list: topThreads(all, at), working: eachQuestion ? workingThreads(all, at, atWork) : [] };
+  }, [all, now, eachQuestion, atWork]);
 }
 
 /** Where the top stands in `list`: the thread on show, and how to move to another. */

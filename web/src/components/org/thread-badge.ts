@@ -6,8 +6,9 @@
  * is the word it shows. What it waits on, where it moved or which task asks it is said on the card's
  * own lines under the head (Moved to, Asked in, the Acknowledged line). Pure.
  */
-import { groupLabel, threadGroupOf, type GroupedThread, type ThreadGroup } from '@open-walnut/thread-groups';
+import { groupLabel, threadGroupOf, type GroupedThread, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
+import './at-work-switch';
 import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
 
 /** Each group's dot. Only Needs you is a colour that asks for him; Working is the agent's move. */
@@ -24,9 +25,9 @@ export const GROUP_DOT: Record<ThreadGroup, string> = {
 
 export interface ThreadBadge { group: ThreadGroup; label: string; dot: string }
 
-/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it. Pure. */
-export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number): ThreadBadge {
-  const group = threadGroupOf(t, listed, now);
+/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork), as its list reads them. Pure. */
+export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks): ThreadBadge {
+  const group = threadGroupOf(t, listed, now, working);
   // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };

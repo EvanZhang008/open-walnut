@@ -8,10 +8,11 @@
  * (WalnutPlacedMark.tsx, the same line its card drawn alone carries).
  */
 import { cardView } from '@open-walnut/thread-view';
-import type { LayerRow } from '@open-walnut/thread-groups';
+import type { LayerRow, WorkingTasks } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { fullTime, timeAgo } from '@/utils/time';
 import { GROUP_DOT, threadBadge } from './thread-badge';
+import { useAtWork } from './at-work-hooks';
 import { askThreadFocus } from './thread-focus';
 import { DisclosureButton } from '@/components/controls';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -29,10 +30,10 @@ export function latestLine(t: OrgThread): string {
  * waiting on him turned grey in the flat layout): waiting on him the Needs you red, with a result the
  * To review grey, in progress its own card's dot (threadBadge, the one rule), moved on grey. Pure.
  */
-export function branchDot(row: Pick<LayerRow<OrgThread>, 'kind' | 'thread'>, now: number): string {
+export function branchDot(row: Pick<LayerRow<OrgThread>, 'kind' | 'thread'>, now: number, working?: WorkingTasks): string {
   if (row.kind === 'needs') return GROUP_DOT.needs;
   if (row.kind === 'result') return GROUP_DOT.read;
-  if (row.kind === 'progress') return threadBadge(row.thread, true, now).dot;
+  if (row.kind === 'progress') return threadBadge(row.thread, true, now, working).dot;
   return GROUP_DOT.done;
 }
 
@@ -50,7 +51,7 @@ export function ThreadBranchRow({ row, now, node, state, cardId, parentTitle, is
   const left = useLeftNow(state, t.id, cardId);
   const moved = row.kind === 'moved';
   const needs = row.kind === 'needs';
-  const dot = branchDot(row, now);
+  const dot = branchDot(row, now, useAtWork());
   const line = needs || moved ? '' : latestLine(t);
   const words = (
     <span className="org-thread-branch-words">

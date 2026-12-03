@@ -4,8 +4,9 @@
  */
 import type { ActionItem } from '@open-walnut/user-status';
 import { orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
-import { HELD_BY_THREAD, groupThreads, threadsForHim } from '@open-walnut/thread-groups';
+import { HELD_BY_THREAD, groupThreads, threadsForHim, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
+import './at-work-switch';
 import type { OrgThread } from '@/api/org-threads';
 
 /** Where the top's Hide is kept (utils/view-memory.ts): one choice for every chat, kept over a reload and across devices. */
@@ -91,10 +92,11 @@ export function holdingThreads<T extends OrgThread>(list: readonly T[], items: r
  * the Threads view's order: what the top counts after his own with threads_each_question on
  * (2026-11-25: a question still being worked on sat in the folded Working group, and the line read
  * "1 thread (1 needs you)", so he concluded his question had no thread). Never part of any count
- * of threads for him (threadsForHim). Pure.
+
+ * of threads for him (threadsForHim). `working`: the tasks he reads as Working now (threads_working_by_task). Pure.
  */
-export function workingThreads(threads: readonly OrgThread[] | null, now: number): OrgThread[] {
-  return threads ? groupThreads(threads, now).working : [];
+export function workingThreads(threads: readonly OrgThread[] | null, now: number, working?: WorkingTasks): OrgThread[] {
+  return threads ? groupThreads(threads, now, working).working : [];
 }
 
 /** The working part of the bar's words, after its pager ("1 / 2 › 1 more · 2 working"); empty with none. Pure. */

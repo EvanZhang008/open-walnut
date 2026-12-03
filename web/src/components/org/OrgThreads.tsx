@@ -73,6 +73,7 @@ import type { AnswerSettle } from './OrgInlineAnswer';
 import { titleSaysQuestion } from './thread-ask-model';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
+import { AtWorkProvider, useAtWork, useWorkingTasksOf } from './at-work-hooks';
 import { ORIGIN_ALL, fromOrigin, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
@@ -279,7 +280,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackSays = !asked && !t.owner ? ackCardLine(t) : null;
   const back = backFromKnown(t);
   // Its word and dot are its group's (core/org/thread-groups.ts), the one it is drawn in (thread-badge.ts).
-  const badge = threadBadge(t, listed, now);
+  const badge = threadBadge(t, listed, now, useAtWork());
   const origin = threadOrigin(t, name);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place.
   // In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
@@ -529,6 +530,8 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const doneOpen = kept('finished', keptDone) || visit.finished;
   const setDoneOpen = (v: boolean) => (foldMemory ? foldMemory.set('finished', v) : setKeptDone(v));
   const doneKinds = useDoneKindSwitches();
+  // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
+  const working = useWorkingTasksOf(tasks);
   const visitFolds = folds.node === foldNode ? folds.opened : NO_FOLDS;
   const memo = foldMemory?.opened;
   const shownFolds = useMemo<ReadonlySet<ThreadGroup>>(() => (memo?.size ? new Set([...visitFolds, ...FOLDED_GROUPS.filter((g) => memo.has(g))]) : visitFolds), [visitFolds, memo]);
@@ -607,7 +610,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group]);
+  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
@@ -664,6 +667,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     : null;
   return (
     <layer.Provider value={layer.value}>
+    <AtWorkProvider value={working}>
     <div ref={rootRef} className="org-threads" data-testid="org-threads" onClick={onEntityClick} {...hold.handlers}>
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
@@ -697,6 +701,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       </>)}
       <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
+    </AtWorkProvider>
     </layer.Provider>
   );
 }

@@ -37,6 +37,7 @@ import { threadSummarySource } from './thread-text-source';
 import type { OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze, SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
+import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
 import { ThreadIdMark } from './ThreadIdMark';
@@ -65,7 +66,7 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
   // One key per reply: a retry of the same send is filed once (threads-model.ts fileMessage).
   const key = useRef<{ text: string; key: string } | null>(null);
   const owner = t.owner!;
-  const badge = threadBadge(t, listed, now);
+  const badge = threadBadge(t, listed, now, useAtWork());
   const origin = threadOrigin(t, name);
   const { group } = badge;
   const until = snoozed ? t.snoozed?.until : undefined;
