@@ -24,43 +24,46 @@ describe('awayLine', () => {
   it('No leader only from a fresh reading of a majority whose leader\'s permission ran out, said as the watch\'s reading', () => {
     const off = line(away(watch({ state: 'off', why: 'the automatic takeover is off' })))
     expect(off).toMatchObject({ word: 'No leader', tone: 'error', action: 'check-again' })
-    expect(off.text).toBe(`No leader confirmed as of ${clock(AT)}, from cloud-box's standby watch: home-mac's permission ran out; the automatic takeover is off.`)
+    expect(off.text).toBe(`As of ${clock(AT)}, cloud-box found that home-mac's permission to lead ran out; automatic takeover is off.`)
     const gone = line(away(watch({ goneForMs: 90_000 })))
-    expect(gone.text).toBe(`No leader confirmed as of ${clock(AT)}, from cloud-box's standby watch: home-mac's permission ran out 2 min ago.`)
-    expect(gone.help).toBe('The standby takes over once the leader has been gone long enough, if its copy is close enough.')
-    // The watch's first gone round: no age yet.
-    expect(line(away(watch({ goneForMs: 0 }))).text).toBe(`No leader confirmed as of ${clock(AT)}, from cloud-box's standby watch: home-mac's permission ran out.`)
+    expect(gone.text).toBe(`As of ${clock(AT)}, cloud-box found that home-mac's permission to lead ran out 1 min ago.`)
+    expect(gone.help).toBe('The standby takes over once the leader has been gone long enough, if its copy is recent enough.')
+    // The watch's first gone round counts nothing yet.
+    expect(line(away(watch({ goneForMs: 0 }))).text).toBe(`As of ${clock(AT)}, cloud-box found that home-mac's permission to lead ran out just now.`)
     const gaveUp = line(away(watch({ state: 'given-up', why: 'not tried again on this record; a person decides' })))
-    expect(gaveUp.text).toMatch(/permission ran out and cloud-box did not take over\.$/)
+    expect(gaveUp.text).toMatch(/permission to lead ran out, and cloud-box did not take over\.$/)
     expect(gaveUp.help).toBe('Automatic takeover did not start: not tried again on this record; a person decides.')
   })
 
   it('a leader the witnesses still name reads Not reached; a takeover under way reads Switching, with or without its leader', () => {
-    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `Your main Walnut runs on home-mac, as of ${clock(AT)}, from cloud-box's standby watch. This page cannot read it directly right now.` })
-    expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box's standby watch says it is taking over from home-mac.`)
+    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `As of ${clock(AT)}, cloud-box found your main Walnut running on home-mac. This page cannot reach it right now.` })
+    expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box said it is taking over from home-mac.`)
     const bare: AwayWatch = { machine: 'cloud-box', state: 'started', at: AT }
-    expect(line(away(bare))).toMatchObject({ word: 'Switching', text: `As of ${clock(AT)}, cloud-box's standby watch says it is taking over.` })
+    // A dated report: a still dot, never the live one of a switch this window runs.
+    expect(line(away(bare))).toMatchObject({ word: 'Switching', tone: 'muted', text: `As of ${clock(AT)}, cloud-box said it is taking over.` })
   })
 
   it('Can\'t verify the leader, with the time of the last reading: stale, short of a majority, no leader named, nothing read', () => {
     const stale = line(away(watch(), { stale: true }))
     expect(stale).toMatchObject({ word: 'Can\'t verify the leader', tone: 'warn', block: true, action: 'check-again' })
-    expect(stale.text).toBe(`Last read ${clock(AT)}, 2 min ago, from cloud-box's standby watch; no newer reading has reached this server.`)
-    expect(line(away(watch({ answered: 1 }))).text).toBe(`Last read ${clock(AT)}, 2 min ago: only 1 of 3 witnesses answered cloud-box's standby watch.`)
+    expect(stale.text).toBe(`Cloud-box last checked at ${clock(AT)}, 2 min ago; nothing newer has reached this server.`)
+    expect(line(away(watch({ answered: 1 }))).text).toBe(`Cloud-box last checked at ${clock(AT)}, 2 min ago, and heard from only 1 of 3 witnesses.`)
     // A short reading is never No leader, even when the note says gone.
     expect(line(away(watch({ answered: 1, gone: true }))).word).toBe('Can\'t verify the leader')
     expect(line(away(watch({ leader: undefined, state: 'off' }))).word).toBe('Can\'t verify the leader')
-    expect(line(away(null)).text).toBe('No reading from a standby watch has reached this server yet.')
-    expect(line(away(null, { keeps: false, stale: true })).text).toMatch(/keeps no witness of your Walnut/)
+    expect(line(away(null)).text).toBe('No check from the standby has reached this server yet.')
+    expect(line(away(null, { keeps: false, stale: true })).text).toBe('This server is not one of your Walnut\'s witnesses, so the standby\'s checks do not reach it.')
     expect(line(away(null, { keeps: false, stale: true, unread: 'the witness notes here did not read within 2 s' })).text)
-      .toBe('This server could not read the standby watch\'s reading: the witness notes here did not read within 2 s.')
+      .toBe('This server could not read the standby\'s last check: the witness notes here did not read within 2 s.')
   })
 
   it('a machine id names no one on a phone: the line says the role', () => {
     const ids = { machine: 'a'.repeat(32), leader: 'b'.repeat(32) }
-    expect(line(away(watch({ ...ids, state: 'off' }))).text).toBe(`No leader confirmed as of ${clock(AT)}, from the standby's watch: your main Walnut's permission ran out; the automatic takeover is off.`)
-    expect(line(away(watch({ ...ids, state: 'watching', gone: false }))).text).toMatch(/^Your main Walnut still leads, as of .+, from the standby's watch\./)
-    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^As of .+, the standby's watch says it is taking over from your main Walnut\.$/)
+    expect(line(away(watch({ ...ids, state: 'off' }))).text).toBe(`As of ${clock(AT)}, the standby found that your main Walnut's permission to lead ran out; automatic takeover is off.`)
+    expect(line(away(watch({ ...ids, state: 'watching', gone: false }))).text).toMatch(/^As of .+, the standby found your main Walnut still running\./)
+    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^As of .+, the standby said it is taking over from your main Walnut\.$/)
+    expect(line(away(watch({ ...ids, state: 'given-up' }))).text).toMatch(/ran out, and it did not take over\.$/)
+    expect(line(away(watch({ ...ids }), { stale: true })).text).toMatch(/^The standby last checked at /)
   })
 })
 
@@ -74,6 +77,9 @@ describe('takenOverLine', () => {
     const l = takenOverLine(leads(), names)!
     expect(l).toMatchObject({ word: 'Taken over', tone: 'warn', action: 'recovery' })
     expect(l.text).toBe(`This Mac took over from the old leader at ${clock(Date.parse(t.ledAt))}. Changes after ${clock(Date.parse(t.takenAt))} may be missing.`)
+    // A moment not today says its day (the line stays up to a week).
+    const older = takenOverLine(leads({ takenOver: { ...t, takenAt: '2026-11-29T08:00:00.000Z' } }), names)!
+    expect(older.text).toMatch(/Changes after Nov (28|29), \d{1,2}:\d{2} [AP]M may be missing\.$/)
     // The old leader as a host row of this page names it.
     const named = takenOverLine(leads({ hosts: { 'home-mac': { machine: 'b'.repeat(32), role: null, switchTarget: true } } }), names)!
     expect(named.text).toMatch(/^This Mac took over from home-mac at /)

@@ -11,7 +11,8 @@
  */
 import type { AwayFacts, AwayWatch, LeaderHostsFacts, TakenOverFacts } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
-import { ago, cap, clock, sentence, type Names } from './leader-hosts-model';
+import { dayDate, pointInTime, timeAgo } from '@/utils/time';
+import { cap, clock, sentence, type Names } from './leader-hosts-model';
 
 export interface AwayLine {
   word: string;
@@ -34,25 +35,27 @@ const short = (w: AwayWatch) => w.answered !== undefined && w.of !== undefined &
 const MACHINE_ID = /^[0-9a-f]{32}$/;
 function who(n: Names, w: AwayWatch) {
   const named = (id: string) => !MACHINE_ID.test(id);
-  const standbyWatch = named(w.machine) ? `${n.host(w.machine)}'s standby watch` : 'the standby\'s watch';
   const standby = named(w.machine) ? n.host(w.machine) : 'the standby';
   const leader = w.leader && named(w.leader) ? n.host(w.leader) : null;
-  return { standbyWatch, standby, leader, leaderOwn: leader ? `${leader}'s` : 'your main Walnut\'s' };
+  return { standby, leader, leaderOwn: leader ? `${leader}'s` : 'your main Walnut\'s' };
 }
+
+/** "2 min ago", as a sentence says it (time-words.ts timeAgo, long), `ms` before `at`. */
+const before = (at: number, ms: number) => timeAgo(at - Math.max(0, ms), { long: true, now: at });
 
 function cantVerify(a: AwayFacts, n: Names, now: number): AwayLine {
   const line = (text: string): AwayLine => ({ word: 'Can\'t verify the leader', tone: 'warn', block: true, action: 'check-again', text, help: null });
   const w = a.watch;
   if (!w) {
-    if (a.unread) return line(`This server could not read the standby watch's reading: ${a.unread}.`);
+    if (a.unread) return line(`This server could not read the standby's last check: ${a.unread}.`);
     return line(a.keeps
-      ? 'No reading from a standby watch has reached this server yet.'
-      : 'This server keeps no witness of your Walnut, so no standby watch\'s reading reaches it.');
+      ? 'No check from the standby has reached this server yet.'
+      : 'This server is not one of your Walnut\'s witnesses, so the standby\'s checks do not reach it.');
   }
-  const when = `Last read ${clock(w.at)}, ${ago(Math.max(0, now - w.at) / 1000)} ago`;
-  const { standbyWatch } = who(n, w);
-  if (short(w)) return line(`${when}: only ${w.answered} of ${w.of} witnesses answered ${standbyWatch}.`);
-  return line(`${when}, from ${standbyWatch}; no newer reading has reached this server.`);
+  const { standby } = who(n, w);
+  const when = `${cap(standby)} last checked at ${clock(w.at)}, ${before(now, now - w.at)}`;
+  if (short(w)) return line(`${when}, and heard from only ${w.answered} of ${w.of} witnesses.`);
+  return line(`${when}; nothing newer has reached this server.`);
 }
 
 /** The line where the leader is away, or null when the facts are not a follower's away answer. */
@@ -61,40 +64,44 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
   if (!a) return null;
   const w = a.watch;
   if (!w || a.stale) return cantVerify(a, n, now);
-  const { standbyWatch, standby, leader, leaderOwn } = who(n, w);
+  const { standby, leader, leaderOwn } = who(n, w);
+  const asOf = `As of ${clock(w.at)}, ${standby}`;
   if (w.state === 'started') {
-    // A takeover (or a switch to it) under way names no leader when the watch found it already running.
+    // A takeover (or a switch to it) under way names no leader when the watch found it already running. A dated
+    // report, so a still dot (the live one is the window's own switch).
     const from = w.leader ? ` from ${leader ?? 'your main Walnut'}` : '';
-    return { word: 'Switching', tone: 'live', action: 'check-again', help: null, text: `As of ${clock(w.at)}, ${standbyWatch} says it is taking over${from}.` };
+    return { word: 'Switching', tone: 'muted', action: 'check-again', help: null, text: `${asOf} said it is taking over${from}.` };
   }
   if (short(w) || !w.leader) return cantVerify(a, n, now);
-  const source = `as of ${clock(w.at)}, from ${standbyWatch}`;
   if (!w.gone) {
     // The witnesses still name a live leader: only this page cannot read it (it is away from this server, or this
     // server did not carry the read to it: routes/leader-hosts.ts).
-    const runs = leader ? `Your main Walnut runs on ${leader}` : 'Your main Walnut still leads';
-    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `${runs}, ${source}. This page cannot read it directly right now.` };
+    const runs = leader ? `your main Walnut running on ${leader}` : 'your main Walnut still running';
+    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `${asOf} found ${runs}. This page cannot reach it right now.` };
   }
-  const head = `No leader confirmed ${source}: ${leaderOwn} permission ran out`;
-  if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; the automatic takeover is off.` };
+  const head = `${asOf} found that ${leaderOwn} permission to lead ran out`;
+  if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; automatic takeover is off.` };
   if (w.state === 'gone') {
-    // The watch's first gone round counts 0 s: no age until it has counted a second ("ran out 0 s ago" says nothing).
-    const since = w.goneForMs !== undefined && w.goneForMs >= 1000 ? ` ${ago(w.goneForMs / 1000)} ago` : '';
-    return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is close enough.' };
+    const since = w.goneForMs !== undefined ? ` ${before(w.at, w.goneForMs)}` : '';
+    return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is recent enough.' };
   }
   return {
-    word: 'No leader', tone: 'error', action: 'check-again', text: `${head} and ${standby} did not take over.`,
+    word: 'No leader', tone: 'error', action: 'check-again', text: `${head}, and ${standby === 'the standby' ? 'it' : standby} did not take over.`,
     help: `Automatic takeover did not start${w.why ? `: ${sentence(w.why).replace(/^./, (c) => c.toLowerCase())}` : '.'}`,
   };
 }
+
+/** A clock today, else its day too ("Dec 2, 7:43 AM"): the line stays up to a week. */
+const moment = (ms: number, now: number) => (dayDate(ms, { now }) === 'today' ? clock(ms) : pointInTime(ms, { now }));
 
 /** The main Walnut's line after an automatic takeover made it the leader, or null. */
 export function takenOverLine(f: LeaderHostsFacts, n: Names): AwayLine | null {
   const t: TakenOverFacts | null | undefined = f.takenOver;
   if (!t || !f.here?.leads) return null;
+  const now = f.at ?? Date.now();
   const led = Date.parse(t.ledAt);
   const copy = Date.parse(t.takenAt);
-  const missing = Number.isFinite(copy) ? `Changes after ${clock(copy)} may be missing.` : 'Changes after its copy may be missing.';
+  const missing = Number.isFinite(copy) ? `Changes after ${moment(copy, now)} may be missing.` : 'Changes after its copy may be missing.';
   // A machine id as this page knows it: this machine, a host row's, a name typed in the config; else its role.
   const name = (id: string, role: string) => {
     if (id === f.here?.machine) return n.local;
@@ -103,6 +110,6 @@ export function takenOverLine(f: LeaderHostsFacts, n: Names): AwayLine | null {
   };
   return {
     word: 'Taken over', tone: 'warn', action: 'recovery', help: null,
-    text: `${cap(name(t.to, 'this machine'))} took over from ${name(t.from, 'the old leader')}${Number.isFinite(led) ? ` at ${clock(led)}` : ''}. ${missing}`,
+    text: `${cap(name(t.to, 'this machine'))} took over from ${name(t.from, 'the old leader')}${Number.isFinite(led) ? ` at ${moment(led, now)}` : ''}. ${missing}`,
   };
 }

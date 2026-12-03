@@ -46,15 +46,17 @@ const line = (page: Page) => page.getByTestId('rh-leader-hosts')
 const word = (page: Page) => page.getByTestId('rh-leader-hosts-state')
 const again = (page: Page) => page.getByTestId('rh-leader-check-again')
 const T = '\\d{1,2}:\\d{2}\\s?[AP]M'
+/** A moment the line names with its day when it is not today (time-words.ts pointInTime). */
+const D = `(?:(?:yesterday|today) |[A-Z][a-z]{2} \\d{1,2}, )?${T}`
 
 async function shot(page: Page, name: string) {
   const dir = process.env.LEADER_AWAY_SHOTS
   if (!dir) return
   await line(page).scrollIntoViewIfNeeded()
-  // A phone: the screen as the person sees it; the desktop window: the Remote Hosts pane.
+  // A phone: the screen as the person sees it; the desktop window: the Hosts group (its heading, lines and rows).
   const file = path.join(dir, `${name}.png`)
   if ((page.viewportSize()?.width ?? 0) < 600) await page.screenshot({ path: file })
-  else await page.locator('#remote-hosts').screenshot({ path: file })
+  else await page.getByTestId('remote-hosts-list').screenshot({ path: file })
 }
 
 /** Check again, as the person presses it, and wait for its read to end. */
@@ -76,35 +78,45 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     // opens it by taps on a phone).
     await openFixturePane(page, request)
     await page.setViewportSize({ width: 390, height: 844 })
+    // The phone layout's own transition settles before the first look.
+    await page.waitForTimeout(1_000)
 
     // The watch still reads the leader: Not reached, with its source and time.
     await expect(word(page)).toContainText('Not reached', { timeout: 20_000 })
-    await expect(line(page)).toContainText(new RegExp(`Your main Walnut still leads, as of ${T}, from the standby's watch\\. This page cannot read it directly right now\\.`))
+    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby found your main Walnut still running\\. This page cannot reach it right now\\.`))
     await shot(page, '01-not-reached')
     // Read only: no row key or actions column, no Overview key (Connect, Set up), no Add host.
     await expect(page.getByTestId('rh-row-more')).toHaveCount(0)
     await expect(page.locator('.rh-row-actions')).toHaveCount(0)
     await expect(page.getByTestId('hf-dash-connect')).toHaveCount(0)
     await expect(page.getByTestId('hf-dash-fix')).toHaveCount(0)
+    await expect(page.getByTestId('host-fleet-refresh')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Add host/ })).toHaveCount(0)
     await expect(page.getByTestId('hf-dash-offline').first()).toBeVisible()
 
     // The same reading comes back: it says so, with the reading's time.
     await checkAgain(page)
-    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^No newer reading yet: this is still the one from ${T}\\.$`))
+    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^No newer check yet: this is still the one from ${T}\\.$`))
     // The read fails: it says so, and the line stays on the last reading.
     stub.failing = true
     await checkAgain(page)
-    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^Could not read again: this is still the reading from ${T}\\.$`))
+    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^Could not read again: this is still the check from ${T}\\.$`))
     await expect(word(page)).toContainText('Not reached')
     await shot(page, '02-could-not-read-again')
     stub.failing = false
+
+    // No check has reached the server, before or after: it says so (never a silent key).
+    stub.facts = away(null)
+    await checkAgain(page)
+    await expect(line(page)).toContainText('No check from the standby has reached this server yet.')
+    await checkAgain(page)
+    await expect(page.getByTestId('rh-leader-check-same')).toHaveText('No check yet.')
 
     // A majority's reading that the leader's permission ran out: No leader, said as the watch's reading.
     stub.facts = away({ state: 'gone', gone: true, goneForMs: 90_000 }, 20_000)
     await checkAgain(page)
     await expect(word(page)).toContainText('No leader')
-    await expect(line(page)).toContainText(new RegExp(`No leader confirmed as of ${T}, from the standby's watch: your main Walnut's permission ran out 2 min ago\\.`))
+    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby found that your main Walnut's permission to lead ran out 1 min ago\\.`))
     await expect(page.getByTestId('rh-leader-check-same')).toHaveCount(0)
     await shot(page, '03-no-leader')
 
@@ -112,14 +124,14 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     stub.facts = away({ state: 'started', gone: true }, 5_000)
     await checkAgain(page)
     await expect(word(page)).toContainText('Switching')
-    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby's watch says it is taking over from your main Walnut\\.`))
+    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby said it is taking over from your main Walnut\\.`))
     await shot(page, '04-switching')
 
     // No newer reading for a long while: Can't verify the leader, with the time of the last one.
     stub.facts = away({ state: 'started', gone: true }, 20 * 60_000, { stale: true })
     await checkAgain(page)
     await expect(word(page)).toContainText("Can't verify the leader")
-    await expect(line(page)).toContainText(new RegExp(`Last read ${T}, 20 min ago, from the standby's watch; no newer reading has reached this server\\.`))
+    await expect(line(page)).toContainText(new RegExp(`The standby last checked at ${T}, 20 min ago; nothing newer has reached this server\\.`))
     await shot(page, '05-cant-verify')
     await expect(page.getByTestId('rh-row-more')).toHaveCount(0)
     expect(errors).toEqual([])
@@ -132,19 +144,25 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
       on: true, canAct: true, at: now,
       section: { ok: true, relayCommit: false, takeover: null, takeoverRefusal: null },
       here: { machine: STANDBY, name: 'devbox', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
-      standby: null,
+      // The old leader came back as the standby, on Alpha box (devbox), the copy it keeps 2 s behind.
+      standby: { host: 'devbox', dir: '/srv/standby', held: { batch: 3, takenAt: new Date(now).toISOString() }, landedAt: now - 2_000, behindS: 2 },
       witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: now },
       witnessPlaces: [{ id: 'w1', here: true }, { id: 'w2', host: 'devbox' }, { id: 'w3', companion: true }],
-      hosts: {}, check: null, switch: null, switchOffer: null, switchResume: null,
+      hosts: { devbox: { machine: LEADER, role: 'standby', switchTarget: true } }, check: null, switch: null, switchOffer: null, switchResume: null,
       takenOver: { id: 'takeover-1', from: LEADER, to: STANDBY, ledAt: new Date(now - 10 * 60_000).toISOString(), takenAt: new Date(now - 11 * 60_000).toISOString(), byHand: false },
     })
     await stub.install(page)
     await openFixturePane(page, request)
-    await expect(word(page)).toContainText('Taken over', { timeout: 20_000 })
+    const taken = page.getByTestId('rh-leader-taken-over')
+    await expect(page.getByTestId('rh-leader-taken-over-state')).toContainText('Taken over', { timeout: 20_000 })
+    await expect(taken).toContainText(new RegExp(`took over from Alpha box at ${D}\\. Changes after ${D} may be missing\\.`))
+    // The page's own line stays above it and says what is true now.
+    await expect(word(page)).toBeVisible()
+    await expect(word(page)).not.toContainText('Taken over')
     // The leader's own page acts: its keys are there (the away page's are hidden for being away, not for the fixture).
     await expect(page.getByTestId('hf-dash-connect').first()).toBeVisible()
     await expect(page.getByTestId('rh-row-more').first()).toBeVisible()
-    await expect(line(page)).toContainText(new RegExp(`took over from the old leader at ${T}\\. Changes after ${T} may be missing\\.`))
+    await expect(page.getByTestId('host-fleet-refresh')).toBeVisible()
     await shot(page, '06-taken-over')
     await page.getByTestId('rh-leader-recovery').click()
     await expect(page).toHaveURL(/\/settings#walnut-health$/)

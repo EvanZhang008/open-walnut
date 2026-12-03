@@ -85,7 +85,8 @@ export function HostFleetOverview({ fleet, onPickRow }: { fleet: HostFleet; onPi
         </h4>
         <span className="hf-dash-read" data-fit-actions="">
           {newest !== null && !refreshing && <span className="hf-dash-updated" data-testid="host-fleet-read" title={fullTime(newest)}>Read {timeAgo(new Date(newest).toISOString(), { long: true, now })}</span>}
-          <SettingsButton
+          {/* Refresh reads every host through the main Walnut: not while it is away (the Hosts line's Check again reads). */}
+          {!readOnly && <SettingsButton
             holdFocus
             busy={refreshing}
             busyLabel="Refreshing..."
@@ -95,7 +96,7 @@ export function HostFleetOverview({ fleet, onPickRow }: { fleet: HostFleet; onPi
             aria-label={refreshing ? 'Refreshing every host' : 'Read every host again'}
           >
             Refresh
-          </SettingsButton>
+          </SettingsButton>}
         </span>
       </div>
       {open && (
@@ -122,12 +123,12 @@ export function HostFleetOverview({ fleet, onPickRow }: { fleet: HostFleet; onPi
               )}
               {pending > 0 && <LoadingState size="row" title={`Reading ${pending === 1 ? '1 more host' : `${pending} more hosts`}...`} testId="host-fleet-reading" />}
               <div className="hf-grid">
-                {live.map((h) => <HostFleetCard key={h.host} host={h} now={now} action={fleet.boot[h.host]} onBootStart={fleet.bootStart} onDetails={(host) => fleet.refresh([host])} readOnly={readOnly} />)}
+                {live.map((h) => <HostFleetCard key={h.host} host={h} now={now} action={fleet.boot[h.host]} onBootStart={fleet.bootStart} onDetails={readOnly ? undefined : (host) => fleet.refresh([host])} readOnly={readOnly} />)}
               </div>
               {away.length > 0 && (
                 <div className="hf-panel hf-off-list" data-testid="host-fleet-offline-list">
                   <p className="hf-off-head">Not connected ({away.length})</p>
-                  {away.map((h) => <HostFleetOfflineRow key={h.host} host={h} now={now} onDetails={(host) => fleet.refresh([host])} readOnly={readOnly} />)}
+                  {away.map((h) => <HostFleetOfflineRow key={h.host} host={h} now={now} onDetails={readOnly ? undefined : (host) => fleet.refresh([host])} readOnly={readOnly} />)}
                 </div>
               )}
             </>

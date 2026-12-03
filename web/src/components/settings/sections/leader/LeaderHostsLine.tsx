@@ -5,8 +5,8 @@
  * that ties "Your main Walnut" to the leader and says where to move it. Nothing with the experiment off.
  *
  * Where the leader is away (a follower's answer, away-model.ts) the line says what the standby watch read, with one
- * read-only key, Check again; after an automatic takeover the main Walnut's line says from when changes may be missing,
- * with View recovery details (Settings > Walnut Health).
+ * read-only key, Check again; after an automatic takeover a second line under the page's own says from when changes may
+ * be missing, with View recovery details (Settings > Walnut Health).
  */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -32,8 +32,10 @@ export function LeaderHostsLine() {
   const view = away ? null : switchView(f, ctx.names, { failedSince: ctx.failedSince });
   const sv = view && switchShown(view, f.switch?.id, ctx.dismissedSwitch) ? view : null;
   const line: AwayLine | null = away ?? (sv ? { word: sv.word, tone: sv.tone, text: sv.text, help: null }
-    : takenOverLine(f, ctx.names) ?? hostsLine(f, ctx.names, { mainName: f.here?.name || undefined }));
-  if (!line) return null;
+    : hostsLine(f, ctx.names, { mainName: f.here?.name || undefined }));
+  // After an automatic takeover, under the page's own line (which still says what is true now), for its week.
+  const recovery = away ? null : takenOverLine(f, ctx.names);
+  if (!line && !recovery) return null;
   const readAt = f.away?.watch?.at ?? null;
   const checkAgain = async () => {
     const before = readAt;
@@ -43,25 +45,44 @@ export function LeaderHostsLine() {
     try { ok = await ctx.refresh(); } finally { setChecking(false); }
     setAgain({ before, ok });
   };
-  // What the last Check again found: the read failed, or the same reading came back.
+  // What the last Check again found: the read failed, the same check came back, or still none.
   const againWords = checking || !again ? null
-    : !again.ok ? `Could not read again${readAt !== null ? `: this is still the reading from ${clock(readAt)}` : ''}.`
-      : again.before !== null && again.before === readAt ? `No newer reading yet: this is still the one from ${clock(again.before)}.` : null;
+    : !again.ok ? `Could not read again${readAt !== null ? `: this is still the check from ${clock(readAt)}` : ''}.`
+      : again.before !== null && again.before === readAt ? `No newer check yet: this is still the one from ${clock(again.before)}.`
+        : again.before === null && readAt === null ? 'No check yet.' : null;
   return (
-    <span className={`rh-leader-hosts${line.block ? ' rh-leader-hosts--block' : ''}`} data-testid="rh-leader-hosts">
-      <span className="rh-leader-hosts-state" role="status" data-testid="rh-leader-hosts-state">
+    <span className="rh-leader-hosts-lines">
+      {line && (
+        <span className={`rh-leader-hosts${line.block ? ' rh-leader-hosts--block' : ''}`} data-testid="rh-leader-hosts">
+          <StateLine line={line} />
+          {line.action === 'check-again' && (
+            <span className="rh-leader-hosts-action">
+              <SettingsButton onClick={() => void checkAgain()} busy={checking} busyLabel="Checking..." holdFocus data-testid="rh-leader-check-again">Check again</SettingsButton>
+              {againWords && <span className="rh-leader-hosts-help" role="status" data-testid="rh-leader-check-same">{againWords}</span>}
+            </span>
+          )}
+        </span>
+      )}
+      {recovery && (
+        <span className="rh-leader-hosts" data-testid="rh-leader-taken-over">
+          <StateLine line={recovery} testId="rh-leader-taken-over-state" />
+          <span className="rh-leader-hosts-action"><RecoveryKey /></span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One state word and its sentence, then its help line. */
+function StateLine({ line, testId = 'rh-leader-hosts-state' }: { line: AwayLine; testId?: string }) {
+  return (
+    <>
+      <span className="rh-leader-hosts-state" role="status" data-testid={testId}>
         <NoticeStatus tone={line.tone} whole>{line.word}</NoticeStatus>
         <span className="rh-leader-hosts-text">{line.text}</span>
       </span>
       {line.help && <span className="rh-leader-hosts-help" data-testid="rh-leader-hosts-help">{line.help}</span>}
-      {line.action === 'check-again' && (
-        <span className="rh-leader-hosts-action">
-          <SettingsButton onClick={() => void checkAgain()} disabled={checking} data-testid="rh-leader-check-again">{checking ? 'Checking...' : 'Check again'}</SettingsButton>
-          {againWords && <span className="rh-leader-hosts-help" role="status" data-testid="rh-leader-check-same">{againWords}</span>}
-        </span>
-      )}
-      {line.action === 'recovery' && <span className="rh-leader-hosts-action"><RecoveryKey /></span>}
-    </span>
+    </>
   );
 }
 

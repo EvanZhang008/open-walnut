@@ -11,9 +11,12 @@
 /* The sentence shares the word's line, and goes under it only when the pane is too narrow for 16em of it. */
 .rh-leader-hosts-text { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
 .rh-leader-hosts-help { min-width: 0; overflow-wrap: anywhere; }
-/* Can't verify the leader: the word on its own line, its dated sentence under it. */
+/* Can't verify the leader: the word on its own line, its dated sentence under it (its basis is then a height: auto). */
 .rh-leader-hosts--block .rh-leader-hosts-state { flex-direction: column; align-items: flex-start; gap: 2px; }
-.rh-leader-hosts-action { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rh-leader-hosts--block .rh-leader-hosts-text { flex-basis: auto; }
+.rh-leader-hosts-action { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* The page's line and, after a takeover, the recovery line under it. */
+.rh-leader-hosts-lines { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 /* The readiness check's rows: the panel's own rows, a hairline between them, the state word on the right. */
 .rh-leader-rows { display: flex; flex-direction: column; min-width: 0; }
