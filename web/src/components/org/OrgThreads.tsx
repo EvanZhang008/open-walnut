@@ -94,9 +94,9 @@ import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords, Words } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { FOLDED_GROUPS, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, inAcknowledged, isKnown, type ThreadGroup, type UnderMark } from '@open-walnut/thread-groups';
-import { ThreadUnderMark } from './ThreadUnderMark';
-import { useLayerLists } from './useLayerLists';
+import { FOLDED_GROUPS, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { ThreadParentLine } from './ThreadParentLine';
+import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
@@ -221,7 +221,7 @@ function Exchange({ x, t, name, state, now, shared }: { x: ThreadExchange<OrgThr
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
 
-function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, under, onClose }: {
+function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined;
   state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number;
@@ -238,8 +238,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   /** Its × folds it to one line in this list (thread-fold.tsx); off where its room folds as a whole (the top of a chat). */
   foldable: boolean;
   askSlot?: HeldAskSlot;
-  /** The parent it hangs under (threads_layers), and its × when opened from its row in the parent card. */
-  under?: UnderMark | undefined; onClose?: (() => void) | undefined;
 }) {
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
@@ -311,9 +309,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const from = (o: { from: string; ref?: string }) => `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${o.ref ? `: ${o.ref}` : ''}`;
   // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
   // Opened from a chat's thread link (focused), a folded card opens so its focus mark shows.
-  const fold = useThreadFold(t, badge.group, foldable && !copy && !onClose, focused);
+  const fold = useThreadFold(t, badge.group, foldable && !copy, focused);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
-  const close = onClose ?? (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
+  const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined}>
       {copy && (
@@ -346,7 +344,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* In Watching a card is one line (its state, title and time) until a click opens it in place. */}
       {!folded && (<>
       <TopicThreadBadge threadId={t.id} />
-      {under && <ThreadUnderMark under={under} t={t} state={state} />}
+      {/* The thread it hangs under (threads_layers): one quiet line, its title a link to that card. */}
+      <ThreadParentLine t={t} all={all} state={state} node={owner?.id} />
       {snoozed && t.snoozed && <SnoozedUntil until={t.snoozed.until} now={now} />}
       {follows && <p className="org-thread-follows">Asks again about “{follows.title}”</p>}
       {/* It came here with its work from another node (core/org/thread-follow.ts), or left for one. */}
@@ -453,7 +452,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card
  *  (PoppedThreadCard), the node's own the thread card. The Threads view and the top of the chat
  *  (TopThread) both draw through this, so one thread reads the same in both. */
-export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, under, onClose }: {
+export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined; state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number; snoozed: boolean;
   /** A chat message's thread line just opened it (thread-focus.ts). */
@@ -468,8 +467,6 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   foldable?: boolean;
   /** Drawn as a task's held ask outside its Threads (ThreadAskCard). */
   askSlot?: HeldAskSlot;
-  /** Threads under a parent (thread-layers-context.ts): its parent's mark, and its × inside the parent card. */
-  under?: UnderMark | undefined; onClose?: (() => void) | undefined;
 }) {
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId();
@@ -480,7 +477,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
         ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
-        : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} under={under} onClose={onClose} />}
+        : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} />}
     </ThreadCardId.Provider>
   );
 }
@@ -651,9 +648,9 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
   const nothing = all !== null && !state.error && !triage.length && !pending && (groups ? !THREAD_GROUPS.some((g) => groups[g].length > 0) : !open.length && !hidden.length && !snoozed.length);
-  const card = (t: OrgThread, copy?: WatchingCopy, layer?: { under?: UnderMark; onClose?: () => void }) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} {...(copy ? { copy } : {})} under={layer?.under} onClose={layer?.onClose} />;
-  // Threads under a parent (threads_layers): the lists' entries, and what their parts read (useLayerLists.ts).
-  const layer = useLayerLists({ all, state, node: owner?.id, now: clock, card: (t, o) => card(t, undefined, o), openList: (l) => openList(l, true) }, { open: hold.open, hidden, snoozed, closed });
+  const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} {...(copy ? { copy } : {})} />;
+  // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
+  const layers = useThreadLayersValue(all, state);
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
@@ -666,7 +663,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     ? <ThreadTriageGroup count={triage.length} pending={pending} open={triageOpen} onOpen={(v) => { openList('triage', v); setTriageOpen(v); }}>{triage.map((t) => card(t))}</ThreadTriageGroup>
     : null;
   return (
-    <layer.Provider value={layer.value}>
+    <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className="org-threads" data-testid="org-threads" onClick={onEntityClick} {...hold.handlers}>
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
@@ -678,30 +675,30 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {all !== null && !open.length && !triage.length && !pending && (hidden.length || snoozed.length
         ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
             : <ThreadsEmpty />)}
-      {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{layer.draw('open')}</ul>}
+      {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}
       {triageGroup}
       {snoozed.length > 0 && (
         <DisclosureButton expanded={snoozedOpen} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => { openList('snoozed', !snoozedOpen); setShowSnoozed(!snoozedOpen); }}>
           {snoozed.length} snoozed
         </DisclosureButton>
       )}
-      {snoozedOpen && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{layer.draw('snoozed')}</ul>}
+      {snoozedOpen && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
       {hidden.length > 0 && (
         <DisclosureButton expanded={hiddenOpen} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => { openList('hidden', !hiddenOpen); setShowHidden(!hiddenOpen); }}>
           {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
         </DisclosureButton>
       )}
-      {hiddenOpen && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{layer.draw('hidden')}</ul>}
+      {hiddenOpen && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}
       {closed.length > 0 && (
         <DisclosureButton expanded={closedOpen} className="org-threads-closed-toggle" data-testid="org-threads-closed" onClick={() => { openList('closed', !closedOpen); setShowClosed(!closedOpen); }}>
           {closed.length} closed this week
         </DisclosureButton>
       )}
-      {closedOpen && closed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{layer.draw('closed')}</ul>}
+      {closedOpen && closed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{closed.map((t) => card(t))}</ul>}
       </>)}
       <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
     </AtWorkProvider>
-    </layer.Provider>
+    </ThreadLayersContext.Provider>
   );
 }

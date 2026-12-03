@@ -22,8 +22,6 @@ const WEB_SRC = path.resolve(import.meta.dirname, '../../web/src')
 
 /** Notices that are not failures, as `file :: title :: reason`. Each says why it is out of sight. */
 const NOTICES_OUT_OF_SIGHT = [
-  // A thread moved under a parent folds into the parent card's rows (or leaves it): Undo puts it back where it hung.
-  'components/org/useThreadLayerMove.ts :: moveWords(to, fromTitle) :: undo-of-hidden',
   // A task saved from a chat drawer lands on Home, which is not on screen.
   'components/chat/AskObjectDrawer.tsx :: `Task created: ${task.title}` :: out-of-sight',
   // An update downloaded in the background.

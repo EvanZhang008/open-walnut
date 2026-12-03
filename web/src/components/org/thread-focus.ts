@@ -17,32 +17,15 @@ let tick = 0;
 
 /**
  * The one destination marked now (2026-12-02 review: two jumps in a row left two outlines). Every
- * jump starts a new one: a thread line's ask (askThreadFocus), a parent card's jump (markDestination);
- * the mark of the one before goes at once, in every view (useFocusedThread drops its own).
+ * jump starts a new one (a thread line's ask, a card's "Part of" link: askThreadFocus); the mark of
+ * the one before goes at once, in every view (useFocusedThread drops its own).
  */
 let destination = 0;
 const destinationListeners = new Set<() => void>();
-let marked: HTMLElement | null = null;
-let markTimer: number | undefined;
-
-function unmark(): void {
-  if (marked) { delete marked.dataset.focused; marked.classList.remove('is-focused'); marked = null; }
-  if (markTimer !== undefined) { window.clearTimeout(markTimer); markTimer = undefined; }
-}
 
 function nextDestination(): void {
   destination += 1;
-  unmark();
   for (const l of destinationListeners) l();
-}
-
-/** Mark one element as the destination of a jump a moment (FOCUS_MARK_MS), clearing every mark before it. */
-export function markDestination(el: HTMLElement): void {
-  nextDestination();
-  marked = el;
-  el.dataset.focused = 'true';
-  el.classList.add('is-focused');
-  markTimer = window.setTimeout(unmark, FOCUS_MARK_MS);
 }
 
 function useDestination(): number {
@@ -119,8 +102,8 @@ export function scrollCardToTop(root: HTMLElement, id: string): () => void {
   return scrollToTop(root, `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`);
 }
 
-/** The same for any element of the list (a parent card, thread-layers-context.ts jumpToParent): the first match of `selector` in `root`. */
-export function scrollToTop(root: HTMLElement, selector: string): () => void {
+/** The same for any element of the list: the first match of `selector` in `root`. */
+function scrollToTop(root: HTMLElement, selector: string): () => void {
   let card: HTMLElement | null = null;
   const align = () => {
     card = root.querySelector<HTMLElement>(selector);

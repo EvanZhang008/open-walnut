@@ -1,14 +1,16 @@
 /**
- * A row Walnut put under its parent by itself (experiment threads_layers_auto; `via` walnut,
- * web/src/components/org/ThreadBranchRow.tsx) says so quietly and has a one-click Take out on the row:
- *  - only Walnut's rows show "Walnut put it here" and Take out; a row a session named shows neither;
- *  - one click takes it out: its own card again, stored with no parent and his no on it
- *    (`branchRefused`, so Walnut never places it again), and the Undo toast puts it back as Walnut's
- *    placement with his no taken off;
- *  - a branch drawn as its own card with "Under X" (its parent closed, it the only row left) carries
- *    the same line and Take out (WalnutPlacedMark.tsx, 2026-12-02 review);
- *  - the switch off: Walnut's rows are cards of their own at once (the session's row stays in the
- *    card), nothing stored changes; on again, they are rows again.
+ * A thread Walnut put under a parent by itself (experiment threads_layers_auto; `via` walnut,
+ * web/src/components/org/ThreadParentLine.tsx) says so on the same quiet line that names its parent,
+ * "Part of <parent> · put here by Walnut · Take out", with a one-click Take out (2026-12-03: nothing
+ * is nested, every thread is its own card):
+ *  - only Walnut's placements say "put here by Walnut" and offer Take out; the line of one a session
+ *    named shows the parent alone;
+ *  - one click takes it out: the line goes, the card stays where it was, stored with no parent and
+ *    his no on it (`branchRefused`, so Walnut never places it again); no toast says it again;
+ *  - a branch whose parent he closed carries the same line and Take out;
+ *  - the line stays one line at 800 wide, Take out in sight;
+ *  - the switch off: Walnut's lines are gone at once (the session's stays), nothing stored changes;
+ *    on again, they are back.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
  * fixture is shared: this file makes its own project and tasks; the switches that only choose what
  * the page draws are pinned on its own pages (page-flags.ts), and the one the server acts on (the
@@ -50,7 +52,7 @@ async function stored(request: APIRequestContext, lead: string, id: string): Pro
   return ((await (await request.get(`/api/v1/tasks/${lead}/threads?closed=all`)).json()) as { threads: Stored[] }).threads.find((t) => t.id === id)
 }
 
-/** A parent with three branches with a result: two Walnut put there, one the session named. */
+/** A parent with three branches with a result: two Walnut put there, one the session named; a closed parent with one branch Walnut put there. */
 function threadsFile(lead: string) {
   const t0 = Date.now() - 3 * 60 * 60_000
   const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
@@ -66,7 +68,7 @@ function threadsFile(lead: string) {
     thread(TYRE, 'Which tyre for the rear wheel', 'answered', 80, under('walnut')),
     thread(CHAIN, 'Chain skips on the small cog', 'answered', 70, under('walnut')),
     thread(BRAKES, 'Brake pads: order the spares', 'answered', 60, under('said')),
-    // A parent he closed with one branch Walnut put under it: that branch is drawn as its own card.
+    // A parent he closed with one branch Walnut put under it.
     thread(TOUR, 'Plan the spring tour', 'answered', 20, { closed: { how: 'acked', at: at(30), by: 'human' } }),
     thread(ROUTE, 'Which route for the second day', 'answered', 90, { branchOf: { id: TOUR, name: 'Plan the spring tour', by: 'agent', at: old, via: 'walnut' } }),
   ] }
@@ -106,96 +108,99 @@ async function openLead(page: Page): Promise<void> {
   await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
 }
 
-const row = (page: Page, id: string) => page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"] [data-testid="org-thread-branch"][data-thread-id="${id}"]`)
+const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
+const lineOf = (page: Page, id: string) => card(page, id).getByTestId('org-thread-parent-line')
+const PLACED = /^Part of Service the road bike\s+\u00b7\s+put here by Walnut\s+\u00b7\s+Take out$/
+/** The ids of the cards the To review group draws, in order. */
+const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
-test('a row Walnut placed: quiet mark, one-click Take out, and Undo', async ({ page, request }) => {
-  const errors: string[] = []
-  page.on('pageerror', (err) => errors.push(err.message))
+// The two that take a thread out run last: they change what is stored, and the fixture is seeded once.
+test('at 800 wide the line stays one line with Take out in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  const card = page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`)
-  await expect(card).toBeVisible()
-  // Only Walnut's rows say so and offer Take out; the session's row shows neither.
-  await expect(row(page, TYRE).getByTestId('org-thread-branch-auto')).toHaveText(/Walnut put it here/)
-  await expect(row(page, CHAIN).getByTestId('org-thread-branch-takeout')).toBeVisible()
-  await expect(row(page, BRAKES).getByTestId('org-thread-branch-auto')).toHaveCount(0)
-  fs.mkdirSync(SHOTS, { recursive: true })
-  await card.screenshot({ path: `${SHOTS}/walnut-rows.png` })
-
-  // One click: out of the card, its own card again; stored with no parent and his no on it.
-  await row(page, TYRE).getByTestId('org-thread-branch-takeout').click()
-  await expect(row(page, TYRE)).toHaveCount(0)
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"]`).first()).toBeVisible()
-  await expect(page.getByText('Taken out of “Service the road bike”')).toBeVisible()
-  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toBeUndefined()
-  expect((await stored(request, lead, TYRE))?.branchRefused?.apart).toEqual(expect.arrayContaining([P, CHAIN, BRAKES]))
-  await page.screenshot({ path: `${SHOTS}/taken-out.png` })
-
-  // Undo: back as Walnut's placement, his no taken off.
-  await page.getByRole('button', { name: 'Undo' }).first().click()
-  await expect(row(page, TYRE)).toBeVisible()
-  await expect(row(page, TYRE).getByTestId('org-thread-branch-takeout')).toBeVisible()
-  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toMatchObject({ id: P, by: 'agent', via: 'walnut' })
-  expect((await stored(request, lead, TYRE))?.branchRefused).toBeUndefined()
-  expect(errors).toEqual([])
+  const line = lineOf(page, TYRE)
+  await expect(line).toHaveText(PLACED)
+  await card(page, TYRE).scrollIntoViewIfNeeded()
+  const box = (await line.boundingBox())!
+  const cardBox = (await card(page, TYRE).boundingBox())!
+  expect(box.height).toBeLessThanOrEqual(26)
+  expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1)
+  await expect(line.getByTestId('org-thread-parent-takeout')).toBeInViewport()
+  await page.screenshot({ path: `${SHOTS}/walnut-line-800.png` })
 })
 
-test('a branch drawn as its own card says Walnut put it there, and takes it out in one click', async ({ page, request }) => {
-  const errors: string[] = []
-  page.on('pageerror', (err) => errors.push(err.message))
-  await isolateUiPrefs(page)
-  await pinPageFlags(page, VIEW)
-  await loadHome(page)
-  await openLead(page)
-  const card = page.locator(`[data-testid="org-thread"][data-thread-id="${ROUTE}"]`).first()
-  await expect(card).toBeVisible()
-  await expect(card.getByTestId('org-thread-under')).toHaveText(/Under “Plan the spring tour”/)
-  await expect(card.getByTestId('org-thread-branch-auto')).toHaveText(/Walnut put it here/)
-  fs.mkdirSync(SHOTS, { recursive: true })
-  await card.screenshot({ path: `${SHOTS}/walnut-own-card.png` })
-  // A card of a session's own parent, or of no parent, shows none of it.
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${BRAKES}"] [data-testid="org-thread-branch-auto"]`)).toHaveCount(0)
-
-  await card.getByTestId('org-thread-branch-takeout').click()
-  await expect(page.getByText('Taken out of “Plan the spring tour”')).toBeVisible()
-  await expect.poll(async () => (await stored(request, lead, ROUTE))?.branchOf).toBeUndefined()
-  expect((await stored(request, lead, ROUTE))?.branchRefused?.apart).toEqual(expect.arrayContaining([TOUR]))
-  const after = page.locator(`[data-testid="org-thread"][data-thread-id="${ROUTE}"]`).first()
-  await expect(after).toBeVisible()
-  await expect(after.getByTestId('org-thread-under')).toHaveCount(0)
-  await expect(after.getByTestId('org-thread-branch-auto')).toHaveCount(0)
-  await after.screenshot({ path: `${SHOTS}/walnut-own-card-taken-out.png` })
-  expect(errors).toEqual([])
-})
-
-test('the switch off draws Walnut\'s rows as their own cards at once; on again, rows again', async ({ page, request }) => {
+test('the switch off drops Walnut\'s lines at once; on again, they are back', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
   const flags = await pinPageFlags(page, VIEW)
   await loadHome(page)
   await openLead(page)
-  await expect(row(page, TYRE)).toBeVisible()
-  await expect(row(page, CHAIN)).toBeVisible()
+  await expect(lineOf(page, TYRE)).toHaveText(PLACED)
   // What is stored (the parent and his no), not the list's drawn `parent`, which follows the switch.
   const kept = async () => JSON.stringify(await Promise.all([TYRE, CHAIN].map(async (id) => { const t = await stored(request, lead, id); return [t?.branchOf, t?.branchRefused] })))
   const before = await kept()
   await flags.set({ threads_layers_auto: false })
-  // Off: no Walnut row, each its own card; the session's row stays under its parent.
-  await expect(row(page, TYRE)).toHaveCount(0)
-  await expect(row(page, CHAIN)).toHaveCount(0)
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"]`).first()).toBeVisible()
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${CHAIN}"]`).first()).toBeVisible()
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TYRE}"] [data-testid="org-thread-under"]`)).toHaveCount(0)
-  await expect(row(page, BRAKES)).toBeVisible()
-  fs.mkdirSync(SHOTS, { recursive: true })
-  await page.locator(`[data-testid="org-thread-parent"][data-parent-id="${P}"]`).screenshot({ path: `${SHOTS}/switch-off.png` })
+  // Off: no line on Walnut's threads, each still its own card; the session's line stays.
+  await expect(lineOf(page, TYRE)).toHaveCount(0)
+  await expect(lineOf(page, CHAIN)).toHaveCount(0)
+  await expect(lineOf(page, ROUTE)).toHaveCount(0)
+  await expect(card(page, TYRE)).toBeVisible()
+  await expect(card(page, CHAIN)).toBeVisible()
+  await expect(lineOf(page, BRAKES)).toHaveText('Part of Service the road bike')
   expect(await kept()).toBe(before)
-  // On again: rows again, as they were.
+  // On again: the lines are back, as they were.
   await flags.set({ threads_layers_auto: true })
-  await expect(row(page, TYRE)).toBeVisible()
-  await expect(row(page, CHAIN).getByTestId('org-thread-branch-takeout')).toBeVisible()
+  await expect(lineOf(page, TYRE)).toHaveText(PLACED)
+  await expect(lineOf(page, CHAIN).getByTestId('org-thread-parent-takeout')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('a thread Walnut placed: the line says so, Take out is one click and the card stays', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
+  await loadHome(page)
+  await openLead(page)
+  // Only Walnut's placements say so and offer Take out; the session's line names the parent alone.
+  await expect(lineOf(page, TYRE)).toHaveText(PLACED)
+  await expect(lineOf(page, CHAIN)).toHaveText(PLACED)
+  await expect(lineOf(page, BRAKES)).toHaveText('Part of Service the road bike')
+  await expect(lineOf(page, BRAKES).getByTestId('org-thread-parent-takeout')).toHaveCount(0)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await card(page, TYRE).screenshot({ path: `${SHOTS}/walnut-line.png` })
+  await page.screenshot({ path: `${SHOTS}/walnut-placed-view.png` })
+  // Nothing is drawn inside another card.
+  expect(await page.locator('[data-testid="org-thread"] [data-testid="org-thread"]').count()).toBe(0)
+
+  // One click: the line goes, the card stays in its place; stored with no parent and his no on it.
+  const before = await readIds(page)
+  const top = (await card(page, CHAIN).boundingBox())!.y
+  await lineOf(page, TYRE).getByTestId('org-thread-parent-takeout').click()
+  await expect(lineOf(page, TYRE)).toHaveCount(0)
+  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toBeUndefined()
+  expect((await stored(request, lead, TYRE))?.branchRefused?.apart).toEqual(expect.arrayContaining([P, CHAIN, BRAKES]))
+  expect(await readIds(page)).toEqual(before)
+  await expect(page.getByText('Taken out of')).toHaveCount(0)
+  // The card below did not move (the line above it went with its own, one line of height at most).
+  expect(Math.abs((await card(page, CHAIN).boundingBox())!.y - top)).toBeLessThanOrEqual(28)
+  await page.screenshot({ path: `${SHOTS}/taken-out.png` })
+  expect(errors).toEqual([])
+})
+
+test('a branch whose parent he closed says it too, and takes out in one click', async ({ page, request }) => {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
+  await loadHome(page)
+  await openLead(page)
+  await expect(lineOf(page, ROUTE)).toHaveText(/^Part of Plan the spring tour\s+\u00b7\s+put here by Walnut\s+\u00b7\s+Take out$/)
+  await lineOf(page, ROUTE).getByTestId('org-thread-parent-takeout').click()
+  await expect(lineOf(page, ROUTE)).toHaveCount(0)
+  await expect(card(page, ROUTE)).toBeVisible()
+  await expect.poll(async () => (await stored(request, lead, ROUTE))?.branchOf).toBeUndefined()
+  expect((await stored(request, lead, ROUTE))?.branchRefused?.apart).toEqual(expect.arrayContaining([TOUR]))
 })

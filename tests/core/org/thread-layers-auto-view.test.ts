@@ -1,8 +1,8 @@
 /**
  * Walnut's own placements under parents follow its switch at view time, and real use is watched by
  * three log rows (experiment threads_layers_auto, 2026-12-02 before it is turned on):
- *   - off, a placement of Walnut's (`via` walnut) is not drawn: its thread is its own card again; on,
- *     it is a row again; nothing is rewritten, his take-out stays final, a session's, his own and a
+ *   - off, a placement of Walnut's (`via` walnut) is not drawn: its card carries no "Part of" line; on,
+ *     it carries one again; nothing is rewritten, his take-out stays final, a session's, his own and a
  *     split's placements are drawn whatever the switch (thread-layers-view.ts branchesDrawn);
  *   - each read logs the parent it placed threads under (thread ids in full) or one row of counts
  *     when it placed nothing; a take-out of a Walnut placement, by him or a session, logs one row.
@@ -19,7 +19,7 @@ import { log } from '../../../src/logging/index.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { branchesDrawn, layerFlatLists, layerThreadGroups, threadParents } from '../../../src/core/org/thread-groups.js'
+import { branchesDrawn, parentLines, threadParents } from '../../../src/core/org/thread-groups.js'
 import { fileUnderOpen, groupNode, NOTHING_LOG, PLACED_LOG, resetLayersAutoForTests } from '../../../src/core/org/thread-layers-auto.js'
 import { WALNUT_UNDONE_LOG } from '../../../src/core/org/thread-layers.js'
 import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
@@ -56,21 +56,20 @@ describe('Walnut\'s placements are drawn only while its switch is on', () => {
     expect(parents.get(latch.id)?.id).toBe(gate.id)
     expect(JSON.stringify(all)).toBe(before)
     expect(off.find((t) => t.id === refused.id)?.branchRefused).toEqual(refused.branchRefused)
-    // The grouped view: the beds card holds only the session's row; soil and mulch are cards of their own.
-    const groups = { needs: [], read: [soil, mulch, edging, old, latch], working: [beds, gate], waiting: [], known: [], finished: [], done: [], archived: [] }
-    const entries = layerThreadGroups(groups as never, off as OrgThread[])
-    const card = entries.working.concat(entries.read).find((e) => e.kind === 'parent' && e.key === `parent-${beds.id}`)
-    expect(card && card.kind === 'parent' ? card.rows.map((r) => r.thread.id) : []).toEqual([edging.id])
-    expect(entries.read.filter((e) => e.kind === 'card').map((e) => e.key)).toEqual(expect.arrayContaining([soil.id, mulch.id, old.id]))
+    // The lines of the cards: only the session's and his own placements say "Part of"; the rest of Walnut's say nothing.
+    const lines = parentLines(all, false)
+    expect([...lines.keys()].sort()).toEqual([edging.id, latch.id].sort())
+    expect(lines.get(edging.id)).toMatchObject({ id: beds.id, title: beds.title, walnut: false, linkable: true })
   })
 
-  it('on: the same threads are rows again, at once; the same array is drawn', () => {
+  it('on: the same threads carry their line again, at once; the same array is drawn', () => {
     expect(branchesDrawn(all, true)).toBe(all)
     const parents = threadParents(branchesDrawn(all, true))
     expect([soil, mulch, edging].map((t) => parents.get(t.id)?.id)).toEqual([beds.id, beds.id, beds.id])
-    const flat = layerFlatLists({ open: [soil, mulch, edging, beds], hidden: [], snoozed: [], closed: [] }, branchesDrawn(all, true) as OrgThread[])
-    const card = flat.open.find((e) => e.kind === 'parent')
-    expect(card && card.kind === 'parent' ? card.rows.map((r) => r.thread.id).sort() : []).toEqual([soil.id, mulch.id, edging.id].sort())
+    const lines = parentLines(all, true)
+    // Walnut's placements offer the one-click Take out (`walnut`), a session's does not.
+    expect([soil, mulch, old, edging].map((t) => lines.get(t.id)?.walnut)).toEqual([true, true, true, false])
+    expect([soil, mulch, edging].map((t) => lines.get(t.id)?.title)).toEqual([beds.title, beds.title, beds.title])
     // With no Walnut placement at all, off draws the same array too.
     const none = [beds, edging]
     expect(branchesDrawn(none, false)).toBe(none)

@@ -1,55 +1,33 @@
 /**
- * Threads under a parent in a node's lists (experiment threads_layers; the rule is
- * core/org/thread-layers-view.ts, read through @open-walnut/thread-groups). OrgThreads provides
- * this once per list, so its parts (the parent card, a card's "Under" mark, the card menu's Move
- * under...) read the same node, the same threads and the same card without being threaded through
- * every list. Absent (the top of a chat, a held ask's card), nothing of the layers is drawn.
+ * What the card menu's Move under... reads (experiment threads_layers): the node's threads and its
+ * list's state, provided once by OrgThreads. Nothing is nested any more (2026-12-03): the menu is
+ * the one way to set a thread's parent by hand, and the line a card carries
+ * (ThreadParentLine.tsx) shows it. Absent (the top of a chat, a held ask's card, a Watching copy),
+ * no menu is drawn.
  */
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo } from 'react';
+import { branchesDrawn } from '@open-walnut/thread-groups';
+import { useExperimental } from '@/hooks/useExperimental';
 import type { OrgThread } from '@/api/org-threads';
-import type { UnderMark } from '@open-walnut/thread-groups';
 import type { OrgThreadsState } from './useOrgThreads';
-import { markDestination, scrollToTop } from './thread-focus';
 
 export interface ThreadLayers {
-  /** The node's threads, every one (a parent's name is read from them, never from a filtered list). */
+  /** The node's threads, every one, as drawn: a placement of Walnut's only while threads_layers_auto is on (a parent's name is read from them, never from a filtered list). */
   all: readonly OrgThread[];
   state: OrgThreadsState;
-  /** The node's task id. */
-  node: string | undefined;
-  /**
-   * A thread's card as the list draws it: `under`, the mark of the parent it hangs under; `onClose`,
-   * opened from its row inside the parent card (no fold of its own: its × folds it back to the row).
-   */
-  card: (t: OrgThread, opts?: { under?: UnderMark; onClose?: () => void }) => ReactNode;
-  /** The clock the cards read. */
-  now: number;
-  /** Open the folded group a parent card sits in (OrgThreadsByState), so a jump can reach it. */
-  reveal?: (parentKey: string) => void;
 }
 
 export const ThreadLayersContext = createContext<ThreadLayers | null>(null);
 
-/** The list's layers, or null where none are drawn. */
+/** The node's layers, or null where none are drawn. */
 export function useThreadLayers(): ThreadLayers | null {
   return useContext(ThreadLayersContext);
 }
 
-/** The element a parent card draws, for a jump. */
-export const parentSelector = (key: string) => `[data-testid="org-thread-parent"][data-parent-key="${CSS.escape(key)}"]`;
-
-/**
- * Bring a parent card into view and mark it a moment (a card's "Under" mark, rule 5): its folded
- * group opens first. Returns the stop of its scroll.
- */
-export function jumpToParent(root: HTMLElement | null, key: string, reveal?: (key: string) => void): void {
-  if (!root) return;
-  reveal?.(key);
-  requestAnimationFrame(() => {
-    const el = root.querySelector<HTMLElement>(parentSelector(key));
-    if (!el) return;
-    scrollToTop(root, parentSelector(key));
-    // The one destination marked: a thread's mark before it goes now (thread-focus.ts).
-    markDestination(el);
-  });
+/** The value OrgThreads provides: null with the experiment off or before the threads are read. */
+export function useThreadLayersValue(all: readonly OrgThread[] | null, state: OrgThreadsState): ThreadLayers | null {
+  const on = useExperimental('threads_layers');
+  const walnutOn = useExperimental('threads_layers_auto');
+  const drawn = useMemo(() => (all ? branchesDrawn(all, walnutOn) : null), [all, walnutOn]);
+  return useMemo(() => (on && drawn ? { all: drawn, state } : null), [on, drawn, state]);
 }

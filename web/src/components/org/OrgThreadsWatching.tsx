@@ -79,7 +79,7 @@ export function OrgThreadsWatching({ threads, card, onReorder }: {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="org-thread-list" data-testid="org-thread-list" data-show="watching">
-              {/* A copy here draws no layers (no Move under, no drag grip): its own group's card has them. */}
+              {/* A copy here draws no layers (no Move under menu): its own group's card has them. */}
               <ThreadLayersContext.Provider value={null}>{threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}</ThreadLayersContext.Provider>
             </ul>
           </SortableContext>

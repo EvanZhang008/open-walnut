@@ -9,26 +9,15 @@ import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
 export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
 /**
- * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), its move's
- * line, a row of a parent card (opened, that row is a branch card around its card), a branch a folded
- * parent card counts in its "N more", or a parent card of its own (a thread others hang under). A card gone while its thread is drawn in one of these did not
- * leave, it changed its look (a Move under, a Take out, a drop): no close motion, no room kept.
+ * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), or its
+ * move's line. A card gone while its thread is drawn in one of these did not leave, it changed its
+ * look (a move to another group's line): no close motion, no room kept.
  * tests/web/thread-close-motion-guard.test.ts reads this list.
  */
 export const drawnAs = (q: string): string => [
   `${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`,
   `[data-testid="org-thread-move-note"][data-moved-id="${q}"]`,
-  ...layerLooks(q),
 ].join(', ');
-/** A parent card's looks of a thread (threads_layers): drawn for good, never a copy a frame away from going. */
-const layerLooks = (q: string): string[] => [
-  `[data-testid="org-thread-branch"][data-thread-id="${q}"]`,
-  `[data-testid="org-thread-branch-card"][data-thread-id="${q}"]`,
-  `[data-testid="org-thread-parent"][data-parent-id="${q}"]`,
-  // A branch of a folded parent card, counted in its "N more" (data-branches: every branch's id).
-  `[data-testid="org-thread-parent"][data-branches~="${q}"]`,
-];
-export const LAYER_LOOK = '[data-testid="org-thread-branch"], [data-testid="org-thread-branch-card"], [data-testid="org-thread-parent"]';
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
 /** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */

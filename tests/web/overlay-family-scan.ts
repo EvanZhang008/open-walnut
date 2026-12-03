@@ -47,7 +47,6 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/common/StaleBuildPill.tsx': 'a status pill pinned to the window corner, not a popover',
   'components/common/UnpairedNotice.tsx': 'a full-window notice page, not a dialog',
   'components/layout/RailItemPill.tsx': 'the rail\'s drag pill (a drag ghost)',
-  'components/org/ThreadLayerDrag.tsx': 'the title of a thread card being dragged, beside the pointer (a drag ghost)',
   'components/calendar/CalendarGridGhosts.tsx': 'the calendar\'s block being created (portalled into its day column) and its drag chip (a drag ghost)',
   'components/topics/TopicMention.tsx': 'portals each @Name chip into its slot in a message\'s words (the card it opens is MentionCard.tsx)',
   'components/layout/PhoneNotificationBell.tsx': 'the phone top bar\'s bell, portalled into the bar',

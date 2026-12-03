@@ -141,7 +141,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     // 2026-12-03, the user: "should be after the need before inprogress".
     const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
     const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    const render = flat.slice(at(flat, /<layer\.Provider value=/))
+    const render = flat.slice(at(flat, /<ThreadLayersContext\.Provider value=/))
     // The flat list: his open cards (Needs you, then the results), Pending triage, then the folds.
     expect(at(render, /data-show="open"/)).toBeLessThan(at(render, /^\s*\{triageGroup\}$/m))
     expect(at(render, /^\s*\{triageGroup\}$/m)).toBeLessThan(at(render, /data-testid="org-threads-snoozed"/))

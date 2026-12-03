@@ -35,9 +35,8 @@ describe('the held order of a Threads list', () => {
     // The pointer and the focus both reach the hold: the root spreads every handler.
     expect(src).toContain('onClick={onEntityClick} {...hold.handlers}>')
     expect(src).toMatch(/groups=\{hold\.groups\}/)
-    // The open list is drawn from the held order, through the layers (useLayerLists.ts, its `draw('open')`).
-    expect(src).toMatch(/useLayerLists\([^\n]*\{ open: hold\.open,/)
-    expect(src).toMatch(/\{layer\.draw\('open'\)\}/)
+    // The open list is drawn from the held order.
+    expect(src).toMatch(/\{hold\.open\.map\(\(t\) => card\(t\)\)\}/)
     // The open list and the groups are never drawn from the unheld arrays.
     expect(src).not.toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
     expect(src).not.toMatch(/groups=\{groups\}/)

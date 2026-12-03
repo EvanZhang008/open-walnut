@@ -41,7 +41,7 @@ import { closeFrames, closePlan, coverMs } from './close-motion';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
-  CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, LAYER_LOOK, focusKeeper, focusNearest, gapOf, hideAround,
+  CARD_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
 import { closeUp, fade, leftFlow, place, type Ghost } from './leave-motion-run';
@@ -105,18 +105,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const liveCards = (): HTMLElement[] =>
     Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((c) => !c.closest(`[${LEAVING_ATTR}]`));
 
-  /** The thread is drawn in this list still (drawnAs): as a card or its move's line, or in a parent card's look. */
-  const drawnAgain = (ids: readonly string[]): 'card' | 'layer' | null => {
-    let found: 'card' | 'layer' | null = null;
-    for (const id of ids) {
-      for (const el of Array.from(root.querySelectorAll(drawnAs(CSS.escape(id))))) {
-        if (el.closest(`[${LEAVING_ATTR}]`)) continue;
-        if (el.matches(LAYER_LOOK)) return 'layer';
-        found = 'card';
-      }
-    }
-    return found;
-  };
+  /** The thread is drawn in this list still (drawnAs): as a card or its move's line. */
+  const drawnAgain = (ids: readonly string[]): boolean =>
+    ids.some((id) => Array.from(root.querySelectorAll(drawnAs(CSS.escape(id)))).some((el) => !el.closest(`[${LEAVING_ATTR}]`)));
 
   /**
    * The pointer rests on a card below this one. `still`: at the end of a hold, the pointer really is
@@ -261,11 +252,10 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     for (const g of [...ghosts]) {
       if (g.state !== 'hold') continue;
       if (!(g.wrap ?? g.el).isConnected) { g.why = 'gone before it began'; finish(g); continue; }
-      const again = surface ? null : drawnAgain(g.ids);
+      const again = !surface && drawnAgain(g.ids);
       if (again) {
-        // His own card's other copy (Watching) follows a frame later: look once more then. A parent
-        // card's look of it is drawn for good: it goes now, never seen for a frame beside it.
-        if (again === 'card' && g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }
+        // His own card's other copy (Watching) follows a frame later: look once more then.
+        if (g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }
         g.why = 'still drawn';
         finish(g);
         continue;

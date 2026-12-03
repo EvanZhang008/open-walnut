@@ -200,41 +200,18 @@ describe('a close in a list of 200 cards', () => {
 })
 
 describe('a thread still drawn after the change', () => {
-  for (const [what, make] of [
-    ['a parent card\'s row', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-branch'); li.setAttribute('data-thread-id', id); return li }],
-    ['a parent card of its own', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-parent'); li.setAttribute('data-parent-id', id); return li }],
-    ['a branch a folded parent card counts', (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread-parent'); li.setAttribute('data-parent-id', 'p0'); li.setAttribute('data-branches', `b1 ${id} b2`); return li }],
-  ] as const) {
-    it(`never leaves when its card becomes ${what}`, async () => {
-      const ul = list(5)
-      const run = motion.attachLeaveMotion(ul)
-      const card = ul.children[1]!
-      ul.insertBefore(make(card.getAttribute('data-thread-id')!), ul.children[3]!)
-      card.remove()
-      await flush()
-      expect(ul.querySelector('[data-leaving]')).toBeNull()
-      expect(played).toEqual([])
-      run.stop()
-    })
-  }
-
-  it('his own card that becomes a row goes before the next frame (no look again a frame later)', async () => {
-    // Ids of its own: his leave stays noted a while, and other tests' cards are not his.
-    const ul = list(5, 'own-')
+  it('never leaves when its card becomes the line of its move to another group', async () => {
+    const ul = list(5)
     const run = motion.attachLeaveMotion(ul)
     const card = ul.children[1]!
-    const id = card.getAttribute('data-thread-id')!
-    parts.noteOwnLeave(id, true)
-    heldFrames = []
-    const row = document.createElement('li')
-    row.setAttribute('data-testid', 'org-thread-branch')
-    row.setAttribute('data-thread-id', id)
-    ul.insertBefore(row, ul.children[3]!)
+    const note = document.createElement('li')
+    note.setAttribute('data-testid', 'org-thread-move-note')
+    note.setAttribute('data-moved-id', card.getAttribute('data-thread-id')!)
+    ul.insertBefore(note, ul.children[3]!)
     card.remove()
     await flush()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
-    for (const cb of heldFrames.splice(0)) cb(0)
-    heldFrames = null
+    expect(played).toEqual([])
     run.stop()
   })
 })

@@ -1,29 +1,46 @@
 /**
- * Guard: every place that lists a node's thread cards goes through the one layers function
- * (experiment threads_layers, core/org/thread-layers-view.ts), so no list draws a branch without its
- * parent (rule 3) and the phone, the web and Threads only read one answer (rule 12).
+ * Guard: no list draws a thread inside another thread's card (experiment threads_layers, 2026-12-03,
+ * the user: the layered display was too complicated; every thread is its own card, and a thread under
+ * another carries one line, "Part of <parent title>", the title a link). Before, a parent thread was
+ * one card whose branches were rows inside it (and opened as cards inside it), drawn by one function
+ * every list went through; this is the guard of the class that came back the other way: a list, or
+ * a card, drawing cards in cards.
  *
  * The class, read from the source:
- *  - web: every `<ul className="org-thread-list ...">` (the list a thread card is drawn in) is filled
- *    by `drawEntries(...)` (thread-layer-entries.tsx) or `layer.draw(...)` (useLayerLists.ts), or by
- *    `{items}` in a file whose items come from drawEntries; the few that draw one card or a copy are
- *    listed in EXEMPT with why;
- *  - server: every answer of a node's thread cards (a `markShared(` of the routes) carries the parent
- *    the layers read (`parent`, from layerParents), so the phone's list knows it too.
- * A new list fails with its file and line.
+ *  - every file that holds a list of thread cards (`<ul className="org-thread-list ...">`) is one of
+ *    the list renderers below, and each such list sits in the list's own component, never inside
+ *    the card component (ThreadCard, ThreadItem) of OrgThreads.tsx;
+ *  - a thread's card is built only by a list renderer or a surface that draws one card (the top of a
+ *    chat, a task's held ask): `<ThreadItem` and `card(t)` calls stand in those files, after the
+ *    card component, never in it;
+ *  - the nested display's vocabulary is gone from the web source (a parent card, its rows, its
+ *    drag), and the view rule exports nothing of it;
+ *  - the parent is read in one place: only the line and the card menu read a thread's parent;
+ *  - server: every answer of a node's thread cards (a `markShared(` of the routes) still carries the
+ *    parent the line reads (`parent`, from threadParents), so the phone and older clients keep it.
+ * A new list or call fails with its file and line.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** Lists that never draw a node's list of cards, each with why it needs no parent card. */
-const EXEMPT: Record<string, string> = {
-  'web/src/components/org/OrgThreadsWatching.tsx': 'Watching draws copies of threads that are each drawn in their own group too, where their parent shows',
+/** Files that hold a list of thread cards, each with what it draws. */
+const LISTS: Record<string, string> = {
+  'web/src/components/org/OrgThreads.tsx': 'the flat layout\'s lists, each thread its own card',
+  'web/src/components/org/OrgThreadsByState.tsx': 'the groups layout, each thread its own card in its own group',
+  'web/src/components/org/OrgThreadsWatching.tsx': 'Watching: copies of threads that are each drawn in their own group too',
   'web/src/components/org/TopThread.tsx': 'the top of a chat draws one card at a time, stepping through them',
   'web/src/components/org/ThreadAskCard.tsx': 'a task\'s held ask drawn as its one card outside its Threads',
-  'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: messages not filed yet, so no thread there has a parent yet',
-  'web/src/components/org/ThreadParentCard.tsx': 'one branch opened in place inside its own parent card',
+  'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: messages not filed yet',
 }
+/** Files that build a thread's card (by ThreadItem or the list's `card`). */
+const BUILDERS = ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx']
+/** Where the card component of OrgThreads.tsx ends and the list component starts. */
+const LIST_COMPONENT = 'export function OrgThreads('
+/** The names of the nested display, gone from the web source. */
+const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
+/** Who reads a thread's parent in the web. */
+const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx']
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -34,54 +51,72 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 const lineAt = (code: string, i: number) => code.slice(0, i).split('\n').length
+const files = walk('web/src').map((f) => f.split(path.sep).join('/'))
+const read = (f: string) => fs.readFileSync(f, 'utf8')
+/** Code without comments, so a word in a note is no use of it. */
+const codeOf = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-/** The lists of one file that skip the layers. */
-export function listsPastLayers(f: string, code: string): string[] {
-  const bad: string[] = []
-  for (const m of code.matchAll(/<ul\s+className="org-thread-list\b[^"]*"[^>]*>/g)) {
-    const end = code.indexOf('</ul>', m.index!)
-    const body = code.slice(m.index! + m[0].length, end < 0 ? undefined : end)
-    const ok = /\bdrawEntries\(|\blayer\.draw\(/.test(body) || (/\{items\}/.test(body) && /\bitems\b[^\n]*=[^\n]*\bdrawEntries\(/.test(code))
-    if (!ok) bad.push(`${f}:${lineAt(code, m.index!)}`)
-  }
-  return bad
+/** The lists of thread cards in `code` that stand before `from` (inside a card component). */
+export function listsInCards(code: string, from: string): string[] {
+  const at = code.indexOf(from)
+  if (at < 0) return []
+  return [...code.matchAll(/<ul\s+className="org-thread-list\b/g)].filter((m) => m.index! < at).map((m) => `line ${lineAt(code, m.index!)}`)
+}
+/** Calls that build a thread's card (`<ThreadItem`, `card(t`) in `code` before `from`. */
+export function cardsInCards(code: string, from: string): string[] {
+  const at = code.indexOf(from)
+  return [...code.matchAll(/<ThreadItem\b|(?<![\w.])card\(\w/g)].filter((m) => at < 0 || m.index! < at).map((m) => `line ${lineAt(code, m.index!)}`)
 }
 
-describe('every list of thread cards draws through the layers', () => {
-  const files = walk('web/src').map((f) => f.split(path.sep).join('/'))
-
-  it('each web list of thread cards is filled by drawEntries or layer.draw', () => {
-    const bad = files.filter((f) => !(f in EXEMPT)).flatMap((f) => listsPastLayers(f, fs.readFileSync(f, 'utf8')))
-    expect(bad, 'draw the list with drawEntries (thread-layer-entries.tsx), or list it in EXEMPT with why').toEqual([])
+describe('no list draws a thread inside another thread\'s card', () => {
+  it('only the known list renderers hold a list of thread cards', () => {
+    const holding = files.filter((f) => /<ul\s+className="org-thread-list\b/.test(codeOf(read(f))))
+    expect(holding.sort()).toEqual(Object.keys(LISTS).sort())
+    for (const why of Object.values(LISTS)) expect(why.length).toBeGreaterThan(20)
   })
 
-  it('the exempt files still exist and still hold a list', () => {
-    for (const [f, why] of Object.entries(EXEMPT)) {
-      expect(fs.existsSync(f), f).toBe(true)
-      expect(fs.readFileSync(f, 'utf8'), f).toMatch(/className="org-thread-list\b/)
-      expect(why.length).toBeGreaterThan(20)
-    }
+  it('the lists stand in the list component, never in the card component', () => {
+    expect(listsInCards(codeOf(read('web/src/components/org/OrgThreads.tsx')), LIST_COMPONENT)).toEqual([])
   })
 
-  it('the check catches a list drawn with plain cards', () => {
-    const ok = `<ul className="org-thread-list" data-show="open">{layer.draw('open')}</ul>`
-    expect(listsPastLayers('x.tsx', ok)).toEqual([])
-    expect(listsPastLayers('x.tsx', `const items = open ? drawEntries(e, card) : []\n<ul className="org-thread-list">{items}</ul>`)).toEqual([])
-    expect(listsPastLayers('x.tsx', `<ul className="org-thread-list" data-show="open">{open.map((t) => card(t))}</ul>`)).toEqual(['x.tsx:1'])
-    expect(listsPastLayers('x.tsx', `const items = list.map(card)\n<ul className="org-thread-list">{items}</ul>`)).toEqual(['x.tsx:2'])
+  it('only the list renderers and the one-card surfaces build a thread card, and not inside a card', () => {
+    const building = files.filter((f) => /<ThreadItem\b/.test(codeOf(read(f))) || (/org\/OrgThreads/.test(f) || /org\/OrgThreadsByState/.test(f) || /org\/OrgThreadsWatching/.test(f)) && /(?<![\w.])card\(\w/.test(codeOf(read(f))))
+    expect(building.sort()).toEqual([...BUILDERS].sort())
+    expect(cardsInCards(codeOf(read('web/src/components/org/OrgThreads.tsx')), LIST_COMPONENT)).toEqual([])
+  })
+
+  it('the nested display is gone: no parent card, no rows, no drag', () => {
+    const found = files.flatMap((f) => NESTED.filter((w) => codeOf(read(f)).includes(w)).map((w) => `${f}: ${w}`))
+    expect(found).toEqual([])
+    const view = read('src/core/org/thread-layers-view.ts')
+    for (const w of ['layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'ParentEntry', 'LayerRow', 'UnderMark']) expect(view, w).not.toContain(w)
+  })
+
+  it('the parent of a thread is read in one place: the line and the card menu', () => {
+    const readers = files.filter((f) => /\b(threadParents|parentLines|moveTargets)\b/.test(codeOf(read(f))))
+    expect(readers.sort()).toEqual([...PARENT_READERS].sort())
+  })
+
+  it('the check catches a list in a card and a card built in a card', () => {
+    const code = `function ThreadCard() { return <ul className="org-thread-list">{x}</ul> }\nexport function OrgThreads() {}`
+    expect(listsInCards(code, LIST_COMPONENT)).toEqual(['line 1'])
+    expect(listsInCards('export function OrgThreads() { return <ul className="org-thread-list"/> }', LIST_COMPONENT)).toEqual([])
+    expect(cardsInCards('function ThreadCard() { return <li>{card(t)}</li> }\nexport function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
+    expect(cardsInCards('function ThreadCard() { return <ThreadItem t={t} /> }\nexport function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
+    expect(cardsInCards('export function OrgThreads() { return <ThreadItem t={t} /> }', LIST_COMPONENT)).toEqual([])
   })
 
   it('every server answer of a node\'s thread cards carries the parent', () => {
     const bad: string[] = []
     for (const f of walk('src/web/routes').map((x) => x.split(path.sep).join('/'))) {
-      const lines = fs.readFileSync(f, 'utf8').split('\n')
+      const lines = read(f).split('\n')
       lines.forEach((l, i) => {
         if (!/\bmarkShared\(/.test(l) || /function markShared/.test(l)) return
         if (!lines.slice(Math.max(0, i - 3), i + 1).some((x) => /\bparent\b/.test(x))) bad.push(`${f}:${i + 1}`)
       })
     }
-    expect(bad, 'add `parent` from layerParents (org-threads-v1.ts) to the answer').toEqual([])
+    expect(bad, 'add `parent` from threadParents (org-threads-v1.ts) to the answer').toEqual([])
     // Over all of the node's own threads, Walnut's placements left out while its switch is off (branchesDrawn).
-    expect(fs.readFileSync('src/web/routes/org-threads-v1.ts', 'utf8')).toMatch(/threadParents\((?:branchesDrawn\()?mine\b/)
+    expect(read('src/web/routes/org-threads-v1.ts')).toMatch(/threadParents\((?:branchesDrawn\()?mine\b/)
   })
 })

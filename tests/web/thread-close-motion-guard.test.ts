@@ -15,9 +15,9 @@
  *    carries what the motion reads to find a card (CARD_ROWS: the test id and the thread's id on the
  *    same element), and it is drawn only inside a root that runs the motion;
  *  - every other look a thread has in a list (an element whose test id names a thread kind and that
- *    carries its id: a move's line, a parent card, a branch row, an opened branch) is in OTHER_LOOKS
- *    with why it leaves as it does, and in the motion's drawnAs, so a card that turns into it (Move
- *    under, Take out, a drop) is no leave; a new look fails until it is listed and wired;
+ *    carries its id: a move's line) is in OTHER_LOOKS
+ *    with why it leaves as it does, and in the motion's drawnAs, so a card that turns into it (a
+ *    move to another group's line) is no leave; a new look fails until it is listed and wired;
  *  - a root that goes whole with its card (the chat's top, a task row's asks) hands its close to the
  *    box that stays (leave-handover.ts), and a surface's own keeper of its room waits for its copy;
  *  - every row it puts back in its place is told to the box's scroll keeper (SCROLL_PUTBACK_EVENT),
@@ -62,13 +62,10 @@ const CARD_KINDS: Record<string, { why: string; leaves: boolean }> = {
  */
 const OTHER_LOOKS: Record<string, { file: string; attr: string; also?: string; why: string }> = {
   'org-thread-move-note': { file: 'web/src/components/org/OrgThreadsByState.tsx', attr: 'data-moved-id', why: 'a move\'s line ("Moved to"), the last look of a card that moved: it goes at once with its own fold' },
-  'org-thread-parent': { file: 'web/src/components/org/ThreadParentCard.tsx', attr: 'data-parent-id', also: 'data-branches', why: 'a parent card: it holds rows, no card, so it leaves at once (a parent with no open branch is drawn no more; after Acknowledge all it is drawn whole in another group); an opened branch inside it plays the close as a card' },
-  'org-thread-branch': { file: 'web/src/components/org/ThreadBranchRow.tsx', attr: 'data-thread-id', why: 'a branch row, one line in a parent card: it leaves at once with its card\'s redraw (Acknowledge all, the branch closed)' },
-  'org-thread-branch-card': { file: 'web/src/components/org/ThreadParentCard.tsx', attr: 'data-thread-id', why: 'an opened branch: around the thread\'s card (ThreadCard), which plays the close as every card does' },
 }
 /** Elements with a thread kind's test id and a thread's id that are no look of a thread in a list. */
 const NOT_LOOKS: Record<string, string> = {
-  'org-thread-under': 'the "Under" mark inside a card, naming its parent: it goes with the card',
+  'org-thread-parent-line': 'the "Part of" line inside a card, naming its parent: it goes with the card',
 }
 const drawing = (tag: string) => FILES.filter((f) => new RegExp(`<${tag}[\\s/>]`).test(codeOf(f)))
 

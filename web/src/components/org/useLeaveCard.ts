@@ -73,22 +73,6 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
   };
 }
 
-/**
- * The same path for one control over many cards (a parent card's Acknowledge all, ThreadParentCard):
- * each thread's patch as its own card's would be, marked with the card (`card`, the parent card's id)
- * its row is drawn in. Resolves whether every one was taken.
- */
-export function useLeaveMany(state: OrgThreadsState | undefined, card: string): { patch: (threadIds: readonly string[], patch: OrgThreadPatch) => Promise<boolean> } {
-  return {
-    patch: async (threadIds, patch) => {
-      if (!state) return false;
-      // Each with the card it is drawn in, so each row leaves in the frame of the click (useLeftNow).
-      const done = await Promise.all(threadIds.map((id) => state.update(id, patch, card)));
-      return done.every(Boolean);
-    },
-  };
-}
-
 const NOOP_SUBSCRIBE = (): (() => void) => () => {};
 const NOT_LEFT = (): boolean => false;
 

@@ -23,9 +23,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import { DisclosureButton } from '@/components/controls';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, layerThreadGroups, plainLists, type ThreadGroup } from '@open-walnut/thread-groups';
-import { ThreadLayersContext, useThreadLayers } from './thread-layers-context';
-import { LayerNote, drawEntries } from './thread-layer-entries';
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { MOVE_NOTE_MS, shownGroups, useThreadMoves, type ThreadMove } from './thread-moves';
 import { EmptyState } from '@/components/common/EmptyState';
 
@@ -143,14 +141,6 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
 }) {
   const shown = useMemo(() => shownGroups(opened), [opened]);
   const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
-  // Threads under a parent (threads_layers): each group's entries; its count stays its threads (rule 4).
-  const layers = useThreadLayers();
-  const layered = useMemo(() => (layers ? layerThreadGroups(groups, layers.all) : plainLists(groups)), [groups, layers?.all]);
-  const reveal = useLeanCallback((key: string) => {
-    const g = THREAD_GROUPS.find((x) => layered[x].some((e) => e.key === key));
-    if (g && !shown.has(g)) onOpen(g, true);
-  }, [layered, shown, onOpen]);
-  const withReveal = useMemo(() => (layers ? { ...layers, reveal } : null), [layers, reveal]);
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
   // when the card it was on leaves, the focus would drop to the page (keepFocusHome).
@@ -185,8 +175,7 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     const notes = open ? moves.filter((m) => m.from === g) : [];
     if (!list.length && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
-    const items: ReactNode[] = open ? drawEntries(layered[g], layers?.card ?? card) : [];
-    if (open && list.length && !layered[g].length) items.push(<LayerNote key="layer-note" n={list.length} />);
+    const items: ReactNode[] = open ? list.map((t) => card(t)) : [];
     for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
     const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span>;
@@ -217,12 +206,10 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
       onFocus={(e) => { hadFocus.current = true; wasTyping.current = isTypingField(e.target); focusAt.current = placeOf(e.target, groups) ?? focusAt.current; }}
       onBlur={(e) => { if (!e.relatedTarget || !(e.currentTarget.contains(e.relatedTarget as Node))) hadFocus.current = false; }}
     >
-      <ThreadLayersContext.Provider value={withReveal}>
       {watching}
-      {FOR_HIM_GROUPS.map((g) => section(g))}
-      {triage}
-      {FOLDED_GROUPS.map((g) => section(g))}
-      </ThreadLayersContext.Provider>
+    {FOR_HIM_GROUPS.map((g) => section(g))}
+    {triage}
+    {FOLDED_GROUPS.map((g) => section(g))}
     </div>
   );
 }
