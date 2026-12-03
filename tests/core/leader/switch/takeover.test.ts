@@ -518,7 +518,7 @@ describe('the standby\'s watch', () => {
   /** Rounds of the watch, counted by its status's time (a round sets it once). */
   const rounds = async (watch: { status(): { at: string } }, n: number) => {
     const seenAt = new Set<string>()
-    await until(`${n} rounds of the watch`, () => { seenAt.add(watch.status().at); return seenAt.size > n }, 20_000)
+    await until(`${n} rounds of the watch`, () => { seenAt.add(watch.status().at); return seenAt.size > n })
   }
 
   it('with the takeover off it reads only, for its note: nothing counted or begun, the state stays off, the witnesses change only in their notes', async () => {
@@ -532,18 +532,24 @@ describe('the standby\'s watch', () => {
     reads = 0
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     // The record runs out (its hold, a few seconds): the note says so, and the takeover is off.
-    await until('every witness\'s note to say the leader is gone', () => { states.add(watch.status().state); return ['w1', 'w2', 'w3'].every((w) => watchNote(w)?.gone === true) }, 20_000, () => ({ status: watch.status(), note: watchNote('w1') }))
+    await until('every witness\'s note to say the leader is gone', () => { states.add(watch.status().state); return ['w1', 'w2', 'w3'].every((w) => watchNote(w)?.gone === true) }, () => ({ status: watch.status(), note: watchNote('w1') }))
     await moreRounds(4)
     states.add(watch.status().state)
-    watch.stop()
+    // The round in flight ends with the stop (found under load: the files were compared while its read still held
+    // each record's lock, so three `permit-record.json.lock/pid` files of this process read as left behind).
+    await watch.stop()
     // A note write in flight at the stop lands (it is never awaited by the round): wait for the files to settle.
     let last = ''
-    await until('the notes to settle', () => { const now = JSON.stringify(['w1', 'w2', 'w3'].map(watchNote)); const same = now === last; last = now; return same }, 10_000)
+    await until('the notes to settle', () => { const now = JSON.stringify(['w1', 'w2', 'w3'].map(watchNote)); const same = now === last; last = now; return same })
     expect([...states]).toEqual(['off'])
     expect(watch.status().why).toMatch(/takeover is off/)
     expect(reads).toBeGreaterThanOrEqual(4)
     expect(started).toEqual([])
-    // Only reads reached the witnesses: every record and file there byte for byte as before, the notes aside.
+    // Only reads reached the witnesses: every record and file there byte for byte as before, the notes aside. A read a
+    // slow witness answers after its round gave up on it releases its lock in its own time; a lock left for good, or a
+    // changed record, still fails here on the test's timeout.
+    const same = () => { try { expect(witnessFiles()).toEqual(before); return true } catch { return false } }
+    await until('every witness lock of a read in flight to be released', same, () => Object.keys(witnessFiles()).filter((f) => !(f in before)))
     expect(witnessFiles()).toEqual(before)
     for (const w of ['w1', 'w2', 'w3']) {
       expect(watchNote(w)).toMatchObject({ machine: 'machine-a', step: 'off', why: TAKEOVER_OFF_WHY, leader: 'machine-b', gone: true, answered: 3, of: 3, needed: 2 })
@@ -564,7 +570,7 @@ describe('the standby\'s watch', () => {
     reads = 0
     const watch = startTakeoverWatch({ standbyDir: standby('machine-a'), env: { WALNUT_MACHINE_ID_FILE: f }, everyMs: 250, now: fast, read, start: async () => ({ ok: true }) })!
     await rounds(watch, 4)
-    watch.stop()
+    await watch.stop()
     expect(watch.status().state).toBe('off')
     expect(reads).toBe(0)
     for (const w of settings.witnesses) expect(fs.existsSync(path.join(w.dir, NOTES_FILE))).toBe(false)
@@ -580,7 +586,7 @@ describe('the standby\'s watch', () => {
     reads = 0
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async () => ({ ok: true }) })!
     await rounds(watch, 4)
-    watch.stop()
+    await watch.stop()
     expect(watch.status().state).toBe('off')
     expect(reads).toBe(0)
     for (const w of settings.witnesses) expect(fs.existsSync(path.join(w.dir, NOTES_FILE))).toBe(false)
