@@ -13,7 +13,7 @@ export const STOPPING_LOSES = 'No machine can take over and no switch is possibl
 
 /** Why a stop did not go through (useStandbyStop.ts): its read back, another refusal, or no answer at all. */
 export type StopRefusal =
-  | { kind: 'read-back'; why: string; takeoverOff: boolean }
+  | { kind: 'read-back'; why: string; takeoverOff: boolean; code?: string; step?: string }
   | { kind: 'refused'; why: string }
   | { kind: 'unknown'; why: string };
 
@@ -49,13 +49,13 @@ export function keptLine(f: LeaderHostsFacts): string {
   return `Kept here: ${behind}${s?.dir ? `, in ${s.dir}` : ''}.`;
 }
 
-/** A watch's state as the end of "at its last check, X's watch ..." (core/leader/switch/standby-stop.ts ACTIVE). */
+/** The standby's takeover check as the end of "when it last checked, X ..." (core/leader/switch/standby-stop.ts ACTIVE). */
 const ACTIVE: Record<string, string> = {
-  watching: 'still watches to take over',
-  gone: 'found the leader gone and may take over',
-  'waiting-for-person': 'waits for you to confirm a takeover',
+  watching: 'was still ready to take over',
+  gone: 'found your main Walnut gone and may take over',
+  'waiting-for-person': 'was waiting for you to confirm a takeover',
   started: 'was taking over',
-  'given-up': 'had given up a takeover, and may try again',
+  'given-up': 'had given up a takeover and may try again',
 };
 
 /**
@@ -64,13 +64,13 @@ const ACTIVE: Record<string, string> = {
  */
 export function readBackWords(r: { code?: string; step?: string; why?: string } | null, name: string): string {
   switch (r?.code) {
-    case 'unknown-machine': return `${name} is not one of the leader switch's machines, so its watch cannot be read back`;
-    case 'unreached': return `no witness answered the read back of ${name}'s watch`;
-    case 'no-note': return `none of the witnesses that answered has a check from ${name}'s watch (it may not be running there)`;
-    case 'stale': return `${name}'s last check is too old to show what its watch does now`;
-    case 'ahead': return `${name}'s last check is dated ahead of this clock`;
-    case 'not-yet': return `${name}'s watch has not checked since the takeover was turned off; it does once the next copy lands`;
-    case 'active': return `at its last check, ${name}'s watch ${ACTIVE[r.step ?? ''] ?? `was ${r.step}`}`;
-    default: return r?.why ?? 'the read back did not answer';
+    case 'unknown-machine': return `${name} is not one of the machines the leader switch moves between, so Walnut cannot ask it`;
+    case 'unreached': return `Walnut could not reach a witness to ask about ${name}`;
+    case 'no-note': return `no witness has heard from ${name}'s takeover check yet (it may not run there)`;
+    case 'stale': return `${name} last checked too long ago to tell what it does now`;
+    case 'ahead': return `${name}'s last check is dated ahead of this computer's clock`;
+    case 'not-yet': return `${name} has not checked since it was turned off; it checks when the next copy arrives`;
+    case 'active': return `when it last checked, ${name} ${ACTIVE[r.step ?? ''] ?? `was ${r.step}`}`;
+    default: return r?.why ?? 'Walnut could not tell';
   }
 }

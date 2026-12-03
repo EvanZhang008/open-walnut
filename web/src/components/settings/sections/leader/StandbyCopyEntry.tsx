@@ -12,7 +12,7 @@ import { SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { RemoveConfirmRow } from '../RemoveConfirmRow';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { takeoverRow } from './main-walnut-model';
+import { takeoverRow, withTurnOff } from './main-walnut-model';
 import { standbyEntry } from './setup-model';
 import { clock } from './leader-hosts-model';
 import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine } from './standby-part-model';
@@ -30,7 +30,8 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
   const stopped = stoppedLine(f, alias);
   if (!e && !stopped) return null;
   const here = holdsHere(f, alias);
-  const t = here ? takeoverRow(f, ctx.names) : null;
+  // What the refused stop said stands in while the page could not read its facts again.
+  const t = here ? takeoverRow(withTurnOff(f, stop.offResult), ctx.names) : null;
   // Kept here: how far behind and where, and when it was set up from this page (the setup record).
   const rec = f.setup?.record;
   const kept = here ? `${keptLine(f)}${rec ? ` Set up from this page ${clock(rec.savedAt)}.` : ''}` : null;

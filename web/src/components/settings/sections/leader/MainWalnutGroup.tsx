@@ -18,7 +18,7 @@ import { SettingsGroup, SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { WHEN_IT_ACTS, mainWitnesses, takeoverRow, whatEndsPermission } from './main-walnut-model';
+import { WHEN_IT_ACTS, mainWitnesses, takeoverRow, whatEndsPermission, withTurnOff } from './main-walnut-model';
 import { useTakeoverOff } from './useTakeoverOff';
 
 export function MainWalnutGroup() {
@@ -28,13 +28,19 @@ export function MainWalnutGroup() {
   const standbyName = standbyHost ? ctx?.names.host(standbyHost) ?? standbyHost : 'the standby';
   const off = useTakeoverOff(standbyHost, standbyName);
   if (!ctx?.facts?.on) return null;
-  // The switch goes off and disabled once it is off: the focus lands on what follows, Check again while the standby
-  // has not confirmed, else the row's words (focus-landed.ts rings it), never the page.
-  const turnOff = () => void off.turnOff().then(() => requestAnimationFrame(() => {
+  // A press keeps the focus where it can (the switch while it stays on, Check again while it is there); once the
+  // switch went off and disabled, it lands on Check again, or on the row's word once confirmed (focus-landed.ts).
+  const landAfter = () => requestAnimationFrame(() => {
+    const sw = document.getElementById('rh-main-takeover-switch') as HTMLButtonElement | null;
+    if (sw && !sw.disabled && document.activeElement === sw) return;
     const again = document.querySelector<HTMLElement>('[data-testid="rh-main-takeover-check"]');
-    if (!focusLanded(again)) focusLanded(document.getElementById('rh-main-takeover-help'));
-  }));
-  const { facts, names } = ctx;
+    if (again && document.activeElement === again) return;
+    if (!focusLanded(again)) focusLanded(document.getElementById('rh-main-takeover-word'));
+  });
+  const turnOff = () => void off.turnOff().then(landAfter);
+  const checkAgain = () => void off.checkAgain().then(landAfter);
+  const facts = withTurnOff(ctx.facts, off.result);
+  const { names } = ctx;
   // The away answer carries the standby's last check only: these settings are the main Walnut's, read on it.
   if (facts.away) {
     return (
@@ -45,8 +51,8 @@ export function MainWalnutGroup() {
   }
   const w = mainWitnesses(facts, names);
   const t = takeoverRow(facts, names);
-  // Busy from the switch (on until now): turning it off. From Check again it is off already.
-  const turning = off.busy && t.on;
+  // The switch's press: it stays where it was until the answer comes (the approved design), saying it asks meanwhile.
+  const turning = off.busy === 'off';
   const shown = details && w.details.length > 0;
   return (
     <SettingsGroup heading="Main Walnut" data-testid="rh-main-walnut">
@@ -91,19 +97,19 @@ export function MainWalnutGroup() {
         data-takeover={t.on ? 'on' : 'off'}
         htmlFor="rh-main-takeover-switch"
         // Only the switch is dimmed: its reason is what this row is for, read at full contrast.
-        help={<span id="rh-main-takeover-help" className="rh-main-takeover-help" data-testid="rh-main-takeover-help">{turning ? `Turning it off, then reading it back from ${standbyName}...` : t.help}</span>}
+        help={<span id="rh-main-takeover-help" data-testid="rh-main-takeover-help">{turning ? `Turning it off, then asking ${standbyName} to confirm...` : t.help}</span>}
         error={off.error}
         control={
           <span className="rh-main-takeover-control">
-            {turning || !t.tone
-              ? <span className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{turning ? 'Reading back' : t.word}</span>
-              : <NoticeStatus tone={t.tone} whole><span data-testid="rh-main-takeover-word">{t.word}</span></NoticeStatus>}
+            <NoticeStatus tone={turning ? 'live' : t.tone} whole>
+              <span id="rh-main-takeover-word" className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{turning ? 'Asking' : t.word}</span>
+            </NoticeStatus>
             {/* Busy, it keeps the focus (aria-busy; a second flip is ignored by the hook). */}
             <ToggleSwitch
               id="rh-main-takeover-switch"
-              checked={t.on && !off.busy}
-              disabled={!t.canTurnOff && !off.busy}
-              busy={off.busy}
+              checked={t.on}
+              disabled={!t.canTurnOff && !turning}
+              busy={turning}
               onChange={(v) => { if (!v && !off.busy) turnOff(); }}
               aria-describedby="rh-main-takeover-help"
               data-testid="rh-main-takeover-switch"
@@ -119,9 +125,9 @@ export function MainWalnutGroup() {
           help={<span data-testid="rh-main-takeover-standby-help">{t.standby.help}</span>}
           control={
             <span className="rh-main-takeover-control">
-              <NoticeStatus tone="warn" whole>{t.standby.word}</NoticeStatus>
+              <NoticeStatus tone={t.standby.tone} whole>{t.standby.word}</NoticeStatus>
               {facts.canAct && facts.here?.leads && (
-                <SettingsButton data-testid="rh-main-takeover-check" busy={off.busy} busyLabel="Reading back..." holdFocus onClick={turnOff}>
+                <SettingsButton data-testid="rh-main-takeover-check" busy={off.busy === 'check'} busyLabel="Asking..." reserve={['Check again', 'Asking...']} holdFocus onClick={checkAgain}>
                   Check again
                 </SettingsButton>
               )}

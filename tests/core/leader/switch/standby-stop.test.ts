@@ -154,6 +154,14 @@ describe('turnTakeoverOff', () => {
     expect(log).toEqual(['takeover off', 'takeover off'])
   })
 
+  it('Check again only asks: never a write, and a takeover on again is refused as it is (takeover_on)', async () => {
+    takeover = false
+    expect(await turnTakeoverOff(deps(), undefined, { check: true })).toMatchObject({ confirmed: true, turnedOff: false })
+    takeover = true
+    await expect(turnTakeoverOff(deps(), undefined, { check: true })).rejects.toMatchObject({ code: 'takeover_on' })
+    expect([log, takeover]).toEqual([['read back'], true])
+  })
+
   it('confirmed for another place than the one keeping the copy: nothing done (standby_moved)', async () => {
     await expect(turnTakeoverOff(deps(), { host: 'spare-box' })).rejects.toMatchObject({ code: 'standby_moved' })
     expect([log, takeover, await lastTakeoverOff()]).toEqual([[], true, null])

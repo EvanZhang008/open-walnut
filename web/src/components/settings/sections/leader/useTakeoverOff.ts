@@ -1,42 +1,66 @@
 /**
  * Turn the automatic takeover off from More settings > Main Walnut (POST /api/leader-hosts/setup/takeover-off, server
- * core/leader/switch/standby-stop.ts turnTakeoverOff): off in config.yaml, then a read back of the standby's watch.
- * Whether the standby took it is the page's facts (`takeoverOff`, read again either way), so a read back that did not
- * confirm it leaves no red line here: the row says "Still active" with why. Only a refusal, or no answer at all, does.
+ * core/leader/switch/standby-stop.ts turnTakeoverOff): off in config.yaml, then the standby is asked whether it took
+ * it. Check again only asks (`check`), never writes: a takeover turned on again meanwhile is not turned off for you.
+ * Whether the standby took it is the page's facts (`takeoverOff`, read again after each press), so an answer that does
+ * not confirm it is no red line here: the row says so. Only a refusal, or no answer at all, is. What a press answered
+ * stands in for the facts while the page could not read them again (`result`).
  */
 import { useState } from 'react';
-import { turnTakeoverOff } from '@/api/leader-hosts';
+import { turnTakeoverOff, type TakeoverOffResult } from '@/api/leader-hosts';
+import { ApiError } from '@/api/api-error';
 import { log } from '@/utils/log';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { refusalOf } from './useStandbyStop';
 
 export interface TakeoverOff {
-  busy: boolean;
+  /** What runs: the switch's turn-off, or Check again. */
+  busy: 'off' | 'check' | null;
   /** Why the last press did not go through (a refusal, or no answer), or null. */
   error: string | null;
+  /** What the last press answered, kept only while the page could not read its facts again. */
+  result: TakeoverOffResult | null;
   turnOff(): Promise<void>;
+  checkAgain(): Promise<void>;
+}
+
+function answered(err: unknown): TakeoverOffResult | null {
+  const b = err instanceof ApiError && err.body && typeof err.body === 'object' ? err.body as Partial<TakeoverOffResult> : null;
+  return b && b.confirmed === false && typeof b.at === 'number' ? b as TakeoverOffResult : null;
 }
 
 /** `host`: the standby's row the page shows (null: a folder on this machine); `name`: its name. */
 export function useTakeoverOff(host: string | null, name: string): TakeoverOff {
   const ctx = useLeaderHosts();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<TakeoverOff['busy']>(null);
   const [error, setError] = useState<string | null>(null);
-  const turnOff = async () => {
+  const [result, setResult] = useState<TakeoverOffResult | null>(null);
+  const press = async (kind: 'off' | 'check') => {
     if (busy) return;
-    setBusy(true);
+    setBusy(kind);
     setError(null);
+    let got: TakeoverOffResult | null = null;
+    let lost = false;
     try {
-      await turnTakeoverOff(host);
+      got = await turnTakeoverOff(host, { check: kind === 'check' });
     } catch (err) {
-      const r = refusalOf(err, name);
-      log.debug('leader-takeover', 'turn-off not confirmed', { kind: r.kind, why: r.why });
-      if (r.kind === 'unknown') setError(`Couldn't confirm the change: ${r.why}. The switch shows what Walnut reads now.`);
-      else if (r.kind === 'refused') setError(r.why);
+      got = answered(err);
+      if (!got) {
+        const r = refusalOf(err, name);
+        log.debug('leader-takeover', 'turn-off not answered', { kind: r.kind, why: r.why });
+        if (r.kind === 'unknown') lost = true;
+        else setError(r.why);
+      }
     } finally {
-      await ctx?.refresh().catch(() => false);
-      setBusy(false);
+      const read = await ctx?.refresh().catch(() => false);
+      setResult(read ? null : got);
+      if (lost) {
+        setError(read
+          ? "Walnut did not answer, so it is not known whether it turned off. The switch shows what Walnut says now."
+          : "Walnut did not answer, so it is not known whether it turned off, and the page could not read it again.");
+      }
+      setBusy(null);
     }
   };
-  return { busy, error, turnOff };
+  return { busy, error, result, turnOff: () => press('off'), checkAgain: () => press('check') };
 }

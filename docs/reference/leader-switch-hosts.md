@@ -374,22 +374,30 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
 - **Turning it off** (`useTakeoverOff.ts`, `POST /api/leader-hosts/setup/takeover-off`, `standby-stop.ts
   turnTakeoverOff`): the person's (403 `person_at_this_machine` for a session, as the `leader_switch` rule of `PUT
   /api/config`), with the host the page shows the copy on (409 `standby_moved` when it moved). The same order as the
-  stop's first two steps: `leader_switch.takeover.enabled` false in config.yaml, then the read back of the standby's
-  watch, an `off` note newer than that moment; the copies run on. While the read back cannot show it (409
-  `takeover_unconfirmed` with `readBack` and why) the row reads "Still active" (amber): "Turned off here. Still active
-  until cloud-box reads back that it will not start a takeover.", with an "On cloud-box" line under it ("Read back at
-  9:41 PM: cloud-box's watch has not checked since the takeover was turned off; it does once the next copy lands.")
-  and Check again, which reads back again and writes nothing. Once it confirms: "Off. cloud-box confirmed at 9:40 PM
-  that it won't take over automatically. Only config.yaml turns it on again." A standby copy in a folder here, or
-  none, has no other machine to take over: confirmed at once. Not confirmed is the row's state, not an error; a press
-  with no answer says so in the row's error line ("Couldn't confirm the change: ..."). The moment it went off and the
-  last read back, a stop's too, are kept beside the home (`local/leader-switch/takeover-off.json`, this machine's own,
-  written after each step, the moment before the config write), so a restart still says "Still active" and an older
-  `off` note still does not confirm it; GET `takeoverOff` gives it for the copy kept now. Once the config reads the
-  takeover on again (by hand), both are dropped. Known gap: the standby moved to another host meanwhile, the page
-  follows the new one and says nothing more of the old host's watch, whose copy stays until deleted. This server's own takeover
-  safeguards (registered slots, no batch while its permission ran out, `boot.ts`) stay until its next start: they
-  cannot start a takeover, so the row does not wait on them.
+  stop's first two steps: `leader_switch.takeover.enabled` false in config.yaml, then the standby is asked (its
+  watch's newest note, an `off` newer than that moment); the copies run on. The switch stays where it was until the
+  answer comes ("Asking", aria-busy, it keeps the focus), as the approved design draws a save. While the answer
+  cannot show it (409 `takeover_unconfirmed` with `readBack` and why) the row reads "Still active" (amber):
+  "Turned off here. cloud-box hasn't confirmed yet, so it may still take over.", with an "On cloud-box" line under
+  it ("Not confirmed"; "Last asked at 9:41 PM: cloud-box has not checked since it was turned off; it checks when the
+  next copy arrives.") and Check again, which only asks (`check: true`: never a write; a takeover turned on again
+  meanwhile answers 409 `takeover_on` and stays on). A takeover already under way at the standby reads apart:
+  "Takeover started" (red), "turning it off does not stop one already under way". Once it confirms: "Off" (green),
+  "Off. cloud-box confirmed at 9:40 PM that it won't take over automatically. Only config.yaml turns it on again."
+  The word is always a NoticeStatus: muted for what the config says ("On", "In config.yaml", "Not available"), no
+  green before the standby confirmed. A standby copy in a folder here, or none, has no other machine to take over:
+  confirmed at once. Not confirmed is the row's state, not an error; a press with no answer says so in the row's
+  error line ("Walnut did not answer, so it is not known whether it turned off. ..."), the switch keeps the focus.
+  After a press the focus lands on Check again, or on the row's word once confirmed (never the help text). What a
+  press answered stands in for the facts while the page cannot read them again (`withTurnOff`), a refused stop's
+  too. The moment it went off and the last answer, a stop's too, are kept beside the home
+  (`local/leader-switch/takeover-off.json`, this machine's own, written after each step, the moment before the config
+  write), so a restart still says "Still active" and an older `off` note still does not confirm it; GET
+  `takeoverOff` gives it for the copy kept now. Once the config reads the takeover on again (by hand), both are
+  dropped. Known gap: the standby moved to another host meanwhile, the page follows the new one and says nothing more
+  of the old host's watch, whose copy stays until deleted. This server's own takeover safeguards (registered slots,
+  no batch while its permission ran out, `boot.ts`) stay until its next start: they cannot start a takeover, so the
+  row does not wait on them, and draws no "Restart needed" the design had.
 - **When it would act** and **What ends the permission**: the three conditions together, and quitting Walnut or
   shutting the machine down among the ways the permission ends.
 

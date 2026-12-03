@@ -12,7 +12,8 @@
  *   POST /stop       stop the standby copy: the takeover off, a read back of the standby's watch, then `standby` removed
  *                    (core/leader/switch/standby-stop.ts); 409 standby_unconfirmed when the read back cannot show it safe
  *   POST /takeover-off the automatic takeover off, then the same read back; the copies run on. 409 takeover_unconfirmed
- *                    while the read back cannot show the standby will not start one (pressed again, it reads back again)
+ *                    while the read back cannot show the standby will not start one; { check: true } reads back only
+ *                    (409 takeover_on when it is on again)
  *
  * Who may act: the save, the undo and the stop change the machines a switch starts commands on and the witnesses that decide who
  * may write, so only the person at this computer does them (as PUT /api/config's leader_switch rule). The rest changes
@@ -172,7 +173,9 @@ leaderHostsSetupRouter.post('/takeover-off', async (req, res, next) => {
       import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'), import('../../utils/format.js'),
     ])
     try {
-      const r = await turnTakeoverOff(await productionStandbyStopDeps(WALNUT_HOME, process.env), expectedHost(req))
+      // `check` (Check again): read back only; it never turns off a takeover turned on again meanwhile.
+      const check = (req.body as { check?: unknown } | undefined)?.check === true
+      const r = await turnTakeoverOff(await productionStandbyStopDeps(WALNUT_HOME, process.env), expectedHost(req), { check })
       log.web.info('leader takeover: turned off from Settings', r.confirmed ? { host: r.host, turnedOff: r.turnedOff, readBack: r.readBack } : { host: r.host, turnedOff: r.turnedOff, code: r.code, why: r.why })
       if (r.confirmed) { res.json(r); return }
       res.status(409).json({ ...r, error: `Turned off here, not confirmed by ${r.host ?? 'the standby'} yet (${clause(r.why)}): until it reads the change it may still take over.`, code: 'takeover_unconfirmed', readBack: r.code })

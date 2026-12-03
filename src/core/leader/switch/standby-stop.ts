@@ -91,7 +91,7 @@ export type TakeoverOffResult =
   | { confirmed: false; host: string | null; at: number; code: Exclude<ReadBack, { ok: true }>['code']; why: string; step?: string; turnedOff: boolean }
 
 export class StandbyStopRefused extends Error {
-  constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way' | 'standby_moved', message: string, public readonly status = 409) { super(message) }
+  constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way' | 'standby_moved' | 'takeover_on', message: string, public readonly status = 409) { super(message) }
 }
 
 /** When this server turned the takeover off (kept in the record): a read back takes only an `off` note newer than it. */
@@ -168,14 +168,15 @@ async function readBackNow(d: StandbyStopDeps, s: { host: string; machine: strin
 }
 
 /**
- * The automatic takeover off, then the read back of the standby's watch; the copies run on. Pressed again it reads back
- * again (nothing is written while the takeover is off). With no standby copy, or one in a folder on this machine, no
- * other machine can take over from it: confirmed at once. `expect` as the stop's.
+ * The automatic takeover off, then the read back of the standby's watch; the copies run on. With no standby copy, or one
+ * in a folder on this machine, no other machine can take over from it: confirmed at once. `expect` as the stop's.
+ * `o.check` (the page's Check again): read back only, never a write; a takeover on again (by hand) is refused as it is.
  */
-export async function turnTakeoverOff(d: StandbyStopDeps, expect?: { host: string | null }): Promise<TakeoverOffResult> {
+export async function turnTakeoverOff(d: StandbyStopDeps, expect?: { host: string | null }, o: { check?: boolean } = {}): Promise<TakeoverOffResult> {
   if (running) throw new StandbyStopRefused('stop_running', RUNNING)
   const s = d.standby()
   if (s && expect && expect.host !== s.host) throw new StandbyStopRefused('standby_moved', `The standby copy is kept on ${d.name(s.host)} now, not ${d.name(expect.host)}: nothing was done. Read the page again.`)
+  if (o.check && d.takeoverOn()) throw new StandbyStopRefused('takeover_on', 'The automatic takeover is on again in config.yaml: nothing was changed. Read the page again.')
   running = true
   try {
     await loadOnce(d.record)

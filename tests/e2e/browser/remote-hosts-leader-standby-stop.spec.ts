@@ -20,7 +20,7 @@ test.use({ viewport: { width: 1512, height: 920 }, video: 'on', launchOptions: {
 type Json = Record<string, unknown>
 /** The server's sentence names the host by its alias; the page says it by its code, in the row's name. */
 const WHY = "none of the witnesses that answered has a check from devbox's watch (it may not be running there)"
-const PAGE_WHY = "none of the witnesses that answered has a check from Alpha box's watch (it may not be running there)"
+const PAGE_WHY = "no witness has heard from Alpha box's takeover check yet (it may not run there)"
 /** The red line of the refused stop: what did not happen, the read back's detail, what this server did, what still runs. */
 const REFUSED = `Not stopped: Alpha box has not confirmed it won't take over (${PAGE_WHY}). Your main Walnut turned the automatic takeover off for it. The copy still runs.`
 
@@ -126,7 +126,7 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     // The row's shared error line, drawn under the confirm row (SettingsRow `error`, role alert).
     await expect(page.getByTestId('rh-standby-stop-confirm-devbox-error')).toHaveText(REFUSED)
     // The takeover row says the same: off here, not confirmed there.
-    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('Turned off here. Still active until Alpha box reads back that it will not start a takeover.')
+    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText("Turned off here. Alpha box hasn't confirmed yet, so it may still take over.")
     await expect(page.getByTestId('rh-standby-stop-confirm-devbox-remove')).toHaveText('Stop the copy')
     // While the confirm asks, it says what stopping loses: the row below that says it too waits.
     await expect(page.getByTestId('rh-standby-loses-devbox')).toHaveCount(0)

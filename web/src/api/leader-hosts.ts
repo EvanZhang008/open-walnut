@@ -279,9 +279,12 @@ export function stopStandbyCopy(host: string | null): Promise<StandbyStopResult>
   return apiPost<StandbyStopResult>('/api/leader-hosts/setup/stop', { host });
 }
 
-/** Turn the automatic takeover off and read the standby back (409 takeover_unconfirmed until it confirms); again: read back again. */
-export function turnTakeoverOff(host: string | null): Promise<TakeoverOffResult> {
-  return apiPost<TakeoverOffResult>('/api/leader-hosts/setup/takeover-off', { host });
+/**
+ * Turn the automatic takeover off and read the standby back (409 takeover_unconfirmed until it confirms). `check`: read
+ * back only, writing nothing (409 takeover_on when it is on again).
+ */
+export function turnTakeoverOff(host: string | null, o: { check?: boolean } = {}): Promise<TakeoverOffResult> {
+  return apiPost<TakeoverOffResult>('/api/leader-hosts/setup/takeover-off', { host, ...(o.check ? { check: true } : {}) });
 }
 
 /** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */

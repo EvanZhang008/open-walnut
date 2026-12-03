@@ -33,7 +33,7 @@ describe('the standby copy\'s part', () => {
   })
 
   it('a stop that did not go through: what still runs, the takeover off by now, a refusal as it is, no answer as not known', () => {
-    const why = "no witness answered the read back of Alpha box's watch"
+    const why = 'Walnut could not reach a witness to ask about Alpha box'
     expect(refusalLine({ kind: 'read-back', why, takeoverOff: false }, 'Alpha box')).toBe(`Not stopped: Alpha box has not confirmed it won't take over (${why}). The copy still runs.`)
     // Off here is not off there: what this server did is said apart from what the standby has not confirmed.
     expect(refusalLine({ kind: 'read-back', why, takeoverOff: true }, 'Alpha box')).toBe(`Not stopped: Alpha box has not confirmed it won't take over (${why}). Your main Walnut turned the automatic takeover off for it. The copy still runs.`)
@@ -52,8 +52,11 @@ describe('the standby copy\'s part', () => {
 
   it('each read back the server could not show safe, in the page\'s name of the host', () => {
     const name = 'Alpha box'
-    expect(readBackWords({ code: 'active', step: 'watching' }, name)).toBe("at its last check, Alpha box's watch still watches to take over")
-    expect(readBackWords({ code: 'active', step: 'started' }, name)).toBe("at its last check, Alpha box's watch was taking over")
+    expect(readBackWords({ code: 'active', step: 'watching' }, name)).toBe('when it last checked, Alpha box was still ready to take over')
+    expect(readBackWords({ code: 'active', step: 'started' }, name)).toBe('when it last checked, Alpha box was taking over')
+    expect(readBackWords({ code: 'not-yet' }, name)).toBe('Alpha box has not checked since it was turned off; it checks when the next copy arrives')
+    // Plain words: no "watch" or "read back" (the review of 12-03).
+    for (const code of ['unknown-machine', 'unreached', 'no-note', 'stale', 'ahead', 'not-yet', 'active']) expect(readBackWords({ code, step: 'gone' }, name), code).not.toMatch(/watch|read back/)
     for (const code of ['unknown-machine', 'unreached', 'no-note', 'stale', 'ahead', 'not-yet']) expect(readBackWords({ code }, name), code).toContain('Alpha box')
     expect(readBackWords({ code: 'new-one', why: 'as the server says' }, name)).toBe('as the server says')
   })

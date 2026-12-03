@@ -6,10 +6,10 @@
  *
  * The takeover switch: no window turns it on while a main Walnut it moved could not move back (the server refuses the
  * write, core/leader/switch/takeover-window.ts). One turned on in config.yaml the window at the main Walnut turns off
- * (POST /api/leader-hosts/setup/takeover-off): "Still active" until the standby's watch reads back that it will not
- * start a takeover, then "Off" with when it confirmed.
+ * (POST /api/leader-hosts/setup/takeover-off): "Still active" until the standby confirms it will not start a takeover
+ * ("Takeover started" when one was already under way), then "Off" with when it confirmed.
  */
-import type { LeaderHostsFacts } from '@/api/leader-hosts';
+import type { LeaderHostsFacts, TakeoverOffResult } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import { ago, clock, witnessWhere, type Names } from './leader-hosts-model';
 import { readBackWords } from './standby-part-model';
@@ -70,12 +70,21 @@ export interface TakeoverRow {
   help: string;
   on: boolean;
   word: string;
-  /** The word's dot: amber while the standby has not confirmed it off. */
-  tone?: 'warn' | null;
+  /** The word's dot: what the config says (muted), the standby confirmed off (ok), not yet (warn), a takeover under way (error). */
+  tone: NoticeTone;
   /** This window turns it off now: it is on, and this window acts at the main Walnut. */
   canTurnOff?: boolean;
-  /** Turned off here and not confirmed: the standby's own line (Check again reads it back). */
-  standby?: { label: string; word: string; help: string } | null;
+  /** Turned off here and not confirmed: the standby's own line (Check again asks it again). */
+  standby?: { label: string; word: string; tone: NoticeTone; help: string } | null;
+}
+
+/**
+ * The page's facts with what a turn-off press answered (useTakeoverOff.ts, useStandbyStop.ts), while the page could
+ * not read them again: the takeover is off in config.yaml by then, whatever the older facts said.
+ */
+export function withTurnOff(f: LeaderHostsFacts, r: TakeoverOffResult | null): LeaderHostsFacts {
+  if (!r || (f.takeoverOff && f.takeoverOff.at >= r.at)) return f;
+  return { ...f, ...(f.section ? { section: { ...f.section, takeover: null } } : {}), takeoverOff: r };
 }
 
 /** "The standby takes over by itself": its state, and what this window may do with it. */
@@ -85,31 +94,41 @@ export function takeoverRow(f: LeaderHostsFacts, n: Names): TakeoverRow {
   const t = f.section?.takeover ?? null;
   if (t) {
     const rule = `${standby ?? 'the standby'} takes over ${ago(t.afterS)} after your main Walnut is gone, from a copy at most ${ago(t.maxBehindS)} behind`;
-    // The window at the main Walnut turns it off; turning it on again stays config.yaml's.
-    if (f.canAct && f.here?.leads) return { on: true, word: 'On', canTurnOff: true, help: `On: ${rule}. Once off, only config.yaml turns it on again.` };
-    return { on: true, word: 'In config.yaml', help: `On in config.yaml: ${rule}. Change it there.` };
+    // The window at the main Walnut turns it off; turning it on again stays config.yaml's. On is what the config says,
+    // not what both machines confirmed: no green.
+    if (f.canAct && f.here?.leads) return { on: true, word: 'On', tone: 'muted', canTurnOff: true, help: `On: ${rule}. Once off, only config.yaml turns it on again.` };
+    return { on: true, word: 'In config.yaml', tone: 'muted', help: `On in config.yaml: ${rule}. Change it there.` };
   }
-  // Turned off from this server: the standby's last read back (for the standby kept now) says whether it took it.
+  // Turned off from this server: the standby's last answer (for the standby kept now) says whether it took it.
   const last = f.takeoverOff && f.takeoverOff.host === host ? f.takeoverOff : null;
   if (last && !last.confirmed && standby) {
     const why = readBackWords({ code: last.code, step: last.step, why: last.why }, standby);
+    const asked = `Last asked at ${clock(last.at)}: ${why}.`;
+    // A takeover already under way: turning it off does not stop it, said apart.
+    if (last.code === 'active' && last.step === 'started') {
+      return {
+        on: false, word: 'Takeover started', tone: 'error',
+        help: `Turned off here, but ${standby} had started a takeover: turning it off does not stop one already under way.`,
+        standby: { label: `On ${standby}`, word: 'Taking over', tone: 'error', help: asked },
+      };
+    }
     return {
       on: false, word: 'Still active', tone: 'warn',
-      help: `Turned off here. Still active until ${standby} reads back that it will not start a takeover.`,
-      standby: { label: `On ${standby}`, word: 'Still active', help: `Read back at ${clock(last.at)}: ${why}.` },
+      help: `Turned off here. ${standby} hasn't confirmed yet, so it may still take over.`,
+      standby: { label: `On ${standby}`, word: 'Not confirmed', tone: 'warn', help: asked },
     };
   }
   if (last?.confirmed) {
     const at = last.readBack ? Date.parse(last.readBack) : NaN;
     return {
-      on: false, word: 'Off',
+      on: false, word: 'Off', tone: 'ok',
       help: standby && Number.isFinite(at)
         ? `Off. ${standby} confirmed at ${clock(at)} that it won't take over automatically. Only config.yaml turns it on again.`
         : 'Off. No other machine keeps a copy to take over with. Only config.yaml turns it on again.',
     };
   }
   const refusal = f.section?.takeoverRefusal;
-  const off = (help: string): TakeoverRow => ({ on: false, word: 'Not available', help });
+  const off = (help: string): TakeoverRow => ({ on: false, word: 'Not available', tone: 'muted', help });
   // An older server says no reason: the same as one-way, since a window never turned it on there.
   if (refusal === 'one-way' || refusal === undefined) {
     return off(standby

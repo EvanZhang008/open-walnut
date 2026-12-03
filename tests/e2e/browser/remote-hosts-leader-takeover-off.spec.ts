@@ -1,10 +1,10 @@
 /**
  * Turning the automatic takeover off from Settings > Remote Hosts > More settings > Main Walnut, by real clicks at the
  * Mac app's window size (leader/MainWalnutGroup.tsx, useTakeoverOff.ts, main-walnut-model.ts takeoverRow): on in
- * config.yaml, the window at the main Walnut turns it off with its switch; while Alpha box (devbox), which keeps the
- * standby copy, has not read the change back it says "Still active" with why, and Check again reads it back again;
- * once it has, "Off" with when it confirmed; a press with no answer says so in the row's error line. The host's Details
- * say the same. The server's answers are stand-ins routed in the page (GET /api/leader-hosts, POST
+ * config.yaml, the window at the main Walnut turns it off with its switch, which stays where it was until the answer
+ * comes; while Alpha box (devbox), which keeps the standby copy, has not confirmed it the row says "Still active" with
+ * why, and Check again only asks again (it never writes); once it has, "Off" with when it confirmed; a press with no
+ * answer says so in the row's error line, and the focus stays on the switch. The host's Details say the same. The server's answers are stand-ins routed in the page (GET /api/leader-hosts, POST
  * /api/leader-hosts/setup/takeover-off); the turn-off itself (config.yaml, the read back of the watch's notes) is the
  * route test's and the rehearsal's. The fleet is the sweep's fixture. LEADER_TAKEOVER_SHOTS=<dir> keeps a screenshot
  * of each state.
@@ -20,15 +20,20 @@ test.use({ viewport: { width: 1512, height: 920 }, video: 'on', launchOptions: {
 
 type Json = Record<string, unknown>
 const NOT_YET = "devbox's watch has not checked since the takeover was turned off; it does once the next copy lands"
-const PAGE_NOT_YET = "Alpha box's watch has not checked since the takeover was turned off; it does once the next copy lands"
+const PAGE_NOT_YET = 'Alpha box has not checked since it was turned off; it checks when the next copy arrives'
 
 class LeaderStub {
   /** on: config.yaml has it on; pending: turned off here, not confirmed; off: confirmed. */
   state: 'on' | 'pending' | 'off' = 'on'
   hosts: unknown[] = []
+  /** Each press's `check` (Check again asks only). */
+  checks: unknown[] = []
   /** How many presses answer 409 (not confirmed) before one confirms; `abort` drops the next press's answer. */
   unconfirmed = 1
   abort = false
+  /** After a press, the page's reads of its facts fail (the server busy, the link down). */
+  readsFailAfterPress = false
+  pressed = false
   readAt = 0
   checkedAt = 0
   facts(): Json {
@@ -52,9 +57,15 @@ class LeaderStub {
     await page.route(/\/api\/leader-hosts(\/.*)?(\?.*)?$/, async (route) => {
       const req = route.request()
       const p = new URL(req.url()).pathname
-      if (req.method() === 'GET' && p === '/api/leader-hosts') return route.fulfill(json(200, this.facts()))
+      if (req.method() === 'GET' && p === '/api/leader-hosts') {
+        if (this.readsFailAfterPress && this.pressed) return route.fulfill(json(503, { error: 'busy' }))
+        return route.fulfill(json(200, this.facts()))
+      }
       if (req.method() === 'POST' && p === '/api/leader-hosts/setup/takeover-off') {
-        this.hosts.push((req.postDataJSON() as { host?: unknown } | null)?.host)
+        const body = req.postDataJSON() as { host?: unknown; check?: unknown } | null
+        this.hosts.push(body?.host)
+        this.checks.push(body?.check ?? false)
+        this.pressed = true
         // The read back takes a moment: the switch says so meanwhile.
         await new Promise((r) => setTimeout(r, 1_200))
         if (this.abort) { this.abort = false; return route.abort('failed') }
@@ -111,22 +122,24 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     // Where a proof video starts (the page loaded, the row in sight), in ms from the test's start.
     console.log(`video-mark ${Date.now() - start}`)
 
-    // Off: the read back runs, then Alpha box has not read the change yet.
+    // Off: Walnut asks Alpha box; the switch stays where it was until the answer, and keeps the focus.
     await row.getByRole('switch').click()
-    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Reading back')
-    // Busy, the switch keeps the focus.
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Asking')
     await expect(sw).toBeFocused()
-    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turning it off, then reading it back from Alpha box...')
-    await shot(page, '02-reading-back', group)
+    await expect(sw).toBeChecked()
+    await expect(sw).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turning it off, then asking Alpha box to confirm...')
+    await shot(page, '02-asking', group)
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
-    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turned off here. Still active until Alpha box reads back that it will not start a takeover.')
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText("Turned off here. Alpha box hasn't confirmed yet, so it may still take over.")
     await expect(sw).not.toBeChecked()
     await expect(sw).toBeDisabled()
     // The switch went disabled: the focus is on what comes next, never the page.
     await expect(page.getByTestId('rh-main-takeover-check')).toBeFocused()
     const standby = page.getByTestId('rh-main-takeover-standby')
     await expect(standby).toContainText('On Alpha box')
-    await expect(page.getByTestId('rh-main-takeover-standby-help')).toHaveText(new RegExp(`^Read back at ${TIME}: ${PAGE_NOT_YET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.$`))
+    await expect(standby).toContainText('Not confirmed')
+    await expect(page.getByTestId('rh-main-takeover-standby-help')).toHaveText(new RegExp(`^Last asked at ${TIME}: ${PAGE_NOT_YET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.$`))
     // Not confirmed is the row's state, not an error: no red line.
     await expect(row.locator('xpath=following-sibling::*[1][@role="alert"]')).toHaveCount(0)
     await shot(page, '03-still-active', group)
@@ -136,13 +149,13 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await page.getByRole('menuitem', { name: /details$/i }).click()
     const details = page.locator('[data-testid="rh-details"][data-host="devbox"]')
     await details.getByRole('button', { name: /^This host/ }).click()
-    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('Turned off here. Still active until Alpha box reads back that it will not start a takeover.')
+    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText("Turned off here. Alpha box hasn't confirmed yet, so it may still take over.")
     await details.getByRole('button', { name: /^This host/ }).click()
 
-    // Check again: confirmed this time.
+    // Check again: it only asks; confirmed this time.
     await openMore(page)
     await page.getByTestId('rh-main-takeover-check').click()
-    await expect(page.getByTestId('rh-main-takeover-check')).toHaveText('Reading back...')
+    await expect(page.getByTestId('rh-main-takeover-check')).toHaveText('Asking...')
     // It is off already: the row above says what it said, not "Turning it off".
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Off')
@@ -150,10 +163,11 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(standby).toHaveCount(0)
     await expect(sw).not.toBeChecked()
     await expect(sw).toBeDisabled()
-    // Check again went with the line it was on: the focus lands on the row's words.
-    await expect(page.getByTestId('rh-main-takeover-help')).toBeFocused()
+    // Check again went with the line it was on: the focus lands on the row's word, ringed alone.
+    await expect(page.getByTestId('rh-main-takeover-word')).toBeFocused()
     await shot(page, '04-off', group)
     expect(stub.hosts).toEqual(['devbox', 'devbox'])
+    expect(stub.checks).toEqual([false, true])
 
     // A reload reads the same from the server.
     await page.reload()
@@ -173,13 +187,27 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     console.log(`video-mark ${Date.now() - start}`)
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     const error = page.getByTestId('rh-main-takeover').locator('xpath=following-sibling::*[1][@role="alert"]')
-    await expect(error).toHaveText(/^Couldn't confirm the change: .+\. The switch shows what Walnut reads now\.$/)
-    // The stand-in wrote nothing: the page reads it on, and the same switch tries again.
+    await expect(error).toHaveText('Walnut did not answer, so it is not known whether it turned off. The switch shows what Walnut says now.')
+    // The stand-in wrote nothing: the page reads it on, the switch never moved and keeps the focus, and tries again.
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('On')
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeChecked()
+    await expect(page.getByTestId('rh-main-takeover-switch')).toBeFocused()
     await shot(page, '05-no-answer', page.getByTestId('rh-main-walnut'))
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(error).toHaveCount(0)
+  })
+
+  test('the page cannot read its facts again after the press: what the press answered stands in', async ({ page, request }) => {
+    const stub = new LeaderStub()
+    stub.readsFailAfterPress = true
+    await stub.install(page)
+    await openFixturePane(page, request)
+    await openMore(page)
+    await page.getByTestId('rh-main-takeover').getByRole('switch').click()
+    // The 409 said: off here, not confirmed. The read after it failed, so the row says what the press answered.
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await expect(page.getByTestId('rh-main-takeover-switch')).not.toBeChecked()
+    await expect(page.getByTestId('rh-main-takeover-standby')).toContainText('Not confirmed')
   })
 })

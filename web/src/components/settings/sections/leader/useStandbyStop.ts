@@ -4,7 +4,7 @@
  * (`refused`, worded by standby-part-model.ts refusalLine); the page reads its facts again either way.
  */
 import { useState } from 'react';
-import { stopStandbyCopy } from '@/api/leader-hosts';
+import { stopStandbyCopy, type TakeoverOffResult } from '@/api/leader-hosts';
 import { ApiError } from '@/api/api-error';
 import { log } from '@/utils/log';
 import { useLeaderHosts } from './LeaderHostsContext';
@@ -16,6 +16,8 @@ export interface StandbyStop {
   refused: StopRefusal | null;
   /** True once a stop went through. */
   stopped: boolean;
+  /** The takeover off here and not confirmed, as the refused stop said, while the page could not read its facts again. */
+  offResult: TakeoverOffResult | null;
   stop(): Promise<boolean>;
 }
 
@@ -25,10 +27,13 @@ export function refusalOf(err: unknown, name: string): StopRefusal {
   if (!(err instanceof ApiError)) return { kind: 'unknown', why: err instanceof Error ? err.message : String(err) };
   const body = err.body && typeof err.body === 'object' ? err.body as { readBack?: unknown; step?: unknown; why?: unknown; takeoverTurnedOff?: unknown } : null;
   if (typeof body?.readBack === 'string') {
+    const step = typeof body.step === 'string' ? body.step : undefined;
     return {
       kind: 'read-back',
-      why: readBackWords({ code: body.readBack, step: typeof body.step === 'string' ? body.step : undefined, why: typeof body.why === 'string' ? body.why : undefined }, name),
+      why: readBackWords({ code: body.readBack, step, why: typeof body.why === 'string' ? body.why : undefined }, name),
       takeoverOff: body.takeoverTurnedOff === true,
+      code: body.readBack,
+      ...(step ? { step } : {}),
     };
   }
   return { kind: 'refused', why: err.message };
@@ -40,10 +45,12 @@ export function useStandbyStop(name: string, host: string | null): StandbyStop {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<StopRefusal | null>(null);
   const [stopped, setStopped] = useState(false);
+  const [offResult, setOffResult] = useState<TakeoverOffResult | null>(null);
   const stop = async (): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
     setRefused(null);
+    let off: TakeoverOffResult | null = null;
     try {
       await stopStandbyCopy(host);
       setStopped(true);
@@ -52,11 +59,14 @@ export function useStandbyStop(name: string, host: string | null): StandbyStop {
       const r = refusalOf(err, name);
       log.debug('leader-standby', 'stop not done', { kind: r.kind, why: r.why });
       setRefused(r);
+      if (r.kind === 'read-back' && r.takeoverOff) off = { confirmed: false, host, at: Date.now(), code: r.code ?? '', why: r.why, ...(r.step ? { step: r.step } : {}), turnedOff: true };
       return false;
     } finally {
-      await ctx?.refresh().catch(() => false);
+      // The page's facts say it from now on; read again they could not, what the stop answered stands in.
+      const read = await ctx?.refresh().catch(() => false);
+      setOffResult(read ? null : off);
       setBusy(false);
     }
   };
-  return { busy, refused, stopped, stop };
+  return { busy, refused, stopped, offResult, stop };
 }

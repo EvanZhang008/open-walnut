@@ -162,6 +162,11 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
     expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff).toBeNull()
   })
 
+  it('Check again (check: true) never writes: on again by hand, 409 takeover_on and it stays on', async () => {
+    const r = await takeoverOff({}, { host: 'cloud-box', check: true })
+    expect([r.status, r.body.code, h.reads, stored().leader_switch.takeover.enabled]).toEqual([409, 'takeover_on', 0, true])
+  })
+
   it('confirmed for another host than the one keeping the copy: 409 standby_moved, nothing read or written', async () => {
     const r = await takeoverOff({}, { host: 'spare-box' })
     expect([r.status, r.body.code, h.reads, stored().leader_switch.takeover.enabled]).toEqual([409, 'standby_moved', 0, true])
