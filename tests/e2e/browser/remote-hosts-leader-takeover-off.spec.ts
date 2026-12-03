@@ -93,6 +93,7 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
   test.afterAll(async ({ request }) => { await resetServerHostFixture(request) })
 
   test('on in config.yaml: off with its switch, still active until Alpha box reads it back, Check again, off', async ({ page, request }) => {
+    const start = Date.now()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(String(e)))
     const stub = new LeaderStub()
@@ -107,6 +108,8 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(sw).toBeChecked()
     await expect(sw).toBeEnabled()
     await shot(page, '01-on', group)
+    // Where a proof video starts (the page loaded, the row in sight), in ms from the test's start.
+    console.log(`video-mark ${Date.now() - start}`)
 
     // Off: the read back runs, then Alpha box has not read the change yet.
     await row.getByRole('switch').click()
@@ -140,6 +143,8 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await openMore(page)
     await page.getByTestId('rh-main-takeover-check').click()
     await expect(page.getByTestId('rh-main-takeover-check')).toHaveText('Reading back...')
+    // It is off already: the row above says what it said, not "Turning it off".
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Off')
     await expect(page.getByTestId('rh-main-takeover-help')).toHaveText(new RegExp(`^Off\\. Alpha box confirmed at ${TIME} that it won't take over automatically\\. Only config\\.yaml turns it on again\\.$`))
     await expect(standby).toHaveCount(0)
@@ -159,11 +164,13 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
   })
 
   test('a press with no answer says so in the row\'s error line; the switch shows what the page reads now', async ({ page, request }) => {
+    const start = Date.now()
     const stub = new LeaderStub()
     stub.abort = true
     await stub.install(page)
     await openFixturePane(page, request)
     await openMore(page)
+    console.log(`video-mark ${Date.now() - start}`)
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     const error = page.getByTestId('rh-main-takeover').locator('xpath=following-sibling::*[1][@role="alert"]')
     await expect(error).toHaveText(/^Couldn't confirm the change: .+\. The switch shows what Walnut reads now\.$/)

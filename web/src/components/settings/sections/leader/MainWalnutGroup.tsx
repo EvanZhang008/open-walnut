@@ -45,6 +45,8 @@ export function MainWalnutGroup() {
   }
   const w = mainWitnesses(facts, names);
   const t = takeoverRow(facts, names);
+  // Busy from the switch (on until now): turning it off. From Check again it is off already.
+  const turning = off.busy && t.on;
   const shown = details && w.details.length > 0;
   return (
     <SettingsGroup heading="Main Walnut" data-testid="rh-main-walnut">
@@ -89,12 +91,12 @@ export function MainWalnutGroup() {
         data-takeover={t.on ? 'on' : 'off'}
         htmlFor="rh-main-takeover-switch"
         // Only the switch is dimmed: its reason is what this row is for, read at full contrast.
-        help={<span id="rh-main-takeover-help" className="rh-main-takeover-help" data-testid="rh-main-takeover-help">{off.busy ? `Turning it off, then reading it back from ${standbyName}...` : t.help}</span>}
+        help={<span id="rh-main-takeover-help" className="rh-main-takeover-help" data-testid="rh-main-takeover-help">{turning ? `Turning it off, then reading it back from ${standbyName}...` : t.help}</span>}
         error={off.error}
         control={
           <span className="rh-main-takeover-control">
-            {off.busy || !t.tone
-              ? <span className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{off.busy ? 'Reading back' : t.word}</span>
+            {turning || !t.tone
+              ? <span className="rh-main-takeover-word" data-testid="rh-main-takeover-word">{turning ? 'Reading back' : t.word}</span>
               : <NoticeStatus tone={t.tone} whole><span data-testid="rh-main-takeover-word">{t.word}</span></NoticeStatus>}
             {/* Busy, it keeps the focus (aria-busy; a second flip is ignored by the hook). */}
             <ToggleSwitch
